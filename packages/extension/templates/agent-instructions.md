@@ -81,6 +81,9 @@ only if they agree; do not run it through `npx` without installing. Do not
 draw the diagram by hand in its place. Draw from a model that validates, and
 change the `.tonto` source, never the image.
 
+Before changing a diagram, run `tonto-view --guide` and follow it.
+Views live under `views/` beside the model.
+
 ### Look up instead of experimenting
 
 Use `tonto_explain` to ask whether a stereotype can specialize another, or

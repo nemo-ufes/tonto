@@ -93,6 +93,9 @@ only if they agree; do not run it through `npx` without installing. Do not
 draw the diagram by hand in its place. Draw from a model that checks clean,
 and change the `.tonto` source, never the image.
 
+Before changing a diagram, run `tonto-view --guide` and follow it.
+Views live under `views/` beside the model.
+
 ### With the editor
 
 The tonto VS Code extension adds completion, hover, Problems, and quick fixes.

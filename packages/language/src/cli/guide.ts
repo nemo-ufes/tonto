@@ -189,6 +189,13 @@ Turtle document per ontology, \`sales.ttl\`, with all its packages in its one
 namespace; several ontologies are several documents, and nothing joins them. Publishing on the web needs a hash namespace (ending in
 \`#\`); a slash namespace is accepted for a local RDF preview.
 
+### Diagrams
+
+The separate \`tonto-view\` command renders \`.tonto\` models as SVG diagrams.
+Saved \`.tontoview\` files hold diagram layout and display options. They live
+under \`views/\` beside the model. Before changing a diagram, run
+\`tonto-view --guide\` and follow it.
+
 ### The workspace and tonto.json
 
 The **workspace** is the folder whose \`.tonto\` files are loaded and checked
