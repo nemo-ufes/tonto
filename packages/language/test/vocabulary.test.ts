@@ -25,13 +25,23 @@ const RETIRED: Array<[RegExp, string, string?]> = [
 ];
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
+
+/** The documentation site's pages, which say the same things again for readers. */
+function pagesOf(folder: string): string[] {
+    const absolute = join(repository, folder);
+    if (!existsSync(absolute)) return [];
+    return readdirSync(absolute, { withFileTypes: true }).flatMap(entry => entry.isDirectory()
+        ? pagesOf(`${folder}/${entry.name}`)
+        : entry.name.endsWith('.mdx') ? [`${folder}/${entry.name}`] : []);
+}
 const files = [
     'README.md', 'AGENTS.md', 'packages/language/src/cli/guide.ts',
     ...readdirSync(join(repository, 'docs')).filter(name => name.endsWith('.md') && name !== 'ontology-publication-stages.md').map(name => `docs/${name}`),
     'packages/extension/templates/agent-instructions.md', 'packages/language/templates/agent-instructions.md',
     ...readdirSync(join(repository, 'packages/extension/media/walkthrough')).map(name => `packages/extension/media/walkthrough/${name}`),
     ...['handout-page', 'publication-page', 'rules-page'].flatMap(page => readdirSync(join(repository, 'packages/language/tools', page))
-        .filter(name => /\.(mjs|md)$/.test(name) || name === 'template.html').map(name => `packages/language/tools/${page}/${name}`))
+        .filter(name => /\.(mjs|md)$/.test(name) || name === 'template.html').map(name => `packages/language/tools/${page}/${name}`)),
+    ...pagesOf('packages/documentation/content')
 ];
 
 describe('the vocabulary of ontologies, packages and files', () => {
@@ -56,6 +66,8 @@ describe('the vocabulary of ontologies, packages and files', () => {
 const BRITISH = /(?<![@\w])(model(l(ing|ed|er|ers))|catalogu(e|es|ed)|colour|behaviour|neighbour|favour|enrolment|labelled|cancelled|licence|judgement|organis(e|ed|es|ing|ation|ations)|recognis(e|ed|es|ing)|normalis(e|ed|es|ing|ation)|capitalis(e|ed|es|ing|ation))(?!\w)/i;
 
 const SPELLED = ['README.md', 'AGENTS.md', 'docs', 'evals', 'packages/language/src', 'packages/language/test',
+    'packages/documentation/content', 'packages/documentation/scripts', 'packages/documentation/components',
+    'packages/documentation/lib', 'packages/documentation/app',
     'packages/language/tools', 'packages/language/templates', 'packages/mcp/src', 'packages/extension/src',
     'packages/extension/templates', 'packages/extension/media', 'packages/extension/package.json'];
 
@@ -67,7 +79,7 @@ function textFiles(path: string): string[] {
         .filter(name => !['node_modules', 'out', 'generated', 'fixtures'].includes(name))
         .flatMap(name => textFiles(join(path, name)))
         // A page is built from its template, and the built one is not kept.
-        .filter(file => /\.(ts|mts|mjs|js|json|md|langium)$/.test(file) || file.endsWith('template.html'));
+        .filter(file => /\.(ts|tsx|mts|mjs|js|json|md|mdx|langium)$/.test(file) || file.endsWith('template.html'));
 }
 
 describe('US spelling', () => {

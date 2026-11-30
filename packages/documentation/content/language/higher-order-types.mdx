@@ -1,0 +1,59 @@
+---
+title: "Higher-order types"
+description: "Types whose instances are types: instanceOf, @instantiation, categorizers, and the two readings of power type."
+icon: "library"
+---
+
+Some types have types as instances. A species is a type of animal, and
+`Lion` is an instance of `Species` while also being a type of animal itself.
+tonto writes such types with the `type` stereotype, and says what a class
+instantiates with `(instanceOf ...)`.
+
+```tonto
+type TaxonomicRank
+type Species (instanceOf TaxonomicRank)
+type Genus (instanceOf TaxonomicRank)
+kind Lion (instanceOf Species)
+```
+
+Orders follow from what instantiates what: `Lion` is first order, `Species`
+second, `TaxonomicRank` third.
+
+## Categorization, in Odell's sense
+
+A type may classify only the specializations a criterion picks out. Write
+the higher-order type, and name it as the categorizer of a generalization
+set:
+
+```tonto
+kind Person
+type PersonBySex
+subkind Man (instanceOf PersonBySex) specializes Person
+subkind Woman (instanceOf PersonBySex) specializes Person
+
+disjoint complete genset bySex {
+    general Person
+    categorizer PersonBySex
+    specifics Man, Woman
+}
+```
+
+## Power types, in Cardelli's sense
+
+A power type holds every specialization of its base type. Mark it
+`isPowerType` and relate it to the base with `@instantiation`:
+
+```tonto
+kind Person
+type PersonType isPowerType
+
+@instantiation relation Person [1..*] -- [1..*] PersonType
+
+subkind Man (instanceOf PersonType) specializes Person
+```
+
+`isPowerType` replaces legacy tonto's `powertype` stereotype, which had no
+place in the nature tables. The rules for both readings come from the
+multi-level theory of Carvalho, Almeida and Guizzardi, and three of them from
+gufoshapes, the SHACL constraints for gUFO. They are listed under
+*Multi-level* in the [rule catalog](/modeling/rules/#multi-level).

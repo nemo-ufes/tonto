@@ -1,0 +1,24 @@
+/// Universities as people live them: the institution and its campuses, the
+/// people who study, teach and work there, the programs and courses they
+/// follow, the terms in which courses are taught, the research done in
+/// groups and projects, and the events that admit, assess and graduate
+/// students.
+/// @label University Ontology
+/// @label:pt-br Ontologia de Universidade
+/// @namespace https://w3id.org/tonto/examples/university#
+/// @version 1.0.0
+/// @license https://creativecommons.org/licenses/by/4.0/
+/// @creator The tonto project
+/// @pt-br Universidades como as pessoas as vivem: a instituição e seus campi,
+/// as pessoas que estudam, ensinam e trabalham nela, os cursos e disciplinas
+/// que seguem, os períodos letivos em que as disciplinas são ministradas, a
+/// pesquisa feita em grupos e projetos, e os eventos que admitem, avaliam e
+/// formam os estudantes.
+ontology university bundles
+    core from <core.tonto>
+    institution from <institution.tonto>
+    people from <people.tonto>
+    programs from <programs.tonto>
+    teaching from <teaching.tonto>
+    research from <research.tonto>
+    milestones from <milestones.tonto>

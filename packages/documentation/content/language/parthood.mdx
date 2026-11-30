@@ -1,0 +1,124 @@
+---
+title: "Parthood"
+description: "The diamond, the parthood stereotypes, essential and shared parts, and chains that never stop."
+icon: "box"
+---
+
+## The diamond marks the whole
+
+`<>--` puts the whole at the source; `--<>` puts it at the target. A
+parthood stereotype needs a diamond, and `--` alone is an ordinary
+association.
+
+```tonto
+kind Car {
+    @componenthood [1] <>-- [1] Engine
+    @componenthood [1] <>-- [4] Wheel
+}
+kind Engine
+kind Wheel
+```
+
+The same parthood written from the part reads "a wheel is part of one car,
+which has four":
+
+```tonto
+kind Car
+kind Wheel {
+    @componenthood [4] --<> [1] Car
+}
+```
+
+## Reading the bounds
+
+The bound beside an end counts instances of that end's type for each
+instance at the opposite end. So:
+
+- the bound at the **whole** end counts how many wholes each part belongs to:
+  `[1]` (also the omitted bound) requires exactly one, `[0..1]` allows a part
+  with no whole, and a bound above one allows a part to be **shared**;
+- the bound at the **part** end counts how many parts each whole has.
+
+<Warning>
+Legacy tonto had a filled diamond, `<o>--`, for exclusive parts. It is gone:
+exclusivity is the bound at the whole end, and the two markings could
+contradict each other. Write `[1]` or `[0..1]` beside the whole.
+</Warning>
+
+## The parthood stereotypes
+
+| Stereotype | Whole and part |
+| --- | --- |
+| `@componenthood` | functional complex and its component |
+| `@membership` | collective and its member |
+| `@subCollection` | collective and its sub-collection |
+| `@subQuantity` | quantity and its sub-quantity |
+| `@structural`, `@temporal`, `@participational` | event and its part; see [Events and time](/language/events-and-time/#event-parthood) |
+
+Parthood mostly stays within one nature. Three crossings are admitted: a
+collective with functional complexes or quantities as parts, and a relator
+with extrinsic modes as parts.
+
+```tonto
+collective Orchestra {
+    @membership [1] <>-- [2..*] (members) Musician
+}
+kind Musician
+```
+
+## Essential and inseparable parts
+
+`const` at the part end says the whole cannot come to have a different part.
+With a lower bound of one that is an **essential** part -- if the whole is
+rigid. Under a `role` or a `phase` the same words say the part is fixed while
+the individual plays it: an **immutable** part. `const` at the whole end
+reads the other way round: an **inseparable** part, or an immutable whole.
+
+```tonto
+kind Person {
+    @componenthood (const) [1] <>-- [1] (const) Brain
+    @componenthood (const) [1] <>-- [1] (const) Heart
+}
+kind Brain
+kind Heart
+```
+
+A quantity is extensional: change a part and it is a different portion. So
+every part of a quantity is essential, there is exactly one sub-quantity of
+each kind, and it is never shared. A collective has exactly one
+sub-collection of each declared kind; whether its *members* are essential is
+the model's to say.
+
+## Chains that never stop
+
+Required parthood must end somewhere. `parthood-descends-forever` reports a
+chain in which every whole needs another part, and `parthood-climbs-forever`
+one in which every part needs another whole:
+
+```tonto invalid
+kind Node {
+    @componenthood <>-- [0..1] Node
+}
+```
+
+Every node here is part of exactly one node (the omitted bound at the whole
+end), so the chain climbs forever. A tree has a root with no parent and
+leaves with no children:
+
+```tonto
+kind Node {
+    @componenthood [0..1] <>-- [*] Node
+}
+```
+
+## Constitution
+
+Constitution is not parthood: a statue is constituted by a portion of clay
+without the clay being one of its parts.
+
+```tonto
+kind Statue
+quantity PortionOfClay
+
+@constitution relation Statue [0..1] -- isConstitutedOf -- [1] PortionOfClay
+```

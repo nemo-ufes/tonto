@@ -1,0 +1,90 @@
+---
+title: "Quickstart"
+description: "Install the extension, write an ontology, and see the checks answer."
+icon: "rocket"
+---
+
+## 1. Install
+
+In VS Code 1.95 or later, open the **Extensions** view, search for **tonto**,
+and install the extension published by **nemo-ufes**. We also recommend
+**Tonto Visualizer** for diagrams. Nothing else is needed: the extension
+carries its own parser, validator, formatter and export.
+
+See [Installation](/installation/) for a VSIX file or the standalone CLI.
+
+## 2. Create an ontology
+
+Run **Tonto: Get Started** for the walkthrough, or **Tonto: New Ontology...**
+from the Command Palette. It asks for a name, such as `library`, and writes
+`library.tonto`, a one-file ontology:
+
+```tonto
+ontology library
+
+kind Person
+```
+
+The `ontology` header is the only setup a model needs. Everything after it
+belongs to that ontology.
+
+## 3. Write a relationship
+
+A loan is not a property of a book or of a member; it is a relationship
+between them that begins, lasts and ends. In UFO that is a **relator**, and
+the types it founds are **roles**:
+
+```tonto
+/// Who borrows what from the library.
+ontology library
+
+/// A person, in the everyday sense.
+kind Person
+
+/// A book held by the library.
+kind Book
+
+/// A person while borrowing at least one book.
+role Borrower specializes Person
+
+/// A book while it is out on loan.
+role LentBook specializes Book
+
+/// A borrower's loan of one book.
+relator Loan {
+    @begin lentOn: const date
+    @end returnedOn: const date [0..1]
+    @mediation [1..*] -- [1] (const) Borrower
+    @mediation [1] -- [1] (const) LentBook
+}
+
+@material relation Borrower [1] -- borrows -- [1..*] LentBook derivedFrom Loan
+```
+
+Read the bounds from each end: one loan binds exactly one borrower and one
+book (`[1]` beside each mediated type), a borrower has one or more loans, and
+a lent book is in exactly one loan -- it is a lent book only while it is. `borrows` holds because a loan binds
+the two, and `derivedFrom Loan` says so.
+
+## 4. Break it, and read the answer
+
+Change `role Borrower` to `subkind Borrower`. The editor marks it with
+`subkind-founded-on-relator`: a subkind is rigid, so its instances belong to
+it for as long as they exist, while being mediated by a loan is something a
+person can stop being. The quick fix offers `role`.
+
+Delete the `@mediation` of `LentBook`. Now the relator binds one thing, which
+is not a relationship (`relator-mediates-one`), the material relation names a
+ground that does not connect its ends (`derivation-not-grounded`), and nothing
+founds the role `LentBook` (`role-without-relator`). Each problem has a stable code; hover it, or run
+`npx tonto rules <code>` to see why the rule exists and the smallest model
+that trips it.
+
+## 5. Keep going
+
+- **Tonto: Open Language Guide** is the language on one page, and is also
+  [on this site](/language/guide/).
+- **Tonto: Insert Modeling Pattern...** on a blank line inserts one of the
+  validated [patterns](/modeling/patterns/).
+- **Tonto: Export to gUFO...** writes `library.ttl` beside `library.tonto`.
+- [Your first model](/first-model/) builds a larger ontology step by step.

@@ -1,0 +1,148 @@
+---
+title: "Ontologies and packages"
+description: "Headers, bundles, use and import: how an ontology is divided and how ontologies reuse each other."
+icon: "boxes"
+---
+
+## One-file ontologies
+
+A small ontology is one file: its header, then its declarations.
+
+```tonto
+/// People and their employment.
+ontology people
+
+kind Person
+kind Organization
+```
+
+There are no packages in a one-file ontology, and none are needed. Ontology
+names are lower case, a segment at a time: `people`, `university.people`.
+
+## Packaged ontologies
+
+A larger ontology lists its packages after `bundles`, each with the location
+of its **package file**, relative to the ontology file:
+
+```tonto group=shop file=shop.tonto
+/// Products and who buys them.
+/// @namespace https://example.org/shop#
+ontology shop bundles
+    core from <core.tonto>
+    sales from <sales.tonto>
+```
+
+Each package file says which ontology it belongs to, so it reads on its own:
+
+```tonto group=shop file=core.tonto
+package core in shop
+
+kind Person
+kind Product
+```
+
+```tonto group=shop file=sales.tonto
+package sales in shop
+use core
+
+role Customer specializes core.Person
+
+relator Purchase {
+    @mediation [1..*] -- [1] (const) Customer
+    @mediation [0..*] -- [1] (const) Product
+}
+```
+
+An ontology file holds either declarations or packages, never both. Packages
+may also be written in the ontology file itself, after the header or its
+`bundles` list; those need no `in`.
+
+Do not create these files by hand. **Tonto: New Package...**,
+`tonto new package <name> --in=<ontology>` and MCP's `tonto_new` write the
+package file and its `bundles` entry together, splitting a one-file ontology
+first when needed. [Multi-file ontologies](/guides/multi-file-ontologies/)
+walks through it.
+
+## Packages are used
+
+Within one ontology a package reaches another only through `use`, even when
+both are in the same file. `use core` makes `core.Person` and `Person`
+available; `use commerce.sales as sales` adds a shorter qualifier.
+
+The packages of an ontology share one namespace: a class name is declared
+once per ontology, whether or not the packages use each other.
+
+## Ontologies are imported
+
+Another ontology is imported by the location of its ontology file, under an
+alias that qualifies its names:
+
+```tonto group=clients file=shop.tonto
+/// @namespace https://example.org/shop#
+ontology shop
+
+kind Person
+role Customer specializes Person
+kind Organization
+role Seller specializes Organization
+
+relator Sale {
+    @mediation [1..*] -- [1] (const) Customer
+    @mediation [1..*] -- [1] (const) Seller
+}
+```
+
+```tonto group=clients file=clients.tonto
+ontology clients
+import shop from <shop.tonto>
+
+/// An organization owned by its members.
+subkind Cooperative specializes shop.Organization
+```
+
+An importer sees the ontology's names, `shop.Customer`, never its packages:
+the shop may be split or merged without breaking anyone who imports it. A
+location may be a relative path or an `https://` URL. Remote ontologies are
+retrieved by `tonto fetch` (or **Tonto: Fetch Ontology Dependencies**) into
+a workspace cache; checking never goes to the network on its own.
+
+<Warning>
+`use` does not cross ontologies, and a package file is never imported.
+`import core`, naming a package, is the error `import-for-use`, whose repair
+writes `use core`. A `use` of another ontology's package is
+`cross-ontology-package-use`.
+</Warning>
+
+## The header's documentation
+
+The `///` lines above the `ontology` header describe the ontology. Besides
+prose and `@label`, four tags belong there and nowhere else:
+
+```tonto
+/// Who buys what.
+/// @label Sales
+/// @namespace https://w3id.org/shop/sales#
+/// @version 1.2.0
+/// @license https://creativecommons.org/licenses/by/4.0/
+/// @creator Ana Silva
+ontology sales
+
+kind Person
+```
+
+| Tag | Meaning |
+| --- | --- |
+| `@namespace` | Where the ontology's terms are published: an absolute IRI ending in `#` or `/`. Web publication and remote import need a hash namespace. |
+| `@version` | The ontology's version. |
+| `@license` | Its license, as an IRI. |
+| `@creator` | One creator per line; repeatable. |
+
+On a package these tags are ignored and reported as
+`ontology-tag-not-on-header`.
+
+## The workspace
+
+Which files are loaded together, and what `tonto.json` may say, is on
+[Workspaces and files](/workspace/). The complete account of ontologies,
+imports and publication is the
+[publication specification](https://github.com/nemo-ufes/tonto/blob/main/docs/ontology-publication.md).

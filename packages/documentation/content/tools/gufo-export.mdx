@@ -1,0 +1,76 @@
+---
+title: "gUFO export"
+description: "One gUFO-aligned OWL/Turtle document per ontology, with an optional snapshot layer and SHACL shapes."
+icon: "file-code"
+---
+
+tonto is an ontology language in its own right; OWL is one representation
+of a model, not a prerequisite for writing one. The gUFO export maps a
+checked ontology to [gUFO](https://nemo-ufes.github.io/gufo/), the
+lightweight OWL implementation of UFO.
+
+## Exporting
+
+In VS Code, run **Tonto: Export to gUFO...**. It lists the workspace's
+ontologies, each that can be exported already selected; from a file's context
+menu it exports that file's ontology. Each ontology is written beside its
+ontology file, named after the ontology: `sales.ttl` next to `sales.tonto`.
+
+From a terminal:
+
+```bash
+npx tonto gufo sales.tonto            # preview the Turtle on stdout
+npx tonto gufo sales.tonto --write    # write sales.ttl beside sales.tonto
+npx tonto gufo . --out-dir=build      # every ontology into one folder
+```
+
+The gUFO export checks the complete ontology first, and does not export one with
+errors.
+
+## The namespace
+
+Terms are published under the ontology's namespace, written above its header:
+
+```tonto
+/// @namespace https://w3id.org/shop/sales#
+ontology sales
+
+kind Person
+```
+
+An ontology with no `@namespace` is asked for one in the editor, which then
+writes it above the header. On the command line, `--namespace-iri=<iri>` is
+the same as writing it. Web publication and remote import need a hash
+namespace, ending in `#`; a slash namespace is accepted for a local preview.
+
+`@label`, prose, `@version`, `@license` and `@creator` above the header go
+into the exported ontology header.
+
+## One document per ontology
+
+Each ontology is its own Turtle document, with all its packages in its one
+namespace. Several ontologies are several documents; an imported ontology is
+referenced with `owl:imports`, never copied in.
+
+## The snapshot layer
+
+`--snapshot` (or **Export to gUFO with Snapshot Layer...**) also writes,
+beside each ontology, a module such as `sales.snapshot.ttl` with what holds
+at any one instant but not over a whole history -- the upper bounds of ends
+that can change, and the disjointness of phases -- and SHACL shapes that
+check a graph of current state against them.
+
+```bash
+npx tonto gufo sales.tonto --write --snapshot
+```
+
+`--direct-specializations` also writes the direct `rdfs:subClassOf` triples
+that [gufoshapes](https://github.com/nemo-ufes/gufoshapes) reads without
+inference.
+
+## The mapping
+
+What each construct becomes is specified, construct by construct, in the
+[tonto to gUFO mapping](https://github.com/nemo-ufes/tonto/blob/main/docs/gufo-mapping.md).
+It also records where this export differs from the earlier pipeline that
+legacy tonto used, which went through OntoUML JSON and `ontouml-js`.

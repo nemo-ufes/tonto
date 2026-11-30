@@ -1,0 +1,135 @@
+package research in university
+
+use core
+use institution
+use people
+
+// ---------------------------------------------------------------------------
+// Research groups
+// ---------------------------------------------------------------------------
+
+/// People who do research together on a common theme, such as a laboratory's
+/// team. A group is its members taken together, not a structure of parts
+/// with different functions.
+/// @label:pt-br Grupo de pesquisa
+/// @pt-br Pessoas que pesquisam juntas sobre um tema comum, como a equipe de
+/// um laboratório. Um grupo é seus membros tomados em conjunto, não uma
+/// estrutura de partes com funções diferentes.
+collective ResearchGroup {
+    name: string
+    theme: string
+    @membership [0..*] <>-- [2..*] (members) Person
+}
+
+/// The department a research group belongs to.
+/// @pt-br O departamento ao qual um grupo de pesquisa pertence.
+relation Department [1] -- hosts -- [0..*] ResearchGroup
+
+/// A professor while leading a research group.
+/// @label:pt-br Líder de grupo
+/// @pt-br Um professor enquanto lidera um grupo de pesquisa.
+role GroupLeader specializes Professor
+
+/// A research group while someone leads it.
+/// @label:pt-br Grupo liderado
+/// @pt-br Um grupo de pesquisa enquanto alguém o lidera.
+role LedGroup specializes ResearchGroup
+
+/// A professor's leadership of a research group.
+/// @label:pt-br Liderança
+/// @pt-br A liderança de um grupo de pesquisa por um professor.
+relator Leadership {
+    @begin startedOn: const date
+    @end endedOn: const date [0..1]
+    @mediation [1..*] -- [1] (const) GroupLeader
+    @mediation [1..*] -- [1] (const) LedGroup
+}
+
+@material relation GroupLeader [1..*] -- leads -- [1..*] LedGroup derivedFrom Leadership
+
+// ---------------------------------------------------------------------------
+// Research projects
+// ---------------------------------------------------------------------------
+
+/// A research group while carrying out a funded project.
+/// @label:pt-br Equipe de projeto
+/// @pt-br Um grupo de pesquisa enquanto executa um projeto financiado.
+role ProjectTeam specializes ResearchGroup
+
+/// Whoever pays for a research project: an agency, or a person who donates.
+/// Funders are people and organizations, which draw their identity from
+/// different kinds, so this is a non-sortal.
+/// @label:pt-br Financiador
+/// @pt-br Quem paga por um projeto de pesquisa: uma agência, ou uma pessoa que
+/// faz uma doação.
+roleMixin ProjectFunder of functional-complexes
+
+/// A funding agency while funding a research project.
+/// @label:pt-br Agência financiadora
+/// @pt-br Uma agência de fomento enquanto financia um projeto de pesquisa.
+role FundingAgencyFunder specializes FundingAgency, ProjectFunder
+
+/// A person while donating to a research project.
+/// @label:pt-br Doador
+/// @pt-br Uma pessoa enquanto faz doações a um projeto de pesquisa.
+role Donor specializes Person, ProjectFunder
+
+disjoint complete genset funderKinds where FundingAgencyFunder, Donor specializes ProjectFunder
+
+/// A funded research project: a group's commitment to investigate a
+/// question, and an agency's commitment to pay for it.
+/// @label:pt-br Projeto de pesquisa
+/// @pt-br Um projeto de pesquisa financiado: o compromisso de um grupo de
+/// investigar uma questão, e o de uma agência de pagar por isso.
+relator ResearchProject {
+    title: string
+    budget: number
+    @begin startedOn: const date
+    @end endedOn: const date [0..1]
+    @mediation [1..*] -- [1] (const) ProjectTeam
+    @mediation [1..*] -- [1..*] (const) ProjectFunder
+}
+
+@material relation ProjectTeam [1..*] -- isSponsoredBy -- [1..*] ProjectFunder derivedFrom ResearchProject
+
+// ---------------------------------------------------------------------------
+// Publications
+// ---------------------------------------------------------------------------
+
+/// A scholarly paper, from its first draft on.
+/// @label:pt-br Artigo
+/// @pt-br Um artigo científico, desde seu primeiro rascunho.
+kind Paper {
+    title: string
+    doi: string [0..1]
+}
+
+/// A paper not yet published.
+/// @label:pt-br Artigo inédito
+/// @pt-br Um artigo ainda não publicado.
+phase Manuscript specializes Paper
+
+/// A paper that has been published.
+/// @label:pt-br Artigo publicado
+/// @pt-br Um artigo que já foi publicado.
+phase PublishedPaper specializes Paper
+
+disjoint complete genset publicationStatus where Manuscript, PublishedPaper specializes Paper
+
+/// A paper was published in a journal or the proceedings of a conference.
+/// @label:pt-br Publicação
+/// @pt-br Um artigo foi publicado em um periódico ou nos anais de uma
+/// conferência.
+event PaperPublication {
+    @begin publishedOn: const date
+    @end indexedOn: const date
+    venue: const string
+}
+
+@change relation Paper (const) [1] -- wasPublishedIn -- [0..1] (addOnly) PaperPublication
+@participation relation Person (const) [1..*] -- published -- [0..*] (addOnly) PaperPublication
+
+/// A person who has published at least one paper.
+/// @label:pt-br Autor publicado
+/// @pt-br Uma pessoa que já publicou ao menos um artigo.
+historicalRole PublishedAuthor specializes Person derivedFrom Person.published

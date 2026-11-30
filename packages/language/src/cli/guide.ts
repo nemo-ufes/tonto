@@ -160,7 +160,7 @@ alias that qualifies its names:
 
     ontology clients
     import shop from <https://example.org/shop.tonto>
-    subkind PreferredCustomer specializes shop.Customer
+    role PreferredCustomer specializes shop.Customer
 
 An importer sees the ontology's names, not its packages: \`shop.Customer\`,
 however \`shop\` is divided. A \`use\` cannot reach a package of another

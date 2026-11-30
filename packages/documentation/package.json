@@ -1,0 +1,53 @@
+{
+  "name": "tonto-documentation",
+  "private": true,
+  "type": "module",
+  "description": "The tonto documentation site: written pages beside reference pages generated from tonto-language.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "reference": "node scripts/reference.mjs",
+    "examples": "node scripts/check-examples.mjs",
+    "dev": "npm run reference && next dev",
+    "build": "npm run reference && npm run examples && next build && npm run links",
+    "links": "node scripts/check-links.mjs",
+    "diagrams": "node scripts/diagrams.mjs",
+    "check": "npm run build",
+    "preview": "npx serve out",
+    "typecheck": "npm run reference && tsc --noEmit"
+  },
+  "dependencies": {
+    "@radix-ui/react-dialog": "^1.1.15",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "github-slugger": "^2.0.0",
+    "lucide-react": "^0.468.0",
+    "mermaid": "^11.4.1",
+    "next": "15.5.9",
+    "next-mdx-remote": "^5.0.0",
+    "next-themes": "^0.4.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "rehype-slug": "^6.0.0",
+    "rehype-stringify": "^10.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.1",
+    "tailwind-merge": "^2.6.0",
+    "unified": "^11.0.5",
+    "unist-util-visit": "^5.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/hast": "^3.0.4",
+    "@types/node": "^22.0.0",
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7",
+    "tailwindcss": "^4.0.0",
+    "tonto-language": "*",
+    "typescript": "^5.7.2"
+  }
+}
