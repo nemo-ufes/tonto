@@ -434,6 +434,8 @@ which is whether the edit was a step backwards.
     npm run build     # regenerates the Langium grammar, then builds all packages
     npm test
     npm run lint
+    npm run docs:dev               # the documentation site, after npm run build
+    npm run docs:build             # static site in packages/documentation/out
     npm run test:vscode            # the extension in a real VS Code (downloads one)
     npm run test:gufo-conformance  # uses robot on PATH, or ROBOT_JAR and Java
     npm run versions:check         # CLI, extension, MCP and lockfile agree
@@ -483,7 +485,29 @@ for the complete workflow and recovery notes.
 | `packages/language` | grammar, validation, LSP services, `tonto` CLI |
 | `packages/extension` | the VS Code extension |
 | `packages/mcp` | the MCP server |
+| `packages/documentation` | the documentation site: written pages in `content/`, reference pages read from `tonto-language` |
 | `packages/language/test/fixtures/models/` | vendored example models for parsing, formatting, validation and gUFO conformance tests |
+
+### The documentation site
+
+`packages/documentation` is a static Next.js site. Its written pages are the
+MDX files under `content/`, listed in `docs.json`. What the language already
+knows is not written there: the guide, the rule and pattern catalogs, the
+stereotype tables and the legacy renames are read from the built
+`tonto-language` by `scripts/reference.mjs` and rendered by
+`components/reference.tsx`. Build the language before the site.
+
+`npm run docs:build` validates every ```` ```tonto ```` block of every page
+(`scripts/check-examples.mjs`; the words after `tonto` -- `warns`,
+`invalid`, `fragment`, `group=`, `file=` -- say how) and every internal link
+of the output. A page that teaches a model is held to the same checks as the
+model.
+
+`examples/` holds whole example workspaces (the packaged university
+ontology), shown on the pages file by file with `<ModelFile>` and validated
+with nothing reported. Their diagrams in `public/images/examples/` come from
+the `views/` beside them; after changing an example, redraw them with
+`npm run diagrams --workspace=tonto-documentation`, which needs `tonto-view`.
 
 ### Agent tools, defined once
 

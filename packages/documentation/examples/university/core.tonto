@@ -1,0 +1,77 @@
+package core in university
+
+// ---------------------------------------------------------------------------
+// People and organizations
+// ---------------------------------------------------------------------------
+
+/// A human being.
+/// @label:pt-br Pessoa
+/// @pt-br Um ser humano.
+kind Person {
+    name: string
+    email: string [0..1]
+    @begin birthDate: const date
+    @end deathDate: const date [0..1]
+}
+
+/// A social entity constituted to pursue some purpose, such as a university,
+/// a company or a funding agency.
+/// @label:pt-br Organização
+/// @pt-br Uma entidade social constituída para um propósito, como uma
+/// universidade, uma empresa ou uma agência de fomento.
+kind Organization {
+    legalName: string
+    @begin foundedOn: const date
+}
+
+/// An organization that teaches, does research and confers degrees.
+/// @label:pt-br Universidade
+/// @pt-br Uma organização que ensina, pesquisa e confere graus acadêmicos.
+subkind University specializes Organization
+
+/// An organization that produces goods or services for profit.
+/// @label:pt-br Empresa
+/// @pt-br Uma organização que produz bens ou serviços com fins lucrativos.
+subkind Company specializes Organization
+
+/// An organization that funds research and studies, such as a national
+/// research council.
+/// @label:pt-br Agência de fomento
+/// @pt-br Uma organização que financia pesquisa e estudos, como um conselho
+/// nacional de pesquisa.
+subkind FundingAgency specializes Organization
+
+disjoint genset organizationKinds where University, Company, FundingAgency specializes Organization
+
+// ---------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------
+
+/// A postal location.
+/// @label:pt-br Endereço
+/// @pt-br Uma localização postal.
+datatype Address {
+    street: const string
+    number: const string [0..1]
+    city: const string
+    state: const string
+    postalCode: const string [0..1]
+}
+
+/// The level of a degree a program leads to.
+/// @label:pt-br Nível de grau
+/// @pt-br O nível do grau a que um curso conduz.
+enum DegreeLevel {
+    bachelor,
+    master,
+    doctorate
+}
+
+/// The part of the academic year a term falls in.
+/// @label:pt-br Semestre do ano
+/// @pt-br A parte do ano acadêmico em que um período letivo cai.
+enum TermSeason {
+    first,
+    second,
+    summer
+}

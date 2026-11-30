@@ -1,0 +1,114 @@
+package teaching in university
+
+use core
+use institution
+use programs
+use people
+
+// ---------------------------------------------------------------------------
+// Course offerings
+// ---------------------------------------------------------------------------
+
+/// A course while it is offered in some term.
+/// @label:pt-br Disciplina ofertada
+/// @pt-br Uma disciplina enquanto ofertada em algum período letivo.
+role OfferedCourse specializes Course
+
+/// A professor while teaching a course offering.
+/// @label:pt-br Docente
+/// @pt-br Um professor enquanto ministra uma turma.
+role Instructor specializes Professor
+
+/// A student while attending at least one course offering.
+/// @label:pt-br Aluno de turma
+/// @pt-br Um estudante enquanto cursa ao menos uma turma.
+role Attendee specializes Student
+
+/// One term's offering of a course, with who teaches it and who attends.
+/// More students may join it during the term, and none is taken out of its
+/// history.
+/// @label:pt-br Turma
+/// @pt-br A oferta de uma disciplina em um período letivo, com quem a
+/// ministra e quem a cursa. Outros estudantes podem entrar durante o período,
+/// e nenhum é retirado de sua história.
+relator CourseOffering {
+    year: const number
+    season: const TermSeason
+    seats: number
+    @mediation [1..*] -- [1] (const) OfferedCourse
+    @mediation [1..*] -- [1..*] (addOnly) Instructor
+    @mediation [1..*] -- [1..*] (addOnly) Attendee
+}
+
+@material relation Instructor [1..*] -- teaches -- [1..*] OfferedCourse derivedFrom CourseOffering
+@material relation Attendee [1..*] -- takes -- [1..*] OfferedCourse derivedFrom CourseOffering
+
+// ---------------------------------------------------------------------------
+// Teaching as it unfolds
+// ---------------------------------------------------------------------------
+
+/// The teaching of a course offering over a term, made of the lectures given
+/// so far.
+/// @label:pt-br Ministração da turma
+/// @pt-br O ensino de uma turma ao longo de um período letivo, feito das aulas
+/// dadas até agora.
+process CourseDelivery {
+    @begin startedOn: const date
+    @end finishedOn: const date [0..1]
+    @constitution (const) [1] -- [1..*] (addOnly lectures) Lecture
+}
+
+/// A course delivery still under way.
+/// @label:pt-br Turma em andamento
+/// @pt-br Uma ministração de turma ainda em curso.
+phase OngoingDelivery specializes CourseDelivery
+
+/// A course delivery whose last lecture has been given.
+/// @label:pt-br Turma encerrada
+/// @pt-br Uma ministração de turma cuja última aula já foi dada.
+phase ConcludedDelivery specializes CourseDelivery
+
+disjoint complete genset deliveryStatus where OngoingDelivery, ConcludedDelivery specializes CourseDelivery
+
+/// The offering a course delivery carries out.
+/// @pt-br A turma que uma ministração realiza.
+@manifestation relation CourseOffering (const) [1] -- isCarriedOutIn -- [0..1] (addOnly) CourseDelivery
+
+@participation relation Person (addOnly) [1..*] -- teachesIn -- [0..*] (addOnly) CourseDelivery
+
+/// A class meeting of a course delivery, in a room, on one day.
+/// @label:pt-br Aula
+/// @pt-br Um encontro de uma turma, em uma sala, em um dia.
+event Lecture {
+    @begin startedAt: const datetime
+    @end endedAt: const datetime
+    topic: const string [0..1]
+}
+
+@participation relation Person (const) [1..*] -- attended -- [0..*] (addOnly) Lecture
+@historicalDependence relation Lecture (addOnly) [0..*] -- tookPlaceIn -- [1] (const) Room
+
+// ---------------------------------------------------------------------------
+// Assessment
+// ---------------------------------------------------------------------------
+
+/// An exam of a course offering, taken by its students at the same time.
+/// @label:pt-br Prova
+/// @pt-br Uma prova de uma turma, feita por seus estudantes ao mesmo tempo.
+event Exam {
+    @begin startedAt: const datetime
+    @end endedAt: const datetime
+    @participational (const) [1] <>-- [2..*] (const sittings) ExamSitting
+}
+
+/// One student's part of an exam: the answers they wrote, and the score
+/// those answers earned.
+/// @label:pt-br Realização da prova
+/// @pt-br A parte de um estudante em uma prova: as respostas que escreveu e a
+/// nota que elas obtiveram.
+event ExamSitting {
+    score: const number [0..1]
+}
+
+@participation relation Person (const) [1] -- satExam -- [0..*] (addOnly) ExamSitting
+@historicalDependence relation Exam (addOnly) [0..*] -- assessed -- [1] (const) CourseOffering

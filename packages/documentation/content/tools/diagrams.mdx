@@ -1,0 +1,64 @@
+---
+title: "Diagrams"
+description: "Tonto Visualizer: an OntoUML diagram drawn from the text as you type, and arranged by hand."
+icon: "network"
+---
+
+Diagrams are drawn by a separate project,
+[Tonto Visualizer](https://github.com/nemo-ufes/tonto-visualizer), from the
+same `.tonto` text. The model is the source of truth; a diagram is a view of
+it, and editing the diagram changes the view, never the model.
+
+## In VS Code
+
+Install
+[Tonto Visualizer](https://marketplace.visualstudio.com/items?itemName=nemo-ufes.tonto-visualizer)
+beside the tonto extension. It redraws as you type, keeps the last valid
+diagram while the model has errors, and leaves elements where you dragged
+them when the model changes.
+
+| Command | What it does |
+| --- | --- |
+| **Open Diagram** | The diagram of the current file. |
+| **Open Workspace Diagram** | The diagram of the whole workspace. |
+| **Arrange Diagram Automatically** | Lays out what you have not placed by hand. |
+| **Save Diagram as Named View** | Copies the current content and arrangement to a `.tontoview` file, such as `views/employment.core-taxonomy.tontoview`. |
+| **Open Diagram View** | Switches between a model's default and named views. |
+| **Export Diagram as SVG** / **as PNG** | Writes the picture. |
+
+An ontology file with a `bundles` list is drawn as a UML package diagram;
+double-click a package to open its class diagram. Renaming or moving a model
+in VS Code takes its views along.
+
+The notation covers stereotypes, attributes, datatypes, enumerations,
+generalizations and generalization sets, relations, multiplicities, end
+names, whole-part diamonds, `instanceOf` and `derivedFrom`.
+
+## From a terminal
+
+```bash
+npm install --global @nemo-ufes/tonto-visualizer-cli
+tonto-view model.tonto --svg > model.svg
+```
+
+Without `--svg`, `tonto-view` prints the diagram's view model as JSON. Some
+options:
+
+| Option | Effect |
+| --- | --- |
+| `--view <file>` | Render a saved `.tontoview` arrangement. |
+| `--routing straight\|curved\|orthogonal` | How edges are drawn. |
+| `--direction DOWN\|RIGHT` | Layout direction. |
+| `--taxonomy-only` / `--partonomy-only` | Only inheritance, or only whole-part and constitution. |
+| `--package <name>` | Restrict the view to a package; repeatable. |
+| `--no-external`, `--no-datatypes` | Leave out elements of other packages, or datatypes and enumerations. |
+| `--dark` | The dark theme. |
+
+Run `tonto-view --help` for the options of the installed version.
+
+<Note>
+Legacy tonto drew diagrams with PlantUML and with a Sprotty view inside the
+language extension, and saved layouts in `.tontodiagram` files. Tonto
+Visualizer replaces all three, with no PlantUML, Graphviz or rendering
+server involved.
+</Note>

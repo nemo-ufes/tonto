@@ -1,0 +1,114 @@
+package institution in university
+
+use core
+
+// ---------------------------------------------------------------------------
+// Structure
+// ---------------------------------------------------------------------------
+
+/// A part of a university responsible for a field of study, such as the
+/// department of computer science.
+/// @label:pt-br Departamento
+/// @pt-br Uma parte da universidade responsável por uma área de estudo, como
+/// o departamento de ciência da computação.
+kind Department {
+    name: string
+    acronym: string [0..1]
+}
+
+/// A site where a university works, with its buildings.
+/// @label:pt-br Campus
+/// @pt-br Um local onde a universidade funciona, com seus prédios.
+kind Campus {
+    name: string
+    address: Address
+    @componenthood [1] <>-- [2..*] (buildings) Building
+}
+
+/// The departments a university is made of.
+/// @pt-br Os departamentos de que uma universidade é feita.
+@componenthood relation University [1] <>-- hasDepartment -- [1..*] (departments) Department
+
+/// The campuses a university works on.
+/// @pt-br Os campi em que uma universidade funciona.
+@componenthood relation University [1] <>-- hasCampus -- [1..*] (campuses) Campus
+
+/// A building on a campus.
+/// @label:pt-br Prédio
+/// @pt-br Um prédio de um campus.
+kind Building {
+    name: string
+    @componenthood [1] <>-- [2..*] (rooms) Room
+}
+
+/// A room of a building.
+/// @label:pt-br Sala
+/// @pt-br Uma sala de um prédio.
+kind Room {
+    code: string
+    capacity: number
+}
+
+/// A room furnished for teaching a class.
+/// @label:pt-br Sala de aula
+/// @pt-br Uma sala mobiliada para ministrar aulas.
+subkind Classroom specializes Room
+
+/// A room equipped for experiments and practical work.
+/// @label:pt-br Laboratório
+/// @pt-br Uma sala equipada para experimentos e trabalho prático.
+subkind Laboratory specializes Room
+
+/// A room with tiered seating for large audiences.
+/// @label:pt-br Auditório
+/// @pt-br Uma sala com assentos escalonados para grandes plateias.
+subkind LectureHall specializes Room
+
+disjoint genset roomKinds where Classroom, Laboratory, LectureHall specializes Room
+
+/// The department that keeps a laboratory.
+/// @pt-br O departamento que mantém um laboratório.
+relation Department [1] -- keeps -- [0..*] Laboratory
+
+// ---------------------------------------------------------------------------
+// Partnerships
+// ---------------------------------------------------------------------------
+
+/// An organization while it cooperates with a university, whatever its kind.
+/// Every partner is an organization, so this is a role of `Organization`;
+/// a non-sortal would claim to span identities it does not.
+/// @label:pt-br Parceiro acadêmico
+/// @pt-br Uma organização enquanto coopera com uma universidade, qualquer que
+/// seja seu tipo.
+role AcademicPartner specializes Organization
+
+/// A university while it cooperates with another one.
+/// @label:pt-br Universidade parceira
+/// @pt-br Uma universidade enquanto coopera com outra.
+role PartnerUniversity specializes University, AcademicPartner
+
+/// A company while it cooperates with a university.
+/// @label:pt-br Empresa parceira
+/// @pt-br Uma empresa enquanto coopera com uma universidade.
+role PartnerCompany specializes Company, AcademicPartner
+
+disjoint complete genset partnerKinds where PartnerUniversity, PartnerCompany specializes AcademicPartner
+
+/// A university while it holds a cooperation agreement.
+/// @label:pt-br Universidade conveniada
+/// @pt-br Uma universidade enquanto mantém um acordo de cooperação.
+role CooperatingUniversity specializes University
+
+/// An agreement under which a partner cooperates with a university in
+/// teaching or research.
+/// @label:pt-br Acordo de cooperação
+/// @pt-br Um acordo pelo qual um parceiro coopera com uma universidade em
+/// ensino ou pesquisa.
+relator CooperationAgreement {
+    @begin signedOn: const date
+    @end expiredOn: const date [0..1]
+    @mediation [1..*] -- [1] (const) CooperatingUniversity
+    @mediation [1..*] -- [1] (const) AcademicPartner
+}
+
+@material relation CooperatingUniversity [1..*] -- cooperatesWith -- [1..*] AcademicPartner derivedFrom CooperationAgreement

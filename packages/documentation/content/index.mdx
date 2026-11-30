@@ -1,0 +1,75 @@
+---
+title: "tonto"
+description: "A textual language for well-founded ontology models, grounded in the Unified Foundational Ontology."
+icon: "home"
+---
+
+tonto is a textual ontology modeling language. It brings the way software is
+written today -- plain text, version control, an editor that answers as you
+type -- to ontology-based conceptual modeling. A model is a `.tonto` file that
+any text editor can open; the tools add validation, repairs, completion,
+refactoring and export on top.
+
+The language puts the distinctions of the Unified Foundational Ontology (UFO,
+ISO/IEC DIS 21838-5) into its keywords. Writing `kind`, `role` or `relator`
+is a claim about identity, rigidity and dependence, and the checks read it
+that way: a role with nothing to found it, or a rigid type under an
+anti-rigid one, is reported where it is written, with what to write instead.
+
+```tonto
+/// People and their employment.
+ontology people
+
+/// A person, in the everyday sense.
+kind Person
+
+/// A person employed by an organization.
+role Employee specializes Person
+
+/// An organization of people.
+kind Organization
+
+/// An organization that employs people.
+role Employer specializes Organization
+
+/// The employment binding an employee and an organization.
+relator Employment {
+    @mediation [1..*] -- [1] (const) Employee
+    @mediation [1..*] -- [1] (const) Employer
+}
+
+@material relation Employee [1..*] -- worksFor -- [1..*] Employer derivedFrom Employment
+```
+
+The name is a backronym for *t*extual *onto*logies. It also means "silly" in
+Portuguese, and the wordplay is intentional: serious ontologies, seriously
+fun.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart/">
+    Install the extension and write a first ontology in a few minutes.
+  </Card>
+  <Card title="Language" icon="braces" href="/language/overview/">
+    Ontologies and packages, classes, relations, parthood, events and time.
+  </Card>
+  <Card title="Rules and patterns" icon="badge-check" href="/modeling/checks-and-repairs/">
+    What the checks report, why, and validated models to write instead.
+  </Card>
+  <Card title="Coming from legacy tonto" icon="repeat" href="/guides/migrating-from-legacy/">
+    What changed since the 0.4 line, and how to convert an older model.
+  </Card>
+</CardGroup>
+
+## What the toolchain gives you
+
+| Tool | What it does |
+| --- | --- |
+| [VS Code extension](/tools/vscode-extension/) | Problems with quick fixes, completion narrowed to what is admissible, hover, rename across files, formatting, a pattern catalog, gUFO export, and agent tools. No Node.js installation needed. |
+| [`tonto` CLI](/tools/cli/) | The same language implementation in a terminal: `check`, `--fix`, `format`, `guide`, `rules`, `patterns`, `explain`, `gufo`. |
+| [gUFO export](/tools/gufo-export/) | One gUFO-aligned OWL/Turtle document per ontology, with an optional snapshot layer and SHACL shapes. |
+| [Tonto Visualizer](/tools/diagrams/) | An OntoUML diagram drawn from the text as you type it, and arranged by hand. |
+| [Agent tools](/tools/agents/) | Twenty tools over MCP and VS Code's language-model API, so Codex, Claude Code and other agents model with the same checks you do. |
+
+This site was built with tonto-language <Version />. Its language guide, its
+<RuleCount /> rules and its <PatternCount /> patterns are read from that
+version, not copied from it.

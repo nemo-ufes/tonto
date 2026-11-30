@@ -1,0 +1,97 @@
+---
+title: "Agents"
+description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty tools over MCP."
+icon: "bot"
+---
+
+tonto was designed from the start for LLM-based agents as well as people.
+Both benefit from the same things: an explicit text, clear rules, fast
+feedback, and repairs stated as edits. An agent working on a model gets the
+same checks, repairs and catalogs that the editor shows you.
+
+## Setting up a workspace
+
+In VS Code, run **Tonto: Set Up Codex and Claude in Workspace**. It writes:
+
+- a tonto block in `AGENTS.md`, with the modeling instructions, and
+  `CLAUDE.md` importing it;
+- the bundled tonto MCP server in `.mcp.json` (Claude Code) and
+  `.codex/config.toml` (Codex);
+- a Claude Code hook in `.claude/settings.json` that validates each edited
+  `.tonto` file and answers with its errors.
+
+Existing instructions and other MCP servers are preserved. **New
+Ontology...** offers the same setup in a folder that has none, unless
+`tonto.agents.setUpOnCreate` is off.
+
+Without the editor, `tonto init` sets a folder up with the CLI instead: the
+instructions, `CLAUDE.md`, and the hook run as `tonto hook`, plus a one-file
+ontology when the folder has no model yet. It registers no MCP server.
+
+<Tip>
+Instructions to validate can be forgotten; a hook cannot. With the hook in
+place, an agent that writes an invalid model sees the errors on its next
+turn.
+</Tip>
+
+## The loop an agent follows
+
+1. Read the language first: `tonto guide`, or the `tonto_guide` tool.
+2. Write, then check: `tonto check model.tonto --json`, or `tonto_validate`
+   for a draft that is not on disk yet.
+3. Apply what a rule forces (`--fix`, `tonto_repair`), and choose where a
+   rule offers a choice (`tonto_apply`).
+4. Reach for a pattern before inventing a shape (`tonto patterns`).
+5. Ask instead of experimenting: `tonto explain`, `tonto_explain`.
+6. Format before handing the work back.
+
+## The tools
+
+The same twenty tools are registered over MCP and as VS Code language-model
+tools, from one definition:
+
+| Tool | What it answers |
+| --- | --- |
+| `tonto_version` | The version this host runs. |
+| `tonto_guide` | The language on one page. |
+| `tonto_validate` | Diagnostics for text or files, each with its repairs. |
+| `tonto_repair` | Every repair its rule forces, applied at once. |
+| `tonto_apply` | One repair, chosen by code, title, line and column. |
+| `tonto_complete` | What may be written at a position. |
+| `tonto_diff` | What an edit introduced, resolved and left. |
+| `tonto_digest` | The model read for review: ultimate sortals, what each relator binds, what is unsaid. |
+| `tonto_hold` | A draft held beside the others, so imports resolve before anything is on disk. |
+| `tonto_rules` | What a code means, with the smallest model that trips it. |
+| `tonto_patterns` | What to write, where the rules say what not to. |
+| `tonto_explain` | May X specialize Y, and if not, which principle refuses it. |
+| `tonto_format` | The model laid out canonically. |
+| `tonto_ast` | The parsed model as JSON, documentation included. |
+| `tonto_gufo` | The gUFO Turtle, previewed or written beside each ontology file. |
+| `tonto_ontologies` | The workspace's ontologies. |
+| `tonto_new` | A new one-file ontology, or a package added to one. |
+| `tonto_split` | A one-file ontology split into its ontology file and package file. |
+| `tonto_fetch` | Imported ontologies retrieved into the workspace cache. |
+| `tonto_tables` | The tables the checks read. |
+
+The modeling tools return proposed text or edits; they do not rewrite
+`.tonto` files on their own. `tonto_new` and `tonto_split` write new files
+when called and never replace one; `tonto_gufo` writes Turtle only when asked
+to.
+
+Over MCP, four resources carry the reading -- `tonto://guide`,
+`tonto://rules`, `tonto://patterns`, `tonto://tables` -- and two prompts,
+`draft` and `review`, carry the workflow.
+
+## Running the MCP server yourself
+
+The extension's setup points Codex and Claude Code at the server it bundles.
+For another MCP client, start the server from a
+[source checkout](https://github.com/nemo-ufes/tonto) with the workspace
+directory:
+
+```bash
+npx tonto-mcp /path/to/models
+npx tonto-mcp /path/to/models --anti-patterns
+```
+
+`--anti-patterns` turns on the advisory rules, which is what a review wants.

@@ -1,0 +1,72 @@
+---
+title: "Installation"
+description: "The VS Code extension, the optional CLI, and the diagram extension."
+icon: "download"
+---
+
+## The VS Code extension
+
+You need desktop [Visual Studio Code](https://code.visualstudio.com/) 1.95 or
+later, and nothing else. VS Code runs the extension on its own internal
+Node.js; you do not install Node.js, npm, the CLI or an MCP server to edit
+models or to use tonto with agents.
+
+### From the Marketplace
+
+Open the **Extensions** view, search for **tonto**, and install the extension
+published by **nemo-ufes**, or open the
+[Marketplace listing](https://marketplace.visualstudio.com/items?itemName=nemo-ufes.tonto-vscode).
+From a terminal:
+
+```bash
+code --install-extension nemo-ufes.tonto-vscode
+```
+
+### From a VSIX file
+
+In the **Extensions** view, open the **Views and More Actions** (`...`) menu,
+choose **Install from VSIX...**, and select `tonto-VERSION.vsix`. Or:
+
+```bash
+code --install-extension ./tonto-VERSION.vsix
+```
+
+After installation VS Code opens **Get started with tonto**. Run
+**Tonto: Get Started** to return to it.
+
+## Tonto Visualizer
+
+Diagrams are drawn by a separate extension,
+[Tonto Visualizer](https://marketplace.visualstudio.com/items?itemName=nemo-ufes.tonto-visualizer),
+which also provides the `tonto-view` command for SVG output. See
+[Diagrams](/tools/diagrams/).
+
+## The standalone CLI (optional)
+
+The `tonto` command is published in the `tonto-language` npm package and
+needs Node.js 22 or later. The extension does not use it.
+
+```bash
+npm install --global tonto-language
+tonto --version
+tonto guide
+```
+
+To pin a version in a model project:
+
+```bash
+npm install --save-dev tonto-language
+npx tonto check model.tonto
+```
+
+## Updating
+
+Marketplace installations update with VS Code's extension updates. When
+tonto next activates it also refreshes the MCP runtime used by existing Codex
+and Claude Code configurations; start a new agent chat to load new tools.
+
+<Note>
+The extension and the CLI share one implementation and one version number.
+A model that validates in the editor validates with the CLI of the same
+version.
+</Note>

@@ -73,3 +73,19 @@ jobs:
           name: tonto-vsix
           path: packages/extension/tonto.vsix
           retention-days: 14
+
+  # The documentation site, built from the language it documents: its guide,
+  # rules and patterns are read from tonto-language, every tonto block in its
+  # pages is validated, and every internal link must resolve.
+  docs:
+    name: Documentation site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run docs:build

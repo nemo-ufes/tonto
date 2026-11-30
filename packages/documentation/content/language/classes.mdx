@@ -1,0 +1,168 @@
+---
+title: "Classes and natures"
+description: "Class stereotypes, what each one classifies, and which may specialize which."
+icon: "shapes"
+---
+
+A class declaration is a stereotype, a name, optionally what it classifies
+and what it specializes, and optionally a body:
+
+```tonto fragment
+stereotype Name of natures (instanceOf HigherOrderType) specializes A, B {
+    attributes and relations
+}
+```
+
+The stereotype is the modeling claim. `kind Person` says that `Person`
+supplies its instances' identity and that nothing stops being a person while
+it exists; `role Student specializes Person` says a person may start and stop
+being a student, because of a relationship.
+
+## The stereotypes
+
+This table is read from the tables the validator consults:
+
+<StereotypeTable />
+
+`class` states nothing about identity or rigidity. Use it with `of` to say at
+least what it classifies, when nothing more is known.
+
+`mode` still parses, but is deprecated: an ultimate sortal says how its
+instances are individuated, and one word for intrinsic and extrinsic modes
+says it of neither. Write `intrinsicMode` or `extrinsicMode`, or a
+`category of intrinsic-modes, extrinsic-modes` to speak across both.
+`deprecated-stereotype` offers the reading the model supports.
+
+## Sortality
+
+- An **ultimate sortal** (`kind`, `collective`, `quantity`, `relator`,
+  `quality`, `intrinsicMode`, `extrinsicMode`, `event`, `situation`,
+  `process`, `type`, `abstractum`) supplies a principle of identity and tops
+  its lineage. It specializes no other sortal.
+- A **base sortal** (`subkind`, `role`, `phase`, `historicalRole`) carries the
+  identity of exactly one ultimate sortal above it.
+- A **non-sortal** (`category`, `mixin`, `roleMixin`, `phaseMixin`,
+  `historicalRoleMixin`) generalizes over sortals that may have different
+  identities, and carries none of its own.
+
+```tonto
+kind Person
+kind Organization
+
+/// Anything that can act intentionally.
+category Agent of functional-complexes
+
+subkind Man specializes Person, Agent
+subkind Woman specializes Person, Agent
+disjoint complete genset bySex where Man, Woman specializes Person
+```
+
+## Natures: what a class classifies
+
+Every class classifies individuals of some **ontological nature**:
+
+| Nature | Ultimate sortal |
+| --- | --- |
+| `functional-complexes` | `kind` |
+| `collectives` | `collective` |
+| `quantities` | `quantity` |
+| `relators` | `relator` |
+| `intrinsic-modes` | `intrinsicMode` |
+| `extrinsic-modes` | `extrinsicMode` |
+| `qualities` | `quality` |
+| `events` | `event` |
+| `situations` | `situation` |
+| `processes` | `process` |
+| `types` | `type` |
+| `abstract-individuals` | `abstractum` |
+
+`objects` abbreviates `functional-complexes, collectives, quantities`.
+
+A sortal's nature follows from its ultimate sortal. A non-sortal states it
+with `of`, because nothing else can: `category Agent` with no `of` may
+classify events and values as readily as people, and no check could tell a
+misuse of it from a use. `non-sortal-natures-unstated` offers the clause read
+off what is beneath it. A class that really spans natures lists them:
+`category Participant of functional-complexes, collectives`.
+
+## Rigidity
+
+- **Rigid** (`kind`, `subkind`, `category`, and the ultimate sortals): an
+  instance is one for as long as it exists.
+- **Anti-rigid** (`role`, `phase`, `historicalRole`, `roleMixin`,
+  `phaseMixin`, `historicalRoleMixin`): an instance may cease to be one and
+  remain the same individual.
+- **Semi-rigid** (`mixin`): essential to some instances, accidental to others.
+
+A `phase` holds for intrinsic reasons, such as age; a `role` for relational
+ones, such as an employment. A `historicalRole` holds because something
+happened, and never lapses. See [Events and time](/language/events-and-time/).
+
+## What may specialize what
+
+Six principles decide every case. The validator derives each answer from
+them rather than from a list:
+
+1. A non-sortal takes no identity from a sortal.
+2. A rigid or semi-rigid type does not sit under an anti-rigid one.
+3. An ultimate sortal tops its lineage: it specializes no sortal.
+4. The two must share an ontological nature.
+5. Among anti-rigid types, an intrinsic condition cannot narrow one that
+   depends on something else: a `phase` or `phaseMixin` narrows only another
+   intrinsic type, while a `role`, `roleMixin`, `historicalRole` or
+   `historicalRoleMixin` may narrow any anti-rigid type.
+6. Anti-rigidity needs an individual that can change: an endurant, or a
+   process, whose constitution varies in time.
+
+Ask without writing a model:
+
+```bash
+npx tonto explain role phase
+npx tonto explain phase role
+```
+
+The first answers "Yes"; the second "No", naming principle 5. The exit
+status is the answer: 0 for yes, 1 for no.
+
+```tonto invalid
+kind Person
+role Student specializes Person
+
+/// A rigid type under an anti-rigid one: every man would have to stay a student.
+subkind Man specializes Student
+```
+
+## Roles need a relationship
+
+A role holds while a relationship does, so something must found it. Name
+the relator that mediates it:
+
+```tonto
+kind Person
+kind University
+role Student specializes Person
+role School specializes University
+
+relator Enrollment {
+    @mediation [1..*] -- [1] (const) Student
+    @mediation [1..*] -- [1] (const) School
+}
+```
+
+A role nothing mediates is reported as `role-without-relator`, whose repair
+offers `phase` for the case where the condition was intrinsic after all. A
+subkind that a relator mediates is `subkind-founded-on-relator`: rigid
+means always, and mediated means while the relationship stands.
+
+## Phases come in partitions
+
+```tonto
+kind Person
+phase Child specializes Person
+phase Adult specializes Person
+disjoint complete genset lifeStages where Child, Adult specializes Person
+```
+
+At least two phases, in a `disjoint complete` generalization set that holds
+phases and nothing else. A single phase is only a hint, `lone-phase`: the one
+it alternates with may simply not have been written yet.

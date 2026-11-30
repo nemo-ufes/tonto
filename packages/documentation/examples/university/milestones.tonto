@@ -1,0 +1,119 @@
+package milestones in university
+
+use core
+use programs
+use people
+
+// ---------------------------------------------------------------------------
+// Admission and the end of an enrollment
+// ---------------------------------------------------------------------------
+
+/// A person was admitted to a program, which began their enrollment.
+/// @label:pt-br Admissão
+/// @pt-br Uma pessoa foi admitida em um curso, o que deu início à sua
+/// matrícula.
+event Admission {
+    @begin occurredOn: const date
+    @end concludedOn: const date
+}
+
+@creation relation Enrollment (const) [1] -- wasCreatedIn -- [1] (const) Admission
+@participation relation Person (const) [1] -- wasAdmittedIn -- [0..*] (addOnly) Admission
+
+/// An enrollment came to an end.
+/// @label:pt-br Encerramento de matrícula
+/// @pt-br Uma matrícula chegou ao fim.
+event EnrollmentClosure {
+    @begin occurredOn: const date
+    @end concludedOn: const date
+}
+
+/// The student left the program before completing it.
+/// @label:pt-br Desligamento
+/// @pt-br O estudante deixou o curso antes de concluí-lo.
+subkind Withdrawal specializes EnrollmentClosure {
+    reason: const string [0..1]
+}
+
+/// The student completed every requirement of the program.
+/// @label:pt-br Conclusão
+/// @pt-br O estudante cumpriu todos os requisitos do curso.
+subkind Completion specializes EnrollmentClosure
+
+disjoint complete genset closureKinds where Withdrawal, Completion specializes EnrollmentClosure
+
+@termination relation Enrollment (const) [1] -- wasTerminatedIn -- [0..1] (addOnly) EnrollmentClosure
+@participation relation Person (const) [1] -- leftProgramIn -- [0..*] (addOnly) EnrollmentClosure
+
+// ---------------------------------------------------------------------------
+// Degrees
+// ---------------------------------------------------------------------------
+
+/// The state of affairs in which a student has met every requirement of
+/// their program and may receive the degree.
+/// @label:pt-br Requisitos do grau cumpridos
+/// @pt-br A situação em que um estudante cumpriu todos os requisitos de seu
+/// curso e pode receber o grau.
+situation DegreeRequirementsMet {
+    @presence (const) [0..*] -- [1] (const) Student
+}
+
+/// A university conferred a degree on a person.
+/// @label:pt-br Outorga de grau
+/// @pt-br Uma universidade outorgou um grau a uma pessoa.
+event DegreeConferral {
+    @begin occurredOn: const date
+    @end concludedOn: const date
+    @bringingAbout (const) [1] -- [1] (const) DegreeHeld
+}
+
+/// The state of affairs in which a person holds a degree.
+/// @label:pt-br Grau obtido
+/// @pt-br A situação em que uma pessoa detém um grau.
+situation DegreeHeld {
+    @presence (const) [0..*] -- [1] (const) Person
+}
+
+@triggering relation DegreeRequirementsMet (const) [1] -- triggers -- [0..1] (addOnly) DegreeConferral
+@participation relation Person (const) [1] -- receivedDegreeIn -- [0..*] (addOnly) DegreeConferral
+@historicalDependence relation DegreeConferral (const) [0..*] -- concluded -- [1] (const) Program
+
+/// The certificate that attests a degree conferred.
+/// @label:pt-br Diploma
+/// @pt-br O certificado que atesta um grau outorgado.
+kind Diploma {
+    registryNumber: const string
+}
+
+@creation relation Diploma (const) [1] -- wasIssuedIn -- [1] (const) DegreeConferral
+
+/// A person who has received a degree.
+/// @label:pt-br Graduado
+/// @pt-br Uma pessoa que recebeu um grau.
+historicalRole Graduate specializes Person derivedFrom Person.receivedDegreeIn
+
+// ---------------------------------------------------------------------------
+// Graduation ceremony
+// ---------------------------------------------------------------------------
+
+/// The ceremony at which degrees are conferred: the graduates take an oath
+/// together, and each receives their degree.
+/// @label:pt-br Colação de grau
+/// @pt-br A cerimônia em que os graus são outorgados: os formandos prestam
+/// juramento juntos, e cada um recebe seu grau.
+event GraduationCeremony {
+    @begin startedAt: const datetime
+    @end endedAt: const datetime
+    @structural (const) [1] <>-- [1] (const oath) OathTaking
+    @structural (const) [0..1] <>-- [1..*] (const conferrals) DegreeConferral
+}
+
+/// The graduates swore the oath of their profession.
+/// @label:pt-br Juramento
+/// @pt-br Os formandos prestaram o juramento de sua profissão.
+event OathTaking {
+    @begin startedAt: const datetime
+    @end endedAt: const datetime
+}
+
+@participation relation Person (const) [1..*] -- tookOath -- [0..*] (addOnly) OathTaking

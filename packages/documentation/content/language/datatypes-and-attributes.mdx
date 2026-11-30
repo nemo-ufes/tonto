@@ -1,0 +1,129 @@
+---
+title: "Datatypes and attributes"
+description: "Built-in datatypes, structured datatypes, enumerations, attribute modifiers, @begin and @end."
+icon: "list"
+---
+
+## Built-in datatypes
+
+`string`, `number`, `boolean`, `date`, `time` and `datetime` are available in
+every file, with no `use` or `import`. `number` allows decimal values.
+
+## Attributes
+
+An attribute is written `name: modifiers Type [multiplicity]`:
+
+```tonto
+kind Person {
+    name: string
+    nicknames: ordered string [*]
+    @begin birthDate: const date
+    nationalId: const string [0..1]
+}
+```
+
+An omitted multiplicity means exactly one. The modifiers come before the
+type, in this order:
+
+| Modifier | Meaning |
+| --- | --- |
+| `ordered` | The values form a sequence. |
+| `const` | The value never changes. |
+| `addOnly` | Values may be added, and none is ever removed or replaced. |
+| `derived` | The value follows from other facts of the model. |
+
+`const` and `addOnly` are alternatives: the first says nothing changes, the
+second that nothing is taken away. With a fixed multiplicity there is nothing
+to add, so `const` is the meaningful flag. `addOnly` preserves membership; on
+an `ordered` attribute it does not say that new values are appended at the
+end.
+
+<Warning>
+Legacy tonto wrote modifiers in braces after the type:
+`nicknames: string [*] { ordered }`. Nothing takes braces now.
+</Warning>
+
+## When an individual began: @begin and @end
+
+Two attribute stereotypes mark when a concrete individual began and ceased to
+exist:
+
+```tonto
+kind Person {
+    @begin birthDate: const date
+    @end deathDate: const date [0..1]
+}
+
+event Wedding {
+    @begin startedAt: const datetime
+    @end endedAt: const datetime
+}
+
+@participation relation Person (const) [2] -- marriedIn -- [0..*] (addOnly) Wedding
+```
+
+Both are `const`: when something began does not change. `@end` is `[0..1]`
+on anything that may still be going on -- an endurant that exists, a process
+unfolding, a situation obtaining -- and `[1]` on an event, which has ended.
+Both stereotypes on one attribute say the individual is instantaneous.
+
+They apply to concrete individuals only, never to an `abstractum` or a
+datatype. Neither is ever required: a class that says nothing about its
+lifetime is well formed.
+
+## Structured datatypes
+
+Declare a `datatype` for a value with components:
+
+```tonto
+datatype Address {
+    street: const string
+    city: const string
+    postalCode: const string
+}
+
+kind House {
+    address: Address
+}
+```
+
+A datatype describes values, not individuals. An address with another street
+is another address, so each component is `const`.
+
+## Enumerations
+
+An `enum` is a closed set of named values:
+
+```tonto
+enum Color { red, green, blue }
+
+kind House {
+    exteriorColor: Color
+}
+```
+
+## Attribute or quality?
+
+Use an attribute when a value simply describes an individual. Reify a
+`quality` when the aspect itself matters to the domain -- it is measured,
+compared, or has a structured value space -- and characterize its bearer:
+
+```tonto
+enum ColorName { red, green, blue }
+
+kind Apple
+
+/// How an apple looks in daylight.
+quality Color {
+    @characterization [1] -- [1] (const) Apple
+    name: ColorName
+}
+```
+
+A quality whose value changes over time is still one quality: an apple has
+one color quality whose value varies. Model a measurement as an event, or a
+value during a period as a situation, only when the domain calls for it.
+
+An event or situation does not bear qualities: it does not change, so what
+would be a quality of it is a `const` attribute instead. See
+[Events and time](/language/events-and-time/).

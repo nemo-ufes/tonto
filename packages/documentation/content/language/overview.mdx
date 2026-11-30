@@ -1,0 +1,76 @@
+---
+title: "Language overview"
+description: "The shape of a tonto file, its declarations, and how names work."
+icon: "braces"
+---
+
+A tonto file is a sequence of declarations after a header. This page shows
+each kind of declaration once; the pages that follow treat each in depth.
+
+```tonto
+/// Who buys what.
+ontology sales
+
+/// Someone who buys, or could.
+kind Person
+kind Product
+role Customer specializes Person
+
+relator Purchase {
+    @mediation [1..*] -- [1] (const) Customer
+    @mediation [0..*] -- [1] (const) Product
+}
+
+kind Order {
+    @begin placedAt: const date
+    @end closedAt: const date [0..1]
+}
+
+@material relation Customer [0..*] -- buys -- [1..*] Product derivedFrom Purchase
+```
+
+## Declarations
+
+| Declaration | Example | Page |
+| --- | --- | --- |
+| Header | `ontology sales`, `package core in sales`, `use core`, `import shop from <shop.tonto>` | [Ontologies and packages](/language/ontologies-and-packages/) |
+| Class | `kind Person`, `role Customer specializes Person` | [Classes and natures](/language/classes/) |
+| Datatype, enumeration | `datatype Address { ... }`, `enum Color { red, green }` | [Datatypes and attributes](/language/datatypes-and-attributes/) |
+| Attribute | `name: string`, `@begin placedAt: const date` | [Datatypes and attributes](/language/datatypes-and-attributes/) |
+| Relation | `@material relation A [0..*] -- buys -- [1..*] B` | [Relations](/language/relations/) |
+| Generalization set | `disjoint complete genset lifeStages where Child, Adult specializes Person` | [Generalization sets](/language/generalization-sets/) |
+
+A relation can also be written inside a class body, with its source left
+out. The two spellings mean the same thing.
+
+## Comments and documentation
+
+`//` and `/* */` are ordinary comments. A run of `///` lines immediately
+above a declaration is that declaration's documentation: the editor shows it
+on hover and beside completion proposals, and the gUFO export writes its prose
+as the term's `rdfs:comment` and its labels as `rdfs:label`. See [Documentation](/language/documentation/).
+
+## Names
+
+- Names are case-sensitive: `Person` and `person` are different names.
+- Classes, datatypes and enumerations are conventionally `UpperCamelCase`;
+  relations, attributes and end names `lowerCamelCase`; ontology and package
+  names lower case, a segment at a time (`university.people`).
+- A class name is declared once per ontology, whichever package it is in.
+- A relation name belongs to its source class: `Person.worksFor` and
+  `Company.worksFor` may both exist. Qualify a reference with the source
+  class when a bare name could mean either.
+
+## Multiplicities
+
+`[n]` means exactly `n`; `[lower..upper]` is a range; `*` is unbounded, and
+`[*]` is shorthand for `[0..*]`. An omitted multiplicity means exactly one.
+
+A lower bound of zero says the domain allows the link to be absent. It does
+not mean that the link exists and is unknown.
+
+## Formatting
+
+`npx tonto format` and the editor's **Format Document** lay a model out
+canonically without changing what it says. Format before committing, so that
+diffs stay small.
