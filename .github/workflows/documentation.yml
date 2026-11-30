@@ -1,12 +1,19 @@
 name: Documentation
 
-# Publishes packages/documentation to GitHub Pages. The site is built from the
-# language it documents -- its guide, rules and patterns are read from the
-# tonto-language built in the same job -- so a change to either rebuilds it.
-# Pull requests are built by the "docs" job in ci.yml; only main deploys.
+# Builds packages/documentation, and publishes it to GitHub Pages from main.
+# The site is built from the language it documents -- its guide, rules and
+# patterns are read from the tonto-language built in the same job -- so a
+# change to either is what runs this. A pull request is built and checked,
+# never deployed.
 on:
   push:
     branches: [main]
+    paths:
+      - packages/documentation/**
+      - packages/language/**
+      - package-lock.json
+      - .github/workflows/documentation.yml
+  pull_request:
     paths:
       - packages/documentation/**
       - packages/language/**
@@ -19,10 +26,11 @@ permissions:
   pages: write
   id-token: write
 
-# One deployment at a time, and never cancel one that is under way.
+# One deployment at a time, and never cancel one that is under way; a pull
+# request's newer push replaces its older build.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: documentation-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -33,19 +41,28 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # Reads the base path Pages serves from; it fails until Pages is enabled,
+      # so a pull request builds at the root instead.
       - id: pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
       - run: npm ci
       - run: npm run build
+      # ci.yml skips a change to the site alone, so its pages' spelling and
+      # vocabulary are checked here.
+      - run: npx vitest run test/vocabulary.test.ts
+        working-directory: packages/language
       # The site is served below the repository's name, such as /tonto.
       - run: npm run docs:build
         env:
           NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: packages/documentation/out
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

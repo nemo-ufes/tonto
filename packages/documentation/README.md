@@ -31,11 +31,14 @@ below a path, as on GitHub Pages.
 
 ## Publication
 
-`.github/workflows/documentation.yml` builds the site and deploys it to
-GitHub Pages on every push to `main` that touches the documentation or the
-language, and on demand from the Actions tab. The repository's Pages source
-must be **GitHub Actions** (Settings, Pages). Pull requests are built, not
-deployed, by the `docs` job in `ci.yml`.
+`.github/workflows/documentation.yml` runs only when the documentation or
+the language changes. On a pull request it builds and checks the site; on a
+push to `main`, or on demand from the Actions tab, it also deploys it to
+GitHub Pages. The repository's Pages source must be **GitHub Actions**
+(Settings, Pages).
+
+A change to the site alone skips `ci.yml` and the gUFO conformance check,
+so the build here also runs the vocabulary test on the pages.
 
 ## Writing a page
 

@@ -3,9 +3,20 @@ name: CI
 # Build, test and lint on every system the extension is used on: the export
 # writer leans on rename, hard links and symlinks, and paths are written with
 # the system's separator, so Linux alone does not show what Windows does.
+#
+# Pull requests, and pushes to main: a push to a branch with a pull request
+# open would otherwise run every job twice. A change to the documentation
+# site alone runs none of this; documentation.yml builds it.
 on:
   push:
+    branches: [main]
+    paths-ignore:
+      - packages/documentation/**
+      - .github/workflows/documentation.yml
   pull_request:
+    paths-ignore:
+      - packages/documentation/**
+      - .github/workflows/documentation.yml
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -73,19 +84,3 @@ jobs:
           name: tonto-vsix
           path: packages/extension/tonto.vsix
           retention-days: 14
-
-  # The documentation site, built from the language it documents: its guide,
-  # rules and patterns are read from tonto-language, every tonto block in its
-  # pages is validated, and every internal link must resolve.
-  docs:
-    name: Documentation site
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npm run docs:build

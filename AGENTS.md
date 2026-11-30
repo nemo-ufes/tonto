@@ -447,8 +447,11 @@ which is whether the edit was a step backwards.
 
 CI runs build, test and lint on Linux, Windows and macOS, the VS Code tests
 on Linux under xvfb, and the conformance check with ROBOT; it also packages
-the `.vsix`. The agent evaluations in `evals/agents` call real agents and are
-run by hand; their scoring is tested with the rest.
+the `.vsix`, on pull requests and pushes to `main`. A change to the
+documentation site alone skips all of that: `documentation.yml` builds the
+site instead, and deploys it to GitHub Pages from `main`. The agent
+evaluations in `evals/agents` call real agents and are run by hand; their
+scoring is tested with the rest.
 
 `npm run build` runs `langium:generate` first. After editing anything under
 `packages/language/src/grammar/`, build before testing or the generated AST is
