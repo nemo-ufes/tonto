@@ -1,0 +1,56 @@
+name: Documentation
+
+# Publishes packages/documentation to GitHub Pages. The site is built from the
+# language it documents -- its guide, rules and patterns are read from the
+# tonto-language built in the same job -- so a change to either rebuilds it.
+# Pull requests are built by the "docs" job in ci.yml; only main deploys.
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/documentation/**
+      - packages/language/**
+      - package-lock.json
+      - .github/workflows/documentation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time, and never cancel one that is under way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: npm ci
+      - run: npm run build
+      # The site is served below the repository's name, such as /tonto.
+      - run: npm run docs:build
+        env:
+          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: packages/documentation/out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
