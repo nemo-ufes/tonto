@@ -1,0 +1,174 @@
+---
+title: "Classes e naturezas"
+description: "Estereótipos de classe, o que cada um classifica, e quais podem especializar quais."
+icon: "shapes"
+---
+
+Uma declaração de classe é um estereótipo, um nome, opcionalmente o que ela
+classifica e o que especializa, e opcionalmente um corpo:
+
+```tonto fragment
+stereotype Name of natures (instanceOf HigherOrderType) specializes A, B {
+    attributes and relations
+}
+```
+
+O estereótipo é a afirmação de modelagem. `kind Person` diz que `Person`
+fornece a identidade das suas instâncias e que nada deixa de ser uma pessoa
+enquanto existe; `role Student specializes Person` diz que uma pessoa pode
+começar e deixar de ser estudante, por causa de um relacionamento.
+
+## Os estereótipos
+
+Esta tabela é lida das tabelas que o validador consulta:
+
+<StereotypeTable />
+
+`class` não afirma nada sobre identidade ou rigidez. Use-o com `of` para
+dizer ao menos o que ele classifica, quando nada mais se sabe.
+
+`mode` ainda é aceito pelo parser, mas está obsoleto: um sortal último diz
+como suas instâncias são individuadas, e uma palavra para modos intrínsecos e
+extrínsecos não diz isso de nenhum dos dois. Escreva `intrinsicMode` ou
+`extrinsicMode`, ou uma `category of intrinsic-modes, extrinsic-modes` para
+falar dos dois. `deprecated-stereotype` oferece a leitura que o modelo
+sustenta.
+
+## Sortalidade
+
+- Um **sortal último** (`kind`, `collective`, `quantity`, `relator`,
+  `quality`, `intrinsicMode`, `extrinsicMode`, `event`, `situation`,
+  `process`, `type`, `abstractum`) fornece um princípio de identidade e fica
+  no topo da sua linhagem. Ele não especializa nenhum outro sortal.
+- Um **sortal base** (`subkind`, `role`, `phase`, `historicalRole`) carrega a
+  identidade de exatamente um sortal último acima dele.
+- Um **não sortal** (`category`, `mixin`, `roleMixin`, `phaseMixin`,
+  `historicalRoleMixin`) generaliza sortais que podem ter identidades
+  diferentes, e não carrega nenhuma própria.
+
+```tonto
+kind Person
+kind Organization
+
+/// Anything that can act intentionally.
+category Agent of functional-complexes
+
+subkind Man specializes Person, Agent
+subkind Woman specializes Person, Agent
+disjoint complete genset bySex where Man, Woman specializes Person
+```
+
+## Naturezas: o que uma classe classifica
+
+Toda classe classifica indivíduos de alguma **natureza ontológica**:
+
+| Natureza | Sortal último |
+| --- | --- |
+| `functional-complexes` | `kind` |
+| `collectives` | `collective` |
+| `quantities` | `quantity` |
+| `relators` | `relator` |
+| `intrinsic-modes` | `intrinsicMode` |
+| `extrinsic-modes` | `extrinsicMode` |
+| `qualities` | `quality` |
+| `events` | `event` |
+| `situations` | `situation` |
+| `processes` | `process` |
+| `types` | `type` |
+| `abstract-individuals` | `abstractum` |
+
+`objects` abrevia `functional-complexes, collectives, quantities`.
+
+A natureza de um sortal decorre do seu sortal último. Um não sortal a declara
+com `of`, porque nada mais pode: uma `category Agent` sem `of` pode
+classificar eventos e valores tão bem quanto pessoas, e nenhuma verificação
+distinguiria um mau uso de um uso. `non-sortal-natures-unstated` oferece a
+cláusula lida a partir do que está abaixo dele. Uma classe que realmente
+abrange várias naturezas as lista:
+`category Participant of functional-complexes, collectives`.
+
+## Rigidez
+
+- **Rígido** (`kind`, `subkind`, `category` e os sortais últimos): uma
+  instância o é enquanto existir.
+- **Anti-rígido** (`role`, `phase`, `historicalRole`, `roleMixin`,
+  `phaseMixin`, `historicalRoleMixin`): uma instância pode deixar de sê-lo e
+  continuar o mesmo indivíduo.
+- **Semi-rígido** (`mixin`): essencial para algumas instâncias, acidental
+  para outras.
+
+Uma fase (`phase`) vale por razões intrínsecas, como a idade; um papel
+(`role`), por razões relacionais, como um emprego. Um papel histórico
+(`historicalRole`) vale porque algo aconteceu, e nunca cessa. Veja
+[Eventos e tempo](/language/events-and-time/).
+
+## O que pode especializar o quê
+
+Seis princípios decidem todos os casos. O validador deriva cada resposta
+deles, e não de uma lista:
+
+1. Um não sortal não recebe identidade de um sortal.
+2. Um tipo rígido ou semi-rígido não fica sob um anti-rígido.
+3. Um sortal último fica no topo da sua linhagem: não especializa nenhum
+   sortal.
+4. Os dois precisam compartilhar uma natureza ontológica.
+5. Entre tipos anti-rígidos, uma condição intrínseca não pode restringir um
+   tipo que depende de outra coisa: uma `phase` ou `phaseMixin` restringe
+   apenas outro tipo intrínseco, enquanto um `role`, `roleMixin`,
+   `historicalRole` ou `historicalRoleMixin` pode restringir qualquer tipo
+   anti-rígido.
+6. A anti-rigidez precisa de um indivíduo que possa mudar: um endurant, ou um
+   processo, cuja constituição varia no tempo.
+
+Pergunte sem escrever um modelo:
+
+```bash
+npx tonto explain role phase
+npx tonto explain phase role
+```
+
+O primeiro responde "Yes"; o segundo "No", citando o princípio 5. O código de
+saída é a resposta: 0 para sim, 1 para não.
+
+```tonto invalid
+kind Person
+role Student specializes Person
+
+/// A rigid type under an anti-rigid one: every man would have to stay a student.
+subkind Man specializes Student
+```
+
+## Papéis precisam de um relacionamento
+
+Um papel vale enquanto um relacionamento vale, então algo precisa
+fundamentá-lo. Nomeie o relator que o media:
+
+```tonto
+kind Person
+kind University
+role Student specializes Person
+role School specializes University
+
+relator Enrollment {
+    @mediation [1..*] -- [1] (const) Student
+    @mediation [1..*] -- [1] (const) School
+}
+```
+
+Um papel que nada media é apontado como `role-without-relator`, cujo reparo
+oferece `phase` para o caso em que a condição era intrínseca afinal. Um
+subkind mediado por um relator é `subkind-founded-on-relator`: rígido quer
+dizer sempre, e mediado quer dizer enquanto o relacionamento vigorar.
+
+## Fases vêm em partições
+
+```tonto
+kind Person
+phase Child specializes Person
+phase Adult specializes Person
+disjoint complete genset lifeStages where Child, Adult specializes Person
+```
+
+Pelo menos duas fases, num conjunto de generalização `disjoint complete` que
+contém fases e nada mais. Uma fase isolada é apenas uma dica, `lone-phase`:
+aquela com que ela se alterna pode simplesmente ainda não ter sido escrita.

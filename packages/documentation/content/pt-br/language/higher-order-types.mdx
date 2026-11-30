@@ -1,0 +1,59 @@
+---
+title: "Tipos de ordem superior"
+description: "Tipos cujas instâncias são tipos: instanceOf, @instantiation, categorizadores, e as duas leituras de power type."
+icon: "library"
+---
+
+Alguns tipos têm tipos como instâncias. Uma espécie é um tipo de animal, e
+`Lion` é uma instância de `Species` ao mesmo tempo que é um tipo de animal.
+O tonto escreve esses tipos com o estereótipo `type`, e diz o que uma classe
+instancia com `(instanceOf ...)`.
+
+```tonto
+type TaxonomicRank
+type Species (instanceOf TaxonomicRank)
+type Genus (instanceOf TaxonomicRank)
+kind Lion (instanceOf Species)
+```
+
+As ordens decorrem do que instancia o quê: `Lion` é de primeira ordem,
+`Species` de segunda, `TaxonomicRank` de terceira.
+
+## Categorização, no sentido de Odell
+
+Um tipo pode classificar apenas as especializações que um critério escolhe.
+Escreva o tipo de ordem superior e nomeie-o como o categorizador de um
+conjunto de generalização:
+
+```tonto
+kind Person
+type PersonBySex
+subkind Man (instanceOf PersonBySex) specializes Person
+subkind Woman (instanceOf PersonBySex) specializes Person
+
+disjoint complete genset bySex {
+    general Person
+    categorizer PersonBySex
+    specifics Man, Woman
+}
+```
+
+## Power types, no sentido de Cardelli
+
+Um power type contém todas as especializações do seu tipo base. Marque-o com
+`isPowerType` e relacione-o com a base por `@instantiation`:
+
+```tonto
+kind Person
+type PersonType isPowerType
+
+@instantiation relation Person [1..*] -- [1..*] PersonType
+
+subkind Man (instanceOf PersonType) specializes Person
+```
+
+`isPowerType` substitui o estereótipo `powertype` do tonto legado, que não
+tinha lugar nas tabelas de naturezas. As regras das duas leituras vêm da
+teoria multinível de Carvalho, Almeida e Guizzardi, e três delas do
+gufoshapes, as restrições SHACL do gUFO. Elas estão listadas em
+*Multi-level* no [catálogo de regras](/modeling/rules/#multi-level).

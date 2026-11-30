@@ -1,0 +1,76 @@
+---
+title: "Linha de comando"
+description: "O comando tonto: verificar, corrigir, formatar, ler a linguagem, criar arquivos, exportar."
+icon: "terminal"
+---
+
+O comando `tonto` é a mesma implementação do servidor de linguagem do
+editor, para terminais, scripts e CI. Instale pelo npm (Node.js 22 ou
+posterior):
+
+```bash
+npm install --global tonto-language
+```
+
+Ou execute-o num projeto que fixa a versão, com `npx tonto ...`.
+
+## Verificação
+
+| Comando | O que faz |
+| --- | --- |
+| `tonto check [paths...]` | Valida arquivos `.tonto` com seu workspace. Uma pasta é percorrida; `-` lê a entrada padrão. Código de saída 1 em qualquer erro. |
+| `--json` | Todo diagnóstico com seu código, posição, mensagem e reparos como edições. |
+| `--fix[=<codes>]` | Aplica os reparos que uma regra força; com códigos, apenas aquelas regras, incluindo reparos que decidem algo. |
+| `--anti-patterns` | Inclui as regras consultivas de antipadrões. |
+| `--workspace=<dir>` / `--isolated` | Declara a raiz do workspace, ou carrega apenas os arquivos indicados. |
+| `--publication` | Verifica com os locais de importação originais, sem os mapeamentos de local. |
+
+```bash
+tonto check model.tonto --json
+tonto check . --fix
+cat draft.tonto | tonto check - --json --workspace=.
+```
+
+## Lendo a linguagem
+
+| Comando | O que faz |
+| --- | --- |
+| `tonto guide` | A linguagem numa página; seus catálogos vêm das tabelas. |
+| `tonto rules [code] [--json]` | Todas as regras, ou uma: por que existe, o menor modelo que a dispara, sua mensagem e reparos. |
+| `tonto patterns [name] [--json]` | Os padrões de modelagem validados. |
+| `tonto explain <a> <b>` | O estereótipo `a` pode especializar `b`? Código de saída 0 para sim, 1 para não. |
+| `tonto explain @<stereotype> [<nature> <nature>]` | O que um estereótipo de associação relaciona. |
+| `tonto tables` | As tabelas que as verificações consultam, em JSON. |
+
+## Escrevendo arquivos
+
+| Comando | O que faz |
+| --- | --- |
+| `tonto new ontology <name> [folder]` | Escreve `<name>.tonto`, uma ontologia de um arquivo. |
+| `tonto new package <name> [folder] [--in=<ontology>]` | Escreve um arquivo de pacote e sua entrada em `bundles`, dividindo antes uma ontologia de um arquivo. |
+| `tonto split <ontology-file>` | Divide uma ontologia de um arquivo em seu arquivo de ontologia e um arquivo de pacote. |
+| `tonto format [path]` | Organiza um modelo de forma canônica; entrada padrão quando não há caminho. |
+| `tonto init [folder]` | Prepara uma pasta para Codex e Claude Code. Veja [Agentes](/tools/agents/). |
+
+## Inspeção
+
+| Comando | O que faz |
+| --- | --- |
+| `tonto ontologies [path] [--json]` | As ontologias do workspace: nome, arquivo de ontologia, namespace, número de erros. |
+| `tonto ast [path]` | O modelo analisado em JSON, com a documentação `///` incluída como `$documentation`. |
+
+## Dependências e exportação
+
+| Comando | O que faz |
+| --- | --- |
+| `tonto fetch [paths...]` | Baixa importações remotas que faltam para o cache do workspace. `--refresh` substitui o cache; `--publication` ignora os mapeamentos de local. |
+| `tonto gufo [paths...]` | Exporta as ontologias desses arquivos como Turtle alinhado ao gUFO. Veja [Exportação gUFO](/tools/gufo-export/). |
+
+## Na CI
+
+```bash
+npx tonto check . && npx tonto format model.tonto | diff - model.tonto
+```
+
+`tonto check` faz o job falhar em qualquer erro; avisos e dicas são
+apontados sem fazê-lo falhar.

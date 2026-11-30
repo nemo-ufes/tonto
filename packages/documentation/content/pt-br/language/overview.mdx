@@ -1,0 +1,83 @@
+---
+title: "Visão geral da linguagem"
+description: "A forma de um arquivo tonto, suas declarações e como os nomes funcionam."
+icon: "braces"
+---
+
+Um arquivo tonto é uma sequência de declarações depois de um cabeçalho. Esta
+página mostra cada tipo de declaração uma vez; as páginas seguintes tratam
+cada uma em detalhe.
+
+```tonto
+/// Who buys what.
+ontology sales
+
+/// Someone who buys, or could.
+kind Person
+kind Product
+role Customer specializes Person
+
+relator Purchase {
+    @mediation [1..*] -- [1] (const) Customer
+    @mediation [0..*] -- [1] (const) Product
+}
+
+kind Order {
+    @begin placedAt: const date
+    @end closedAt: const date [0..1]
+}
+
+@material relation Customer [0..*] -- buys -- [1..*] Product derivedFrom Purchase
+```
+
+## Declarações
+
+| Declaração | Exemplo | Página |
+| --- | --- | --- |
+| Cabeçalho | `ontology sales`, `package core in sales`, `use core`, `import shop from <shop.tonto>` | [Ontologias e pacotes](/language/ontologies-and-packages/) |
+| Classe | `kind Person`, `role Customer specializes Person` | [Classes e naturezas](/language/classes/) |
+| Tipo de dado, enumeração | `datatype Address { ... }`, `enum Color { red, green }` | [Tipos de dados e atributos](/language/datatypes-and-attributes/) |
+| Atributo | `name: string`, `@begin placedAt: const date` | [Tipos de dados e atributos](/language/datatypes-and-attributes/) |
+| Relação | `@material relation A [0..*] -- buys -- [1..*] B` | [Relações](/language/relations/) |
+| Conjunto de generalização | `disjoint complete genset lifeStages where Child, Adult specializes Person` | [Conjuntos de generalização](/language/generalization-sets/) |
+
+Uma relação também pode ser escrita dentro do corpo de uma classe, omitindo a
+origem. As duas grafias significam a mesma coisa.
+
+## Comentários e documentação
+
+`//` e `/* */` são comentários comuns. Uma sequência de linhas `///`
+imediatamente acima de uma declaração é a documentação dessa declaração: o
+editor a mostra no hover e ao lado das sugestões de autocompletar, e a
+exportação gUFO escreve sua prosa como o `rdfs:comment` do termo e seus
+rótulos como `rdfs:label`. Veja [Documentação](/language/documentation/).
+
+## Nomes
+
+- Nomes diferenciam maiúsculas de minúsculas: `Person` e `person` são nomes
+  diferentes.
+- Por convenção, classes, tipos de dados e enumerações são `UpperCamelCase`;
+  relações, atributos e nomes de pontas são `lowerCamelCase`; nomes de
+  ontologias e pacotes são minúsculos, um segmento por vez
+  (`university.people`).
+- Um nome de classe é declarado uma vez por ontologia, em qualquer pacote que
+  esteja.
+- Um nome de relação pertence à sua classe de origem: `Person.worksFor` e
+  `Company.worksFor` podem existir ao mesmo tempo. Qualifique uma referência
+  com a classe de origem quando um nome sozinho puder significar qualquer
+  uma das duas.
+
+## Multiplicidades
+
+`[n]` significa exatamente `n`; `[lower..upper]` é um intervalo; `*` é
+ilimitado, e `[*]` abrevia `[0..*]`. Uma multiplicidade omitida significa
+exatamente um.
+
+Um limite inferior zero diz que o domínio permite que a ligação esteja
+ausente. Não quer dizer que a ligação existe e é desconhecida.
+
+## Formatação
+
+`npx tonto format` e o **Format Document** do editor organizam um modelo de
+forma canônica sem mudar o que ele diz. Formate antes de fazer commit, para
+que os diffs fiquem pequenos.

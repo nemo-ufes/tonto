@@ -1,0 +1,72 @@
+---
+title: "Instalação"
+description: "A extensão do VS Code, a CLI opcional e a extensão de diagramas."
+icon: "download"
+---
+
+## A extensão do VS Code
+
+Você precisa do [Visual Studio Code](https://code.visualstudio.com/) de
+desktop, versão 1.95 ou posterior, e de mais nada. O VS Code executa a
+extensão no seu próprio Node.js interno; você não instala Node.js, npm, a CLI
+nem um servidor MCP para editar modelos ou usar o tonto com agentes.
+
+### Pelo Marketplace
+
+Abra a visão **Extensions**, procure por **tonto** e instale a extensão
+publicada por **nemo-ufes**, ou abra a
+[página no Marketplace](https://marketplace.visualstudio.com/items?itemName=nemo-ufes.tonto-vscode).
+Pelo terminal:
+
+```bash
+code --install-extension nemo-ufes.tonto-vscode
+```
+
+### Por um arquivo VSIX
+
+Na visão **Extensions**, abra o menu **Views and More Actions** (`...`),
+escolha **Install from VSIX...** e selecione `tonto-VERSION.vsix`. Ou:
+
+```bash
+code --install-extension ./tonto-VERSION.vsix
+```
+
+Depois da instalação o VS Code abre **Get started with tonto**. Execute
+**Tonto: Get Started** para voltar a ele.
+
+## Tonto Visualizer
+
+Os diagramas são desenhados por uma extensão separada,
+[Tonto Visualizer](https://marketplace.visualstudio.com/items?itemName=nemo-ufes.tonto-visualizer),
+que também fornece o comando `tonto-view` para gerar SVG. Veja
+[Diagramas](/tools/diagrams/).
+
+## A CLI avulsa (opcional)
+
+O comando `tonto` é publicado no pacote npm `tonto-language` e precisa do
+Node.js 22 ou posterior. A extensão não o usa.
+
+```bash
+npm install --global tonto-language
+tonto --version
+tonto guide
+```
+
+Para fixar uma versão num projeto de modelagem:
+
+```bash
+npm install --save-dev tonto-language
+npx tonto check model.tonto
+```
+
+## Atualização
+
+Instalações pelo Marketplace são atualizadas junto com as atualizações de
+extensões do VS Code. Na próxima ativação, o tonto também atualiza o runtime
+MCP usado pelas configurações existentes do Codex e do Claude Code; abra uma
+nova conversa com o agente para carregar as novas ferramentas.
+
+<Note>
+A extensão e a CLI compartilham uma implementação e um número de versão. Um
+modelo que valida no editor valida com a CLI da mesma versão.
+</Note>

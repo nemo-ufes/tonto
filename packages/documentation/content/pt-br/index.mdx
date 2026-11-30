@@ -1,0 +1,77 @@
+---
+title: "tonto"
+description: "Uma linguagem textual para modelos de ontologia bem fundamentados, baseada na Unified Foundational Ontology."
+icon: "home"
+---
+
+tonto é uma linguagem textual de modelagem de ontologias. Ela traz a forma
+como o software é escrito hoje -- texto puro, controle de versão, um editor
+que responde enquanto você digita -- para a modelagem conceitual baseada em
+ontologias. Um modelo é um arquivo `.tonto` que qualquer editor de texto
+abre; as ferramentas acrescentam validação, reparos, autocompletar,
+refatoração e exportação.
+
+A linguagem coloca as distinções da Unified Foundational Ontology (UFO,
+ISO/IEC DIS 21838-5) em suas palavras-chave. Escrever `kind`, `role` ou
+`relator` é uma afirmação sobre identidade, rigidez e dependência, e as
+verificações a leem assim: um papel sem nada que o fundamente, ou um tipo
+rígido sob um anti-rígido, é apontado onde está escrito, junto com o que
+escrever no lugar.
+
+```tonto
+/// People and their employment.
+ontology people
+
+/// A person, in the everyday sense.
+kind Person
+
+/// A person employed by an organization.
+role Employee specializes Person
+
+/// An organization of people.
+kind Organization
+
+/// An organization that employs people.
+role Employer specializes Organization
+
+/// The employment binding an employee and an organization.
+relator Employment {
+    @mediation [1..*] -- [1] (const) Employee
+    @mediation [1..*] -- [1] (const) Employer
+}
+
+@material relation Employee [1..*] -- worksFor -- [1..*] Employer derivedFrom Employment
+```
+
+O nome é um acrônimo reverso de *t*extual *onto*logies. Também quer dizer
+"bobo" em português, e o trocadilho é intencional: ontologias sérias,
+seriamente divertidas.
+
+<CardGroup cols={2}>
+  <Card title="Início rápido" icon="rocket" href="/quickstart/">
+    Instale a extensão e escreva uma primeira ontologia em poucos minutos.
+  </Card>
+  <Card title="Linguagem" icon="braces" href="/language/overview/">
+    Ontologias e pacotes, classes, relações, parte-todo, eventos e tempo.
+  </Card>
+  <Card title="Regras e padrões" icon="badge-check" href="/modeling/checks-and-repairs/">
+    O que as verificações apontam, por quê, e modelos validados para escrever no lugar.
+  </Card>
+  <Card title="Vindo do tonto legado" icon="repeat" href="/guides/migrating-from-legacy/">
+    O que mudou desde a linha 0.4, e como converter um modelo antigo.
+  </Card>
+</CardGroup>
+
+## O que as ferramentas oferecem
+
+| Ferramenta | O que faz |
+| --- | --- |
+| [Extensão do VS Code](/tools/vscode-extension/) | Problemas com correções rápidas, autocompletar restrito ao que é admissível, hover, renomear entre arquivos, formatação, um catálogo de padrões, exportação gUFO e ferramentas para agentes. Não precisa instalar Node.js. |
+| [CLI `tonto`](/tools/cli/) | A mesma implementação da linguagem num terminal: `check`, `--fix`, `format`, `guide`, `rules`, `patterns`, `explain`, `gufo`. |
+| [Exportação gUFO](/tools/gufo-export/) | Um documento OWL/Turtle alinhado ao gUFO por ontologia, com uma camada de snapshot e shapes SHACL opcionais. |
+| [Tonto Visualizer](/tools/diagrams/) | Um diagrama OntoUML desenhado a partir do texto enquanto você digita, e organizado à mão. |
+| [Ferramentas para agentes](/tools/agents/) | Vinte ferramentas via MCP e pela API de modelos de linguagem do VS Code, para que Codex, Claude Code e outros agentes modelem com as mesmas verificações que você. |
+
+Este site foi construído com tonto-language <Version />. O guia da linguagem,
+as suas <RuleCount /> regras e os seus <PatternCount /> padrões são lidos
+dessa versão, não copiados dela.

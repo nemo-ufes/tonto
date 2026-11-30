@@ -1,0 +1,64 @@
+---
+title: "Diagramas"
+description: "Tonto Visualizer: um diagrama OntoUML desenhado a partir do texto enquanto você digita, e organizado à mão."
+icon: "network"
+---
+
+Os diagramas são desenhados por um projeto separado,
+[Tonto Visualizer](https://github.com/nemo-ufes/tonto-visualizer), a partir
+do mesmo texto `.tonto`. O modelo é a fonte da verdade; um diagrama é uma
+visão dele, e editar o diagrama muda a visão, nunca o modelo.
+
+## No VS Code
+
+Instale o
+[Tonto Visualizer](https://marketplace.visualstudio.com/items?itemName=nemo-ufes.tonto-visualizer)
+ao lado da extensão tonto. Ele redesenha enquanto você digita, mantém o
+último diagrama válido enquanto o modelo tem erros, e deixa os elementos onde
+você os arrastou quando o modelo muda.
+
+| Comando | O que faz |
+| --- | --- |
+| **Open Diagram** | O diagrama do arquivo atual. |
+| **Open Workspace Diagram** | O diagrama do workspace inteiro. |
+| **Arrange Diagram Automatically** | Organiza o que você não posicionou à mão. |
+| **Save Diagram as Named View** | Copia o conteúdo e a organização atuais para um arquivo `.tontoview`, como `views/employment.core-taxonomy.tontoview`. |
+| **Open Diagram View** | Alterna entre a visão padrão e as visões nomeadas de um modelo. |
+| **Export Diagram as SVG** / **as PNG** | Grava a imagem. |
+
+Um arquivo de ontologia com uma lista `bundles` é desenhado como um diagrama
+de pacotes UML; clique duas vezes num pacote para abrir seu diagrama de
+classes. Renomear ou mover um modelo no VS Code leva suas visões junto.
+
+A notação cobre estereótipos, atributos, tipos de dados, enumerações,
+generalizações e conjuntos de generalização, relações, multiplicidades,
+nomes de pontas, losangos de parte-todo, `instanceOf` e `derivedFrom`.
+
+## Pelo terminal
+
+```bash
+npm install --global @nemo-ufes/tonto-visualizer-cli
+tonto-view model.tonto --svg > model.svg
+```
+
+Sem `--svg`, o `tonto-view` imprime o modelo de visão do diagrama em JSON.
+Algumas opções:
+
+| Opção | Efeito |
+| --- | --- |
+| `--view <file>` | Desenha uma organização `.tontoview` salva. |
+| `--routing straight\|curved\|orthogonal` | Como as arestas são desenhadas. |
+| `--direction DOWN\|RIGHT` | Direção do layout. |
+| `--taxonomy-only` / `--partonomy-only` | Apenas herança, ou apenas parte-todo e constituição. |
+| `--package <name>` | Restringe a visão a um pacote; pode se repetir. |
+| `--no-external`, `--no-datatypes` | Deixa de fora elementos de outros pacotes, ou tipos de dados e enumerações. |
+| `--dark` | O tema escuro. |
+
+Execute `tonto-view --help` para ver as opções da versão instalada.
+
+<Note>
+O tonto legado desenhava diagramas com PlantUML e com uma visão Sprotty
+dentro da extensão da linguagem, e salvava layouts em arquivos
+`.tontodiagram`. O Tonto Visualizer substitui os três, sem PlantUML,
+Graphviz nem servidor de renderização.
+</Note>

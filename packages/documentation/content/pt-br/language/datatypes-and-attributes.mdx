@@ -1,0 +1,130 @@
+---
+title: "Tipos de dados e atributos"
+description: "Tipos de dados nativos, tipos de dados estruturados, enumerações, modificadores de atributo, @begin e @end."
+icon: "list"
+---
+
+## Tipos de dados nativos
+
+`string`, `number`, `boolean`, `date`, `time` e `datetime` estão disponíveis
+em todo arquivo, sem `use` nem `import`. `number` aceita valores decimais.
+
+## Atributos
+
+Um atributo é escrito `name: modifiers Type [multiplicity]`:
+
+```tonto
+kind Person {
+    name: string
+    nicknames: ordered string [*]
+    @begin birthDate: const date
+    nationalId: const string [0..1]
+}
+```
+
+Uma multiplicidade omitida significa exatamente um. Os modificadores vêm
+antes do tipo, nesta ordem:
+
+| Modificador | Significado |
+| --- | --- |
+| `ordered` | Os valores formam uma sequência. |
+| `const` | O valor nunca muda. |
+| `addOnly` | Valores podem ser acrescentados, e nenhum é removido ou substituído. |
+| `derived` | O valor decorre de outros fatos do modelo. |
+
+`const` e `addOnly` são alternativas: o primeiro diz que nada muda, o segundo
+que nada é retirado. Com uma multiplicidade fixa não há o que acrescentar,
+então `const` é a marcação que faz sentido. `addOnly` preserva os membros;
+num atributo `ordered` ele não diz que novos valores entram no fim.
+
+<Warning>
+O tonto legado escrevia os modificadores entre chaves depois do tipo:
+`nicknames: string [*] { ordered }`. Nada aceita chaves agora.
+</Warning>
+
+## Quando um indivíduo começou: @begin e @end
+
+Dois estereótipos de atributo marcam quando um indivíduo concreto começou e
+deixou de existir:
+
+```tonto
+kind Person {
+    @begin birthDate: const date
+    @end deathDate: const date [0..1]
+}
+
+event Wedding {
+    @begin startedAt: const datetime
+    @end endedAt: const datetime
+}
+
+@participation relation Person (const) [2] -- marriedIn -- [0..*] (addOnly) Wedding
+```
+
+Os dois são `const`: quando algo começou não muda. `@end` é `[0..1]` em tudo
+que ainda pode estar em curso -- um endurant que existe, um processo se
+desenrolando, uma situação vigente -- e `[1]` num evento, que já terminou. Os
+dois estereótipos no mesmo atributo dizem que o indivíduo é instantâneo.
+
+Eles se aplicam apenas a indivíduos concretos, nunca a um `abstractum` ou a
+um tipo de dado. Nenhum dos dois é obrigatório: uma classe que não diz nada
+sobre sua duração é bem formada.
+
+## Tipos de dados estruturados
+
+Declare um `datatype` para um valor com componentes:
+
+```tonto
+datatype Address {
+    street: const string
+    city: const string
+    postalCode: const string
+}
+
+kind House {
+    address: Address
+}
+```
+
+Um tipo de dado descreve valores, não indivíduos. Um endereço com outra rua é
+outro endereço, então cada componente é `const`.
+
+## Enumerações
+
+Um `enum` é um conjunto fechado de valores nomeados:
+
+```tonto
+enum Color { red, green, blue }
+
+kind House {
+    exteriorColor: Color
+}
+```
+
+## Atributo ou qualidade?
+
+Use um atributo quando um valor simplesmente descreve um indivíduo. Reifique
+uma `quality` quando o próprio aspecto importa para o domínio -- é medido,
+comparado, ou tem um espaço de valores estruturado -- e caracterize seu
+portador:
+
+```tonto
+enum ColorName { red, green, blue }
+
+kind Apple
+
+/// How an apple looks in daylight.
+quality Color {
+    @characterization [1] -- [1] (const) Apple
+    name: ColorName
+}
+```
+
+Uma qualidade cujo valor muda com o tempo continua sendo uma qualidade: uma
+maçã tem uma qualidade de cor cujo valor varia. Modele uma medição como um
+evento, ou um valor durante um período como uma situação, apenas quando o
+domínio pedir.
+
+Um evento ou uma situação não tem qualidades: não muda, então o que seria uma
+qualidade dele é um atributo `const`. Veja
+[Eventos e tempo](/language/events-and-time/).

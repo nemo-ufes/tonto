@@ -1,0 +1,93 @@
+---
+title: "Início rápido"
+description: "Instale a extensão, escreva uma ontologia e veja as verificações responderem."
+icon: "rocket"
+---
+
+## 1. Instale
+
+No VS Code 1.95 ou posterior, abra a visão **Extensions**, procure por
+**tonto** e instale a extensão publicada por **nemo-ufes**. Recomendamos
+também o **Tonto Visualizer** para diagramas. Nada mais é necessário: a
+extensão traz seu próprio parser, validador, formatador e exportação.
+
+Veja [Instalação](/installation/) para um arquivo VSIX ou a CLI avulsa.
+
+## 2. Crie uma ontologia
+
+Execute **Tonto: Get Started** para o passo a passo, ou **Tonto: New
+Ontology...** na Command Palette. Ele pede um nome, como `library`, e
+escreve `library.tonto`, uma ontologia de um arquivo:
+
+```tonto
+ontology library
+
+kind Person
+```
+
+O cabeçalho `ontology` é a única configuração de que um modelo precisa. Tudo
+o que vem depois dele pertence àquela ontologia.
+
+## 3. Escreva um relacionamento
+
+Um empréstimo não é uma propriedade de um livro nem de um sócio; é um
+relacionamento entre eles que começa, dura e termina. Na UFO isso é um
+**relator**, e os tipos que ele fundamenta são **papéis** (`role`):
+
+```tonto
+/// Who borrows what from the library.
+ontology library
+
+/// A person, in the everyday sense.
+kind Person
+
+/// A book held by the library.
+kind Book
+
+/// A person while borrowing at least one book.
+role Borrower specializes Person
+
+/// A book while it is out on loan.
+role LentBook specializes Book
+
+/// A borrower's loan of one book.
+relator Loan {
+    @begin lentOn: const date
+    @end returnedOn: const date [0..1]
+    @mediation [1..*] -- [1] (const) Borrower
+    @mediation [1] -- [1] (const) LentBook
+}
+
+@material relation Borrower [1] -- borrows -- [1..*] LentBook derivedFrom Loan
+```
+
+Leia as cardinalidades a partir de cada ponta: um empréstimo liga exatamente
+um tomador e um livro (`[1]` ao lado de cada tipo mediado), um tomador tem um
+ou mais empréstimos, e um livro emprestado está em exatamente um empréstimo
+-- ele só é um livro emprestado enquanto está. `borrows` vale porque um
+empréstimo liga os dois, e `derivedFrom Loan` diz isso.
+
+## 4. Quebre o modelo e leia a resposta
+
+Troque `role Borrower` por `subkind Borrower`. O editor marca com
+`subkind-founded-on-relator`: um subkind é rígido, então suas instâncias
+pertencem a ele enquanto existirem, enquanto ser mediado por um empréstimo é
+algo que uma pessoa pode deixar de ser. A correção rápida oferece `role`.
+
+Apague a `@mediation` de `LentBook`. Agora o relator liga uma coisa só, o que
+não é um relacionamento (`relator-mediates-one`), a relação material nomeia
+um fundamento que não conecta suas pontas (`derivation-not-grounded`), e nada
+fundamenta o papel `LentBook` (`role-without-relator`). Cada problema tem um
+código estável; passe o mouse sobre ele, ou execute `npx tonto rules <code>`
+para ver por que a regra existe e o menor modelo que a dispara.
+
+## 5. Continue
+
+- **Tonto: Open Language Guide** é a linguagem numa página, e também está
+  [neste site](/language/guide/).
+- **Tonto: Insert Modeling Pattern...** numa linha em branco insere um dos
+  [padrões](/modeling/patterns/) validados.
+- **Tonto: Export to gUFO...** escreve `library.ttl` ao lado de
+  `library.tonto`.
+- [Seu primeiro modelo](/first-model/) constrói uma ontologia maior passo a
+  passo.

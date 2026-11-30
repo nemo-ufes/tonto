@@ -1,0 +1,84 @@
+---
+title: "Conjuntos de generalização"
+description: "Especializações disjuntas e completas, na forma curta e na longa, com um categorizador."
+icon: "network"
+---
+
+Um conjunto de generalização agrupa especializações de um tipo geral e diz
+duas coisas sobre elas:
+
+- `disjoint`: nenhuma instância pertence a dois dos tipos específicos;
+- `complete`: toda instância do tipo geral pertence a um deles.
+
+## A forma curta
+
+```tonto
+kind Person
+phase Child specializes Person
+phase Adult specializes Person
+
+disjoint complete genset lifeStages where Child, Adult specializes Person
+```
+
+## A forma longa
+
+A forma longa nomeia o tipo geral, um categorizador opcional e os tipos
+específicos:
+
+```tonto
+kind Person
+type PersonBySex
+subkind Man (instanceOf PersonBySex) specializes Person
+subkind Woman (instanceOf PersonBySex) specializes Person
+
+disjoint complete genset bySex {
+    general Person
+    categorizer PersonBySex
+    specifics Man, Woman
+}
+```
+
+O categorizador é um tipo de ordem superior cujas instâncias são os tipos
+específicos. Veja [Tipos de ordem superior](/language/higher-order-types/).
+
+## Um conjunto declara generalizações
+
+Um conjunto de generalização é uma forma de escrever especializações, então
+responde às mesmas regras que uma cláusula `specializes`. Um conjunto pode
+afirmar uma especialização que as próprias classes não escrevem, e um tipo
+específico rígido sob um geral anti-rígido é apontado aqui do mesmo jeito que
+seria na classe.
+
+Nem `disjoint` nem `complete` é o padrão. Deixe `complete` de fora quando
+puderem existir outros tipos específicos que o modelo não nomeia:
+
+```tonto
+kind Animal
+subkind Dog specializes Animal
+subkind Cat specializes Animal
+
+disjoint genset species where Dog, Cat specializes Animal
+```
+
+## Fases
+
+Fases vêm em partição: pelo menos duas, num conjunto `disjoint complete` que
+contém fases e nada mais. Uma fase sozinha recebe apenas a dica `lone-phase`,
+já que sua irmã pode ainda não ter sido escrita. O reparo oferecido --
+transformar a fase num subkind -- decide algo, então `tonto check --fix` não
+o aplica por conta própria.
+
+## Relações
+
+Relações também podem ser generalizadas: um conjunto cujo tipo geral e cujos
+específicos são relações. Classes e relações não se misturam num conjunto.
+
+```tonto
+kind Person
+
+relation Person [0..*] -- knows -- [0..*] Person
+relation Person [0..*] -- trusts -- [0..*] Person
+relation Person [0..*] -- loves -- [0..*] Person
+
+genset waysOfKnowing where trusts, loves specializes knows
+```

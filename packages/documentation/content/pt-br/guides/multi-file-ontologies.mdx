@@ -1,0 +1,103 @@
+---
+title: "Ontologias em vários arquivos"
+description: "Transforme uma ontologia de um arquivo em um arquivo de ontologia e arquivos de pacote, sem mudar nenhum nome público."
+icon: "package-plus"
+---
+
+Uma ontologia começa como um arquivo. Quando esse arquivo fica longo demais
+para ler, divida a ontologia em **pacotes**, cada um no seu próprio arquivo
+de pacote. Nada fora da ontologia percebe: quem importa nomeia a ontologia,
+não seus pacotes.
+
+## Acrescente um pacote
+
+No VS Code, execute **Tonto: New Package...**. Ele pergunta qual ontologia e
+qual nome, e escreve duas coisas juntas: o arquivo do pacote, e sua entrada
+na lista `bundles` do arquivo de ontologia. Pelo terminal:
+
+```bash
+npx tonto new package sales --in=shop
+```
+
+Se `shop` for uma ontologia de um arquivo, ela é dividida primeiro: suas
+declarações vão para um arquivo de pacote, e o cabeçalho fica como o arquivo
+de ontologia.
+
+## Divida sem acrescentar
+
+A refatoração *Split into an ontology file and package* na linha `ontology`,
+`npx tonto split shop.tonto`, ou o `tonto_split` do MCP faz apenas a
+divisão. Antes:
+
+```tonto
+ontology shop
+
+kind Person
+kind Product
+kind Organization
+```
+
+Depois, `shop.tonto`:
+
+```tonto group=split file=shop.tonto
+ontology shop bundles
+    core from <core.tonto>
+```
+
+e `core.tonto`:
+
+```tonto group=split file=core.tonto
+package core in shop
+
+kind Person
+kind Product
+kind Organization
+```
+
+<Warning>
+Não divida à mão. As ferramentas mantêm a entrada em `bundles` e o `in` do
+arquivo de pacote em sincronia, e se recusam a sobrescrever um arquivo
+existente.
+</Warning>
+
+## Referências entre pacotes
+
+Um pacote alcança outro da mesma ontologia com `use`:
+
+```tonto group=shop file=shop.tonto
+ontology shop bundles
+    core from <core.tonto>
+    sales from <sales/sales.tonto>
+```
+
+```tonto group=shop file=core.tonto
+package core in shop
+
+kind Person
+kind Product
+```
+
+```tonto group=shop file=sales/sales.tonto
+package sales in shop
+use core
+
+role Customer specializes Person
+
+relator Purchase {
+    @mediation [1..*] -- [1] (const) Customer
+    @mediation [0..*] -- [1] (const) core.Product
+}
+```
+
+- `use core` torna `Person` e `core.Person` disponíveis.
+- Os locais em `bundles` são relativos ao arquivo de ontologia, e qualquer
+  estrutura de pastas funciona: aqui `sales` fica numa subpasta.
+- Um nome de classe é declarado uma vez por ontologia: `core` e `sales` não
+  podem ambos declarar `Person`, quer usem um ao outro ou não.
+
+## O que continua igual
+
+O namespace da ontologia, seu documento Turtle exportado e todo nome que quem
+importa escreve (`shop.Customer`) são os mesmos antes e depois de uma
+divisão. A exportação gUFO continua escrevendo um único `shop.ttl`, com todos
+os pacotes dentro.

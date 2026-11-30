@@ -5,9 +5,11 @@ import { Command } from "cmdk"
 import { CornerDownLeft, Search } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { type DocMeta } from "@/lib/docs"
+import { pageHref, strings, type Locale } from "@/lib/i18n"
 import { withBasePath } from "@/lib/utils"
 
-export function SearchDialog({ docs }: { docs: DocMeta[] }) {
+export function SearchDialog({ docs, locale }: { docs: DocMeta[]; locale: Locale }) {
+  const text = strings[locale]
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
 
@@ -35,13 +37,13 @@ export function SearchDialog({ docs }: { docs: DocMeta[] }) {
       <DialogTrigger asChild>
         <button className="group flex h-11 w-full items-center gap-3 rounded-xl border border-border/80 bg-background px-4 text-sm text-muted-foreground shadow-sm transition-colors hover:border-foreground/20 md:max-w-[500px]">
           <Search className="size-[18px]" />
-          <span>Search...</span>
+          <span>{text.search}</span>
           <kbd className="ml-auto hidden text-xs font-medium text-muted-foreground/80 sm:inline">⌘K</kbd>
         </button>
       </DialogTrigger>
       <DialogContent>
-        <DialogTitle className="sr-only">Search documentation</DialogTitle>
-        <DialogDescription className="sr-only">Search all tonto documentation pages.</DialogDescription>
+        <DialogTitle className="sr-only">{text.searchTitle}</DialogTitle>
+        <DialogDescription className="sr-only">{text.searchDescription}</DialogDescription>
         <Command shouldFilter={false} className="overflow-hidden rounded-lg bg-popover">
           <div className="flex items-center gap-3 border-b px-3 pr-9">
             <Search className="size-5 text-muted-foreground" />
@@ -49,18 +51,18 @@ export function SearchDialog({ docs }: { docs: DocMeta[] }) {
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder="Search documentation..."
+              placeholder={text.searchPlaceholder}
               className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>
           <Command.List className="max-h-[360px] overflow-y-auto p-2">
-            <Command.Empty className="p-8 text-center text-sm text-muted-foreground">No documentation found.</Command.Empty>
+            <Command.Empty className="p-8 text-center text-sm text-muted-foreground">{text.noResults}</Command.Empty>
             {results.map((doc) => (
               <Command.Item
                 key={doc.slug}
                 value={doc.slug}
                 onSelect={() => {
-                  window.location.href = withBasePath(doc.slug === "index" ? "/" : `/${doc.slug}/`)
+                  window.location.href = withBasePath(pageHref(locale, doc.slug))
                   setOpen(false)
                 }}
                 className="group flex cursor-pointer items-center rounded-lg px-3 py-3 outline-none data-[selected=true]:bg-accent"

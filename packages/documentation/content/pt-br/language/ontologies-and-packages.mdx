@@ -1,0 +1,153 @@
+---
+title: "Ontologias e pacotes"
+description: "Cabeçalhos, bundles, use e import: como uma ontologia é dividida e como ontologias reutilizam umas às outras."
+icon: "boxes"
+---
+
+## Ontologias de um arquivo
+
+Uma ontologia pequena é um arquivo: seu cabeçalho, depois suas declarações.
+
+```tonto
+/// People and their employment.
+ontology people
+
+kind Person
+kind Organization
+```
+
+Não há pacotes numa ontologia de um arquivo, e nenhum é necessário. Nomes de
+ontologias são minúsculos, um segmento por vez: `people`,
+`university.people`.
+
+## Ontologias com pacotes
+
+Uma ontologia maior lista seus pacotes depois de `bundles`, cada um com o
+local do seu **arquivo de pacote**, relativo ao arquivo da ontologia:
+
+```tonto group=shop file=shop.tonto
+/// Products and who buys them.
+/// @namespace https://example.org/shop#
+ontology shop bundles
+    core from <core.tonto>
+    sales from <sales.tonto>
+```
+
+Cada arquivo de pacote diz a qual ontologia pertence, então pode ser lido
+sozinho:
+
+```tonto group=shop file=core.tonto
+package core in shop
+
+kind Person
+kind Product
+```
+
+```tonto group=shop file=sales.tonto
+package sales in shop
+use core
+
+role Customer specializes core.Person
+
+relator Purchase {
+    @mediation [1..*] -- [1] (const) Customer
+    @mediation [0..*] -- [1] (const) Product
+}
+```
+
+Um arquivo de ontologia contém declarações ou pacotes, nunca os dois.
+Pacotes também podem ser escritos no próprio arquivo da ontologia, depois do
+cabeçalho ou da sua lista `bundles`; esses não precisam de `in`.
+
+Não crie esses arquivos à mão. **Tonto: New Package...**,
+`tonto new package <name> --in=<ontology>` e o `tonto_new` do MCP escrevem o
+arquivo do pacote e sua entrada em `bundles` juntos, dividindo antes uma
+ontologia de um arquivo quando necessário.
+[Ontologias em vários arquivos](/guides/multi-file-ontologies/) mostra o
+passo a passo.
+
+## Pacotes são usados
+
+Dentro de uma ontologia, um pacote alcança outro apenas por `use`, mesmo
+quando os dois estão no mesmo arquivo. `use core` torna `core.Person` e
+`Person` disponíveis; `use commerce.sales as sales` acrescenta um
+qualificador mais curto.
+
+Os pacotes de uma ontologia compartilham um namespace: um nome de classe é
+declarado uma vez por ontologia, quer os pacotes usem uns aos outros ou não.
+
+## Ontologias são importadas
+
+Outra ontologia é importada pelo local do seu arquivo de ontologia, sob um
+apelido que qualifica seus nomes:
+
+```tonto group=clients file=shop.tonto
+/// @namespace https://example.org/shop#
+ontology shop
+
+kind Person
+role Customer specializes Person
+kind Organization
+role Seller specializes Organization
+
+relator Sale {
+    @mediation [1..*] -- [1] (const) Customer
+    @mediation [1..*] -- [1] (const) Seller
+}
+```
+
+```tonto group=clients file=clients.tonto
+ontology clients
+import shop from <shop.tonto>
+
+/// An organization owned by its members.
+subkind Cooperative specializes shop.Organization
+```
+
+Quem importa vê os nomes da ontologia, `shop.Customer`, nunca seus pacotes:
+a loja pode ser dividida ou unificada sem quebrar quem a importa. Um local
+pode ser um caminho relativo ou uma URL `https://`. Ontologias remotas são
+baixadas por `tonto fetch` (ou **Tonto: Fetch Ontology Dependencies**) para
+um cache do workspace; a verificação nunca acessa a rede por conta própria.
+
+<Warning>
+`use` não atravessa ontologias, e um arquivo de pacote nunca é importado.
+`import core`, nomeando um pacote, é o erro `import-for-use`, cujo reparo
+escreve `use core`. Um `use` do pacote de outra ontologia é
+`cross-ontology-package-use`.
+</Warning>
+
+## A documentação do cabeçalho
+
+As linhas `///` acima do cabeçalho `ontology` descrevem a ontologia. Além da
+prosa e de `@label`, quatro tags pertencem a esse lugar e a nenhum outro:
+
+```tonto
+/// Who buys what.
+/// @label Sales
+/// @namespace https://w3id.org/shop/sales#
+/// @version 1.2.0
+/// @license https://creativecommons.org/licenses/by/4.0/
+/// @creator Ana Silva
+ontology sales
+
+kind Person
+```
+
+| Tag | Significado |
+| --- | --- |
+| `@namespace` | Onde os termos da ontologia são publicados: um IRI absoluto terminado em `#` ou `/`. Publicação na web e importação remota precisam de um namespace com `#`. |
+| `@version` | A versão da ontologia. |
+| `@license` | Sua licença, como um IRI. |
+| `@creator` | Um criador por linha; pode se repetir. |
+
+Num pacote essas tags são ignoradas e apontadas como
+`ontology-tag-not-on-header`.
+
+## O workspace
+
+Quais arquivos são carregados juntos, e o que o `tonto.json` pode dizer, está
+em [Workspaces e arquivos](/workspace/). O relato completo de ontologias,
+importações e publicação é a
+[especificação de publicação](https://github.com/nemo-ufes/tonto/blob/main/docs/ontology-publication.md)
+(em inglês).

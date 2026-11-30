@@ -1,0 +1,64 @@
+---
+title: "Extensão do VS Code"
+description: "O que o editor faz enquanto você modela, e seus comandos e configurações."
+icon: "panel"
+---
+
+A extensão é o lugar principal para escrever tonto. Ela inclui o servidor de
+linguagem, as verificações, o formatador, a exportação gUFO e as ferramentas
+para agentes; não precisa de Node.js instalado. Veja
+[Instalação](/installation/).
+
+## Enquanto você digita
+
+| Recurso | O que faz |
+| --- | --- |
+| Problemas e correções rápidas | Diagnósticos com códigos estáveis e reparos concretos. Onde uma regra deixa uma escolha, cada leitura é oferecida e nenhuma é aplicada por você. |
+| Autocompletar | Restrito ao que é admissível no cursor: estereótipos, naturezas de `of`, supertipos, pontas de relação, as classes que uma ponta de parte-todo admite, tags de documentação e snippets de declarações. |
+| Hover | O estereótipo de uma declaração, naturezas efetivas, herança, sortal último, membros, pontas de relação, cardinalidades `[1]` implícitas, e sua documentação `///`. |
+| Navegação | Ir para a definição, encontrar referências, renomear entre arquivos, símbolos do documento e do workspace, dobramento de código. |
+| Realce | Tokens semânticos para estereótipos, tipos, atributos, relações, nomes de pontas, naturezas e multiplicidades. |
+| Formatação | Layout canônico que mantém as linhas em branco usadas para agrupar e nunca muda o modelo. |
+
+O workspace é validado em conjunto: editar um arquivo revalida os arquivos
+que se referem a ele e os arquivos para os quais ele aponta.
+
+## Refatorações
+
+Oferecidas onde está o cursor, e não a partir de um diagnóstico:
+
+- *Write the relator this is derived from* e *Write the extrinsic mode this
+  is derived from*, numa relação `@material` sem fundamento.
+- *Write this at package level* e *Write this inside "X"*, que movem uma
+  relação entre suas duas grafias sem mudar o que ela diz.
+- *Split into an ontology file and package*, na linha `ontology` de uma
+  ontologia de um arquivo.
+
+## Comandos
+
+| Comando | O que faz |
+| --- | --- |
+| **Tonto: Get Started** | Abre o passo a passo. |
+| **Tonto: New Ontology...** | Escreve `<name>.tonto`, uma ontologia de um arquivo, e oferece a configuração para agentes quando a pasta não tem nenhuma. |
+| **Tonto: New Package...** | Escreve um arquivo de pacote e sua entrada em `bundles`, dividindo antes uma ontologia de um arquivo. |
+| **Tonto: Open Language Guide** | A [linguagem numa página](/language/guide/). |
+| **Tonto: Insert Modeling Pattern...** | Insere um [padrão](/modeling/patterns/) validado numa linha em branco, com nomes ligados. |
+| **Tonto: Export to gUFO...** | Escreve `<name>.ttl` ao lado de cada arquivo de ontologia escolhido. Veja [Exportação gUFO](/tools/gufo-export/). |
+| **Tonto: Export to gUFO with Snapshot Layer...** | O mesmo, com o módulo de snapshot e os shapes SHACL. |
+| **Tonto: Fetch Ontology Dependencies** | Baixa as ontologias importadas para o cache do workspace. |
+| **Tonto: Refresh Ontology Dependencies** | Baixa de novo, substituindo o cache. |
+| **Tonto: Set Up Codex and Claude in Workspace** | Escreve as instruções para agentes, o hook do Claude Code e a configuração MCP. Veja [Agentes](/tools/agents/). |
+
+## Configurações
+
+| Configuração | Padrão | Significado |
+| --- | --- | --- |
+| `tonto.antiPatterns` | `false` | Apontar os [antipadrões](/modeling/checks-and-repairs/#antipadrões-consultivos) consultivos. |
+| `tonto.gufo.snapshot` | `false` | Também escrever a camada de snapshot na exportação. |
+| `tonto.gufo.directSpecializations` | `false` | Também escrever as triplas `rdfs:subClassOf` diretas que o gufoshapes lê sem inferência. |
+| `tonto.agents.setUpOnCreate` | `true` | Oferecer a configuração para agentes quando uma nova ontologia é criada. |
+
+## Diagramas
+
+Os diagramas são desenhados pela extensão separada
+[Tonto Visualizer](/tools/diagrams/).

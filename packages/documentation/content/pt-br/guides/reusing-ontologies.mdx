@@ -1,0 +1,100 @@
+---
+title: "Reutilizando ontologias"
+description: "Importe uma ontologia pelo local, baixe as remotas, redirecione locais com o tonto.json, e publique a sua."
+icon: "git-branch"
+---
+
+## Importe pelo local
+
+Uma ontologia importa outra pelo local do seu arquivo de ontologia, sob um
+apelido:
+
+```tonto group=local file=people/people.tonto
+/// @namespace https://example.org/people#
+ontology people
+
+kind Person
+```
+
+```tonto group=local file=hiring/hiring.tonto
+ontology hiring
+import people from <../people/people.tonto>
+
+kind Organization
+role Candidate specializes people.Person
+role Recruiter specializes Organization
+
+relator Application {
+    @mediation [1..*] -- [1] (const) Candidate
+    @mediation [1..*] -- [1] (const) Recruiter
+}
+```
+
+Um local é um caminho relativo ao arquivo que importa, ou uma URL
+`https://`. Os nomes da ontologia importada são escritos com o apelido:
+`people.Person`. Uma importação local funciona sem namespace; publicar uma
+ontologia, e importar uma remotamente, exigem um `@namespace` terminado em
+`#` (`publication-namespace`).
+
+## Ontologias remotas
+
+```tonto fragment
+ontology hiring
+import people from <https://example.org/people.tonto>
+```
+
+A verificação nunca acessa a rede. Baixe antes o que o workspace importa,
+para o seu cache:
+
+```bash
+npx tonto fetch
+npx tonto fetch --refresh
+```
+
+No VS Code, **Tonto: Fetch Ontology Dependencies** e **Refresh Ontology
+Dependencies** fazem o mesmo.
+
+## Redirecionando um local
+
+Enquanto uma dependência está sendo editada ao lado do seu modelo, aponte o
+local publicado dela para a cópia local no `tonto.json`, na raiz do
+workspace:
+
+```json
+{
+  "locations": {
+    "https://example.org/people.tonto": "../people/people.tonto"
+  }
+}
+```
+
+O modelo mantém o local publicado, então nada precisa ser reescrito antes de
+publicar. Para verificar que o modelo funciona com os locais publicados, com
+os mapeamentos desligados:
+
+```bash
+npx tonto check --publication
+npx tonto fetch --publication
+```
+
+## Publicando a sua
+
+Para tornar uma ontologia importável:
+
+1. Escreva um `@namespace` terminado em `#` acima do cabeçalho, junto com
+   `@version`, `@license` e `@creator`.
+2. Hospede o arquivo de ontologia, e os arquivos de pacote que sua lista
+   `bundles` nomeia, em URLs estáveis.
+3. Exporte com `npx tonto gufo <ontology-file> --write` se consumidores de
+   OWL precisarem, e hospede `<name>.ttl` ao lado.
+
+A [especificação de publicação](https://github.com/nemo-ufes/tonto/blob/main/docs/ontology-publication.md)
+(em inglês) cobre identificadores, colisões, o cache de documentos e a
+estabilidade com que quem importa pode contar.
+
+<Note>
+O tonto legado instalava dependências Git com o TPM em `tonto_dependencies/`.
+Uma importação por URL substitui isso; uma dependência mantida num
+repositório Git é importada pela URL do seu arquivo de ontologia bruto, ou
+clonada ao lado do modelo e importada pelo caminho.
+</Note>

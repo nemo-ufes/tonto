@@ -1,0 +1,147 @@
+---
+title: "Migrando do tonto legado"
+description: "O que mudou desde a linha 0.4 do tonto-cli, e como converter um modelo e um projeto antigos."
+icon: "repeat"
+---
+
+O **tonto legado** é a linha 0.4: o pacote npm `tonto-cli`, a extensão
+`Lenke.tonto` do VS Code, o TPM, e os diagramas PlantUML e Sprotty, mantidos
+em [nemo-ufes/tonto-legacy](https://github.com/nemo-ufes/tonto-legacy). A
+linguagem atual mantém suas formas centrais -- `kind`, `role`, `relator`,
+`genset`, `--`, o losango, a sintaxe de multiplicidade -- então um modelo
+antigo geralmente pode ser lido diretamente. Algumas formas agora produzem um
+diagnóstico e uma edição concreta em vez do significado anterior.
+
+## Convertendo um modelo
+
+1. Acrescente um cabeçalho de ontologia. Um arquivo legado começava com
+   `package university`; um arquivo atual começa com `ontology university`,
+   ou, para um pacote de uma ontologia maior, `package core in university`.
+   Um pacote sem ontologia é o erro `package-without-ontology`.
+2. Execute os reparos que as regras forçam:
+
+   ```bash
+   npx tonto check model.tonto --fix
+   ```
+
+   Isso renomeia estereótipos de associação, converte blocos `label { }` e
+   `description { }` em documentação `///`, e acrescenta o `const` que a
+   dependência existencial exige.
+3. Corrija à mão o que não passa mais no parser: modificadores entre chaves,
+   o losango preenchido, `powertype`, `global` e `individual` (todos abaixo).
+4. Leia o resto do relatório. O que sobra são questões de modelagem que as
+   verificações legadas não faziam: um papel sem relator, um não sortal que
+   não diz o que classifica, uma fase isolada.
+5. Formate, e verifique de novo.
+
+Por exemplo, este fragmento legado, com um cabeçalho acrescentado:
+
+```tonto invalid
+ontology garage
+
+kind Car {
+    label { @en "Car" }
+    @componentOf [1] <>-- [4] Wheel
+}
+kind Wheel
+kind Person
+role Driver specializes Person
+
+relator Driving {
+    @mediation [1..*] -- [1] Driver
+    @mediation [0..*] -- [1] Car
+}
+```
+
+fica assim, depois do `--fix`:
+
+```tonto
+ontology garage
+
+/// @label:en Car
+kind Car {
+    @componenthood [1] <>-- [4] Wheel
+}
+kind Wheel
+kind Person
+role Driver specializes Person
+
+relator Driving {
+    @mediation [1..*] -- [1] (const) Driver
+    @mediation [0..*] -- [1] (const) Car
+}
+```
+
+## Estereótipos de associação
+
+Estes foram renomeados: parte-todo é nomeada com substantivos, e causação com
+gerúndios. As palavras antigas ainda são aceitas pelo parser, para que o erro
+possa nomear a substituta, e o `--fix` a aplica.
+
+<RenamedStereotypes />
+
+Estes não denotam mais tipos de associação próprios:
+
+<RetiredStereotypes />
+
+As duas tabelas são lidas das tabelas da própria linguagem, então listam
+exatamente o que esta versão conhece.
+
+`@structural`, `@temporal` e `@participational` (parte-todo de eventos),
+`@change` e `@presence` são novos. Veja
+[Eventos e tempo](/language/events-and-time/).
+
+## Sintaxe que mudou
+
+| Legado | Atual |
+| --- | --- |
+| `package university` abrindo cada arquivo | `ontology university`, ou `package core in university` com uma lista `bundles` no arquivo de ontologia |
+| `global package Lib` | Não há pacotes globais: tipos de dados nativos não precisam de importação, e todo o resto é usado ou importado |
+| `import OtherPackage as alias`, pelo nome do pacote | `use core` dentro de uma ontologia; `import shop from <shop.tonto>` entre ontologias, pelo local |
+| `label { @en "..." }`, `description { @en "..." }` | Documentação `///` com `@label` e `@<lang>`; `--fix=legacy-text-block` converte |
+| `name: string [*] { ordered, const }` | `name: ordered const string [*]` |
+| `({const, subsets x} name)` | `(const name subsets X.x)` |
+| `<o>--`, `--<o>` (composição) | `<>--` com um estereótipo de parte-todo, e `[1]` ou `[0..1]` na ponta do todo para exclusividade |
+| `<>--` sem estereótipo (agregação) | Continua sendo parte-todo; `implied-relation-stereotype` nomeia o estereótipo que suas pontas implicam. Um losango num estereótipo que não é de parte-todo é `diamond-without-parthood`. |
+| `powertype PersonType` | `type PersonType isPowerType`; veja [Tipos de ordem superior](/language/higher-order-types/) |
+| `mode` | Ainda aceito, obsoleto: `intrinsicMode` ou `extrinsicMode` |
+| `@derivation relation` de um relator para uma relação material | `derivedFrom Relator` na própria relação material |
+| `datatype undefined` | Sem equivalente: diga o que o tipo é |
+
+## Indivíduos
+
+O tonto legado tinha declarações `individual john: Person { name = "John" }`.
+A linguagem atual descreve tipos e relações; não é um editor de asserções
+sobre indivíduos, e não tem `individual`. Mantenha dados de instâncias num
+grafo -- a [exportação gUFO](/tools/gufo-export/) dá a ele um vocabulário, e
+os shapes SHACL da camada de snapshot o verificam.
+
+## Nomes
+
+A resolução de nomes agora diferencia maiúsculas de minúsculas: `Person` e
+`person` são nomes diferentes. Nomes de ontologias e pacotes são minúsculos
+(`package-name-case`). Nomes de relação pertencem à sua classe de origem,
+então duas classes podem ter cada uma o seu `worksFor`.
+
+## Projeto e ferramentas
+
+| Legado | Atual |
+| --- | --- |
+| `tonto.json` descrevendo o projeto: nome, versão, publicador, dependências, `outFolder` | `tonto.json` opcional, só com `locations`. Os metadados são escritos acima do cabeçalho da ontologia: `@namespace`, `@version`, `@license`, `@creator`. |
+| TPM (`tpm install`) clonando dependências Git em `tonto_dependencies/` | `import` pelo local (um caminho ou uma URL `https://`), baixado com `tonto fetch` para um cache do workspace. Veja [Reutilizando ontologias](/guides/reusing-ontologies/). |
+| `tonto-cli validate`, com `--with-api` chamando o servidor OntoUML | `tonto check`, totalmente local, com códigos estáveis e reparos |
+| `tonto-cli transform` (gUFO via OntoUML JSON e `ontouml-js`) | `tonto gufo`, um mapeamento nativo com especificação escrita |
+| `tonto-cli generate` / `import` (OntoUML JSON) | Fora das ferramentas atuais |
+| `tonto-cli plantuml`, a prévia Sprotty, arquivos `.tontodiagram` | [Tonto Visualizer](/tools/diagrams/) e `tonto-view` |
+| `tonto-cli init`, `add-skill`, arquivos de orientação | `tonto new ontology`, `tonto init` e a configuração para agentes do editor; veja [Agentes](/tools/agents/) |
+| `tonto-cli mcp` com seis ferramentas | Vinte ferramentas, no editor e via MCP |
+
+## Por que a AST mudou
+
+Ferramentas que leem o modelo analisado vão encontrar tipos diferentes. As
+duas grafias de relação inferiam um único `ElementRelation`, e uma
+enumeração era um `DataType` com a marcação `isEnum`. Agora
+`InternalRelation` e `ExternalRelation` são subtipos distintos de `Relation`,
+`Enumeration` e `Datatype` são tipos separados, e estereótipos e naturezas
+são campos da declaração em vez de objetos que a envolvem.
+`tonto ast model.tonto` imprime a forma atual.

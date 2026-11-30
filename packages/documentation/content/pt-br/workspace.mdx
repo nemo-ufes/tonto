@@ -1,0 +1,90 @@
+---
+title: "Workspaces e arquivos"
+description: "O que forma uma ontologia, onde ficam seus arquivos, e para que serve o tonto.json."
+icon: "boxes"
+---
+
+Um projeto tonto não precisa de inicialização, configuração nem estrutura de
+pastas. Três palavras descrevem como um modelo é organizado, e cada uma
+nomeia uma coisa:
+
+| Palavra | O que é |
+| --- | --- |
+| **Ontologia** | O que é publicado e importado: um namespace, uma versão. Declarada pelo seu cabeçalho, `ontology clinic`, no seu **arquivo de ontologia**. |
+| **Pacote** | Uma parte nomeada de uma ontologia, que organiza suas declarações. Nunca é publicado nem importado sozinho. |
+| **Arquivo** | Guarda texto, e nada mais. Uma pasta ou um nome de arquivo nunca formam uma ontologia. |
+
+## O workspace
+
+O **workspace** é a pasta cujos arquivos `.tonto` são carregados e
+verificados juntos. No VS Code é a pasta que você abre. Na linha de comando é
+a pasta mais próxima acima dos arquivos indicados que contém um `tonto.json`,
+ou então a mais alta que ainda contém arquivos `.tonto`; `--workspace=<dir>`
+a declara explicitamente e `--isolated` verifica apenas os arquivos
+indicados.
+
+Os arquivos são verificados juntos porque muitas verificações leem o que
+aponta *para* uma classe. Se um papel tem um relator que o fundamente, ou uma
+qualidade um portador, isso pode estar escrito em outro arquivo.
+
+Um workspace pode conter várias ontologias:
+
+```text
+models/
+|-- clinic.tonto          ontology clinic (a one-file ontology)
+|-- shop/
+|   |-- shop.tonto        ontology shop bundles core, sales
+|   |-- core.tonto        package core in shop
+|   `-- sales.tonto       package sales in shop
+`-- tonto.json            optional
+```
+
+Só os cabeçalhos dizem qual arquivo pertence a qual ontologia: `ontology
+shop` com sua lista `bundles`, e `package core in shop` em cada arquivo de
+pacote. Mover um arquivo para outra pasta não muda nada além do local
+escrito em `bundles`.
+
+## Um arquivo, depois vários
+
+Comece com uma **ontologia de um arquivo**: o cabeçalho e suas declarações.
+Quando ela não couber mais no arquivo, execute **Tonto: New Package...** ou
+divida-a com a refatoração na linha `ontology`. Os dois caminhos estão
+descritos em [Ontologias em vários arquivos](/guides/multi-file-ontologies/).
+Não divida à mão: as ferramentas escrevem o arquivo do pacote e sua entrada
+em `bundles` juntos.
+
+## tonto.json
+
+O `tonto.json` é opcional. Sua pasta é a raiz de um workspace, e seus
+`locations` redirecionam locais de importação, por exemplo para uma cópia
+local de uma ontologia que você importa da web:
+
+```json
+{
+  "locations": {
+    "https://example.org/shop.tonto": "../shop/shop.tonto"
+  }
+}
+```
+
+Ele nunca diz quais arquivos formam uma ontologia, e não carrega metadados de
+ontologia: versão, licença, criadores e namespace são escritos acima do
+cabeçalho da ontologia. Veja [Reutilizando ontologias](/guides/reusing-ontologies/).
+
+<Note>
+O tonto legado usava o `tonto.json` para descrever o projeto: um nome, uma
+versão, dependências e uma pasta de saída. Nada disso é lido agora. Veja
+[Migrando do tonto legado](/guides/migrating-from-legacy/).
+</Note>
+
+## Arquivos gerados
+
+Toda exportação é escrita ao lado do seu arquivo de ontologia e leva o nome
+da ontologia: a exportação gUFO de `clinic` é `clinic.ttl`, ao lado de
+`clinic.tonto`. Não há pasta de saída para configurar.
+
+## Controle de versão
+
+Mantenha um workspace de modelagem num repositório Git para que as mudanças
+no modelo possam ser revisadas e recuperadas. O Git é opcional, e não afeta
+quais arquivos pertencem a qual ontologia.

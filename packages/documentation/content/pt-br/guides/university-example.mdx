@@ -1,0 +1,265 @@
+---
+title: "Uma universidade"
+description: "Uma ontologia completa com pacotes: a instituição, suas pessoas, cursos, ensino, pesquisa e marcos, com diagramas do Tonto Visualizer."
+icon: "book-open"
+---
+
+Este guia lê uma ontologia completa de uma universidade: sete pacotes e
+cerca de setenta e cinco classes, documentados em inglês e em português do
+Brasil. Todo arquivo desta página é o arquivo do repositório, mostrado como
+está, e o workspace valida sem nada apontado -- nenhum erro, nenhum aviso,
+nenhuma dica. Os diagramas foram desenhados a partir dos mesmos arquivos pelo
+[Tonto Visualizer](/tools/diagrams/).
+
+Ela está escrita como um projeto de ontologia real: seus pacotes listados num
+arquivo de ontologia, cada papel fundamentado num relator, estados como
+fases, o que acontece como eventos, e as decisões explicadas onde são
+tomadas.
+
+## Abra você mesmo
+
+Os arquivos estão em
+[`packages/documentation/examples/university`](https://github.com/nemo-ufes/tonto/tree/main/packages/documentation/examples/university).
+Abra essa pasta no VS Code com a extensão tonto e o Tonto Visualizer, e
+execute **Tonto: Open Diagram** em qualquer arquivo. A pasta `views/` contém
+as visões salvas desenhadas nesta página, e **Tonto: Open Diagram View**
+alterna para as visões nomeadas. Pelo terminal:
+
+```bash
+npx tonto check packages/documentation/examples/university
+tonto-view packages/documentation/examples/university/people.tonto --svg > people.svg
+```
+
+## O arquivo de ontologia
+
+<ModelFile path="university/university.tonto" />
+
+A sequência `///` acima do cabeçalho é a documentação da própria ontologia:
+seus rótulos, sua prosa em dois idiomas, e as quatro tags que só um
+cabeçalho aceita -- `@namespace`, `@version`, `@license` e `@creator`. Elas
+vão para o cabeçalho da [exportação gUFO](/tools/gufo-export/).
+
+<Frame caption="O diagrama de pacotes: o que cada pacote usa">
+  ![Diagrama de pacotes da ontologia da universidade](/images/examples/university/packages.svg)
+</Frame>
+
+| Pacote | O que contém |
+| --- | --- |
+| `core` | Pessoas e organizações, os tipos de organização, e os valores que todo o resto usa. |
+| `institution` | Departamentos, campi, prédios e salas; parceiros e acordos de cooperação. |
+| `people` | Estudantes, funcionários e professores, cada um fundamentado num relator; orientação; competências e bolsas. |
+| `programs` | Cursos de graduação, disciplinas e pré-requisitos; áreas de conhecimento como tipo de ordem superior. |
+| `teaching` | Ofertas de disciplinas, o processo de ensino e suas aulas, provas e a participação de cada estudante. |
+| `research` | Grupos de pesquisa como coletivos, liderança, projetos financiados, artigos e sua publicação. |
+| `milestones` | Ingresso, o fim de uma matrícula, a colação de grau, as situações em torno dela, e a cerimônia de formatura. |
+
+## O que o exemplo exercita
+
+| Construção | Onde |
+| --- | --- |
+| Tags de cabeçalho `@namespace`, `@version`, `@license`, `@creator` | `university.tonto` |
+| `bundles`, `package ... in`, `use` | todos os arquivos |
+| Documentação `///` com `@label:pt-br` e `@pt-br` | todas as declarações |
+| `kind`, `subkind`, `disjoint genset` | `core`, `institution` |
+| `datatype` com componentes `const`, `enum` | `core` |
+| Atributos `@begin` e `@end` | `core`, `people`, `teaching`, `research`, `milestones` |
+| Cadeia de parte-todo `@componenthood`, pontas nomeadas | `institution` |
+| Um `role` sob um `role` | `people`, `teaching`, `research` |
+| `relator` com `@mediation`, `@material ... derivedFrom` | `institution`, `people`, `teaching`, `research` |
+| Fases de um relator (`ActiveEnrollment`) | `people` |
+| `intrinsicMode`, `extrinsicMode` com `@externalDependence` | `people` |
+| `roleMixin ... of functional-complexes` entre kinds | `research` |
+| `type` e `(instanceOf ...)`, um genset com `categorizer` | `programs` |
+| Pontas `addOnly` que crescem | `people`, `teaching` |
+| `process` constituído por eventos, com fases | `teaching` |
+| `@manifestation`, `@historicalDependence` | `teaching`, `milestones` |
+| Parte-todo de eventos `@participational` | `teaching` |
+| `collective` com `@membership` | `research` |
+| `@change`, `@creation`, `@termination` | `research`, `milestones` |
+| `historicalRole ... derivedFrom` uma participação | `research`, `milestones` |
+| `situation`, `@triggering`, `@bringingAbout`, `@presence` | `milestones` |
+| Parte-todo de eventos `@structural`, eventos especializados por subkinds | `milestones` |
+
+## core: pessoas, organizações e valores
+
+`Person` e `Organization` são os dois kinds de que todo o resto trata. Os
+tipos de organização são subkinds -- uma universidade é uma enquanto existir
+-- num conjunto que é `disjoint` mas não `complete`: há organizações que não
+são nenhuma das três.
+
+<ModelFile path="university/core.tonto" />
+
+<Frame caption="core">
+  ![O pacote core](/images/examples/university/core.svg)
+</Frame>
+
+## institution: estrutura e parcerias
+
+Uma universidade é feita de departamentos e campi; um campus, de prédios; um
+prédio, de salas. O losango marca o todo, e a cardinalidade ao lado dele diz
+que cada parte pertence a exatamente um todo. Campi e prédios têm pelo menos
+duas partes, porque um todo com uma só parte não é suplementado
+(`whole-with-one-part`).
+
+`AcademicPartner` é um `role` de `Organization`. Um rascunho anterior o fazia
+um `roleMixin`, e a revisão de antipadrões respondeu `MixIden`: tudo abaixo
+dele tira sua identidade de `Organization`, então era um não sortal que
+afirmava abranger identidades que não abrange. O pacote research tem um role
+mixin que de fato abrange.
+
+<ModelFile path="university/institution.tonto" />
+
+<Frame caption="institution">
+  ![O pacote institution](/images/examples/university/institution.svg)
+</Frame>
+
+A visão nomeada `institution.partonomy` mantém apenas as relações
+parte-todo:
+
+<Frame caption="institution, apenas parte-todo">
+  ![Relações parte-todo do pacote institution](/images/examples/university/institution.partonomy.svg)
+</Frame>
+
+## people: papéis e o que os fundamenta
+
+Ninguém é estudante ou professor por natureza. `Student` é fundamentado em
+`Enrollment`, `Employee` em `Employment`, `Advisor` e `Advisee` em
+`Supervision`, e cada relação material nomeia seu relator com `derivedFrom`.
+Papéis especializam papéis: um `Professor` é um `Employee`, um `Advisee` um
+`GraduateStudent`.
+
+A suspensão é um estado da **matrícula**, não da pessoa: o relator tem as
+fases `ActiveEnrollment` e `SuspendedEnrollment`.
+
+Uma competência é um `intrinsicMode`: é inerente a uma pessoa. Uma bolsa é um
+`extrinsicMode`: é inerente ao estudante e depende da agência de fomento, e é
+por isso que `isFundedBy` pode ser derivada dela sem um relator.
+
+<ModelFile path="university/people.tonto" />
+
+<Frame caption="people">
+  ![O pacote people](/images/examples/university/people.svg)
+</Frame>
+
+<Frame caption="people, como taxonomia">
+  ![Taxonomia do pacote people](/images/examples/university/people.taxonomy.svg)
+</Frame>
+
+## programs: disciplinas e áreas de conhecimento
+
+`KnowledgeArea` é um `type`: suas instâncias não são disciplinas, mas
+**tipos** de disciplina. `ComputingCourse` é uma instância dele, e uma
+especialização de `Course`. O conjunto de generalização o nomeia como seu
+`categorizer`, que é a leitura de Odell: a área escolhe algumas
+especializações de `Course`, não todas. Veja
+[Tipos de ordem superior](/language/higher-order-types/).
+
+<ModelFile path="university/programs.tonto" />
+
+<Frame caption="programs">
+  ![O pacote programs](/images/examples/university/programs.svg)
+</Frame>
+
+## teaching: ofertas, aulas e provas
+
+Uma `CourseOffering` liga uma disciplina, seus docentes e seus alunos num
+período letivo. Suas pontas para docentes e alunos são `addOnly`: pessoas
+podem entrar durante o período, e ninguém sai do seu histórico.
+
+Ministrar a oferta é um `process`, `CourseDelivery`, constituído pelas aulas
+dadas até agora -- uma ponta `addOnly`, já que um processo acumula seus
+eventos -- com as fases `OngoingDelivery` e `ConcludedDelivery`. A oferta se
+relaciona por `@manifestation` com a execução que a realiza.
+
+Uma prova é decomposta por participação: cada `ExamSitting` é a porção de um
+estudante nela, e sua `@participation` tem máximo `1` na ponta do
+participante. A nota é um atributo `const` da participação, já que um evento
+não muda.
+
+<ModelFile path="university/teaching.tonto" />
+
+<Frame caption="teaching">
+  ![O pacote teaching](/images/examples/university/teaching.svg)
+</Frame>
+
+## research: grupos, projetos e artigos
+
+Um grupo de pesquisa é um `collective`: seus membros tomados em conjunto,
+relacionados por `@membership`, e não uma estrutura de partes com funções
+diferentes.
+
+`ProjectFunder` é um `roleMixin` porque os financiadores de fato são de kinds
+diferentes: uma agência, que é uma organização, ou um doador, que é uma
+pessoa. Cada kind o desempenha por meio do seu próprio papel, numa partição
+completa.
+
+Um artigo é publicado por um evento que o muda (`@change`), e as fases
+`Manuscript` e `PublishedPaper` dizem de que lado desse evento ele está.
+`PublishedAuthor` é um papel histórico derivado da participação numa
+publicação: ter publicado nunca cessa.
+
+<ModelFile path="university/research.tonto" />
+
+<Frame caption="research">
+  ![O pacote research](/images/examples/university/research.svg)
+</Frame>
+
+## milestones: ingresso, formatura e o que eles causam
+
+Um `Admission` cria uma matrícula, e um `EnrollmentClosure` -- um
+`Withdrawal` ou um `Completion` -- a encerra. Eventos são especializados
+apenas por subkinds, já que um evento não pode mudar.
+
+Quando um estudante cumpre todos os requisitos, a situação
+`DegreeRequirementsMet` passa a vigorar. Ela dispara um `DegreeConferral`,
+que produz a situação `DegreeHeld` e cria um `Diploma`. `Graduate` é o papel
+histórico derivado de receber um grau; ele especializa o rígido `Person`, não
+`Student`, porque a pessoa continua formada depois de deixar de ser
+estudante.
+
+A `GraduationCeremony` é decomposta de forma `@structural`: o juramento e as
+colações pertencem à definição da cerimônia.
+
+<ModelFile path="university/milestones.tonto" />
+
+<Frame caption="milestones">
+  ![O pacote milestones](/images/examples/university/milestones.svg)
+</Frame>
+
+## Revisando o modelo
+
+O workspace valida sem nada apontado. Os antipadrões consultivos são outra
+história:
+
+```bash
+npx tonto check packages/documentation/examples/university --anti-patterns
+```
+
+aponta algumas dezenas de achados, todos com severidade de informação. Um
+deles mudou o modelo: o `MixIden` em `AcademicPartner`, acima. Os outros
+foram lidos e mantidos, que é o que consultivo quer dizer. `RepRel` observa
+que duas matrículas poderiam relacionar o mesmo estudante e o mesmo curso, e
+um estudante pode muito bem se matricular de novo. `RelOver` observa que um
+docente poderia frequentar a própria oferta. `AssocCyc` encontra os ciclos
+que todo modelo de pessoas e eventos contém.
+
+## Perguntas que ele deve responder
+
+- Quais estudantes de um curso estão com a matrícula suspensa?
+- Quais professores orientam pós-graduandos financiados por uma dada agência?
+- Quais aulas de uma oferta aconteceram num laboratório?
+- Que nota cada estudante tirou em cada prova de uma oferta?
+- Quais grupos de pesquisa conduzem projetos financiados por doadores?
+- Quais pessoas se formaram, e em quais cursos?
+
+## Exportando
+
+O cabeçalho tem um namespace terminado em `#`, então a ontologia é exportada
+como está:
+
+```bash
+npx tonto gufo packages/documentation/examples/university/university.tonto --write
+```
+
+escreve `university.ttl` ao lado de `university.tonto`: um documento, com os
+sete pacotes no namespace `https://w3id.org/tonto/examples/university#`.

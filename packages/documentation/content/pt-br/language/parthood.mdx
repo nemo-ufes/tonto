@@ -1,0 +1,127 @@
+---
+title: "Parte-todo"
+description: "O losango, os estereótipos de parte-todo, partes essenciais e compartilhadas, e cadeias que nunca terminam."
+icon: "box"
+---
+
+## O losango marca o todo
+
+`<>--` coloca o todo na origem; `--<>` o coloca no destino. Um estereótipo de
+parte-todo precisa de um losango, e `--` sozinho é uma associação comum.
+
+```tonto
+kind Car {
+    @componenthood [1] <>-- [1] Engine
+    @componenthood [1] <>-- [4] Wheel
+}
+kind Engine
+kind Wheel
+```
+
+A mesma relação parte-todo escrita a partir da parte se lê "uma roda é parte
+de um carro, que tem quatro":
+
+```tonto
+kind Car
+kind Wheel {
+    @componenthood [4] --<> [1] Car
+}
+```
+
+## Lendo as cardinalidades
+
+A cardinalidade ao lado de uma ponta conta instâncias do tipo daquela ponta
+para cada instância na ponta oposta. Assim:
+
+- a cardinalidade na ponta do **todo** conta a quantos todos cada parte
+  pertence: `[1]` (também a cardinalidade omitida) exige exatamente um,
+  `[0..1]` permite uma parte sem todo, e um limite acima de um permite que a
+  parte seja **compartilhada**;
+- a cardinalidade na ponta da **parte** conta quantas partes cada todo tem.
+
+<Warning>
+O tonto legado tinha um losango preenchido, `<o>--`, para partes exclusivas.
+Ele não existe mais: a exclusividade é a cardinalidade na ponta do todo, e as
+duas marcações podiam se contradizer. Escreva `[1]` ou `[0..1]` ao lado do
+todo.
+</Warning>
+
+## Os estereótipos de parte-todo
+
+| Estereótipo | Todo e parte |
+| --- | --- |
+| `@componenthood` | complexo funcional e seu componente |
+| `@membership` | coletivo e seu membro |
+| `@subCollection` | coletivo e sua subcoleção |
+| `@subQuantity` | quantidade e sua subquantidade |
+| `@structural`, `@temporal`, `@participational` | evento e sua parte; veja [Eventos e tempo](/language/events-and-time/#parte-todo-de-eventos) |
+
+A relação parte-todo em geral fica dentro de uma natureza. Três cruzamentos
+são admitidos: um coletivo com complexos funcionais ou quantidades como
+partes, e um relator com modos extrínsecos como partes.
+
+```tonto
+collective Orchestra {
+    @membership [1] <>-- [2..*] (members) Musician
+}
+kind Musician
+```
+
+## Partes essenciais e inseparáveis
+
+`const` na ponta da parte diz que o todo não pode passar a ter uma parte
+diferente. Com limite inferior um, essa é uma parte **essencial** -- se o
+todo for rígido. Sob um `role` ou uma `phase`, as mesmas palavras dizem que a
+parte é fixa enquanto o indivíduo desempenha o papel: uma parte
+**imutável**. `const` na ponta do todo lê ao contrário: uma parte
+**inseparável**, ou um todo imutável.
+
+```tonto
+kind Person {
+    @componenthood (const) [1] <>-- [1] (const) Brain
+    @componenthood (const) [1] <>-- [1] (const) Heart
+}
+kind Brain
+kind Heart
+```
+
+Uma quantidade é extensional: troque uma parte e ela é outra porção. Então
+toda parte de uma quantidade é essencial, há exatamente uma subquantidade de
+cada tipo, e ela nunca é compartilhada. Um coletivo tem exatamente uma
+subcoleção de cada tipo declarado; se seus *membros* são essenciais, cabe ao
+modelo dizer.
+
+## Cadeias que nunca terminam
+
+Uma relação parte-todo obrigatória precisa terminar em algum lugar.
+`parthood-descends-forever` aponta uma cadeia em que todo todo precisa de
+outra parte, e `parthood-climbs-forever` uma em que toda parte precisa de
+outro todo:
+
+```tonto invalid
+kind Node {
+    @componenthood <>-- [0..1] Node
+}
+```
+
+Cada nó aqui é parte de exatamente um nó (a cardinalidade omitida na ponta
+do todo), então a cadeia sobe para sempre. Uma árvore tem uma raiz sem pai e
+folhas sem filhos:
+
+```tonto
+kind Node {
+    @componenthood [0..1] <>-- [*] Node
+}
+```
+
+## Constituição
+
+Constituição não é parte-todo: uma estátua é constituída por uma porção de
+argila sem que a argila seja uma de suas partes.
+
+```tonto
+kind Statue
+quantity PortionOfClay
+
+@constitution relation Statue [0..1] -- isConstitutedOf -- [1] PortionOfClay
+```

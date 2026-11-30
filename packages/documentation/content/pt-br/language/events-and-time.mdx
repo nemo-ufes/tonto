@@ -1,0 +1,169 @@
+---
+title: "Eventos e tempo"
+description: "Eventos, processos e situações; participação, criação e término; papéis históricos; parte-todo de eventos."
+icon: "repeat"
+---
+
+Endurants -- pessoas, organizações, relators, qualidades -- existem no tempo
+e mudam continuando o mesmo indivíduo. **Perdurants** acontecem. O tonto tem
+três:
+
+| Estereótipo | O que é |
+| --- | --- |
+| `event` | Algo que aconteceu e terminou. Não muda. |
+| `process` | Algo que ainda pode estar se desenrolando; os eventos que o constituem se acumulam. |
+| `situation` | Um estado de coisas que vigora ou não. |
+
+Como um evento e uma situação não mudam, toda propriedade intrínseca deles é
+`const`, e um aspecto deles não é reificado: o que seria uma `quality` de um
+evento é um atributo `const`.
+
+## Participação
+
+```tonto
+kind Person
+
+event Wedding {
+    @begin startedAt: const date
+    @end finishedAt: const date
+}
+
+@participation relation Person (const) [2] -- marriedIn -- [0..*] (addOnly) Wedding
+```
+
+- Nomeie uma participação num evento no **passado**: `marriedIn`,
+  `delivered`, `participatedIn` -- não `marriesIn` nem `participatesIn`. Uma
+  participação num `process` pode usar o presente, já que ele pode ainda
+  estar em curso: `Baker -- performs -- Baking`.
+- A ponta do evento é `addOnly`: o histórico de casamentos de uma pessoa
+  cresce, e nada sai dele. Use `const` quando o domínio fixa as ligações.
+- A origem é um tipo **rígido** como `Person`. Um `Student` pode deixar de
+  sê-lo e continuar sendo a pessoa que se formou; o papel desempenhado no
+  evento é uma afirmação separada. `historical-event-source-can-lapse` avisa
+  quando uma ligação duradoura com um evento parte de um papel, uma fase ou
+  um mixin semi-rígido.
+
+Um evento de que nada participa é apontado como
+`event-without-participation`.
+
+## Criação, término e mudança
+
+```tonto
+kind Person
+event Birth
+event Death
+
+@participation relation Person (const) [1] -- wasBornIn -- [1] (const) Birth
+@creation relation Person (const) [1] -- wasCreatedIn -- [1] (const) Birth
+@termination relation Person (const) [1] -- wasTerminatedIn -- [0..1] (addOnly) Death
+@participation relation Person (const) [1] -- diedIn -- [0..1] (addOnly) Death
+```
+
+`@creation` e `@termination` relacionam um endurant com o evento que o trouxe
+à existência ou que o encerrou; `@change`, com um evento que o mudou.
+
+## Papéis históricos
+
+Um papel histórico classifica pelo que aconteceu, e nunca cessa, porque o que
+aconteceu continua tendo acontecido. Ele especializa o tipo rígido e é
+derivado da participação, criação ou término que o produz:
+
+```tonto
+kind Person
+event Graduation
+
+@participation relation Person (const) [1..*] -- graduatedIn -- [0..*] (addOnly) Graduation
+
+/// A person who has graduated.
+historicalRole Graduate specializes Person derivedFrom Person.graduatedIn
+```
+
+`derivedFrom Graduation`, nomeando o evento, basta quando apenas uma relação
+desse tipo chega a ele; com duas, `historical-derivation-ambiguous` pergunta
+qual. Um tipo de evento mais estreito é lido para aquele tipo, então um papel
+histórico pode ser fundamentado em como algo veio a ser:
+
+```tonto
+kind Person
+event Birth
+subkind BirthInBrazil specializes Birth
+
+@creation relation Person (const) [1] -- wasBornIn -- [1] (const) Birth
+
+/// A person born in Brazil.
+historicalRole BornInBrazil specializes Person derivedFrom BirthInBrazil
+```
+
+<Warning>
+Na formatura a pessoa era estudante; ser formada é o que a formatura fez
+dela. Não especialize o papel que cessa (`Student`): especialize o tipo
+rígido, e derive o papel histórico do evento.
+</Warning>
+
+## Processos
+
+Um processo é constituído por eventos que se acumulam, então sua ponta de
+constituição é `addOnly`:
+
+```tonto
+kind Person
+process Baking {
+    @begin startedAt: const date
+    @end finishedAt: const date [0..1]
+    @constitution (const) [1] -- [1..*] (addOnly) Kneading
+}
+event Kneading
+phase Ongoing specializes Baking
+phase Complete specializes Baking
+disjoint complete genset stages where Ongoing, Complete specializes Baking
+
+@participation relation Person (addOnly) [1..*] -- performs -- [0..*] (addOnly) Baking
+```
+
+## Situações
+
+Uma situação dispara eventos, e eventos produzem situações:
+
+```tonto
+kind Party
+situation TermsSettled
+situation ContractInForce
+
+event Signing {
+    @bringingAbout (const) [1] -- [0..1] (addOnly) ContractInForce
+}
+
+@participation relation Party (const) [2..*] -- signed -- [0..*] (addOnly) Signing
+@triggering relation TermsSettled (const) [1] -- triggers -- [0..1] (addOnly) Signing
+```
+
+`@presence` relaciona uma situação com o que ela exemplifica.
+
+## Parte-todo de eventos
+
+Três estereótipos respondem a razões diferentes para um evento ser parte de
+outro. Escolha pelo critério, não pela duração:
+
+- `@structural`: a parte pertence à definição do todo, como um gol numa
+  partida de futebol ou a troca de votos num casamento.
+- `@temporal`: apenas para um segmento máximo projetado por um esquema
+  temporal externo -- um intervalo de relógio, uma duração, uma relação
+  temporal com outro evento -- como as partes de uma reunião de um dia
+  inteiro antes e depois do meio-dia. Ocupar parte da duração do todo não
+  torna, por si só, uma parte temporal.
+- `@participational`: uma porção máxima projetada pela dependência exclusiva
+  de um endurant, como a participação de João numa reunião. Sua
+  `@participation` tem máximo `1` na ponta do participante.
+
+```tonto
+kind Person
+event Wedding {
+    @structural (const) [1] <>-- [2..*] (const) VowExchange
+}
+event VowExchange
+
+@participation relation Person (const) [1] -- vowedIn -- [0..*] (addOnly) VowExchange
+```
+
+O [catálogo de padrões](/modeling/patterns/#events-and-situations) tem um
+modelo validado de cada critério.

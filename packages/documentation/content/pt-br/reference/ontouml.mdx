@@ -1,0 +1,49 @@
+---
+title: "OntoUML e tonto"
+description: "Como o tonto se relaciona com o OntoUML, o perfil UML construído sobre a UFO, e onde se afasta dele."
+icon: "library"
+---
+
+[OntoUML](https://ontouml.org) é um perfil UML cujos estereótipos
+representam as categorias da UFO. O tonto escreve modelos OntoUML como
+texto: seus estereótipos de classe e de associação são os do OntoUML, e um
+diagrama de classes OntoUML e um arquivo tonto podem dizer a mesma coisa.
+
+## Estereótipos
+
+| OntoUML | tonto |
+| --- | --- |
+| «kind», «subkind», «role», «phase», «category», «mixin», «roleMixin», «phaseMixin» | as mesmas palavras, em lowerCamelCase |
+| «collective», «quantity», «relator», «quality» | os mesmos |
+| «mode» | `intrinsicMode` ou `extrinsicMode`; `mode` está obsoleto |
+| «historicalRole», «historicalRoleMixin», «event», «situation» | os mesmos |
+| «type» | `type`, com `isPowerType` para o power type de Cardelli |
+| «abstract», «datatype», «enumeration» | `abstractum`, `datatype`, `enum` |
+| «material», «mediation», «characterization», «comparative», «externalDependence» | `@material`, `@mediation`, ... |
+| «componentOf», «memberOf», «subCollectionOf», «subQuantityOf» | `@componenthood`, `@membership`, `@subCollection`, `@subQuantity` |
+| «derivation» | `derivedFrom` na relação material |
+
+O tonto acrescenta `process`, os estereótipos de parte-todo de eventos
+`@structural`, `@temporal` e `@participational`, e `@begin` e `@end` para
+quando um indivíduo começou e deixou de existir.
+
+## Onde o tonto é mais rigoroso
+
+A taxonomia e as pontas admissíveis de cada associação não são listadas à
+mão. `canSpecializeByStereotype` deriva toda resposta de seis princípios, e
+a suíte de testes garante que eles reproduzem cada aresta da tabela
+transcrita das ferramentas OntoUML. A tabela de pontas de relação é expandida
+da mesma forma a partir de vinte e três assinaturas de categorias.
+
+Além da taxonomia, o tonto verifica o que um editor OntoUML costuma deixar
+para a revisão: que um papel tem um relator que o fundamente, que um relator
+liga pelo menos duas coisas, que uma relação material nomeia seu fundamento,
+que cadeias de parte-todo terminam, que fases formam partições, e os
+antipadrões de Sales e Guizzardi quando solicitados.
+
+## Diagramas e intercâmbio
+
+O [Tonto Visualizer](/tools/diagrams/) desenha diagramas de classes OntoUML
+a partir de texto tonto. O tonto legado também convertia de e para o formato
+de intercâmbio OntoUML JSON; as ferramentas atuais não fazem isso, e
+exportam para OWL via [gUFO](/tools/gufo-export/).

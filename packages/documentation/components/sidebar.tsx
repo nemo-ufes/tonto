@@ -5,9 +5,10 @@ import { usePathname } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { DocIcon } from "@/components/icons"
 import type { NavGroup } from "@/lib/docs"
+import { pageHref, type Locale } from "@/lib/i18n"
 import { cn, withBasePath } from "@/lib/utils"
 
-export function Sidebar({ navigation, onNavigate }: { navigation: NavGroup[]; onNavigate?: () => void }) {
+export function Sidebar({ navigation, locale, onNavigate }: { navigation: NavGroup[]; locale: Locale; onNavigate?: () => void }) {
   const pathname = usePathname()
   const activeRef = useRef<HTMLAnchorElement>(null)
 
@@ -26,8 +27,8 @@ export function Sidebar({ navigation, onNavigate }: { navigation: NavGroup[]; on
             </h2>
             <div className="space-y-0.5">
               {group.pages.map((page) => {
-                const href = page.slug === "index" ? "/" : `/${page.slug}/`
-                const active = page.slug === "index" ? pathname === withBasePath("/") || pathname === "/" : pathname.endsWith(`/${page.slug}/`) || pathname.endsWith(`/${page.slug}`)
+                const href = pageHref(locale, page.slug)
+                const active = [href, withBasePath(href)].includes(pathname.endsWith("/") ? pathname : `${pathname}/`)
                 return (
                   <Link
                     key={page.slug}

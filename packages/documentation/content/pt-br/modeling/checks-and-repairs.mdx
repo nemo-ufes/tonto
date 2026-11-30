@@ -1,0 +1,94 @@
+---
+title: "Verificações e reparos"
+description: "Como os diagnósticos são apontados, o que o --fix aplica e o que ele deixa para você, e os antipadrões consultivos."
+icon: "badge-check"
+---
+
+## Todo diagnóstico tem um código
+
+As verificações apontam cada problema com um **código** estável, uma
+posição, uma mensagem, e os reparos disponíveis como edições concretas.
+Mensagens são prosa e podem ser reescritas; códigos são o que você consulta,
+suprime e agrupa.
+
+```bash
+npx tonto check model.tonto
+npx tonto check model.tonto --json
+npx tonto rules role-without-relator
+```
+
+`tonto rules <code>` diz por que a regra existe, mostra o menor modelo que a
+dispara e cita sua mensagem. O catálogo inteiro está em
+[Regras](/modeling/rules/).
+
+| Severidade | Significado |
+| --- | --- |
+| error | O modelo diz algo que não pode ser verdade, ou não passa no parser. `tonto check` termina com código 1. |
+| warning | Muito provavelmente um erro, ou uma afirmação mais fraca do que o modelo implica. |
+| information, hint | Algo que só quem modela pode decidir, como uma fase isolada. |
+
+## Um arquivo é verificado com seu workspace
+
+Metade das verificações lê o que aponta *para* uma classe: o relator que
+fundamenta um papel, a caracterização que dá um portador a uma qualidade.
+Então um arquivo é verificado com o resto do seu [workspace](/workspace/), e
+editar um arquivo revalida os arquivos que se referem a ele. `--isolated`
+verifica só os arquivos indicados, e então deixa de ver o que outros
+arquivos dizem.
+
+Um rascunho que ainda não tem arquivo é lido da entrada padrão:
+
+```bash
+cat draft.tonto | npx tonto check - --json --workspace=.
+```
+
+## Reparos
+
+Os reparos são de três tipos:
+
+1. **Forçados pela regra.** Um token duplicado apagado, uma cardinalidade com
+   apenas um valor admissível, uma marcação que a regra exige, uma
+   palavra-chave escrita errado. `tonto check --fix` aplica esses, e a ação
+   *Fix All* do editor (`source.fixAll.tonto`) também.
+2. **Uma escolha.** Dois losangos, quatro estereótipos que servem, duas
+   leituras de uma associação. Nada é escrito, porque escolher entre eles é
+   modelar. O editor oferece cada um como uma correção rápida.
+3. **Um reparo que decide algo mesmo assim.** Uma fase isolada pode virar um
+   subkind, mas a outra leitura é que sua irmã ainda não foi escrita. Esses
+   são marcados `batchSafe: false` e não são aplicados pelo `--fix`, a menos
+   que você nomeie a regra: `--fix=lone-phase`.
+
+```bash
+npx tonto check model.tonto --fix
+npx tonto check model.tonto --fix=legacy-text-block,time-point-not-const
+```
+
+Um reparo que deixaria um erro não é oferecido. Um reparo pode escrever em
+vários arquivos -- renomear uma classe edita todas as referências a ela -- e
+todas as suas edições entram juntas ou nenhuma entra.
+
+## Antipadrões consultivos
+
+Desligados por padrão, e vale ligá-los ao revisar um modelo. Num modelo
+grande eles disparam com frequência, por isso são consultivos:
+
+<AntiPatternTable />
+
+```bash
+npx tonto check model.tonto --anti-patterns
+```
+
+No VS Code, defina `tonto.antiPatterns` como `true`.
+
+## Pergunte em vez de experimentar
+
+`tonto explain` responde a partir das tabelas, sem precisar escrever um
+modelo:
+
+```bash
+npx tonto explain phase role
+npx tonto explain @membership functional-complexes collectives
+```
+
+Uma recusa nomeia o princípio que recusa, e o código de saída é a resposta:
+0 para sim, 1 para não.

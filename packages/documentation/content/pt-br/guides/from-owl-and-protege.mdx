@@ -1,0 +1,118 @@
+---
+title: "Vindo do OWL e do Protégé"
+description: "Para quem modela em OWL: o que o tonto pergunta que uma classe OWL não pergunta, e como o tempo é lido."
+icon: "repeat"
+---
+
+Se você escreve ontologias OWL no Protégé, o tonto oferece outra forma de
+escrever um modelo conceitual. Você escreve texto `.tonto` num editor, e as
+verificações questionam escolhas sobre identidade, dependência, mudança e
+relações enquanto você trabalha. A ontologia tonto pode ser compartilhada e
+importada como está; uma exportação OWL alinhada ao gUFO existe para quando
+outra ferramenta precisar de OWL.
+
+## Comece pela pergunta do domínio
+
+Uma declaração de classe OWL não diz qual estereótipo se aplica. Pergunte o
+que são suas instâncias e por que pertencem à classe:
+
+| Se você está modelando... | Pergunte... | Uma declaração possível |
+| --- | --- | --- |
+| Pessoas, como indivíduos com identidade própria | A classe fornece a identidade delas? | `kind Person` |
+| Pessoas enquanto têm um emprego | Um relacionamento fundamenta o pertencimento? | `role Employee specializes Person` |
+| O emprego que liga um empregado e um empregador | O próprio relacionamento é um indivíduo? | `relator Employment` |
+| Pessoas durante uma etapa da vida | O pertencimento é uma condição temporária dos mesmos indivíduos? | `phase YoungPerson specializes Person` |
+
+São perguntas sobre o domínio, não uma tabela de conversão. Um axioma de
+subclasse OWL sozinho não diz se uma especialização é um `subkind`, `role`,
+`phase` ou `historicalRole`.
+
+Se você costuma começar acrescentando classes e object properties, comece
+aqui nomeando os indivíduos e os relacionamentos do domínio. Depois escolha
+os estereótipos e as cardinalidades que dizem o que pode mudar, o que depende
+do quê, e o que dá identidade a um indivíduo.
+
+## Trabalhe um relacionamento
+
+```tonto
+/// People and their employment.
+ontology people
+
+/// A person, in the everyday sense.
+kind Person
+
+/// A person while employed by an organization.
+role Employee specializes Person
+
+/// An organization of people.
+kind Organization
+
+/// An organization while it employs people.
+role Employer specializes Organization
+
+/// The employment binding an employee and an employer.
+relator Employment {
+    @mediation [1..*] -- [1] (const) Employee
+    @mediation [1..*] -- [1] (const) Employer
+}
+
+@material relation Employee [1..*] -- worksFor -- [1..*] Employer derivedFrom Employment
+```
+
+Onde um modelo OWL começa com uma object property, o tonto faz mais uma
+pergunta: *o que faz a relação valer?* Para `worksFor`, a resposta é um
+`Employment` que liga os dois, e `derivedFrom Employment` diz isso. O `[1]`
+ao lado de cada papel diz quantos participantes um emprego liga; `(const)`,
+que um emprego não pode trocar de participante; `[1..*]` ao lado do relator,
+que um empregado pode ter vários empregos.
+
+## O que é verificado
+
+As verificações leem as afirmações ontológicas do modelo: um papel sem nada
+que o fundamente, um relator que liga uma coisa só, um tipo rígido sob um
+anti-rígido. Cada problema tem um código, uma explicação, e uma edição quando
+existe um reparo concreto; um reparo que escolhe entre interpretações fica
+com você.
+
+Isto não é verificar asserções sobre indivíduos. Um modelo `.tonto` declara
+tipos e relações; não é um editor de ABox OWL. Raciocinar sobre axiomas
+exportados e verificar um grafo de dados atuais respondem a perguntas
+diferentes.
+
+## Tempo e mudança
+
+Uma asserção comum de classe ou propriedade OWL não tem tempo associado:
+`:ana a :Employee` não diz *quando*. Por isso a exportação gUFO lê o
+pertencimento a uma classe, ou uma ligação, como valendo **em algum momento**
+da existência de um indivíduo. Uma pessoa é criança e depois adulta; um
+axioma OWL de disjunção entre as duas fases, ou um limite superior que
+signifique "um empregador por vez", faria uma afirmação falsa sobre a vida
+inteira da pessoa, então a exportação gUFO omite esses axiomas onde eles não
+são corretos. O modelo tonto continua afirmando a restrição.
+
+Para um grafo que descreve um único instante, a
+[camada de snapshot](/tools/gufo-export/#a-camada-de-snapshot) opcional
+fornece os axiomas e os shapes SHACL que valem naquele instante.
+
+## Organize, importe, exporte
+
+Comece com um arquivo; divida-o em pacotes quando crescer. `use` alcança um
+pacote da mesma ontologia, e `import` outra ontologia pelo local do seu
+arquivo de ontologia. Veja
+[Ontologias e pacotes](/language/ontologies-and-packages/).
+
+Quando uma representação OWL for necessária, **Tonto: Export to gUFO...**
+verifica a ontologia e escreve Turtle ao lado do seu arquivo de ontologia.
+Veja [Exportação gUFO](/tools/gufo-export/).
+
+## Uma primeira sessão
+
+1. Execute **Tonto: New Ontology...** e escreva algumas declarações do
+   domínio.
+2. Abra o guia da linguagem antes de escolher um estereótipo ou uma relação.
+3. Use o autocompletar e o catálogo de padrões para explorar formas
+   admissíveis.
+4. Leia os Problems, e aplique apenas os reparos que dizem o que você quer
+   dizer.
+5. Formate o modelo e verifique que não restam erros.
+6. Exporte para gUFO apenas se um consumidor de OWL precisar.

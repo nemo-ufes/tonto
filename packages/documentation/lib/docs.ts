@@ -2,14 +2,19 @@ import fs from "node:fs"
 import path from "node:path"
 import { slug } from "github-slugger"
 import config from "@/docs.json"
+import { defaultLocale, strings, type Locale } from "@/lib/i18n"
 import { reference } from "@/lib/reference"
 
-const contentRoot = path.join(process.cwd(), "content")
+/** English is content/ itself; another language mirrors it in content/<locale>/. */
+function contentRoot(locale: Locale) {
+  return path.join(process.cwd(), "content", locale === defaultLocale ? "" : locale)
+}
 
 export type Heading = { title: string; id: string; level: number }
 
 export type DocMeta = {
   slug: string
+  locale: Locale
   title: string
   description: string
   icon?: string
@@ -43,8 +48,13 @@ function readFrontmatter(source: string) {
   return values
 }
 
-export function getDocSource(slug: string) {
-  return fs.readFileSync(path.join(contentRoot, `${slug}.mdx`), "utf8")
+/** The path of a page's source, from the package root. */
+export function docPath(locale: Locale, slug: string) {
+  return path.relative(process.cwd(), path.join(contentRoot(locale), `${slug}.mdx`))
+}
+
+export function getDocSource(locale: Locale, slug: string) {
+  return fs.readFileSync(path.join(contentRoot(locale), `${slug}.mdx`), "utf8")
 }
 
 /**
@@ -71,11 +81,12 @@ function headingsOf(source: string): Heading[] {
   return [...written, ...generated]
 }
 
-export function getDocMeta(slug: string): DocMeta {
-  const source = getDocSource(slug)
+export function getDocMeta(locale: Locale, slug: string): DocMeta {
+  const source = getDocSource(locale, slug)
   const frontmatter = readFrontmatter(source)
   return {
     slug,
+    locale,
     title: frontmatter.title ?? slug,
     description: frontmatter.description ?? "",
     icon: frontmatter.icon,
@@ -85,19 +96,25 @@ export function getDocMeta(slug: string): DocMeta {
 
 const pageSlugs = config.navigation.groups.flatMap((group) => group.pages)
 
-export function getAllDocs() {
-  return pageSlugs.map(getDocMeta)
+/** The slugs of docs.json: every language has every page. */
+export function getSlugs() {
+  return pageSlugs
 }
 
-export function getNavigation(): NavGroup[] {
+export function getAllDocs(locale: Locale) {
+  return pageSlugs.map((slug) => getDocMeta(locale, slug))
+}
+
+export function getNavigation(locale: Locale): NavGroup[] {
   return config.navigation.groups.map((group) => ({
     ...group,
-    pages: group.pages.map(getDocMeta),
+    group: strings[locale].groups[group.group] ?? group.group,
+    pages: group.pages.map((slug) => getDocMeta(locale, slug)),
   }))
 }
 
-export function getAdjacentDocs(slug: string) {
-  const docs = getAllDocs()
+export function getAdjacentDocs(locale: Locale, slug: string) {
+  const docs = getAllDocs(locale)
   const index = docs.findIndex((doc) => doc.slug === slug)
   return {
     previous: index > 0 ? docs[index - 1] : null,

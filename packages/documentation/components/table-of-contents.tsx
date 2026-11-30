@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import type { DocMeta } from "@/lib/docs"
 import { cn } from "@/lib/utils"
 
-export function TableOfContents({ headings }: { headings: DocMeta["headings"] }) {
+export function TableOfContents({ headings, title }: { headings: DocMeta["headings"]; title: string }) {
   const [active, setActive] = useState(headings[0]?.id)
 
   useEffect(() => {
@@ -24,8 +24,8 @@ export function TableOfContents({ headings }: { headings: DocMeta["headings"] })
   if (!headings.length) return null
 
   return (
-    <nav aria-label="On this page" className="sticky top-[112px] text-sm">
-      <h2 className="mb-3 flex items-center gap-2 font-semibold"><List className="size-4" />On this page</h2>
+    <nav aria-label={title} className="sticky top-[112px] text-sm">
+      <h2 className="mb-3 flex items-center gap-2 font-semibold"><List className="size-4" />{title}</h2>
       <div className="space-y-1 border-l border-border/70">
         {headings.map((heading) => (
           <a

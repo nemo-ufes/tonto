@@ -1,0 +1,80 @@
+---
+title: "UFO em resumo"
+description: "As distinções da Unified Foundational Ontology que as palavras-chave do tonto representam."
+icon: "library"
+---
+
+O tonto é baseado na Unified Foundational Ontology (UFO), uma teoria
+independente de domínio sobre as categorias de que um modelo conceitual
+fala, padronizada como ISO/IEC DIS 21838-5. Esta página é um apoio à
+modelagem, não o relato normativo.
+
+<Frame caption="Um fragmento da taxonomia da UFO">
+  ![Taxonomia da UFO](/images/diagrams/fig-ufo-diagram.png)
+</Frame>
+
+## Endurants e perdurants
+
+| Categoria | O que é | tonto |
+| --- | --- | --- |
+| Endurant | Existe no tempo, está inteiramente presente sempre que existe, e muda continuando o mesmo indivíduo. | `kind`, `collective`, `quantity`, `relator`, `quality`, `intrinsicMode`, `extrinsicMode` |
+| Perdurant | Se desenrola no tempo. | `event`, `process`, `situation` |
+| Indivíduo abstrato | Fora do tempo. | `abstractum` |
+| Tipo | Um universal cujas instâncias são outros indivíduos ou tipos. | `type` |
+
+## Substanciais e momentos
+
+Entre os endurants, os **substanciais** -- complexos funcionais, coletivos e
+quantidades -- existem por si. Os **momentos** são inerentes a outros e
+dependem deles: uma **qualidade** (um peso) e um **modo intrínseco** (uma
+habilidade) dependem de um portador; um **modo extrínseco** (um amor) também
+depende de outra coisa; um **relator** (um casamento) liga vários indivíduos.
+
+Essa dependência é a razão de as pontas de `@characterization`, `@mediation`
+e `@externalDependence` serem `const`: um momento não sobrevive a perder
+aquilo de que depende.
+
+## Identidade e sortalidade
+
+Um **sortal** fornece ou carrega um princípio de identidade: o que faz desta
+pessoa a mesma pessoa amanhã. O **sortal último** o fornece, e todo sortal
+carrega o de exatamente um. Um **não sortal** classifica indivíduos que podem
+ter identidades diferentes -- pessoas e organizações são ambas agentes.
+
+## Rigidez
+
+Um tipo é **rígido** se suas instâncias o são enquanto existirem (uma
+pessoa), **anti-rígido** se toda instância pode deixar de sê-lo e continuar o
+mesmo indivíduo (um estudante), e **semi-rígido** se é essencial para algumas
+instâncias e acidental para outras.
+
+Os sortais anti-rígidos se distinguem pelo motivo de valerem: uma **fase**
+por uma razão intrínseca (a idade), um **papel** por uma relacional (uma
+matrícula), um **papel histórico** porque algo aconteceu (uma formatura).
+
+## Relators e relações materiais
+
+Um **relator** é o fazedor de verdade (truthmaker) de uma **relação
+material**. `worksFor` vale entre um empregado e um empregador porque um
+emprego os liga, e o emprego é ele mesmo um indivíduo com começo, fim e
+propriedades próprias. O tonto escreve o relator, e o nomeia na relação com
+`derivedFrom`.
+
+## Parte-todo
+
+A relação parte-todo entre complexos funcionais é **componenthood**, entre
+coletivos e seus membros **membership**, entre coletivos **sub-collection**,
+e entre quantidades **sub-quantity**. Eventos também têm partes, por razões
+estruturais, temporais ou participacionais. **Constituição** não é
+parte-todo: uma estátua é constituída por uma porção de argila.
+
+## Leituras adicionais
+
+- Guizzardi, G. *Ontological Foundations for Structural Conceptual Models.*
+  PhD thesis, University of Twente, 2005.
+- Guizzardi, G. et al. "UFO: Unified Foundational Ontology." *Applied
+  Ontology* 17(1), 2022.
+- Almeida, J. P. A., Falbo, R. A., Guizzardi, G. "Events as Entities in
+  Ontology-Driven Conceptual Modeling." ER 2019.
+- Carvalho, V. A., Almeida, J. P. A. "Toward a well-founded theory for
+  multi-level conceptual modeling." *Software & Systems Modeling* 17, 2018.

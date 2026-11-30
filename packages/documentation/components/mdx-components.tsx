@@ -3,10 +3,22 @@ import { CircleAlert, Info, Lightbulb } from "lucide-react"
 import { DocIcon } from "@/components/icons"
 import { MermaidDiagram } from "@/components/mermaid-diagram"
 import * as generated from "@/components/reference"
+import { localizeHref, type Locale } from "@/lib/i18n"
 import { cn, withBasePath } from "@/lib/utils"
 
 function internalHref(href?: string) {
   return href ? withBasePath(href) : "#"
+}
+
+/** The components a page is rendered with, its links leading to pages in its own language. */
+export function mdxComponentsFor(locale: Locale) {
+  const pageHref = (href?: string) => internalHref(href && localizeHref(locale, href))
+  return {
+    ...mdxComponents,
+    a: ({ href = "", ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) =>
+      href.startsWith("/") ? <a href={pageHref(href)} {...props} /> : mdxComponents.a({ href, ...props }),
+    Card: (props: React.ComponentProps<typeof mdxComponents.Card>) => mdxComponents.Card({ ...props, href: localizeHref(locale, props.href) }),
+  }
 }
 
 export const mdxComponents = {

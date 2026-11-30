@@ -1,0 +1,162 @@
+---
+title: "Relações"
+description: "Associações, seus estereótipos, pontas, multiplicidades, e os fundamentos das relações materiais."
+icon: "git-branch"
+---
+
+## Duas grafias de uma relação
+
+Uma relação é escrita no nível do pacote com `relation` e sua origem, ou
+dentro do corpo de uma classe, omitindo a origem:
+
+```tonto
+kind Person
+kind Organization
+
+relation Person [0..*] -- worksFor -- [0..*] Organization
+
+kind Car {
+    [0..*] -- ownedBy -- [1..*] Person
+}
+```
+
+As duas formas dizem a mesma coisa; as refatorações do editor *Write this at
+package level* e *Write this inside "X"* passam de uma para a outra sem mudar
+o modelo.
+
+Leia uma relação da origem para o destino:
+`Person -- worksFor -- Organization`. Os nomes são frases verbais em
+lowerCamelCase. A cardinalidade ao lado de uma ponta conta instâncias do
+tipo daquela ponta para cada instância na ponta oposta, então
+`[1..*] Person` acima diz que cada carro pertence a pelo menos uma pessoa.
+
+## Estereótipos de associação
+
+`@stereotype` antes da relação diz que tipo de relacionamento ela é. Estes
+são os estereótipos que o validador conhece:
+
+<RelationStereotypeList />
+
+Cada estereótipo admite apenas certas naturezas nas suas pontas, e as
+verificações as leem de uma tabela. Pergunte o que um deles relaciona:
+
+```bash
+npx tonto explain @mediation
+npx tonto explain @membership functional-complexes collectives
+```
+
+O [guia da linguagem](/language/guide/#association-stereotypes) lista todas
+as assinaturas. As mais comuns são:
+
+| Estereótipo | Relaciona |
+| --- | --- |
+| `@material` | endurant com endurant, por causa de algo que os liga |
+| `@mediation` | um relator com o que ele liga |
+| `@characterization` | um aspecto (qualidade ou modo intrínseco) com seu portador |
+| `@externalDependence` | um modo extrínseco com aquilo de que depende |
+| `@comparative` | qualquer coisa com qualquer coisa, por causa das suas qualidades |
+| `@componenthood`, `@membership`, `@subCollection`, `@subQuantity` | parte-todo entre objetos; veja [Parte-todo](/language/parthood/) |
+| `@participation`, `@creation`, `@termination`, `@change` | um endurant com um evento; veja [Eventos e tempo](/language/events-and-time/) |
+| `@instantiation` | qualquer coisa com um tipo; veja [Tipos de ordem superior](/language/higher-order-types/) |
+
+Uma relação sem estereótipo é uma associação comum.
+
+## Pontas
+
+Uma ponta é escrita entre parênteses ao lado do seu tipo: primeiro as
+marcações, na ordem `const addOnly`, depois um nome, depois aquilo de que ela
+deriva.
+
+```tonto
+kind Person
+
+collective Team {
+    @membership [*] <>-- hasMember -- [2..*] (members) Person
+    @membership [0..*] <>-- hasCaptain -- [0..1] (captain subsets Team.members) Person specializes hasMember
+}
+```
+
+- `(members)` nomeia a ponta ao lado de `Person`. Seu qualificador é a classe
+  na ponta oposta: `Team.members` são as pessoas que são membros de um time.
+- `hasMember`, entre os traços, nomeia a associação: `Team.hasMember`.
+- `subsets` e `redefines` nomeiam pontas, nunca associações. Fazer subset de
+  uma ponta implica que a relação especializa a outra, e
+  `implied-relation-specialization` pede que isso seja dito, como
+  `specializes hasMember` faz aqui.
+
+`const` diz que as ligações não mudam; `addOnly`, que elas só podem crescer
+-- uma ligação única opcional pode passar de ausente a presente uma vez, e
+nunca é removida ou substituída. Algumas pontas precisam ser `const`: aquilo
+de que uma `@characterization`, `@mediation` ou `@externalDependence`
+depende, já que um aspecto não sobrevive a perdê-lo, e toda ponta que
+pertence a um evento ou a um indivíduo abstrato, já que esses não mudam.
+
+<Warning>
+O tonto legado escrevia os modificadores de ponta entre chaves:
+`({const} father)`. Escreva `(const father)`. `ordered` é uma palavra de
+atributo, não de ponta.
+</Warning>
+
+## Relators e relações materiais
+
+Uma relação material vale porque algo liga suas pontas: geralmente um
+relator que media as duas. `derivedFrom` o nomeia:
+
+```tonto
+kind Person
+kind Organization
+role Employee specializes Person
+role Employer specializes Organization
+
+relator Employment {
+    @mediation [1..*] -- [1] (const) Employee
+    @mediation [1..*] -- [1] (const) Employer
+}
+
+@material relation Employee [1..*] -- worksFor -- [1..*] Employer derivedFrom Employment
+```
+
+Uma relação material também pode ser derivada de um `extrinsicMode` que é
+inerente a uma ponta e depende da outra. Apenas relações `@material` e
+`@comparative` aceitam `derivedFrom`; a refatoração *Write the relator this
+is derived from* do editor escreve o relator de uma relação material que não
+tem nenhum.
+
+Com uma mediação exata para cada ponta, as multiplicidades materiais também
+são derivadas. Uma multiplicidade escrita que não pode coincidir com a
+derivada em nenhuma contagem é um erro; uma que admite contagens que as
+mediações excluem é um aviso; uma mais estreita é uma restrição própria da
+relação.
+
+## Relações comparativas
+
+```tonto
+kind Person
+
+quality Height {
+    @characterization [1] -- [1] (const) Person
+    centimeters: number
+}
+
+@comparative relation Person [0..*] -- tallerThan -- [0..*] Person derivedFrom Height
+```
+
+## Especialização e inversas
+
+Uma relação pode especializar outra, ou ser outra lida de trás para frente:
+
+```tonto
+kind Person
+
+relation Person [0..*] -- knows -- [0..*] Person
+relation Person [0..*] -- trusts -- [0..*] Person specializes knows
+relation Person [0..*] -- isTrustedBy -- [0..*] Person inverseOf trusts
+```
+
+## Nomes de relação pertencem à sua origem
+
+`Person.worksFor` e `Company.worksFor` podem coexistir. Dentro de uma classe
+de origem, um nome de relação não pode repetir outra relação, um atributo ou
+uma ponta nomeada dessa classe. Quando uma referência sozinha puder nomear
+mais de uma relação, qualifique-a com sua classe de origem, e com seu pacote
+quando necessário.

@@ -1,0 +1,100 @@
+---
+title: "Agentes"
+description: "Modelando com Codex, Claude Code e outros agentes: instruções, o hook de validação, e vinte ferramentas via MCP."
+icon: "bot"
+---
+
+O tonto foi projetado desde o início tanto para agentes baseados em LLMs
+quanto para pessoas. Os dois se beneficiam das mesmas coisas: um texto
+explícito, regras claras, retorno rápido, e reparos expressos como edições.
+Um agente trabalhando num modelo recebe as mesmas verificações, reparos e
+catálogos que o editor mostra a você.
+
+## Preparando um workspace
+
+No VS Code, execute **Tonto: Set Up Codex and Claude in Workspace**. Ele
+escreve:
+
+- um bloco tonto no `AGENTS.md`, com as instruções de modelagem, e um
+  `CLAUDE.md` que o importa;
+- o servidor MCP do tonto incluído na extensão em `.mcp.json` (Claude Code) e
+  em `.codex/config.toml` (Codex);
+- um hook do Claude Code em `.claude/settings.json` que valida cada arquivo
+  `.tonto` editado e responde com seus erros.
+
+Instruções existentes e outros servidores MCP são preservados. **New
+Ontology...** oferece a mesma configuração numa pasta que não tem nenhuma, a
+menos que `tonto.agents.setUpOnCreate` esteja desligado.
+
+Sem o editor, `tonto init` prepara uma pasta pela CLI: as instruções, o
+`CLAUDE.md` e o hook executado como `tonto hook`, mais uma ontologia de um
+arquivo quando a pasta ainda não tem modelo. Ele não registra nenhum
+servidor MCP.
+
+<Tip>
+Instruções para validar podem ser esquecidas; um hook não. Com o hook
+configurado, um agente que escreve um modelo inválido vê os erros no turno
+seguinte.
+</Tip>
+
+## O ciclo que um agente segue
+
+1. Ler a linguagem primeiro: `tonto guide`, ou a ferramenta `tonto_guide`.
+2. Escrever, depois verificar: `tonto check model.tonto --json`, ou
+   `tonto_validate` para um rascunho que ainda não está em disco.
+3. Aplicar o que uma regra força (`--fix`, `tonto_repair`), e escolher onde
+   uma regra oferece uma escolha (`tonto_apply`).
+4. Recorrer a um padrão antes de inventar uma forma (`tonto patterns`).
+5. Perguntar em vez de experimentar: `tonto explain`, `tonto_explain`.
+6. Formatar antes de devolver o trabalho.
+
+## As ferramentas
+
+As mesmas vinte ferramentas são registradas via MCP e como ferramentas de
+modelos de linguagem do VS Code, a partir de uma única definição:
+
+| Ferramenta | O que responde |
+| --- | --- |
+| `tonto_version` | A versão que este host executa. |
+| `tonto_guide` | A linguagem numa página. |
+| `tonto_validate` | Diagnósticos para texto ou arquivos, cada um com seus reparos. |
+| `tonto_repair` | Todo reparo que sua regra força, aplicados de uma vez. |
+| `tonto_apply` | Um reparo, escolhido por código, título, linha e coluna. |
+| `tonto_complete` | O que pode ser escrito numa posição. |
+| `tonto_diff` | O que uma edição introduziu, resolveu e deixou. |
+| `tonto_digest` | O modelo lido para revisão: sortais últimos, o que cada relator liga, o que não foi dito. |
+| `tonto_hold` | Um rascunho mantido ao lado dos outros, para que importações se resolvam antes de qualquer coisa estar em disco. |
+| `tonto_rules` | O que um código significa, com o menor modelo que o dispara. |
+| `tonto_patterns` | O que escrever, onde as regras dizem o que não escrever. |
+| `tonto_explain` | X pode especializar Y, e se não, qual princípio recusa. |
+| `tonto_format` | O modelo organizado de forma canônica. |
+| `tonto_ast` | O modelo analisado em JSON, com a documentação incluída. |
+| `tonto_gufo` | O Turtle gUFO, como prévia ou escrito ao lado de cada arquivo de ontologia. |
+| `tonto_ontologies` | As ontologias do workspace. |
+| `tonto_new` | Uma nova ontologia de um arquivo, ou um pacote acrescentado a uma. |
+| `tonto_split` | Uma ontologia de um arquivo dividida em seu arquivo de ontologia e arquivo de pacote. |
+| `tonto_fetch` | Ontologias importadas baixadas para o cache do workspace. |
+| `tonto_tables` | As tabelas que as verificações leem. |
+
+As ferramentas de modelagem devolvem texto ou edições propostas; elas não
+reescrevem arquivos `.tonto` por conta própria. `tonto_new` e `tonto_split`
+escrevem arquivos novos quando chamadas e nunca substituem um existente;
+`tonto_gufo` só escreve Turtle quando pedido.
+
+Via MCP, quatro recursos trazem a leitura -- `tonto://guide`,
+`tonto://rules`, `tonto://patterns`, `tonto://tables` -- e dois prompts,
+`draft` e `review`, trazem o fluxo de trabalho.
+
+## Executando o servidor MCP você mesmo
+
+A configuração da extensão aponta o Codex e o Claude Code para o servidor que
+ela inclui. Para outro cliente MCP, inicie o servidor a partir de um
+[checkout do código-fonte](https://github.com/nemo-ufes/tonto) com a pasta do
+workspace:
+
+```bash
+npx tonto-mcp /path/to/models
+npx tonto-mcp /path/to/models --anti-patterns
+```
+
+`--anti-patterns` liga as regras consultivas, que é o que uma revisão pede.

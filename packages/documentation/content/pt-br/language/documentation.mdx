@@ -1,0 +1,87 @@
+---
+title: "Documentação"
+description: "Documentação com ///, rótulos, traduções, e como escrever sobre um domínio."
+icon: "file"
+---
+
+## Comente com //, documente com ///
+
+```tonto
+/// A person, in the everyday sense.
+///
+/// Identity comes from the individual, not from any role they play.
+kind Person {
+    /// When they were born.
+    @begin birthDate: const date
+}
+```
+
+Uma sequência de linhas `///` imediatamente acima de uma declaração é a
+documentação dessa declaração. O editor a mostra no hover e ao lado das
+sugestões de autocompletar da declaração, de modo que o significado de um
+nome acompanha o nome até quem está escolhendo entre nomes. A exportação
+gUFO a escreve como o `rdfs:comment` do termo.
+
+A sequência termina na primeira linha que não é `///`. Uma linha em branco
+entre a prosa e a declaração quer dizer que a prosa era sobre outra coisa.
+
+`//` e `/* ... */` são comentários comuns, e ficam fora de tudo isso.
+
+## Rótulos e traduções
+
+Tags na sequência dão um nome de exibição, ou dizem a mesma coisa em outro
+idioma:
+
+```tonto
+/// A person, in the everyday sense.
+///
+/// @label Person
+/// @label:pt-br Pessoa
+/// @pt-br Uma pessoa, no sentido corrente.
+kind Person
+```
+
+- A prosa vai até a primeira tag.
+- `@label` é um nome de exibição, de uma linha. `@label:<lang>` é sua
+  tradução.
+- `@<lang>` abre a documentação naquele idioma e continua aberta nas linhas
+  sem tag que vêm depois.
+- Qualquer outra coisa depois de `@` é prosa, então uma frase pode mencionar
+  `@mediation`. Só é questionada quando está a uma letra de uma tag.
+
+O cabeçalho da ontologia aceita mais quatro tags -- `@namespace`, `@version`,
+`@license` e `@creator` -- descritas em
+[Ontologias e pacotes](/language/ontologies-and-packages/#a-documentação-do-cabeçalho).
+
+## Escreva sobre o domínio
+
+Escreva a documentação na linguagem do domínio modelado. Diga o que um
+indivíduo é, o que um relacionamento significa ou o que aconteceu. Um
+elemento do modelo não é um registro de banco de dados, então não descreva
+uma declaração como algo que armazena, acompanha ou registra fatos.
+
+| Em vez de | Escreva |
+| --- | --- |
+| O relacionamento que registra a autoria de uma pessoa num artigo publicado | A contribuição de uma pessoa como autora de um artigo publicado |
+| Registra o palestrante convidado que profere a palestra principal | Um palestrante convidado proferiu a palestra principal |
+
+Esses verbos só são corretos quando nomeiam algo do próprio domínio: um
+cartório de registro civil de fato registra um nascimento.
+
+## Blocos label e description legados
+
+O tonto legado escrevia a documentação em blocos dentro de uma declaração:
+
+```tonto warns
+kind Person {
+    label { @en "Person" @pt "Pessoa" }
+    description { @en "A human being." }
+}
+```
+
+Eles ainda são aceitos pelo parser, são apontados com `legacy-text-block`, e
+nunca são exportados. Para converter um modelo sem mudar mais nada:
+
+```bash
+npx tonto check model.tonto --fix=legacy-text-block
+```
