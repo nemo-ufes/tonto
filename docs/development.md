@@ -68,6 +68,15 @@ Development Host. That launch builds the grammar and bundles first. For a
 tighter loop, use the Watch task and **Run Extension (no build)**, then reload
 the development host when a bundle changes.
 
+From a terminal, `npm run dev` does the same: it builds the language package
+and the extension bundles, keeps both rebuilding as sources change, and opens
+an Extension Development Host on the documentation's university example
+(`npm run dev -- <folder>` names another folder of models). Reload the host
+window to pick up a rebuilt bundle; Ctrl+C stops the watchers. It runs the
+parser generator only when a grammar file is newer than the generated AST.
+`langium generate` fails on Node 24 (the generator's schema check builds a URL
+that Node 24 rejects), so use Node 22, as CI does: `nvm use` reads `.nvmrc`.
+
 The extension build produces `out/extension.cjs` for the host,
 `out/language-server.cjs` for the language server, `out/tonto-mcp.mjs` for the
 bundled MCP server, and `out/tonto-hook.mjs` for Claude Code's hook. Building

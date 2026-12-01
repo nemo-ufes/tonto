@@ -439,6 +439,7 @@ which is whether the edit was a step backwards.
     npm run test:vscode            # the extension in a real VS Code (downloads one)
     npm run test:gufo-conformance  # uses robot on PATH, or ROBOT_JAR and Java
     npm run versions:check         # CLI, extension, MCP and lockfile agree
+    npm run dev [folder]           # build, watch, open an Extension Development Host
     npm run dev:install            # unique local VSIX build, then install
     npm run dev:link-cli           # build and link the CLI globally
     npm run dev:unlink-cli         # remove the global CLI link and local version marker

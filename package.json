@@ -12,6 +12,7 @@
         "release": "node scripts/release.mjs",
         "build": "npm run langium:generate && npm run build --workspace=tonto-language && npm run build --workspace=tonto-mcp && npm run build --workspace=tonto-vscode",
         "package": "npm run build && npm run package --workspace=tonto-vscode",
+        "dev": "node scripts/dev.mjs",
         "dev:install": "node scripts/dev-install.mjs",
         "dev:link-cli": "node scripts/link-cli.mjs",
         "dev:unlink-cli": "node scripts/unlink-cli.mjs",
