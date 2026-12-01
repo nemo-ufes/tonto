@@ -9,6 +9,7 @@ import { registerNewPackage } from './new-package.js';
 import { registerOnboarding } from './onboarding.js';
 import { registerPatternInsertion } from './pattern-insertion.js';
 import { registerPublication } from './publication.js';
+import { registerSidebar } from './sidebar.js';
 
 let client: LanguageClient | undefined;
 
@@ -18,8 +19,10 @@ export function activate(context: ExtensionContext): void {
     registerGufoExport(context);
     registerPatternInsertion(context);
     registerLanguageModelTools(context);
-    client = startLanguageClient(context);
+    const started = startLanguageClient(context);
+    client = started.client;
     registerPublication(context, client);
+    registerSidebar(context, () => client, started.ready);
 }
 
 export async function deactivate(): Promise<void> {
@@ -28,7 +31,7 @@ export async function deactivate(): Promise<void> {
     }
 }
 
-function startLanguageClient(context: ExtensionContext): LanguageClient {
+function startLanguageClient(context: ExtensionContext): { client: LanguageClient; ready: Promise<void> } {
     const serverModule = context.asAbsolutePath(path.join('out', 'language-server.cjs'));
     // The debug options are only used when the extension is run from the
     // Extension Development Host (F5), so `--inspect` doesn't collide with
@@ -48,7 +51,7 @@ function startLanguageClient(context: ExtensionContext): LanguageClient {
     };
 
     const client = new LanguageClient('tonto', 'tonto', serverOptions, clientOptions);
-    client.start();
+    const ready = client.start();
 
     // The server fetches the configuration itself when it initializes, but a
     // later change never reaches it: the client's own didChangeConfiguration
@@ -60,7 +63,7 @@ function startLanguageClient(context: ExtensionContext): LanguageClient {
             void client.sendNotification(DidChangeConfigurationNotification.type, { settings: settings() });
         }
     }));
-    return client;
+    return { client, ready };
 }
 
 /** The `tonto` section as plain data, which is what the notification carries. */

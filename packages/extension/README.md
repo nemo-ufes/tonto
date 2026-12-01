@@ -57,6 +57,7 @@ The extension provides:
 | **Hover and navigation** | Read a declaration's meaning, natures, inheritance, and multiplicities; go to definitions, find references, and rename across files. |
 | **Formatting and highlighting** | Keep the model consistently laid out and distinguish its semantic elements as you read. |
 | **Modeling patterns** | Run **Tonto: Insert Modeling Pattern...** on a blank line to insert a validated example with linked domain names. |
+| **The tonto side bar** | Open the tonto icon in the Activity Bar: each ontology's namespace, version, creators, packages, imports and problems; its taxonomy as a tree of what specializes what, with each class's stereotype; and every tonto command, by what it is for. |
 
 The pattern catalog includes roles and their founding relators, phase partitions, parthood, constitution, causation, and multi-level modeling. Read a pattern when choosing a modeling shape: `npx tonto patterns` lists them in a source checkout, and `npx tonto patterns role-and-relator` shows one.
 

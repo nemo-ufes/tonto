@@ -14,6 +14,7 @@ import { publicationWorkspace } from '../src/publication/workspace.js';
 import { TontoSession } from '../src/api.js';
 import { patternInsertionProblem } from '../src/cli/patterns.js';
 import { authoredOntologies, newPackageEdit } from '../src/lsp/ontology-actions.js';
+import { workspaceOutline } from '../src/lsp/outline.js';
 import { canonicalPath } from '../src/utils/paths.js';
 
 /**
@@ -766,5 +767,26 @@ describe('splitting a one-file ontology', () => {
             (await new TontoSession({ workspace: root }).gufoFiles([join(root, 'shop.tonto')])).turtle!.replace(/^# Written by .*\n/m, '');
         expect(await turtle(after)).toBe(await turtle(before));
         expect(await turtle(before)).toContain('shop:TaxedProduct');
+    });
+});
+
+describe('the outline the side bar reads', () => {
+    test('lists each ontology with its packages, counts and taxonomy', async () => {
+        const model = await workspace({
+            'people.tonto': '/// People and what they do.\n///\n/// @version 1.0\n/// @creator Ana\nontology people bundles\n    core from <core.tonto>\n',
+            'core.tonto': 'package core in people\n/// A person, in the everyday sense.\nkind Person\nphase Child specializes Person\nphase Adult specializes Person\ndisjoint complete genset Age where Child, Adult specializes Person\n',
+            'shop.tonto': ONE_FILE, 'money.tonto': MONEY
+        });
+        const outline = workspaceOutline(publicationWorkspace(model.services.shared));
+        expect(outline.map(ontology => ontology.name)).toEqual(['money', 'people', 'shop']);
+        const people = outline.find(ontology => ontology.name === 'people')!;
+        expect(people).toMatchObject({
+            oneFile: false, version: '1.0', creators: ['Ana'], description: 'People and what they do.',
+            packages: [{ name: 'core' }], errors: 0, counts: { classes: 3, gensets: 1 }
+        });
+        const byName = Object.fromEntries(people.classes.map(one => [one.name, one]));
+        expect(byName.Person).toMatchObject({ stereotype: 'kind', package: 'core', specializes: [], summary: 'A person, in the everyday sense.' });
+        expect(byName.Child.specializes).toEqual([byName.Person.id]);
+        expect(byName.Adult.range?.start.line).toBe(4);
     });
 });

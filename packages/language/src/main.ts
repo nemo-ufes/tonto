@@ -5,6 +5,7 @@ import { createTontoServices } from './tonto-module.js';
 import { publicationWorkspace } from './publication/workspace.js';
 import { URI } from 'langium';
 import { authoredOntologies, newPackageEdit } from './lsp/ontology-actions.js';
+import { workspaceOutline } from './lsp/outline.js';
 
 const connection = createConnection(ProposedFeatures.all);
 
@@ -41,6 +42,10 @@ connection.onRequest('tonto/cachedSource', (params: { uri: string }) => shared.w
 // The ontologies a package can be added to, for the editor's New Package... command.
 connection.onRequest('tonto/ontologies', () => shared.workspace.WorkspaceLock.read(() =>
     authoredOntologies(publicationWorkspace(shared))));
+
+// The ontologies, their classes and what each specializes, for the editor's side bar.
+connection.onRequest('tonto/outline', () => shared.workspace.WorkspaceLock.read(() =>
+    workspaceOutline(publicationWorkspace(shared))));
 
 // The edit New Package... applies: the package file and its bundle entry, the
 // ontology split first when it is one file. The editor applies it, so it can be undone.

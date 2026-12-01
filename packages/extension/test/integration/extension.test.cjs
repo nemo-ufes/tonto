@@ -61,6 +61,22 @@ describe('the tonto extension in VS Code', () => {
         assert.equal(extension().isActive, true);
     });
 
+    it('outlines the workspace in its side bar: ontologies, classes and what each specializes', async () => {
+        for (const view of ['tonto.ontology', 'tonto.taxonomy', 'tonto.commands']) {
+            await vscode.commands.executeCommand(`${view}.focus`);
+        }
+        const outline = await eventually(async () => {
+            const ontologies = await vscode.commands.executeCommand('tonto.sidebar.refresh');
+            return ontologies?.length ? ontologies : undefined;
+        }, 60_000, 'the outline');
+        const classes = outline.flatMap(ontology => ontology.classes);
+        assert.ok(classes.length > 0, 'the outline lists the classes');
+        const byId = new Map(classes.map(cls => [cls.id, cls]));
+        for (const cls of classes) for (const parent of cls.specializes) {
+            assert.ok(byId.has(parent), `${cls.name} specializes ${parent}, which the outline lists`);
+        }
+    });
+
     it('reports the language server\'s diagnostics in the Problems panel', async () => {
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(hiring));
         const codes = await eventually(() => {

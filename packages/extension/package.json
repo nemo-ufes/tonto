@@ -63,6 +63,49 @@
                 "path": "./syntaxes/tonto.tmLanguage.json"
             }
         ],
+        "viewsContainers": {
+            "activitybar": [
+                {
+                    "id": "tonto",
+                    "title": "Tonto",
+                    "icon": "media/tonto-activity.svg"
+                }
+            ]
+        },
+        "views": {
+            "tonto": [
+                {
+                    "id": "tonto.ontology",
+                    "name": "Ontology",
+                    "icon": "media/tonto-activity.svg",
+                    "contextualTitle": "Tonto"
+                },
+                {
+                    "id": "tonto.taxonomy",
+                    "name": "Taxonomy",
+                    "icon": "media/tonto-activity.svg",
+                    "contextualTitle": "Tonto"
+                },
+                {
+                    "id": "tonto.commands",
+                    "name": "Commands",
+                    "icon": "media/tonto-activity.svg",
+                    "contextualTitle": "Tonto"
+                }
+            ]
+        },
+        "viewsWelcome": [
+            {
+                "view": "tonto.ontology",
+                "contents": "No tonto ontology in this workspace yet.\n[New Ontology...](command:tonto.newOntology)\n[Open Folder](command:workbench.action.files.openFolder)\n[Get Started](command:tonto.getStarted)",
+                "when": "workbenchState == empty || tonto.noOntology"
+            },
+            {
+                "view": "tonto.taxonomy",
+                "contents": "The taxonomy appears here once the workspace declares an ontology with classes.",
+                "when": "workbenchState == empty || tonto.noOntology"
+            }
+        ],
         "commands": [
             {
                 "command": "tonto.fetchOntologies",
@@ -112,6 +155,22 @@
             {
                 "command": "tonto.exportGufoSnapshot",
                 "title": "Export to gUFO with Snapshot Layer...",
+                "category": "Tonto"
+            },
+            {
+                "command": "tonto.sidebar.refresh",
+                "title": "Refresh",
+                "category": "Tonto",
+                "icon": "$(refresh)"
+            },
+            {
+                "command": "tonto.sidebar.toggleAntiPatterns",
+                "title": "Toggle Anti-Pattern Checks",
+                "category": "Tonto"
+            },
+            {
+                "command": "tonto.sidebar.open",
+                "title": "Open in Editor",
                 "category": "Tonto"
             }
         ],
@@ -706,6 +765,10 @@
                 {
                     "command": "tonto.exportGufoSnapshot",
                     "when": "workspaceFolderCount > 0"
+                },
+                {
+                    "command": "tonto.sidebar.open",
+                    "when": "false"
                 }
             ],
             "editor/context": [
@@ -728,6 +791,13 @@
                     "command": "tonto.exportGufoSnapshot",
                     "when": "editorLangId == tonto && resourceScheme == file",
                     "group": "navigation@11"
+                }
+            ],
+            "view/title": [
+                {
+                    "command": "tonto.sidebar.refresh",
+                    "when": "view == tonto.ontology || view == tonto.taxonomy",
+                    "group": "navigation"
                 }
             ]
         },
