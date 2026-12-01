@@ -78,7 +78,8 @@
                     "id": "tonto.ontology",
                     "name": "Ontology",
                     "icon": "media/tonto-activity.svg",
-                    "contextualTitle": "Tonto"
+                    "contextualTitle": "Tonto",
+                    "type": "webview"
                 },
                 {
                     "id": "tonto.taxonomy",
@@ -95,11 +96,6 @@
             ]
         },
         "viewsWelcome": [
-            {
-                "view": "tonto.ontology",
-                "contents": "No tonto ontology in this workspace yet.\n[New Ontology...](command:tonto.newOntology)\n[Open Folder](command:workbench.action.files.openFolder)\n[Get Started](command:tonto.getStarted)",
-                "when": "workbenchState == empty || tonto.noOntology"
-            },
             {
                 "view": "tonto.taxonomy",
                 "contents": "The taxonomy appears here once the workspace declares an ontology with classes.",
@@ -130,7 +126,8 @@
             {
                 "command": "tonto.newPackage",
                 "title": "New Package...",
-                "category": "Tonto"
+                "category": "Tonto",
+                "icon": "$(new-folder)"
             },
             {
                 "command": "tonto.openGuide",
@@ -150,7 +147,8 @@
             {
                 "command": "tonto.exportGufo",
                 "title": "Export to gUFO...",
-                "category": "Tonto"
+                "category": "Tonto",
+                "icon": "$(export)"
             },
             {
                 "command": "tonto.exportGufoSnapshot",
@@ -795,9 +793,19 @@
             ],
             "view/title": [
                 {
+                    "command": "tonto.newPackage",
+                    "when": "view == tonto.ontology && !tonto.noOntology",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "tonto.exportGufo",
+                    "when": "view == tonto.ontology && !tonto.noOntology",
+                    "group": "navigation@2"
+                },
+                {
                     "command": "tonto.sidebar.refresh",
                     "when": "view == tonto.ontology || view == tonto.taxonomy",
-                    "group": "navigation"
+                    "group": "navigation@9"
                 }
             ]
         },

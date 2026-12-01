@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import type { OutlineClass, OutlineOntology } from 'tonto-language';
+import { OntologyPanel } from './ontology-panel.js';
 
 /*
  * The tonto side bar: the workspace's ontologies, their taxonomies, and the
@@ -12,11 +13,13 @@ import type { OutlineClass, OutlineOntology } from 'tonto-language';
 
 type Client = () => LanguageClient | undefined;
 
-/** The outline the server last reported, shared by the two views that read it. */
+/** The outline the server last reported, shared by the views that read it. */
 class Outline {
     private readonly changed = new vscode.EventEmitter<void>();
     readonly onDidChange = this.changed.event;
     ontologies: OutlineOntology[] = [];
+    /** Whether the server has answered once; until then "no ontologies" is not known. */
+    loaded = false;
 
     constructor(private readonly client: Client) {}
 
@@ -30,6 +33,7 @@ class Outline {
             // The server is starting or rebuilding; the next diagnostics bring another refresh.
             return this.ontologies;
         }
+        this.loaded = true;
         void vscode.commands.executeCommand('setContext', 'tonto.noOntology', this.ontologies.length === 0);
         this.changed.fire();
         return this.ontologies;
@@ -47,105 +51,8 @@ function openCommand(uri: string, range?: { start: { line: number; character: nu
     return { command: OPEN, title: 'Open', arguments: [uri, range] };
 }
 
-function displayPath(uri: string): string {
-    const parsed = vscode.Uri.parse(uri);
-    return vscode.workspace.asRelativePath(parsed, vscode.workspace.workspaceFolders !== undefined && vscode.workspace.workspaceFolders.length > 1);
-}
-
 function plural(count: number, one: string, many = `${one}s`): string {
     return `${count} ${count === 1 ? one : many}`;
-}
-
-// --- Ontology ------------------------------------------------------------
-
-class InfoItem extends vscode.TreeItem {
-    constructor(label: string, options: {
-        description?: string; icon?: string; color?: string; tooltip?: string | vscode.MarkdownString;
-        command?: vscode.Command; children?: InfoItem[]; expanded?: boolean; contextValue?: string; resourceUri?: vscode.Uri;
-    } = {}) {
-        super(label, options.children?.length
-            ? options.expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed
-            : vscode.TreeItemCollapsibleState.None);
-        this.description = options.description;
-        this.tooltip = options.tooltip;
-        this.command = options.command;
-        this.contextValue = options.contextValue;
-        this.resourceUri = options.resourceUri;
-        if (options.icon) this.iconPath = new vscode.ThemeIcon(options.icon, options.color ? new vscode.ThemeColor(options.color) : undefined);
-        this.children = options.children ?? [];
-    }
-    readonly children: InfoItem[];
-}
-
-function ontologyItem(ontology: OutlineOntology, expanded: boolean): InfoItem {
-    const health = ontology.errors
-        ? new InfoItem(plural(ontology.errors, 'error'), { icon: 'error', color: 'problemsErrorIcon.foreground',
-            description: ontology.warnings ? plural(ontology.warnings, 'warning') : undefined,
-            command: { command: 'workbench.actions.view.problems', title: 'Show Problems' } })
-        : ontology.warnings
-            ? new InfoItem(plural(ontology.warnings, 'warning'), { icon: 'warning', color: 'problemsWarningIcon.foreground',
-                command: { command: 'workbench.actions.view.problems', title: 'Show Problems' } })
-            : new InfoItem('No problems', { icon: 'pass', color: 'testing.iconPassed' });
-
-    const details: InfoItem[] = [
-        new InfoItem('Ontology file', { icon: 'file-code', description: displayPath(ontology.uri), command: openCommand(ontology.uri),
-            resourceUri: vscode.Uri.parse(ontology.uri) }),
-        health
-    ];
-    if (ontology.description) {
-        details.push(new InfoItem('Description', { icon: 'note', description: ontology.description.split('\n')[0],
-            tooltip: new vscode.MarkdownString(ontology.description) }));
-    }
-    if (ontology.namespace) details.push(new InfoItem('Namespace', { icon: 'globe', description: ontology.namespace, tooltip: ontology.namespace }));
-    else details.push(new InfoItem('Namespace', { icon: 'globe', description: 'not declared',
-        tooltip: 'Write "/// @namespace <IRI>" above the ontology header to publish it under that namespace.' }));
-    if (ontology.version) details.push(new InfoItem('Version', { icon: 'tag', description: ontology.version }));
-    if (ontology.license) details.push(new InfoItem('License', { icon: 'law', description: ontology.license, tooltip: ontology.license }));
-    if (ontology.creators.length) {
-        details.push(new InfoItem(ontology.creators.length === 1 ? 'Creator' : 'Creators', { icon: 'person', description: ontology.creators.join(', ') }));
-    }
-    details.push(new InfoItem('Form', { icon: 'files', description: ontology.oneFile ? 'one-file ontology' : `ontology file with ${plural(ontology.packages.length, 'package')}` }));
-
-    if (ontology.packages.length) {
-        details.push(new InfoItem('Packages', { icon: 'package', description: String(ontology.packages.length),
-            children: ontology.packages.map(pkg => new InfoItem(pkg.name, { icon: 'package', description: displayPath(pkg.uri),
-                command: openCommand(pkg.uri), resourceUri: vscode.Uri.parse(pkg.uri) })) }));
-    }
-    if (ontology.imports.length) {
-        details.push(new InfoItem('Imports', { icon: 'references', description: String(ontology.imports.length),
-            children: ontology.imports.map(name => new InfoItem(name, { icon: 'symbol-namespace' })) }));
-    }
-    const { counts } = ontology;
-    details.push(new InfoItem('Contents', { icon: 'symbol-structure', expanded: true,
-        description: plural(counts.classes, 'class', 'classes'),
-        children: [
-            new InfoItem('Classes', { icon: 'symbol-class', color: 'symbolIcon.classForeground', description: String(counts.classes),
-                command: { command: 'tonto.taxonomy.focus', title: 'Show Taxonomy' } }),
-            new InfoItem('Relations', { icon: 'git-compare', description: String(counts.relations) }),
-            new InfoItem('Generalization sets', { icon: 'type-hierarchy-sub', description: String(counts.gensets) }),
-            new InfoItem('Datatypes', { icon: 'symbol-struct', description: String(counts.datatypes) }),
-            new InfoItem('Enumerations', { icon: 'symbol-enum', color: 'symbolIcon.enumeratorForeground', description: String(counts.enumerations) })
-        ] }));
-
-    return new InfoItem(ontology.name, {
-        icon: 'symbol-namespace', color: ontology.errors ? 'problemsErrorIcon.foreground' : 'symbolIcon.namespaceForeground',
-        description: ontology.errors ? plural(ontology.errors, 'error') : ontology.version ? `v${ontology.version}` : undefined,
-        tooltip: new vscode.MarkdownString(`**${ontology.name}**\n\n${ontology.description ?? ''}`.trim()),
-        contextValue: 'tonto.ontology', expanded, children: details
-    });
-}
-
-class OntologyView implements vscode.TreeDataProvider<InfoItem> {
-    readonly onDidChangeTreeData: vscode.Event<void>;
-    constructor(private readonly outline: Outline) {
-        this.onDidChangeTreeData = outline.onDidChange;
-    }
-    getTreeItem(item: InfoItem): vscode.TreeItem { return item; }
-    getChildren(item?: InfoItem): InfoItem[] {
-        if (item) return item.children;
-        const ontologies = this.outline.ontologies;
-        return ontologies.map(ontology => ontologyItem(ontology, ontologies.length === 1));
-    }
 }
 
 // --- Taxonomy ------------------------------------------------------------
@@ -336,7 +243,11 @@ class CommandsView implements vscode.TreeDataProvider<CommandNode> {
 
     getTreeItem(node: CommandNode): vscode.TreeItem {
         if ('group' in node) {
-            const item = new vscode.TreeItem(node.group.title, vscode.TreeItemCollapsibleState.Expanded);
+            // Only the first group starts open: the rest are a click away, and a
+            // side bar that opens on sixteen rows of commands buries the views above it.
+            const item = new vscode.TreeItem(node.group.title, node.group === COMMAND_GROUPS[0]
+                ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+            item.description = String(node.group.entries.length);
             item.iconPath = new vscode.ThemeIcon(node.group.icon);
             item.contextValue = 'tonto.commandGroup';
             return item;
@@ -355,11 +266,15 @@ class CommandsView implements vscode.TreeDataProvider<CommandNode> {
 
 export function registerSidebar(context: vscode.ExtensionContext, client: Client, started: Promise<void>): void {
     const outline = new Outline(client);
+    const open = (uri: string, range?: { start: { line: number; character: number }; end: { line: number; character: number } }) =>
+        vscode.commands.executeCommand(OPEN, uri, range);
+    const panel = new OntologyPanel(context.extensionUri, () => outline.loaded ? outline.ontologies : undefined, open);
     const taxonomy = new TaxonomyView(outline);
     const taxonomyView = vscode.window.createTreeView('tonto.taxonomy', { treeDataProvider: taxonomy, showCollapseAll: true });
     context.subscriptions.push(
         outline,
-        vscode.window.createTreeView('tonto.ontology', { treeDataProvider: new OntologyView(outline), showCollapseAll: true }),
+        vscode.window.registerWebviewViewProvider('tonto.ontology', panel),
+        outline.onDidChange(() => panel.update()),
         taxonomyView,
         vscode.window.createTreeView('tonto.commands', { treeDataProvider: new CommandsView() }),
         vscode.commands.registerCommand('tonto.sidebar.refresh', () => outline.refresh()),
