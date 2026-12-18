@@ -248,6 +248,18 @@ function isRelator(ground: ClassDeclaration): boolean {
     return !!natures && natures.size > 0 && [...natures].every(nature => nature === 'relators');
 }
 
+/** The two distinct roles of a self material relation, in source-to-target order. */
+export function selfMediations(lookup: ReverseLookup, relation: Relation): Relation[] | undefined {
+    if (relation.stereotype !== 'material' || relation.derivedFrom.length !== 1) return undefined;
+    const source = getRelationSource(relation);
+    const ground = relation.derivedFrom[0].ref;
+    if (!isClassDeclaration(source) || source !== relation.target?.ref || !ground || !isRelator(ground)) return undefined;
+    const mediations = exactMediations(lookup, ground, source);
+    if (mediations.length !== 2) return undefined;
+    const ordered = mediationsInDocumentOrder(mediations);
+    return ordered && readsBackwards(lookup, relation, ground) ? ordered.reverse() : ordered;
+}
+
 /**
  * The multiplicities of a material relation follow from the two mediation
  * paths through its relator.
@@ -290,12 +302,7 @@ export function checkMaterialCardinalitiesAreDerived(
     let sourceMediation: Relation | undefined;
     let targetMediation: Relation | undefined;
     if (source === target && sourceMediations.length === 2) {
-        const ordered = mediationsInDocumentOrder(sourceMediations);
-        if (ordered) {
-            [sourceMediation, targetMediation] = readsBackwards(lookup, relation, ground)
-                ? [ordered[1], ordered[0]]
-                : ordered;
-        }
+        [sourceMediation, targetMediation] = selfMediations(lookup, relation) ?? [];
     } else if (source !== target && sourceMediations.length === 1 && targetMediations.length === 1) {
         [sourceMediation] = sourceMediations;
         [targetMediation] = targetMediations;

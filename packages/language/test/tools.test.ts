@@ -51,6 +51,23 @@ describe('the tools agents call, defined once for every host', () => {
         expect(JSON.stringify(validated.data)).toContain('"changes"');
     });
 
+    test('agent guidance uses snapshot as a tool parameter for both formats', async () => {
+        const template = readFileSync(new URL('../../extension/templates/agent-instructions.md', import.meta.url), 'utf8');
+        expect(template).not.toContain('@snapshot');
+        expect(template).toContain('snapshot: true');
+        for (const tool of ['tonto_gufo', 'tonto_owl']) {
+            const result = await runTool(tool, { source: 'ontology people\nkind Person', snapshot: true }, hostFor());
+            expect(result.data?.files).toHaveLength(3);
+        }
+    });
+
+    test('the diagnostic comparison and the model comparison travel together', async () => {
+        const before = 'ontology vehicles\nkind Bicycle\nkind Wheel\n@componenthood relation Bicycle [1] <>-- [2] Wheel';
+        const result = await runTool('tonto_diff', { before, after: before.replace('[2]', '[3]') }, hostFor());
+        expect(result.text).toContain('target multiplicity  [2] → [3]');
+        expect(result.data).toMatchObject({ introduced: [], resolved: [], left: [], changes: [{ before: '[2]', after: '[3]' }] });
+    });
+
     test('do not return a partial AST as structured data when the source has errors', async () => {
         const result = await runTool('tonto_ast', { source: 'package p\nkind' }, hostFor());
         expect(result.isError).toBe(true);

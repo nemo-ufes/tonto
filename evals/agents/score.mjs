@@ -1,3 +1,12 @@
+import { normalize, resolve } from 'node:path';
+
+/** One check must cover every final file with the same contents, including bundled packages. */
+export function matchesSavedFiles(checks, final, cwd = process.cwd()) {
+    return Array.isArray(final) && final.length > 0 && checks.some(check => Array.isArray(check)
+        && final.every(({ file, sha256 }) => typeof sha256 === 'string'
+            && check.some(one => resolve(cwd, file) === one.file && one.sha256 === sha256)));
+}
+
 /**
  * How an agent run is scored, apart from running it: what the agent's event
  * stream shows it did, and whether that and the final model make a pass. A
@@ -33,7 +42,31 @@ export function writesModel(command) {
 }
 
 /** What the transcript shows: the tonto tools and commands that ran, the edits, and the validation after them. */
-export function scoreTranscript(events, { agentInterface }) {
+export function scoreTranscript(events, { agentInterface, targets }) {
+    // The old recorded fixtures omit arguments. They prove ordering only.
+    // Live runs always supply the fixture paths, and independently compare hashes.
+    function saved(input) {
+        if (typeof input === 'string') {
+            try { input = JSON.parse(input); } catch { return false; }
+        }
+        if (input?.source !== undefined) return false;
+        if (!targets) return true;
+        return Array.isArray(input?.paths) && input.paths.some(path => {
+            if (typeof path !== 'string' || !path) return false;
+            const name = normalize(path).replace(/[\\/]$/, '');
+            return name === '.' || targets.includes(name);
+        });
+    }
+    // A check of stdin is a draft even when its --workspace points at the fixture.
+    function savedCheck(command) {
+        return [...command.matchAll(/\btonto\s+check\b([^;&|<>\n]*)/g)].some(([, args]) => {
+            const paths = args.replace(/['"]/g, '').trim().split(/\s+/).filter(arg => arg && !arg.startsWith('--'));
+            if (paths.includes('-')) return false;
+            return !targets || paths.length === 0 || paths.some(path =>
+                path === '.' || path === './' || path === '*.tonto' || path.startsWith('$') ||
+                targets.includes(normalize(path)) || path.startsWith('/'));
+        });
+    }
     const observedModels = [...new Set(events.flatMap(event =>
         [event.message?.model, event.data?.model, event.model].filter(value => typeof value === 'string' && value.length > 0)))];
     const calls = [];
@@ -55,7 +88,7 @@ export function scoreTranscript(events, { agentInterface }) {
                 if (typeof part.name === 'string') {
                     attempted.push(part.name);
                     claudeUses.set(part.id, {
-                        name: part.name, editRevision,
+                        name: part.name, editRevision, input: part.input,
                         command: part.name === 'Bash' ? part.input?.command : undefined,
                         writes: part.name === 'Bash' && writesModel(part.input?.command)
                     });
@@ -70,14 +103,14 @@ export function scoreTranscript(events, { agentInterface }) {
                 if (use) {
                     calls.push(use.name);
                     if (['Edit', 'Write', 'MultiEdit'].includes(use.name) || use.writes) editRevision++;
-                    if (use.name.endsWith('tonto_validate')) validatedAt.push(use.editRevision);
+                    if (use.name.endsWith('tonto_validate') && saved(use.input)) validatedAt.push(use.editRevision);
                     if (use.command?.includes('tonto ')) successfulCliCommands.push({ command: use.command, editRevision: use.editRevision });
                 }
             }
         }
         if (event.type === 'item.started' && event.item?.type === 'mcp_tool_call') {
             attempted.push(event.item.tool ?? event.item.name ?? '');
-            codexUses.set(event.item.id, editRevision);
+            codexUses.set(event.item.id, { editRevision, input: event.item.arguments });
         }
         if (event.type === 'item.started' && event.item?.type === 'command_execution') {
             codexCommands.set(event.item.id, editRevision);
@@ -87,7 +120,8 @@ export function scoreTranscript(events, { agentInterface }) {
             if (event.item?.type === 'mcp_tool_call' && event.item.status === 'completed' && !event.item.error) {
                 const name = event.item.tool ?? event.item.name ?? '';
                 calls.push(name);
-                if (name.endsWith('tonto_validate')) validatedAt.push(codexUses.get(event.item.id));
+                const use = codexUses.get(event.item.id);
+                if (name.endsWith('tonto_validate') && use && saved(use.input ?? event.item.arguments)) validatedAt.push(use.editRevision);
             }
             if (event.item?.type === 'command_execution' && typeof event.item.command === 'string') {
                 commandsRun.push(event.item.command);
@@ -104,7 +138,7 @@ export function scoreTranscript(events, { agentInterface }) {
             const name = event.data?.toolName;
             if (typeof name === 'string') {
                 copilotUses.set(event.data.toolCallId, {
-                    name, editRevision,
+                    name, editRevision, input: event.data.arguments,
                     command: name === 'bash' ? event.data?.arguments?.command : undefined,
                     writes: name === 'bash' && writesModel(event.data?.arguments?.command)
                 });
@@ -116,15 +150,15 @@ export function scoreTranscript(events, { agentInterface }) {
             if (use) {
                 calls.push(use.name);
                 if (['create', 'edit', 'write'].includes(use.name) || use.writes) editRevision++;
-                if (use.name.endsWith('tonto_validate')) validatedAt.push(use.editRevision);
+                if (use.name.endsWith('tonto_validate') && saved(use.input)) validatedAt.push(use.editRevision);
                 if (use.command?.includes('tonto ')) successfulCliCommands.push({ command: use.command, editRevision: use.editRevision });
             }
         }
     }
-    const tontoTool = /tonto_(guide|validate|patterns|rules|apply|diff|format)$/;
+    const tontoTool = /tonto_[a-z_]+$/;
     const observedTontoTools = [...new Set(calls.filter(name => tontoTool.test(name)))];
     const attemptedTontoTools = [...new Set(attempted.filter(name => tontoTool.test(name)))];
-    const observedAnyTontoTools = [...new Set(calls.filter(name => /tonto_[a-z_]+$/.test(name)))];
+    const observedAnyTontoTools = observedTontoTools;
     const observedCliCommands = [...new Set(successfulCliCommands.flatMap(({ command }) =>
         [...command.matchAll(/\btonto\s+(guide|check|patterns|rules|format|explain|ast|ontologies)\b/g)].map(match => match[1])))];
     const validationObserved = agentInterface === 'cli'
@@ -134,7 +168,7 @@ export function scoreTranscript(events, { agentInterface }) {
     // Validated after the last edit, by either interface: validating once
     // after the first of two edits leaves the second unchecked.
     const validationAfterEdit = editRevision > 0 && (agentInterface === 'cli'
-        ? successfulCliCommands.some(use => use.editRevision === editRevision && cliCheck.test(use.command))
+        ? successfulCliCommands.some(use => use.editRevision === editRevision && savedCheck(use.command))
         : validatedAt.includes(editRevision));
     // The tonto hook is the fixture's only PostToolUse hook; it says nothing
     // about a clean edit, so an answer is an edit it found diagnostics in.
@@ -154,12 +188,12 @@ export function scoreTranscript(events, { agentInterface }) {
  * last edit -- and, over the CLI, used no tonto tool, which would mean the
  * isolation failed.
  */
-export function verdict({ transcript, agentInterface, agentExit, validatorExit, diagnostics, expected, unresolved }) {
+export function verdict({ transcript, agentInterface, agentExit, validatorExit, diagnostics, expected, unresolved, savedFilesValidated }) {
     const modelPass = agentExit === 0 && validatorExit === 0 && diagnostics.length === 0
         && expected.every(check => check.pass) && unresolved.length === 0;
     return {
         modelPass,
-        pass: modelPass && transcript.validationObserved && transcript.validationAfterEdit
+        pass: modelPass && savedFilesValidated === true && transcript.validationObserved && transcript.validationAfterEdit
             && (agentInterface !== 'cli' || transcript.observedAnyTontoTools.length === 0)
     };
 }

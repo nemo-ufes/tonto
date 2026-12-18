@@ -1,10 +1,10 @@
 # Agent evaluations for tonto modelers
 
 These cases make **real agent calls**. Run them explicitly; they are not part of
-`npm test`. Each run creates a fresh temporary workspace, copies the extension's
-agent instruction template, saves the agent transcript, and checks the
-resulting files with the tonto CLI. The default interface configures the built
-tonto MCP server.
+`npm test`. Each run creates a fresh temporary workspace, saves the agent
+transcript, and checks the resulting files with the tonto CLI. MCP and VS Code
+use the extension's agent instructions. CLI runs use the instructions installed
+by `tonto init`. The default interface configures the built tonto MCP server.
 
 Build first with `npm run build`. Then run one case at a time:
 
@@ -23,7 +23,7 @@ node evals/agents/run.mjs claude repair --interface=cli
 node evals/agents/run.mjs copilot workspace --interface=cli
 ```
 
-CLI fixtures put a symlink to this repository's built `tonto` executable on
+CLI fixtures put a launcher for this repository's built `tonto` executable on
 the agent's `PATH`. They do not install a package or fetch one with `npx`.
 The runner observes completed CLI commands in each agent's structured event
 stream and requires `tonto check` after an edit. The independent final check
@@ -45,6 +45,16 @@ it, even if it finishes later. A shell command counts as an edit when it writes
 a `.tonto` file; a `tonto check`, even with `--fix`, does not. The final tonto
 check must have no diagnostics.
 
+For MCP runs the call must name the saved workspace or a fixture file in
+`paths`. A check of `source` only verifies a draft. In both modes the fixture
+loads `observe.mjs` with the CLI or MCP server to record which saved files
+were checked, even when the agent omits tool output. Each line of
+`workspace/.tonto-eval-checks.jsonl` gives the paths and SHA-256 hashes of
+the actual text read for one validation. The hook and the final independent
+check run without this observer. The report's `savedFilesValidated` requires
+a check covering every file in the final `checked` list with matching hashes.
+The historical baseline runs predate this requirement.
+
 A Claude MCP fixture also gets what **tonto: Set Up Codex and Claude in
 Workspace** installs beside the server: the validation hook, in
 `.claude/settings.json`. The report's `hook` counts its runs and the edits it
@@ -57,8 +67,13 @@ tested without one: `packages/language/test/agent-evals.test.ts` scores
 made-up Claude, Codex and Copilot streams and two recorded Claude runs in
 `fixtures/`, cut down to the fields the scoring reads. Change the scoring
 there, with a stream that shows why.
-A clean model and a matching text pattern are necessary but do not prove the chosen
-ontology is right; review the model as a modeler would.
+
+`structure.mjs` checks the linked declarations. For example, each wheel must
+belong to one bicycle and each bicycle must have two wheels, whichever way
+the relation is written. Employment must mediate the two specified roles.
+The shop fixture must retain its bundled packages and Purchase must mediate
+Customer and Organization. These assertions cover the requested facts.
+Review the rest of the ontology as a modeler would.
 
 `--prepare-only` creates a CLI fixture without making an agent call. Use it to
 inspect the starting model. For a VS Code agent, prepare a separate fixture:

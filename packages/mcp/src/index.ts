@@ -218,7 +218,8 @@ server.registerPrompt(
                     + 'Take repairs with `tonto_apply`, naming the one you mean; where a rule offers '
                     + 'two, the choice is a modeling decision and it is yours to make and to say. '
                     + 'Hints are not failures: they are what the model has not said yet, and some of '
-                    + 'them should stay unsaid. Finish with `tonto_format`.'
+                    + 'them should stay unsaid. Format with `tonto_format`. For saved work, wait for the last '
+                    + 'write to finish, then call `tonto_validate` with paths ["."] to check the saved workspace.'
             }
         }]
     })
@@ -244,7 +245,8 @@ server.registerPrompt(
                     + 'the model claims, why the rule objects (`tonto_rules`), and which repair you '
                     + 'would take and why; where a rule offers a choice, say what the two readings '
                     + 'commit the model to. If you change anything, check yourself with `tonto_diff` '
-                    + 'before saying you improved it.\n\n'
+                    + 'for changed constraints as well as diagnostics. After the last write finishes, validate '
+                    + 'the saved workspace with `tonto_validate` and paths ["."].\n\n'
                     + fenced(source)
             }
         }]

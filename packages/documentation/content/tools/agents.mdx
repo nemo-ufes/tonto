@@ -1,6 +1,6 @@
 ---
 title: "Agents"
-description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty tools over MCP."
+description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty-one tools over MCP."
 icon: "bot"
 ---
 
@@ -43,11 +43,13 @@ turn.
    rule offers a choice (`tonto_apply`).
 4. Reach for a pattern before inventing a shape (`tonto patterns`).
 5. Ask instead of experimenting: `tonto explain`, `tonto_explain`.
-6. Format before handing the work back.
+6. Format, save and wait for the final write to finish. Run `tonto_validate`
+   with `paths: ["."]` or `tonto check . --json` on the saved workspace.
+   Both return a structured `checked` list with file names and SHA-256 hashes.
 
 ## The tools
 
-The same twenty tools are registered over MCP and as VS Code language-model
+The same twenty-one tools are registered over MCP and as VS Code language-model
 tools, from one definition:
 
 | Tool | What it answers |
@@ -58,8 +60,8 @@ tools, from one definition:
 | `tonto_repair` | Every repair its rule forces, applied at once. |
 | `tonto_apply` | One repair, chosen by code, title, line and column. |
 | `tonto_complete` | What may be written at a position. |
-| `tonto_diff` | What an edit introduced, resolved and left. |
-| `tonto_digest` | The model read for review: ultimate sortals, what each relator binds, what is unsaid. |
+| `tonto_diff` | Changes to resolved declarations and constraints, plus diagnostics introduced, resolved and left. |
+| `tonto_digest` | The source ontology and its packages, including ultimate sortals, what each relator binds and what is unsaid. |
 | `tonto_hold` | A draft held beside the others, so imports resolve before anything is on disk. |
 | `tonto_rules` | What a code means, with the smallest model that trips it. |
 | `tonto_patterns` | What to write, where the rules say what not to. |
@@ -67,6 +69,7 @@ tools, from one definition:
 | `tonto_format` | The model laid out canonically. |
 | `tonto_ast` | The parsed model as JSON, documentation included. |
 | `tonto_gufo` | The gUFO Turtle, previewed or written beside each ontology file. |
+| `tonto_owl` | The plain OWL Turtle, previewed or written beside each ontology file. |
 | `tonto_ontologies` | The workspace's ontologies. |
 | `tonto_new` | A new one-file ontology, or a package added to one. |
 | `tonto_split` | A one-file ontology split into its ontology file and package file. |
@@ -75,8 +78,26 @@ tools, from one definition:
 
 The modeling tools return proposed text or edits; they do not rewrite
 `.tonto` files on their own. `tonto_new` and `tonto_split` write new files
-when called and never replace one; `tonto_gufo` writes Turtle only when asked
-to.
+when called. Both `tonto_gufo` and `tonto_owl` write Turtle only when asked.
+Pass `snapshot: true` for the snapshot module and SHACL shapes.
+
+## Reviewing changes
+
+Give `tonto_diff` the `before` and `after` source of one file. The tool
+resolves both versions in the workspace. For example, changing a bicycle's
+wheel multiplicity from `[2]` to `[3]` changes the number of wheels required
+even if both versions validate. A move between internal and package-level
+relation syntax, equivalent bounds and formatting leave the comparison unchanged.
+
+The structured `changes` list gives each element, property and previous and
+new values. Renames appear as removals and additions. The text shows up to
+20 changes. If either version has errors, `changes` is `null` and the tool
+still compares diagnostics. This comparison covers declared constraints.
+It does not establish logical equivalence or compare documentation.
+
+`tonto_digest` summarizes declarations of the source ontology, including
+bundled packages. Diagnostics include the imports checked by validation.
+Unrelated ontologies in the workspace stay out of the review.
 
 Over MCP, four resources carry the reading -- `tonto://guide`,
 `tonto://rules`, `tonto://patterns`, `tonto://tables` -- and two prompts,

@@ -233,7 +233,7 @@
                 "toolReferenceName": "tontoValidate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Validate a tonto model",
-                "modelDescription": "Run after every edit, and before saying a model is valid. Checks a model given as text or as files and returns each diagnostic: position, stable code, message and repairs by title (take one with tonto_apply; tonto_rules says what a code means). With neither source nor paths, it is about the active tonto file, or else the open workspace. Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.",
+                "modelDescription": "Run with paths after the last write finishes to verify saved files. Use source for drafts. Returns diagnostics with positions, codes and repair titles. Structured results include checked file hashes. Use tonto_rules for a code and tonto_apply for one local repair. With neither source nor paths, it is about the active tonto file, or else the open workspace. Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -268,7 +268,7 @@
                 "toolReferenceName": "tontoRepair",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Apply the repairs the rules force",
-                "modelDescription": "Use to clear the mechanical problems in one step. Returns the model with every repair applied that its rule offers alone, and the diagnostics left. Where a rule offers a choice nothing is written: choosing is modeling, done with tonto_apply. Never writes files.",
+                "modelDescription": "Use for mechanical repairs confined to the supplied source. Returns revised text and remaining diagnostics. Leaves modeling choices and cross-file repairs for review. Never writes files.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -288,7 +288,7 @@
                 "toolReferenceName": "tontoApply",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Apply one repair, by title",
-                "modelDescription": "Use to take one repair after tonto_validate, above all where a rule offers several: the choice is a modeling decision, so say which and why. Name the code, the repair title, and the line and column where the code is reported more than once, as tonto_validate gives them. Returns the revised model and what is left; refuses to guess. Never writes files.",
+                "modelDescription": "Use to take one repair after tonto_validate, above all where a rule offers several: the choice is a modeling decision, so say which and why. Name the code, the repair title, and the line and column where the code is reported more than once, as tonto_validate gives them. Returns revised source and remaining diagnostics. Refuses ambiguous or cross-file repairs. Never writes files.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -327,7 +327,7 @@
                 "toolReferenceName": "tontoDiff",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "What an edit did to a model",
-                "modelDescription": "Use after editing a model, to tell whether the edit was a step backwards. Validates the model before and after and says which diagnostics the edit introduced, resolved and left.",
+                "modelDescription": "Use to compare resolved declarations and constraints before and after an edit, plus diagnostics introduced, resolved and left. Errors suppress the declaration comparison.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -384,7 +384,7 @@
                 "toolReferenceName": "tontoDigest",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "A model read for review",
-                "modelDescription": "Use to review a model, rather than reading its text: the ultimate sortals and what hangs off each, what every relator binds, the relations by stereotype, the generalization sets, and the hints -- what the model has not said yet. Use tonto_ast for the tree itself.",
+                "modelDescription": "Use to review the source ontology and its packages: the ultimate sortals and what hangs off each, what every relator binds, the relations by stereotype, the generalization sets, and the hints -- what the model has not said yet. Use tonto_ast for the tree itself.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

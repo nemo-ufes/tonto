@@ -280,6 +280,44 @@ describe('a model read for review', () => {
         expect(digest.unsaid.map(one => one.code)).toContain('role-without-relator');
     });
 
+    test('a digest includes bundled packages and excludes unrelated saved and held ontologies', async () => {
+        const workspace = canonicalPath(mkdtempSync(join(tmpdir(), 'tonto-scope-')));
+        try {
+            const shop = 'ontology shop bundles core from <core.tonto>\n';
+            writeFileSync(join(workspace, 'shop.tonto'), shop);
+            writeFileSync(join(workspace, 'core.tonto'), 'package core in shop\nkind Person');
+            writeFileSync(join(workspace, 'other.tonto'), 'ontology other\nkind unrelated\nrole Student specializes Missing');
+            const session = new TontoSession({ workspace });
+            await session.hold('third', 'ontology third\nkind Other\nphase Young specializes Other');
+            expect(await session.digestOf(shop)).toMatchObject({
+                packages: ['core'], stereotypes: { kind: 1 }, errors: 0, warnings: 0, unsaid: [],
+                ultimateSortals: [{ name: 'Person' }]
+            });
+            expect((await session.digestOf('package core in shop\nkind Person')).packages).toEqual(['core']);
+            expect((await session.validateSavedFiles([join(workspace, 'shop.tonto')])).checked.map(one => one.file).sort())
+                .toEqual([join(workspace, 'core.tonto'), join(workspace, 'shop.tonto')]);
+        } finally {
+            rmSync(workspace, { recursive: true, force: true });
+        }
+    });
+
+    test('a digest uses imports to resolve names without counting imported declarations', async () => {
+        const workspace = canonicalPath(mkdtempSync(join(tmpdir(), 'tonto-import-')));
+        try {
+            const session = new TontoSession({ workspace });
+            writeFileSync(join(workspace, 'people.tonto'), 'ontology people\nkind Person');
+            const source = 'ontology clients\nimport p from <people.tonto>\nsubkind Adult specializes p.Person';
+            const digest = await session.digestOf(source);
+            expect(digest.errors).toBe(0);
+            expect(digest.packages).toEqual(['ontology clients']);
+            expect(digest.stereotypes).toEqual({ subkind: 1 });
+            expect((await session.compareText(source, source.replace('import p ', 'import folks ').replace('p.Person', 'folks.Person')))
+                .changes).toEqual([]);
+        } finally {
+            rmSync(workspace, { recursive: true, force: true });
+        }
+    });
+
     test('and includes the held files that complete the model', async () => {
         const session = new OntologySession();
         await session.hold('parties', sameOntology('package parties\nkind Person'));

@@ -84,7 +84,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
         antiPatterns: options.antiPatterns, locations: options.locations, publication: options.publication
     });
     const repaired = options.fix ? await session.fixFiles(files, options.only) : [];
-    const reported = await session.validateFiles(files);
+    const { diagnostics: reported, checked } = await session.validateSavedFiles(files);
 
     const root = process.cwd();
     const near = (path: string): string => {
@@ -96,6 +96,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
     if (options.json) {
         process.stdout.write(JSON.stringify({
             diagnostics: reported.map(entry => ({ ...entry, file: near(entry.file) })),
+            checked: checked.map(one => ({ ...one, file: near(one.file) })),
             repaired,
             summary: { files: files.length, ...counts }
         }, undefined, 2) + '\n');

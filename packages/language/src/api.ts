@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { channel } from 'node:diagnostics_channel';
 import {
     existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync
 } from 'node:fs';
@@ -25,6 +27,9 @@ import type { GufoDiagnostic, GufoOptions, GufoResult, GufoSeverity } from './gu
 import { publicationWorkspace, closureOf } from './publication/workspace.js';
 import { declaredNamespace } from './utils/namespaces.js';
 import type { FetchResult } from './publication/workspace.js';
+import { changedFacts, modelFacts } from './model-diff.js';
+import type { ModelFacts, ModelChange } from './model-diff.js';
+import { createReverseLookup } from './validation/incoming-relations.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
 import { writeWorkspaceFiles } from './exports.js';
@@ -50,6 +55,13 @@ const KINDS: Record<number, string> = {
  */
 
 const SEVERITY = ['', 'error', 'warning', 'information', 'hint'] as const;
+
+const validationChannel = channel('tonto.validateFiles');
+
+export interface SavedValidation {
+    diagnostics: Reported[];
+    checked: Array<{ file: string; sha256: string }>;
+}
 
 export interface Reported {
     file: string;
@@ -333,6 +345,8 @@ export interface Applied {
 
 /** What an edit did to a model, in the terms a reviewer asks about. */
 export interface Difference {
+    /** Null when either model has errors, since a partial tree would report spurious deletions. */
+    changes: ModelChange[] | null;
     introduced: Reported[];
     resolved: Reported[];
     left: Reported[];
@@ -666,12 +680,23 @@ export class TontoSession {
     }
 
     private async readText(source: string, name: string): Promise<Reported[]> {
+        return (await this.analyzeText(source, name, false)).diagnostics;
+    }
+
+    private async analyzeText(source: string, name: string, compare: boolean): Promise<{
+        diagnostics: Reported[]; facts?: ModelFacts;
+    }> {
         const { document, leave } = await this.enter(source, name);
         try {
-            await this.services.shared.workspace.DocumentBuilder.build([document], { validation: true });
+            const workspace = this.services.shared.workspace;
+            await workspace.DocumentBuilder.build([document], { validation: true });
             const selected = publicationWorkspace(this.services.shared).selected([document]);
-            return await this.report(selected.documents, name,
+            const diagnostics = await this.report(selected.documents, name,
                 new Set([...selected.units].flatMap(unit => [...closureOf(unit)].map(unit => unit.id))));
+            if (!compare || diagnostics.some(one => one.severity === 'error')) return { diagnostics };
+            const lookup = createReverseLookup(workspace.IndexManager, workspace.LangiumDocuments,
+                this.services.Tonto.workspace.AstNodeLocator);
+            return { diagnostics, facts: modelFacts(selected.units, lookup) };
         } finally {
             await leave();
         }
@@ -689,6 +714,11 @@ export class TontoSession {
 
     /** Validates files on disk, which is what the command line does. */
     async validateFiles(paths: string[]): Promise<Reported[]> {
+        return (await this.validateSavedFiles(paths)).diagnostics;
+    }
+
+    /** Fingerprint the text that was actually checked. A second disk read could see a later edit. */
+    async validateSavedFiles(paths: string[]): Promise<SavedValidation> {
         return this.oneAtATime(() => this.readFiles(paths));
     }
 
@@ -982,14 +1012,21 @@ export class TontoSession {
         return generated;
     }
 
-    private async readFiles(paths: string[]): Promise<Reported[]> {
+    private async readFiles(paths: string[]): Promise<SavedValidation> {
         await this.open();
         const wanted = new Set(this.collect(paths));
         await this.syncWorkspace(wanted);
         const documents = this.documents(wanted);
         await this.services.shared.workspace.DocumentBuilder.build(documents, { validation: true });
         const selected = publicationWorkspace(this.services.shared).selected(documents);
-        return this.report(selected.documents, undefined, new Set([...selected.units].flatMap(unit => [...closureOf(unit)].map(unit => unit.id))));
+        const diagnostics = await this.report(selected.documents, undefined,
+            new Set([...selected.units].flatMap(unit => [...closureOf(unit)].map(unit => unit.id))));
+        const checked = selected.documents
+            .filter(one => one.uri.scheme === 'file' && !this.knownAs(one.textDocument.uri))
+            .map(one => ({ file: one.uri.fsPath, sha256: createHash('sha256').update(one.textDocument.getText()).digest('hex') }));
+        // Some agent hosts omit tool results from their event streams.
+        if (validationChannel.hasSubscribers) validationChannel.publish(checked);
+        return { diagnostics, checked };
     }
 
     /**
@@ -1276,8 +1313,8 @@ export class TontoSession {
      */
     async compareText(before: string, after: string, name = 'draft'): Promise<Difference> {
         return this.oneAtATime(async () => {
-            const was = await this.readText(before, name);
-            const is = await this.readText(after, name);
+            const { diagnostics: was, facts: previous } = await this.analyzeText(before, name, true);
+            const { diagnostics: is, facts: current } = await this.analyzeText(after, name, true);
             // Counted, not matched by membership. A model with the same
             // complaint about two attributes has it twice, and repairing one
             // resolves one: sets said the code was still there and nothing had
@@ -1310,6 +1347,7 @@ export class TontoSession {
             };
             const introduced = takeExtra(is, had);
             return {
+                changes: previous && current ? changedFacts(previous, current) : null,
                 introduced,
                 resolved: takeExtra(was, has),
                 left: is.filter(one => !introduced.includes(one))
@@ -1375,7 +1413,8 @@ export class TontoSession {
      */
     async digestOf(source: string, name = 'draft'): Promise<Digest> {
         return this.oneAtATime(() => this.withDocument(source, name, async document => {
-            const documents = this.modelDocuments(document);
+            const publication = publicationWorkspace(this.services.shared);
+            const { documents } = publication.selected([document]);
             // A digest describes one model, so relink all of its files as
             // one unit. In particular, a held document that could not
             // resolve a later-held neighbor has to be reconsidered here.
@@ -1383,7 +1422,14 @@ export class TontoSession {
                 this.services.shared.workspace.DocumentBuilder.resetToState(one, DocumentState.Parsed);
             }
             await this.services.shared.workspace.DocumentBuilder.build(documents, { validation: true });
-            const diagnostics = documents.flatMap(one => one.diagnostics ?? []);
+            // Imports provide context for validation, but their declarations belong to their own digest.
+            const { units } = publication.selected([document]);
+            const members = new Set([...units].flatMap(unit => unit.packages));
+            const scope = new Set([...units].flatMap(unit => [...closureOf(unit)].map(one => one.id)));
+            const diagnostics = documents.flatMap(one => one.diagnostics ?? []).filter(one => {
+                const id = (one.data as { ontology?: string } | undefined)?.ontology;
+                return !id || scope.has(id);
+            });
             const unsaid = diagnostics
                 .filter(one => SEVERITY[one.severity ?? 1] === 'hint')
                 .map(one => ({
@@ -1404,6 +1450,7 @@ export class TontoSession {
                     continue;
                 }
                 for (const pkg of model.packages) {
+                    if (!members.has(pkg)) continue;
                     // A one-file ontology's declarations are in no package.
                     digest.packages.push(isOntologyBody(pkg) ? `ontology ${model.ontologies[0]?.name ?? ''}`.trim()
                         : pkg.name ?? '<unnamed>');
@@ -1455,26 +1502,6 @@ export class TontoSession {
             }
             return digest;
         }));
-    }
-
-    /** The scratch document and every held or configured-workspace neighbor. */
-    private modelDocuments(current: LangiumDocument): LangiumDocument[] {
-        const documents = [current];
-        const seen = new Set([current.textDocument.uri]);
-        const folders = this.folders();
-        for (const candidate of this.services.shared.workspace.LangiumDocuments.all) {
-            const uri = candidate.textDocument.uri;
-            if (seen.has(uri) || !isModel(candidate.parseResult.value)) {
-                continue;
-            }
-            const path = candidate.uri.fsPath;
-            const inWorkspace = folders.some(folder => path === folder || path.startsWith(`${folder}${sep}`));
-            if (this.knownAs(uri) !== undefined || inWorkspace) {
-                seen.add(uri);
-                documents.push(candidate);
-            }
-        }
-        return documents;
     }
 
     /**

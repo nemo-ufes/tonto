@@ -56,10 +56,13 @@ and say which decision it was. Never choose between modeling alternatives
 silently. A repair may change more than one file; keep a copy of each file
 before repairing, and review every changed file before accepting the result.
 
-After an edit, run `tonto format <file>` and write its output back to the
-file. Then check the workspace again; do not check while an edit is in
-progress. Do not call a model valid until the workspace check reports no errors
-or warnings. In Claude Code, a hook checks each `.tonto` file after it is
+After an edit, run `tonto format <file>` and save the returned text. Never
+redirect the command directly to its input file, since the shell truncates
+it first. Wait for the last write to finish and run
+`tonto check <workspace-root> --json` again. Check the saved changes against
+the intended constraints even if the diagnostics stayed the same. Do not call
+a model valid until the workspace check reports no errors or warnings.
+In Claude Code, a hook checks each `.tonto` file after it is
 edited; resolve its diagnostics before making further model edits.
 
 Use `tonto ast <file>` for exact structural questions. After ordinary
@@ -78,7 +81,8 @@ file. An ontology header may carry `@namespace`; without one, a preview uses a
 placeholder and warns. The `@version`, `@license`, and `@creator` tags above
 the ontology header are included in the exported header, and `--snapshot` also
 writes the snapshot module and its SHACL shapes. Each ontology is exported as
-its own document. `tonto owl` takes the same options and writes plain OWL,
+its own document. `tonto owl` takes the same options except
+`--direct-specializations` and writes plain OWL,
 with no reference to gUFO, as `<name>.owl.ttl`. Never edit generated Turtle in
 place of the source model.
 

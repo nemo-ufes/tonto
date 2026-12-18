@@ -216,9 +216,9 @@ export const TOOLS: readonly ToolDefinition[] = [
         name: 'tonto_validate',
         title: 'Validate a tonto model',
         progress: 'Validating the tonto model…',
-        description: host => 'Run after every edit, and before saying a model is valid. Checks a model given as text '
-            + 'or as files and returns each diagnostic: position, stable code, message and repairs by title (take one '
-            + 'with tonto_apply; tonto_rules says what a code means). '
+        description: host => 'Run with paths after the last write finishes to verify saved files. Use source for drafts. '
+            + 'Returns diagnostics with positions, codes and repair titles. Structured results include checked file hashes. '
+            + 'Use tonto_rules for a code and tonto_apply for one local repair. '
             + (host.filesByDefault ? `With neither source nor paths, ${host.filesByDefault}. ` : '')
             + (host.antiPatterns === 'setting' ? 'Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.'
                 : `Anti-patterns (RelOver, RepRel, DepPhase and the rest) are ${host.antiPatterns ? '' : 'not '}reported here.`),
@@ -226,12 +226,14 @@ export const TOOLS: readonly ToolDefinition[] = [
         run: async (input, host) => {
             const { source, files } = sourceOrFiles(input, host);
             const session = sessionFor(input, host, files);
-            const diagnostics = source !== undefined ? await session.validateText(source) : await session.validateFiles(files!);
+            const { diagnostics, checked } = source !== undefined
+                ? { diagnostics: await session.validateText(source), checked: [] }
+                : await session.validateSavedFiles(files!);
             const collisions = await session.heldSavedCollisions();
             const heldWarnings = heldCollisionWarning(collisions, host);
             return {
                 text: [renderDiagnostics(diagnostics, host), heldWarnings].filter(Boolean).join('\n\n'),
-                data: { diagnostics, heldSavedCollisions: collisions }
+                data: { diagnostics, checked: checked.map(one => ({ ...one, file: host.display(one.file) })), heldSavedCollisions: collisions }
             };
         }
     },
@@ -239,14 +241,13 @@ export const TOOLS: readonly ToolDefinition[] = [
         name: 'tonto_repair',
         title: 'Apply the repairs the rules force',
         progress: 'Computing safe tonto repairs…',
-        description: () => 'Use to clear the mechanical problems in one step. Returns the model with every repair applied '
-            + 'that its rule offers alone, and the diagnostics left. Where a rule offers a choice nothing is written: '
-            + 'choosing is modeling, done with tonto_apply. Never writes files.',
+        description: () => 'Use for mechanical repairs confined to the supplied source. Returns revised text and remaining '
+            + 'diagnostics. Leaves modeling choices and cross-file repairs for review. Never writes files.',
         input: { type: 'object', properties: { source: SOURCE }, required: ['source'] },
         run: async (input, host) => {
             const { text, applied, left } = await host.session().fixText(required(input, 'source'));
             const summary = applied.length > 0 ? `Applied: ${applied.join(' | ')}`
-                : left.length === 0 ? 'Nothing needed repair.' : 'Nothing could be repaired without choosing.';
+                : left.length === 0 ? 'Nothing needed repair.' : 'No automatic repair applies to this source alone.';
             return { text: `${summary}\n\n${fenced(text)}\n\n${renderDiagnostics(left)}`, data: { text, applied, remaining: left } };
         }
     },
@@ -256,8 +257,8 @@ export const TOOLS: readonly ToolDefinition[] = [
         progress: 'Applying the chosen tonto repair…',
         description: () => 'Use to take one repair after tonto_validate, above all where a rule offers several: the choice '
             + 'is a modeling decision, so say which and why. Name the code, the repair title, and the line and column '
-            + 'where the code is reported more than once, as tonto_validate gives them. Returns the revised model and '
-            + 'what is left; refuses to guess. Never writes files.',
+            + 'where the code is reported more than once, as tonto_validate gives them. Returns revised source and '
+            + 'remaining diagnostics. Refuses ambiguous or cross-file repairs. Never writes files.',
         input: {
             type: 'object',
             properties: {
@@ -279,8 +280,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         name: 'tonto_diff',
         title: 'What an edit did to a model',
         progress: 'Comparing the tonto edit…',
-        description: () => 'Use after editing a model, to tell whether the edit was a step backwards. Validates the model '
-            + 'before and after and says which diagnostics the edit introduced, resolved and left.',
+        description: () => 'Use to compare resolved declarations and constraints before and after an edit, plus diagnostics introduced, resolved and left. Errors suppress the declaration comparison.',
         input: {
             type: 'object',
             properties: {
@@ -296,8 +296,14 @@ export const TOOLS: readonly ToolDefinition[] = [
             const verdict = difference.introduced.length > 0 ? 'This edit introduced something.'
                 : difference.resolved.length > 0 ? 'This edit resolved something and introduced nothing.'
                     : 'This edit changed no diagnostic.';
+            const changes = difference.changes;
+            const summary = !changes ? 'Model changes unavailable because one or both versions have errors.'
+                : changes.length === 0 ? 'No changes to the compared declarations.'
+                    : 'Model changes:\n' + some(changes, change =>
+                        `  ${change.element}  ${change.property}  ${change.before ?? 'absent'} → ${change.after ?? 'absent'}`
+                        + (change.meaning ? `  ${change.meaning}` : '')).join('\n');
             return {
-                text: verdict + part('Introduced', difference.introduced) + part('Resolved', difference.resolved) + part('Left', difference.left),
+                text: summary + '\n\n' + verdict + part('Introduced', difference.introduced) + part('Resolved', difference.resolved) + part('Left', difference.left),
                 data: { ...difference }
             };
         }
@@ -334,7 +340,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         name: 'tonto_digest',
         title: 'A model read for review',
         progress: 'Reading the tonto model…',
-        description: () => 'Use to review a model, rather than reading its text: the ultimate sortals and what hangs off '
+        description: () => 'Use to review the source ontology and its packages: the ultimate sortals and what hangs off '
             + 'each, what every relator binds, the relations by stereotype, the generalization sets, and the hints -- '
             + 'what the model has not said yet. Use tonto_ast for the tree itself.',
         input: { type: 'object', properties: { source: SOURCE }, required: ['source'] },

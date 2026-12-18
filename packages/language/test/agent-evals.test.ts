@@ -1,8 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+// @ts-expect-error -- the fixture assertions run over the built language package.
+import { checkStructure } from '../../../evals/agents/structure.mjs';
 import { describe, expect, test } from 'vitest';
 // The live agent evaluations' scoring, which runs nothing and costs nothing to test.
 // @ts-expect-error -- a plain ES module of the evaluations, not part of this package.
-import { parseEvents, scoreTranscript, verdict, writesModel } from '../../../evals/agents/score.mjs';
+import { parseEvents, scoreTranscript, verdict, writesModel, matchesSavedFiles } from '../../../evals/agents/score.mjs';
 
 type Event = Record<string, unknown>;
 interface Transcript {
@@ -10,7 +14,7 @@ interface Transcript {
     observedTontoTools: string[]; attemptedTontoTools: string[]; observedAnyTontoTools: string[];
     observedCliCommands: string[]; observedModels: string[]; hook: { runs: number; answers: number };
 }
-const score = scoreTranscript as (events: Event[], options: { agentInterface: string }) => Transcript;
+const score = scoreTranscript as (events: Event[], options: { agentInterface: string; targets?: string[] }) => Transcript;
 
 const recorded = (name: string): Event[] =>
     parseEvents(readFileSync(new URL(`../../../evals/agents/fixtures/${name}`, import.meta.url), 'utf8'));
@@ -71,6 +75,24 @@ describe('validation after the last edit', () => {
         expect(score(events, { agentInterface: 'mcp' }).validationAfterEdit).toBe(true);
     });
 
+    test('a draft or unrelated file cannot certify a saved edit', () => {
+        for (const args of [{ source: 'ontology other' }, { paths: ['other.tonto'] }, {}, { paths: ['.'] }, { paths: ['./vehicles.tonto'] }]) {
+            const events = [codex.completed('f', { type: 'file_change' }),
+                codex.started('v', { type: 'mcp_tool_call', tool: 'tonto_validate', arguments: args }),
+                codex.completed('v', { type: 'mcp_tool_call', tool: 'tonto_validate' })];
+            expect(score(events, { agentInterface: 'mcp', targets: ['vehicles.tonto'] }).validationAfterEdit)
+                .toBe(args.paths?.[0] === '.' || args.paths?.[0] === './vehicles.tonto');
+        }
+    });
+
+    test('one check has to match the entire final workspace', () => {
+        const a = { file: join(tmpdir(), 'core.tonto'), sha256: 'one' };
+        const b = { file: join(tmpdir(), 'sales.tonto'), sha256: 'two' };
+        expect(matchesSavedFiles([[a], [b]], [a, b])).toBe(false);
+        expect(matchesSavedFiles([[a, b]], [a, { ...b, sha256: 'three' }])).toBe(false);
+        expect(matchesSavedFiles([[a, b]], [b, a])).toBe(true);
+    });
+
     test('a failed validation is not one', () => {
         const events = [claude.use('e', 'Edit'), claude.result('e'), claude.use('v', validate), claude.result('v', true)];
         expect(score(events, { agentInterface: 'mcp' })).toMatchObject({ validationObserved: false, validationAfterEdit: false });
@@ -96,6 +118,11 @@ describe('validation after the last edit', () => {
 });
 
 describe('over the CLI', () => {
+    test.each(['tonto check - --workspace=.', 'tonto check other.tonto'])('does not accept %s for a saved edit', command => {
+        const events = [claude.use('e', 'Edit'), claude.result('e'), claude.use('c', 'Bash', command), claude.result('c')];
+        expect(score(events, { agentInterface: 'cli', targets: ['hiring.tonto'] }).validationAfterEdit).toBe(false);
+    });
+
     test('a shell write is an edit, and a check after it counts', () => {
         const events = [claude.use('w', 'Bash', 'cat > hiring.tonto <<EOF\nontology hiring\nEOF'), claude.result('w'),
             claude.use('c', 'Bash', 'tonto check hiring.tonto --json'), claude.result('c')];
@@ -121,7 +148,7 @@ describe('over the CLI', () => {
     test('a tonto tool used over the CLI interface fails the isolation', () => {
         const transcript = score([claude.use('e', 'Edit'), claude.result('e'), claude.use('v', validate), claude.result('v'),
             claude.use('c', 'Bash', 'tonto check m.tonto --json'), claude.result('c')], { agentInterface: 'cli' });
-        const result = verdict({ transcript, agentInterface: 'cli', agentExit: 0, validatorExit: 0,
+        const result = verdict({ transcript, agentInterface: 'cli', agentExit: 0, validatorExit: 0, savedFilesValidated: true,
             diagnostics: [], expected: [{ pass: true }], unresolved: [] }) as { modelPass: boolean; pass: boolean };
         expect(result).toEqual({ modelPass: true, pass: false });
     });
@@ -144,11 +171,12 @@ describe('what counts as writing a model', () => {
 
 describe('the verdict', () => {
     const transcript = { validationObserved: true, validationAfterEdit: true, observedAnyTontoTools: [] };
-    const passing = { transcript, agentInterface: 'mcp', agentExit: 0, validatorExit: 0, diagnostics: [],
+    const passing = { transcript, agentInterface: 'mcp', agentExit: 0, validatorExit: 0, savedFilesValidated: true, diagnostics: [],
         expected: [{ pass: true }], unresolved: [] };
 
     test('needs a clean model with the expected structure', () => {
         expect(verdict(passing)).toEqual({ modelPass: true, pass: true });
+        expect(verdict({ ...passing, savedFilesValidated: false })).toEqual({ modelPass: true, pass: false });
         expect(verdict({ ...passing, diagnostics: [{ code: 'role-without-relator' }] }).pass).toBe(false);
         expect(verdict({ ...passing, expected: [{ pass: false }] }).pass).toBe(false);
         expect(verdict({ ...passing, unresolved: ['parthood-without-diamond'] }).pass).toBe(false);
@@ -158,5 +186,50 @@ describe('the verdict', () => {
     test('and a model that is right is still no pass without validation after the edit', () => {
         expect(verdict({ ...passing, transcript: { ...transcript, validationAfterEdit: false } }))
             .toEqual({ modelPass: true, pass: false });
+    });
+});
+
+describe('the declarations in an agent evaluation', () => {
+    async function passes(scenario: string, files: Record<string, string>): Promise<boolean> {
+        const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-structure-')));
+        try {
+            for (const [name, source] of Object.entries(files)) writeFileSync(join(workspace, name), source);
+            const checks: { pass: boolean }[] = await checkStructure(scenario, workspace);
+            return checks.length > 0 && checks.every(one => one.pass);
+        } finally {
+            rmSync(workspace, { recursive: true, force: true });
+        }
+    }
+
+    test('the repair preserves both bounds and the whole in either relation form', async () => {
+        const check = (text: string) => passes('repair', { 'vehicles.tonto': 'ontology vehicles\nkind Wheel\nkind Bicycle ' + text });
+        expect(await check('{ @componenthood <>-- [2] Wheel }')).toBe(true);
+        expect(await check('\n@componenthood relation Wheel [2] --<> [1] Bicycle')).toBe(true);
+        expect(await check('\n@componenthood relation Bicycle [1] <>-- [3] Wheel')).toBe(false);
+        expect(await check('\n@componenthood relation Bicycle [*] <>-- [2] Wheel')).toBe(false);
+        expect(await check('\n// Bicycle [1] <>-- [2] Wheel')).toBe(false);
+    });
+
+    test('the intended relator must actually mediate both roles', async () => {
+        const draft = `ontology hiring
+kind Person
+kind Organization
+role Employee specializes Person
+role Employer specializes Organization
+relator Employment { @mediation -- (const) Employee }
+@mediation relation Employment -- (const) Employer`;
+        expect(await passes('draft', { 'hiring.tonto': draft })).toBe(true);
+        expect(await passes('draft', { 'hiring.tonto': draft.replace('relation Employment', 'relation Other') })).toBe(false);
+    });
+
+    test('the shop package and mediations resolve across files', async () => {
+        const shop = {
+            'shop.tonto': 'ontology shop bundles core from <core.tonto> sales from <sales.tonto>',
+            'core.tonto': 'package core in shop\nkind Person\nkind Organization',
+            'sales.tonto': 'package sales in shop\nuse core\nrole Customer specializes Person\n'
+                + 'relator Purchase { @mediation -- (const) Customer @mediation -- (const) Organization }'
+        };
+        expect(await passes('workspace', shop)).toBe(true);
+        expect(await passes('workspace', { ...shop, 'sales.tonto': shop['sales.tonto'].replace('Organization', 'Person') })).toBe(false);
     });
 });

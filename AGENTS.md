@@ -265,8 +265,8 @@ protocol at all.
 | `tonto_repair` | every repair its rule forces, applied at once |
 | `tonto_apply` | *one* repair, by code, title, line and column -- how you take a side where a rule offers two, or repair the second of two |
 | `tonto_complete` | what may be written at a position, which is what an editor knows and you do not |
-| `tonto_diff` | what your edit introduced, resolved and left |
-| `tonto_digest` | the model read for review: ultimate sortals, what each relator binds, what is unsaid |
+| `tonto_diff` | changed declarations and constraints, plus diagnostics introduced, resolved and left |
+| `tonto_digest` | the source ontology and its packages, its ultimate sortals, what each relator binds, what is unsaid |
 | `tonto_hold` | a file held beside the draft, so `import` resolves before anything is on disk; hold order does not matter |
 | `tonto_rules` | what a code means, with the smallest model that trips it |
 | `tonto_patterns` | what to write, where the rules say what not to |
@@ -301,8 +301,11 @@ guess, both between two readings and between two places the same code is
 reported; **`tonto_complete`** asks
 the language what belongs at a position -- the classes a parthood end admits,
 the ends this class may subset -- instead of writing something and finding out;
-and **`tonto_diff`** answers the question anything editing a model owes itself,
-which is whether the edit was a step backwards.
+and **`tonto_diff`** compares resolved declarations and constraints, even when
+diagnostics stay the same. If either version has errors it returns only the
+diagnostic comparison. After all writes finish, validate the saved workspace
+with `tonto_validate(paths: ["."])`. Its structured `checked` list gives each
+saved file and the SHA-256 hash of the text checked.
 
 ### What goes wrong most
 
