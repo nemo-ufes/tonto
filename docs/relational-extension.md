@@ -65,18 +65,18 @@ as Ana is concerned, but violates the definition. Other axioms can
 also entail the converse. In [§7.6](#76-defining-worker), for example,
 the mediations themselves require workers at their ends.
 
-| Declaration | Context for `self` | What the axiom states |
+| Declaration | Variables in scope | What the axiom states |
 |---|---|---|
-| Type with `iff` | Each candidate, statically typed as the type being defined | Exactly the candidates satisfying the predicate instantiate the type |
-| Association with `=` | Each source instance | The expression gives exactly its targets |
-| Attribute with `=` | Each owner | The expression gives exactly its values |
-| Class invariant | Each instance, including instances of subtypes | Every instance satisfies the condition |
+| Type with `iff` | `self` is a candidate, statically typed as the type being defined | Exactly the candidates satisfying the predicate instantiate the type |
+| Relation with `iff` | A named source and target, no implicit `self` | Exactly the pairs satisfying the predicate stand in the relation |
+| Attribute with `=` | `self` is the owner | The expression gives exactly its values |
+| Class invariant | `self` ranges over instances, including instances of subtypes | Every instance satisfies the condition |
 | Package invariant | No implicit receiver | The condition holds in the interpretation |
 
 A definition and a ground answer different questions. For example,
 `derivedFrom Height` identifies the quality on which a comparison
 depends. It leaves open whether two people are compared for equal
-height or whether one is taller. A defining equation settles which
+height or whether one is taller. A defining predicate settles which
 pairs stand in the relation (§2.7.4).
 
 ### 1.1 Classifiers and extensions
@@ -179,32 +179,41 @@ members of `CarModel` enter this candidate domain (§3.1).
 
 ### 2.3 Defining when a relation holds
 
+A relation definition gives necessary and sufficient conditions for
+two participants to stand in the relation. Name the relation and bind
+its participants in source-to-target order.
+
 ```tonto
 @material relation Employee (employees) [*] -- worksFor -- [1..*] (employers) Organization
     derivedFrom Employment
-    = employments.employer
+worksFor(e: Employee, o: Organization) iff
+    some x: Employment | x.employee = e and x.employer = o
 ```
 
-An employee works for an organization if and only if an employment
-binds them in the indicated capacities. The equation constrains both
-directions of this claim. Each such employment entails a link. Each
-link entails the existence of at least one such employment.
+An employee `e` works for an organization `o` if and only if **the same
+employment** has `e` as its employee and `o` as its employer. Each such
+employment entails the pair. Conversely, the pair entails the existence
+of at least one such employment. Several employments can witness the
+same pair.
 
-For an association `R` from `A` to `B` with defining expression `E`,
-the following equality holds in every admissible interpretation.
+The declaration gives the relation its name, ends, multiplicities and
+ground. The line beginning `worksFor(` defines that relation. Here the
+two mediations in §2.7.1 already determine the predicate, so the author
+can omit the explicit definition. In §2.7.4 the ground leaves the
+comparison open and the predicate makes the choice.
+
+For a relation `R` from `A` to `B` with predicate `P`, every admissible
+interpretation satisfies
 
 ```text
-R = { (a, b) | a in A.instances and b in E evaluated with self = a }
+For every a in A.instances and b in B.instances,
+    (a, b) belongs to R  ⇔  P(a, b) holds.
 ```
 
-The expression must have a compatible target type. Every resulting target
-must belong to `B.instances`. A target outside that extension makes the
-interpretation invalid. Filtering it out would hide the error. Check both
-multiplicities on the completed relation, including sources and targets
-with no links.
-
-In this example the explicit path agrees with the definition supplied
-by `derivedFrom Employment` (§2.7.1).
+Every pair in `R` must also have the declared endpoint types. There is
+no implicit `self`, even when the declaration is inside a class. The
+predicate speaks about both participants. From it one can determine
+either participant's neighbors by fixing the other (§2.6).
 
 ### 2.4 Defining the values of an attribute
 
@@ -233,28 +242,46 @@ modifiers retain their order, as in `total: const number = …`.
 
 ### 2.5 Declaration syntax
 
-Attach the defining clause directly to the existing declaration.
-`classHeader` ends before the optional body. It and `associationDecl`
-include any applicable `derivedFrom` clause. `associationDecl` covers
-both internal and package-level declarations. `attributeDecl` includes
-its stereotypes, modifiers, type and multiplicity.
+The following productions extend the existing declarations.
+`classHeader` ends before the optional class body. `associationDecl`
+covers internal and package-level associations, including any
+`derivedFrom` clause. `attributeDecl` includes the stereotypes,
+modifiers, type and multiplicity. Section 5.5 gives the expression
+grammar and §6 gives the rules for `binding`.
 
 ```ebnf
 typeDeclaration        ::= classHeader ("iff" formula)?
-associationDeclaration ::= associationDecl ("=" setExpr)?
+associationDeclaration ::= associationDecl relationDefinition?
+relationDefinition     ::= relationName "(" binding "," binding ")" "iff" formula
 attributeDeclaration   ::= attributeDecl ("=" setExpr)?
 invariantDecl          ::= "invariant" name ":" formula
 ```
 
-`iff` and `=` identify the term being defined and introduce its condition
-or expression. No additional modifier is required. Without either clause
-the declaration retains its structural meaning. A `derivedFrom` clause
-can itself entail a definition (§2.7). Placement of a class body alongside
-`iff` remains open (§13).
+Use `iff` for both kinds of predicate. For a type, the subject is the
+candidate `self`. For a relation, the subjects are the two explicit
+participants. Use `=` to specify the values of an attribute. Inside a
+predicate, `=` compares sets (§5.1).
 
-A clause requires a complete right-hand side. Within a formula, `=`
-compares sets (§5.1). In a definition it equates the extension of the
-declared member with that of the expression for each receiver.
+A relation definition immediately follows its declaration, at the same
+level. The repeated `relationName` uses the existing delimited name rule
+and must match the declared verb. It refers to that declaration even
+if another class owns a relation with
+the same name. An unnamed relation needs a name before it can have an
+explicit definition. An elaboration can use the declaration directly.
+
+The two distinct variables have scope only in the formula. Their types
+must resolve to the declared source and target, respectively, using
+the enclosing class as the source for an internal relation. Even for
+a self relation, the variables occupy different positions. They may
+denote the same entity unless the predicate or another axiom excludes
+that possibility. A relation definition introduces no general syntax
+for calling relations in expressions. Moving a relation between a class
+and package level moves its definition with it. The participants and
+the predicate stay the same.
+
+A declaration without a defining clause retains its structural meaning.
+A ground can itself supply a definition (§2.7). Placement of a class
+body alongside `iff` remains open (§13).
 
 ### 2.6 Association identity and navigation
 
@@ -268,7 +295,15 @@ X.employers = { b | some a in X has (a, b) in worksFor }
 Y.employees = { a | some b in Y has (a, b) in worksFor }
 ```
 
-Both views share one definition. An unnamed end has no user-written
+Both views follow from the same pairs. For example, the definition in
+§2.3 entails the following equality for each employee `e`.
+
+```text
+e.employers = e.employments.employer
+```
+
+This is a consequence about one navigation end. The proposal provides
+no separate definition for either end. An unnamed end has no user-written
 navigation name. The elaborator can still refer to it by declaration.
 Two employments with the same organization yield one employer. Count
 `#employments` to count the employments and `#employers` to count the
@@ -285,17 +320,18 @@ existing checks on historical founding relations too.
 
 | Ground | Definition when the required choices are unique |
 |---|---|
-| `@material` from a relator | Path through two mediations (§2.7.1) |
-| `@material` from an extrinsic mode | Path through characterization and external dependence (§2.7.2) |
+| `@material` from a relator | One relator mediates both participants in the selected roles (§2.7.1) |
+| `@material` from an extrinsic mode | One mode inheres in one participant and depends on the other (§2.7.2) |
 | Historical role from founding relations or event types | Disjunction of event tests (§2.7.3) |
 | `@comparative` from qualities or intrinsic modes | No automatic definition. The ground constrains the comparison (§2.7.4) |
 
 Use the following order to select **one** definition.
 
-1. An explicit `=` or `iff` takes precedence. It must respect the named
-   ground. For example, an explicit material path selects the mediation
-   roles through that ground. Analyze the selected path, including its
-   multiplicities, even when declaration order would select another.
+1. An explicit `iff` takes precedence. It must respect the named ground.
+   For a material relation, each related pair must have a common witness
+   of the named type in the selected roles. A predicate can select the
+   roles even when declaration order would select another pair. Analyze
+   the actual predicate when inferring bounds (§8.4.1).
 2. Otherwise, use the complete elaboration if available. Attribute
    diagnostics to the `derivedFrom` clause.
 3. Otherwise, retain the grounding axioms. Several extensions may
@@ -312,7 +348,9 @@ relator to each endpoint type. For a self relation, select exactly two
 mediations to that type in the same file. The earlier mediation supplies
 the source and the later one the target. When two inverse declarations
 both name this ground, the later declaration reads the pair in reverse.
-Follow the source mediation backwards, then the target mediation forwards.
+Require one instance of the relator that reaches both participants.
+For a multivalued mediation use membership, as in `e in x.employees`.
+For a single-valued end, `x.employee = e` expresses the same test.
 
 ```tonto
 relator Employment {
@@ -322,8 +360,11 @@ relator Employment {
 
 @material relation Employee (employees) [*] -- worksFor -- [1..*] (employers) Organization
     derivedFrom Employment
-// elaborates to:  = employments.employer
 ```
+
+This declaration entails the `worksFor` predicate in §2.3. The next
+example uses the order of the two mediations to distinguish the
+supervisor from the supervisee.
 
 ```tonto
 relator Supervision {
@@ -333,15 +374,21 @@ relator Supervision {
 
 @material relation Employee (supervisors) [*] -- supervises -- [*] (supervisees) Employee
     derivedFrom Supervision
-// The earlier mediation supplies the source:  = supervisionsGiven.supervisee
 ```
 
-Report `material-cardinality-ambiguous` when there are several exact
-choices or the two same-typed mediations lack a common file order. Leave
-the choice to the author. For example, when `Employment` mediates `Person`
-as both worker and supervisor, possible definitions include
-`= employmentsAsWorker.employer` and `= employmentsAsSupervisor.employer`.
-Offer each expressible, valid choice with `batchSafe: false`. Do not invent names for unnamed ends.
+The following clause makes the chosen direction explicit.
+
+```tonto
+supervises(a: Employee, b: Employee) iff
+    some s: Supervision | s.supervisor = a and s.supervisee = b
+```
+
+Report `material-cardinality-ambiguous` when several exact choices
+remain or the two same-typed mediations lack a common file order.
+For example, if an employment mediates a person as `worker` and another
+as `supervisor`, choosing `x.worker = p` or `x.supervisor = p` selects
+different relations to `x.employer`. Offer each expressible, valid
+definition with `batchSafe: false`. Leave unnamed ends unnamed.
 
 A missing exact step can still have a valid ground through a supertype.
 The current multiplicity check skips such a path. Whether to elaborate it
@@ -363,7 +410,13 @@ extrinsicMode BrandLoyalty {
 
 @material relation Person (loyalCustomers) [*] -- isLoyalTo -- [*] (brands) Brand
     derivedFrom BrandLoyalty
-// elaborates to:  = loyalties.brand
+```
+
+The following clause expresses the same condition.
+
+```tonto
+isLoyalTo(p: Person, b: Brand) iff
+    some m: BrandLoyalty | m.loyalPerson = p and m.brand = b
 ```
 
 Require one exact pair and one direction. If the mode inheres in and
@@ -398,8 +451,8 @@ this equivalence from a one-way property chain.
 `Height` could ground `tallerThan`, `sameHeightAs` or `muchTallerThan`.
 The ground alone cannot select a comparison.
 
-**With an explicit definition**, inspect navigation from `self` and
-from the target variable. Each must go through a characterization of
+**With an explicit definition**, inspect navigation from each bound
+participant. Each such navigation must go through a characterization of
 a named quality or intrinsic mode. Report `comparative-reads-beyond-ground`
 for a read outside that ground.
 
@@ -411,7 +464,8 @@ quality Height {
 
 @comparative relation Person (taller) [*] -- tallerThan -- [*] (shorter) Person
     derivedFrom Height
-    = { p: Person | p.height.centimeters < self.height.centimeters }
+tallerThan(a: Person, b: Person) iff
+    a.height.centimeters > b.height.centimeters
 ```
 
 Each person has exactly one `height`, and each height exactly one `centimeters`, so both operands of `<` are single-valued (§5.1).
@@ -495,7 +549,7 @@ relator Supervision {
 }
 ```
 
-A package invariant has no `self`. Bind every variable and give every
+Like a relation definition, a package invariant has no `self`. Bind every variable and give every
 member an explicit receiver. Report `navigation-end-unresolved` for a
 bare member. The same condition can be written at package level.
 
@@ -509,8 +563,11 @@ A false invariant is reported on a population as `invariant-violated`, with the 
 
 ### 2.11 Flags and subsetting on defined members
 
-Analyze each direction independently. A path of immutable steps implies
-`const` for that direction. A positive path or union of immutable and
+Analyze each direction independently. For a relation, consider the set
+of partners satisfying its predicate with the given participant fixed.
+Use path rules only where the predicate is equivalent to path membership
+(§8.4.1). A path of immutable steps implies `const` for that direction.
+A positive path or union of immutable and
 `addOnly` steps implies at most `addOnly` when it may grow (§8.7).
 Include the domain and any filters in the analysis. A fixed employer for
 each employment does not fix the set of employments for an employer.
@@ -520,9 +577,10 @@ be inferred imposes an additional constraint across instants. Report
 `definition-flag-not-implied` as a hint. A snapshot alone cannot check it.
 
 For `subsets`, check that every result for a receiver belongs to the
-referenced end for **that same receiver**. If `members` is the referenced
-end, `members & eligible` and `members - excluded` satisfy the requirement
-by construction. `members.manager` may reach someone outside `members`.
+referenced end for **that same receiver**. For example, a predicate
+`p in team.members and p in team.eligible` guarantees that each related
+person belongs to that team's members. A predicate such as
+`p in team.members.manager` may reach someone outside `team.members`.
 A shared path prefix proves nothing about the final targets. Check any
 unproved inclusion on the population and report `subsets-violated` with
 the receiver and offending targets. Section 13 covers `redefines`.
@@ -609,7 +667,7 @@ as required by the [grammar tests](../packages/language/test/grammar.test.ts).
 | Word | Where it stands | Class | Nameable as |
 |---|---|---|---|
 | `invariant` | Begins a declaration | Hard keyword, like a class stereotype | A relation name, an end name, and any other delimited position |
-| `iff` | Continues a classifier declaration, like `specializes` | Hard keyword | The same delimited positions |
+| `iff` | Introduces a type or relation predicate | Hard keyword | The same delimited positions |
 | `self` | Begins an expression as a value | Hard keyword | A relation name only. Reserve it for the receiver at a path head (§3.4) |
 | `some`, `no`, `all`, `in`, `and`, `or`, `not`, `implies`, `true`, `false` (§5) | Only inside expressions | Soft keyword, like `in` and the relation stereotypes today | Any name position |
 
@@ -880,6 +938,10 @@ variable never changes `self` or introduces one at package level.
 
 ### 6.2 Typing
 
+Relation participants follow the same rules for variable names and
+scope. Their domains come from the association ends (§2.5). Both are
+in scope throughout the predicate, including nested quantifiers.
+
 The variable is fresh within the enclosing bindings and cannot reuse
 a namespace in scope. Its scope is the body of the comprehension or
 quantifier. Its static type is `T`. Check the body as a formula. Report
@@ -904,7 +966,8 @@ kind Person {
     @begin birthDate: const date
 
     @comparative [*] -- bornOnDifferentDateFrom -- [*] (bornOnOtherDates) Person
-        = { p: Person | p.birthDate != self.birthDate }
+    bornOnDifferentDateFrom(a: Person, b: Person) iff
+        a.birthDate != b.birthDate
 }
 ```
 
@@ -923,7 +986,8 @@ kind OrganizationalUnit {
     @componenthood (parent) [0..1] <>-- contains -- [*] (children) OrganizationalUnit
 
     (descendants) [*] -- hasAncestor -- [*] (ancestors) OrganizationalUnit
-        = parent+
+    hasAncestor(unit: OrganizationalUnit, ancestor: OrganizationalUnit) iff
+        ancestor in unit.parent+
 }
 ```
 
@@ -934,7 +998,9 @@ permits leaves.
 The defined relation reaches every ancestor. Leave it unstereotyped
 because functional parthood need not be transitive.
 
-The inverse end `descendants` is determined by the same binary relation.
+Here `ancestor` denotes a singleton, so `in` tests whether that unit is
+reachable from `unit`. The same pairs determine the inverse end
+`descendants`.
 
 ### 7.3 Ancestors including self
 
@@ -1003,7 +1069,6 @@ relator ServiceContract {
 
 @material relation Worker (employees) [*] -- isEmployedBy -- [*] (employers) Organization
     derivedFrom Employment
-// elaborates to:  = employments.employer   (§2.7.1)
 ```
 
 Here the employment and contract ends belong to `Worker`. The two
@@ -1030,6 +1095,12 @@ paths and §6.1 to lexical scope.
 
 ### 8.2 Type checking
 
+Check a relation definition against the immediately preceding relation
+(§2.5). Resolve both endpoint types before checking the predicate as
+a formula. A set such as `e.employments.employer` alone is ill-typed
+here. `o in e.employments.employer` is a formula about the pair.
+Reject `self` and implicit member navigation in this context.
+
 For each expression, determine whether it is a formula or a value. For a
 value, track possible element types, whether they are individuals,
 classifiers or datatype values, and an upper bound on the set size.
@@ -1053,7 +1124,7 @@ of a defined association refer to the same node.
 
 | Operation in `D` | Required results |
 |---|---|
-| Select candidates, source instances or attribute owners | Any definition supplying that domain |
+| Select candidates, both participant domains or attribute owners | Any definition supplying that domain |
 | Read a defined attribute or navigate either end of a defined association | The member's definition |
 | Enumerate `T.instances`, including a binding over `T` | Definitions contributing to that extension, including subtypes with definitions under an ordinary `T` |
 | Read `x.types` | Memberships established by definitions that can contribute to the result |
@@ -1077,9 +1148,9 @@ computed membership to discover an edge can hide a cycle.
 Reject a self-loop or a strongly connected component with several nodes.
 Report `definition-cycle` with the path of declarations and reads.
 For example, `Worker → Worker.isEmployedBy → Worker` is cyclic when the
-predicate reads that defined end and the relation needs its source
-extension. Reachability over an independently established relation
-requires no recursion between definitions.
+predicate reads that defined end and the relation needs the extension
+of `Worker` as one of its participant domains. Reachability over an
+independently established relation requires no recursion between definitions.
 
 ### 8.4 Multiplicity checking
 
@@ -1089,6 +1160,19 @@ attribute has a value count for each owner. Check all declared bounds
 on the completed population, including an omitted bound's default `[1]`.
 
 #### 8.4.1 Multiplicities implied by definitions
+
+For a relation predicate, fix one participant and count the distinct
+partners that satisfy it. A Boolean result does not imply an upper bound
+of one on the number of partners.
+
+Apply path bounds when the predicate is equivalent to membership in a
+path with the declared endpoint types. For example, the shared witness
+in §2.3 gives exactly `o in e.employments.employer`. The reverse path
+is `o.employments.employee`. The analyzer can use both paths without
+introducing an independent definition for either end. A disjunction of
+such tests gives a union. An additional filter can remove targets, so
+the original path's lower bound need no longer hold. For a predicate
+without a proven bound, leave that direction unknown.
 
 Start with the [material multiplicity rule](../packages/language/src/validation/derivation-checks.ts).
 For two consecutive steps with bounds `[l₁..u₁]` and `[l₂..u₂]`,
@@ -1156,13 +1240,15 @@ mandatory.
 
 | Code | Severity | Condition | Detail and repair |
 |---|---|---|---|
-| `navigation-end-unresolved` | error | Unknown end or missing implicit receiver at a navigation step | Receiver type and available ends. A near name is offered as `Change to "…"`. |
+| `navigation-end-unresolved` | error | Unknown end or use of `self` or implicit navigation where no receiver is in scope | Receiver type and available ends. A near name is offered as `Change to "…"`. |
 | `navigation-by-relation-name` | error | A relation's verb name used as a navigation step | Offer the appropriate named end if available. |
 | `member-navigated-from-classifier` | error | A member of a classifier's instances navigated from the classifier entity (`Person.employers`) | Offer `Person.instances.employers`. |
 | `path-head-hides-member` | warning | A namespace or classifier hides a member of the implicit `self` at a path head | Name both readings. Offer the explicit `self.` form. |
 | `bound-variable-names-namespace` | error | A bound variable shares its name with a namespace in scope | Name the namespace. The author chooses a new name. |
 | `comprehension-name-ambiguous` | error | A name in a comprehension cannot be resolved uniquely | Show the competing scopes. Offer each explicit form, `batchSafe: false`. |
 | `builtin-navigation-name-reused` | error | An end or attribute named `instances`, `types`, `supertypes`, or `subtypes` (§3.3) | The author chooses a new name. |
+| `relation-definition-mismatch` | error | The preceding relation has no name or its name or endpoint types disagree with the definition (§2.5) | Show the declared name and ordered endpoint types beside the supplied signature. |
+| `relation-participant-repeated` | error | Both participant bindings use the same name | Identify both bindings. The author chooses a fresh name. |
 | `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse | Expected and actual type, with the expression path. |
 | `operand-may-be-multivalued` | error | An ordering or arithmetic operand whose static upper bound exceeds 1 (§5.1) | The operand and the steps that make it multi-valued. |
 | `binding-over-datatype` | error | A comprehension or quantifier ranging over a datatype (§6.2) | The binding. |
@@ -1344,8 +1430,9 @@ the dependency graph (§8.3). In §7.6 the graph has only one edge.
 Worker.isEmployedBy → Worker
 ```
 
-The relation needs its source population. Both definitions read asserted
-mediations, which are inputs. The `Worker` endpoint annotations impose
+The relation ranges over workers and organizations. Only `Worker` has
+a definition, so only that domain requires an edge. Both definitions
+read asserted mediations. The `Worker` endpoint annotations impose
 checks on the result.
 
 1. Load the population. Separate claims about defined memberships, tuples
@@ -1357,6 +1444,10 @@ checks on the result.
 3. Evaluate in dependency order, prerequisites first. For each result,
    update the corresponding membership, link or value indexes, including
    inverse navigation and ordinary specialization consequences.
+   For a relation, include exactly the pairs in the two domains that
+   satisfy its predicate. An implementation may join the participants
+   through a common witness instead of enumerating every pair. Preserve
+   the original asserted facts for endpoint and contradiction checks.
 4. Check the claims from step 1 and the obligations from step 2. Check
    endpoint types, multiplicities, specialization, `subsets`, comparative
    grounds, generalization sets and the remaining structural rules.
@@ -1411,8 +1502,13 @@ existed at different times.
 | Form | What can be written |
 |---|---|
 | Classifier defined by existence along one path or a union of paths | `owl:equivalentClass` with the candidate domain and existential restrictions when the witnesses coincide in time |
-| Association defined by a path | `owl:propertyChainAxiom` where sound and allowed by the gUFO mapping §9.2. This implies the association from the path in one direction only |
+| Relation whose predicate is equivalent to membership in a path | `owl:propertyChainAxiom` where sound and allowed by the gUFO mapping §9.2. This implies the association from the path in one direction only |
 | Definition lacking a sound translation | Retain independent structural axioms, withhold the definition and report the omission |
+
+For a relation, prove that every pair reached by the proposed chain
+satisfies the predicate. A shared employment witness in §2.3 suffices.
+If the predicate also requires a particular kind of contract, emitting
+the unqualified chain could entail extra pairs. Withhold it in that case.
 
 For the path cases, require each step after the first to stay fixed
 while its intermediate entity exists. Check the candidate domain and
@@ -1447,20 +1543,20 @@ With only the invariant, an interpretation in which she is outside
 excludes every such interpretation. The endpoint axioms in §7.6
 would also exclude it.
 
-Use the same interpretation of each declaration for both tasks. For
-candidate domain `D`, source class `A`, owner domain `O`, predicate `P`
-and value expressions `E` and `V`, require all three equivalences.
+For a type `C` with candidate domain `D` and predicate `P`, a relation
+`R` from `A` to `B` with predicate `Q`, and an attribute `F` on `O` with
+value expression `V`, require the following equivalences.
 
 ```text
 x instantiates C    ⇔ x belongs to D and P(x) holds
-(a, b) belongs to R ⇔ a instantiates A and b belongs to E(a)
+(a, b) belongs to R ⇔ a instantiates A and b instantiates B and Q(a, b) holds
 (o, v) belongs to F ⇔ o belongs to O and v belongs to V(o)
 ```
 
-Evaluate each right-hand expression only on its domain. Check the
-declared target type, attribute type and bounds separately. Putting
-the target test inside the definition would discard invalid results.
-Include every invariant as a separate obligation.
+Interpret each predicate only on its declared domain. An asserted pair
+outside the endpoint types contradicts the second equivalence. Report
+that pair even if an evaluator visited only well-typed candidates.
+Check the attribute value type, all bounds and each invariant separately.
 
 Keep instantiation distinct from specialization, enforce the acyclic
 specialization hierarchy and encode closure as reachability, including
@@ -1506,8 +1602,16 @@ models separately from the proposed syntax.
 | `x.types+` | Reachability up instantiation chains. Contains classifiers `x` does not instantiate |
 | `p.instances` with `p` statically an individual of a first-order class | `expression-type-mismatch` |
 | Classifier definition with `iff` | Exact membership equivalence over the candidate domain |
-| Classifier definition using `=` | Syntax error. `=` is reserved for association and attribute values |
-| Association or attribute definition using `=` | Exact set/value definition with type and cardinality checks |
+| Type or relation declaration followed by `= …` | Syntax error. Only an attribute takes a defining equation |
+| Attribute definition using `=` | Exact value definition with type and cardinality checks |
+| `worksFor(e: Employee, o: Organization) iff …` in §2.3 | One predicate defines the relation and determines both ends |
+| One employment of Ana at A and another of Bo at B | Neither (Ana, B) nor (Bo, A) follows from these witnesses |
+| Two employments of Ana at A | One pair (Ana, A), visible from each end |
+| Wrong relation name or reversed distinct endpoint types | `relation-definition-mismatch` |
+| `supervises(x: Employee, x: Employee) iff …` | `relation-participant-repeated` |
+| `self` in an internal relation predicate | `navigation-end-unresolved` |
+| `iff e.employments.employer` as a relation predicate | `expression-type-mismatch`. A set of organizations cannot serve as a formula |
+| `iff o in e.employments.employer` | Equivalent to the shared-witness predicate in §2.3 |
 | Invariant with the same predicate as a defined type | Constraint only. It does not define membership |
 | Closure over cyclic finite relation | Evaluation terminates |
 | Defined type over asserted mediation | No spurious computational cycle |
@@ -1517,7 +1621,7 @@ models separately from the proposed syntax.
 | Candidate outside a defined type's domain satisfies its predicate | Not classified as an instance |
 | Candidate inside the domain satisfies the `iff` predicate | Must instantiate the defined type |
 | Candidate inside the domain fails the predicate | Must not instantiate the defined type |
-| Defined association RHS returns an entity outside its declared target type | Definition/model-consistency error. No silent filtering |
+| Asserted pair outside a defined relation’s endpoint types | Report the offending pair. No silent filtering |
 | `.types` includes specialization-entitled membership | Included in interpreted typing |
 | `.instances` includes instances inherited from a subtype | Included in interpreted extension |
 | `.supertypes` omits indirect ancestors | Immediate edges only |
@@ -1540,15 +1644,15 @@ models separately from the proposed syntax.
 
 | Test | Expected result |
 |---|---|
-| `@material … derivedFrom Employment`, one exact mediation per end | Equivalent to `= employments.employer` |
+| `@material … derivedFrom Employment`, one exact mediation per end | One employment witnesses the pair (§2.3) |
 | Self material relation over two same-typed mediations in one file | Earlier mediation supplies the source. The inverse declaration reads it crossed |
 | Same, with the mediations in two files | No elaboration. `material-cardinality-ambiguous` with each candidate offered |
-| `@material … derivedFrom BrandLoyalty` (extrinsic mode) | Equivalent to `= loyalties.brand` |
+| `@material … derivedFrom BrandLoyalty` (extrinsic mode) | One loyalty has the person as bearer and the brand as dependence target (§2.7.2) |
 | `historicalRole … derivedFrom Person.graduatedIn` | Equivalent to `iff some graduations`. Agrees with the gUFO export's `owl:equivalentClass` |
 | `historicalRole … derivedFrom BirthInBrazil` | Equivalent to `iff some (birth & BirthInBrazil.instances)` |
-| `@comparative … derivedFrom Height` without `=` | No elaboration. Supervenience checked on concrete models |
-| `@comparative … derivedFrom Height = …` reading a non-`Height` property | `comparative-reads-beyond-ground` error |
-| Explicit `=` beside an elaborating `derivedFrom` | The explicit definition replaces the elaboration |
+| `@comparative … derivedFrom Height` without `iff` | No elaboration. Supervenience checked on concrete models |
+| `tallerThan(a: Person, b: Person) iff …` grounded in `Height` but reading an unrelated property | `comparative-reads-beyond-ground` error |
+| Explicit `iff` beside an elaborating `derivedFrom` | The explicit definition replaces the elaboration |
 | Written multiplicity disjoint from the derived one | Error, as `material-cardinality-mismatch` today |
 | Derived multiplicity of `employments.employer` | Composition of the two mediations' bounds |
 | `(instanceOf CarModel, ProductType)` | `.types` contains both |
@@ -1600,7 +1704,7 @@ models separately from the proposed syntax.
 | Test | Expected result |
 |---|---|
 | Claimed total 12 with subtotal 8 and shipping cost 3 | Computed total 11 and `tuple-contradicts-definition` |
-| `members.manager` declared to subset `members` | No static proof from the prefix. Report an outside manager on a population |
+| `p in team.members.manager` for an end subsetting `members` | No static proof from the prefix. Report an outside manager on a population |
 | Two nodes linked in a cycle | Both closures reach both nodes from either node |
 | Written `[0..2]` and derived `[1..3]` | Warning with `[1..2]` offered |
 | Population asserts a `Worker` with neither employment nor contract | `membership-contradicts-definition` |
@@ -1609,7 +1713,7 @@ models separately from the proposed syntax.
 | Defined end over a stable domain with only `const` steps | Implied `const` |
 | `const` written on a defined end over mutable steps | `definition-flag-not-implied` (hint) |
 | `kind … iff …` | `ultimate-sortal-with-definition` |
-| `@mediation … = …` | `relation-definition-not-allowed` |
+| `@mediation` with a relation predicate | `relation-definition-not-allowed` |
 | `subkind … iff some employments` | `rigid-definition-reads-mutable` |
 | `role … iff powertrain = electric`, `powertrain` `const` | `anti-rigid-definition-immutable` and `role-definition-intrinsic`. Offer legal stereotype changes |
 | `phase … iff some employments` | `phase-definition-not-intrinsic`. `role` offered |
@@ -1636,7 +1740,8 @@ dedicated resolver. Read declarations through a model interface that
 preserves the existing structural rules.
 
 1. Extend the [entry grammar and fragments](../packages/language/src/grammar/)
-   and regenerate the AST. Test keyword positions, adjacent declarations,
+   and regenerate the AST. Test both placements of relation definitions,
+   participant scope, keyword positions, adjacent declarations,
    grouping, closure, migration and `instanceOf` lists.
 2. Implement resolution and typing through the model interface above. Reuse
    Tonto's scopes, nature checks, mediation selection and interval logic.
