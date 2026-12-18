@@ -113,6 +113,16 @@
                 "command": "tonto.exportGufoSnapshot",
                 "title": "Export to gUFO with Snapshot Layer...",
                 "category": "Tonto"
+            },
+            {
+                "command": "tonto.exportOwl",
+                "title": "Export to Plain OWL...",
+                "category": "Tonto"
+            },
+            {
+                "command": "tonto.exportOwlSnapshot",
+                "title": "Export to Plain OWL with Snapshot Layer...",
+                "category": "Tonto"
             }
         ],
         "walkthroughs": [
@@ -589,7 +599,7 @@
                 "toolReferenceName": "tontoGufo",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Export to gUFO",
-                "modelDescription": "Use to preview or regenerate an ontology's gUFO-aligned OWL. Checks the model and returns its Turtle, one document per ontology, or nothing when anything has an error. With paths, write puts each <name>.ttl beside its ontology file, as the editor's gUFO export does, and outDir puts them in one workspace directory instead. Edit the .tonto source, never the Turtle. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to preview or regenerate an ontology's gUFO-aligned OWL: its Turtle, one document per ontology, or nothing when the model has an error. With paths, write puts each <name>.ttl beside its ontology file, as the editor's gUFO export does; outDir puts them in one workspace directory. Edit the .tonto source, never the Turtle. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -606,23 +616,74 @@
                         },
                         "write": {
                             "type": "boolean",
-                            "description": "Write each ontology's Turtle beside its ontology file. Needs paths."
+                            "description": "Write beside each ontology file. Needs paths."
                         },
                         "outDir": {
                             "type": "string",
-                            "description": "A workspace-relative directory to write into instead. Needs paths."
+                            "description": "A workspace directory to write into instead. Needs paths."
                         },
                         "namespaceIri": {
                             "type": "string",
-                            "description": "The exact namespace, ending in # or /, for the one exported ontology whose header has none; as \"/// @namespace\"."
+                            "description": "Exact namespace, ending in # or /, for the one ontology whose header has none."
                         },
                         "snapshot": {
                             "type": "boolean",
-                            "description": "Also write the snapshot layer and its SHACL shapes, for a graph of current state."
+                            "description": "Also write the snapshot layer and its SHACL shapes."
                         },
                         "directSpecializations": {
                             "type": "boolean",
-                            "description": "Also write the direct rdfs:subClassOf triples gufoshapes reads without inference."
+                            "description": "Also write the direct rdfs:subClassOf triples gufoshapes reads."
+                        },
+                        "publication": {
+                            "type": "boolean",
+                            "description": "Check the unmapped publication closure, offline."
+                        },
+                        "locations": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            },
+                            "description": "Location mappings, over the workspace's tonto.json."
+                        }
+                    }
+                }
+            },
+            {
+                "name": "tonto_owl",
+                "displayName": "Export to plain OWL",
+                "toolReferenceName": "tontoOwl",
+                "canBeReferencedInPrompt": true,
+                "userDescription": "Export to plain OWL",
+                "modelDescription": "Use for the same ontology as plain OWL, with no reference to gUFO, for readers that do not load it. As tonto_gufo, with <name>.owl.ttl written beside its ontology file. Edit the .tonto source, never the Turtle. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "source": {
+                            "type": "string",
+                            "description": "The model as text."
+                        },
+                        "paths": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Files or directories, relative to the workspace, instead of source."
+                        },
+                        "write": {
+                            "type": "boolean",
+                            "description": "Write beside each ontology file. Needs paths."
+                        },
+                        "outDir": {
+                            "type": "string",
+                            "description": "A workspace directory to write into instead. Needs paths."
+                        },
+                        "namespaceIri": {
+                            "type": "string",
+                            "description": "Exact namespace, ending in # or /, for the one ontology whose header has none."
+                        },
+                        "snapshot": {
+                            "type": "boolean",
+                            "description": "Also write the snapshot layer and its SHACL shapes."
                         },
                         "publication": {
                             "type": "boolean",
@@ -706,6 +767,14 @@
                 {
                     "command": "tonto.exportGufoSnapshot",
                     "when": "workspaceFolderCount > 0"
+                },
+                {
+                    "command": "tonto.exportOwl",
+                    "when": "workspaceFolderCount > 0"
+                },
+                {
+                    "command": "tonto.exportOwlSnapshot",
+                    "when": "workspaceFolderCount > 0"
                 }
             ],
             "editor/context": [
@@ -728,6 +797,16 @@
                     "command": "tonto.exportGufoSnapshot",
                     "when": "editorLangId == tonto && resourceScheme == file",
                     "group": "navigation@11"
+                },
+                {
+                    "command": "tonto.exportOwl",
+                    "when": "editorLangId == tonto && resourceScheme == file",
+                    "group": "navigation@12"
+                },
+                {
+                    "command": "tonto.exportOwlSnapshot",
+                    "when": "editorLangId == tonto && resourceScheme == file",
+                    "group": "navigation@13"
                 }
             ]
         },

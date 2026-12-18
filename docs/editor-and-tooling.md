@@ -86,9 +86,14 @@ Layer...**. Export checks the complete ontology first. The
 [gUFO mapping](gufo-mapping.md) specifies the output; the tonto source remains
 the authored model.
 
+`npx tonto owl model.tonto` is the plain OWL export: the same ontology with no
+reference to gUFO, written as `<name>.owl.ttl`, and in the editor **Tonto:
+Export to Plain OWL...** and **Tonto: Export to Plain OWL with Snapshot
+Layer...**. The [plain OWL mapping](owl-mapping.md) says how it differs.
+
 ## Agent tools
 
-`packages/language/src/tools.ts` defines twenty tools once. The extension
+`packages/language/src/tools.ts` defines twenty-one tools once. The extension
 exposes them as VS Code language-model tools and through its bundled local MCP
 server for Codex and Claude Code. They cover the guide, validation, rules,
 patterns, completion, repairs, formatting, AST, structural review, edit

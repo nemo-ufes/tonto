@@ -1109,8 +1109,8 @@ spellings should be settled with the rule catalog during implementation:
 ## 11. Exports and publication
 
 An export writes an ontology in another format. gUFO-aligned Turtle is the
-first; others will follow, and this section says what every one of them
-does. An exporter consumes the ontology ownership established by the model
+first and plain OWL the second; others will follow, and this section says
+what every one of them does. An exporter consumes the ontology ownership established by the model
 loader. It MUST NOT infer a separate ontology from a package name, folder or
 unannotated package. Each declared ontology exports its owned package set; a
 model with a package of no ontology has an error and does not export.
@@ -1121,7 +1121,7 @@ to certify it.
 Every export of an ontology writes its files beside its ontology file, named
 after the ontology with the format's extension, whichever of the ontology's
 files it was asked about: `shop.ttl` next to `shop.tonto` for the
-gUFO export. The editor's export commands, `--write` on the command line and
+gUFO export, and `shop.owl.ttl` for the plain OWL export. The editor's export commands, `--write` on the command line and
 `write` in the MCP tools write there; `--out`, `--out-dir` and `outDir` are
 for writing elsewhere. `tonto ontologies`, the MCP tool `tonto_ontologies`
 and the editor's exports list the same ontologies: those the workspace
@@ -1144,7 +1144,22 @@ module and SHACL shapes, when asked for, follow the same ownership boundaries
 and are written beside the ontology's Turtle: `shop.snapshot.ttl` and
 `shop.shapes.ttl`.
 
-### 11.2 Hosting
+### 11.2 The plain OWL export
+
+The plain OWL export writes the same ontologies, by the same generator, with
+no reference to gUFO: no import of it, and none of its terms
+([its mapping](owl-mapping.md)). Its documents are `shop.owl.ttl`, and with
+the snapshot layer `shop.owl.snapshot.ttl` and `shop.owl.shapes.ttl`, so that
+both exports can sit beside one ontology file.
+
+Both exports give an ontology the same IRI, and its terms the same IRIs. A
+publisher serves one of the two at the ontology IRI, and a consumer resolves
+the whole import closure, snapshot imports included, with a catalog for the
+one it chose: a plain OWL document whose dependency resolves to the gUFO
+export imports gUFO through it. Different file names do not keep the two
+apart; only resolution does.
+
+### 11.3 Hosting
 
 For the conventional deployment, authors publish the existing ontology and
 package files at the locations used by their references, with the exported

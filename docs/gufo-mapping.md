@@ -3,7 +3,10 @@
 A specification for exporting a tonto model as an ontology aligned with
 [gUFO](https://nemo-ufes.github.io/gufo/) 1.0.0, using OWL 2 DL constructs.
 This mapping is implemented by `tonto gufo`,
-`TontoSession.gufoText` / `gufoFiles`, and the MCP tool `tonto_gufo`.
+`TontoSession.gufoText` / `gufoFiles`, and the MCP tool `tonto_gufo`. The
+same generator writes the plain OWL export, which is this mapping with every
+reference to gUFO taken out; [its mapping](owl-mapping.md) is written as the
+difference from this one.
 
 The [ontology publication specification](ontology-publication.md) defines
 ownership and visibility: ontology files enumerate their published packages,
@@ -237,6 +240,7 @@ ontologies themselves stay true of any graph that only grows.
   | enumeration literal | enumeration + `.` + its name | `Color.red` |
   | named relation | source + `.` + its name | `Customer.buys` |
   | unnamed relation | source + `.` + directional stem + target classifier (section 9.1) | `Car.hasComponentEngine` |
+  | unnamed `@instantiation` | source + `.` + `instantiates` + target type (sections 7, 9.1) | `Person.instantiatesPersonBySex` |
   | association end | no IRI; its name remains a tonto reference handle | `(wheels)` |
 
   In OWL a property is global, and one IRI for two properties would merge
@@ -536,19 +540,35 @@ meet:
 - **`(instanceOf H)`** is `rdf:type`: `ex:Sedan a ex:CarModel`. The clause
   carries no multiplicity (`crossLevelsFrom` records no `bounds`), so it
   never satisfies `partitionsBase`. It does not write `categorizes`.
-- **`@instantiation`** from a base `B` to a higher type `H` is not an OWL
-  property, even when the relation is named. No domain, range or
-  multiplicity axiom is written for it. Multiplicities are used only to
-  choose `partitions` versus `categorizes`. It is read through
-  `crossLevelsFrom` (`mlt-graph.ts`):
-  - `H` without `isPowerType` (Odell's reading, MLT *characterizes*):
-    `H gufo:categorizes B`, or `H gufo:partitions B` where the higher end is
-    `[1]` (`partitionsBase`; an omitted multiplicity is `[1]`).
-  - `H isPowerType` (Cardelli's reading, MLT *powertype of*): gUFO has no
-    property for it. The exporter writes what can be written: `B a H`, and
-    `S a H` for every class `S` in the model that specializes `B`. The rule
-    that future specializations are instances too is lost
-    (`gufo-no-counterpart`).
+- **`@instantiation`** from a base `B` to a higher type `H` says two
+  things, and both are written.
+  - **What it says of each instance of `B`:** which instances of `H` it
+    instantiates. That is an object property, `B.<name>` or, unnamed,
+    `B.instantiates<H>` (section 9.1), from an instance of `B` to the type it
+    is an instance of -- Ana to `Woman`, which is read here as an individual
+    of type `PersonBySex`. It is written as any relation is: domain `B`,
+    range `H`, both ends' multiplicities (section 10), `specializes`,
+    `inverseOf`, `subsets`, `redefines`, documentation, and the snapshot
+    layer and its shapes (section 18). It is not a sub-property of
+    `gufo:categorizes`, which relates the higher type to the base, one level
+    up: as a sub-property of its inverse, `Ana hasSex Woman` would conclude
+    that `Woman` categorizes Ana. Nor can it be tied to `rdf:type` -- that
+    Ana is then an instance of `Woman` is a rule OWL 2 DL cannot state.
+  - **What it says of the two types**, read through `crossLevelsFrom`
+    (`mlt-graph.ts`):
+    - `H` without `isPowerType` (Odell's reading, MLT *characterizes*):
+      `H gufo:categorizes B`, or `H gufo:partitions B` where the higher end
+      is `[1]` (`partitionsBase`; an omitted multiplicity is `[1]`).
+    - `H isPowerType` (Cardelli's reading, MLT *powertype of*): gUFO has no
+      property for it. The exporter writes what can be written: `B a H`, and
+      `S a H` for every class `S` in the model that specializes `B`. The rule
+      that future specializations are instances too is lost
+      (`gufo-no-counterpart`).
+  - **The base may be a datatype or an enumeration** exported as a class
+    (section 5.3), and both are written for it as for a class. A literal
+    datatype is not an OWL class: its values cannot be the subjects of the
+    property, nor can it be the object of `categorizes`. Neither is written,
+    and `gufo-no-counterpart` says so of both.
 - Emit each triple once. A Cardelli powertype already implies `B a H`; an
   extra `(instanceOf H)` on `B` is the same axiom.
 - **Relations and attributes that reach a type** where gUFO expects an
@@ -622,10 +642,9 @@ The earlier pipeline did not emit them.
 ### 9.1 One property per relation
 
 Each relation is one property `P` from its source to its target, in the
-direction written, with `rdfs:domain` the source and `rdfs:range` the target
--- except `@instantiation`, which is not a property at all (section 7). A
-named `@instantiation` still produces no IRI, no domain and no range; its
-name is unused (`gufo-no-counterpart`).
+direction written, with `rdfs:domain` the source and `rdfs:range` the target.
+An `@instantiation` is one too, beside what section 7 writes of the two
+types it relates.
 
 A relation between class-represented classifiers is an `owl:ObjectProperty`.
 One whose target is a primitive datatype (a member of a literal component
@@ -689,10 +708,12 @@ ontology is imported or referenced.
 | `contributedToTrigger` | `wasTriggeredBy` |
 | `broughtAbout` | `wasBroughtAboutBy` |
 
-Three cases have no such canonical pair. An unnamed `@material`,
+Four cases have no such canonical pair. An unnamed `@material`,
 `@comparative` or plain `--` relation uses `has`; `@change` uses `changedIn`;
-and reversed `gufo:standsIn` for `@presence` uses `involves`. These are stable
-tonto stems, not claims that a same-named gUFO property exists. Since `has`
+reversed `gufo:standsIn` for `@presence` uses `involves`; and
+`@instantiation` uses `instantiates`, from the base, which the language reads
+as its source, so it needs no inverse. These are stable tonto stems, not
+claims that a same-named gUFO property exists. Since `has`
 states little, a domain name is preferable for a material, comparative or
 plain association whenever the modeler has one. Examples of the complete
 rule are `Car.hasComponentWheel`, `Purchase.mediatesCustomer`,
@@ -729,7 +750,7 @@ direction.
 | `@triggering` | `gufo:contributedToTrigger` | as written | Situation → Event |
 | `@bringingAbout` | `gufo:broughtAbout` | as written | Event → Situation |
 | `@presence` | `gufo:standsIn` | reversed: what is present stands in the situation | Thing → Situation |
-| `@instantiation` | not a property -- section 7 | -- | -- |
+| `@instantiation` | none: from an instance of the base to the type it instantiates, one level below `gufo:categorizes` (section 7) | -- | -- |
 | `--`, no stereotype | none -- a plain object (or data) property | -- | -- |
 
 Unstereotyped `--` claims no UFO relation. `implied-relation-stereotype` is
@@ -1020,6 +1041,14 @@ at the `[0..*]` end. The same relation without `(const)` exports identically,
 because mediation implies it. For these two cases, the earlier pipeline
 emitted no bound and `≥1`, respectively.
 
+An `@instantiation`'s property (section 7) is bounded by the same rules.
+With `@instantiation relation Person [1..*] -- hasSex -- [1] (const)
+PersonBySex`, `Person` is rigid and the higher end `const`, so `Person ⊑ =1
+Person.hasSex.PersonBySex` and the property is functional; at the other end,
+`PersonBySex ⊑ ∃ Person.hasSex⁻.Person`. Without `const` the link may change
+over a life, and the ontology keeps only the minimum: the snapshot layer
+states the maximum (section 18).
+
 ### 10.1 Relational conditions
 
 A role holds because of something outside it: a relator that mediates it, or
@@ -1257,10 +1286,15 @@ under `--json`, so tools that read one read the other.
 | `gufo-derivation-chain-withheld` | information | a material relation's derivation is not written as a property chain, and why (section 9.2) |
 | `gufo-snapshot-bound-withheld` | information | the snapshot layer omits an upper bound on a property a chain implies (section 18) |
 | `gufo-reverse-data-end-not-expressible` | information | the inverse/source end of a data-property relation is omitted (sections 9.1, 10) |
-| `gufo-no-counterpart` | information | something gUFO and OWL cannot say: `@change`, `historical`, the distinction among event-parthood stereotypes, `isPowerType` beyond the model's own classes, `ordered`, `derived`, `redefines`, `disjoint`/`complete` over relations, anti-rigidity over processes, a named `@instantiation`, documentation on a generalization set, a relation whose source is a literal |
+| `gufo-no-counterpart` | information | something gUFO and OWL cannot say: `@change`, `historical`, the distinction among event-parthood stereotypes, `isPowerType` beyond the model's own classes, `ordered`, `derived`, `redefines`, `disjoint`/`complete` over relations, anti-rigidity over processes, documentation on a generalization set, a relation whose source is a literal -- for an `@instantiation`, both its property and what it says of the two types (section 7) |
 
 Information-level diagnostics are one per element and code, so a large model
 gets a list of what was not said, not a flood.
+
+The plain OWL export reports the same conditions as `owl-<condition>`, from
+one list in `gufo.ts` (`EXPORT_CONDITIONS`), and those that only gUFO can
+meet -- an alignment dropped, what gUFO lacks of a stereotype -- not at all;
+[its mapping](owl-mapping.md#7-what-it-reports) lists what it reports instead.
 
 ## 13. A worked example
 
@@ -1621,8 +1655,10 @@ the exporter.
     pairs, datatype specialization components (including a literal component
     with a legal `rdfs:Literal` definition), data-relation reverse ends,
     process and high-order guards, `category of types` (must not be a
-    `gufo:Category`), unstereotyped `--` versus `<>--`, a named
-    `@instantiation` that mints no property, degenerate
+    `gufo:Category`), unstereotyped `--` versus `<>--`, named and unnamed
+    `@instantiation` properties under Odell's and Cardelli's readings, from
+    a class, a structured datatype, an enumeration and a literal datatype,
+    degenerate
     `AllDisjointClasses` / `AllDifferent` / `unionOf` (skip below two
     members), and identifiers containing every special character accepted
     by the grammar -- including non-ASCII letters, which must come out
@@ -1752,6 +1788,12 @@ than a mode -- an OWL module, and SHACL shapes that check a graph against it
   | disjointness among the instances of a partitioning type, for the same reason (section 7) | the same, for those pairs |
   | a redefinition's narrowed type, where the owner can lapse (section 9.6) | its `owl:allValuesFrom` restriction |
 
+  An `@instantiation`'s property is bounded like any other: a person in
+  exactly one `AgePhase` at a time has a `max 1` here, since phases are
+  left, and one in exactly one `PersonBySex` for life, with the higher end
+  `const`, has the exact count in the ontology and nothing here (section
+  10).
+
   The layer adds a `max` and never rewrites the ontology's `min` into an exact
   count; the two combine through the import. The notes that report each
   withheld axiom say that the layer states it.
@@ -1794,6 +1836,7 @@ separate shapes graphs; no aggregate graph is invented.
 | a `complete` set | `sh:or`: at least one |
 | a `disjoint` set | `sh:xone` over the specifics and "none of them": at most one |
 | a role founded by relations none of which is mandatory (section 10.1) | `sh:or` over them, each with `sh:minCount 1` |
+| an `@instantiation` | its property's counts in both directions, as for any relation (section 7): a graph that types Ana `Woman` but does not link her to `Woman` fails the minimum, though the class hierarchy entails she is a `Person` |
 
 A shape that checks a set or a founding says so in `sh:message`; a count or a
 value is reported in the processor's own words, with `sh:name` naming the

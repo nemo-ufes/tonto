@@ -136,6 +136,17 @@ export function cannotShareInstances(a: ClassDeclaration, b: ClassDeclaration): 
     if (first && second && first !== second) {
         return true;
     }
+    return naturesExclude(a, b);
+}
+
+/**
+ * Whether what two classes may classify has nothing in common: both say
+ * what they classify, neither says nothing can be one, and no nature is in
+ * both. A bare `class` says nothing, and an empty set is a conflict the
+ * validator reports, so neither excludes anything. Natures never change, so
+ * this holds over every individual's whole life.
+ */
+export function naturesExclude(a: ClassDeclaration, b: ClassDeclaration): boolean {
     const naturesOfA = possibleNaturesOf(a);
     const naturesOfB = possibleNaturesOf(b);
     return !!naturesOfA && !!naturesOfB && naturesOfA.size > 0 && naturesOfB.size > 0

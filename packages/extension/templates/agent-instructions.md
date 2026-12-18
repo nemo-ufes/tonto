@@ -67,7 +67,9 @@ MCP operation that accesses the network.
 Use `tonto_gufo` without `write` or `outDir` for a read-only preview. To
 regenerate Turtle, validate and save the `.tonto` source first, then call
 `tonto_gufo` with saved `paths` and `write` (or a workspace-relative
-`outDir`). Never edit generated Turtle in place of the source model.
+`outDir`). `tonto_owl` takes the same arguments and writes plain OWL, with
+no reference to gUFO, as `<name>.owl.ttl`. Never edit generated Turtle in
+place of the source model.
 
 ### Diagrams
 
@@ -162,7 +164,8 @@ do not describe the model as valid.
 - Checking stays offline. If an import is not cached, retrieve it explicitly
   with `tonto fetch <ontology-file>`, then check the workspace again. Use
   `tonto gufo <ontology-file>` for a preview or add `--write` to regenerate
-  Turtle beside its ontology file. Run
+  Turtle beside its ontology file; `tonto owl` does the same as plain OWL,
+  with no reference to gUFO. Run
   `tonto check <workspace-root> --anti-patterns` for an advisory anti-pattern
   review; resolve ordinary validation diagnostics first.
   <!-- /tonto-model-instructions -->

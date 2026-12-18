@@ -1,6 +1,6 @@
 import * as path from 'node:path';
-import { TontoSession, fetchSummary, validGufoNamespaceIri } from 'tonto-language';
-import type { GufoDiagnostic, GufoOptions, GufoResult, GufoSeverity } from 'tonto-language';
+import { TontoSession, exportCode, fetchSummary, validGufoNamespaceIri } from 'tonto-language';
+import type { ExportAlignment, GufoDiagnostic, GufoOptions, GufoResult, GufoSeverity } from 'tonto-language';
 import type { ExtensionContext, Uri } from 'vscode';
 import * as vscode from 'vscode';
 import {
@@ -8,11 +8,32 @@ import {
 } from './ontology-export.js';
 import type { Target } from './ontology-export.js';
 
-const COMMAND = 'tonto.exportGufo';
-/** The same export, with the snapshot layer written whatever the setting says. */
-const SNAPSHOT_COMMAND = 'tonto.exportGufoSnapshot';
-const PUBLICATION_COMMAND = 'tonto.exportGufoPublication';
 const NAMESPACES_KEY = 'tonto.gufo.namespaceIris';
+
+/**
+ * What one export is called and how it is reached. The gUFO export and the
+ * plain OWL export are one generator (docs/owl-mapping.md), and so one
+ * command here: they differ in name, in the files they write and in the
+ * gUFO-only settings, not in how ontologies are chosen, saved and written.
+ */
+interface ExportFormat {
+    alignment: ExportAlignment;
+    /** The format's name in prose: "gUFO", "plain OWL". */
+    name: string;
+    command: string;
+    /** The same export, with the snapshot layer written whatever the setting says. */
+    snapshotCommand: string;
+    publicationCommand: string;
+    /** Whether the `tonto.gufo.*` settings apply: they are the gUFO export's. */
+    settings: boolean;
+}
+
+const FORMATS: readonly ExportFormat[] = [
+    { alignment: 'gufo', name: 'gUFO', command: 'tonto.exportGufo', snapshotCommand: 'tonto.exportGufoSnapshot',
+        publicationCommand: 'tonto.exportGufoPublication', settings: true },
+    { alignment: 'plain-owl', name: 'plain OWL', command: 'tonto.exportOwl', snapshotCommand: 'tonto.exportOwlSnapshot',
+        publicationCommand: 'tonto.exportOwlPublication', settings: false }
+];
 
 /** Where the ontology header that needs a namespace is written. */
 interface PackageLocation {
@@ -21,19 +42,23 @@ interface PackageLocation {
     column: number;
 }
 
-/** Adds the command here rather than to the server: choosing and writing a file is editor UI. */
+/** Adds the commands here rather than to the server: choosing and writing a file is editor UI. */
 export function registerGufoExport(context: ExtensionContext): void {
-    const output = vscode.window.createOutputChannel('tonto gUFO');
-    const problems = vscode.languages.createDiagnosticCollection('tonto-gufo');
+    for (const format of FORMATS) registerExport(context, format);
+}
+
+function registerExport(context: ExtensionContext, format: ExportFormat): void {
+    const output = vscode.window.createOutputChannel(`tonto ${format.name}`);
+    const problems = vscode.languages.createDiagnosticCollection(format.settings ? 'tonto-gufo' : 'tonto-owl');
     context.subscriptions.push(
         output,
         problems,
-        vscode.commands.registerCommand(COMMAND, (resource?: Uri) =>
-            exportGufo(context, output, problems, resource)),
-        vscode.commands.registerCommand(SNAPSHOT_COMMAND, (resource?: Uri) =>
-            exportGufo(context, output, problems, resource, { snapshot: true })),
-        vscode.commands.registerCommand(PUBLICATION_COMMAND, (resource?: Uri) =>
-            exportGufo(context, output, problems, resource, {}, true)),
+        vscode.commands.registerCommand(format.command, (resource?: Uri) =>
+            exportGufo(context, format, output, problems, resource)),
+        vscode.commands.registerCommand(format.snapshotCommand, (resource?: Uri) =>
+            exportGufo(context, format, output, problems, resource, { snapshot: true })),
+        vscode.commands.registerCommand(format.publicationCommand, (resource?: Uri) =>
+            exportGufo(context, format, output, problems, resource, {}, true)),
         // Mapping notes describe the model at export time. Any tonto edit can
         // invalidate a note in another file, so stale notes all leave together.
         vscode.workspace.onDidChangeTextDocument(event => {
@@ -73,6 +98,7 @@ function closesATontoFile(closed: readonly vscode.Tab[]): boolean {
  */
 async function exportGufo(
     context: ExtensionContext,
+    format: ExportFormat,
     output: vscode.OutputChannel,
     problems: vscode.DiagnosticCollection,
     resource?: Uri,
@@ -100,7 +126,7 @@ async function exportGufo(
             const owner = listed.find(ontology => ontology.files.includes(file));
             targets = [owner ?? { name: path.basename(file, '.tonto'), file }];
         } else {
-            targets = await chooseOntologies(listed, 'Export to gUFO',
+            targets = await chooseOntologies(listed, `Export to ${format.name}`,
                 ontology => ontology.namespace ?? 'no namespace yet: asked for on export');
         }
         if (!targets?.length) return;
@@ -119,9 +145,12 @@ async function exportGufo(
         }
         const configuration = vscode.workspace.getConfiguration('tonto', vscode.Uri.file(targets[0]!.file));
         const options: GufoOptions = {
-            directSpecializations: configuration.get<boolean>('gufo.directSpecializations', false),
-            snapshot: configuration.get<boolean>('gufo.snapshot', false),
-            ...overrides
+            ...format.settings ? {
+                directSpecializations: configuration.get<boolean>('gufo.directSpecializations', false),
+                snapshot: configuration.get<boolean>('gufo.snapshot', false)
+            } : {},
+            ...overrides,
+            alignment: format.alignment
         };
 
         const reported: GufoDiagnostic[] = [];
@@ -131,7 +160,7 @@ async function exportGufo(
         for (const target of targets) {
             output.appendLine('');
             output.appendLine(`Ontology "${target.name}" (${displayPath(target.file)})`);
-            let result = await runExport(session, target.file, options);
+            let result = await runExport(session, target.file, options, format);
             const unavailableOriginal = publication && !fetched && result.diagnostics.find(entry => entry.code === 'publication-location'
                 && (entry.message.includes('not cached') || entry.message.includes('failed its SHA-256 check')));
             if (unavailableOriginal) {
@@ -146,13 +175,13 @@ async function exportGufo(
                 }));
                 fetched = true;
                 output.appendLine(fetchSummary(summary));
-                result = await runExport(session, target.file, options);
+                result = await runExport(session, target.file, options, format);
             }
             // An ontology whose header gives no namespace is asked for one,
             // the same value `@namespace` takes, which is then written there.
             // Not while it has errors: it is not exported, and would be asked
             // again once they are fixed.
-            const missingIri = result.diagnostics.find(entry => entry.code === 'gufo-placeholder-namespace');
+            const missingIri = result.diagnostics.find(entry => entry.code === exportCode(format.alignment, 'placeholder-namespace'));
             let namespaceIri: string | undefined;
             if (missingIri && !result.diagnostics.some(entry => entry.severity === 'error')) {
                 namespaceIri = await askForNamespaceIri(context, root, target.name);
@@ -161,7 +190,7 @@ async function exportGufo(
                     output.appendLine('Not exported: no namespace was given.');
                     continue;
                 }
-                result = await runExport(session, target.file, { ...options, namespaceIri });
+                result = await runExport(session, target.file, { ...options, namespaceIri }, format);
             }
             output.appendLine(namespaceIri ? `Namespace: ${namespaceIri}` : 'Namespace: declared by @namespace');
             reported.push(...result.diagnostics);
@@ -182,14 +211,14 @@ async function exportGufo(
             if (result.publicationVerified) output.appendLine('Publication verified against the original import locations.');
         }
         output.appendLine('');
-        reportDiagnostics(reported, output, problems);
+        reportDiagnostics(reported, output, problems, format);
 
         if (written.length === 0) {
             output.show(true);
             const action = await vscode.window.showErrorMessage(
-                skipped.length === 1 ? `"${skipped[0]}" was not exported; see the gUFO output.`
-                    : `None of the ${skipped.length} ontologies was exported; see the gUFO output.`,
-                'Show gUFO Output'
+                skipped.length === 1 ? `"${skipped[0]}" was not exported; see the ${format.name} output.`
+                    : `None of the ${skipped.length} ontologies was exported; see the ${format.name} output.`,
+                `Show ${format.name} Output`
             );
             if (action) output.show(true);
             return;
@@ -203,25 +232,25 @@ async function exportGufo(
         const message = `Exported ${what} beside ${written.length === 1 ? 'its ontology file' : 'their ontology files'}`
             + (skipped.length ? `; not exported: ${skipped.map(name => `"${name}"`).join(', ')}` : '')
             + (warnings ? `; ${count(warnings, 'warning')} in Problems` : '') + '.';
-        const show = written.length > 1 || skipped.length ? ['Show gUFO Output'] : [];
+        const show = written.length > 1 || skipped.length ? [`Show ${format.name} Output`] : [];
         const action = skipped.length || warnings
             ? await vscode.window.showWarningMessage(message, ...show)
             : await vscode.window.showInformationMessage(message, ...show);
         if (action) output.show(true);
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        output.appendLine(`error       gufo-export-failed                         ${message}`);
+        output.appendLine(`error       ${`${format.settings ? 'gufo' : 'owl'}-export-failed`.padEnd(42)} ${message}`);
         output.show(true);
-        void vscode.window.showErrorMessage(`gUFO export failed: ${message}`);
+        void vscode.window.showErrorMessage(`${format.settings ? 'gUFO' : 'Plain OWL'} export failed: ${message}`);
     }
 }
 
 function runExport(
-    session: TontoSession, sourcePath: string, options: GufoOptions
+    session: TontoSession, sourcePath: string, options: GufoOptions, format: ExportFormat
 ): Thenable<GufoResult> {
     return vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
-        title: `Exporting ${path.basename(sourcePath)} to gUFO…`
+        title: `Exporting ${path.basename(sourcePath)} to ${format.name}…`
     }, async () => session.gufoFiles([sourcePath], options));
 }
 
@@ -266,7 +295,7 @@ async function addNamespaceAnnotation(location: PackageLocation, namespaceIri: s
     const beforePackage = packageLine.text.slice(0, character);
     const packageText = packageLine.text.slice(character);
     if (!/^(?:package|ontology)\b/u.test(packageText)) {
-        throw new Error(`The ontology header moved while the gUFO export was running; export it again to save its namespace.`);
+        throw new Error(`The ontology header moved while exporting; export it again to save its namespace.`);
     }
 
     // Do not duplicate an annotation added while the save dialog was open.
@@ -301,10 +330,11 @@ async function addNamespaceAnnotation(location: PackageLocation, namespaceIri: s
 function reportDiagnostics(
     diagnostics: readonly GufoDiagnostic[],
     output: vscode.OutputChannel,
-    problems: vscode.DiagnosticCollection
+    problems: vscode.DiagnosticCollection,
+    format: ExportFormat
 ): void {
     if (diagnostics.length === 0) {
-        output.appendLine('No gUFO mapping diagnostics.');
+        output.appendLine(`No ${format.name} mapping diagnostics.`);
         return;
     }
 
@@ -316,7 +346,7 @@ function reportDiagnostics(
 
         const diagnostic = new vscode.Diagnostic(rangeOf(entry), entry.message, severityOf(entry.severity));
         diagnostic.code = entry.code;
-        diagnostic.source = 'tonto gUFO';
+        diagnostic.source = `tonto ${format.name}`;
         const entries = byFile.get(entry.file) ?? [];
         entries.push(diagnostic);
         byFile.set(entry.file, entries);

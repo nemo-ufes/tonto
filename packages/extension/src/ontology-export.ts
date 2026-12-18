@@ -9,7 +9,7 @@ import * as vscode from 'vscode';
  * which ontologies it is of, which workspace it reads, saving the model
  * first, and writing each ontology's files beside its ontology file
  * (docs/ontology-publication.md, section 11). The gUFO export is the first
- * format; each format adds only what is its own.
+ * format and the plain OWL export the second; each adds only what is its own.
  */
 
 /** One ontology to export, and the file beside which its exported files go. */

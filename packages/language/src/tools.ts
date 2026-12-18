@@ -7,6 +7,7 @@ import { tablesJson } from './cli/tables.js';
 import { isAbsolute, resolve } from 'node:path';
 import { writeBeside, writeInto } from './exports.js';
 import type { WrittenFile } from './exports.js';
+import type { ExportAlignment } from './gufo.js';
 
 /**
  * The tools agents call, defined once.
@@ -609,67 +610,8 @@ export const TOOLS: readonly ToolDefinition[] = [
             }
         }
     },
-    {
-        name: 'tonto_gufo',
-        title: 'Export to gUFO',
-        progress: 'Mapping tonto to gUFO…',
-        description: host => 'Use to preview or regenerate an ontology\'s gUFO-aligned OWL. Checks the model and returns its '
-            + 'Turtle, one document per ontology, or nothing when anything has an error. With paths, write puts each '
-            + '<name>.ttl beside its ontology file, as the editor\'s gUFO export does, and outDir puts them in one '
-            + 'workspace directory instead. Edit the .tonto source, never the Turtle.'
-            + (host.filesByDefault ? ` With neither source nor paths, ${host.filesByDefault}.` : ''),
-        input: {
-            type: 'object',
-            properties: {
-                source: SOURCE,
-                paths: PATHS,
-                write: { type: 'boolean', description: 'Write each ontology\'s Turtle beside its ontology file. Needs paths.' },
-                outDir: { type: 'string', description: 'A workspace-relative directory to write into instead. Needs paths.' },
-                namespaceIri: { type: 'string', description: 'The exact namespace, ending in # or /, for the one exported ontology whose header has none; as "/// @namespace".' },
-                snapshot: { type: 'boolean', description: 'Also write the snapshot layer and its SHACL shapes, for a graph of current state.' },
-                directSpecializations: { type: 'boolean', description: 'Also write the direct rdfs:subClassOf triples gufoshapes reads without inference.' },
-                publication: PUBLICATION,
-                locations: LOCATIONS
-            }
-        },
-        run: async (input, host) => {
-            const write = flag(input, 'write') === true;
-            const outDir = string(input, 'outDir');
-            if (write && outDir !== undefined) throw new ToolError('Give write or outDir, not both.');
-            const { source, files } = sourceOrFiles(input, host);
-            const writing = write || outDir !== undefined;
-            if (writing && source !== undefined) throw new ToolError('Writing an export needs saved files as paths, not source text.');
-            const root = writing ? host.workspaceRoot(files) : undefined;
-            const options = {
-                namespaceIri: string(input, 'namespaceIri'),
-                snapshot: flag(input, 'snapshot'),
-                directSpecializations: flag(input, 'directSpecializations')
-            };
-            const session = sessionFor(input, host, files);
-            const result = source !== undefined ? await session.gufoText(source, options) : await session.gufoFiles(files!, options);
-            const errors = result.diagnostics.filter(diagnostic => diagnostic.severity === 'error');
-            const notices = result.diagnostics.length === 0 ? 'No export diagnostics.'
-                : result.diagnostics.map(diagnostic => `${diagnostic.file ? `${host.display(diagnostic.file)}:` : ''}${diagnostic.line}:${diagnostic.column}  `
-                    + `${diagnostic.severity}  ${diagnostic.code}\n    ${diagnostic.message}`).join('\n');
-            let written: WrittenFile[] = [];
-            if (errors.length === 0 && writing) {
-                try {
-                    written = write ? writeBeside(result.files, root) : writeInto(root!, outDir!, result.files);
-                } catch (error) {
-                    throw new ToolError(`Could not write the gUFO export: ${error instanceof Error ? error.message : String(error)}`);
-                }
-            }
-            const documents = written.length > 0
-                ? `Wrote ${written.length} file${written.length === 1 ? '' : 's'}:\n${written.map(file => `- ${host.display(file.path)}`).join('\n')}`
-                : result.files.map(file => `# ${file.file} -- <${file.ontology}>${file.shapes ? ' (SHACL shapes)' : file.snapshot ? ' (snapshot layer)' : ''}\n`
-                    + fenced(file.content, 'turtle')).join('\n\n');
-            return {
-                ...(errors.length > 0 ? { isError: true } : {}),
-                text: documents ? `${documents}\n\n${notices}` : notices,
-                data: { files: result.files, written, publicationVerified: result.publicationVerified ?? false, diagnostics: result.diagnostics }
-            };
-        }
-    },
+    exportTool('gufo'),
+    exportTool('plain-owl'),
     {
         name: 'tonto_fetch',
         title: 'Retrieve the imported ontologies',
@@ -734,4 +676,77 @@ export function vscodeToolContributions(capabilities: ToolCapabilities): Array<R
         modelDescription: tool.description(capabilities),
         inputSchema: tool.input
     }));
+}
+
+/**
+ * The two exports' tools: one definition, since the plain OWL export is the
+ * gUFO export's generator without gUFO (docs/owl-mapping.md).
+ */
+function exportTool(alignment: ExportAlignment): ToolDefinition {
+    const gufo = alignment === 'gufo';
+    return {
+        name: gufo ? 'tonto_gufo' : 'tonto_owl',
+        title: gufo ? 'Export to gUFO' : 'Export to plain OWL',
+        progress: gufo ? 'Mapping tonto to gUFO…' : 'Mapping tonto to plain OWL…',
+        description: host => (gufo
+            ? 'Use to preview or regenerate an ontology\'s gUFO-aligned OWL: its Turtle, one document per ontology, or '
+                + 'nothing when the model has an error. With paths, write puts each <name>.ttl beside its ontology file, '
+                + 'as the editor\'s gUFO export does; outDir puts them in one workspace directory.'
+            : 'Use for the same ontology as plain OWL, with no reference to gUFO, for readers that do not load it. As '
+                + 'tonto_gufo, with <name>.owl.ttl written beside its ontology file.')
+            + ' Edit the .tonto source, never the Turtle.'
+            + (host.filesByDefault ? ` With neither source nor paths, ${host.filesByDefault}.` : ''),
+        input: {
+            type: 'object',
+            properties: {
+                source: SOURCE,
+                paths: PATHS,
+                write: { type: 'boolean', description: 'Write beside each ontology file. Needs paths.' },
+                outDir: { type: 'string', description: 'A workspace directory to write into instead. Needs paths.' },
+                namespaceIri: { type: 'string', description: 'Exact namespace, ending in # or /, for the one ontology whose header has none.' },
+                snapshot: { type: 'boolean', description: 'Also write the snapshot layer and its SHACL shapes.' },
+                ...gufo ? { directSpecializations: { type: 'boolean', description: 'Also write the direct rdfs:subClassOf triples gufoshapes reads.' } } : {},
+                publication: PUBLICATION,
+                locations: LOCATIONS
+            }
+        },
+        run: async (input, host) => {
+            const write = flag(input, 'write') === true;
+            const outDir = string(input, 'outDir');
+            if (write && outDir !== undefined) throw new ToolError('Give write or outDir, not both.');
+            const { source, files } = sourceOrFiles(input, host);
+            const writing = write || outDir !== undefined;
+            if (writing && source !== undefined) throw new ToolError('Writing an export needs saved files as paths, not source text.');
+            const root = writing ? host.workspaceRoot(files) : undefined;
+            const options = {
+                namespaceIri: string(input, 'namespaceIri'),
+                snapshot: flag(input, 'snapshot'),
+                directSpecializations: gufo ? flag(input, 'directSpecializations') : undefined,
+                alignment
+            };
+            const session = sessionFor(input, host, files);
+            const result = source !== undefined ? await session.gufoText(source, options) : await session.gufoFiles(files!, options);
+            const errors = result.diagnostics.filter(diagnostic => diagnostic.severity === 'error');
+            const notices = result.diagnostics.length === 0 ? 'No export diagnostics.'
+                : result.diagnostics.map(diagnostic => `${diagnostic.file ? `${host.display(diagnostic.file)}:` : ''}${diagnostic.line}:${diagnostic.column}  `
+                    + `${diagnostic.severity}  ${diagnostic.code}\n    ${diagnostic.message}`).join('\n');
+            let written: WrittenFile[] = [];
+            if (errors.length === 0 && writing) {
+                try {
+                    written = write ? writeBeside(result.files, root) : writeInto(root!, outDir!, result.files);
+                } catch (error) {
+                    throw new ToolError(`Could not write the ${gufo ? 'gUFO' : 'plain OWL'} export: ${error instanceof Error ? error.message : String(error)}`);
+                }
+            }
+            const documents = written.length > 0
+                ? `Wrote ${written.length} file${written.length === 1 ? '' : 's'}:\n${written.map(file => `- ${host.display(file.path)}`).join('\n')}`
+                : result.files.map(file => `# ${file.file} -- <${file.ontology}>${file.shapes ? ' (SHACL shapes)' : file.snapshot ? ' (snapshot layer)' : ''}\n`
+                    + fenced(file.content, 'turtle')).join('\n\n');
+            return {
+                ...(errors.length > 0 ? { isError: true } : {}),
+                text: documents ? `${documents}\n\n${notices}` : notices,
+                data: { files: result.files, written, publicationVerified: result.publicationVerified ?? false, diagnostics: result.diagnostics }
+            };
+        }
+    };
 }

@@ -78,7 +78,9 @@ file. An ontology header may carry `@namespace`; without one, a preview uses a
 placeholder and warns. The `@version`, `@license`, and `@creator` tags above
 the ontology header are included in the exported header, and `--snapshot` also
 writes the snapshot module and its SHACL shapes. Each ontology is exported as
-its own document. Never edit generated Turtle in place of the source model.
+its own document. `tonto owl` takes the same options and writes plain OWL,
+with no reference to gUFO, as `<name>.owl.ttl`. Never edit generated Turtle in
+place of the source model.
 
 ### Diagrams
 

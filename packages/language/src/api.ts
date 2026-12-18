@@ -20,7 +20,7 @@ import { collectAncestors } from './utils/generalizations.js';
 import { getRelationSource, isParthood } from './utils/relations.js';
 import { classifiesOnly } from './utils/nature-reasoning.js';
 import { isUltimateSortal } from './validation/stereotype-model.js';
-import { generateGufo } from './gufo.js';
+import { exportCode, generateGufo } from './gufo.js';
 import type { GufoDiagnostic, GufoOptions, GufoResult, GufoSeverity } from './gufo.js';
 import { publicationWorkspace, closureOf } from './publication/workspace.js';
 import { declaredNamespace } from './utils/namespaces.js';
@@ -879,6 +879,16 @@ export class TontoSession {
         });
     }
 
+    /** The plain OWL export of a checked draft: `gufoText` without gUFO (docs/owl-mapping.md). */
+    async owlText(source: string, options: GufoOptions = {}, name = 'draft'): Promise<GufoResult> {
+        return this.gufoText(source, { ...options, alignment: 'plain-owl' }, name);
+    }
+
+    /** The plain OWL export of checked files: `gufoFiles` without gUFO (docs/owl-mapping.md). */
+    async owlFiles(paths: string[], options: GufoOptions = {}): Promise<GufoResult> {
+        return this.gufoFiles(paths, { ...options, alignment: 'plain-owl' });
+    }
+
     /** Exports a checked draft and every configured/held file in its model. */
     async gufoText(source: string, options: GufoOptions = {}, name = 'draft'): Promise<GufoResult> {
         return this.oneAtATime(async () => {
@@ -952,7 +962,7 @@ export class TontoSession {
             const stopped: GufoDiagnostic = {
                 file: first?.file ?? '', line: first?.line ?? 1, column: first?.column ?? 1,
                 endLine: first?.endLine ?? 1, endColumn: first?.endColumn ?? 1,
-                severity: 'error', code: 'gufo-model-has-errors',
+                severity: 'error', code: exportCode(options.alignment ?? 'gufo', 'model-has-errors'),
                 message: 'The tonto model has errors; no ontology was written.', fixes: []
             };
             return { turtle: '', files: [], diagnostics: [stopped, ...converted] };

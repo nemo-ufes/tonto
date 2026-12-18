@@ -167,7 +167,7 @@ however \`shop\` is divided. A \`use\` cannot reach a package of another
 ontology, and a package file cannot be imported: import its ontology file.
 \`import core\`, naming a package, is an error: write \`use core\`.
 
-### Header, and the gUFO export
+### Header, and every export
 
 The \`///\` lines above the header describe the ontology. \`@namespace\` says
 where its terms are published when it is exported to OWL -- an absolute IRI
@@ -186,7 +186,9 @@ prose:
 Every export of an ontology is written beside its ontology file and named
 after the ontology, with its format's extension. The gUFO export is one
 Turtle document per ontology, \`sales.ttl\`, with all its packages in its one
-namespace; several ontologies are several documents, and nothing joins them. Publishing on the web needs a hash namespace (ending in
+namespace; several ontologies are several documents, and nothing joins them. The plain OWL export, \`tonto owl\`, is the
+same ontology with no reference to gUFO, \`sales.owl.ttl\`: the stereotypes are
+not in it. Publishing on the web needs a hash namespace (ending in
 \`#\`); a slash namespace is accepted for a local RDF preview.
 
 ### Diagrams

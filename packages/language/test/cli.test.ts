@@ -334,6 +334,23 @@ describe('the command-line interface', () => {
         expect(readFileSync(output, 'utf8')).toBe(direct.out);
     });
 
+    test('owl writes the plain OWL export, beside the gUFO export and not over it', async () => {
+        const directory = project('ontology p\nkind Person\n');
+        const direct = await tonto('owl', directory, '--namespace-iri=https://example.org/model#');
+        expect(direct.code).toBe(0);
+        expect(direct.out).toContain('# Written by `tonto owl`');
+        expect(direct.out).toContain('p:Person a owl:Class ;');
+        expect(direct.out).not.toContain('gufo');
+        expect(direct.err).toContain('owl-no-ufo-semantics');
+
+        const written = await tonto('owl', join(directory, 'model.tonto'), '--namespace-iri=https://example.org/model#', '--write', '--snapshot', '--json');
+        expect(written.code).toBe(0);
+        expect(JSON.parse(written.out).outputs.map((output: { path: string }) => basename(output.path)).sort())
+            .toEqual(['p.owl.shapes.ttl', 'p.owl.snapshot.ttl', 'p.owl.ttl']);
+        // gufoshapes reads only the gUFO export.
+        expect((await tonto('owl', directory, '--direct-specializations')).code).toBe(2);
+    });
+
     test('gufo accepts an exact namespace for one ontology whose header has none', async () => {
         const directory = project('package conferences\nkind Person\n');
         const result = await tonto('gufo', directory,

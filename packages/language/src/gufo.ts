@@ -13,7 +13,7 @@ import { BUILTIN_DATATYPE_NAMES, BUILTIN_DATATYPES_URI } from './workspace/built
 import { getBounds } from './validation/cardinality-checks.js';
 import { possibleNaturesOf, classifiesOnly } from './utils/nature-reasoning.js';
 import { collectAncestors, getDirectGeneralizations, isSameOrSpecializes } from './utils/generalizations.js';
-import { cannotShareInstances } from './utils/disjointness.js';
+import { cannotShareInstances, naturesExclude } from './utils/disjointness.js';
 import { namespaceProblem } from './utils/namespaces.js';
 import type { ExportedFile } from './exports.js';
 import { derivationsOf, foundedAbove, foundingOf, foundingRelations } from './utils/founding.js';
@@ -22,7 +22,7 @@ import {
 } from './utils/relations.js';
 import { IMMUTABLE_NATURES } from './validation/natures.js';
 import { ownsOnlyImmutableAttributes } from './validation/attribute-checks.js';
-import { ownerOf } from './publication/workspace.js';
+import { closureOf, ownerOf } from './publication/workspace.js';
 import { packageLabel } from './validation/package-checks.js';
 import type { OntologyUnit } from './publication/workspace.js';
 import { isRigid, isUltimateSortal } from './validation/stereotype-model.js';
@@ -74,6 +74,37 @@ export interface GufoOptions {
      * reading of section 3 withholds (section 18).
      */
     snapshot?: boolean;
+    /**
+     * Which format one generator writes: the gUFO export, or the plain OWL
+     * export, which is the same ontology without gUFO's import, alignment
+     * and vocabulary (docs/owl-mapping.md). Set by `generatePlainOwl` and the
+     * hosts' plain OWL commands, not chosen per call by readers of either.
+     */
+    alignment?: ExportAlignment;
+}
+
+export type ExportAlignment = 'gufo' | 'plain-owl';
+
+/**
+ * The conditions both exports report, each written once: the gUFO export
+ * reports `gufo-<condition>` and the plain OWL export `owl-<condition>`, so
+ * that the two lists of codes cannot drift apart. What only one format can
+ * meet -- an alignment it drops, a vocabulary it lacks -- is listed too, and
+ * a format that cannot meet it never reports it.
+ */
+export const EXPORT_CONDITIONS = [
+    'model-has-errors', 'invalid-namespace-iri', 'namespace-iri-ambiguous', 'placeholder-namespace',
+    'iri-collision', 'ontology-collision', 'invalid-language-tag', 'legacy-text-ignored',
+    'no-counterpart', 'datatype-specialization-not-expressible', 'disjointness-not-expressible',
+    'alignment-dropped', 'reverse-data-end-not-expressible', 'derivation-chain-withheld',
+    'snapshot-bound-withheld', 'upper-bound-not-expressible', 'no-ufo-semantics'
+] as const;
+
+export type ExportCondition = typeof EXPORT_CONDITIONS[number];
+
+/** The code a condition is reported under by one export. */
+export function exportCode(alignment: ExportAlignment, condition: ExportCondition): string {
+    return `${alignment === 'gufo' ? 'gufo' : 'owl'}-${condition}`;
 }
 
 /**
@@ -325,6 +356,25 @@ function renderTerm(term: Term, column: number, indent: number): string {
 }
 
 export function generateGufo(models: readonly Model[], options: GufoOptions = {}): GufoResult {
+    return generateOntologies(models, { ...options, alignment: options.alignment ?? 'gufo' });
+}
+
+/**
+ * The plain OWL export: the ontology the gUFO export writes, with no
+ * reference to gUFO -- and, in its place, the disjointness of natures and a
+ * categorization vocabulary of each ontology's own (docs/owl-mapping.md).
+ */
+export function generatePlainOwl(models: readonly Model[], options: GufoOptions = {}): GufoResult {
+    return generateOntologies(models, { ...options, alignment: 'plain-owl' });
+}
+
+/**
+ * Both exports, written by one generator so that what they share cannot
+ * differ: each emission point that is gUFO's own is guarded, rather than the
+ * graph filtered afterwards, which would still report what was dropped.
+ */
+function generateOntologies(models: readonly Model[], options: GufoOptions & { alignment: ExportAlignment }): GufoResult {
+    const alignment = options.alignment;
     const diagnostics: GufoDiagnostic[] = [];
     const anchor = models[0];
     // A one-file ontology's declarations are a package without a name.
@@ -345,7 +395,7 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
     if (options.namespaceIri !== undefined) {
         const problem = namespaceProblem(options.namespaceIri);
         if (problem) {
-            diagnostics.push(diagnostic(untagged[0] ?? anchor, 'error', 'gufo-invalid-namespace-iri',
+            diagnostics.push(diagnostic(alignment, untagged[0] ?? anchor, 'error', 'invalid-namespace-iri',
                 `The ontology namespace <${options.namespaceIri}> ${problem}.`));
             return { turtle: '', files: [], diagnostics };
         }
@@ -356,7 +406,7 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
             const detail = names.size === 0
                 ? 'the selected ontologies already have a namespace'
                 : `the unannotated ontology roots are ${[...names].map(name => `"${name}"`).join(', ')}`;
-            diagnostics.push(diagnostic(untagged[0] ?? anchor, 'error', 'gufo-namespace-iri-ambiguous',
+            diagnostics.push(diagnostic(alignment, untagged[0] ?? anchor, 'error', 'namespace-iri-ambiguous',
                 `An exact namespace can be supplied only for one selected unannotated ontology; ${detail}. Write each ontology\'s "/// @namespace" above its header.`));
             return { turtle: '', files: [], diagnostics };
         }
@@ -371,7 +421,7 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
         if (namespace === undefined) {
             namespace = `https://example.org/${encodeURIComponent(name)}#`;
             placeholders.set(name, namespace);
-            diagnostics.push(diagnostic(unit?.declaration ?? at ?? anchor, 'warning', 'gufo-placeholder-namespace',
+            diagnostics.push(diagnostic(alignment, unit?.declaration ?? at ?? anchor, 'warning', 'placeholder-namespace',
                 `Ontology "${name}" declares no namespace, so this export uses <${namespace}>. Write "/// @namespace" above its header.`));
         }
         return namespace;
@@ -381,7 +431,7 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
         packageNamespaces.set(pkg, tagged.get(pkg) ?? supplied.get(pkg) ?? placeholder(ownerOf(pkg), pkg));
     }
     for (const unit of emptyUnits) if (!unit.namespace) unit.namespace = placeholder(unit, unit.declaration);
-    const groups = groupByNamespace(packages, packageNamespaces, diagnostics, emptyUnits);
+    const groups = groupByNamespace(packages, packageNamespaces, diagnostics, emptyUnits, alignment);
     const groupOf = (pkg: Package): OntologyGroup =>
         groups.find(group => group.packages.includes(pkg))!;
     const prefixes = packagePrefixes(packages, packageNamespaces);
@@ -409,7 +459,7 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
     for (const relation of relations) {
         const source = getRelationSource(relation);
         const target = relation.target?.ref;
-        if (!source || !target || relation.stereotype === 'instantiation') {
+        if (!source || !target) {
             continue;
         }
         const object = !isPrimitiveDatatype(target, datatypePlan);
@@ -451,20 +501,41 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
     const claim = (iri: string, node: AstNode): void => {
         const earlier = iriOwners.get(iri);
         if (earlier && earlier !== node) {
-            diagnostics.push(diagnostic(node, 'error', 'gufo-iri-collision', collisionMessage(iri, earlier, node)));
+            diagnostics.push(diagnostic(alignment, node, 'error', 'iri-collision', collisionMessage(iri, earlier, node)));
         } else {
             iriOwners.set(iri, node);
         }
     };
     classifiers.forEach(classifier => claim(iriOfClassifier(classifier), classifier));
     memberIris.forEach((iri, node) => claim(iri, node));
+    // The plain OWL export's categorization properties are terms of each
+    // ontology that categorizes, so they are claimed with the rest: a class
+    // called `categorizes` in the same namespace would be the property too.
+    const categorizing = alignment === 'plain-owl'
+        ? categorizationAnchors(gensets, relations, datatypePlan) : new Map<Package, AstNode>();
+    const categorizationVocabulary = new Map<OntologyGroup, { categorizes: string; partitions: string }>();
+    for (const [pkg, anchorNode] of categorizing) {
+        const group = groupOf(pkg);
+        if (categorizationVocabulary.has(group)) continue;
+        const vocabulary = { categorizes: `${group.namespace}categorizes`, partitions: `${group.namespace}partitions` };
+        categorizationVocabulary.set(group, vocabulary);
+        for (const iri of [vocabulary.categorizes, vocabulary.partitions]) {
+            const earlier = iriOwners.get(iri);
+            if (earlier) {
+                diagnostics.push(diagnostic(alignment, earlier, 'error', 'iri-collision',
+                    `"${(earlier as { name?: string }).name ?? 'This element'}" would be <${iri}>, which the plain OWL export uses for its categorization property. Rename it.`));
+            } else {
+                iriOwners.set(iri, anchorNode);
+            }
+        }
+    }
     // A term may not be an ontology: in a slash namespace a class is named by
     // appending to it, and `<…/shop/>` with a class `sales` is `<…/shop/sales>`,
     // the ontology of an unannotated package `sales` beneath the same base.
     for (const group of groups) {
         const term = iriOwners.get(group.ontology);
         if (term) {
-            diagnostics.push(diagnostic(term, 'error', 'gufo-ontology-collision',
+            diagnostics.push(diagnostic(alignment, term, 'error', 'ontology-collision',
                 `<${group.ontology}> would be both "${(term as { name?: string }).name ?? 'this element'}" and an ontology. Rename it, or change a namespace.`));
         }
     }
@@ -484,6 +555,9 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
         shapes: groups[0]!.shapes, shapeRecords: [],
         diagnostics, options, datatypePlan, classes, relations, gensets,
         relationPlans, iriOfClassifier, memberIris, termOfClassifier, termForIri,
+        alignment, gufo: alignment === 'gufo', group: groups[0]!,
+        datatypes, categorizationVocabulary,
+        alignedEdges: [], statedDisjoint: new Map(),
         disjointPairs: new Map(),
         ultimateSortals: new Set(classes.filter(classifier => isUltimateSortal(classifier.stereotype))),
         categorizerInstances: new Map(),
@@ -492,6 +566,7 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
         groups,
         enter: pkg => {
             const group = groupOf(pkg);
+            context.group = group;
             context.graph = group.graph;
             context.snapshot = group.snapshot;
             context.shapes = group.shapes;
@@ -500,7 +575,7 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
     };
     groups.forEach((group, index) => {
         group.graph.add(`<${group.ontology}>`, 'rdf:type', 'owl:Ontology');
-        group.graph.add(`<${group.ontology}>`, 'owl:imports', `<${GUFO}>`);
+        if (alignment === 'gufo') group.graph.add(`<${group.ontology}>`, 'owl:imports', `<${GUFO}>`);
         for (const [predicate, object] of headers[index]!) {
             group.graph.add(`<${group.ontology}>`, predicate, object);
         }
@@ -521,7 +596,7 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
     });
     for (const classifier of classifiers) {
         if (classifier.legacyText.length > 0) {
-            diagnostics.push(diagnostic(classifier.legacyText[0], 'information', 'gufo-legacy-text-ignored',
+            diagnostics.push(diagnostic(alignment, classifier.legacyText[0], 'information', 'legacy-text-ignored',
                 `The "label { }" and "description { }" blocks of "${classifier.name}" are not exported; `
                 + '"tonto check --fix=legacy-text-block" rewrites them as "///" documentation, which is.'));
         }
@@ -536,6 +611,9 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
     emitInstantiation(context);
     emitUltimateDisjointness(context);
     emitPartitionDisjointness(context);
+    // After every other disjointness, so that a pair they already separate
+    // is not stated again (section 5 of docs/owl-mapping.md).
+    if (!context.gufo) emitNatureDisjointness(context);
     if (options.directSpecializations) emitDirectSpecializations(context);
     // Last, since whether a chain may be written depends on every other
     // axiom about the property (section 9.2).
@@ -543,6 +621,10 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
     if (options.snapshot) {
         emitSnapshotBounds(context);
         emitShapes(context);
+    }
+    if (!context.gufo) {
+        emitCategorizationVocabulary(context);
+        declareDatatypes(groups);
     }
     // Declared, since OWL 2 DL has no annotation property it was not told of,
     // and a reader would otherwise have to guess what an IRI-valued
@@ -553,11 +635,20 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
         for (const predicate of [...used].sort(lexicalCompare)) graph.add(predicate, 'rdf:type', 'owl:AnnotationProperty');
     }
 
-    const written = writeFiles(groups, prefixes, options.snapshot ?? false);
-    const selected = new Set(groups.filter(group => !options.selectedOntologies
+    const written = writeFiles(groups, prefixes, options.snapshot ?? false, alignment);
+    const selectedGroups = groups.filter(group => !options.selectedOntologies
         || (group.unit && options.selectedOntologies.has(group.unit))
-        || group.packages.some(pkg => options.selectedOntologies!.has(ownerOf(pkg)!)))
-        .flatMap(group => [group.ontology, snapshotIri(group), shapesIri(group)]));
+        || group.packages.some(pkg => options.selectedOntologies!.has(ownerOf(pkg)!)));
+    if (alignment === 'plain-owl') {
+        // Said once, at each ontology's header, rather than at every
+        // stereotype: every model has them (docs/owl-mapping.md, section 7).
+        for (const group of selectedGroups) {
+            const header = group.unit?.declaration ?? group.packages[0];
+            if (header) diagnostics.push(diagnostic(alignment, header, 'information', 'no-ufo-semantics',
+                'Stereotypes, natures and the kinds of UFO relation are not exported, beyond the disjointness of natures; the gUFO export states them.'));
+        }
+    }
+    const selected = new Set(selectedGroups.flatMap(group => [group.ontology, snapshotIri(group), shapesIri(group)]));
     const files = written.filter(file => selected.has(file.ontology));
     return { turtle: files.length === 1 ? files[0]!.content : '', files, diagnostics };
 }
@@ -593,7 +684,7 @@ function isClassifierNode(node: AstNode): boolean {
  */
 function groupByNamespace(
     packages: readonly Package[], namespaces: ReadonlyMap<Package, string>,
-    diagnostics: GufoDiagnostic[], emptyUnits: readonly OntologyUnit[]
+    diagnostics: GufoDiagnostic[], emptyUnits: readonly OntologyUnit[], alignment: ExportAlignment
 ): OntologyGroup[] {
     const groups = new Map<string, OntologyGroup>();
     for (const pkg of packages) {
@@ -610,7 +701,7 @@ function groupByNamespace(
         const ontology = namespace.replace(/[#/]$/, '');
         const earlier = groups.get(namespace);
         if (earlier) {
-            diagnostics.push(diagnostic(unit.declaration!, 'error', 'gufo-ontology-collision',
+            diagnostics.push(diagnostic(alignment, unit.declaration!, 'error', 'ontology-collision',
                 `The empty ontology "${unit.name}" and another ontology both use <${namespace}>.`));
             continue;
         }
@@ -621,7 +712,7 @@ function groupByNamespace(
     for (let left = 0; left < ordered.length; left++) {
         for (let right = left + 1; right < ordered.length; right++) {
             if (ordered[left]!.ontology === ordered[right]!.ontology) {
-                diagnostics.push(diagnostic(ordered[right]!.packages[0], 'error', 'gufo-ontology-collision',
+                diagnostics.push(diagnostic(alignment, ordered[right]!.packages[0], 'error', 'ontology-collision',
                     `The namespaces <${ordered[left]!.namespace}> and <${ordered[right]!.namespace}> would both be the ontology <${ordered[left]!.ontology}>.`));
             }
         }
@@ -723,8 +814,10 @@ function layerHeader(
  * prefixes it needs.
  */
 function writeFiles(
-    groups: readonly OntologyGroup[], prefixes: readonly PrefixPlan[], snapshot: boolean
+    groups: readonly OntologyGroup[], prefixes: readonly PrefixPlan[], snapshot: boolean, alignment: ExportAlignment
 ): GufoFile[] {
+    const command = alignment === 'gufo' ? 'tonto gufo' : 'tonto owl';
+    const mapping = alignment === 'gufo' ? 'section 18 of the mapping' : 'section 18 of the gUFO mapping';
     const ontologies = new Set(groups.flatMap(group => [group.ontology, snapshotIri(group), shapesIri(group)]));
     for (const group of groups) {
         const dependencies = new Set(group.unit?.dependencies ?? group.packages.flatMap(pkg => [...(ownerOf(pkg)?.dependencies ?? [])]));
@@ -751,8 +844,8 @@ function writeFiles(
         ].join('\n') + '\n';
     };
     const core: GufoFile[] = groups.map(group => ({
-        ontology: group.ontology, file: fileNameFor(group, names), source: sourceOf(group),
-        content: document(group.graph, provenance(group)), snapshot: false, shapes: false
+        ontology: group.ontology, file: fileNameFor(group, names, alignment === 'gufo' ? '.ttl' : '.owl.ttl'),
+        source: sourceOf(group), content: document(group.graph, provenance(group, command)), snapshot: false, shapes: false
     }));
     if (!snapshot) return core;
     // Each module imports its own ontology, and the ontologies whose terms it
@@ -766,7 +859,7 @@ function writeFiles(
         return {
             ontology: snapshotIri(group), file, source: sourceOf(group), snapshot: true, shapes: false,
             content: document(group.snapshot, [
-                `# Written by \`tonto gufo --snapshot\`: the snapshot layer over ${core[index]!.file} (section 18 of the mapping).`,
+                `# Written by \`${command} --snapshot\`: the snapshot layer over ${core[index]!.file} (${mapping}).`,
                 '# Change the model and export it again, rather than this file.'
             ])
         };
@@ -778,7 +871,7 @@ function writeFiles(
             ontology: shapesIri(group), file: beside(core[index]!.file, 'shapes'), source: sourceOf(group),
             snapshot: true, shapes: true,
             content: document(group.shapes, [
-                `# Written by \`tonto gufo --snapshot\`: SHACL shapes for a graph of current state described by ${core[index]!.file} (section 18 of the mapping).`,
+                `# Written by \`${command} --snapshot\`: SHACL shapes for a graph of current state described by ${core[index]!.file} (${mapping}).`,
                 '# Change the model and export it again, rather than this file.'
             ], [own])
         };
@@ -807,7 +900,7 @@ function sourceOf(group: OntologyGroup): string | undefined {
  * edit at the next export. No date or version: exporting a model twice gives
  * the same bytes.
  */
-function provenance(group: OntologyGroup): string[] {
+function provenance(group: OntologyGroup, command: string): string[] {
     const names = group.packages.filter(pkg => !isOntologyBody(pkg)).map(pkg => pkg.name ?? '').sort(lexicalCompare);
     const packages = `${names.length === 1 ? 'package' : 'packages'} ${names.join(', ')}`;
     // An ontology file names the ontology; its packages are where it was written.
@@ -815,8 +908,8 @@ function provenance(group: OntologyGroup): string[] {
     const declaration = group.unit?.declaration ?? (group.packages[0] && ownerOf(group.packages[0])?.declaration);
     return [
         declaration
-            ? `# Written by \`tonto gufo\` from the tonto ontology ${declaration.name}${names.length ? `, ${packages}` : ''}.`
-            : `# Written by \`tonto gufo\` from the tonto ${packages}.`,
+            ? `# Written by \`${command}\` from the tonto ontology ${declaration.name}${names.length ? `, ${packages}` : ''}.`
+            : `# Written by \`${command}\` from the tonto ${packages}.`,
         '# Change the model and export it again, rather than this file.'
     ];
 }
@@ -869,10 +962,11 @@ function referencesIn(term: string): { iris: string[]; names: string[] } {
 /**
  * A file name for an ontology, unique within the export.
  *
- * Named after the ontology, `sales.ttl`, whatever its packages and wherever
+ * Named after the ontology, `sales.ttl` -- `sales.owl.ttl` in the plain OWL
+ * export, so that both can sit beside one ontology file -- whatever its packages and wherever
  * its namespace is; the IRI's final path segment only when there is no name.
  */
-function fileNameFor(group: OntologyGroup, taken: Set<string>): string {
+function fileNameFor(group: OntologyGroup, taken: Set<string>, extension: string): string {
     const ontologyName = group.unit?.name ?? (group.packages[0] && ownerOf(group.packages[0])?.name);
     let stem: string;
     if (ontologyName) {
@@ -885,9 +979,9 @@ function fileNameFor(group: OntologyGroup, taken: Set<string>): string {
     // Compared without case: "Shop.ttl" and "shop.ttl" are one file on the
     // file systems of macOS and Windows, where the second replaced the first
     // and the export reported both as written.
-    let name = `${stem}.ttl`;
+    let name = `${stem}${extension}`;
     for (let counter = 2; taken.has(name.toLowerCase()); counter++) {
-        name = `${stem}-${counter}.ttl`;
+        name = `${stem}-${counter}${extension}`;
     }
     taken.add(name.toLowerCase());
     return name;
@@ -902,6 +996,11 @@ function decodeURIComponentSafely(value: string): string {
 }
 
 interface EmitContext {
+    alignment: ExportAlignment;
+    /** Whether this is the gUFO export, which alone writes gUFO's terms. */
+    gufo: boolean;
+    /** The ontology being written, as `enter` last set it. */
+    group: OntologyGroup;
     graph: Graph;
     /** Where the snapshot layer's axioms for the current package go (section 18). */
     snapshot: Graph;
@@ -918,7 +1017,19 @@ interface EmitContext {
     options: GufoOptions;
     datatypePlan: DatatypePlan;
     classes: ClassDeclaration[];
+    datatypes: Array<Datatype | Enumeration>;
     relations: Relation[];
+    /** The plain OWL export's `categorizes` and `partitions`, for each ontology that categorizes. */
+    categorizationVocabulary: ReadonlyMap<OntologyGroup, { categorizes: string; partitions: string }>;
+    /**
+     * Every relation property and the gUFO property it fits under, written
+     * or not. Whether a chain may be written reads these in both exports,
+     * so that the plain OWL export withholds the chains the gUFO export does
+     * (section 9.2).
+     */
+    alignedEdges: Array<[string, string]>;
+    /** For each ontology, the class pairs its own axioms state disjoint, by `pairKey`. */
+    statedDisjoint: Map<OntologyGroup, Set<string>>;
     gensets: GeneralizationSet[];
     relationPlans: Map<Relation, PropertyPlan>;
     iriOfClassifier: (classifier: Classifier) => string;
@@ -934,8 +1045,11 @@ interface EmitContext {
     ultimateSortals: ReadonlySet<ClassDeclaration>;
     /** The classes exported as instances of each higher-order type. */
     categorizerInstances: Map<ClassDeclaration, Set<ClassDeclaration>>;
-    /** Every `categorizes` or `partitions` written between two classes. */
-    categorizations: Array<{ higher: ClassDeclaration; base: ClassDeclaration; partitions: boolean; pkg: Package }>;
+    /**
+     * Every `categorizes` or `partitions` written: a type of types over a
+     * class, or over a datatype or enumeration exported as a class.
+     */
+    categorizations: Array<{ higher: ClassDeclaration; base: ClassDeclaration | Datatype | Enumeration; partitions: boolean; pkg: Package }>;
     /** The ontology being written, as a Turtle term: what a minted term is defined by. */
     ontology: string;
     groups: readonly OntologyGroup[];
@@ -1032,8 +1146,9 @@ function encodeIriSegment(value: string): string {
 }
 
 function diagnostic(
-    node: AstNode | undefined, severity: GufoSeverity, code: string, message: string
+    alignment: ExportAlignment, node: AstNode | undefined, severity: GufoSeverity, condition: ExportCondition, message: string
 ): GufoDiagnostic {
+    const code = exportCode(alignment, condition);
     const range = node?.$cstNode?.range;
     let file = '';
     try {
@@ -1052,6 +1167,7 @@ function diagnostic(
 }
 
 function validateDocumentation(nodes: readonly AstNode[], options: GufoOptions, diagnostics: GufoDiagnostic[]): void {
+    const alignment = options.alignment ?? 'gufo';
     for (const node of nodes) {
         const documentation = options.documentation?.(node);
         if (!documentation) {
@@ -1061,7 +1177,7 @@ function validateDocumentation(nodes: readonly AstNode[], options: GufoOptions, 
             ...Object.keys(documentation.labels), ...Object.keys(documentation.descriptions)
         ].filter(tag => tag.length > 0)) {
             if (!isLanguageTag(language)) {
-                diagnostics.push(diagnostic(node, 'error', 'gufo-invalid-language-tag',
+                diagnostics.push(diagnostic(alignment, node, 'error', 'invalid-language-tag',
                     `"${language}" is not a well-formed BCP 47 language tag.`));
             }
         }
@@ -1209,6 +1325,9 @@ function relationAlignment(relation: Relation, source: RelationEndTarget, target
         case 'presence': property = 'standsIn'; direct = false; expectedTarget = situation; break;
         case 'change': return { direct: true, stem: 'changedIn' };
         case 'material': case 'comparative': return { direct: true, stem: 'has' };
+        // From an instance of the base to the type it instantiates: one level
+        // below `categorizes`, so under no property of gUFO's (section 7).
+        case 'instantiation': return { direct: true, stem: 'instantiates' };
     }
     // The name is read from what is written: an unstereotyped parthood is
     // `isProperPartOf` whatever its ends' natures, so editing another class's
@@ -1255,37 +1374,42 @@ function emitClassifiers(context: EmitContext, classifiers: readonly (ClassDecla
         const subject = context.termOfClassifier(classifier);
         if (isClassDeclaration(classifier)) {
             context.graph.add(subject, 'rdf:type', 'owl:Class');
-            const type = gUfoType(classifier);
+            const type = context.gufo ? gUfoType(classifier) : undefined;
             if (type) context.graph.add(subject, 'rdf:type', type);
             emitClassSpecializations(context, classifier);
-            emitNatureSuperclass(context, classifier);
-            if (isParticipationalPortion(context, classifier)) {
+            if (context.gufo) emitNatureSuperclass(context, classifier);
+            if (context.gufo && isParticipationalPortion(context, classifier)) {
                 context.graph.add(subject, 'rdfs:subClassOf', 'gufo:Participation');
             }
             emitDocumentation(context, classifier, subject, classifier.name);
+            // What gUFO lacks of a stereotype; the plain OWL export says once
+            // that it states no stereotype at all.
+            if (!context.gufo) continue;
             if (classifier.stereotype === 'historicalRole' || classifier.stereotype === 'historicalRoleMixin') {
-                note(context, classifier, 'gufo-no-counterpart', classifier.derivedFrom.length > 0
+                note(context, classifier, 'no-counterpart', classifier.derivedFrom.length > 0
                     ? `gUFO has no historical counterpart for "${classifier.stereotype}"; its sortality is preserved, and its derivation from what happened is written as a definition, which is what keeps it from lapsing.`
                     : `gUFO has no historical counterpart for "${classifier.stereotype}"; its sortality is preserved.`);
             }
             if ((classifier.stereotype === 'phase' || classifier.stereotype === 'role'
                 || classifier.stereotype.endsWith('Mixin'))
                 && only(possibleNaturesOf(classifier), EVENT_NATURES)) {
-                note(context, classifier, 'gufo-no-counterpart',
+                note(context, classifier, 'no-counterpart',
                     'gUFO has no rigidity classification for event types; the anti-rigidity is omitted.');
             }
             continue;
         }
         if (context.datatypePlan.reified.has(classifier)) {
             context.graph.add(subject, 'rdf:type', 'owl:Class');
-            context.graph.add(subject, 'rdf:type', 'gufo:AbstractIndividualType');
-            context.graph.add(subject, 'rdfs:subClassOf', 'gufo:QualityValue');
+            if (context.gufo) {
+                context.graph.add(subject, 'rdf:type', 'gufo:AbstractIndividualType');
+                context.graph.add(subject, 'rdfs:subClassOf', 'gufo:QualityValue');
+            }
             for (const specialization of classifier.specializes) {
                 const target = specialization.ref;
                 if (target && (isClassDeclaration(target) || context.datatypePlan.reified.has(target))) {
                     context.graph.add(subject, 'rdfs:subClassOf', context.termOfClassifier(target));
                 } else if (target) {
-                    note(context, classifier, 'gufo-datatype-specialization-not-expressible',
+                    note(context, classifier, 'datatype-specialization-not-expressible',
                         `The specialization of "${classifier.name}" by "${target.name}" is not expressible as an OWL datatype axiom.`);
                 }
             }
@@ -1293,7 +1417,7 @@ function emitClassifiers(context: EmitContext, classifiers: readonly (ClassDecla
             context.graph.add(subject, 'rdf:type', 'rdfs:Datatype');
             context.graph.add(subject, 'owl:equivalentClass', 'rdfs:Literal');
             if (classifier.specializes.length > 0) {
-                note(context, classifier, 'gufo-datatype-specialization-not-expressible',
+                note(context, classifier, 'datatype-specialization-not-expressible',
                     `Literal datatype specializations of "${classifier.name}" are omitted.`);
             }
         }
@@ -1344,7 +1468,7 @@ function emitGeneralizationSets(context: EmitContext): void {
     for (const genset of context.gensets) {
         context.enter(genset.$container);
         if (context.options.documentation?.(genset)) {
-            note(context, genset, 'gufo-no-counterpart',
+            note(context, genset, 'no-counterpart',
                 `Documentation on generalization set "${genset.name}" has no RDF resource to annotate.`);
         }
         const general = genset.general.ref;
@@ -1375,7 +1499,7 @@ function emitGeneralizationSets(context: EmitContext): void {
                 }
             }
             if (genset.disjoint || genset.complete) {
-                note(context, genset, 'gufo-no-counterpart',
+                note(context, genset, 'no-counterpart',
                     'OWL has no accumulated-reading counterpart for a disjoint or complete set of relations.');
             }
         }
@@ -1392,8 +1516,7 @@ function emitGeneralizationSets(context: EmitContext): void {
             }
             const partitions = genset.disjoint && genset.complete;
             context.categorizations.push({ higher: categorizer, base: general, partitions, pkg: genset.$container });
-            context.graph.add(categorizerTerm, partitions ? 'gufo:partitions' : 'gufo:categorizes',
-                context.termOfClassifier(general));
+            context.graph.add(categorizerTerm, categorizationPredicate(context, partitions), context.termOfClassifier(general));
         }
     }
 }
@@ -1416,15 +1539,15 @@ function emitGensetDisjointness(
     if (!omitted && specifics.length >= 2) {
         context.graph.addAnonymous(['rdf:type', 'owl:AllDisjointClasses'],
             ['owl:members', collection(specifics.map(context.termOfClassifier).sort(lexicalCompare))]);
-        sound.forEach(([one, two]) => context.disjointPairs.set(pairKey(context, one, two), 'list'));
+        sound.forEach(([one, two]) => stateDisjoint(context, one, two, 'list'));
     } else {
         for (const [one, two] of sound) {
             context.graph.add(context.termOfClassifier(one), 'owl:disjointWith', context.termOfClassifier(two));
-            context.disjointPairs.set(pairKey(context, one, two), 'pair');
+            stateDisjoint(context, one, two, 'pair');
         }
     }
     if (omitted) {
-        note(context, genset, 'gufo-disjointness-not-expressible',
+        note(context, genset, 'disjointness-not-expressible',
             `Some pairs in "${genset.name}" can hold at different times, so their disjointness is omitted${context.options.snapshot ? '; the snapshot layer states it' : ''}.`);
         // At one instant no two of them hold of one individual (section 18).
         if (context.options.snapshot) {
@@ -1455,26 +1578,28 @@ function emitAttribute(context: EmitContext, owner: Classifier, attribute: Attri
         : context.termOfClassifier(target);
     context.graph.add(subject, 'rdfs:range', range);
     const superproperties = attributeSuperproperties(owner, attribute, target, primitive, context.datatypePlan);
-    for (const superproperty of superproperties) context.graph.add(subject, 'rdfs:subPropertyOf', superproperty);
-    if (timePoint && superproperties.length === 0 && (target.name === 'date' || target.name === 'datetime')) {
+    if (context.gufo) for (const superproperty of superproperties) context.graph.add(subject, 'rdfs:subPropertyOf', superproperty);
+    if (!context.gufo) {
+        // Nothing of gUFO's to fit or to miss.
+    } else if (timePoint && superproperties.length === 0 && (target.name === 'date' || target.name === 'datetime')) {
         const natures = isClassDeclaration(owner) ? possibleNaturesOf(owner) : undefined;
         if (natures && natures.size > 0 && !only(natures, CONCRETE_NATURES)) {
-            note(context, attribute, 'gufo-alignment-dropped',
+            note(context, attribute, 'alignment-dropped',
                 `The time-point property "${attribute.name}" does not fit gUFO's concrete-individual domain.`);
         }
     } else if (timePoint && target.name === 'time') {
-        note(context, attribute, 'gufo-no-counterpart', 'gUFO has no time-only begin or end property.');
+        note(context, attribute, 'no-counterpart', 'gUFO has no time-only begin or end property.');
     } else if (!timePoint && superproperties.length === 0 && isClassDeclaration(owner)) {
         const natures = possibleNaturesOf(owner);
         if (natures && natures.size > 0 && !only(natures, CONCRETE_NATURES)) {
-            note(context, attribute, 'gufo-alignment-dropped',
+            note(context, attribute, 'alignment-dropped',
                 `The value property "${attribute.name}" does not fit gUFO's concrete-individual domain.`);
         }
     }
     if (attribute.isOrdered || attribute.isDerived) {
         const unsupported = [attribute.isOrdered ? 'ordered' : '', attribute.isDerived ? 'derived' : '']
             .filter(Boolean).join(' and ');
-        note(context, attribute, 'gufo-no-counterpart',
+        note(context, attribute, 'no-counterpart',
             `${unsupported} has no OWL counterpart.`);
     }
     emitDocumentation(context, attribute, subject, attribute.name);
@@ -1512,22 +1637,21 @@ function attributeSuperproperties(
 function emitRelations(context: EmitContext): void {
     for (const relation of context.relations) {
         context.enter(packageOfRelation(relation));
-        if (relation.stereotype === 'instantiation') {
-            if (relation.name) note(context, relation, 'gufo-no-counterpart',
-                `Named @instantiation relation "${relation.name}" does not become an OWL property.`);
-            continue;
-        }
         const plan = context.relationPlans.get(relation);
         if (!plan) continue;
         if (!plan.writable) {
-            note(context, relation, 'gufo-no-counterpart', 'An OWL property cannot have literals as its subjects.');
+            note(context, relation, 'no-counterpart', relation.stereotype === 'instantiation'
+                ? `An OWL property cannot have literals as its subjects, and "${plan.source.name}" is a literal datatype, `
+                    + 'not an OWL class a type of types could categorize or have as an instance: neither the property '
+                    + 'of this instantiation nor what it says of the two types is written.'
+                : 'An OWL property cannot have literals as its subjects.');
             continue;
         }
         const subject = context.termForIri(plan.iri);
         context.graph.add(subject, 'rdf:type', plan.object ? 'owl:ObjectProperty' : 'owl:DatatypeProperty');
         context.graph.add(subject, 'rdfs:domain', context.termOfClassifier(plan.source));
         context.graph.add(subject, 'rdfs:range', rangeTerm(context, plan.target));
-        if ((relation.stereotype === 'material' || relation.stereotype === 'comparative') && plan.object) {
+        if (context.gufo && (relation.stereotype === 'material' || relation.stereotype === 'comparative') && plan.object) {
             context.graph.add(subject, 'rdf:type', relation.stereotype === 'material'
                 ? 'gufo:MaterialRelationshipType' : 'gufo:ComparativeRelationshipType');
             // The relationship type, as an individual, points at the aspect
@@ -1539,18 +1663,21 @@ function emitRelations(context: EmitContext): void {
         const alignment = relationAlignment(relation, plan.source, plan.target);
         if (alignment.property) {
             if (alignmentFits(alignment, plan.source, plan.target)) {
-                context.graph.add(subject, 'rdfs:subPropertyOf', alignment.direct
+                // Recorded in both exports, since it decides which chains
+                // OWL 2 DL allows; written only in the gUFO export.
+                context.alignedEdges.push([subject, `gufo:${alignment.property}`]);
+                if (context.gufo) context.graph.add(subject, 'rdfs:subPropertyOf', alignment.direct
                     ? `gufo:${alignment.property}` : blank(['owl:inverseOf', `gufo:${alignment.property}`]));
-            } else {
-                note(context, relation, 'gufo-alignment-dropped',
+            } else if (context.gufo) {
+                note(context, relation, 'alignment-dropped',
                     `The ends of this relation do not fit gufo:${alignment.property}; the alignment is omitted.`);
             }
         }
-        if (relation.stereotype === 'change') {
-            note(context, relation, 'gufo-no-counterpart', '@change has no gUFO superproperty.');
+        if (context.gufo && relation.stereotype === 'change') {
+            note(context, relation, 'no-counterpart', '@change has no gUFO superproperty.');
         }
-        if (['structural', 'temporal', 'participational'].includes(relation.stereotype ?? '')) {
-            note(context, relation, 'gufo-no-counterpart',
+        if (context.gufo && ['structural', 'temporal', 'participational'].includes(relation.stereotype ?? '')) {
+            note(context, relation, 'no-counterpart',
                 `gUFO does not preserve the @${relation.stereotype} event-parthood distinction.`);
         }
         if (relation.specializes?.ref) {
@@ -1564,7 +1691,7 @@ function emitRelations(context: EmitContext): void {
             if (inverse?.writable && plan.object && inverse.object) {
                 context.graph.add(subject, 'owl:inverseOf', context.termForIri(inverse.iri));
             } else if (inverse?.writable) {
-                note(context, relation, 'gufo-reverse-data-end-not-expressible',
+                note(context, relation, 'reverse-data-end-not-expressible',
                     'OWL has no inverse data properties.');
             }
         }
@@ -1765,6 +1892,11 @@ function emitParticipationUpward(context: EmitContext): void {
             // Already said by a mandatory participation in it, or in something narrower.
             if (direct.some(event => isSameOrSpecializes(event, whole))) continue;
             context.enter(participant.$container);
+            if (!context.gufo) {
+                note(context, relation, 'no-counterpart',
+                    `That a ${participant.name} took part in a ${whole.name}, having taken part in a part of one, is not exported: no single property of the model is the participation meant.`);
+                continue;
+            }
             context.graph.add(context.termOfClassifier(participant), 'rdfs:subClassOf',
                 restriction('gufo:participatedIn', whole, 1));
         }
@@ -1784,6 +1916,11 @@ function emitParticipationUpward(context: EmitContext): void {
             !participants.some(other => other !== each && isSameOrSpecializes(other, each)));
         context.enter(step.whole.$container);
         for (const participant of narrowest) {
+            if (!context.gufo) {
+                note(context, step.relation, 'no-counterpart',
+                    `That a ${step.whole.name} has at least ${step.partsPerWhole.lower} ${participant.name} participant${step.partsPerWhole.lower === 1 ? '' : 's'}, one per portion, is not exported: no single property of the model is the participation meant.`);
+                continue;
+            }
             context.graph.add(context.termOfClassifier(step.whole), 'rdfs:subClassOf',
                 restriction(blank(['owl:inverseOf', 'gufo:participatedIn']), participant, step.partsPerWhole.lower));
         }
@@ -1818,6 +1955,21 @@ function emitParticipationUpward(context: EmitContext): void {
  * section 3 holds.
  */
 function emitDerivationChains(context: EmitContext): void {
+    if (!context.gufo) {
+        // The gUFO export keeps a derivation as data, `gufo:isDerivedFrom`;
+        // the plain OWL export has only the chain, so where none is written
+        // the derivation is not exported at all.
+        for (const relation of context.relations) {
+            const plan = context.relationPlans.get(relation);
+            const ground = relation.derivedFrom[0]?.ref;
+            if (!ground || !plan?.writable || !plan.object
+                || (relation.stereotype !== 'material' && relation.stereotype !== 'comparative')) continue;
+            if (relation.stereotype === 'material' && relation.derivedFrom.length === 1) continue;
+            note(context, relation, 'no-counterpart', relation.stereotype === 'comparative'
+                ? `The derivation of this relation from "${ground.name}" is not exported: OWL has no axiom that reads a comparison off qualities.`
+                : 'The derivation of this relation is not exported: a property chain states one ground, and this relation names several.');
+        }
+    }
     const derived = context.relations.filter(relation => relation.stereotype === 'material' && relation.derivedFrom.length === 1);
     if (derived.length === 0) return;
     const { counted, upward } = propertyHierarchy(context);
@@ -1828,15 +1980,19 @@ function emitDerivationChains(context: EmitContext): void {
             || !isClassDeclaration(plan.source) || !isClassDeclaration(plan.target)) continue;
         const stereotypes = classifiesOnly(ground, 'relators') ? ['mediation']
             : classifiesOnly(ground, 'extrinsic-modes') ? ['characterization', 'externalDependence'] : undefined;
-        if (!stereotypes) continue;
+        if (!stereotypes) {
+            if (!context.gufo) note(context, relation, 'no-counterpart',
+                `The derivation of this relation from "${ground.name}" is not exported: no property chain runs through it.`);
+            continue;
+        }
         const dependences = context.relations.filter(candidate => getRelationSource(candidate) === ground
             && stereotypes.includes(candidate.stereotype ?? '') && context.relationPlans.get(candidate)?.writable);
         const reaching = (end: ClassDeclaration): Relation[] => dependences.filter(candidate => {
             const reached = candidate.target?.ref;
             return !!reached && isClassDeclaration(reached) && isSameOrSpecializes(end, reached);
         });
-        const withheld = (why: string): void => note(context, relation, 'gufo-derivation-chain-withheld',
-            `The chain through "${ground.name}" is not written: ${why}.`);
+        const withheld = (why: string): void => note(context, relation, 'derivation-chain-withheld',
+            `The chain through "${ground.name}" is not written: ${why}${context.gufo ? '' : ', so the derivation is not exported'}.`);
         const [fromSource, fromTarget] = [reaching(plan.source), reaching(plan.target)];
         if (fromSource.length !== 1 || fromTarget.length !== 1) {
             withheld(fromSource.length === 0 || fromTarget.length === 0
@@ -1859,7 +2015,10 @@ function emitDerivationChains(context: EmitContext): void {
             continue;
         }
         if ([...nonSimple].some(each => each.startsWith('gufo:'))) {
-            withheld('the property is under a gUFO property, which OWL 2 DL would then count as non-simple');
+            withheld(context.gufo
+                ? 'the property is under a gUFO property, which OWL 2 DL would then count as non-simple'
+                : 'the gUFO export places the property under a gUFO property, which OWL 2 DL would then count as '
+                    + 'non-simple, and both exports write the same chains');
             continue;
         }
         if (upward(first!).has(property) || upward(second!).has(property)) {
@@ -1897,6 +2056,9 @@ function propertyHierarchy(context: EmitContext): {
     const chained = new Set<string>();
     const COUNTS = new Set(['owl:cardinality', 'owl:minCardinality', 'owl:maxCardinality',
         'owl:qualifiedCardinality', 'owl:minQualifiedCardinality', 'owl:maxQualifiedCardinality']);
+    // The fitted gUFO superproperties, whether written or not: both exports
+    // decide alike (docs/owl-mapping.md, section 6).
+    for (const [property, superproperty] of context.alignedEdges) link(property, superproperty);
     for (const [subject, predicate, object] of context.groups.flatMap(group => [...group.graph.statements()])) {
         if (predicate === 'rdfs:subPropertyOf') link(namedProperty(subject), namedProperty(object));
         if (predicate === 'owl:inverseOf') {
@@ -2131,7 +2293,7 @@ function emitSnapshotBounds(context: EmitContext): void {
     for (const bound of context.snapshotBounds) {
         const property = namedProperty(bound.property);
         if (property && nonSimple.has(property)) {
-            note(context, bound.anchor, 'gufo-snapshot-bound-withheld',
+            note(context, bound.anchor, 'snapshot-bound-withheld',
                 `The snapshot layer does not state the upper bound ${bound.upper} either: ${property} is implied by a chain (section 9.2), and OWL 2 DL allows no cardinality restriction on a property that is.`);
             continue;
         }
@@ -2156,7 +2318,7 @@ function emitEndSubproperties(context: EmitContext, relation: Relation): void {
             if (specificExpression && generalExpression) {
                 context.graph.add(specificExpression, 'rdfs:subPropertyOf', generalExpression);
             } else {
-                note(context, end, 'gufo-reverse-data-end-not-expressible',
+                note(context, end, 'reverse-data-end-not-expressible',
                     `The ${kind} constraint needs an inverse data property, which OWL cannot express.`);
             }
             if (kind === 'redefines') emitRedefinedEndValues(context, end, generalEnd, generalExpression);
@@ -2185,7 +2347,7 @@ function emitRedefinedEndValues(
     if (!owner || !type || !generalOwner || !generalExpression || !generalPlan
         || type === getEndType(generalEnd)
         || isPrimitiveDatatype(type, context.datatypePlan) === generalPlan.object) {
-        note(context, end, 'gufo-no-counterpart',
+        note(context, end, 'no-counterpart',
             'OWL preserves the subproperty part of redefines, but not the replacement of the general end.');
         return;
     }
@@ -2194,10 +2356,10 @@ function emitRedefinedEndValues(
     if (sound) {
         context.graph.add(context.termOfClassifier(owner), 'rdfs:subClassOf', blank(['rdf:type', 'owl:Restriction'],
             ['owl:onProperty', generalExpression], ['owl:allValuesFrom', rangeTerm(context, type)]));
-        note(context, end, 'gufo-no-counterpart',
+        note(context, end, 'no-counterpart',
             `OWL preserves the subproperty part of redefines and that ${owner.name} reaches only ${type.name} through the general end, but not that the general end holds no other links.`);
     } else {
-        note(context, end, 'gufo-no-counterpart',
+        note(context, end, 'no-counterpart',
             `OWL preserves the subproperty part of redefines, but not the replacement of the general end. Not even the narrowed type: ${owner.name} may have held other links through the general end while it was not one, or before they changed${context.options.snapshot ? '; the snapshot layer states the narrowed type, which holds at any one instant' : ''}.`);
         if (context.options.snapshot) {
             context.snapshot.add(context.termOfClassifier(owner), 'rdfs:subClassOf', blank(['rdf:type', 'owl:Restriction'],
@@ -2235,7 +2397,7 @@ function emitRelationRestrictions(context: EmitContext, relation: Relation, plan
     } else {
         const bounds = boundsOf(relation.sourceCardinality);
         if (bounds.lower > 0 || Number.isFinite(bounds.upper) || relation.sourceMeta?.subsets || relation.sourceMeta?.redefines) {
-            note(context, relation, 'gufo-reverse-data-end-not-expressible',
+            note(context, relation, 'reverse-data-end-not-expressible',
                 'The source end of a data-property relation has no OWL property expression.');
         }
     }
@@ -2281,7 +2443,7 @@ function emitRestriction(
         }
     }
     if (Number.isFinite(bounds.upper) && !retainUpper) {
-        note(context, anchor, 'gufo-upper-bound-not-expressible',
+        note(context, anchor, 'upper-bound-not-expressible',
             `The upper bound ${bounds.upper} is not lifetime-wide and is omitted${context.options.snapshot ? '; the snapshot layer states it' : ''}.`);
         // At one instant it holds whatever changes (section 18).
         if (context.options.snapshot) {
@@ -2316,9 +2478,108 @@ function alignmentFits(alignment: Alignment, source: RelationEndTarget, target: 
     return (!expectedSource || only(writtenSource, expectedSource)) && (!expectedTarget || only(writtenTarget, expectedTarget));
 }
 
+/**
+ * `categorizes`, or `partitions` where the instances are disjoint and
+ * complete: gUFO's in the gUFO export, and the ontology's own in the plain
+ * OWL export (docs/owl-mapping.md, section 4).
+ */
+function categorizationPredicate(context: EmitContext, partitions: boolean): string {
+    if (context.gufo) return partitions ? 'gufo:partitions' : 'gufo:categorizes';
+    const vocabulary = context.categorizationVocabulary.get(context.group)!;
+    return context.termForIri(partitions ? vocabulary.partitions : vocabulary.categorizes);
+}
+
+/**
+ * Where the plain OWL export will state a categorization, by package, and
+ * the declaration it is first stated for -- decided before anything is
+ * written, so that the two properties are claimed with every other term.
+ * The same cases `emitGeneralizationSets` and `emitInstantiation` write.
+ */
+function categorizationAnchors(
+    gensets: readonly GeneralizationSet[], relations: readonly Relation[], plan: DatatypePlan
+): Map<Package, AstNode> {
+    const anchors = new Map<Package, AstNode>();
+    const add = (pkg: Package, node: AstNode): void => {
+        if (!anchors.has(pkg)) anchors.set(pkg, node);
+    };
+    for (const genset of gensets) {
+        const general = genset.general.ref;
+        const specifics = genset.specifics.map(ref => ref.ref).filter(Boolean);
+        if (!general || !isClassDeclaration(general) || specifics.length === 0) continue;
+        if (genset.categorizers.some(reference => reference.ref && isClassDeclaration(reference.ref))) add(genset.$container, genset);
+    }
+    for (const relation of relations) {
+        if (relation.stereotype !== 'instantiation') continue;
+        const base = getRelationSource(relation);
+        const higher = relation.target?.ref;
+        if (base && higher && isClassDeclaration(higher) && !higher.isPowerType && isOwlClass(base, plan)) {
+            add(packageOfRelation(relation), relation);
+        }
+    }
+    return anchors;
+}
+
+/** Whether a classifier is exported as an OWL class: a class, or a datatype with structure. */
+function isOwlClass(node: RelationEndTarget, plan: DatatypePlan): node is ClassDeclaration | Datatype | Enumeration {
+    return isClassDeclaration(node) || ((isDatatype(node) || isEnumeration(node)) && plan.reified.has(node));
+}
+
+/**
+ * Declares, in each ontology that categorizes, the plain OWL export's two
+ * categorization properties: its own, since nothing else would be shared
+ * without a vocabulary to share (docs/owl-mapping.md, section 4).
+ */
+function emitCategorizationVocabulary(context: EmitContext): void {
+    for (const [group, vocabulary] of context.categorizationVocabulary) {
+        const graph = group.graph;
+        const ontology = `<${group.ontology}>`;
+        const [categorizes, partitions] = [context.termForIri(vocabulary.categorizes), context.termForIri(vocabulary.partitions)];
+        graph.add(categorizes, 'rdf:type', 'owl:ObjectProperty');
+        graph.add(categorizes, 'rdfs:label', literal('categorizes'));
+        graph.add(categorizes, 'rdfs:comment', literal('A type of types categorizes a type when every instance of it '
+            + 'is a specialization of that type.'));
+        graph.add(categorizes, 'rdfs:isDefinedBy', ontology);
+        graph.add(partitions, 'rdf:type', 'owl:ObjectProperty');
+        graph.add(partitions, 'rdfs:subPropertyOf', categorizes);
+        graph.add(partitions, 'rdfs:label', literal('partitions'));
+        graph.add(partitions, 'rdfs:comment', literal('A type of types partitions a type when it categorizes it and '
+            + 'every instance of that type is an instance of exactly one of its instances.'));
+        graph.add(partitions, 'rdfs:isDefinedBy', ontology);
+    }
+}
+
+/**
+ * `xsd:date` and `xsd:time` are not in OWL 2's datatype map, and gUFO's own
+ * file is where the gUFO export got the declaration that keeps it in OWL 2
+ * DL. The plain OWL export declares them itself, in each document that uses
+ * them.
+ */
+function declareDatatypes(groups: readonly OntologyGroup[]): void {
+    for (const graph of groups.flatMap(group => [group.graph, group.snapshot])) {
+        const used = new Set<string>();
+        for (const term of graph.terms()) {
+            for (const datatype of ['xsd:date', 'xsd:time']) {
+                if (new RegExp(`(^|[\\s(\\[,;^])${datatype}(?![\\w.:-])`).test(term)) used.add(datatype);
+            }
+        }
+        for (const datatype of [...used].sort(lexicalCompare)) graph.add(datatype, 'rdf:type', 'rdfs:Datatype');
+    }
+}
+
 function emitInstantiation(context: EmitContext): void {
-    const specializationClosure = (base: ClassDeclaration): ClassDeclaration[] =>
-        context.classes.filter(candidate => candidate === base || collectAncestors(candidate).has(base));
+    // A class's specializations, and a datatype's that are classes too:
+    // what a powertype has as instances (section 7).
+    const specializationClosure = (base: ClassDeclaration | Datatype | Enumeration): Array<ClassDeclaration | Datatype | Enumeration> => {
+        if (isClassDeclaration(base)) return context.classes.filter(candidate => candidate === base || collectAncestors(candidate).has(base));
+        const found: Array<Datatype | Enumeration> = [base];
+        for (let index = 0; index < found.length; index++) {
+            for (const candidate of context.datatypes) {
+                if (!found.includes(candidate) && context.datatypePlan.reified.has(candidate)
+                    && candidate.specializes.some(reference => reference.ref === found[index])) found.push(candidate);
+            }
+        }
+        return found;
+    };
     for (const base of context.classes) {
         const declared = base.instanceOf?.ref;
         if (declared) {
@@ -2327,22 +2588,27 @@ function emitInstantiation(context: EmitContext): void {
             if (isClassDeclaration(declared)) recordInstance(context, declared, base);
         }
     }
+    // What an instantiation says of the two types, beside the property that
+    // relates an instance of the base to the type it instantiates (section 7).
+    // A literal datatype is not an OWL class, and `emitRelations` says why
+    // neither is written for one.
     for (const relation of context.relations.filter(relation => relation.stereotype === 'instantiation')) {
         const base = getRelationSource(relation);
         const higher = relation.target?.ref;
-        if (!base || !higher || !isClassDeclaration(base) || !isClassDeclaration(higher)) continue;
+        if (!base || !higher || !isClassDeclaration(higher) || !isOwlClass(base, context.datatypePlan)) continue;
         context.enter(packageOfRelation(relation));
         if (higher.isPowerType) {
             for (const instance of specializationClosure(base)) {
                 context.graph.add(context.termOfClassifier(instance), 'rdf:type', context.termOfClassifier(higher));
             }
-            note(context, relation, 'gufo-no-counterpart',
-                'gUFO cannot state that future specializations are instances of an isPowerType classifier.');
+            note(context, relation, 'no-counterpart', context.gufo
+                ? 'gUFO cannot state that future specializations are instances of an isPowerType classifier.'
+                : 'OWL cannot state that future specializations are instances of an isPowerType classifier.');
         } else {
             const bounds = boundsOf(relation.targetCardinality);
             const partitions = bounds.lower === 1 && bounds.upper === 1;
             context.graph.add(context.termOfClassifier(higher),
-                partitions ? 'gufo:partitions' : 'gufo:categorizes', context.termOfClassifier(base));
+                categorizationPredicate(context, partitions), context.termOfClassifier(base));
             context.categorizations.push({ higher, base, partitions, pkg: packageOfRelation(relation) });
         }
     }
@@ -2372,6 +2638,107 @@ function recordInstance(context: EmitContext, higher: ClassDeclaration, instance
 
 function pairKey(context: EmitContext, one: ClassDeclaration, two: ClassDeclaration): string {
     return [context.termOfClassifier(one), context.termOfClassifier(two)].sort(lexicalCompare).join(' ');
+}
+
+/** Records a pair the ontology being written states disjoint, and how. */
+function stateDisjoint(context: EmitContext, one: ClassDeclaration, two: ClassDeclaration, how: 'list' | 'pair'): void {
+    const key = pairKey(context, one, two);
+    context.disjointPairs.set(key, how);
+    const stated = context.statedDisjoint.get(context.group) ?? new Set<string>();
+    context.statedDisjoint.set(context.group, stated);
+    stated.add(key);
+}
+
+/**
+ * What the gUFO export gets from gUFO's disjoint nature classes, the plain
+ * OWL export states directly: two classes whose natures have nothing in
+ * common share no instance (docs/owl-mapping.md, section 5). Only the nature
+ * clause of `cannotShareInstances`: its declared lineage disjointness may
+ * hold of phases a life passes through, which section 3 withholds.
+ *
+ * Each ontology states the pairs of its own classes, and of one of its own
+ * with one it imports, transitively; nothing about two classes of other
+ * ontologies, which would make its axioms depend on what else is exported.
+ * And only the minimal pairs: none that an axiom the ontology can see
+ * already separates through the two classes' ancestors. Ancestors come
+ * first, so that the axiom lands as high as it can, and a class that
+ * narrows its supertype's natures is still compared on its own --
+ * `category Agent of functional-complexes` is disjoint with a
+ * `category Group of collectives` beneath a `Thing` of both.
+ */
+function emitNatureDisjointness(context: EmitContext): void {
+    const groupOfClass = new Map<ClassDeclaration, OntologyGroup>();
+    for (const group of context.groups) {
+        for (const classifier of context.classes) if (group.packages.includes(classifier.$container)) groupOfClass.set(classifier, group);
+    }
+    const visibleFrom = new Map<OntologyGroup, OntologyGroup[]>();
+    for (const group of context.groups) {
+        const units = group.unit ? closureOf(group.unit) : undefined;
+        visibleFrom.set(group, context.groups.filter(other => other === group || (!!units && !!other.unit && units.has(other.unit))));
+    }
+    // Dependencies first, so that what an import states is known to the
+    // ontologies that import it.
+    const ordered: OntologyGroup[] = [];
+    const visit = (group: OntologyGroup, path: Set<OntologyGroup>): void => {
+        if (ordered.includes(group) || path.has(group)) return;
+        path.add(group);
+        for (const other of visibleFrom.get(group)!) if (other !== group) visit(other, path);
+        path.delete(group);
+        ordered.push(group);
+    };
+    context.groups.forEach(group => visit(group, new Set()));
+
+    const depths = new Map<ClassDeclaration, number>();
+    const depth = (classifier: ClassDeclaration): number => {
+        let found = depths.get(classifier);
+        if (found === undefined) {
+            depths.set(classifier, 0);
+            found = Math.max(-1, ...getDirectGeneralizations(classifier).map(depth)) + 1;
+            depths.set(classifier, found);
+        }
+        return found;
+    };
+    const lineage = (classifier: ClassDeclaration): ClassDeclaration[] => [classifier, ...collectAncestors(classifier)];
+
+    for (const group of ordered) {
+        const visible = visibleFrom.get(group)!;
+        const local = context.classes.filter(classifier => groupOfClass.get(classifier) === group);
+        const reachable = context.classes.filter(classifier => visible.includes(groupOfClass.get(classifier)!));
+        const separated = (one: ClassDeclaration, two: ClassDeclaration): boolean => {
+            for (const above of lineage(one)) {
+                for (const other of lineage(two)) {
+                    if (above === other) continue;
+                    const owner = groupOfClass.get(above);
+                    if (owner && owner === groupOfClass.get(other) && visible.includes(owner)
+                        && context.ultimateSortals.has(above) && context.ultimateSortals.has(other)) return true;
+                    const key = pairKey(context, above, other);
+                    if (visible.some(each => context.statedDisjoint.get(each)?.has(key))) return true;
+                }
+            }
+            return false;
+        };
+        const pairs: Array<[ClassDeclaration, ClassDeclaration]> = [];
+        const seen = new Set<string>();
+        for (const one of local) {
+            for (const two of reachable) {
+                if (one === two || !naturesExclude(one, two)) continue;
+                const key = pairKey(context, one, two);
+                if (seen.has(key)) continue;
+                seen.add(key);
+                pairs.push([one, two]);
+            }
+        }
+        pairs.sort(([a, b], [c, d]) => (depth(a) + depth(b)) - (depth(c) + depth(d))
+            || lexicalCompare(pairKey(context, a, b), pairKey(context, c, d)));
+        context.group = group;
+        context.graph = group.graph;
+        for (const [one, two] of pairs) {
+            if (separated(one, two)) continue;
+            const [first, second] = [one, two].map(context.termOfClassifier).sort(lexicalCompare);
+            group.graph.add(first!, 'owl:disjointWith', second!);
+            stateDisjoint(context, one, two, 'pair');
+        }
+    }
 }
 
 /** Whether "never both" is true of two classes under the accumulated reading (section 3). */
@@ -2450,13 +2817,13 @@ function emitPartitionDisjointness(context: EmitContext): void {
         if (everyPair) {
             context.graph.addAnonymous(['rdf:type', 'owl:AllDisjointClasses'],
                 ['owl:members', collection(members.map(context.termOfClassifier))]);
-            unstated.forEach(([one, two]) => context.disjointPairs.set(pairKey(context, one, two), 'list'));
+            unstated.forEach(([one, two]) => stateDisjoint(context, one, two, 'list'));
             continue;
         }
         for (const [one, two] of unstated) {
             context.graph.add(context.termOfClassifier(one), 'owl:disjointWith', context.termOfClassifier(two));
             context.graph.add(context.termOfClassifier(two), 'owl:disjointWith', context.termOfClassifier(one));
-            context.disjointPairs.set(pairKey(context, one, two), 'pair');
+            stateDisjoint(context, one, two, 'pair');
         }
     }
 }
@@ -2493,6 +2860,7 @@ function emitDirectSpecializations(context: EmitContext): void {
         }
     }
     for (const { higher, base, pkg } of context.categorizations) {
+        if (!isClassDeclaration(base)) continue;
         context.enter(pkg);
         for (const instance of context.categorizerInstances.get(higher) ?? []) {
             if (instance !== base && !getDirectGeneralizations(instance).includes(base)
@@ -2543,7 +2911,8 @@ function literal(value: string, language?: string): string {
     return language ? `${written}@${language}` : written;
 }
 
-function note(context: EmitContext, node: AstNode, code: string, message: string): void {
+function note(context: EmitContext, node: AstNode, condition: ExportCondition, message: string): void {
+    const code = exportCode(context.alignment, condition);
     const existing = context.diagnostics.find(entry => entry.code === code
         && entry.file === AstUtils.getDocument(node).uri.fsPath
         && entry.line === (node.$cstNode?.range.start.line ?? 0) + 1
@@ -2552,7 +2921,7 @@ function note(context: EmitContext, node: AstNode, code: string, message: string
         if (!existing.message.includes(message)) existing.message = `${existing.message} ${message}`;
         return;
     }
-    context.diagnostics.push(diagnostic(node, 'information', code, message));
+    context.diagnostics.push(diagnostic(context.alignment, node, 'information', condition, message));
 }
 
 function isLifetimeWide(classifier: Classifier): boolean {

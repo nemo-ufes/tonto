@@ -156,7 +156,7 @@ describe('the MCP server', () => {
             expect(tools).toEqual(expect.arrayContaining([
                 'tonto_guide', 'tonto_validate', 'tonto_repair', 'tonto_apply', 'tonto_complete',
                 'tonto_diff', 'tonto_digest', 'tonto_hold', 'tonto_rules', 'tonto_patterns',
-                'tonto_explain', 'tonto_format', 'tonto_ast', 'tonto_gufo', 'tonto_tables'
+                'tonto_explain', 'tonto_format', 'tonto_ast', 'tonto_gufo', 'tonto_owl', 'tonto_tables'
             ]));
             const resources = ((await client.call('resources/list')).result?.resources ?? []).map(one => one.uri);
             expect(resources).toEqual(['tonto://guide', 'tonto://rules', 'tonto://patterns', 'tonto://tables']);

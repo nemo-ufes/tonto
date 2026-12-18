@@ -39,7 +39,9 @@ describe('the tools agents call, defined once for every host', () => {
             expect(tool.description(VSCODE_CAPABILITIES).length, tool.name).toBeLessThan(600);
         }
         const declared = JSON.stringify(TOOLS.map(tool => ({ name: tool.name, description: tool.description(VSCODE_CAPABILITIES), input: tool.input })));
-        expect(declared.length).toBeLessThan(12_000);
+        // Raised from 12,000 for tonto_owl, the plain OWL export, whose input
+        // is tonto_gufo's: its description says only how it differs.
+        expect(declared.length).toBeLessThan(13_500);
     });
 
     test('answer in compact text, with the whole structure as data', async () => {
@@ -77,6 +79,15 @@ describe('the tools agents call, defined once for every host', () => {
         const written = await runTool('tonto_gufo', { paths: ['parts/core.tonto'], write: true }, host);
         expect(written.text).toMatch(/^Wrote 1 file:\n- shop\.ttl/);
         expect(readFileSync(join(workspace, 'shop.ttl'), 'utf8')).toContain('<https://example.org/shop> a owl:Ontology');
+        // The plain OWL export, beside it rather than over it.
+        const plain = await runTool('tonto_owl', { paths: ['shop.tonto'], write: true }, host);
+        expect(plain.text).toMatch(/^Wrote 1 file:\n- shop\.owl\.ttl/);
+        expect(plain.text).toContain('owl-no-ufo-semantics');
+        const turtle = readFileSync(join(workspace, 'shop.owl.ttl'), 'utf8');
+        expect(turtle).toContain('<https://example.org/shop> a owl:Ontology');
+        expect(turtle).not.toContain('gufo');
+        expect(readFileSync(join(workspace, 'shop.ttl'), 'utf8')).toContain('owl:imports <http://purl.org/nemo/gufo#>');
+        expect(TOOLS.find(tool => tool.name === 'tonto_owl')!.input.properties).not.toHaveProperty('directSpecializations');
     });
 
     test('fence the model text they return, so the text cannot end the fence', async () => {

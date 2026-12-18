@@ -164,6 +164,10 @@ ontology file. For an ontology without a `@namespace`, supply `namespaceIri`
 as its exact namespace (the same value as `/// @namespace`, including the
 final `#` or `/`).
 
+For OWL with no reference to gUFO, run **Tonto: Export to Plain OWL...**
+instead, or give an agent `tonto_owl`. It writes `<name>.owl.ttl` beside the
+ontology file, so both exports can sit side by side.
+
 ### 3. Use the Codex or Claude Code extension
 
 Codex and Claude Code do not consume tools registered through another
@@ -467,6 +471,10 @@ do arquivo salvo e `write`, e cada `.ttl` é gravado atomicamente ao lado do
 seu arquivo de ontologia. Para uma ontologia sem `@namespace`, forneça
 `namespaceIri` como a namespace exata (o mesmo valor de `/// @namespace`,
 inclusive o `#` ou `/` final).
+
+Para OWL sem referência à gUFO, execute **Tonto: Export to Plain OWL...**, ou
+peça a um agente `tonto_owl`. Ele grava `<nome>.owl.ttl` ao lado do arquivo de
+ontologia, de modo que as duas exportações podem ficar lado a lado.
 
 ### 3. Utilize a extensão Codex ou Claude Code
 

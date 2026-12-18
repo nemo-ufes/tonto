@@ -20,7 +20,9 @@ export function publicNames(pkg: Package): Array<{ node: AstNode; name: string }
         for (const relation of relations) {
             const source = getRelationSource(relation);
             const target = relation.target?.ref;
-            if (source && target && relation.stereotype !== 'instantiation') {
+            // An @instantiation is a property in both exports, so its name
+            // -- `Person.instantiatesPersonBySex`, when minted -- is one too.
+            if (source && target) {
                 names.push({ node: relation, name: `${source.name}.${relationPlainName(relation, source, target)}` });
             }
         }

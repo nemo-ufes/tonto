@@ -17,5 +17,5 @@ export * from './utils/relations.js';
 export { getEffectiveNatures } from './utils/natures.js';
 export type { EffectiveNatures, NatureOrigin } from './utils/natures.js';
 export { isUltimateSortal } from './validation/stereotype-model.js';
-export { generateGufo, validGufoNamespaceIri } from './gufo.js';
-export type { GufoDiagnostic, GufoFile, GufoOptions, GufoResult, GufoSeverity } from './gufo.js';
+export { EXPORT_CONDITIONS, exportCode, generateGufo, generatePlainOwl, validGufoNamespaceIri } from './gufo.js';
+export type { ExportAlignment, ExportCondition, GufoDiagnostic, GufoFile, GufoOptions, GufoResult, GufoSeverity } from './gufo.js';

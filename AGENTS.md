@@ -200,6 +200,7 @@ is the answer: 0 yes, 1 no.
     npx tonto ontologies                         # the workspace's ontologies
     npx tonto gufo model.tonto                   # its ontology's Turtle, to stdout
     npx tonto gufo model.tonto --write           # <name>.ttl beside its ontology file
+    npx tonto owl model.tonto --write            # <name>.owl.ttl: plain OWL, no gUFO
 
 `--write` puts each ontology's Turtle where the editor's export does, beside
 its ontology file, whichever of its files was named. For one ontology whose
@@ -213,6 +214,14 @@ hold at one instant, and SHACL shapes that check a graph of current state
 against them. Each ontology is exported as its own document; nothing joins
 several. These tags belong only above the `ontology` header: on a package
 they are ignored with `ontology-tag-not-on-header`.
+
+`tonto owl` is the plain OWL export: the same ontology with no reference to
+gUFO, for readers that do not load it, taking the same options except
+`--direct-specializations`. It keeps the classes, properties, bounds and
+chains, states the disjointness of natures directly, and writes each
+ontology's own `categorizes` and `partitions`; it loses the stereotypes, and
+says so once per ontology (`owl-no-ufo-semantics`). docs/owl-mapping.md is
+the full account.
 
 Format before handing work back, so diffs stay small. Read the AST when the
 question is about structure -- what a model declares, what it is missing --
@@ -235,7 +244,7 @@ place.
 
 `packages/mcp` exposes the same things as tools. They are defined once, in
 `packages/language/src/tools.ts`, and VS Code's language-model tools are the
-same twenty. Start it with a workspace
+same twenty-one. Start it with a workspace
 directory if the model has `import`s:
 
     npx tonto-mcp /path/to/models
@@ -265,6 +274,7 @@ protocol at all.
 | `tonto_format` | the model laid out canonically |
 | `tonto_ast` | the parsed model as JSON, `///` documentation included |
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
+| `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |
 | `tonto_new` | start a one-file ontology, or add a package to one with its bundle entry |
 | `tonto_split` | split a saved one-file ontology into its ontology file and package file |
@@ -275,7 +285,8 @@ protocol at all.
 file paths, `write` atomically regenerates each ontology's `<name>.ttl` beside
 its ontology file, as the editor's export does, and `outDir` writes them into
 one workspace-relative directory instead; it never writes draft `source` or
-outside the configured workspace.
+outside the configured workspace. `tonto_owl` does the same with
+`<name>.owl.ttl`.
 
 `tonto_validate` takes source as a string, so a draft that has never been
 written to disk can be checked. Four resources carry the reading rather than
@@ -509,8 +520,12 @@ Codex has no equivalent.
 
 ### Export formats
 
-The gUFO export (`packages/language/src/gufo.ts`) is the available output
-format. Shared export writing is implemented once: an export returns
+Two formats are available, both written by one generator,
+`packages/language/src/gufo.ts`: the gUFO export, and the plain OWL export,
+which is the same ontology with each gUFO-only emission point guarded
+(`alignment: 'plain-owl'`) rather than the graph filtered afterwards. What
+both report is one list, `EXPORT_CONDITIONS`, prefixed `gufo-` or `owl-`.
+Shared export writing is implemented once: an export returns
 `ExportedFile`s -- the ontology, `<name>.<extension>`, the content and the
 ontology file it came from -- and `writeBeside` / `writeInto`
 (`packages/language/src/exports.ts`) write them, beside each ontology file or
@@ -520,8 +535,8 @@ model and writes beside each ontology file; a format adds only what is its
 own, as `gufo-export.ts` adds the namespace prompt. A new format follows the
 same rule (docs/ontology-publication.md, section 11), offers `--write` on its
 command and `write` in its MCP tool, and is named by its format in prose --
-"the gUFO export" -- so that no sentence about one format reads as being
-about all of them.
+"the gUFO export", "the plain OWL export" -- so that no sentence about one
+format reads as being about all of them.
 
 ### Refactorings, beside the repairs
 

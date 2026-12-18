@@ -160,9 +160,14 @@ export interface GufoCliOptions {
     directSpecializations?: boolean;
     snapshot?: boolean;
     outDir?: string;
+    /** The plain OWL export (docs/owl-mapping.md) rather than the gUFO export. */
+    plain?: boolean;
 }
 
-/** Exports a checked model as the deterministic Turtle mapping in docs/gufo-mapping.md. */
+/**
+ * Exports a checked model as the deterministic Turtle mapping in
+ * docs/gufo-mapping.md, or -- `tonto owl` -- as plain OWL, docs/owl-mapping.md.
+ */
 export async function gufo(paths: string[], options: GufoCliOptions): Promise<number> {
     const stdin = paths.includes('-');
     const targets = paths.length > 0 ? paths : ['.'];
@@ -172,19 +177,19 @@ export async function gufo(paths: string[], options: GufoCliOptions): Promise<nu
     const session = new TontoSession({ workspace: roots.length > 0 ? roots : undefined,
         locations: options.locations, publication: options.publication });
     let result: GufoResult;
+    const exportOptions = {
+        namespaceIri: options.namespaceIri, directSpecializations: options.directSpecializations, snapshot: options.snapshot,
+        alignment: options.plain ? 'plain-owl' as const : 'gufo' as const
+    };
     if (stdin) {
-        result = await session.gufoText(await readStdin(), {
-            namespaceIri: options.namespaceIri, directSpecializations: options.directSpecializations, snapshot: options.snapshot
-        }, 'stdin');
+        result = await session.gufoText(await readStdin(), exportOptions, 'stdin');
     } else {
         const files = collectFiles(targets);
         if (files.length === 0) {
             process.stderr.write('no .tonto files found\n');
             return 1;
         }
-        result = await session.gufoFiles(files, {
-            namespaceIri: options.namespaceIri, directSpecializations: options.directSpecializations, snapshot: options.snapshot
-        });
+        result = await session.gufoFiles(files, exportOptions);
     }
 
     const root = process.cwd();
@@ -655,7 +660,7 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
     --workspace=<dir>        workspace cache/configuration root
     --json                   report retrieved and reused locations
 
-  check/gufo options:
+  check/gufo/owl options:
     --publication            check/export the unmapped publication model
     --locations=<json>       URL-to-location mappings overriding tonto.json
 
@@ -700,6 +705,10 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              disjointness that hold at one instant, and SHACL
                              shapes that check a graph of current state
                              (needs --write, --out-dir or --json)
+  tonto owl [paths...]       export the same ontologies as plain OWL, with no
+                             reference to gUFO: <name>.owl.ttl beside each
+                             ontology file with --write; takes the options
+                             of tonto gufo but --direct-specializations
   tonto explain <a> <b>      may a stereotype specialize another? what does an
                              association relate? -- answered from the tables
   tonto patterns [name]      the modeling patterns, each a model that validates
@@ -790,13 +799,16 @@ async function dispatch(argv: string[]): Promise<number> {
     if (command === 'ast') {
         return ast(rest);
     }
-    if (command === 'gufo') {
+    if (command === 'gufo' || command === 'owl') {
         const flags = new Set(rest.filter(argument => argument.startsWith('--')));
         const namespaceFlag = [...flags].find(flag => flag.startsWith('--namespace-iri='));
         const outFlag = [...flags].find(flag => flag.startsWith('--out='));
         const outDirFlag = [...flags].find(flag => flag.startsWith('--out-dir='));
         const workspaceFlag = [...flags].find(flag => flag.startsWith('--workspace='));
-        const unknown = [...flags].filter(flag => !['--json', '--isolated', '--direct-specializations', '--snapshot', '--publication', '--write'].includes(flag)
+        // gufoshapes reads only the gUFO export.
+        const known = ['--json', '--isolated', '--snapshot', '--publication', '--write',
+            ...command === 'gufo' ? ['--direct-specializations'] : []];
+        const unknown = [...flags].filter(flag => !known.includes(flag)
             && !flag.startsWith('--locations=')
             && flag !== namespaceFlag && flag !== outFlag
             && flag !== outDirFlag && flag !== workspaceFlag);
@@ -826,7 +838,8 @@ async function dispatch(argv: string[]): Promise<number> {
             write: flags.has('--write'),
             out: outFlag?.slice('--out='.length),
             outDir: outDirFlag?.slice('--out-dir='.length),
-            workspace: workspaceFlag?.slice('--workspace='.length)
+            workspace: workspaceFlag?.slice('--workspace='.length),
+            plain: command === 'owl'
         });
     }
     if (command === 'ontologies') {
