@@ -310,10 +310,15 @@ try {
                 { what: 'no one linked to Man', facts: ':ana a :Woman ; :Person.hasSex :Woman .', conforms: false },
                 { what: 'people typed but not linked', facts: ':ana a :Woman .\n:bob a :Man .', conforms: false }
             ];
+            // Merged with the ontology rather than given as pySHACL's ontology
+            // graph, which does not pass on that Man, a class, is also an
+            // instance of PersonBySex -- and the shapes' own comment asks for
+            // the graph validated together with the ontologies.
+            const ontology = readFileSync(core, 'utf8');
             for (const graph of graphs) {
                 const data = join(work, `${stem}-data-${graphs.indexOf(graph)}.ttl`);
-                writeFileSync(data, `@prefix : <${namespace}> .\n${graph.facts}\n`);
-                const run = spawnSync(pyshacl, ['-s', shapesFile, '-e', core, '-i', 'rdfs', data], { encoding: 'utf8' });
+                writeFileSync(data, `${ontology}\n@prefix : <${namespace}> .\n${graph.facts}\n`);
+                const run = spawnSync(pyshacl, ['-s', shapesFile, '-i', 'rdfs', data], { encoding: 'utf8' });
                 if (run.status !== (graph.conforms ? 0 : 1)) {
                     throw new Error(`A graph with ${graph.what} ${run.status === 0 ? 'conforms' : 'does not conform'} to the ${format.name} shapes:\n${run.stdout}${run.stderr}`);
                 }
