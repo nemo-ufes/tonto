@@ -692,8 +692,9 @@ function exportTool(alignment: ExportAlignment): ToolDefinition {
             ? 'Use to preview or regenerate an ontology\'s gUFO-aligned OWL: its Turtle, one document per ontology, or '
                 + 'nothing when the model has an error. With paths, write puts each <name>.ttl beside its ontology file, '
                 + 'as the editor\'s gUFO export does; outDir puts them in one workspace directory.'
-            : 'Use for the same ontology as plain OWL, with no reference to gUFO, for readers that do not load it. As '
-                + 'tonto_gufo, with <name>.owl.ttl written beside its ontology file.')
+            : 'Use to preview or regenerate an ontology as plain OWL, with no reference to gUFO: its Turtle, one '
+                + 'document per ontology, or nothing when the model has an error. With paths, write puts each '
+                + '<name>.owl.ttl beside its ontology file; outDir puts them in one workspace directory.')
             + ' Edit the .tonto source, never the Turtle.'
             + (host.filesByDefault ? ` With neither source nor paths, ${host.filesByDefault}.` : ''),
         input: {

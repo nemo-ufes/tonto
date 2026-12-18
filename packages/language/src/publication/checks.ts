@@ -1,14 +1,16 @@
 import { AstUtils } from 'langium';
 import type { AstNode, ValidationAcceptor } from 'langium';
-import type { Model, Package } from '../generated/ast.js';
+import type { Datatype, Enumeration, Model, Package, RelationEndTarget } from '../generated/ast.js';
 import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isOntologyBody, isPackage } from '../generated/ast.js';
 import { getRelationSource } from '../utils/relations.js';
-import { relationPlainName } from '../gufo.js';
-import { ownerOf } from './workspace.js';
+import { literalDatatypeTest, relationPlainName } from '../gufo.js';
+import { closureOf, ownerOf } from './workspace.js';
 import type { OntologyUnit } from './workspace.js';
 
 /** The public identifier space is independent of package visibility and RDF configuration. */
-export function publicNames(pkg: Package): Array<{ node: AstNode; name: string }> {
+export function publicNames(
+    pkg: Package, isLiteral: (node: RelationEndTarget) => boolean
+): Array<{ node: AstNode; name: string }> {
     const names: Array<{ node: AstNode; name: string }> = [];
     for (const declaration of pkg.declarations) {
         if (isClassDeclaration(declaration) || isDatatype(declaration) || isEnumeration(declaration)) {
@@ -20,9 +22,11 @@ export function publicNames(pkg: Package): Array<{ node: AstNode; name: string }
         for (const relation of relations) {
             const source = getRelationSource(relation);
             const target = relation.target?.ref;
-            // An @instantiation is a property in both exports, so its name
-            // -- `Person.instantiatesPersonBySex`, when minted -- is one too.
-            if (source && target) {
+            // A relation's name is claimed where a property is written for
+            // it: an @instantiation's as well, `Person.instantiatesPersonBySex`
+            // when minted, but not one from a literal datatype, which neither
+            // export writes.
+            if (source && target && !isLiteral(source)) {
                 names.push({ node: relation, name: `${source.name}.${relationPlainName(relation, source, target)}` });
             }
         }
@@ -37,6 +41,7 @@ export function publicNames(pkg: Package): Array<{ node: AstNode; name: string }
  */
 interface OntologySummary {
     names: Map<string, Array<{ node: AstNode; name: string }>>;
+    isLiteral: (node: RelationEndTarget) => boolean;
     packages: Map<string, Package[]>;
 }
 const summaries = new WeakMap<OntologyUnit, OntologySummary>();
@@ -44,11 +49,17 @@ const summaries = new WeakMap<OntologyUnit, OntologySummary>();
 function summaryOf(unit: OntologyUnit): OntologySummary {
     let summary = summaries.get(unit);
     if (summary) return summary;
+    // The datatypes of the ontology and what it imports, as the export plans
+    // them: a relation may start at an imported datatype, and one specializing
+    // a structured datatype is reified with it, and so is not a literal.
+    const isLiteral = literalDatatypeTest([...closureOf(unit)].flatMap(each => each.packages)
+        .flatMap(pkg => pkg.declarations)
+        .filter((node): node is Datatype | Enumeration => isDatatype(node) || isEnumeration(node)));
     const names = new Map<string, Array<{ node: AstNode; name: string }>>();
-    for (const entry of unit.packages.flatMap(publicNames)) names.set(entry.name, [...names.get(entry.name) ?? [], entry]);
+    for (const entry of unit.packages.flatMap(pkg => publicNames(pkg, isLiteral))) names.set(entry.name, [...names.get(entry.name) ?? [], entry]);
     const packages = new Map<string, Package[]>();
     for (const pkg of unit.packages) if (pkg.name) packages.set(pkg.name, [...packages.get(pkg.name) ?? [], pkg]);
-    summary = { names, packages };
+    summary = { names, isLiteral, packages };
     summaries.set(unit, summary);
     return summary;
 }
@@ -57,7 +68,7 @@ export function checkOntologyIdentifiers(pkg: Package, accept: ValidationAccepto
     const unit = ownerOf(pkg);
     if (!unit) return;
     const summary = summaryOf(unit);
-    for (const entry of publicNames(pkg)) {
+    for (const entry of publicNames(pkg, summary.isLiteral)) {
         const earlier = summary.names.get(entry.name)?.find(other => other.node !== entry.node);
         if (!earlier) continue;
         const otherPackage = AstUtils.getContainerOfType(earlier.node, isPackage)!;

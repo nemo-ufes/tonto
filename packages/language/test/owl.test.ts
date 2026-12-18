@@ -330,6 +330,23 @@ describe('instantiation, in both exports', () => {
         expect(reported.map(entry => entry.code)).toContain('namespace-member-clash');
     });
 
+    test('claims its minted name only where a property is written for it', async () => {
+        // Within one ontology a literal datatype has no attribute to clash
+        // with -- one would make it structured -- so the attribute is that of
+        // another ontology's class of the same name.
+        const root = workspace({
+            'a.tonto': '/// @namespace https://example.org/a#\nontology a\ndatatype Code\nkind Thing\n',
+            'b.tonto': '/// @namespace https://example.org/b#\nontology b\nimport a from <a.tonto>\n'
+                + 'type CodeKind\ntype ThingKind\n'
+                + 'kind Code {\n    instantiatesCodeKind: string\n}\nkind Thing {\n    instantiatesThingKind: string\n}\n'
+                + '@instantiation relation a.Code [*] -- [1] CodeKind\n@instantiation relation a.Thing [*] -- [1] ThingKind\n'
+        });
+        const reported = await new TontoSession({ workspace: [root] }).validateFiles([join(root, 'b.tonto')]);
+        const clashes = reported.filter(entry => entry.code === 'namespace-member-clash').map(entry => entry.message);
+        expect(clashes.length).toBeGreaterThan(0);
+        expect(clashes.every(message => message.includes('"Thing.instantiatesThingKind"'))).toBe(true);
+    });
+
     test('maps an instantiation from a structured datatype or an enumeration, and says why not from a literal one', async () => {
         const { gufo, owl } = await both('package p\ndatatype Money { amount: const number }\nenum Color { Red, Green }\n'
             + 'datatype Code\ntype MoneyKind\ntype ColorKind\ntype CodeKind\n'
@@ -348,6 +365,19 @@ describe('instantiation, in both exports', () => {
             const literal = result.diagnostics.find(entry => entry.message.includes('"Code" is a literal datatype'));
             expect(literal?.code).toBe(ns === 'gufo' ? 'gufo-no-counterpart' : 'owl-no-counterpart');
         }
+    });
+});
+
+describe('the plain OWL export\'s options', () => {
+    test('ignore the direct specializations, which only gufoshapes reads', async () => {
+        const source = asOntology(withNamespace('package p\nkind Person\nclass Agentive of functional-complexes specializes Person\n'
+            + 'subkind Worker specializes Agentive\n', `${NAMESPACE}#`));
+        const session = new TontoSession();
+        const asked = await session.owlText(source, { directSpecializations: true });
+        expect(asked.turtle).toBe((await session.owlText(source)).turtle);
+        // Where the gUFO export writes one.
+        expect((await session.gufoText(source, { directSpecializations: true })).turtle)
+            .not.toBe((await session.gufoText(source)).turtle);
     });
 });
 

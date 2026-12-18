@@ -614,7 +614,9 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     // After every other disjointness, so that a pair they already separate
     // is not stated again (section 5 of docs/owl-mapping.md).
     if (!context.gufo) emitNatureDisjointness(context);
-    if (options.directSpecializations) emitDirectSpecializations(context);
+    // gufoshapes reads them from the gUFO export only; in the plain OWL export
+    // they would be redundant triples, whichever path asked for them.
+    if (options.directSpecializations && context.gufo) emitDirectSpecializations(context);
     // Last, since whether a chain may be written depends on every other
     // axiom about the property (section 9.2).
     emitDerivationChains(context);
@@ -1225,6 +1227,17 @@ function planDatatypes(datatypes: readonly (Datatype | Enumeration)[]): Datatype
 function isBuiltinDatatype(node: RelationEndTarget): node is Datatype {
     return isDatatype(node) && AstUtils.getDocument(node).uri.toString() === BUILTIN_DATATYPES_URI
         && BUILTIN_DATATYPE_NAMES.has(node.name);
+}
+
+/**
+ * Which relation sources are literal datatypes, from which no property is
+ * written: OWL has no property from literals. The namespace check asks the
+ * same question, so that a minted name is claimed exactly where a property
+ * is written in either export.
+ */
+export function literalDatatypeTest(datatypes: readonly (Datatype | Enumeration)[]): (node: RelationEndTarget) => boolean {
+    const plan = planDatatypes(datatypes);
+    return node => isPrimitiveDatatype(node, plan);
 }
 
 function isPrimitiveDatatype(node: RelationEndTarget, plan: DatatypePlan): boolean {

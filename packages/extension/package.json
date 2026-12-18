@@ -654,7 +654,7 @@
                 "toolReferenceName": "tontoOwl",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Export to plain OWL",
-                "modelDescription": "Use for the same ontology as plain OWL, with no reference to gUFO, for readers that do not load it. As tonto_gufo, with <name>.owl.ttl written beside its ontology file. Edit the .tonto source, never the Turtle. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to preview or regenerate an ontology as plain OWL, with no reference to gUFO: its Turtle, one document per ontology, or nothing when the model has an error. With paths, write puts each <name>.owl.ttl beside its ontology file; outDir puts them in one workspace directory. Edit the .tonto source, never the Turtle. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
