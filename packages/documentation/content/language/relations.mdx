@@ -1,0 +1,157 @@
+---
+title: "Relations"
+description: "Associations, their stereotypes, ends, multiplicities, and the grounds of material relations."
+icon: "git-branch"
+---
+
+## Two spellings of one relation
+
+A relation is written at package level with `relation` and its source, or
+inside a class body with the source left out:
+
+```tonto
+kind Person
+kind Organization
+
+relation Person [0..*] -- worksFor -- [0..*] Organization
+
+kind Car {
+    [0..*] -- ownedBy -- [1..*] Person
+}
+```
+
+Both forms say the same thing; the editor's refactorings *Write this at
+package level* and *Write this inside "X"* move one into the other without
+changing the model.
+
+Read a relation from source to target: `Person -- worksFor -- Organization`.
+Names are lower-camel-case verbal phrases. The bound beside an end counts
+instances of that end's type for each instance at the opposite end, so
+`[1..*] Person` above says each car is owned by at least one person.
+
+## Association stereotypes
+
+`@stereotype` before the relation says what kind of relationship it is. These
+are the stereotypes the validator knows:
+
+<RelationStereotypeList />
+
+Each stereotype admits only certain natures at its ends, and the checks read
+them from one table. Ask what one relates:
+
+```bash
+npx tonto explain @mediation
+npx tonto explain @membership functional-complexes collectives
+```
+
+The [language guide](/language/guide/#association-stereotypes) lists every
+signature. The most common are:
+
+| Stereotype | Relates |
+| --- | --- |
+| `@material` | endurant to endurant, because of something that binds them |
+| `@mediation` | a relator to what it binds |
+| `@characterization` | an aspect (quality or intrinsic mode) to its bearer |
+| `@externalDependence` | an extrinsic mode to what it depends on |
+| `@comparative` | anything to anything, because of their qualities |
+| `@componenthood`, `@membership`, `@subCollection`, `@subQuantity` | parthood among objects; see [Parthood](/language/parthood/) |
+| `@participation`, `@creation`, `@termination`, `@change` | an endurant to an event; see [Events and time](/language/events-and-time/) |
+| `@instantiation` | anything to a type; see [Higher-order types](/language/higher-order-types/) |
+
+A relation with no stereotype is an ordinary association.
+
+## Ends
+
+An end is written in parentheses beside its type: the flags first, in the
+order `const addOnly`, then a name, then what it draws from.
+
+```tonto
+kind Person
+
+collective Team {
+    @membership [*] <>-- hasMember -- [2..*] (members) Person
+    @membership [0..*] <>-- hasCaptain -- [0..1] (captain subsets Team.members) Person specializes hasMember
+}
+```
+
+- `(members)` names the end beside `Person`. Its qualifier is the class at
+  the opposite end: `Team.members` is the people who are members of a team.
+- `hasMember`, between the dashes, names the association: `Team.hasMember`.
+- `subsets` and `redefines` name ends, never associations. Subsetting an end
+  implies that the relation specializes the other one, and
+  `implied-relation-specialization` asks for that to be said, as
+  `specializes hasMember` does here.
+
+`const` says the links do not change; `addOnly` that they can only grow --
+an optional single link may go from absent to present once, and is never
+removed or replaced. Some ends must be `const`: what a `@characterization`,
+`@mediation` or `@externalDependence` depends on, since an aspect does not
+survive losing it, and every end belonging to an event or an abstract
+individual, since those do not change.
+
+<Warning>
+Legacy tonto wrote end modifiers in braces: `({const} father)`. Write
+`(const father)`. `ordered` is an attribute's word, not an end's.
+</Warning>
+
+## Relators and material relations
+
+A material relation holds because something binds its ends: usually a
+relator that mediates both. `derivedFrom` names it:
+
+```tonto
+kind Person
+kind Organization
+role Employee specializes Person
+role Employer specializes Organization
+
+relator Employment {
+    @mediation [1..*] -- [1] (const) Employee
+    @mediation [1..*] -- [1] (const) Employer
+}
+
+@material relation Employee [1..*] -- worksFor -- [1..*] Employer derivedFrom Employment
+```
+
+A material relation may also be derived from an `extrinsicMode` that inheres
+in one end and depends on the other. Only `@material` and `@comparative`
+relations take `derivedFrom`; the editor's *Write the relator this is derived
+from* writes the relator for a material relation that has none.
+
+With one exact mediation to each end, the material multiplicities are
+derived too. A written multiplicity that no count could share with the
+derived one is an error; one admitting counts the mediations rule out is a
+warning; a narrower one is a constraint of the relation's own.
+
+## Comparative relations
+
+```tonto
+kind Person
+
+quality Height {
+    @characterization [1] -- [1] (const) Person
+    centimeters: number
+}
+
+@comparative relation Person [0..*] -- tallerThan -- [0..*] Person derivedFrom Height
+```
+
+## Specialization and inverses
+
+A relation may specialize another, or be another read backwards:
+
+```tonto
+kind Person
+
+relation Person [0..*] -- knows -- [0..*] Person
+relation Person [0..*] -- trusts -- [0..*] Person specializes knows
+relation Person [0..*] -- isTrustedBy -- [0..*] Person inverseOf trusts
+```
+
+## Relation names belong to their source
+
+`Person.worksFor` and `Company.worksFor` may coexist. Within one source class
+a relation name must not repeat another relation, an attribute, or a named
+end owned by that class. When a bare reference could name more than one
+relation, qualify it with its source class, and with its package when
+needed.

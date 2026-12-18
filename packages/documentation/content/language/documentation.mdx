@@ -1,0 +1,86 @@
+---
+title: "Documentation"
+description: "/// documentation, labels, translations, and how to write about a domain."
+icon: "file"
+---
+
+## Comment with //, document with ///
+
+```tonto
+/// A person, in the everyday sense.
+///
+/// Identity comes from the individual, not from any role they play.
+kind Person {
+    /// When they were born.
+    @begin birthDate: const date
+}
+```
+
+A run of `///` lines immediately above a declaration is that declaration's
+documentation. The editor shows it on hover and beside the declaration's
+completion proposals, so what a name means travels with the name to whoever
+is choosing between names. The gUFO export writes it as the term's
+`rdfs:comment`.
+
+The run ends at the first line that is not a `///` line. A blank line between
+the prose and the declaration means the prose was about something else.
+
+`//` and `/* ... */` are ordinary comments, and stay out of all of this.
+
+## Labels and translations
+
+Tags in the run give a display name, or say the same thing in another
+language:
+
+```tonto
+/// A person, in the everyday sense.
+///
+/// @label Person
+/// @label:pt-br Pessoa
+/// @pt-br Uma pessoa, no sentido corrente.
+kind Person
+```
+
+- Prose runs until the first tag.
+- `@label` is a display name, one line. `@label:<lang>` is its translation.
+- `@<lang>` opens the documentation in that language and stays open over the
+  untagged lines that follow.
+- Anything else after `@` is prose, so a sentence may mention `@mediation`.
+  It is only questioned when it is one letter from a tag.
+
+The ontology header takes four more tags -- `@namespace`, `@version`,
+`@license` and `@creator` -- described in
+[Ontologies and packages](/language/ontologies-and-packages/#the-headers-documentation).
+
+## Write about the domain
+
+Write documentation in the language of the modeled domain. Say what an
+individual is, what a relationship means, or what happened. A model element
+is not a database record, so do not describe a declaration as storing,
+tracking or recording facts.
+
+| Instead of | Write |
+| --- | --- |
+| The relationship recording a person's authorship of a published paper | A person's contribution as an author of a published paper |
+| Records the invited speaker who delivers a keynote speech | An invited speaker delivered the keynote speech |
+
+Such verbs are right only when they name something in the domain itself: a
+civil register really does record a birth.
+
+## Legacy label and description blocks
+
+Legacy tonto wrote documentation in blocks inside a declaration:
+
+```tonto warns
+kind Person {
+    label { @en "Person" @pt "Pessoa" }
+    description { @en "A human being." }
+}
+```
+
+These still parse, are reported with `legacy-text-block`, and are never
+exported. To convert a model and change nothing else:
+
+```bash
+npx tonto check model.tonto --fix=legacy-text-block
+```

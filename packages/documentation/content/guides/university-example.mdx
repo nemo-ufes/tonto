@@ -1,0 +1,257 @@
+---
+title: "A university"
+description: "A complete packaged ontology: the institution, its people, programs, teaching, research and milestones, with diagrams from Tonto Visualizer."
+icon: "book-open"
+---
+
+This guide reads a complete ontology of a university: seven packages and
+about seventy-five classes, documented in English and Brazilian Portuguese.
+Every file on this page is the file in the repository, shown as it is, and
+the workspace validates with nothing reported -- no error, no warning, no
+hint. The diagrams were drawn from the same files by
+[Tonto Visualizer](/tools/diagrams/).
+
+It is written the way a real ontology project is: its packages listed in an
+ontology file, every role founded on a relator, states as phases, what
+happens as events, and the decisions explained where they are made.
+
+## Open it yourself
+
+The files are in
+[`packages/documentation/examples/university`](https://github.com/nemo-ufes/tonto/tree/main/packages/documentation/examples/university).
+Open that folder in VS Code with the tonto extension and Tonto Visualizer,
+then run **Tonto: Open Diagram** on any file. The `views/` folder holds the
+saved views drawn on this page, and **Tonto: Open Diagram View** switches to
+the named ones. From a terminal:
+
+```bash
+npx tonto check packages/documentation/examples/university
+tonto-view packages/documentation/examples/university/people.tonto --svg > people.svg
+```
+
+## The ontology file
+
+<ModelFile path="university/university.tonto" />
+
+The `///` run above the header is the ontology's own documentation: its
+labels, its prose in two languages, and the four tags that only a header
+takes -- `@namespace`, `@version`, `@license` and `@creator`. They go into the
+header of the [gUFO export](/tools/gufo-export/).
+
+<Frame caption="The package diagram: what each package uses">
+  ![Package diagram of the university ontology](/images/examples/university/packages.svg)
+</Frame>
+
+| Package | What it holds |
+| --- | --- |
+| `core` | People and organizations, the kinds of organization, and the values everything else uses. |
+| `institution` | Departments, campuses, buildings and rooms; partners and cooperation agreements. |
+| `people` | Students, employees and professors, each founded on a relator; supervision; competences and scholarships. |
+| `programs` | Degree programs, courses and prerequisites; knowledge areas as a higher-order type. |
+| `teaching` | Course offerings, the teaching process and its lectures, exams and each student's sitting. |
+| `research` | Research groups as collectives, leadership, funded projects, papers and their publication. |
+| `milestones` | Admission, the end of an enrollment, degree conferral, the situations around it, and the graduation ceremony. |
+
+## What the example exercises
+
+| Construct | Where |
+| --- | --- |
+| Header tags `@namespace`, `@version`, `@license`, `@creator` | `university.tonto` |
+| `bundles`, `package ... in`, `use` | every file |
+| `///` documentation with `@label:pt-br` and `@pt-br` | every declaration |
+| `kind`, `subkind`, `disjoint genset` | `core`, `institution` |
+| `datatype` with `const` components, `enum` | `core` |
+| `@begin` and `@end` attributes | `core`, `people`, `teaching`, `research`, `milestones` |
+| `@componenthood` parthood chain, named ends | `institution` |
+| A `role` under a `role` | `people`, `teaching`, `research` |
+| `relator` with `@mediation`, `@material ... derivedFrom` | `institution`, `people`, `teaching`, `research` |
+| Phases of a relator (`ActiveEnrollment`) | `people` |
+| `intrinsicMode`, `extrinsicMode` with `@externalDependence` | `people` |
+| `roleMixin ... of functional-complexes` across kinds | `research` |
+| `type` and `(instanceOf ...)`, a genset with a `categorizer` | `programs` |
+| `addOnly` ends that grow | `people`, `teaching` |
+| `process` constituted by events, with phases | `teaching` |
+| `@manifestation`, `@historicalDependence` | `teaching`, `milestones` |
+| `@participational` event parthood | `teaching` |
+| `collective` with `@membership` | `research` |
+| `@change`, `@creation`, `@termination` | `research`, `milestones` |
+| `historicalRole ... derivedFrom` a participation | `research`, `milestones` |
+| `situation`, `@triggering`, `@bringingAbout`, `@presence` | `milestones` |
+| `@structural` event parthood, events specialized by subkinds | `milestones` |
+
+## core: people, organizations and values
+
+`Person` and `Organization` are the two kinds everything else is about. The
+kinds of organization are subkinds -- a university is one for as long as it
+exists -- in a set that is `disjoint` but not `complete`: there are
+organizations that are none of the three.
+
+<ModelFile path="university/core.tonto" />
+
+<Frame caption="core">
+  ![The core package](/images/examples/university/core.svg)
+</Frame>
+
+## institution: structure and partnerships
+
+A university is made of departments and campuses; a campus of buildings; a
+building of rooms. The diamond marks the whole, and the bound beside it says
+each part belongs to exactly one whole. Campuses and buildings have at least
+two parts, because a whole with only one part is not supplemented
+(`whole-with-one-part`).
+
+`AcademicPartner` is a `role` of `Organization`. An earlier draft made it a
+`roleMixin`, and the anti-pattern review answered `MixIden`: everything under
+it draws its identity from `Organization`, so a non-sortal claimed to span
+identities it does not. The research package has a role mixin that does.
+
+<ModelFile path="university/institution.tonto" />
+
+<Frame caption="institution">
+  ![The institution package](/images/examples/university/institution.svg)
+</Frame>
+
+The named view `institution.partonomy` keeps only the whole-part relations:
+
+<Frame caption="institution, partonomy only">
+  ![Whole-part relations of the institution package](/images/examples/university/institution.partonomy.svg)
+</Frame>
+
+## people: roles and what founds them
+
+Nobody is a student or a professor by nature. `Student` is founded on
+`Enrollment`, `Employee` on `Employment`, `Advisor` and `Advisee` on
+`Supervision`, and each material relation names its relator with
+`derivedFrom`. Roles specialize roles: a `Professor` is an `Employee`, an
+`Advisee` a `GraduateStudent`.
+
+Suspension is a state of the **enrollment**, not of the person: the relator
+has the phases `ActiveEnrollment` and `SuspendedEnrollment`.
+
+A competence is an `intrinsicMode`: it inheres in one person. A scholarship
+is an `extrinsicMode`: it inheres in the student and depends on the funding
+agency, which is why `isFundedBy` can be derived from it without a relator.
+
+<ModelFile path="university/people.tonto" />
+
+<Frame caption="people">
+  ![The people package](/images/examples/university/people.svg)
+</Frame>
+
+<Frame caption="people, as a taxonomy">
+  ![Taxonomy of the people package](/images/examples/university/people.taxonomy.svg)
+</Frame>
+
+## programs: courses and areas of knowledge
+
+`KnowledgeArea` is a `type`: its instances are not courses but **kinds** of
+course. `ComputingCourse` is an instance of it, and a specialization of
+`Course`. The generalization set names it as its `categorizer`, which is
+Odell's reading: the area picks out some specializations of `Course`, not
+all of them. See [Higher-order types](/language/higher-order-types/).
+
+<ModelFile path="university/programs.tonto" />
+
+<Frame caption="programs">
+  ![The programs package](/images/examples/university/programs.svg)
+</Frame>
+
+## teaching: offerings, lectures and exams
+
+A `CourseOffering` binds a course, its instructors and its attendees for a
+term. Its ends toward instructors and attendees are `addOnly`: people may
+join during the term, and none leaves its history.
+
+Teaching the offering is a `process`, `CourseDelivery`, constituted by the
+lectures given so far -- an `addOnly` end, since a process accumulates its
+events -- with the phases `OngoingDelivery` and `ConcludedDelivery`. The
+offering is related by `@manifestation` to the delivery that carries it out.
+
+An exam is decomposed by participation: each `ExamSitting` is one student's
+portion of it, and its `@participation` has maximum `1` at the participant
+end. The score is a `const` attribute of the sitting, since an event does
+not change.
+
+<ModelFile path="university/teaching.tonto" />
+
+<Frame caption="teaching">
+  ![The teaching package](/images/examples/university/teaching.svg)
+</Frame>
+
+## research: groups, projects and papers
+
+A research group is a `collective`: its members taken together, related by
+`@membership`, not a structure of parts with different functions.
+
+`ProjectFunder` is a `roleMixin` because funders really are of different
+kinds: an agency, which is an organization, or a donor, who is a person.
+Each kind plays it through its own role, in a complete partition.
+
+A paper is published by an event that `@change`s it, and the phases
+`Manuscript` and `PublishedPaper` say which side of that event it is on.
+`PublishedAuthor` is a historical role derived from the participation in a
+publication: having published never lapses.
+
+<ModelFile path="university/research.tonto" />
+
+<Frame caption="research">
+  ![The research package](/images/examples/university/research.svg)
+</Frame>
+
+## milestones: admission, graduation and what they cause
+
+An `Admission` creates an enrollment, and an `EnrollmentClosure` -- a
+`Withdrawal` or a `Completion` -- terminates it. Events are specialized only
+by subkinds, since an event cannot change.
+
+When a student meets every requirement, the situation
+`DegreeRequirementsMet` obtains. It triggers a `DegreeConferral`, which
+brings about the situation `DegreeHeld` and creates a `Diploma`. `Graduate`
+is the historical role derived from receiving a degree; it specializes the
+rigid `Person`, not `Student`, because one remains a graduate after ceasing
+to be a student.
+
+The `GraduationCeremony` is decomposed `@structural`ly: the oath and the
+conferrals belong to the definition of the ceremony.
+
+<ModelFile path="university/milestones.tonto" />
+
+<Frame caption="milestones">
+  ![The milestones package](/images/examples/university/milestones.svg)
+</Frame>
+
+## Reviewing it
+
+The workspace validates with nothing reported. The advisory anti-patterns
+are another matter:
+
+```bash
+npx tonto check packages/documentation/examples/university --anti-patterns
+```
+
+reports a few dozen findings, all at severity information. One changed the
+model: the `MixIden` on `AcademicPartner` above. The others were read and
+left, which is what advisory means. `RepRel` notes that two enrollments could
+relate the same student and program, and a student may well re-enroll.
+`RelOver` notes that an instructor could attend their own offering. `AssocCyc`
+finds the cycles that any model of people and events contains.
+
+## Questions it should answer
+
+- Which students of a program are on a suspended enrollment?
+- Which professors supervise graduate students funded by a given agency?
+- Which lectures of an offering took place in a laboratory?
+- What score did each student earn in each exam of an offering?
+- Which research groups carry out projects funded by donors?
+- Which people graduated, and from which programs?
+
+## Exporting it
+
+The header has a hash namespace, so the ontology exports as it is:
+
+```bash
+npx tonto gufo packages/documentation/examples/university/university.tonto --write
+```
+
+writes `university.ttl` beside `university.tonto`: one document, with all
+seven packages in the namespace `https://w3id.org/tonto/examples/university#`.

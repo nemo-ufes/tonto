@@ -1,0 +1,83 @@
+---
+title: "Generalization sets"
+description: "Disjoint and complete specializations, in the short and the long form, with a categorizer."
+icon: "network"
+---
+
+A generalization set groups specializations of one general type and says
+two things about them:
+
+- `disjoint`: no instance belongs to two of the specifics;
+- `complete`: every instance of the general type belongs to one of them.
+
+## The short form
+
+```tonto
+kind Person
+phase Child specializes Person
+phase Adult specializes Person
+
+disjoint complete genset lifeStages where Child, Adult specializes Person
+```
+
+## The long form
+
+The long form names the general type, an optional categorizer, and the
+specifics:
+
+```tonto
+kind Person
+type PersonBySex
+subkind Man (instanceOf PersonBySex) specializes Person
+subkind Woman (instanceOf PersonBySex) specializes Person
+
+disjoint complete genset bySex {
+    general Person
+    categorizer PersonBySex
+    specifics Man, Woman
+}
+```
+
+The categorizer is a higher-order type whose instances are the specifics. See
+[Higher-order types](/language/higher-order-types/).
+
+## A set declares generalizations
+
+A generalization set is a way of writing specializations, so it answers to
+the same rules as a `specializes` clause. A set may state a specialization
+the classes do not write themselves, and a rigid specific under an
+anti-rigid general is reported here just as it would be in the class.
+
+Neither `disjoint` nor `complete` is a default. Leave `complete` off when
+other specifics may exist that the model does not name:
+
+```tonto
+kind Animal
+subkind Dog specializes Animal
+subkind Cat specializes Animal
+
+disjoint genset species where Dog, Cat specializes Animal
+```
+
+## Phases
+
+Phases come in a partition: at least two, in a `disjoint complete` set that
+holds phases and nothing else. One phase alone only draws the hint
+`lone-phase`, since its sibling may not have been written yet. The repair it
+offers -- turning the phase into a subkind -- decides something, so
+`tonto check --fix` does not apply it on its own.
+
+## Relations
+
+Relations may be generalized as well: a set whose general and specifics are
+relations. Classes and relations do not mix in one set.
+
+```tonto
+kind Person
+
+relation Person [0..*] -- knows -- [0..*] Person
+relation Person [0..*] -- trusts -- [0..*] Person
+relation Person [0..*] -- loves -- [0..*] Person
+
+genset waysOfKnowing where trusts, loves specializes knows
+```

@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-22 -42 565 917" width="565" height="917">
+<style>
+/* Everything that is text, before anything specialises it. The label layer sits
+   above the boxes and outside every other group, so a rule that reached labels
+   through their edge stopped reaching them the day they were lifted out of it --
+   and an SVG with no font-family on a text element falls back to a 16px serif.
+   Stated once at the top, no layer can lose it again. */
+text {
+    font-family: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif;
+    font-stretch: normal;
+    font-size: 11px;
+    fill: #1f1c17;
+    font-variant-numeric: tabular-nums;
+}
+
+.tv-node rect { stroke: #4a453c; stroke-width: 1; }
+.tv-node text { fill: #1f1c17; }
+.tv-name { font-weight: 600; font-size: 13px; letter-spacing: 0.005em; }
+.tv-tagged-value { font-size: 12px; }
+.tv-legend text { font-size: 13px; fill: #1f1c17; }
+.tv-stereotype { font-size: 11px; fill-opacity: 0.72; letter-spacing: 0.01em; }
+.tv-attribute { font-size: 12px; }
+.tv-edge path { fill: none; stroke: #4a453c; stroke-width: 1.2; }
+/* A tree is drawn as separate strokes -- stem, bus, one path per leg -- that
+   meet end to end. Butt caps stop each one dead on the shared point, so where
+   the bus ends and a leg turns down neither covers the outer corner, and the
+   joint shows a bite out of it. A square cap reaches half a stroke past the end,
+   which is exactly that corner; elsewhere it lands inside another stroke or
+   under the box the leg runs to. */
+.tv-tree path { stroke-linecap: square; }
+.tv-end { fill: #6e6658; }
+/* No letter-spacing on a label drawn with a halo: WebKit places letter-spaced
+   SVG text glyph by glyph and then draws no halo, so in Safari, and in an
+   exported SVG opened in Preview, the line ran through the label and its
+   letters came out uneven. Chromium and Firefox never showed it. */
+.tv-edge-stereotype { font-size: 9.5px; fill-opacity: 0.78; }
+.tv-marker { fill: #ffffff; stroke: #4a453c; stroke-width: 1.2; }
+.tv-arrow { fill: none; stroke: #4a453c; stroke-width: 1.2; }
+.tv-reading { fill: #1f1c17; stroke: none; }
+.tv-lock { fill: none; stroke: #6e6658; stroke-width: 1.1; stroke-linecap: round; }
+.tv-lock rect { fill: #f7f6f2; }
+.tv-group rect { fill: none; stroke: #6e6658; stroke-dasharray: 4 3; }
+.tv-group text { font-size: 11px; fill: #6e6658; }
+.tv-ontology rect { fill: none; stroke: #4a453c; stroke-width: 1.2; stroke-dasharray: none; }
+.tv-ontology text { font-weight: 600; font-size: 13px; fill: #1f1c17; }
+.tv-location { font-size: 12px; fill-opacity: 0.72; }
+.tv-selected rect { stroke: #1f5c5c; stroke-width: 2.5; }
+/* The second selector is for a leg of a shared tree, which carries its own id
+   and so is chosen as itself rather than through a group around it. */
+.tv-selected path, path.tv-selected { stroke: #1f5c5c; stroke-width: 2.2; }
+.tv-unresolved rect { stroke-dasharray: 5 3; }
+.tv-external rect { stroke-dasharray: 2 2; }
+.tv-open-packages { cursor: pointer; }
+.tv-open-packages circle { fill: #ffffff; stroke: #1f5c5c; stroke-width: 1.2; }
+.tv-open-packages path { fill: none; stroke: #1f5c5c; stroke-width: 1.4; stroke-linecap: round; pointer-events: none; }
+.tv-open-packages:hover circle { fill: #1f5c5c; }
+.tv-open-packages:hover path { stroke: #ffffff; }
+</style>
+<rect x="-22" y="-42" width="565" height="917" fill="#f7f6f2"/>
+<g class="tv-group" data-group="pkg:programs"><rect x="-6" y="160" width="533" height="699" rx="4"/><text x="2" y="174">programs</text></g><g class="tv-group" data-group="pkg:institution"><rect x="117" y="-26" width="166" height="140" rx="4"/><text x="125" y="-12">institution</text></g><g class="tv-edge" data-edge="rel:institution::Department-&gt;programs::Program::runs"><title>The department that runs a program.
+
+*pt-br* — O departamento responsável por um curso.</title><path d="M 195 96 L 184 198"/></g><g class="tv-edge" data-edge="rel:institution::Department-&gt;programs::Course::owns"><title>The department that owns a course.
+
+*pt-br* — O departamento que oferece uma disciplina.</title><path d="M 207 96 L 274 176 L 245 401"/></g><g class="tv-edge" data-edge="rel:programs::Program-&gt;programs::Course::includes"><title>The courses a program's curriculum includes.
+
+*pt-br* — As disciplinas que o currículo de um curso inclui.</title><path d="M 196 299 L 232 401"/></g><g class="tv-edge" data-edge="rel:programs::Course-&gt;programs::Course::requires"><title>The courses that must be passed before taking another.
+
+*pt-br* — As disciplinas que devem ser aprovadas antes de cursar outra.</title><path d="M 318 460 L 346 460 L 346 547 L 270 547 L 270 519"/></g><g class="tv-edge" data-edge="inst:programs::ComputingCourse-&gt;programs::KnowledgeArea"><path d="M 421 668 L 293 774" stroke-dasharray="6 4"/><path class="tv-arrow" d="M 305.3 771.6 L 293 774 L 297.6 762.4"/></g><g class="tv-edge" data-edge="inst:programs::MathematicsCourse-&gt;programs::KnowledgeArea"><path d="M 253 668 L 253 774" stroke-dasharray="6 4"/><path class="tv-arrow" d="M 259 763 L 253 774 L 247 763"/></g><g class="tv-edge" data-edge="inst:programs::PhysicsCourse-&gt;programs::KnowledgeArea"><path d="M 91 668 L 214 774" stroke-dasharray="6 4"/><path class="tv-arrow" d="M 209.6 762.3 L 214 774 L 201.8 771.4"/></g><g class="tv-edge tv-tree" data-genset="set:programs::coursesByArea"><polygon class="tv-marker" points="253,519 244,533 262,533"/><path d="M 253 533 L 253 580"/><path d="M 67 580 L 446 580"/><path data-edge="gen:programs::ComputingCourse-&gt;programs::Course" d="M 446 580 L 446 626"/><path data-edge="gen:programs::MathematicsCourse-&gt;programs::Course" d="M 252.5 580 L 252.5 626"/><path data-edge="gen:programs::PhysicsCourse-&gt;programs::Course" d="M 67 580 L 67 626"/><text data-for="set:programs::coursesByArea" x="256.5" y="574" fill="#6e6658" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">coursesByArea {disjoint}</text></g><g class="tv-node" data-node="programs::Program"><title>A program of study leading to a degree, such as the bachelor's in
+computer science.
+
+*pt-br* Curso
+
+*pt-br* — Um programa de estudos que conduz a um grau, como o bacharelado em
+ciência da computação.</title><rect x="105" y="198" width="147" height="101" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="178.5" y="213" text-anchor="middle">«kind»</text><text class="tv-name" x="178.5" y="230" text-anchor="middle">Program</text><line x1="105" y1="240" x2="252" y2="240" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="113" y="256">name: string</text><text class="tv-attribute" x="113" y="273">level: DegreeLevel</text><text class="tv-attribute" x="113" y="290">minimumCredits: number</text></g><g class="tv-node tv-external" data-node="institution::Department"><title>A part of a university responsible for a field of study, such as the
+department of computer science.
+
+*pt-br* Departamento
+
+*pt-br* — Uma parte da universidade responsável por uma área de estudo, como
+o departamento de ciência da computação.</title><rect x="135" y="12" width="130" height="84" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="200" y="27" text-anchor="middle">«kind»</text><text class="tv-name" x="200" y="44" text-anchor="middle">Department</text><line x1="135" y1="54" x2="265" y2="54" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="143" y="70">name: string</text><text class="tv-attribute" x="143" y="87">acronym: string [0..1]</text></g><g class="tv-node" data-node="programs::Course"><title>A course of study, such as Linear Algebra, independent of when it is
+taught.
+
+*pt-br* Disciplina
+
+*pt-br* — Uma disciplina, como Álgebra Linear, independente de quando é
+ministrada.</title><rect x="187" y="401" width="131" height="118" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="252.5" y="416" text-anchor="middle">«kind»</text><text class="tv-name" x="252.5" y="433" text-anchor="middle">Course</text><line x1="187" y1="443" x2="318" y2="443" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="195" y="459">code: const string</text><text class="tv-attribute" x="195" y="476">title: string</text><text class="tv-attribute" x="195" y="493">credits: number</text><text class="tv-attribute" x="195" y="510">syllabus: string [0..1]</text></g><g class="tv-node" data-node="programs::KnowledgeArea"><title>A field of knowledge by which courses are classified, such as computing
+or mathematics. Its instances are themselves types of course.
+
+*pt-br* Área do conhecimento
+
+*pt-br* — Uma área do conhecimento pela qual as disciplinas são
+classificadas, como computação ou matemática. Suas instâncias são, elas
+mesmas, tipos de disciplina.</title><rect x="185" y="774" width="136" height="67" rx="3" fill="#D3D3FC"/><text class="tv-stereotype" x="253" y="789" text-anchor="middle">«type»</text><text class="tv-name" x="253" y="806" text-anchor="middle">KnowledgeArea</text><line x1="185" y1="816" x2="321" y2="816" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="193" y="832">cnpqCode: string [0..1]</text></g><g class="tv-node" data-node="programs::ComputingCourse"><title>A course in the field of computing.
+
+*pt-br* Disciplina de computação
+
+*pt-br* — Uma disciplina da área de computação.</title><rect x="383" y="626" width="126" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="446" y="641" text-anchor="middle">«subkind»</text><text class="tv-name" x="446" y="658" text-anchor="middle">ComputingCourse</text></g><g class="tv-node" data-node="programs::MathematicsCourse"><title>A course in the field of mathematics.
+
+*pt-br* Disciplina de matemática
+
+*pt-br* — Uma disciplina da área de matemática.</title><rect x="182" y="626" width="141" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="252.5" y="641" text-anchor="middle">«subkind»</text><text class="tv-name" x="252.5" y="658" text-anchor="middle">MathematicsCourse</text></g><g class="tv-node" data-node="programs::PhysicsCourse"><title>A course in the field of physics.
+
+*pt-br* Disciplina de física
+
+*pt-br* — Uma disciplina da área de física.</title><rect x="12" y="626" width="110" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="67" y="641" text-anchor="middle">«subkind»</text><text class="tv-name" x="67" y="658" text-anchor="middle">PhysicsCourse</text></g><g class="tv-labels"><text data-for="rel:programs::Course-&gt;programs::Course::requires" x="341.5" y="545.5" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">requires</text><polygon class="tv-reading" points="367.4,545.5 364,538.5 370.8,538.5"/><text class="tv-end" data-for="rel:programs::Course-&gt;programs::Course::requires" x="331" y="446.5" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">*</text><g class="tv-lock" data-for="rel:programs::Course-&gt;programs::Course::requires" transform="translate(323.5, 465.5)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:programs::Course-&gt;programs::Course::requires" x="276" y="530.9" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">*</text><text class="tv-end" data-for="rel:programs::Course-&gt;programs::Course::requires" x="256.5" y="555.1" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">prerequisites</text><g class="tv-lock" data-for="rel:programs::Course-&gt;programs::Course::requires" transform="translate(292.8, 547.1)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text data-for="rel:programs::Program-&gt;programs::Course::includes" x="209.5" y="358" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">includes</text><polygon class="tv-reading" points="236.5,358 233.1,351 239.9,351"/><text class="tv-end" data-for="rel:programs::Program-&gt;programs::Course::includes" x="211.6" y="311.3" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">*</text><g class="tv-lock" data-for="rel:programs::Program-&gt;programs::Course::includes" transform="translate(177.3, 312.8)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:programs::Program-&gt;programs::Course::includes" x="240.4" y="376.6" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">1..*</text><g class="tv-lock" data-for="rel:programs::Program-&gt;programs::Course::includes" transform="translate(201, 379.9)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text data-for="rel:institution::Department-&gt;programs::Course::owns" x="288.1" y="248.2" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">owns</text><polygon class="tv-reading" points="306.7,248.2 303.3,241.2 310.1,241.2"/><g class="tv-lock" data-for="rel:institution::Department-&gt;programs::Course::owns" transform="translate(202.3, 121)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:institution::Department-&gt;programs::Course::owns" x="236.3" y="379.7" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">*</text><g class="tv-lock" data-for="rel:institution::Department-&gt;programs::Course::owns" transform="translate(256.9, 375.3)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text data-for="rel:institution::Department-&gt;programs::Program::runs" x="185" y="155" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">runs</text><polygon class="tv-reading" points="201.3,155 197.9,148 204.7,148"/><g class="tv-lock" data-for="rel:institution::Department-&gt;programs::Program::runs" transform="translate(169.7, 103.2)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:institution::Department-&gt;programs::Program::runs" x="173.5" y="187.8" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">*</text><g class="tv-lock" data-for="rel:institution::Department-&gt;programs::Program::runs" transform="translate(194.3, 182.8)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-edge-stereotype" data-for="inst:programs::ComputingCourse-&gt;programs::KnowledgeArea" x="357" y="725" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«instanceOf»</text><text class="tv-edge-stereotype" data-for="inst:programs::MathematicsCourse-&gt;programs::KnowledgeArea" x="253" y="729" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«instanceOf»</text><text class="tv-edge-stereotype" data-for="inst:programs::PhysicsCourse-&gt;programs::KnowledgeArea" x="152.5" y="725" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«instanceOf»</text></g></svg>

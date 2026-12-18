@@ -1,0 +1,55 @@
+{
+  "name": "tonto documentation",
+  "navigation": {
+    "groups": [
+      {
+        "group": "Start Here",
+        "icon": "rocket",
+        "pages": ["index", "quickstart", "installation", "first-model", "workspace"]
+      },
+      {
+        "group": "Language",
+        "icon": "braces",
+        "pages": [
+          "language/overview",
+          "language/ontologies-and-packages",
+          "language/classes",
+          "language/datatypes-and-attributes",
+          "language/documentation",
+          "language/relations",
+          "language/parthood",
+          "language/events-and-time",
+          "language/generalization-sets",
+          "language/higher-order-types",
+          "language/guide"
+        ]
+      },
+      {
+        "group": "Modeling",
+        "icon": "badge-check",
+        "pages": ["modeling/checks-and-repairs", "modeling/rules", "modeling/patterns"]
+      },
+      {
+        "group": "Tools",
+        "icon": "wrench",
+        "pages": ["tools/vscode-extension", "tools/cli", "tools/gufo-export", "tools/diagrams", "tools/agents"]
+      },
+      {
+        "group": "Guides",
+        "icon": "book-open",
+        "pages": [
+          "guides/university-example",
+          "guides/multi-file-ontologies",
+          "guides/reusing-ontologies",
+          "guides/from-owl-and-protege",
+          "guides/migrating-from-legacy"
+        ]
+      },
+      {
+        "group": "Theory",
+        "icon": "library",
+        "pages": ["reference/ufo", "reference/ontouml"]
+      }
+    ]
+  }
+}

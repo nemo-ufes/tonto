@@ -1,0 +1,91 @@
+---
+title: "Checks and repairs"
+description: "How diagnostics are reported, what --fix applies and what it leaves for you, and the advisory anti-patterns."
+icon: "badge-check"
+---
+
+## Every diagnostic has a code
+
+The checks report each problem with a stable **code**, a position, a
+message, and the repairs available for it as concrete edits. Messages are
+prose and may be reworded; codes are what you look up, suppress and group.
+
+```bash
+npx tonto check model.tonto
+npx tonto check model.tonto --json
+npx tonto rules role-without-relator
+```
+
+`tonto rules <code>` says why the rule exists, shows the smallest model that
+trips it, and quotes its message. The whole catalog is on
+[Rules](/modeling/rules/).
+
+| Severity | Meaning |
+| --- | --- |
+| error | The model says something that cannot be true, or does not parse. `tonto check` exits with status 1. |
+| warning | Very likely a mistake, or a claim weaker than what the model implies. |
+| information, hint | Something only the modeler can decide, such as a lone phase. |
+
+## A file is checked with its workspace
+
+Half the checks read what points *at* a class: the relator that founds a
+role, the characterization that gives a quality a bearer. So a file is
+checked with the rest of its [workspace](/workspace/), and editing one file
+revalidates the files that refer to it. `--isolated` checks only the named
+files, and will then miss what other files say.
+
+A draft with no file yet is read from standard input:
+
+```bash
+cat draft.tonto | npx tonto check - --json --workspace=.
+```
+
+## Repairs
+
+Repairs come in three kinds:
+
+1. **Forced by the rule.** A duplicate token deleted, a bound with only one
+   admissible value, a flag the rule requires, a keyword spelled wrong.
+   `tonto check --fix` applies these, and so does the editor's
+   *Fix All* source action (`source.fixAll.tonto`).
+2. **A choice.** Two diamonds, four stereotypes that fit, two readings of
+   an association. Nothing is written, because choosing between them is
+   modeling. The editor offers each as a quick fix.
+3. **One repair that decides something anyway.** A lone phase can become a
+   subkind, but the other reading is that its sibling has not been written
+   yet. These are marked `batchSafe: false` and are not applied by `--fix`
+   unless you name the rule: `--fix=lone-phase`.
+
+```bash
+npx tonto check model.tonto --fix
+npx tonto check model.tonto --fix=legacy-text-block,time-point-not-const
+```
+
+A repair that would leave an error is not offered. A repair may write to
+several files -- renaming a class edits every reference to it -- and all of
+its edits go in together or not at all.
+
+## Advisory anti-patterns
+
+Off by default, and worth turning on when reviewing a model. They fire often
+on a large model, which is why they are advisory:
+
+<AntiPatternTable />
+
+```bash
+npx tonto check model.tonto --anti-patterns
+```
+
+In VS Code, set `tonto.antiPatterns` to `true`.
+
+## Ask instead of experimenting
+
+`tonto explain` answers from the tables, without a model to write:
+
+```bash
+npx tonto explain phase role
+npx tonto explain @membership functional-complexes collectives
+```
+
+A refusal names the principle that refuses it, and the exit status is the
+answer: 0 for yes, 1 for no.

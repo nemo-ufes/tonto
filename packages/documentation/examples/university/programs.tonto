@@ -1,0 +1,86 @@
+package programs in university
+
+use core
+use institution
+
+// ---------------------------------------------------------------------------
+// Programs
+// ---------------------------------------------------------------------------
+
+/// A program of study leading to a degree, such as the bachelor's in
+/// computer science.
+/// @label:pt-br Curso
+/// @pt-br Um programa de estudos que conduz a um grau, como o bacharelado em
+/// ciência da computação.
+kind Program {
+    name: string
+    level: DegreeLevel
+    minimumCredits: number
+}
+
+/// The department that runs a program.
+/// @pt-br O departamento responsável por um curso.
+relation Department [1] -- runs -- [0..*] Program
+
+// ---------------------------------------------------------------------------
+// Courses
+// ---------------------------------------------------------------------------
+
+/// A course of study, such as Linear Algebra, independent of when it is
+/// taught.
+/// @label:pt-br Disciplina
+/// @pt-br Uma disciplina, como Álgebra Linear, independente de quando é
+/// ministrada.
+kind Course {
+    code: const string
+    title: string
+    credits: number
+    syllabus: string [0..1]
+}
+
+/// The department that owns a course.
+/// @pt-br O departamento que oferece uma disciplina.
+relation Department [1] -- owns -- [0..*] Course
+
+/// The courses a program's curriculum includes.
+/// @pt-br As disciplinas que o currículo de um curso inclui.
+relation Program [0..*] -- includes -- [1..*] Course
+
+/// The courses that must be passed before taking another.
+/// @pt-br As disciplinas que devem ser aprovadas antes de cursar outra.
+relation Course [0..*] -- requires -- [0..*] (prerequisites) Course
+
+// ---------------------------------------------------------------------------
+// Areas of knowledge: a higher-order type
+// ---------------------------------------------------------------------------
+
+/// A field of knowledge by which courses are classified, such as computing
+/// or mathematics. Its instances are themselves types of course.
+/// @label:pt-br Área do conhecimento
+/// @pt-br Uma área do conhecimento pela qual as disciplinas são
+/// classificadas, como computação ou matemática. Suas instâncias são, elas
+/// mesmas, tipos de disciplina.
+type KnowledgeArea {
+    cnpqCode: string [0..1]
+}
+
+/// A course in the field of computing.
+/// @label:pt-br Disciplina de computação
+/// @pt-br Uma disciplina da área de computação.
+subkind ComputingCourse (instanceOf KnowledgeArea) specializes Course
+
+/// A course in the field of mathematics.
+/// @label:pt-br Disciplina de matemática
+/// @pt-br Uma disciplina da área de matemática.
+subkind MathematicsCourse (instanceOf KnowledgeArea) specializes Course
+
+/// A course in the field of physics.
+/// @label:pt-br Disciplina de física
+/// @pt-br Uma disciplina da área de física.
+subkind PhysicsCourse (instanceOf KnowledgeArea) specializes Course
+
+disjoint genset coursesByArea {
+    general Course
+    categorizer KnowledgeArea
+    specifics ComputingCourse, MathematicsCourse, PhysicsCourse
+}

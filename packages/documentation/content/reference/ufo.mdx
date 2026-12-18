@@ -1,0 +1,81 @@
+---
+title: "UFO in brief"
+description: "The distinctions of the Unified Foundational Ontology that tonto's keywords stand for."
+icon: "library"
+---
+
+tonto is grounded in the Unified Foundational Ontology (UFO), a
+domain-independent theory of the categories a conceptual model talks about,
+standardized as ISO/IEC DIS 21838-5. This page is a modeling aid, not the
+normative account.
+
+<Frame caption="A fragment of the UFO taxonomy">
+  ![UFO taxonomy](/images/diagrams/fig-ufo-diagram.png)
+</Frame>
+
+## Endurants and perdurants
+
+| Category | What it is | tonto |
+| --- | --- | --- |
+| Endurant | Exists in time, wholly present whenever it exists, and changes while remaining the same individual. | `kind`, `collective`, `quantity`, `relator`, `quality`, `intrinsicMode`, `extrinsicMode` |
+| Perdurant | Unfolds in time. | `event`, `process`, `situation` |
+| Abstract individual | Outside time. | `abstractum` |
+| Type | A universal whose instances are other individuals or types. | `type` |
+
+## Substantials and moments
+
+Among endurants, **substantials** -- functional complexes, collectives and
+quantities -- exist on their own. **Moments** inhere in others and depend on
+them: a **quality** (a weight) and an **intrinsic mode** (a skill) depend on
+one bearer; an **extrinsic mode** (a love) also depends on something else; a
+**relator** (a marriage) binds several individuals together.
+
+That dependence is why `@characterization`, `@mediation` and
+`@externalDependence` ends are `const`: a moment does not survive losing
+what it depends on.
+
+## Identity and sortality
+
+A **sortal** supplies or carries a principle of identity: what makes this
+person the same person tomorrow. The **ultimate sortal** supplies it, and
+every sortal carries that of exactly one. A **non-sortal** classifies
+individuals that may have different identities -- people and organizations
+are both agents.
+
+## Rigidity
+
+A type is **rigid** if its instances are its instances for as long as they
+exist (a person), **anti-rigid** if every instance may stop being one and
+remain the same individual (a student), and **semi-rigid** if it is essential
+to some instances and accidental to others.
+
+Anti-rigid sortals are told apart by why they hold: a **phase** for an
+intrinsic reason (age), a **role** for a relational one (an enrollment), a
+**historical role** because something happened (a graduation).
+
+## Relators and material relations
+
+A **relator** is the truth-maker of a **material relation**. `worksFor` holds
+between an employee and an employer because an employment binds them, and
+the employment is itself an individual with a beginning, an end and
+properties of its own. tonto writes the relator, and names it on the
+relation with `derivedFrom`.
+
+## Parthood
+
+Parthood among functional complexes is **componenthood**, among collectives
+and their members **membership**, among collectives **sub-collection**, and
+among quantities **sub-quantity**. Events have parts too, for structural,
+temporal or participational reasons. **Constitution** is not parthood: a
+statue is constituted by a portion of clay.
+
+## Further reading
+
+- Guizzardi, G. *Ontological Foundations for Structural Conceptual Models.*
+  PhD thesis, University of Twente, 2005.
+- Guizzardi, G. et al. "UFO: Unified Foundational Ontology." *Applied
+  Ontology* 17(1), 2022.
+- Almeida, J. P. A., Falbo, R. A., Guizzardi, G. "Events as Entities in
+  Ontology-Driven Conceptual Modeling." ER 2019.
+- Carvalho, V. A., Almeida, J. P. A. "Toward a well-founded theory for
+  multi-level conceptual modeling." *Software & Systems Modeling* 17, 2018.

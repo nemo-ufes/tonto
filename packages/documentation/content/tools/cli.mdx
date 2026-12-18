@@ -1,0 +1,76 @@
+---
+title: "Command line"
+description: "The tonto command: check, fix, format, read the language, create files, export."
+icon: "terminal"
+---
+
+The `tonto` command is the same implementation as the editor's language
+server, for terminals, scripts and CI. Install it from npm (Node.js 22 or
+later):
+
+```bash
+npm install --global tonto-language
+```
+
+Or run it in a project that pins it, with `npx tonto ...`.
+
+## Checking
+
+| Command | What it does |
+| --- | --- |
+| `tonto check [paths...]` | Validate `.tonto` files with their workspace. A directory is searched; `-` reads standard input. Exit status 1 on any error. |
+| `--json` | Every diagnostic with its code, position, message and repairs as edits. |
+| `--fix[=<codes>]` | Apply the repairs a rule forces; with codes, only those rules, including repairs that decide something. |
+| `--anti-patterns` | Include the advisory anti-pattern rules. |
+| `--workspace=<dir>` / `--isolated` | State the workspace root, or load only the named files. |
+| `--publication` | Check against the original import locations, with location mappings off. |
+
+```bash
+tonto check model.tonto --json
+tonto check . --fix
+cat draft.tonto | tonto check - --json --workspace=.
+```
+
+## Reading the language
+
+| Command | What it does |
+| --- | --- |
+| `tonto guide` | The language on one page; its catalogs come from the tables. |
+| `tonto rules [code] [--json]` | Every rule, or one: why it exists, the smallest model that trips it, its message and repairs. |
+| `tonto patterns [name] [--json]` | The validated modeling patterns. |
+| `tonto explain <a> <b>` | May stereotype `a` specialize `b`? Exit status 0 for yes, 1 for no. |
+| `tonto explain @<stereotype> [<nature> <nature>]` | What an association stereotype relates. |
+| `tonto tables` | The tables the checks consult, as JSON. |
+
+## Writing files
+
+| Command | What it does |
+| --- | --- |
+| `tonto new ontology <name> [folder]` | Write `<name>.tonto`, a one-file ontology. |
+| `tonto new package <name> [folder] [--in=<ontology>]` | Write a package file and its `bundles` entry, splitting a one-file ontology first. |
+| `tonto split <ontology-file>` | Split a one-file ontology into its ontology file and a package file. |
+| `tonto format [path]` | Lay a model out canonically; standard input with no path. |
+| `tonto init [folder]` | Set a folder up for Codex and Claude Code. See [Agents](/tools/agents/). |
+
+## Inspecting
+
+| Command | What it does |
+| --- | --- |
+| `tonto ontologies [path] [--json]` | The workspace's ontologies: name, ontology file, namespace, error count. |
+| `tonto ast [path]` | The parsed model as JSON, `///` documentation included as `$documentation`. |
+
+## Dependencies and export
+
+| Command | What it does |
+| --- | --- |
+| `tonto fetch [paths...]` | Retrieve missing remote imports into the workspace cache. `--refresh` replaces the cache; `--publication` ignores location mappings. |
+| `tonto gufo [paths...]` | Export the ontologies of these files as gUFO-aligned Turtle. See [gUFO export](/tools/gufo-export/). |
+
+## In CI
+
+```bash
+npx tonto check . && npx tonto format model.tonto | diff - model.tonto
+```
+
+`tonto check` fails the job on any error; warnings and hints are reported
+without failing it.

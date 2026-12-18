@@ -1,0 +1,164 @@
+---
+title: "Your first model"
+description: "Build a small ontology of a veterinary clinic, one modeling decision at a time."
+icon: "file-plus"
+---
+
+This page builds one ontology in steps. Each step adds to the model before
+it, and the model as a whole validates. Create `clinic.tonto` with
+**Tonto: New Ontology...** and follow along; the editor checks each step as
+you type it.
+
+## The header
+
+```tonto group=clinic
+/// Animals, the people who keep them, and their visits to a clinic.
+ontology clinic
+```
+
+`ontology clinic` makes this file a one-file ontology. The `///` line above
+it is the ontology's documentation, and it is exported with it.
+
+## What things are: kinds
+
+Begin with what exists independently and keeps its identity through change.
+A person is a person for as long as they exist; so is an animal. Each is a
+**kind**: an ultimate sortal, the type that supplies its instances' identity.
+
+```tonto group=clinic
+/// A person, in the everyday sense.
+kind Person {
+    name: string
+}
+
+/// An animal kept in a household.
+kind Animal {
+    name: string
+    @begin bornOn: const date
+}
+```
+
+`@begin` marks the attribute that says when an animal began to exist. It is
+`const` because that instant does not change.
+
+## Rigid subdivisions: subkinds
+
+A dog is a dog for its whole existence, so `Dog` is a **subkind** of
+`Animal`, not a role or a phase. The generalization set says the two do not
+overlap; it is not `complete`, since the clinic also sees rabbits.
+
+```tonto group=clinic
+subkind Dog specializes Animal
+subkind Cat specializes Animal
+
+disjoint genset species where Dog, Cat specializes Animal
+```
+
+## Changing classification: phases
+
+An animal is young and later mature, and stays the same animal. A type an
+individual moves in and out of because of something intrinsic to it is a
+**phase**. Phases come as a partition: every animal is in exactly one of
+them at a time.
+
+```tonto group=clinic
+phase Juvenile specializes Animal
+phase Mature specializes Animal
+
+disjoint complete genset lifeStages where Juvenile, Mature specializes Animal
+```
+
+A single phase with no sibling is reported as `lone-phase`: the partition is
+the claim.
+
+## Relationships: relators and roles
+
+Owning an animal is not a property of the person or of the animal; it is a
+relationship that begins and can end. In UFO that is a **relator**, and the
+types it founds are **roles**: a person is an owner while an ownership
+holds.
+
+```tonto group=clinic
+/// A person while they own at least one animal.
+role Owner specializes Person
+
+/// An animal while someone owns it.
+role Pet specializes Animal
+
+/// A person's ownership of an animal.
+relator Ownership {
+    @mediation [1..*] -- [1] (const) Owner
+    @mediation [1..*] -- [1] (const) Pet
+}
+
+@material relation Owner [1..*] -- owns -- [1..*] Pet derivedFrom Ownership
+```
+
+Read the mediations from both ends. `[1]` beside `Owner` says one ownership
+binds exactly one owner; `[1..*]` beside the relator says an owner holds one
+or more ownerships. The ends are `const`: an ownership does not move to
+another person, a new one begins. `owns` holds because an ownership binds the
+two, which is what `derivedFrom Ownership` states.
+
+## What happened: events
+
+A consultation is an **event**: it happened, and it is over. Its properties
+are fixed, so they are `const` attributes rather than qualities.
+
+```tonto group=clinic
+/// An animal's examination at the clinic.
+event Consultation {
+    @begin startedAt: const datetime
+    @end endedAt: const datetime
+    reason: const string
+}
+
+@participation relation Animal (const) [1] -- wasExaminedIn -- [0..*] (addOnly) Consultation
+@participation relation Person (const) [1..*] -- attended -- [0..*] (addOnly) Consultation
+```
+
+The participations are named in the past, because a modeled event has
+occurred. Their event end is `addOnly`: an animal's history of consultations
+grows and nothing leaves it. Their source is the rigid `Animal`, not the
+role `Pet`, because an animal stays the one that was examined even after it
+stops being anyone's pet.
+
+## What something became: historical roles
+
+Having been examined at the clinic is a lasting fact about an animal. A
+**historical role** classifies by what happened, and names it:
+
+```tonto group=clinic
+/// An animal that has been examined at the clinic.
+historicalRole Patient specializes Animal derivedFrom Animal.wasExaminedIn
+```
+
+It specializes the rigid `Animal` and is derived from the participation, so
+a patient never stops being one.
+
+## Aspects: qualities
+
+An animal's weight changes, and it is still the same weight quality, whose
+value varies. A **quality** inheres in its bearer, which the
+`@characterization` names:
+
+```tonto group=clinic
+/// How heavy an animal is.
+quality Weight {
+    @characterization [1] -- [1] (const) Animal
+    kilograms: number
+}
+```
+
+## Check and format
+
+The whole model is the blocks above, in order. From a terminal:
+
+```bash
+npx tonto check clinic.tonto
+npx tonto format clinic.tonto
+```
+
+Next, read the [language pages](/language/overview/) for the details of each
+construct, or open the [pattern catalog](/modeling/patterns/) for validated
+shapes to start from.

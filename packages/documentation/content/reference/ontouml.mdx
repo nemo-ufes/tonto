@@ -1,0 +1,49 @@
+---
+title: "OntoUML and tonto"
+description: "How tonto relates to OntoUML, the UML profile built on UFO, and where it departs from it."
+icon: "library"
+---
+
+[OntoUML](https://ontouml.org) is a UML profile whose stereotypes stand for
+UFO's categories. tonto writes OntoUML models as text: its class and
+association stereotypes are OntoUML's, and an OntoUML class diagram and a
+tonto file can say the same thing.
+
+## Stereotypes
+
+| OntoUML | tonto |
+| --- | --- |
+| «kind», «subkind», «role», «phase», «category», «mixin», «roleMixin», «phaseMixin» | the same words, lower camel case |
+| «collective», «quantity», «relator», «quality» | the same |
+| «mode» | `intrinsicMode` or `extrinsicMode`; `mode` is deprecated |
+| «historicalRole», «historicalRoleMixin», «event», «situation» | the same |
+| «type» | `type`, with `isPowerType` for Cardelli's power type |
+| «abstract», «datatype», «enumeration» | `abstractum`, `datatype`, `enum` |
+| «material», «mediation», «characterization», «comparative», «externalDependence» | `@material`, `@mediation`, ... |
+| «componentOf», «memberOf», «subCollectionOf», «subQuantityOf» | `@componenthood`, `@membership`, `@subCollection`, `@subQuantity` |
+| «derivation» | `derivedFrom` on the material relation |
+
+tonto adds `process`, the event-parthood stereotypes `@structural`,
+`@temporal` and `@participational`, and `@begin` and `@end` for when an
+individual began and ceased to exist.
+
+## Where tonto is stricter
+
+The taxonomy and the admissible ends of each association are not listed by
+hand. `canSpecializeByStereotype` derives every answer from six principles,
+and the test suite asserts that they reproduce every edge of the table
+transcribed from the OntoUML tooling. The relation-end table is expanded the
+same way from twenty-three category signatures.
+
+Beyond the taxonomy, tonto checks what an OntoUML editor usually leaves to
+review: that a role has a relator to found it, that a relator binds at least
+two things, that a material relation names its ground, that parthood chains
+stop, that phases form partitions, and the anti-patterns of Sales and
+Guizzardi when asked.
+
+## Diagrams and exchange
+
+[Tonto Visualizer](/tools/diagrams/) draws OntoUML class diagrams from tonto
+text. Legacy tonto also converted to and from the OntoUML JSON exchange
+format; the current toolchain does not, and exports to OWL through
+[gUFO](/tools/gufo-export/) instead.

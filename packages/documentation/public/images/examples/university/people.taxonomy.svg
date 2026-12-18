@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -42 857 748" width="857" height="748">
+<style>
+/* Everything that is text, before anything specialises it. The label layer sits
+   above the boxes and outside every other group, so a rule that reached labels
+   through their edge stopped reaching them the day they were lifted out of it --
+   and an SVG with no font-family on a text element falls back to a 16px serif.
+   Stated once at the top, no layer can lose it again. */
+text {
+    font-family: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif;
+    font-stretch: normal;
+    font-size: 11px;
+    fill: #1f1c17;
+    font-variant-numeric: tabular-nums;
+}
+
+.tv-node rect { stroke: #4a453c; stroke-width: 1; }
+.tv-node text { fill: #1f1c17; }
+.tv-name { font-weight: 600; font-size: 13px; letter-spacing: 0.005em; }
+.tv-tagged-value { font-size: 12px; }
+.tv-legend text { font-size: 13px; fill: #1f1c17; }
+.tv-stereotype { font-size: 11px; fill-opacity: 0.72; letter-spacing: 0.01em; }
+.tv-attribute { font-size: 12px; }
+.tv-edge path { fill: none; stroke: #4a453c; stroke-width: 1.2; }
+/* A tree is drawn as separate strokes -- stem, bus, one path per leg -- that
+   meet end to end. Butt caps stop each one dead on the shared point, so where
+   the bus ends and a leg turns down neither covers the outer corner, and the
+   joint shows a bite out of it. A square cap reaches half a stroke past the end,
+   which is exactly that corner; elsewhere it lands inside another stroke or
+   under the box the leg runs to. */
+.tv-tree path { stroke-linecap: square; }
+.tv-end { fill: #6e6658; }
+/* No letter-spacing on a label drawn with a halo: WebKit places letter-spaced
+   SVG text glyph by glyph and then draws no halo, so in Safari, and in an
+   exported SVG opened in Preview, the line ran through the label and its
+   letters came out uneven. Chromium and Firefox never showed it. */
+.tv-edge-stereotype { font-size: 9.5px; fill-opacity: 0.78; }
+.tv-marker { fill: #ffffff; stroke: #4a453c; stroke-width: 1.2; }
+.tv-arrow { fill: none; stroke: #4a453c; stroke-width: 1.2; }
+.tv-reading { fill: #1f1c17; stroke: none; }
+.tv-lock { fill: none; stroke: #6e6658; stroke-width: 1.1; stroke-linecap: round; }
+.tv-lock rect { fill: #f7f6f2; }
+.tv-group rect { fill: none; stroke: #6e6658; stroke-dasharray: 4 3; }
+.tv-group text { font-size: 11px; fill: #6e6658; }
+.tv-ontology rect { fill: none; stroke: #4a453c; stroke-width: 1.2; stroke-dasharray: none; }
+.tv-ontology text { font-weight: 600; font-size: 13px; fill: #1f1c17; }
+.tv-location { font-size: 12px; fill-opacity: 0.72; }
+.tv-selected rect { stroke: #1f5c5c; stroke-width: 2.5; }
+/* The second selector is for a leg of a shared tree, which carries its own id
+   and so is chosen as itself rather than through a group around it. */
+.tv-selected path, path.tv-selected { stroke: #1f5c5c; stroke-width: 2.2; }
+.tv-unresolved rect { stroke-dasharray: 5 3; }
+.tv-external rect { stroke-dasharray: 2 2; }
+.tv-open-packages { cursor: pointer; }
+.tv-open-packages circle { fill: #ffffff; stroke: #1f5c5c; stroke-width: 1.2; }
+.tv-open-packages path { fill: none; stroke: #1f5c5c; stroke-width: 1.4; stroke-linecap: round; pointer-events: none; }
+.tv-open-packages:hover circle { fill: #1f5c5c; }
+.tv-open-packages:hover path { stroke: #ffffff; }
+</style>
+<rect x="-4" y="-42" width="857" height="748" fill="#f7f6f2"/>
+<g class="tv-group" data-group="pkg:programs"><rect x="639" y="-26" width="144" height="98" rx="4"/><text x="647" y="-12">programs</text></g><g class="tv-group" data-group="pkg:institution"><rect x="17" y="178" width="144" height="98" rx="4"/><text x="25" y="192">institution</text></g><g class="tv-edge" data-edge="gen:people::Student-&gt;core::Person"><path d="M 754 364 L 638 258"/><polygon class="tv-marker" points="638,258 642.9,273.3 653.7,261.5"/></g><g class="tv-edge" data-edge="gen:people::GraduateStudent-&gt;people::Student"><path d="M 777 506 L 777 406"/><polygon class="tv-marker" points="777,406 769,420 785,420"/></g><g class="tv-edge" data-edge="gen:people::OpenProgram-&gt;programs::Program"><path d="M 711 154 L 711 54"/><polygon class="tv-marker" points="711,54 703,68 719,68"/></g><g class="tv-edge" data-edge="gen:people::Employee-&gt;core::Person"><path d="M 600 364 L 612 258"/><polygon class="tv-marker" points="612,258 602.5,271 618.4,272.8"/></g><g class="tv-edge" data-edge="gen:people::Professor-&gt;people::Employee"><path d="M 603 506 L 598 406"/><polygon class="tv-marker" points="598,406 590.7,420.4 606.7,419.6"/></g><g class="tv-edge" data-edge="gen:people::EmployingDepartment-&gt;institution::Department"><path d="M 89 358 L 89 258"/><polygon class="tv-marker" points="89,258 81,272 97,272"/></g><g class="tv-edge" data-edge="gen:people::Advisor-&gt;people::Professor"><path d="M 607 648 L 605 548"/><polygon class="tv-marker" points="605,548 597.3,562.2 613.3,561.8"/></g><g class="tv-edge" data-edge="gen:people::Advisee-&gt;people::GraduateStudent"><path d="M 777 648 L 777 548"/><polygon class="tv-marker" points="777,548 769,562 785,562"/></g><g class="tv-edge tv-tree" data-genset="set:people::enrollmentStatus"><polygon class="tv-marker" points="416,258 407,272 425,272"/><path d="M 416 272 L 416 319"/><path d="M 248 319 L 446.5 319"/><path data-edge="gen:people::ActiveEnrollment-&gt;people::Enrollment" d="M 248 319 L 248 365"/><path data-edge="gen:people::SuspendedEnrollment-&gt;people::Enrollment" d="M 446.5 319 L 446.5 365"/><text data-for="set:people::enrollmentStatus" x="347.3" y="313" fill="#6e6658" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">enrollmentStatus {disjoint, complete}</text></g><g class="tv-node" data-node="people::Student"><title>A person while enrolled in a program of a university.
+
+*pt-br* Estudante
+
+*pt-br* — Uma pessoa enquanto matriculada em um curso de uma universidade.</title><rect x="723" y="364" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="777" y="379" text-anchor="middle">«role»</text><text class="tv-name" x="777" y="396" text-anchor="middle">Student</text></g><g class="tv-node tv-external" data-node="core::Person"><title>A human being.
+
+*pt-br* Pessoa
+
+*pt-br* — Um ser humano.</title><rect x="561" y="216" width="108" height="42" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="615" y="231" text-anchor="middle">«kind»</text><text class="tv-name" x="615" y="248" text-anchor="middle">Person</text></g><g class="tv-node" data-node="people::GraduateStudent"><title>A student enrolled in a master's or doctoral program.
+
+*pt-br* Estudante de pós-graduação
+
+*pt-br* — Um estudante matriculado em um mestrado ou doutorado.</title><rect x="718" y="506" width="119" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="777.5" y="521" text-anchor="middle">«role»</text><text class="tv-name" x="777.5" y="538" text-anchor="middle">GraduateStudent</text></g><g class="tv-node" data-node="people::OpenProgram"><title>A program while it has students enrolled.
+
+*pt-br* Curso com matrículas
+
+*pt-br* — Um curso enquanto tem estudantes matriculados.</title><rect x="657" y="154" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="711" y="169" text-anchor="middle">«role»</text><text class="tv-name" x="711" y="186" text-anchor="middle">OpenProgram</text></g><g class="tv-node tv-external" data-node="programs::Program"><title>A program of study leading to a degree, such as the bachelor's in
+computer science.
+
+*pt-br* Curso
+
+*pt-br* — Um programa de estudos que conduz a um grau, como o bacharelado em
+ciência da computação.</title><rect x="657" y="12" width="108" height="42" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="711" y="27" text-anchor="middle">«kind»</text><text class="tv-name" x="711" y="44" text-anchor="middle">Program</text></g><g class="tv-node" data-node="people::Enrollment"><title>A student's enrollment in a program: what makes a person a student, from
+admission until completion or withdrawal.
+
+*pt-br* Matrícula
+
+*pt-br* — A matrícula de um estudante em um curso: o que faz de uma pessoa um
+estudante, da admissão até a conclusão ou o desligamento.</title><rect x="375" y="216" width="108" height="42" rx="3" fill="#99FF99"/><text class="tv-stereotype" x="429" y="231" text-anchor="middle">«relator»</text><text class="tv-name" x="429" y="248" text-anchor="middle">Enrollment</text></g><g class="tv-node" data-node="people::ActiveEnrollment"><title>An enrollment under which the student is attending classes.
+
+*pt-br* Matrícula ativa
+
+*pt-br* — Uma matrícula sob a qual o estudante está cursando disciplinas.</title><rect x="186" y="365" width="124" height="42" rx="3" fill="#D3FFD3"/><text class="tv-stereotype" x="248" y="380" text-anchor="middle">«phase»</text><text class="tv-name" x="248" y="397" text-anchor="middle">ActiveEnrollment</text></g><g class="tv-node" data-node="people::SuspendedEnrollment"><title>An enrollment the student has put on hold, keeping their place.
+
+*pt-br* Matrícula trancada
+
+*pt-br* — Uma matrícula que o estudante trancou, mantendo sua vaga.</title><rect x="370" y="365" width="153" height="42" rx="3" fill="#D3FFD3"/><text class="tv-stereotype" x="446.5" y="380" text-anchor="middle">«phase»</text><text class="tv-name" x="446.5" y="397" text-anchor="middle">SuspendedEnrollment</text></g><g class="tv-node" data-node="people::Employee"><title>A person while employed by a university.
+
+*pt-br* Servidor
+
+*pt-br* — Uma pessoa enquanto empregada por uma universidade.</title><rect x="543" y="364" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="597" y="379" text-anchor="middle">«role»</text><text class="tv-name" x="597" y="396" text-anchor="middle">Employee</text></g><g class="tv-node" data-node="people::Professor"><title>An employee who teaches and does research.
+
+*pt-br* Professor
+
+*pt-br* — Um servidor que ensina e pesquisa.</title><rect x="550" y="506" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="604" y="521" text-anchor="middle">«role»</text><text class="tv-name" x="604" y="538" text-anchor="middle">Professor</text></g><g class="tv-node" data-node="people::EmployingDepartment"><title>A department while it employs people.
+
+*pt-br* Departamento empregador
+
+*pt-br* — Um departamento enquanto emprega pessoas.</title><rect x="12" y="358" width="154" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="89" y="373" text-anchor="middle">«role»</text><text class="tv-name" x="89" y="390" text-anchor="middle">EmployingDepartment</text></g><g class="tv-node tv-external" data-node="institution::Department"><title>A part of a university responsible for a field of study, such as the
+department of computer science.
+
+*pt-br* Departamento
+
+*pt-br* — Uma parte da universidade responsável por uma área de estudo, como
+o departamento de ciência da computação.</title><rect x="35" y="216" width="108" height="42" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="89" y="231" text-anchor="middle">«kind»</text><text class="tv-name" x="89" y="248" text-anchor="middle">Department</text></g><g class="tv-node" data-node="people::Employment"><title>A person's employment by a department of a university.
+
+*pt-br* Vínculo empregatício
+
+*pt-br* — O vínculo de uma pessoa com um departamento de uma universidade.</title><rect x="12" y="12" width="108" height="42" rx="3" fill="#99FF99"/><text class="tv-stereotype" x="66" y="27" text-anchor="middle">«relator»</text><text class="tv-name" x="66" y="44" text-anchor="middle">Employment</text></g><g class="tv-node" data-node="people::Advisor"><title>A professor while supervising a graduate student.
+
+*pt-br* Orientador
+
+*pt-br* — Um professor enquanto orienta um estudante de pós-graduação.</title><rect x="554" y="648" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="608" y="663" text-anchor="middle">«role»</text><text class="tv-name" x="608" y="680" text-anchor="middle">Advisor</text></g><g class="tv-node" data-node="people::Advisee"><title>A graduate student while supervised by a professor.
+
+*pt-br* Orientando
+
+*pt-br* — Um estudante de pós-graduação enquanto orientado por um professor.</title><rect x="723" y="648" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="777" y="663" text-anchor="middle">«role»</text><text class="tv-name" x="777" y="680" text-anchor="middle">Advisee</text></g><g class="tv-node" data-node="people::Supervision"><title>A professor's supervision of a graduate student's research.
+
+*pt-br* Orientação
+
+*pt-br* — A orientação, por um professor, da pesquisa de um estudante de
+pós-graduação.</title><rect x="140" y="12" width="108" height="42" rx="3" fill="#99FF99"/><text class="tv-stereotype" x="194" y="27" text-anchor="middle">«relator»</text><text class="tv-name" x="194" y="44" text-anchor="middle">Supervision</text></g><g class="tv-node" data-node="people::Competence"><title>A person's command of a field, which grows with study and practice.
+
+*pt-br* Competência
+
+*pt-br* — O domínio de uma pessoa sobre uma área, que cresce com estudo e
+prática.</title><rect x="268" y="12" width="108" height="42" rx="3" fill="#70D7FF"/><text class="tv-stereotype" x="322" y="27" text-anchor="middle">«intrinsicMode»</text><text class="tv-name" x="322" y="44" text-anchor="middle">Competence</text></g><g class="tv-node" data-node="people::Scholarship"><title>A grant a funding agency awards to a student, which depends on both.
+
+*pt-br* Bolsa
+
+*pt-br* — Um auxílio que uma agência de fomento concede a um estudante, e
+que depende de ambos.</title><rect x="396" y="12" width="108" height="42" rx="3" fill="#70D7FF"/><text class="tv-stereotype" x="450" y="27" text-anchor="middle">«extrinsicMode»</text><text class="tv-name" x="450" y="44" text-anchor="middle">Scholarship</text></g><g class="tv-node tv-external" data-node="core::FundingAgency"><title>An organization that funds research and studies, such as a national
+research council.
+
+*pt-br* Agência de fomento
+
+*pt-br* — Uma organização que financia pesquisa e estudos, como um conselho
+nacional de pesquisa.</title><rect x="524" y="12" width="113" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="580.5" y="27" text-anchor="middle">«subkind»</text><text class="tv-name" x="580.5" y="44" text-anchor="middle">FundingAgency</text></g><g class="tv-labels"></g></svg>

@@ -20,7 +20,9 @@
         "test": "npm run test --workspace=tonto-language",
         "test:vscode": "npm run build && npm run test:integration --workspace=tonto-vscode",
         "test:gufo-conformance": "npm run build && node packages/language/test/gufo-conformance.mjs",
-        "lint": "npm run lint --workspaces --if-present"
+        "lint": "npm run lint --workspaces --if-present",
+        "docs:dev": "npm run dev --workspace=tonto-documentation",
+        "docs:build": "npm run build --workspace=tonto-documentation"
     },
     "devDependencies": {
         "typescript": "^5.6.0"

@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 871 844" width="871" height="844">
+<style>
+/* Everything that is text, before anything specialises it. The label layer sits
+   above the boxes and outside every other group, so a rule that reached labels
+   through their edge stopped reaching them the day they were lifted out of it --
+   and an SVG with no font-family on a text element falls back to a 16px serif.
+   Stated once at the top, no layer can lose it again. */
+text {
+    font-family: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif;
+    font-stretch: normal;
+    font-size: 11px;
+    fill: #1f1c17;
+    font-variant-numeric: tabular-nums;
+}
+
+.tv-node rect { stroke: #4a453c; stroke-width: 1; }
+.tv-node text { fill: #1f1c17; }
+.tv-name { font-weight: 600; font-size: 13px; letter-spacing: 0.005em; }
+.tv-tagged-value { font-size: 12px; }
+.tv-legend text { font-size: 13px; fill: #1f1c17; }
+.tv-stereotype { font-size: 11px; fill-opacity: 0.72; letter-spacing: 0.01em; }
+.tv-attribute { font-size: 12px; }
+.tv-edge path { fill: none; stroke: #4a453c; stroke-width: 1.2; }
+/* A tree is drawn as separate strokes -- stem, bus, one path per leg -- that
+   meet end to end. Butt caps stop each one dead on the shared point, so where
+   the bus ends and a leg turns down neither covers the outer corner, and the
+   joint shows a bite out of it. A square cap reaches half a stroke past the end,
+   which is exactly that corner; elsewhere it lands inside another stroke or
+   under the box the leg runs to. */
+.tv-tree path { stroke-linecap: square; }
+.tv-end { fill: #6e6658; }
+/* No letter-spacing on a label drawn with a halo: WebKit places letter-spaced
+   SVG text glyph by glyph and then draws no halo, so in Safari, and in an
+   exported SVG opened in Preview, the line ran through the label and its
+   letters came out uneven. Chromium and Firefox never showed it. */
+.tv-edge-stereotype { font-size: 9.5px; fill-opacity: 0.78; }
+.tv-marker { fill: #ffffff; stroke: #4a453c; stroke-width: 1.2; }
+.tv-arrow { fill: none; stroke: #4a453c; stroke-width: 1.2; }
+.tv-reading { fill: #1f1c17; stroke: none; }
+.tv-lock { fill: none; stroke: #6e6658; stroke-width: 1.1; stroke-linecap: round; }
+.tv-lock rect { fill: #f7f6f2; }
+.tv-group rect { fill: none; stroke: #6e6658; stroke-dasharray: 4 3; }
+.tv-group text { font-size: 11px; fill: #6e6658; }
+.tv-ontology rect { fill: none; stroke: #4a453c; stroke-width: 1.2; stroke-dasharray: none; }
+.tv-ontology text { font-weight: 600; font-size: 13px; fill: #1f1c17; }
+.tv-location { font-size: 12px; fill-opacity: 0.72; }
+.tv-selected rect { stroke: #1f5c5c; stroke-width: 2.5; }
+/* The second selector is for a leg of a shared tree, which carries its own id
+   and so is chosen as itself rather than through a group around it. */
+.tv-selected path, path.tv-selected { stroke: #1f5c5c; stroke-width: 2.2; }
+.tv-unresolved rect { stroke-dasharray: 5 3; }
+.tv-external rect { stroke-dasharray: 2 2; }
+.tv-open-packages { cursor: pointer; }
+.tv-open-packages circle { fill: #ffffff; stroke: #1f5c5c; stroke-width: 1.2; }
+.tv-open-packages path { fill: none; stroke: #1f5c5c; stroke-width: 1.4; stroke-linecap: round; pointer-events: none; }
+.tv-open-packages:hover circle { fill: #1f5c5c; }
+.tv-open-packages:hover path { stroke: #ffffff; }
+</style>
+<rect x="-4" y="-4" width="871" height="844" fill="#f7f6f2"/>
+<g class="tv-edge" data-edge="rel:core::University-&gt;institution::Department:componenthood:hasDepartment"><title>The departments a university is made of.
+
+*pt-br* — Os departamentos de que uma universidade é feita.</title><path d="M 547 96 L 676 186 L 751 403"/><polygon class="tv-marker" points="547,96 550.1,105.5 560.1,105.2 557,95.7"/></g><g class="tv-edge" data-edge="rel:core::University-&gt;institution::Campus:componenthood:hasCampus"><title>The campuses a university works on.
+
+*pt-br* — Os campi em que uma universidade funciona.</title><path d="M 535 96 L 582 208"/><polygon class="tv-marker" points="535,96 532.6,105.7 541.2,110.8 543.6,101.1"/></g><g class="tv-edge" data-edge="rel:institution::Department-&gt;institution::Laboratory::keeps"><title>The department that keeps a laboratory.
+
+*pt-br* — O departamento que mantém um laboratório.</title><path d="M 781 487 L 796 782"/></g><g class="tv-edge" data-edge="gen:institution::AcademicPartner-&gt;core::Organization"><path d="M 368 420 L 389 292"/><polygon class="tv-marker" points="389,292 378.8,304.5 394.6,307.1"/></g><g class="tv-edge" data-edge="gen:institution::PartnerUniversity-&gt;core::University"><path d="M 411 591 L 506 250 L 519 96"/><polygon class="tv-marker" points="519,96 509.9,109.3 525.8,110.6"/></g><g class="tv-edge" data-edge="gen:institution::PartnerCompany-&gt;core::Company"><path d="M 199 591 L 144 487"/><polygon class="tv-marker" points="144,487 143.5,503.1 157.6,495.6"/></g><g class="tv-edge" data-edge="gen:institution::CooperatingUniversity-&gt;core::University"><path d="M 214 222 L 484 96"/><polygon class="tv-marker" points="484,96 467.9,94.7 474.7,109.2"/></g><g class="tv-edge" data-edge="rel:institution::CooperatingUniversity-&gt;institution::AcademicPartner:material:cooperatesWith"><path d="M 189 264 L 344 420"/></g><g class="tv-edge" data-edge="rel:institution::Campus-&gt;institution::Building:componenthood:"><path d="M 600 292 L 600 411"/><polygon class="tv-marker" points="600,292 594,300 600,308 606,300"/></g><g class="tv-edge" data-edge="rel:institution::Building-&gt;institution::Room:componenthood:"><path d="M 600 478 L 600 591"/><polygon class="tv-marker" points="600,478 594,486 600,494 606,486"/></g><g class="tv-edge" data-edge="rel:institution::CooperationAgreement-&gt;institution::CooperatingUniversity:mediation:"><path d="M 123 96 L 162 222"/></g><g class="tv-edge" data-edge="rel:institution::CooperationAgreement-&gt;institution::AcademicPartner:mediation:"><path d="M 138 96 L 285 250 L 285 314 L 356 420"/></g><g class="tv-edge tv-derivation" data-derivation="rel:institution::CooperatingUniversity-&gt;institution::AcademicPartner:material:cooperatesWith" data-supplier="institution::CooperationAgreement"><path d="M 267 342 L 269 200 L 132 96" stroke-dasharray="6 4"/><path class="tv-arrow" d="M 137.1 107.4 L 132 96 L 144.4 97.9"/></g><g class="tv-edge tv-tree" data-genset="set:institution::roomKinds"><polygon class="tv-marker" points="608,675 599,689 617,689"/><path d="M 608 689 L 608 736"/><path d="M 461 736 L 797 736"/><path data-edge="gen:institution::Classroom-&gt;institution::Room" d="M 629 736 L 629 782"/><path data-edge="gen:institution::Laboratory-&gt;institution::Room" d="M 797 736 L 797 782"/><path data-edge="gen:institution::LectureHall-&gt;institution::Room" d="M 461 736 L 461 782"/><text data-for="set:institution::roomKinds" x="629" y="730" fill="#6e6658" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">roomKinds {disjoint}</text></g><g class="tv-edge tv-tree" data-genset="set:institution::partnerKinds"><polygon class="tv-marker" points="357,462 348,476 366,476"/><path d="M 357 476 L 357 534"/><path d="M 210 534 L 406 534"/><path data-edge="gen:institution::PartnerUniversity-&gt;institution::AcademicPartner" d="M 406 534 L 406 591"/><path data-edge="gen:institution::PartnerCompany-&gt;institution::AcademicPartner" d="M 210 534 L 210 591"/><text data-for="set:institution::partnerKinds" x="308" y="528" fill="#6e6658" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">partnerKinds {disjoint, complete}</text></g><g class="tv-node" data-node="institution::Department"><title>A part of a university responsible for a field of study, such as the
+department of computer science.
+
+*pt-br* Departamento
+
+*pt-br* — Uma parte da universidade responsável por uma área de estudo, como
+o departamento de ciência da computação.</title><rect x="714" y="403" width="130" height="84" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="779" y="418" text-anchor="middle">«kind»</text><text class="tv-name" x="779" y="435" text-anchor="middle">Department</text><line x1="714" y1="445" x2="844" y2="445" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="722" y="461">name: string</text><text class="tv-attribute" x="722" y="478">acronym: string [0..1]</text></g><g class="tv-node" data-node="institution::Campus"><title>A site where a university works, with its buildings.
+
+*pt-br* Campus
+
+*pt-br* — Um local onde a universidade funciona, com seus prédios.</title><rect x="546" y="208" width="108" height="84" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="600" y="223" text-anchor="middle">«kind»</text><text class="tv-name" x="600" y="240" text-anchor="middle">Campus</text><line x1="546" y1="250" x2="654" y2="250" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="554" y="266">name: string</text><text class="tv-attribute" x="554" y="283">address: Address</text></g><g class="tv-node tv-external" data-node="core::University"><title>An organization that teaches, does research and confers degrees.
+
+*pt-br* Universidade
+
+*pt-br* — Uma organização que ensina, pesquisa e confere graus acadêmicos.</title><rect x="470" y="54" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="524" y="69" text-anchor="middle">«subkind»</text><text class="tv-name" x="524" y="86" text-anchor="middle">University</text></g><g class="tv-node" data-node="institution::Building"><title>A building on a campus.
+
+*pt-br* Prédio
+
+*pt-br* — Um prédio de um campus.</title><rect x="546" y="411" width="108" height="67" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="600" y="426" text-anchor="middle">«kind»</text><text class="tv-name" x="600" y="443" text-anchor="middle">Building</text><line x1="546" y1="453" x2="654" y2="453" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="554" y="469">name: string</text></g><g class="tv-node" data-node="institution::Room"><title>A room of a building.
+
+*pt-br* Sala
+
+*pt-br* — Uma sala de um prédio.</title><rect x="546" y="591" width="108" height="84" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="600" y="606" text-anchor="middle">«kind»</text><text class="tv-name" x="600" y="623" text-anchor="middle">Room</text><line x1="546" y1="633" x2="654" y2="633" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="554" y="649">code: string</text><text class="tv-attribute" x="554" y="666">capacity: number</text></g><g class="tv-node" data-node="institution::Classroom"><title>A room furnished for teaching a class.
+
+*pt-br* Sala de aula
+
+*pt-br* — Uma sala mobiliada para ministrar aulas.</title><rect x="575" y="782" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="629" y="797" text-anchor="middle">«subkind»</text><text class="tv-name" x="629" y="814" text-anchor="middle">Classroom</text></g><g class="tv-node" data-node="institution::Laboratory"><title>A room equipped for experiments and practical work.
+
+*pt-br* Laboratório
+
+*pt-br* — Uma sala equipada para experimentos e trabalho prático.</title><rect x="743" y="782" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="797" y="797" text-anchor="middle">«subkind»</text><text class="tv-name" x="797" y="814" text-anchor="middle">Laboratory</text></g><g class="tv-node" data-node="institution::LectureHall"><title>A room with tiered seating for large audiences.
+
+*pt-br* Auditório
+
+*pt-br* — Uma sala com assentos escalonados para grandes plateias.</title><rect x="407" y="782" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="461" y="797" text-anchor="middle">«subkind»</text><text class="tv-name" x="461" y="814" text-anchor="middle">LectureHall</text></g><g class="tv-node" data-node="institution::AcademicPartner"><title>An organization while it cooperates with a university, whatever its kind.
+Every partner is an organization, so this is a role of `Organization`;
+a non-sortal would claim to span identities it does not.
+
+*pt-br* Parceiro acadêmico
+
+*pt-br* — Uma organização enquanto coopera com uma universidade, qualquer que
+seja seu tipo.</title><rect x="303" y="420" width="123" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="364.5" y="435" text-anchor="middle">«role»</text><text class="tv-name" x="364.5" y="452" text-anchor="middle">AcademicPartner</text></g><g class="tv-node tv-external" data-node="core::Organization"><title>A social entity constituted to pursue some purpose, such as a university,
+a company or a funding agency.
+
+*pt-br* Organização
+
+*pt-br* — Uma entidade social constituída para um propósito, como uma
+universidade, uma empresa ou uma agência de fomento.</title><rect x="307" y="208" width="177" height="84" rx="3" fill="#FF99A3"/><text class="tv-stereotype" x="395.5" y="223" text-anchor="middle">«kind»</text><text class="tv-name" x="395.5" y="240" text-anchor="middle">Organization</text><line x1="307" y1="250" x2="484" y2="250" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="315" y="266">legalName: string</text><text class="tv-attribute" x="315" y="283">@begin foundedOn: const date</text></g><g class="tv-node" data-node="institution::PartnerUniversity"><title>A university while it cooperates with another one.
+
+*pt-br* Universidade parceira
+
+*pt-br* — Uma universidade enquanto coopera com outra.</title><rect x="343" y="591" width="126" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="406" y="606" text-anchor="middle">«role»</text><text class="tv-name" x="406" y="623" text-anchor="middle">PartnerUniversity</text></g><g class="tv-node" data-node="institution::PartnerCompany"><title>A company while it cooperates with a university.
+
+*pt-br* Empresa parceira
+
+*pt-br* — Uma empresa enquanto coopera com uma universidade.</title><rect x="151" y="591" width="118" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="210" y="606" text-anchor="middle">«role»</text><text class="tv-name" x="210" y="623" text-anchor="middle">PartnerCompany</text></g><g class="tv-node tv-external" data-node="core::Company"><title>An organization that produces goods or services for profit.
+
+*pt-br* Empresa
+
+*pt-br* — Uma organização que produz bens ou serviços com fins lucrativos.</title><rect x="79" y="445" width="108" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="133" y="460" text-anchor="middle">«subkind»</text><text class="tv-name" x="133" y="477" text-anchor="middle">Company</text></g><g class="tv-node" data-node="institution::CooperatingUniversity"><title>A university while it holds a cooperation agreement.
+
+*pt-br* Universidade conveniada
+
+*pt-br* — Uma universidade enquanto mantém um acordo de cooperação.</title><rect x="90" y="222" width="157" height="42" rx="3" fill="#FFDADD"/><text class="tv-stereotype" x="168.5" y="237" text-anchor="middle">«role»</text><text class="tv-name" x="168.5" y="254" text-anchor="middle">CooperatingUniversity</text></g><g class="tv-node" data-node="institution::CooperationAgreement"><title>An agreement under which a partner cooperates with a university in
+teaching or research.
+
+*pt-br* Acordo de cooperação
+
+*pt-br* — Um acordo pelo qual um parceiro coopera com uma universidade em
+ensino ou pesquisa.</title><rect x="12" y="12" width="195" height="84" rx="3" fill="#99FF99"/><text class="tv-stereotype" x="109.5" y="27" text-anchor="middle">«relator»</text><text class="tv-name" x="109.5" y="44" text-anchor="middle">CooperationAgreement</text><line x1="12" y1="54" x2="207" y2="54" stroke="#4a453c" stroke-width="1"/><text class="tv-attribute" x="20" y="70">@begin signedOn: const date</text><text class="tv-attribute" x="20" y="87">@end expiredOn: const date [0..1]</text></g><g class="tv-labels"><text class="tv-edge-stereotype" data-for="rel:core::University-&gt;institution::Department:componenthood:hasDepartment" x="677.7" y="191.9" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«componenthood»</text><text data-for="rel:core::University-&gt;institution::Department:componenthood:hasDepartment" x="673.2" y="204.9" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">hasDepartment</text><polygon class="tv-reading" points="718.7,201.4 711.7,204.8 711.7,198"/><g class="tv-lock" data-for="rel:core::University-&gt;institution::Department:componenthood:hasDepartment" transform="translate(546.5, 109.4)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:core::University-&gt;institution::Department:componenthood:hasDepartment" x="756.9" y="371.1" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">1..*</text><text class="tv-end" data-for="rel:core::University-&gt;institution::Department:componenthood:hasDepartment" x="689.1" y="391.9" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">departments</text><g class="tv-lock" data-for="rel:core::University-&gt;institution::Department:componenthood:hasDepartment" transform="translate(723.1, 383.9)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-edge-stereotype" data-for="rel:core::University-&gt;institution::Campus:componenthood:hasCampus" x="558.5" y="153" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«componenthood»</text><text data-for="rel:core::University-&gt;institution::Campus:componenthood:hasCampus" x="554" y="166" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">hasCampus</text><polygon class="tv-reading" points="587.5,166 584.1,159 590.9,159"/><g class="tv-lock" data-for="rel:core::University-&gt;institution::Campus:componenthood:hasCampus" transform="translate(528.5, 137.1)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:core::University-&gt;institution::Campus:componenthood:hasCampus" x="559" y="202.1" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">1..*</text><text class="tv-end" data-for="rel:core::University-&gt;institution::Campus:componenthood:hasCampus" x="605.4" y="179.5" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">campuses</text><g class="tv-lock" data-for="rel:core::University-&gt;institution::Campus:componenthood:hasCampus" transform="translate(633.9, 171.5)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-edge-stereotype" data-for="rel:institution::Campus-&gt;institution::Building:componenthood:" x="600" y="359.5" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«componenthood»</text><g class="tv-lock" data-for="rel:institution::Campus-&gt;institution::Building:componenthood:" transform="translate(576, 301)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:institution::Campus-&gt;institution::Building:componenthood:" x="618.4" y="402" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">2..*</text><text class="tv-end" data-for="rel:institution::Campus-&gt;institution::Building:componenthood:" x="553.1" y="402" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">buildings</text><g class="tv-lock" data-for="rel:institution::Campus-&gt;institution::Building:componenthood:" transform="translate(580, 394)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-edge-stereotype" data-for="rel:institution::Building-&gt;institution::Room:componenthood:" x="600" y="542.5" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«componenthood»</text><g class="tv-lock" data-for="rel:institution::Building-&gt;institution::Room:componenthood:" transform="translate(576, 487)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:institution::Building-&gt;institution::Room:componenthood:" x="618.4" y="582" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">2..*</text><text class="tv-end" data-for="rel:institution::Building-&gt;institution::Room:componenthood:" x="561.3" y="582" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">rooms</text><g class="tv-lock" data-for="rel:institution::Building-&gt;institution::Room:componenthood:" transform="translate(580, 574)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-edge-stereotype" data-for="rel:institution::CooperatingUniversity-&gt;institution::AcademicPartner:material:cooperatesWith" x="266.5" y="343" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«material»</text><text data-for="rel:institution::CooperatingUniversity-&gt;institution::AcademicPartner:material:cooperatesWith" x="262" y="356" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">cooperatesWith</text><polygon class="tv-reading" points="305.9,356 302.5,349 309.3,349"/><text class="tv-end" data-for="rel:institution::CooperatingUniversity-&gt;institution::AcademicPartner:material:cooperatesWith" x="223.9" y="278.5" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">1..*</text><g class="tv-lock" data-for="rel:institution::CooperatingUniversity-&gt;institution::AcademicPartner:material:cooperatesWith" transform="translate(192.3, 294.3)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:institution::CooperatingUniversity-&gt;institution::AcademicPartner:material:cooperatesWith" x="333.7" y="389.1" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">1..*</text><g class="tv-lock" data-for="rel:institution::CooperatingUniversity-&gt;institution::AcademicPartner:material:cooperatesWith" transform="translate(302.2, 404.9)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-edge-stereotype" data-for="rel:institution::CooperationAgreement-&gt;institution::CooperatingUniversity:mediation:" x="138" y="167" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«mediation»</text><polygon class="tv-reading" points="171.5,167.5 168.1,160.5 174.9,160.5"/><text class="tv-end" data-for="rel:institution::CooperationAgreement-&gt;institution::CooperatingUniversity:mediation:" x="155.5" y="146.5" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">1..*</text><g class="tv-lock" data-for="rel:institution::CooperationAgreement-&gt;institution::CooperatingUniversity:mediation:" transform="translate(115.7, 148.5)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-edge-stereotype" data-for="rel:institution::CooperationAgreement-&gt;institution::AcademicPartner:mediation:" x="280.5" y="312.1" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">«mediation»</text><polygon class="tv-reading" points="314,312.6 310.6,305.6 317.4,305.6"/><text class="tv-end" data-for="rel:institution::CooperationAgreement-&gt;institution::AcademicPartner:mediation:" x="187.8" y="127.1" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">1..*</text><g class="tv-lock" data-for="rel:institution::CooperationAgreement-&gt;institution::AcademicPartner:mediation:" transform="translate(155.9, 142.5)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text data-for="rel:institution::Department-&gt;institution::Laboratory::keeps" x="784" y="642.5" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">keeps</text><polygon class="tv-reading" points="804.4,642.5 801,635.5 807.8,635.5"/><g class="tv-lock" data-for="rel:institution::Department-&gt;institution::Laboratory::keeps" transform="translate(757.7, 496.8)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g><text class="tv-end" data-for="rel:institution::Department-&gt;institution::Laboratory::keeps" x="807.2" y="772.4" text-anchor="middle" paint-order="stroke" stroke="#f7f6f2" stroke-width="3" stroke-linejoin="round">*</text><g class="tv-lock" data-for="rel:institution::Department-&gt;institution::Laboratory::keeps" transform="translate(771.4, 765.9)" aria-label="not const"><title>this end may change (not const)</title><path d="M 1.4 4.6 V 2.9 a 2.5 2.5 0 0 1 5 0"/><rect x="2.8" y="4.6" width="6.8" height="5.4" rx="1.3" stroke="#6e6658"/></g></g></svg>

@@ -1,0 +1,136 @@
+package people in university
+
+use core
+use institution
+use programs
+
+// ---------------------------------------------------------------------------
+// Students
+// ---------------------------------------------------------------------------
+
+/// A person while enrolled in a program of a university.
+/// @label:pt-br Estudante
+/// @pt-br Uma pessoa enquanto matriculada em um curso de uma universidade.
+role Student specializes Person
+
+/// A student enrolled in a master's or doctoral program.
+/// @label:pt-br Estudante de pós-graduação
+/// @pt-br Um estudante matriculado em um mestrado ou doutorado.
+role GraduateStudent specializes Student
+
+/// A program while it has students enrolled.
+/// @label:pt-br Curso com matrículas
+/// @pt-br Um curso enquanto tem estudantes matriculados.
+role OpenProgram specializes Program
+
+/// A student's enrollment in a program: what makes a person a student, from
+/// admission until completion or withdrawal.
+/// @label:pt-br Matrícula
+/// @pt-br A matrícula de um estudante em um curso: o que faz de uma pessoa um
+/// estudante, da admissão até a conclusão ou o desligamento.
+relator Enrollment {
+    registrationNumber: const string
+    @begin enrolledOn: const date
+    @end endedOn: const date [0..1]
+    @mediation [1..*] -- [1] (const) Student
+    @mediation [1..*] -- [1] (const) OpenProgram
+}
+
+@material relation Student [1..*] -- isEnrolledIn -- [1..*] OpenProgram derivedFrom Enrollment
+
+/// An enrollment under which the student is attending classes.
+/// @label:pt-br Matrícula ativa
+/// @pt-br Uma matrícula sob a qual o estudante está cursando disciplinas.
+phase ActiveEnrollment specializes Enrollment
+
+/// An enrollment the student has put on hold, keeping their place.
+/// @label:pt-br Matrícula trancada
+/// @pt-br Uma matrícula que o estudante trancou, mantendo sua vaga.
+phase SuspendedEnrollment specializes Enrollment
+
+disjoint complete genset enrollmentStatus where ActiveEnrollment, SuspendedEnrollment specializes Enrollment
+
+// ---------------------------------------------------------------------------
+// Staff
+// ---------------------------------------------------------------------------
+
+/// A person while employed by a university.
+/// @label:pt-br Servidor
+/// @pt-br Uma pessoa enquanto empregada por uma universidade.
+role Employee specializes Person
+
+/// An employee who teaches and does research.
+/// @label:pt-br Professor
+/// @pt-br Um servidor que ensina e pesquisa.
+role Professor specializes Employee
+
+/// A department while it employs people.
+/// @label:pt-br Departamento empregador
+/// @pt-br Um departamento enquanto emprega pessoas.
+role EmployingDepartment specializes Department
+
+/// A person's employment by a department of a university.
+/// @label:pt-br Vínculo empregatício
+/// @pt-br O vínculo de uma pessoa com um departamento de uma universidade.
+relator Employment {
+    position: string
+    @begin hiredOn: const date
+    @end leftOn: const date [0..1]
+    @mediation [1..*] -- [1] (const) Employee
+    @mediation [1..*] -- [1] (const) EmployingDepartment
+}
+
+@material relation Employee [1..*] -- worksAt -- [1..*] EmployingDepartment derivedFrom Employment
+
+// ---------------------------------------------------------------------------
+// Supervision
+// ---------------------------------------------------------------------------
+
+/// A professor while supervising a graduate student.
+/// @label:pt-br Orientador
+/// @pt-br Um professor enquanto orienta um estudante de pós-graduação.
+role Advisor specializes Professor
+
+/// A graduate student while supervised by a professor.
+/// @label:pt-br Orientando
+/// @pt-br Um estudante de pós-graduação enquanto orientado por um professor.
+role Advisee specializes GraduateStudent
+
+/// A professor's supervision of a graduate student's research.
+/// @label:pt-br Orientação
+/// @pt-br A orientação, por um professor, da pesquisa de um estudante de
+/// pós-graduação.
+relator Supervision {
+    @begin startedOn: const date
+    @mediation [1..*] -- [1] (const) Advisee
+    @mediation [1..*] -- [1..2] (addOnly) Advisor
+}
+
+@material relation Advisor [1..*] -- supervises -- [1..*] Advisee derivedFrom Supervision
+
+// ---------------------------------------------------------------------------
+// Aspects of people
+// ---------------------------------------------------------------------------
+
+/// A person's command of a field, which grows with study and practice.
+/// @label:pt-br Competência
+/// @pt-br O domínio de uma pessoa sobre uma área, que cresce com estudo e
+/// prática.
+intrinsicMode Competence {
+    field: string
+    @characterization [0..*] -- [1] (const) Person
+}
+
+/// A grant a funding agency awards to a student, which depends on both.
+/// @label:pt-br Bolsa
+/// @pt-br Um auxílio que uma agência de fomento concede a um estudante, e
+/// que depende de ambos.
+extrinsicMode Scholarship {
+    monthlyAmount: number
+    @begin awardedOn: const date
+    @end endedOn: const date [0..1]
+    @characterization [0..*] -- [1] (const) Student
+    @externalDependence [0..*] -- [1] (const) FundingAgency
+}
+
+@material relation Student [0..*] -- isFundedBy -- [0..*] FundingAgency derivedFrom Scholarship

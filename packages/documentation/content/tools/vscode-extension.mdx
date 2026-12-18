@@ -1,0 +1,63 @@
+---
+title: "VS Code extension"
+description: "What the editor does as you model, and its commands and settings."
+icon: "panel"
+---
+
+The extension is the main place to write tonto. It bundles the language
+server, the checks, the formatter, the gUFO export and the agent tools; it
+needs no Node.js installation. See [Installation](/installation/).
+
+## As you type
+
+| Feature | What it does |
+| --- | --- |
+| Problems and quick fixes | Diagnostics with stable codes, and concrete repairs. Where a rule leaves a choice, each reading is offered and none is applied for you. |
+| Completion | Narrowed to what is admissible at the cursor: stereotypes, `of` natures, supertypes, relation ends, the classes a parthood end admits, documentation tags, and declaration snippets. |
+| Hover | A declaration's stereotype, effective natures, inheritance, ultimate sortal, members, relation ends, implicit `[1]` bounds, and its `///` documentation. |
+| Navigation | Go to definition, find references, rename across files, document and workspace symbols, folding. |
+| Highlighting | Semantic tokens for stereotypes, types, attributes, relations, end names, natures and multiplicities. |
+| Formatting | Canonical layout that keeps blank lines used for grouping and never changes the model. |
+
+The workspace is validated together: editing a file revalidates the files
+that refer to it and the files it points at.
+
+## Refactorings
+
+Offered where the cursor is, rather than against a diagnostic:
+
+- *Write the relator this is derived from*, and *Write the extrinsic mode this
+  is derived from*, on a `@material` relation with no ground.
+- *Write this at package level* and *Write this inside "X"*, which move a
+  relation between its two spellings without changing what it says.
+- *Split into an ontology file and package*, on the `ontology` line of a
+  one-file ontology.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| **Tonto: Get Started** | Opens the walkthrough. |
+| **Tonto: New Ontology...** | Writes `<name>.tonto`, a one-file ontology, and offers the agent setup when the folder has none. |
+| **Tonto: New Package...** | Writes a package file and its `bundles` entry, splitting a one-file ontology first. |
+| **Tonto: Open Language Guide** | The [language on one page](/language/guide/). |
+| **Tonto: Insert Modeling Pattern...** | Inserts a validated [pattern](/modeling/patterns/) on a blank line, with linked names. |
+| **Tonto: Export to gUFO...** | Writes `<name>.ttl` beside each chosen ontology file. See [gUFO export](/tools/gufo-export/). |
+| **Tonto: Export to gUFO with Snapshot Layer...** | The same, with the snapshot module and SHACL shapes. |
+| **Tonto: Fetch Ontology Dependencies** | Retrieves imported ontologies into the workspace cache. |
+| **Tonto: Refresh Ontology Dependencies** | Retrieves them again, replacing the cache. |
+| **Tonto: Set Up Codex and Claude in Workspace** | Writes agent instructions, the Claude Code hook, and the MCP configuration. See [Agents](/tools/agents/). |
+
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `tonto.antiPatterns` | `false` | Report the advisory [anti-patterns](/modeling/checks-and-repairs/#advisory-anti-patterns). |
+| `tonto.gufo.snapshot` | `false` | Also write the snapshot layer on export. |
+| `tonto.gufo.directSpecializations` | `false` | Also write the direct `rdfs:subClassOf` triples gufoshapes reads without inference. |
+| `tonto.agents.setUpOnCreate` | `true` | Offer the agent setup when a new ontology is created. |
+
+## Diagrams
+
+Diagrams are drawn by the separate
+[Tonto Visualizer](/tools/diagrams/) extension.

@@ -1,0 +1,86 @@
+---
+title: "Workspaces and files"
+description: "What makes an ontology, where its files live, and what tonto.json is for."
+icon: "boxes"
+---
+
+A tonto project needs no initialization, configuration or folder layout. Three
+words describe how a model is laid out, and each names one thing:
+
+| Word | What it is |
+| --- | --- |
+| **Ontology** | What is published and imported: one namespace, one version. Declared by its header, `ontology clinic`, in its **ontology file**. |
+| **Package** | A named part of one ontology, organizing its declarations. Never published or imported on its own. |
+| **File** | Holds text, and nothing more. A folder or a file name never makes an ontology. |
+
+## The workspace
+
+The **workspace** is the folder whose `.tonto` files are loaded and checked
+together. In VS Code it is the folder you open. On the command line it is the
+nearest folder above the named files that holds a `tonto.json`, or else the
+highest one that still holds `.tonto` files; `--workspace=<dir>` states it
+outright and `--isolated` checks only the named files.
+
+Files are checked together because many checks read what points *at* a
+class. Whether a role has a relator to found it, or a quality a bearer, can
+be written in another file.
+
+A workspace may hold several ontologies:
+
+```text
+models/
+|-- clinic.tonto          ontology clinic (a one-file ontology)
+|-- shop/
+|   |-- shop.tonto        ontology shop bundles core, sales
+|   |-- core.tonto        package core in shop
+|   `-- sales.tonto       package sales in shop
+`-- tonto.json            optional
+```
+
+Only headers say which file belongs to which ontology: `ontology shop` with
+its `bundles` list, and `package core in shop` in each package file. Moving a
+file to another folder changes nothing but the location written in `bundles`.
+
+## One file, then several
+
+Start with a **one-file ontology**: the header and its declarations. When it
+outgrows the file, run **Tonto: New Package...** or split it with the
+refactoring on the `ontology` line. Both are described in
+[Multi-file ontologies](/guides/multi-file-ontologies/). Do not split by hand:
+the tools write the package file and its `bundles` entry together.
+
+## tonto.json
+
+`tonto.json` is optional. Its folder is a workspace root, and its `locations`
+redirect import locations, for example to a local copy of an ontology you
+import from the web:
+
+```json
+{
+  "locations": {
+    "https://example.org/shop.tonto": "../shop/shop.tonto"
+  }
+}
+```
+
+It never says which files make up an ontology, and it carries no ontology
+metadata: version, license, creators and namespace are written above the
+ontology header. See [Reusing ontologies](/guides/reusing-ontologies/).
+
+<Note>
+Legacy tonto used `tonto.json` to describe the project: a name, a version,
+dependencies and an output folder. None of that is read now. See
+[Migrating from legacy tonto](/guides/migrating-from-legacy/).
+</Note>
+
+## Generated files
+
+Every export is written beside its ontology file and named after the
+ontology: the gUFO export of `clinic` is `clinic.ttl` next to `clinic.tonto`.
+There is no output folder to configure.
+
+## Version control
+
+Keep a modeling workspace in a Git repository so that model changes can be
+reviewed and recovered. Git is optional, and it does not affect which files
+belong to which ontology.

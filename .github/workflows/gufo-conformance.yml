@@ -1,8 +1,16 @@
 name: gUFO conformance
 
+# Pull requests, and pushes to main, unless only the documentation site changed.
 on:
   push:
+    branches: [main]
+    paths-ignore:
+      - packages/documentation/**
+      - .github/workflows/documentation.yml
   pull_request:
+    paths-ignore:
+      - packages/documentation/**
+      - .github/workflows/documentation.yml
 
 jobs:
   gufo-conformance:

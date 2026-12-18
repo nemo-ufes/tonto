@@ -1,0 +1,167 @@
+---
+title: "Events and time"
+description: "Events, processes and situations; participation, creation and termination; historical roles; event parthood."
+icon: "repeat"
+---
+
+Endurants -- people, organizations, relators, qualities -- exist in time and
+change while staying the same individual. **Perdurants** happen. tonto has
+three:
+
+| Stereotype | What it is |
+| --- | --- |
+| `event` | Something that happened and is over. It does not change. |
+| `process` | Something that may still be unfolding; the events constituting it accumulate. |
+| `situation` | A state of affairs that obtains or does not. |
+
+Because an event and a situation do not change, every intrinsic property of
+one is `const`, and an aspect of one is not reified: what would be a
+`quality` of an event is a `const` attribute.
+
+## Participation
+
+```tonto
+kind Person
+
+event Wedding {
+    @begin startedAt: const date
+    @end finishedAt: const date
+}
+
+@participation relation Person (const) [2] -- marriedIn -- [0..*] (addOnly) Wedding
+```
+
+- Name a participation in an event in the **past**: `marriedIn`,
+  `delivered`, `participatedIn` -- not `marriesIn` or `participatesIn`. A
+  participation in a `process` may use the present, since it may still be
+  going on: `Baker -- performs -- Baking`.
+- The event end is `addOnly`: a person's history of weddings grows, and
+  nothing leaves it. Use `const` when the domain fixes the links.
+- The source is a **rigid** type such as `Person`. A `Student` may cease to be
+  one while still being the person who graduated; the role held at the event
+  is a separate claim. `historical-event-source-can-lapse` warns when a
+  lasting event link starts at a role, a phase or a semi-rigid mixin.
+
+An event nothing takes part in is reported as `event-without-participation`.
+
+## Creation, termination and change
+
+```tonto
+kind Person
+event Birth
+event Death
+
+@participation relation Person (const) [1] -- wasBornIn -- [1] (const) Birth
+@creation relation Person (const) [1] -- wasCreatedIn -- [1] (const) Birth
+@termination relation Person (const) [1] -- wasTerminatedIn -- [0..1] (addOnly) Death
+@participation relation Person (const) [1] -- diedIn -- [0..1] (addOnly) Death
+```
+
+`@creation` and `@termination` relate an endurant to the event that brought
+it about or ended it; `@change` to an event that changed it.
+
+## Historical roles
+
+A historical role classifies by what happened, and never lapses, because
+what happened stays happened. It specializes the rigid type and is derived
+from the participation, creation or termination that makes it:
+
+```tonto
+kind Person
+event Graduation
+
+@participation relation Person (const) [1..*] -- graduatedIn -- [0..*] (addOnly) Graduation
+
+/// A person who has graduated.
+historicalRole Graduate specializes Person derivedFrom Person.graduatedIn
+```
+
+`derivedFrom Graduation`, naming the event, is enough where only one such
+relation reaches it; with two, `historical-derivation-ambiguous` asks which.
+A narrower event type is read for that type, so a historical role can be
+founded by how something came to be:
+
+```tonto
+kind Person
+event Birth
+subkind BirthInBrazil specializes Birth
+
+@creation relation Person (const) [1] -- wasBornIn -- [1] (const) Birth
+
+/// A person born in Brazil.
+historicalRole BornInBrazil specializes Person derivedFrom BirthInBrazil
+```
+
+<Warning>
+At the graduation the person was a student; being a graduate is what it made
+them. Do not specialize the role that lapses (`Student`): specialize the
+rigid type, and derive the historical role from the event.
+</Warning>
+
+## Processes
+
+A process is constituted by events that accumulate, so its constitution end
+is `addOnly`:
+
+```tonto
+kind Person
+process Baking {
+    @begin startedAt: const date
+    @end finishedAt: const date [0..1]
+    @constitution (const) [1] -- [1..*] (addOnly) Kneading
+}
+event Kneading
+phase Ongoing specializes Baking
+phase Complete specializes Baking
+disjoint complete genset stages where Ongoing, Complete specializes Baking
+
+@participation relation Person (addOnly) [1..*] -- performs -- [0..*] (addOnly) Baking
+```
+
+## Situations
+
+A situation triggers events, and events bring situations about:
+
+```tonto
+kind Party
+situation TermsSettled
+situation ContractInForce
+
+event Signing {
+    @bringingAbout (const) [1] -- [0..1] (addOnly) ContractInForce
+}
+
+@participation relation Party (const) [2..*] -- signed -- [0..*] (addOnly) Signing
+@triggering relation TermsSettled (const) [1] -- triggers -- [0..1] (addOnly) Signing
+```
+
+`@presence` relates a situation to what it exemplifies.
+
+## Event parthood
+
+Three stereotypes answer different reasons for one event being part of
+another. Choose by the criterion, not by duration:
+
+- `@structural`: the part belongs to the definition of the whole, such as a
+  goal in a soccer match or the exchange of vows in a wedding.
+- `@temporal`: only for a maximal segment projected by an external temporal
+  scheme -- a clock interval, a duration, a temporal relation to another
+  event -- such as the portions of a day-long meeting before and after noon.
+  Occupying some of the whole's duration does not by itself make a part
+  temporal.
+- `@participational`: a maximal portion projected by exclusive dependence on
+  one endurant, such as John's participation in a meeting. Its
+  `@participation` has maximum `1` at the participant end.
+
+```tonto
+kind Person
+event Wedding {
+    @structural (const) [1] <>-- [2..*] (const) VowExchange
+}
+event VowExchange
+
+@participation relation Person (const) [1] -- vowedIn -- [0..*] (addOnly) VowExchange
+```
+
+The [pattern catalog](/modeling/patterns/#events-and-situations) has a
+validated model of each criterion.

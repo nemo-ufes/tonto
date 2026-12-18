@@ -1,0 +1,4 @@
+.next/
+out/
+generated/
+*.tsbuildinfo

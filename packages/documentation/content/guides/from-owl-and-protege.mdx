@@ -1,0 +1,111 @@
+---
+title: "From OWL and Protégé"
+description: "For modelers who author OWL: what tonto asks that an OWL class does not, and how time is read."
+icon: "repeat"
+---
+
+If you author OWL ontologies in Protégé, tonto offers a different way to
+write a conceptual model. You write `.tonto` text in an editor, and the
+checks question choices about identity, dependence, change and relations as
+you work. The tonto ontology can be shared and imported as it is; a
+gUFO-aligned OWL export is there when another tool needs OWL.
+
+## Begin with the domain question
+
+An OWL class declaration does not say which stereotype fits. Ask what its
+instances are and why they belong to the class:
+
+| If you are modeling... | Ask... | A possible declaration |
+| --- | --- | --- |
+| People, as individuals with their own identity | Does the class supply their identity? | `kind Person` |
+| People while they hold a job | Does a relationship found their membership? | `role Employee specializes Person` |
+| The employment binding an employee and an employer | Is the relationship itself an individual? | `relator Employment` |
+| People during a stage of life | Is membership a temporary condition of the same individuals? | `phase YoungPerson specializes Person` |
+
+These are questions about the domain, not a conversion table. An OWL
+subclass axiom alone does not say whether a specialization is a `subkind`,
+`role`, `phase` or `historicalRole`.
+
+If you usually start by adding classes and object properties, start here by
+naming the individuals and relationships of the domain. Then choose the
+stereotypes and bounds that say what can change, what depends on what, and
+what gives an individual its identity.
+
+## Work through a relationship
+
+```tonto
+/// People and their employment.
+ontology people
+
+/// A person, in the everyday sense.
+kind Person
+
+/// A person while employed by an organization.
+role Employee specializes Person
+
+/// An organization of people.
+kind Organization
+
+/// An organization while it employs people.
+role Employer specializes Organization
+
+/// The employment binding an employee and an employer.
+relator Employment {
+    @mediation [1..*] -- [1] (const) Employee
+    @mediation [1..*] -- [1] (const) Employer
+}
+
+@material relation Employee [1..*] -- worksFor -- [1..*] Employer derivedFrom Employment
+```
+
+Where an OWL model starts with an object property, tonto asks one more
+question: *what makes the relation hold?* For `worksFor`, the answer is an
+`Employment` that binds the two, and `derivedFrom Employment` says so. The
+`[1]` beside each role says how many participants one employment binds;
+`(const)` that an employment cannot switch to another participant; `[1..*]`
+beside the relator that an employee may hold several employments.
+
+## What is being checked
+
+The checks read the model's ontological claims: a role with nothing to found
+it, a relator that binds one thing, a rigid type under an anti-rigid one.
+Each problem has a code, an explanation, and an edit when a concrete repair
+exists; a repair that chooses between interpretations is left to you.
+
+This is not checking individual assertions. A `.tonto` model declares types
+and relations; it is not an editor for an OWL ABox. Reasoning over exported
+axioms and checking a graph of current data answer different questions.
+
+## Time and change
+
+An ordinary OWL class or property assertion has no time attached to it:
+`:ana a :Employee` does not say *when*. The gUFO export therefore reads a
+class membership or a link as holding **at some time** in an individual's
+existence. A person is a child and later an adult; an OWL disjointness axiom
+between the two phases, or an upper bound meaning "one employer at a time",
+would make a false claim about the person's whole life, so the gUFO export omits
+such axioms where they are not sound. The tonto model still states the
+constraint.
+
+For a graph that describes one instant, the optional
+[snapshot layer](/tools/gufo-export/#the-snapshot-layer) supplies the axioms
+and SHACL shapes that hold at that instant.
+
+## Organize, import, export
+
+Start with one file; split it into packages when it grows. `use` reaches a
+package of the same ontology, and `import` another ontology by the location
+of its ontology file. See [Ontologies and packages](/language/ontologies-and-packages/).
+
+When an OWL representation is needed, **Tonto: Export to gUFO...** checks the
+ontology and writes Turtle beside its ontology file. See
+[gUFO export](/tools/gufo-export/).
+
+## A first session
+
+1. Run **Tonto: New Ontology...** and write a few domain declarations.
+2. Open the language guide before choosing a stereotype or relation.
+3. Use completion and the pattern catalog to explore admissible shapes.
+4. Read the Problems, and apply only repairs that say what you mean.
+5. Format the model and check that no errors remain.
+6. Export to gUFO only if an OWL consumer needs it.
