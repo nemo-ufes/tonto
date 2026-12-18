@@ -361,8 +361,8 @@ export function generateGufo(models: readonly Model[], options: GufoOptions = {}
 
 /**
  * The plain OWL export: the ontology the gUFO export writes, with no
- * reference to gUFO -- and, in its place, the disjointness of natures and a
- * categorization vocabulary of each ontology's own (docs/owl-mapping.md).
+ * reference to gUFO -- and, in its place, the disjointness of natures
+ * (docs/owl-mapping.md).
  */
 export function generatePlainOwl(models: readonly Model[], options: GufoOptions = {}): GufoResult {
     return generateOntologies(models, { ...options, alignment: 'plain-owl' });
@@ -508,27 +508,6 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     };
     classifiers.forEach(classifier => claim(iriOfClassifier(classifier), classifier));
     memberIris.forEach((iri, node) => claim(iri, node));
-    // The plain OWL export's categorization properties are terms of each
-    // ontology that categorizes, so they are claimed with the rest: a class
-    // called `categorizes` in the same namespace would be the property too.
-    const categorizing = alignment === 'plain-owl'
-        ? categorizationAnchors(gensets, relations, datatypePlan) : new Map<Package, AstNode>();
-    const categorizationVocabulary = new Map<OntologyGroup, { categorizes: string; partitions: string }>();
-    for (const [pkg, anchorNode] of categorizing) {
-        const group = groupOf(pkg);
-        if (categorizationVocabulary.has(group)) continue;
-        const vocabulary = { categorizes: `${group.namespace}categorizes`, partitions: `${group.namespace}partitions` };
-        categorizationVocabulary.set(group, vocabulary);
-        for (const iri of [vocabulary.categorizes, vocabulary.partitions]) {
-            const earlier = iriOwners.get(iri);
-            if (earlier) {
-                diagnostics.push(diagnostic(alignment, earlier, 'error', 'iri-collision',
-                    `"${(earlier as { name?: string }).name ?? 'This element'}" would be <${iri}>, which the plain OWL export uses for its categorization property. Rename it.`));
-            } else {
-                iriOwners.set(iri, anchorNode);
-            }
-        }
-    }
     // A term may not be an ontology: in a slash namespace a class is named by
     // appending to it, and `<…/shop/>` with a class `sales` is `<…/shop/sales>`,
     // the ontology of an unannotated package `sales` beneath the same base.
@@ -556,7 +535,7 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
         diagnostics, options, datatypePlan, classes, relations, gensets,
         relationPlans, iriOfClassifier, memberIris, termOfClassifier, termForIri,
         alignment, gufo: alignment === 'gufo', group: groups[0]!,
-        datatypes, categorizationVocabulary,
+        datatypes,
         alignedEdges: [], statedDisjoint: new Map(),
         disjointPairs: new Map(),
         ultimateSortals: new Set(classes.filter(classifier => isUltimateSortal(classifier.stereotype))),
@@ -624,10 +603,7 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
         emitSnapshotBounds(context);
         emitShapes(context);
     }
-    if (!context.gufo) {
-        emitCategorizationVocabulary(context);
-        declareDatatypes(groups);
-    }
+    if (!context.gufo) declareDatatypes(groups);
     // Declared, since OWL 2 DL has no annotation property it was not told of,
     // and a reader would otherwise have to guess what an IRI-valued
     // `dcterms:license` is. Last, below the terms the reader came for.
@@ -647,7 +623,7 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
         for (const group of selectedGroups) {
             const header = group.unit?.declaration ?? group.packages[0];
             if (header) diagnostics.push(diagnostic(alignment, header, 'information', 'no-ufo-semantics',
-                'Stereotypes, natures and the kinds of UFO relation are not exported, beyond the disjointness of natures; the gUFO export states them.'));
+                'Stereotypes, natures, the kinds of UFO relation and which types categorize or partition which are not exported, beyond the disjointness of natures; the gUFO export states them.'));
         }
     }
     const selected = new Set(selectedGroups.flatMap(group => [group.ontology, snapshotIri(group), shapesIri(group)]));
@@ -1021,8 +997,6 @@ interface EmitContext {
     classes: ClassDeclaration[];
     datatypes: Array<Datatype | Enumeration>;
     relations: Relation[];
-    /** The plain OWL export's `categorizes` and `partitions`, for each ontology that categorizes. */
-    categorizationVocabulary: ReadonlyMap<OntologyGroup, { categorizes: string; partitions: string }>;
     /**
      * Every relation property and the gUFO property it fits under, written
      * or not. Whether a chain may be written reads these in both exports,
@@ -1048,8 +1022,10 @@ interface EmitContext {
     /** The classes exported as instances of each higher-order type. */
     categorizerInstances: Map<ClassDeclaration, Set<ClassDeclaration>>;
     /**
-     * Every `categorizes` or `partitions` written: a type of types over a
-     * class, or over a datatype or enumeration exported as a class.
+     * Every categorization of the model: a type of types over a class, or
+     * over a datatype or enumeration exported as a class. The gUFO export
+     * writes each as `gufo:categorizes` or `gufo:partitions`; both exports
+     * read them for the disjointness they allow.
      */
     categorizations: Array<{ higher: ClassDeclaration; base: ClassDeclaration | Datatype | Enumeration; partitions: boolean; pkg: Package }>;
     /** The ontology being written, as a Turtle term: what a minted term is defined by. */
@@ -1528,8 +1504,11 @@ function emitGeneralizationSets(context: EmitContext): void {
                 recordInstance(context, categorizer, specific);
             }
             const partitions = genset.disjoint && genset.complete;
+            // Recorded in both exports, since which disjointness may be
+            // written follows from it; stated only in the gUFO export, whose
+            // vocabulary it is (docs/owl-mapping.md, section 4).
             context.categorizations.push({ higher: categorizer, base: general, partitions, pkg: genset.$container });
-            context.graph.add(categorizerTerm, categorizationPredicate(context, partitions), context.termOfClassifier(general));
+            if (context.gufo) context.graph.add(categorizerTerm, partitions ? 'gufo:partitions' : 'gufo:categorizes', context.termOfClassifier(general));
         }
     }
 }
@@ -2491,74 +2470,9 @@ function alignmentFits(alignment: Alignment, source: RelationEndTarget, target: 
     return (!expectedSource || only(writtenSource, expectedSource)) && (!expectedTarget || only(writtenTarget, expectedTarget));
 }
 
-/**
- * `categorizes`, or `partitions` where the instances are disjoint and
- * complete: gUFO's in the gUFO export, and the ontology's own in the plain
- * OWL export (docs/owl-mapping.md, section 4).
- */
-function categorizationPredicate(context: EmitContext, partitions: boolean): string {
-    if (context.gufo) return partitions ? 'gufo:partitions' : 'gufo:categorizes';
-    const vocabulary = context.categorizationVocabulary.get(context.group)!;
-    return context.termForIri(partitions ? vocabulary.partitions : vocabulary.categorizes);
-}
-
-/**
- * Where the plain OWL export will state a categorization, by package, and
- * the declaration it is first stated for -- decided before anything is
- * written, so that the two properties are claimed with every other term.
- * The same cases `emitGeneralizationSets` and `emitInstantiation` write.
- */
-function categorizationAnchors(
-    gensets: readonly GeneralizationSet[], relations: readonly Relation[], plan: DatatypePlan
-): Map<Package, AstNode> {
-    const anchors = new Map<Package, AstNode>();
-    const add = (pkg: Package, node: AstNode): void => {
-        if (!anchors.has(pkg)) anchors.set(pkg, node);
-    };
-    for (const genset of gensets) {
-        const general = genset.general.ref;
-        const specifics = genset.specifics.map(ref => ref.ref).filter(Boolean);
-        if (!general || !isClassDeclaration(general) || specifics.length === 0) continue;
-        if (genset.categorizers.some(reference => reference.ref && isClassDeclaration(reference.ref))) add(genset.$container, genset);
-    }
-    for (const relation of relations) {
-        if (relation.stereotype !== 'instantiation') continue;
-        const base = getRelationSource(relation);
-        const higher = relation.target?.ref;
-        if (base && higher && isClassDeclaration(higher) && !higher.isPowerType && isOwlClass(base, plan)) {
-            add(packageOfRelation(relation), relation);
-        }
-    }
-    return anchors;
-}
-
 /** Whether a classifier is exported as an OWL class: a class, or a datatype with structure. */
 function isOwlClass(node: RelationEndTarget, plan: DatatypePlan): node is ClassDeclaration | Datatype | Enumeration {
     return isClassDeclaration(node) || ((isDatatype(node) || isEnumeration(node)) && plan.reified.has(node));
-}
-
-/**
- * Declares, in each ontology that categorizes, the plain OWL export's two
- * categorization properties: its own, since nothing else would be shared
- * without a vocabulary to share (docs/owl-mapping.md, section 4).
- */
-function emitCategorizationVocabulary(context: EmitContext): void {
-    for (const [group, vocabulary] of context.categorizationVocabulary) {
-        const graph = group.graph;
-        const ontology = `<${group.ontology}>`;
-        const [categorizes, partitions] = [context.termForIri(vocabulary.categorizes), context.termForIri(vocabulary.partitions)];
-        graph.add(categorizes, 'rdf:type', 'owl:ObjectProperty');
-        graph.add(categorizes, 'rdfs:label', literal('categorizes'));
-        graph.add(categorizes, 'rdfs:comment', literal('A type of types categorizes a type when every instance of it '
-            + 'is a specialization of that type.'));
-        graph.add(categorizes, 'rdfs:isDefinedBy', ontology);
-        graph.add(partitions, 'rdf:type', 'owl:ObjectProperty');
-        graph.add(partitions, 'rdfs:subPropertyOf', categorizes);
-        graph.add(partitions, 'rdfs:label', literal('partitions'));
-        graph.add(partitions, 'rdfs:comment', literal('A type of types partitions a type when it categorizes it and '
-            + 'every instance of that type is an instance of exactly one of its instances.'));
-        graph.add(partitions, 'rdfs:isDefinedBy', ontology);
-    }
 }
 
 /**
@@ -2620,8 +2534,10 @@ function emitInstantiation(context: EmitContext): void {
         } else {
             const bounds = boundsOf(relation.targetCardinality);
             const partitions = bounds.lower === 1 && bounds.upper === 1;
-            context.graph.add(context.termOfClassifier(higher),
-                categorizationPredicate(context, partitions), context.termOfClassifier(base));
+            if (context.gufo) {
+                context.graph.add(context.termOfClassifier(higher),
+                    partitions ? 'gufo:partitions' : 'gufo:categorizes', context.termOfClassifier(base));
+            }
             context.categorizations.push({ higher, base, partitions, pkg: packageOfRelation(relation) });
         }
     }

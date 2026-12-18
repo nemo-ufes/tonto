@@ -218,9 +218,9 @@ they are ignored with `ontology-tag-not-on-header`.
 `tonto owl` is the plain OWL export: the same ontology with no reference to
 gUFO, for readers that do not load it, taking the same options except
 `--direct-specializations`. It keeps the classes, properties, bounds and
-chains, states the disjointness of natures directly, and writes each
-ontology's own `categorizes` and `partitions`; it loses the stereotypes, and
-says so once per ontology (`owl-no-ufo-semantics`). docs/owl-mapping.md is
+chains, and states the disjointness of natures directly; it loses the
+stereotypes and which types categorize or partition which, and says so once
+per ontology (`owl-no-ufo-semantics`). docs/owl-mapping.md is
 the full account.
 
 Format before handing work back, so diffs stay small. Read the AST when the

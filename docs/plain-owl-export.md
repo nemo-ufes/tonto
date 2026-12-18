@@ -3,15 +3,16 @@
 **Status:** implemented; the [plain OWL mapping](owl-mapping.md) specifies
 the plain OWL export. This study proposed it -- a second export, the plain OWL export,
 written by the generator that writes the gUFO export but with no reference to
-gUFO -- and records why each choice was made. A citation such as “mapping §3” refers to the
+gUFO -- and records why each choice was made. Decision 4 was later revised:
+the plain OWL export states no categorization at class level (section 9). A citation such as “mapping §3” refers to the
 [gUFO mapping](gufo-mapping.md). “Section 3” refers to this study.
 
 ## 1. In short
 
 One generator writes both formats. They share model-term IRIs, the reading
 of time and the axioms in section 3. The gUFO export adds its alignment.
-The plain OWL export adds direct nature-based disjointness, an ontology's
-own categorization vocabulary and the datatype declarations in section 6.
+The plain OWL export adds direct nature-based disjointness and the datatype
+declarations in section 6.
 Both formats gain properties for writable `@instantiation` relations
 in the same change.
 
@@ -26,9 +27,9 @@ What it costs is what gUFO's axioms were saying (section 5). The most
 important losses are the language's distinctions -- stereotype, rigidity,
 sortality and nature -- which leave no trace as such. The plain export will,
 however, state the disjointness between classes whose natures cannot share an
-instance (section 5, item 1). It will also keep categorization links, with
-`categorizes` and `partitions` properties of its own, and give each
-writable `@instantiation` a property (section 9).
+instance (section 5, item 1), and give each writable `@instantiation` a
+property (section 9). It states no categorization at class level (decision
+4, as revised).
 
 ## 2. The prototype
 
@@ -118,9 +119,9 @@ Both formats share the following mappings.
 | mapping §5.2 | `rdfs:subClassOf gufo:FunctionalComplex`, or a union of nature classes | nothing | nature labels; disjointness consequences are stated directly |
 | mapping §5.2 | a participational portion `⊑ gufo:Participation` | nothing | the portion has exactly one participant |
 | mapping §5.3 | a reified datatype `a gufo:AbstractIndividualType ; ⊑ gufo:QualityValue` | `owl:Class` only | that its instances are values |
-| mapping §6 | `C gufo:categorizes G`, or `gufo:partitions` | `C ex:categorizes G`, or `C ex:partitions G`, plus the specifics' `rdf:type C` | the gUFO predicates' shared definitions; the link and the partition remain |
+| mapping §6 | `C gufo:categorizes G`, or `gufo:partitions` | the specifics' `rdf:type C`, and the set's disjointness and covering | the class-level link (decision 4, as revised) |
 | mapping §7 | a higher-order class `⊑ gufo:Type` | nothing | that its instances are types |
-| mapping §7 | Odell's `@instantiation` as `H gufo:categorizes B`, or `gufo:partitions` where the higher end is `[1]` | `H ex:categorizes B`, or `H ex:partitions B` | the gUFO predicates' shared definitions |
+| mapping §7 | Odell's `@instantiation` as `H gufo:categorizes B`, or `gufo:partitions` where the higher end is `[1]` | the instantiation's property, from `B` to `H` | the class-level link (decision 4, as revised) |
 | mapping §7, mapping §9.1 | a named or minted property for each writable `@instantiation` (new in both formats) | the same property and restrictions | literal sources cannot be represented in either format |
 | mapping §8.2 | attributes under `gufo:hasQualityValue`, `hasReifiedQualityValue`, `hasValueComponent` | nothing | -- |
 | mapping §8.3 | `@begin`/`@end` under `gufo:hasBeginPointInXSDDate` and the rest | nothing | which attribute is the lifetime |
@@ -198,10 +199,9 @@ Both formats share the following mappings.
 
 4. **The language's distinctions.** A consumer cannot tell a role from a
    kind, a quality from a relator, or a type of types from a class of
-   individuals. Odell categorization is retained with the ontology's own
-   `categorizes` and `partitions` properties, but their meaning is stated in
-   their documentation, not shared with other ontologies as gUFO's is.
-   Nothing is false; the omitted distinctions are simply not said.
+   individuals, nor which type of types categorizes or partitions which
+   type (decision 4, as revised). Nothing is false; the omitted distinctions
+   are simply not said.
 
 ## 6. What the plain export could say, and should not yet
 
@@ -225,9 +225,8 @@ each format's additions from the comparison.
 
 - The gUFO export adds its import, alignment axioms and gUFO categorization
   predicates (section 4).
-- The plain OWL export adds nature disjointness, the local categorization
-  vocabulary and its assertions, and declarations of `xsd:date` and
-  `xsd:time` when used.
+- The plain OWL export adds nature disjointness and declarations of
+  `xsd:date` and `xsd:time` when used.
 - The provenance comment names the command that wrote each document.
 
 Each format needs its own conformance run. The filter-only prototype predates
@@ -314,7 +313,9 @@ version.
   with `possibleNaturesOf`, the same function the validator uses. Use
   only the nature clause of `cannotShareInstances`, never its
   declared-`disjoint` lineage clause.
-- **Categorization.** Before emitting triples, identify each ontology that
+- **Categorization** (superseded by the revision of decision 4: the plain
+  OWL export writes no categorization assertion, and keeps the bookkeeping
+  that decides disjointness). Before emitting triples, identify each ontology that
   needs a categorization assertion. In plain OWL declare one pair
   of object properties per owning ontology. Form their
   full IRIs by appending `categorizes` and `partitions` to the ontology's
@@ -349,7 +350,7 @@ version.
   `Person.instantiatesPersonBySex` that collides with another member, as it
   does for every other relation. The check is the same whichever export is
   used: the public identifier space does not depend on the format.
-- **Collisions.** Only an ontology that emits a categorization assertion
+- **Collisions** (superseded with it). Only an ontology that emits a categorization assertion
   claims the two property IRIs. Claim both once in the plain OWL
   collision check. Compare fully expanded IRIs with the other claims.
   A class at `https://example.org/shop#categorizes` clashes with that
@@ -398,7 +399,7 @@ version.
   links, including a graph with only class typing. Separately, use a
   changing age-phase partition with a mutable `[1]` end. Require its
   minimum in the core and its maximum and functionality in the snapshot.
-- Check one pair of categorization properties across multiple packages,
+- (Superseded.) Check one pair of categorization properties across multiple packages,
   both namespace delimiters, equal local names in distinct namespaces,
   a true IRI collision and an ontology needing neither property. Verify
   that a reasoner infers `categorizes` from `partitions`.
@@ -437,8 +438,19 @@ version.
    ontology, at information level: every model has stereotypes, so a warning
    would fire on every plain export. Constructs that cannot be stated are
    reported at the affected element.
-4. **Categorization: `categorizes` and `partitions`, in the ontology's own
-   namespace.** `partitions` is a sub-property of `categorizes`, so the
+4. **Categorization: none at class level** (revised). The plain OWL export
+   states no `categorizes` or `partitions` assertion and declares no
+   property for one. It preserves the domain vocabulary and what of the
+   model OWL can express, and introduces no auxiliary vocabulary for
+   higher-order relationships. The loss of explicit categorization and
+   partition assertions is accepted as the loss of rigidity and sortality
+   is. What follows from a categorization is kept: its instances as
+   `rdf:type`, an instantiation's property and bounds, and every
+   disjointness and covering a partition allows (owl-mapping.md, section 4).
+
+   *As first decided, and implemented before the revision:* `categorizes` and
+   `partitions`, in the ontology's own namespace. `partitions` is a
+   sub-property of `categorizes`, so the
    distinction gUFO draws is kept, and a reasoner still finds every
    partition by asking for `categorizes`. Each ontology that categorizes has
    its own pair of properties. They are not shared across ontologies, but
@@ -463,9 +475,9 @@ version.
    The property `Person.hasSex` has domain `Person` and range
    `PersonBySex`. Each person belongs to exactly one sex category for
    life, and each category has at least one person. The higher end is
-   `[1]`, so both formats also state the class-level partition. The gUFO
-   export writes `ex:PersonBySex gufo:partitions ex:Person` and the plain
-   OWL export writes `ex:PersonBySex ex:partitions ex:Person`.
+   `[1]`, so the gUFO export also states the class-level partition,
+   `ex:PersonBySex gufo:partitions ex:Person`. The plain OWL export states
+   none (decision 4, as revised).
 
    The property relates an *instance* of the base to the type it
    instantiates: Ana to `Woman`. That is why it is not a sub-property of
@@ -498,8 +510,9 @@ version.
    shape also needs at least one incoming link.
 
    The earlier hand-written plain OWL example used the original end
-   without `const`. The following results apply to that version. Its
-   `categorizes` and `partitions` declarations were included in the check.
+   without `const`. The following results apply to that version, and are
+   kept as historical results: its `categorizes` and `partitions`
+   declarations, since dropped, were included in the check.
    ROBOT finds it OWL 2 DL, alone and with an individual typed `Woman`
    and linked to `Woman` by
    `Person.hasSex`. HermiT finds both consistent and coherent, and infers

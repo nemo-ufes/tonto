@@ -7,7 +7,7 @@ import type { GufoResult } from '../src/gufo.js';
 import { catalog } from '../src/cli/patterns.js';
 import { canonicalPath } from '../src/utils/paths.js';
 import { asOntology, withNamespace } from './in-ontology.js';
-import { refersToGufo, statementsOf, withoutLiterals } from './turtle-statements.js';
+import { refersToGufo, statementsOf } from './turtle-statements.js';
 
 const NAMESPACE = 'https://example.org/test';
 
@@ -38,41 +38,20 @@ function codes(result: GufoResult): string[] {
 /**
  * What the two exports share, compared triple by triple (section 6 of
  * docs/owl-mapping.md): the gUFO export less what refers to gUFO, against
- * the plain OWL export less what only it adds -- the disjointness of
- * natures, the declarations of its categorization properties and of
- * `xsd:date` and `xsd:time` -- with its categorization predicates read as
- * gUFO's, which they stand in for.
+ * the plain OWL export less what only it adds -- the disjointness of natures,
+ * and the declarations of `xsd:date` and `xsd:time`.
  */
 function sharedDifference(gufo: string, owl: string): { onlyGufo: string[]; onlyOwl: string[] } {
     const fromGufo = statementsOf(gufo);
-    const categorization = /^(\S+) \S+:(categorizes|partitions) (\S+)$/;
-    const vocabulary = /^\S+:(categorizes|partitions) /;
     const shared = [...fromGufo].filter(statement => !refersToGufo(statement));
-    const owlShared = [...statementsOf(owl)].flatMap(statement => {
-        if (vocabulary.test(statement) || /^xsd:(date|time) rdf:type rdfs:Datatype$/.test(statement)) return [];
-        if (/ owl:disjointWith /.test(statement) && !fromGufo.has(statement)) return [];
-        const assertion = categorization.exec(withoutLiterals(statement));
-        if (assertion) {
-            const gufoForm = `${assertion[1]} gufo:${assertion[2]} ${assertion[3]}`;
-            if (fromGufo.has(gufoForm)) return [];
-        }
-        return [statement];
-    });
+    const owlShared = [...statementsOf(owl)].filter(statement =>
+        !/^xsd:(date|time) rdf:type rdfs:Datatype$/.test(statement)
+        && !(/ owl:disjointWith /.test(statement) && !fromGufo.has(statement)));
     const ownSet = new Set(owlShared);
     const sharedSet = new Set(shared);
-    // The gUFO export's categorizations, found above by their plain form.
-    const categorized = [...fromGufo].filter(statement => / gufo:(categorizes|partitions) /.test(statement));
     return {
         onlyGufo: shared.filter(statement => !ownSet.has(statement)),
-        onlyOwl: [...owlShared.filter(statement => !sharedSet.has(statement)),
-            ...categorized.filter(statement => {
-                const [subject, predicate, object] = statement.split(' ');
-                const local = predicate!.slice('gufo:'.length);
-                return ![...statementsOf(owl)].some(each => {
-                    const match = categorization.exec(each);
-                    return match && match[1] === subject && match[2] === local && match[3] === object;
-                });
-            }).map(statement => `missing ${statement}`)]
+        onlyOwl: owlShared.filter(statement => !sharedSet.has(statement))
     };
 }
 
@@ -260,7 +239,8 @@ describe('instantiation, in both exports', () => {
     test('gives a named instantiation its property, beside the partition it states', async () => {
         const { gufo, owl } = await both(`${partition}/// Which of the sexes a person is.\n`
             + '@instantiation relation Person [1..*] -- hasSex -- [1] (const) PersonBySex\n', { snapshot: true });
-        for (const [name, result, partitions] of [['gUFO', gufo, 'gufo:partitions'], ['plain OWL', owl, 'p:partitions']] as const) {
+        expect(facts(gufo.files[0]!.content)).toContain('p:PersonBySex gufo:partitions p:Person');
+        for (const [name, result] of [['gUFO', gufo], ['plain OWL', owl]] as const) {
             const core = facts(result.files[0]!.content);
             expect(core, name).toEqual(expect.arrayContaining([
                 'p:Person.hasSex rdf:type owl:ObjectProperty',
@@ -268,7 +248,6 @@ describe('instantiation, in both exports', () => {
                 'p:Person.hasSex rdfs:comment "Which of the sexes a person is."',
                 'p:Person.hasSex rdfs:domain p:Person',
                 'p:Person.hasSex rdfs:range p:PersonBySex',
-                `p:PersonBySex ${partitions} p:Person`,
                 // The higher end is const and Person rigid: exactly one, for life.
                 `p:Person rdfs:subClassOf ${restriction('owl:onClass p:PersonBySex', 'owl:onProperty p:Person.hasSex',
                     'owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger')}`,
@@ -352,13 +331,16 @@ describe('instantiation, in both exports', () => {
             + 'datatype Code\ntype MoneyKind\ntype ColorKind\ntype CodeKind\n'
             + '@instantiation relation Money [*] -- [1] MoneyKind\n@instantiation relation Color [*] -- [1..*] ColorKind\n'
             + '@instantiation relation Code [*] -- [1] CodeKind\n');
+        expect(facts(gufo.turtle)).toEqual(expect.arrayContaining([
+            'p:MoneyKind gufo:partitions p:Money',
+            'p:ColorKind gufo:categorizes p:Color'
+        ]));
         for (const [result, ns] of [[gufo, 'gufo'], [owl, 'p']] as const) {
             const core = facts(result.turtle);
             expect(core).toEqual(expect.arrayContaining([
                 'p:Money.instantiatesMoneyKind rdf:type owl:ObjectProperty',
                 'p:Color.instantiatesColorKind rdf:type owl:ObjectProperty',
-                `p:MoneyKind ${ns}:partitions p:Money`,
-                `p:ColorKind ${ns}:categorizes p:Color`
+                `p:Money rdfs:subClassOf ${restriction('owl:onProperty p:Money.instantiatesMoneyKind', 'owl:someValuesFrom p:MoneyKind')}`
             ]));
             expect(result.turtle).not.toContain('Code.instantiates');
             expect(core.filter(statement => /^p:CodeKind \S+:(categorizes|partitions)/.test(statement))).toEqual([]);
@@ -381,48 +363,63 @@ describe('the plain OWL export\'s options', () => {
     });
 });
 
-describe('the plain OWL export\'s categorization properties', () => {
-    test('are one pair per ontology, whatever its packages, under its own namespace', async () => {
-        const root = workspace({
-            'shop.tonto': '/// @namespace https://example.org/shop/\nontology shop bundles\n    one from <one.tonto>\n    two from <two.tonto>\n',
-            'one.tonto': 'package one in shop\nkind Person\ntype PersonType\n@instantiation relation Person [*] -- [*] PersonType\n',
-            'two.tonto': 'package two in shop\nuse one\ntype AgePhase\nphase Child (instanceOf AgePhase) specializes one.Person\n'
-                + 'phase Adult (instanceOf AgePhase) specializes one.Person\n'
-                + 'disjoint complete genset byAge {\n    general one.Person\n    categorizer AgePhase\n    specifics Child, Adult\n}\n'
-        });
-        const owl = await new TontoSession({ workspace: [root] }).owlFiles([join(root, 'shop.tonto')]);
-        expect(owl.diagnostics.filter(entry => entry.severity === 'error')).toEqual([]);
-        const core = facts(owl.turtle);
-        expect(core.filter(statement => statement.endsWith('rdfs:label "categorizes"'))).toHaveLength(1);
+describe('categorization, in the plain OWL export', () => {
+    // A rigid partition with an instantiation, a partition into phases by a
+    // categorizer, and a categorizer with no instantiation and no partition.
+    const model = 'package p\nkind Person\ntype PersonBySex\n'
+        + 'subkind Man (instanceOf PersonBySex) specializes Person\nsubkind Woman (instanceOf PersonBySex) specializes Person\n'
+        + 'disjoint complete genset bySex {\n    general Person\n    specifics Man, Woman\n}\n'
+        + '@instantiation relation Person [1..*] -- hasSex -- [1] (const) PersonBySex\n'
+        + 'type AgePhase\nphase Child specializes Person\nphase Adult specializes Person\n'
+        + 'disjoint complete genset byAge {\n    general Person\n    categorizer AgePhase\n    specifics Child, Adult\n}\n'
+        + 'kind Car\ntype CarColor\nsubkind RedCar specializes Car\nsubkind BlueCar specializes Car\n'
+        + 'genset byColor {\n    general Car\n    categorizer CarColor\n    specifics RedCar, BlueCar\n}\n';
+
+    test('is not stated at class level, where the gUFO export states it', async () => {
+        const { gufo, owl } = await both(model, { snapshot: true });
+        const assertions = (turtle: string): string[] =>
+            facts(turtle).filter(statement => /^\S+ \S+:(categorizes|partitions) \S+$/.test(statement));
+        expect(assertions(gufo.files[0]!.content).sort()).toEqual([
+            'p:AgePhase gufo:partitions p:Person',
+            'p:CarColor gufo:categorizes p:Car',
+            'p:PersonBySex gufo:partitions p:Person'
+        ]);
+        for (const file of owl.files) {
+            expect(assertions(file.content), file.file).toEqual([]);
+            expect(file.content, file.file).not.toMatch(/\bp:(categorizes|partitions)\b/);
+        }
+        expect(owl.diagnostics.find(entry => entry.code === 'owl-no-ufo-semantics')?.message)
+            .toContain('which types categorize or partition which');
+    });
+
+    test('keeps what follows from it: the instances, the property, the disjointness and the bounds', async () => {
+        const { gufo, owl } = await both(model, { snapshot: true });
+        for (const kind of ['core', 'snapshot', 'shapes'] as const) {
+            const pick = (result: GufoResult): string => result.files.find(file =>
+                kind === 'core' ? !file.snapshot : kind === 'shapes' ? file.shapes : file.snapshot && !file.shapes)!.content;
+            expect(sharedDifference(pick(gufo), pick(owl)), kind).toEqual({ onlyGufo: [], onlyOwl: [] });
+        }
+        const core = facts(owl.files.find(file => !file.snapshot)!.content);
         expect(core).toEqual(expect.arrayContaining([
-            'shop:categorizes rdf:type owl:ObjectProperty',
-            'shop:partitions rdf:type owl:ObjectProperty',
-            'shop:partitions rdfs:subPropertyOf shop:categorizes',
-            'shop:categorizes rdfs:isDefinedBy <https://example.org/shop>',
-            'shop:AgePhase shop:partitions shop:Person',
-            'shop:PersonType shop:categorizes shop:Person'
+            // A categorizer's instances, with or without an instantiation.
+            'p:Man rdf:type p:PersonBySex', 'p:Child rdf:type p:AgePhase', 'p:RedCar rdf:type p:CarColor',
+            'p:Person.hasSex rdf:type owl:FunctionalProperty'
         ]));
+        const disjoint = (statements: string[]): string => statements.filter(statement =>
+            / owl:disjointWith |owl:AllDisjointClasses/.test(statement)).join('\n');
+        expect(disjoint(core)).toContain('owl:members ( p:Man p:Woman )');
+        // Phases a life passes through are disjoint at one instant only.
+        expect(disjoint(core)).not.toMatch(/p:Adult|p:Child/);
+        const snapshot = facts(owl.files.find(file => file.snapshot && !file.shapes)!.content);
+        expect(disjoint(snapshot)).toContain('owl:members ( p:Adult p:Child )');
+        // Unrelated subkinds of a categorizer that partitions nothing stay unrelated.
+        expect(disjoint([...core, ...snapshot])).not.toMatch(/p:BlueCar|p:RedCar/);
     });
 
-    test('are declared only where an ontology categorizes', async () => {
-        const { owl } = await both('package p\nkind Person\n');
-        expect(owl.turtle).not.toContain('categorizes');
-        expect(owl.turtle).not.toContain('partitions');
-    });
-
-    test('clash with a term of the same IRI, and only of the same IRI', async () => {
-        const categorizing = 'type PersonType\nkind Person\n@instantiation relation Person [*] -- [*] PersonType\n';
-        const { owl } = await both(`package p\nkind categorizes\n${categorizing}`);
-        const collision = owl.diagnostics.find(entry => entry.code === 'owl-iri-collision');
-        expect(collision?.message).toContain(`<${NAMESPACE}#categorizes>`);
-        const root = workspace({
-            'a.tonto': '/// @namespace https://example.org/a#\nontology a\nkind categorizes\nkind partitions\n',
-            'b.tonto': `/// @namespace https://example.org/b#\nontology b\nimport a from <a.tonto>\n${categorizing}`
-        });
-        const separate = await new TontoSession({ workspace: [root] }).owlFiles([join(root, 'b.tonto')]);
-        expect(separate.diagnostics.filter(entry => entry.severity === 'error')).toEqual([]);
-        // The gUFO export has no such property to clash with.
-        const { gufo } = await both(`package p\nkind categorizes\n${categorizing}`);
-        expect(gufo.diagnostics.filter(entry => entry.severity === 'error')).toEqual([]);
+    test('leaves categorizes and partitions free as names', async () => {
+        const { owl } = await both('package p\nkind categorizes\nkind partitions\n'
+            + 'type PersonType\nkind Person\n@instantiation relation Person [*] -- [*] PersonType\n');
+        expect(owl.diagnostics.filter(entry => entry.severity === 'error')).toEqual([]);
+        expect(facts(owl.turtle)).toEqual(expect.arrayContaining(['p:categorizes rdf:type owl:Class', 'p:partitions rdf:type owl:Class']));
     });
 });

@@ -149,7 +149,8 @@ const header = name => `/// The "${name}" pattern, as the conformance suite expo
 
 // An individual in classes of a regression model, which the export of each
 // format must find consistent or not (section 5 of docs/owl-mapping.md and
-// decision 5 of docs/plain-owl-export.md). `expected` is per format.
+// decision 5 of docs/plain-owl-export.md). `expected` is per format, and a
+// case with none for a format is not run in it.
 const aboxes = [
     { model: 'nature-disjointness', what: 'an Agent that is an Employment',
         facts: ':x a :Agent, :Employment .', expected: { gufo: false, 'plain-owl': false } },
@@ -173,10 +174,12 @@ const aboxes = [
     { model: 'instantiation-partition', what: 'a person linked to two sexes',
         facts: ':ana a :Person ; :Person.hasSex :Woman, :Man .\n[] a owl:AllDifferent ; owl:distinctMembers ( :Woman :Man ) .',
         expected: { gufo: false, 'plain-owl': false } },
+    // gUFO's own entailment: the plain OWL export states no categorization
+    // at class level (section 4 of docs/owl-mapping.md).
     { model: 'instantiation-partition', what: 'PersonBySex not categorizing Person, though it partitions it',
         facts: '[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :PersonBySex ;\n'
-            + '    owl:assertionProperty CATEGORIZES ; owl:targetIndividual :Person .',
-        expected: { gufo: false, 'plain-owl': false } },
+            + '    owl:assertionProperty <http://purl.org/nemo/gufo#categorizes> ; owl:targetIndividual :Person .',
+        expected: { gufo: false } },
     // A phase is left by whoever ages: the bound is not the core's.
     { model: 'instantiation-phases', what: 'a person linked to two age phases',
         facts: ':ana a :Person ; :Person.instantiatesAgePhase :Child, :Adult .\n[] a owl:AllDifferent ; owl:distinctMembers ( :Child :Adult ) .',
@@ -277,15 +280,15 @@ try {
         }
 
         for (const abox of aboxes) {
+            if (!(format.alignment in abox.expected)) continue;
             const { namespace, ontology, stem } = exported.get(abox.model);
-            const categorizes = format.alignment === 'gufo' ? '<http://purl.org/nemo/gufo#categorizes>' : ':categorizes';
             const file = join(work, `${stem}-abox-${aboxes.indexOf(abox)}.ttl`);
             const aboxCatalog = join(work, `${stem}-abox-catalog.xml`);
             writeFileSync(aboxCatalog, readFileSync(catalogPath, 'utf8').replace('</catalog>',
                 `  <uri name="${namespace.slice(0, -1)}" uri="${basename(ontology)}"/>\n</catalog>`));
             writeFileSync(file, `@prefix : <${namespace}> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n`
                 + `<> a owl:Ontology ; owl:imports <${namespace.slice(0, -1)}> .\n`
-                + abox.facts.replace('CATEGORIZES', categorizes) + '\n');
+                + abox.facts + '\n');
             const found = consistent(file, aboxCatalog);
             if (found !== abox.expected[format.alignment]) {
                 throw new Error(`${abox.what} is ${found ? 'consistent' : 'inconsistent'} with the ${format.name} export of ${abox.model}.`);

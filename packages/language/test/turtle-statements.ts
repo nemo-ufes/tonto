@@ -80,7 +80,7 @@ function tokenize(turtle: string): string[] {
 }
 
 /** A statement's text with its literals blanked, so that documentation mentioning a name does not count as a reference. */
-export function withoutLiterals(statement: string): string {
+function withoutLiterals(statement: string): string {
     return statement
         .replace(/"""(?:[^\\]|\\[\s\S])*?"""/g, '""')
         .replace(/"(?:[^"\\]|\\.)*"/g, '""');

@@ -27,19 +27,19 @@ measured before it was.
 ## 1. In short
 
 The plain OWL export is the gUFO export without its alignment, and with
-three additions of its own:
+two additions of its own:
 
 - each class pair whose natures cannot share an instance is stated disjoint
   (section 5), since no gUFO class says it for them;
-- each ontology that categorizes has its own `categorizes` and `partitions`
-  (section 4), in place of gUFO's;
 - `xsd:date` and `xsd:time` are declared where they are used (section 6),
   which gUFO's own file did for the gUFO export.
 
-What it loses is the language's distinctions: stereotype, rigidity,
-sortality and nature leave no trace as such, and neither does the kind of
-UFO relation a property is. Nothing in it is false; what is left out is not
-said.
+It keeps the domain's vocabulary and what of the model OWL can express, and
+introduces no vocabulary of its own. What it loses is the language's
+distinctions: stereotype, rigidity, sortality and nature leave no trace as
+such, and neither does the kind of UFO relation a property is, nor which
+type of types categorizes or partitions which type (section 4). Nothing in
+it is false; what is left out is not said.
 
 ## 2. What is the same
 
@@ -73,7 +73,7 @@ Everything the gUFO mapping says that does not mention gUFO:
 | §5.2 | `rdfs:subClassOf gufo:FunctionalComplex`, or a union of nature classes | the disjointness that follows from them (section 5) | the natures themselves |
 | §5.2 | a participational portion `⊑ gufo:Participation` | nothing | that the portion has exactly one participant |
 | §5.3 | a reified datatype `a gufo:AbstractIndividualType ; ⊑ gufo:QualityValue` | `owl:Class` only | that its instances are values |
-| §6, §7 | `gufo:categorizes`, `gufo:partitions` | the ontology's own (section 4) | the shared definitions of gUFO's |
+| §6, §7 | `gufo:categorizes`, `gufo:partitions` | nothing (section 4) | which type of types categorizes or partitions which type, as a statement |
 | §7 | a higher-order class `⊑ gufo:Type` | nothing | that its instances are types |
 | §8.2 | attributes under `gufo:hasQualityValue`, `hasReifiedQualityValue`, `hasValueComponent` | nothing | -- |
 | §8.3 | `@begin`/`@end` under `gufo:hasBeginPointInXSDDate` and the rest | nothing | which attribute is the lifetime |
@@ -90,43 +90,41 @@ nowhere to write it.
 
 ## 4. Categorization
 
-An ontology that states a categorization -- a generalization set with a
-categorizer, or an `@instantiation` under Odell's reading (mapping §6 and
-§7) -- declares two object properties of its own: `categorizes`, and
-`partitions` as a sub-property of it. Their IRIs are the ontology's
-namespace followed by `categorizes` and `partitions`, whichever delimiter the
-namespace ends in, so `<https://example.org/shop#categorizes>`. Each has a
-label, a comment saying what it means and `rdfs:isDefinedBy` the ontology.
+A categorization -- a generalization set with a categorizer, or an
+`@instantiation` under Odell's reading (mapping §6 and §7) -- is stated by
+the gUFO export at class level, `AgePhase gufo:partitions Person`. The plain
+OWL export states no such assertion, and declares no property to state it
+with: the only vocabulary it could use would be one of its own, which no
+reader shares and which nothing in OWL defines. This is the same choice it
+makes about rigidity and sortality: a distinction the language draws, which the plain OWL
+export leaves unsaid.
 
-```turtle
-shop:AgePhase shop:partitions shop:Person .
+What the categorization implies is kept, in both exports:
 
-shop:categorizes a owl:ObjectProperty ;
-    rdfs:label "categorizes" ;
-    rdfs:comment "A type of types categorizes a type when every instance of it is a specialization of that type." ;
-    rdfs:isDefinedBy <https://example.org/shop> .
+- **The instances.** `(instanceOf H)` and a categorizer's specifics are
+  `rdf:type` of the type of types -- `Child a AgePhase` -- with or without an
+  instantiation relation; so are a Cardelli powertype's.
+- **The property.** An `@instantiation` is a property like any relation
+  (mapping §9.1), with its domain, range, bounds, characteristics,
+  documentation, place in the property hierarchy and shapes. For an Odell
+  instantiation it is the one statement that relates the two types:
+  `Person.hasSex`, from `Person` to `PersonBySex`.
+- **The partition's consequences.** Which disjointness and bounds may be
+  written follows from the categorization, whether or not it is stated: a
+  `disjoint complete` set's specifics are disjoint and cover the general,
+  rigid ones in the core and phases at one instant only (mapping §3 and
+  §18), and the instances of a type of types that partitions are stated
+  disjoint as one set where the model makes them so.
 
-shop:partitions a owl:ObjectProperty ;
-    rdfs:label "partitions" ;
-    rdfs:comment "A type of types partitions a type when it categorizes it and every instance of that type is an instance of exactly one of its instances." ;
-    rdfs:isDefinedBy <https://example.org/shop> ;
-    rdfs:subPropertyOf shop:categorizes .
-```
+What is lost is the class-level link alone. For a categorizer with no
+instantiation relation -- `CarColor` over `RedCar` and `BlueCar`, below `Car`
+-- nothing in the plain OWL export says that `CarColor` is about `Car`; a
+reader can see only that each of its instances is a subclass of `Car`.
+Nothing is reasoned from that link in either export, so no entailment about
+the model's individuals is lost with it. The gUFO export states it.
 
-The choice between the two is the gUFO export's: `partitions` for a
-`disjoint complete` set, or an `@instantiation` whose higher end is `[1]`.
-A reasoner finds every partition by asking for `categorizes`.
-
-- **One pair per ontology**, whatever its packages, since they share its
-  namespace. The ontology that declares the set or the relation states the
-  assertion, with its own pair, even when the types it relates are imported.
-- **Only where used.** An ontology that categorizes nothing declares neither.
-- **Not shared.** Two ontologies that categorize have two pairs, which
-  nothing relates. That is the price of needing no published vocabulary.
-- **Claimed with every other term.** A class called `categorizes` or
-  `partitions` in an ontology that categorizes would be the property too:
-  `owl-iri-collision`, an error. The same class in an ontology of another
-  namespace is a different IRI, and is allowed.
+No annotation, marker property or naming convention stands in for it, and
+`categorizes` and `partitions` are ordinary names in a model.
 
 ## 5. The disjointness of natures
 
@@ -213,11 +211,10 @@ the same bounds.
 
 What both exports share is, triple for triple, the same:
 
-- the gUFO export less its import, its alignment and its `categorizes` and
-  `partitions`;
-- the plain OWL export less its disjointness of natures, its categorization
-  vocabulary and assertions, and its declarations of `xsd:date` and
-  `xsd:time`.
+- the gUFO export less every statement that refers to gUFO: its import, its
+  alignment, and its `gufo:categorizes` and `gufo:partitions`;
+- the plain OWL export less its disjointness of natures and its
+  declarations of `xsd:date` and `xsd:time`.
 
 `xsd:date` and `xsd:time` are outside OWL 2's datatype map. The gUFO export
 has `xsd:date` declared by gUFO's own file. The plain OWL export declares
@@ -239,7 +236,7 @@ what gUFO lacks of a stereotype -- historical roles, anti-rigid event types,
 
 | Code | Severity | When |
 |---|---|---|
-| `owl-no-ufo-semantics` | information | once, at each ontology's header: stereotypes, natures and the kinds of UFO relation are not exported, and the gUFO export states them |
+| `owl-no-ufo-semantics` | information | once, at each ontology's header: stereotypes, natures, the kinds of UFO relation and which types categorize or partition which are not exported, and the gUFO export states them |
 | `owl-no-counterpart` | information | as `gufo-no-counterpart`, and also: a material or comparative relation's derivation where no chain is written; participation carried up event parthood |
 | `owl-derivation-chain-withheld` | information | as in the gUFO export, saying that the derivation is therefore not exported |
 
@@ -274,9 +271,15 @@ dependency resolves to its gUFO export imports gUFO through it. See the
   them, and consistent in one that does not, each export as it should be:
   an `Agent` that is an `Employment` in both, a `category of events` that is
   a `category of processes` only in the plain OWL export, and the
-  instantiation cases of the study's decision 5.
+  instantiation cases of the study's decision 5 -- that `PersonBySex` does
+  not categorize `Person` is inconsistent with the gUFO export, which states
+  it, and not tested against the plain OWL export, which has no property to
+  say it with;
+- with `PYSHACL` set, the shapes of every pattern load and conform with no
+  data, those of the corpus load, and populated graphs conform to an
+  instantiation's shapes or not as they should.
 
 `test/owl.test.ts` compares the two exports triple by triple over every
 pattern and the corpus, allowing only the differences of section 6, and
-covers the categorization vocabulary, the disjointness of natures and the
+covers categorization in both exports, the disjointness of natures and the
 instantiation properties of both exports.
