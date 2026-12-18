@@ -379,9 +379,16 @@ try {
             if (file.shapes) {
                 if (pyshacl) {
                     const core = join(work, `corpus-${file.file.replace(/\.shapes\.ttl$/, '.ttl')}`);
+                    // Loaded and run, not required to conform: an enumeration's
+                    // values are individuals of the ontology, and a required
+                    // link to them -- every conservation status had by one
+                    // species -- is for a populated graph to supply. pySHACL
+                    // exits 1 for shapes it could not read as well as for a
+                    // graph that does not conform, so what tells them apart
+                    // is whether a report was written.
                     const run = spawnSync(pyshacl, ['-s', input, '-e', core, '-i', 'rdfs', join(work, 'empty.ttl')],
                         { encoding: 'utf8' });
-                    if (run.status !== 0) {
+                    if (!/^Validation Report\nConforms: (True|False)$/m.test(run.stdout)) {
                         throw new Error(`${file.file} did not load:\n${run.stdout}${run.stderr}`);
                     }
                 }
