@@ -44,6 +44,12 @@ describe('the tools agents call, defined once for every host', () => {
         expect(declared.length).toBeLessThan(13_500);
     });
 
+    test('an empty folder cannot establish a valid saved model', async () => {
+        const folder = mkdtempSync(join(tmpdir(), 'tonto-empty-'));
+        const result = await runTool('tonto_validate', { paths: ['.'] }, hostFor(folder));
+        expect(result).toMatchObject({ isError: true, text: expect.stringContaining('No .tonto files') });
+    });
+
     test('answer in compact text, with the whole structure as data', async () => {
         const validated = await runTool('tonto_validate', { source: 'ontology shop\nkind Person\nkind Student specializes Person\n' }, hostFor());
         expect(validated.text).toMatch(/^3:\d+ {2}error {2}stereotype-cannot-specialize\n {4}.*\n {4}repairs: Change "Student" to subkind/);

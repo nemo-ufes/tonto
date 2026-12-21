@@ -167,6 +167,50 @@ function onDisk(files: Record<string, string>): string {
     return root;
 }
 
+describe.each(['gufo', 'plain-owl'] as const)('export ownership in %s', alignment => {
+    test.each(['snapshot', 'shapes'])('an imported ontology cannot be mistaken for the %s layer', async layer => {
+        const root = onDisk({
+            'project/demo.tonto': '/// @namespace https://example.org/demo#\nontology demo\n'
+                + 'import lib from <../external/lib.tonto>\nkind Person',
+            'external/lib.tonto': '/// @namespace https://example.org/demo-' + layer + '#\nontology lib\nkind Asset'
+        });
+        const workspace = join(root, 'project');
+        const session = new TontoSession({ workspace });
+        const file = join(workspace, 'demo.tonto');
+        const core = await session.gufoFiles([file], { alignment });
+        expect(core.files.map(one => one.source)).toEqual([file]);
+        expect(core.turtle).toContain('owl:imports');
+        expect(core.turtle).toContain('<https://example.org/demo-' + layer + '>');
+        const layered = await session.gufoFiles([file], { alignment, snapshot: true });
+        expect(layered.files).toEqual([]);
+        expect(layered.diagnostics).toContainEqual(expect.objectContaining({
+            severity: 'error', code: expect.stringMatching(/-ontology-collision$/)
+        }));
+    });
+
+    test('a placeholder cannot merge one ontology into another', async () => {
+        const workspace = onDisk({
+            'demo.tonto': 'ontology demo\nkind Person',
+            'lib.tonto': '/// @namespace https://example.org/demo#\nontology lib\nkind Asset'
+        });
+        const result = await new TontoSession({ workspace }).gufoFiles([workspace], { alignment });
+        expect(result.files).toEqual([]);
+        expect(result.diagnostics).toContainEqual(expect.objectContaining({
+            severity: 'error', code: expect.stringMatching(/-ontology-collision$/)
+        }));
+    });
+});
+
+test('a relation cycle can pass through a generalization set in another package', async () => {
+    const root = onDisk({
+        'demo.tonto': 'ontology demo bundles core from <core.tonto> sets from <sets.tonto>',
+        'core.tonto': 'package core in demo\nkind Node { [*] -- next -- [*] Node specializes step\n [*] -- step -- [*] Node }',
+        'sets.tonto': 'package sets in demo\nuse core\ngenset Steps where Node.step specializes Node.next'
+    });
+    const errors = (await new TontoSession({ workspace: root }).validateFiles([root])).filter(d => d.severity === 'error');
+    expect(errors.map(d => d.code)).toEqual(['specialization-cycle', 'specialization-cycle']);
+});
+
 const ONE_FILE = [
     '/// Products and their prices.',
     '///',
@@ -246,6 +290,19 @@ describe('moving files', () => {
         'sales/orders.tonto': 'package sales in shop\nuse core\nimport money from <../money.tonto>\nrole Customer specializes core.Person {\n    owes: money.Amount\n}\n',
         'money.tonto': MONEY
     };
+
+    test('moves encoded bundle and import locations to and from paths containing spaces', async () => {
+        const model = await workspace(SHOP);
+        for (const file of ['core', 'money']) {
+            await model.move(file + '.tonto', 'My Models/' + file + '.tonto');
+        }
+        expect(model.text('shop.tonto')).toContain('core from <My%20Models/core.tonto>');
+        expect(model.text('sales/orders.tonto')).toContain('import money from <../My%20Models/money.tonto>');
+        expect(model.diagnostics(2)).toEqual([]);
+        await model.move('My Models/core.tonto', 'core.tonto');
+        expect(model.text('shop.tonto')).toContain('core from <core.tonto>');
+        expect(model.diagnostics(2)).toEqual([]);
+    });
 
     test('a renamed member stays bundled', async () => {
         const model = await workspace(SHOP);

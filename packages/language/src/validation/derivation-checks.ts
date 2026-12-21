@@ -8,7 +8,7 @@ import { getRelationSource } from '../utils/relations.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { getBounds } from './cardinality-checks.js';
 import type { ReverseLookup } from './incoming-relations.js';
-import { mediates, mediationCapacity, readable } from './ufo-checks.js';
+import { mediationCapacity, readable } from './ufo-checks.js';
 
 /**
  * What a derived relation may be derived from, by the stereotype that makes
@@ -123,9 +123,10 @@ export function checkDerivationIsGrounded(
                         { node: relation, property: 'derivedFrom', index, code: 'derivation-not-grounded' }
                     );
                 }
-                return;
+                if (capacity === undefined || capacity < 2) return;
             }
-            const unbound = ends.filter(end => !mediates(lookup, ground, end));
+            const mediated = reached(lookup, ground, 'mediation');
+            const unbound = ends.filter(end => !reaches(mediated, end));
             if (unbound.length > 0) {
                 const names = unbound.map(end => `"${end.name}"`).join(' or ');
                 accept(
@@ -133,6 +134,11 @@ export function checkDerivationIsGrounded(
                     `A material relation holds because its relator binds both ends, and "${ground.name}" mediates nothing that is ${names}. Add the "@mediation", or derive the relation from the relator that has it.`,
                     { node: relation, property: 'derivedFrom', index, code: 'derivation-not-grounded' }
                 );
+            } else if (relation.derivedFrom.length === 1 && isRelator(ground)) {
+                for (const end of ends) {
+                    const position = source === target ? 'both ends' : end === source ? 'its source' : 'its target';
+                    checkMaterialEnd(relation, end, position, ground, mediated, accept);
+                }
             }
         });
     } else if (relation.stereotype === 'comparative') {
@@ -150,6 +156,22 @@ export function checkDerivationIsGrounded(
             );
         }
     }
+}
+
+/** A mediation of a supertype establishes grounding, but some mediated individuals may fall outside the relation. */
+function checkMaterialEnd(
+    relation: Relation, end: ClassDeclaration, position: string, ground: ClassDeclaration,
+    mediated: ClassDeclaration[], accept: ValidationAcceptor
+): void {
+    const matches = [...new Set(mediated.filter(type => isSameOrSpecializes(end, type)))];
+    // An exact match needs no restriction. With multiple broader types, suggesting one would guess the role.
+    if (matches.length !== 1 || matches[0] === end) return;
+    const broader = matches[0].name;
+    const label = relation.name ? ` "${relation.name}"` : '';
+    accept('warning',
+        `The material relation${label} requires "${end.name}" at ${position}, but "${ground.name}" mediates the more general type "${broader}". `
+        + `Only mediated instances of "${end.name}" qualify. Use "${broader}" if every mediated instance should qualify.`,
+        { node: relation, property: 'derivedFrom', index: 0, code: 'material-end-narrower-than-ground' });
 }
 
 export interface Multiplicity {

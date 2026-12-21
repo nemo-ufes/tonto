@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -47,6 +47,54 @@ describe('the command-line interface', () => {
         const exported = await tonto('gufo', directory, `--workspace=${directory}`, '--publication', '--json');
         expect(exported.code).toBe(0);
         expect(JSON.parse(exported.out).publicationVerified).toBe(true);
+    });
+
+    test('a duplicate repair on one line preserves the classifier and its other members', async () => {
+        const folder = project('ontology people\nkind Person { name: string name: string age: number }\nkind Other');
+        expect((await tonto('check', folder, '--fix')).code).toBe(0);
+        expect(readFileSync(join(folder, 'model.tonto'), 'utf8').replace(/\s+/g, ' '))
+            .toBe('ontology people kind Person { name: string age: number } kind Other');
+    });
+
+    test('creating packages checks names before splitting and reserves the destination file', async () => {
+        const folder = project('ontology shop\nkind Person\n');
+        for (const name of ['event', 'domain.event']) {
+            expect((await tonto('new', 'package', name, '--workspace=' + folder)).code).not.toBe(0);
+            expect(readFileSync(join(folder, 'model.tonto'), 'utf8')).toBe('ontology shop\nkind Person\n');
+        }
+        expect((await tonto('new', 'package', 'domain.core', '--workspace=' + folder)).code).toBe(0);
+        expect(readFileSync(join(folder, 'core.tonto'), 'utf8')).toContain('package domain.core in shop');
+        expect(readFileSync(join(folder, 'core2.tonto'), 'utf8')).toContain('kind Person');
+        expect((await tonto('new', 'package', 'sales', join(folder, 'My Models #1'), '--workspace=' + folder)).code).toBe(0);
+        expect(readFileSync(join(folder, 'model.tonto'), 'utf8')).toContain('<My%20Models%20%231/sales.tonto>');
+        expect((await tonto('check', folder)).code).toBe(0);
+    });
+
+    test.each(['owl', 'gufo'])('%s --out protects model files and aliases', async command => {
+        const original = 'ontology demo\nkind Person\n';
+        const folder = project(original);
+        const model = join(folder, 'model.tonto');
+        const alias = join(folder, 'alias.ttl');
+        linkSync(model, alias);
+        for (const path of [model, join(folder, 'other.TONTO'), alias]) {
+            const result = await tonto(command, model, '--out=' + path);
+            expect(result.code).toBe(2);
+            expect(result.err).toContain('Tonto model');
+            expect(readFileSync(model, 'utf8')).toBe(original);
+            expect(readFileSync(alias, 'utf8')).toBe(original);
+        }
+        const output = join(folder, 'export.ttl');
+        expect((await tonto(command, model, '--out=' + output)).code).toBe(0);
+        expect(readFileSync(output, 'utf8')).toContain('demo:Person');
+    });
+
+    test('a blocked snapshot output leaves the previous core file untouched', async () => {
+        const folder = project('ontology shop\nkind Person\n');
+        const output = join(folder, 'out');
+        mkdirSync(join(output, 'shop.snapshot.ttl'), { recursive: true });
+        writeFileSync(join(output, 'shop.ttl'), 'previous');
+        expect((await tonto('gufo', folder, '--snapshot', '--out-dir=' + output)).code).not.toBe(0);
+        expect(readFileSync(join(output, 'shop.ttl'), 'utf8')).toBe('previous');
     });
 
     test('reports nothing and exits zero on a model that holds', async () => {

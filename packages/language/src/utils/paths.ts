@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { isAbsolute, normalize, resolve } from 'node:path';
+import { dirname, isAbsolute, normalize, relative, resolve, sep } from 'node:path';
 import { URI } from 'langium';
 
 /**
@@ -17,6 +17,11 @@ import { URI } from 'langium';
  */
 export function canonicalPath(path: string): string {
     return URI.file(isAbsolute(path) ? normalize(path) : resolve(path)).fsPath;
+}
+
+/** Bundle and import locations are URL references. Only directory separators stay literal. */
+export function relativeLocation(fromFile: string, target: string): string {
+    return relative(dirname(fromFile), target).split(sep).map(encodeURIComponent).join('/');
 }
 
 /** A location under a root, joined rather than resolved for the same reason. */

@@ -200,7 +200,7 @@ async function exportGufo(
                 output.appendLine(`Not exported: ${count(errors.length, 'error')}.`);
                 continue;
             }
-            const uris = await writeBeside(result.files, target);
+            const uris = writeBeside(result.files, target);
             for (const uri of uris) output.appendLine(`Written: ${displayUri(uri)}`);
             written.push({ name: target.name, uris });
             if (namespaceIri && missingIri) {

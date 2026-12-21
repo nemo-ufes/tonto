@@ -39,6 +39,12 @@ const DCTERMS = 'http://purl.org/dc/terms/';
 const SH = 'http://www.w3.org/ns/shacl#';
 const VANN = 'http://purl.org/vocab/vann/';
 
+const STANDARD_PREFIXES: PrefixPlan[] = [
+    { prefix: 'owl', iri: OWL }, { prefix: 'rdf', iri: RDF }, { prefix: 'rdfs', iri: RDFS },
+    { prefix: 'xsd', iri: XSD }, { prefix: 'gufo', iri: GUFO },
+    { prefix: 'dcterms', iri: DCTERMS }, { prefix: 'vann', iri: VANN }, { prefix: 'sh', iri: SH }
+];
+
 export type GufoSeverity = 'error' | 'warning' | 'information' | 'hint';
 
 export interface GufoDiagnostic {
@@ -95,7 +101,8 @@ export type ExportAlignment = 'gufo' | 'plain-owl';
 export const EXPORT_CONDITIONS = [
     'model-has-errors', 'invalid-namespace-iri', 'namespace-iri-ambiguous', 'placeholder-namespace',
     'iri-collision', 'ontology-collision', 'invalid-language-tag', 'legacy-text-ignored',
-    'no-counterpart', 'datatype-specialization-not-expressible', 'disjointness-not-expressible',
+    'no-counterpart', 'datatype-specialization-not-expressible', 'property-specialization-not-expressible',
+    'disjointness-not-expressible',
     'alignment-dropped', 'reverse-data-end-not-expressible', 'derivation-chain-withheld',
     'snapshot-bound-withheld', 'upper-bound-not-expressible', 'no-ufo-semantics'
 ] as const;
@@ -430,11 +437,14 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     for (const pkg of packages) {
         packageNamespaces.set(pkg, tagged.get(pkg) ?? supplied.get(pkg) ?? placeholder(ownerOf(pkg), pkg));
     }
-    for (const unit of emptyUnits) if (!unit.namespace) unit.namespace = placeholder(unit, unit.declaration);
-    const groups = groupByNamespace(packages, packageNamespaces, diagnostics, emptyUnits, alignment);
+    const groups = groupByNamespace(packages, packageNamespaces, diagnostics, emptyUnits, alignment, placeholder);
+    const selectedGroups = groups.filter(group => !options.selectedOntologies
+        || (group.unit && options.selectedOntologies.has(group.unit))
+        || group.packages.some(pkg => options.selectedOntologies!.has(ownerOf(pkg)!)));
+    if (diagnostics.some(entry => entry.severity === 'error')) return { turtle: '', files: [], diagnostics };
     const groupOf = (pkg: Package): OntologyGroup =>
         groups.find(group => group.packages.includes(pkg))!;
-    const prefixes = packagePrefixes(packages, packageNamespaces);
+    const prefixes = packagePrefixes(packages, packageNamespaces, groups);
     const termForIri = (iri: string): string => compactIri(iri, prefixes);
     const iriOfClassifier = (classifier: Classifier): string =>
         `${packageNamespaces.get(classifier.$container)!}${encodeIriSegment(classifier.name)}`;
@@ -516,6 +526,18 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
         if (term) {
             diagnostics.push(diagnostic(alignment, term, 'error', 'ontology-collision',
                 `<${group.ontology}> would be both "${(term as { name?: string }).name ?? 'this element'}" and an ontology. Rename it, or change a namespace.`));
+        }
+    }
+
+    if (options.snapshot) {
+        const coreIris = new Set(groups.map(group => group.ontology));
+        for (const group of selectedGroups) {
+            for (const iri of [snapshotIri(group), shapesIri(group)]) {
+                if (coreIris.has(iri) || iriOwners.has(iri)) {
+                    diagnostics.push(diagnostic(alignment, group.unit?.declaration ?? group.packages[0], 'error', 'ontology-collision',
+                        `The generated layer <${iri}> shares its IRI with an ontology or model element. Choose a distinct namespace.`));
+                }
+            }
         }
     }
 
@@ -613,10 +635,7 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
         for (const predicate of [...used].sort(lexicalCompare)) graph.add(predicate, 'rdf:type', 'owl:AnnotationProperty');
     }
 
-    const written = writeFiles(groups, prefixes, options.snapshot ?? false, alignment);
-    const selectedGroups = groups.filter(group => !options.selectedOntologies
-        || (group.unit && options.selectedOntologies.has(group.unit))
-        || group.packages.some(pkg => options.selectedOntologies!.has(ownerOf(pkg)!)));
+    const files = writeFiles(groups, selectedGroups, prefixes, options.snapshot ?? false, alignment);
     if (alignment === 'plain-owl') {
         // Said once, at each ontology's header, rather than at every
         // stereotype: every model has them (docs/owl-mapping.md, section 7).
@@ -626,8 +645,6 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
                 'Stereotypes, natures, the kinds of UFO relation and which types categorize or partition which are not exported, beyond the disjointness of natures; the gUFO export states them.'));
         }
     }
-    const selected = new Set(selectedGroups.flatMap(group => [group.ontology, snapshotIri(group), shapesIri(group)]));
-    const files = written.filter(file => selected.has(file.ontology));
     return { turtle: files.length === 1 ? files[0]!.content : '', files, diagnostics };
 }
 
@@ -657,17 +674,25 @@ function isClassifierNode(node: AstNode): boolean {
 }
 
 /**
- * Ownership has already rejected independent roots sharing a namespace.
- * Grouping here is serialization only; it creates no aggregate ontology.
+ * A placeholder is assigned after workspace validation, so it can still collide
+ * with another ontology's declared namespace. Never merge independent owners.
  */
 function groupByNamespace(
     packages: readonly Package[], namespaces: ReadonlyMap<Package, string>,
-    diagnostics: GufoDiagnostic[], emptyUnits: readonly OntologyUnit[], alignment: ExportAlignment
+    diagnostics: GufoDiagnostic[], emptyUnits: readonly OntologyUnit[], alignment: ExportAlignment,
+    placeholder: (unit: OntologyUnit, at: AstNode | undefined) => string
 ): OntologyGroup[] {
     const groups = new Map<string, OntologyGroup>();
     for (const pkg of packages) {
         const namespace = namespaces.get(pkg)!;
-        const group = groups.get(namespace) ?? {
+        const existing = groups.get(namespace);
+        const unit = ownerOf(pkg);
+        if (existing && existing.unit !== unit) {
+            diagnostics.push(diagnostic(alignment, unit?.declaration ?? pkg, 'error', 'ontology-collision',
+                `Ontologies "${existing.unit?.name}" and "${unit?.name}" both use <${namespace}>. Declare distinct namespaces above their headers.`));
+            continue;
+        }
+        const group = existing ?? {
             namespace, ontology: namespace.replace(/[#/]$/, ''), packages: [], unit: ownerOf(pkg),
             graph: new Graph(), snapshot: new Graph(), shapes: new Graph()
         };
@@ -675,7 +700,7 @@ function groupByNamespace(
         group.packages.push(pkg);
     }
     for (const unit of emptyUnits) {
-        const namespace = unit.namespace!;
+        const namespace = unit.namespace ?? placeholder(unit, unit.declaration);
         const ontology = namespace.replace(/[#/]$/, '');
         const earlier = groups.get(namespace);
         if (earlier) {
@@ -792,7 +817,8 @@ function layerHeader(
  * prefixes it needs.
  */
 function writeFiles(
-    groups: readonly OntologyGroup[], prefixes: readonly PrefixPlan[], snapshot: boolean, alignment: ExportAlignment
+    groups: readonly OntologyGroup[], selected: readonly OntologyGroup[], prefixes: readonly PrefixPlan[],
+    snapshot: boolean, alignment: ExportAlignment
 ): GufoFile[] {
     const command = alignment === 'gufo' ? 'tonto gufo' : 'tonto owl';
     const mapping = alignment === 'gufo' ? 'section 18 of the mapping' : 'section 18 of the gUFO mapping';
@@ -805,14 +831,9 @@ function writeFiles(
         }
     }
     const names = new Set<string>();
-    const standard: PrefixPlan[] = [
-        { prefix: 'owl', iri: OWL }, { prefix: 'rdf', iri: RDF }, { prefix: 'rdfs', iri: RDFS },
-        { prefix: 'xsd', iri: XSD }, { prefix: 'gufo', iri: GUFO },
-        { prefix: 'dcterms', iri: DCTERMS }, { prefix: 'vann', iri: VANN }, { prefix: 'sh', iri: SH }
-    ];
     const document = (graph: Graph, comments: readonly string[], extra: readonly PrefixPlan[] = []): string => {
         const written = prefixesWritten(graph);
-        const declared = [...standard, ...prefixes, ...extra].filter(prefix => written.has(prefix.prefix));
+        const declared = [...STANDARD_PREFIXES, ...prefixes, ...extra].filter(prefix => written.has(prefix.prefix));
         return [
             ...comments,
             '',
@@ -821,14 +842,15 @@ function writeFiles(
             graph.render()
         ].join('\n') + '\n';
     };
-    const core: GufoFile[] = groups.map(group => ({
+    // Imports need the whole dependency closure, but only the selected owners may produce files.
+    const core: GufoFile[] = selected.map(group => ({
         ontology: group.ontology, file: fileNameFor(group, names, alignment === 'gufo' ? '.ttl' : '.owl.ttl'),
         source: sourceOf(group), content: document(group.graph, provenance(group, command)), snapshot: false, shapes: false
     }));
     if (!snapshot) return core;
     // Each module imports its own ontology, and the ontologies whose terms it
     // mentions.
-    const snapshots: GufoFile[] = groups.map((group, index) => {
+    const snapshots: GufoFile[] = selected.map((group, index) => {
         const module = `<${snapshotIri(group)}>`;
         const used = referencedNamespaces(group.snapshot, prefixes, ontologies);
         const imported = groups.filter(other => other !== group && used.has(other.namespace)).map(other => other.ontology);
@@ -843,7 +865,7 @@ function writeFiles(
         };
     });
     // The shapes graphs, one beside each ontology.
-    const shapes: GufoFile[] = groups.map((group, index) => {
+    const shapes: GufoFile[] = selected.map((group, index) => {
         const own: PrefixPlan = { prefix: shapesPrefix(group), iri: `${shapesIri(group)}#` };
         return {
             ontology: shapesIri(group), file: beside(core[index]!.file, 'shapes'), source: sourceOf(group),
@@ -1056,8 +1078,11 @@ export function validGufoNamespaceIri(value: string): boolean {
  * publishes into it: `sales:` for `sales`, `core.animals:` for `core.animals`.
  * A Turtle prefix starts with a letter, so `_internal` becomes `p_internal`.
  */
-function packagePrefixes(packages: readonly Package[], namespaces: ReadonlyMap<Package, string>): PrefixPlan[] {
-    const used = new Set(['owl', 'rdf', 'rdfs', 'xsd', 'gufo']);
+function packagePrefixes(
+    packages: readonly Package[], namespaces: ReadonlyMap<Package, string>, groups: readonly OntologyGroup[]
+): PrefixPlan[] {
+    // Reserve the layer prefixes even for a core-only export so requesting a snapshot keeps the same names.
+    const used = new Set([...STANDARD_PREFIXES.map(plan => plan.prefix), ...groups.map(shapesPrefix)]);
     const result: PrefixPlan[] = [];
     const named = new Set<string>();
     for (const pkg of [...packages].sort((one, two) => lexicalCompare(one.name ?? '', two.name ?? ''))) {
@@ -1482,8 +1507,7 @@ function emitGeneralizationSets(context: EmitContext): void {
                 for (const specific of specifics as Relation[]) {
                     const plan = context.relationPlans.get(specific);
                     if (plan?.writable) {
-                        context.graph.add(context.termForIri(plan.iri), 'rdfs:subPropertyOf',
-                            context.termForIri(generalPlan.iri));
+                        emitSubproperty(context, plan, generalPlan);
                     }
                 }
             }
@@ -1626,6 +1650,23 @@ function attributeSuperproperties(
     return results;
 }
 
+/** Reifying a structured value can put two otherwise compatible ends in different OWL property categories. */
+function emitSubproperty(
+    context: EmitContext, specific: PropertyPlan, general: PropertyPlan,
+    sub: Term = context.termForIri(specific.iri), sup: Term = context.termForIri(general.iri)
+): boolean {
+    if (specific.object !== general.object) {
+        const describe = (plan: PropertyPlan): string =>
+            `"${plan.relation.name ?? localNameOf(plan.iri)}" is an OWL ${plan.object ? 'object' : 'data'} property`;
+        note(context, specific.relation, 'property-specialization-not-expressible',
+            `${describe(specific)} and ${describe(general)}. OWL cannot express a specialization between them. Both properties are exported without that axiom.`,
+            'warning');
+        return false;
+    }
+    context.graph.add(sub, 'rdfs:subPropertyOf', sup);
+    return true;
+}
+
 function emitRelations(context: EmitContext): void {
     for (const relation of context.relations) {
         context.enter(packageOfRelation(relation));
@@ -1675,7 +1716,7 @@ function emitRelations(context: EmitContext): void {
         if (relation.specializes?.ref) {
             const general = context.relationPlans.get(relation.specializes.ref);
             if (general?.writable) {
-                context.graph.add(subject, 'rdfs:subPropertyOf', context.termForIri(general.iri));
+                emitSubproperty(context, plan, general);
             }
         }
         if (relation.inverseOf?.ref) {
@@ -1997,6 +2038,17 @@ function emitDerivationChains(context: EmitContext): void {
             withheld('one dependence reaches both ends, and read both ways it would relate each individual to itself');
             continue;
         }
+        // A domain or range types every result of a chain. It cannot filter those results to a subtype.
+        const links = [[sourceLink, plan.source], [targetLink, plan.target]] as const;
+        const mismatch = links.find(([link, end]) => link.target?.ref !== end);
+        if (mismatch) {
+            const [link, end] = mismatch;
+            const reached = link.target!.ref!;
+            const label = relation.name ? `"${relation.name}"` : 'the material relation';
+            withheld(`its @${link.stereotype} reaches "${reached.name}", while ${label} requires "${end.name}". `
+                + `Writing the chain would classify every linked "${reached.name}" in that position as "${end.name}"`);
+            continue;
+        }
         const property = context.termForIri(plan.iri);
         const [first, second] = [sourceLink, targetLink].map(each => context.termForIri(context.relationPlans.get(each)!.iri));
         const nonSimple = upward(property);
@@ -2158,11 +2210,17 @@ function emitShapes(context: EmitContext): void {
         below.set(sup, (below.get(sup) ?? new Set()).add(sub));
     };
     for (const [subject, predicate, object] of context.groups.flatMap(group => [...group.graph.statements()])) {
-        if (predicate !== 'rdfs:subPropertyOf') continue;
-        const [sub, sup] = [keyOf(subject), keyOf(object)];
-        if (!sub || !sup) continue;
+        if (predicate !== 'rdfs:subPropertyOf' && predicate !== 'owl:inverseOf') continue;
+        const [sub, other] = [keyOf(subject), keyOf(object)];
+        if (!sub || !other) continue;
+        const sup = predicate === 'owl:inverseOf' ? invert(other) : other;
         edge(sub, sup);
         edge(invert(sub), invert(sup));
+        // An inverse declaration equates two paths, so either spelling supplies the same links.
+        if (predicate === 'owl:inverseOf') {
+            edge(sup, sub);
+            edge(invert(sup), invert(sub));
+        }
     }
     const pathOf = (term: Term): Term => {
         const start = keyOf(term);
@@ -2190,14 +2248,16 @@ function emitShapes(context: EmitContext): void {
         let name = wanted;
         for (let counter = 2; taken.has(name); counter++) name = `${wanted}_${counter}`;
         taken.add(name);
-        return `${shapesPrefixOf(context, graph)}:${name}`;
+        const group = context.groups.find(each => each.shapes === graph)!;
+        const iri = `${shapesIri(group)}#`;
+        return compactIri(iri + encodeIriSegment(name), [{ prefix: shapesPrefix(group), iri }]);
     };
     const nodeShapes = new Map<string, string>();
     const nodeShape = (graph: Graph, owner: Classifier): string => {
         const key = `${context.groups.findIndex(group => group.shapes === graph)} ${context.termOfClassifier(owner)}`;
         let shape = nodeShapes.get(key);
         if (!shape) {
-            shape = shapeName(graph, localNameOf(context.iriOfClassifier(owner)));
+            shape = shapeName(graph, owner.name);
             nodeShapes.set(key, shape);
             graph.add(shape, 'rdf:type', 'sh:NodeShape');
             graph.add(shape, 'sh:targetClass', context.termOfClassifier(owner));
@@ -2221,7 +2281,7 @@ function emitShapes(context: EmitContext): void {
             // One of these holds at any one instant: its union (section 10.1).
             const alternatives = record.alternatives.map(({ path, filler }) =>
                 blank(['sh:path', shapePath(path)], ['sh:minCount', '1'], ['sh:class', filler]));
-            const shape = shapeName(record.graph, `${localNameOf(context.iriOfClassifier(record.owner))}_founded`);
+            const shape = shapeName(record.graph, `${record.owner.name}_founded`);
             record.graph.add(shape, 'rdf:type', 'sh:NodeShape');
             record.graph.add(shape, 'sh:targetClass', context.termOfClassifier(record.owner));
             if (alternatives.length === 1) {
@@ -2259,12 +2319,6 @@ function emitShapes(context: EmitContext): void {
             graph.add(shape, 'sh:message', literal(`At any one instant, a ${general.name} is at most one of ${listed}.`));
         }
     }
-}
-
-/** The prefix the shapes graph of this group names its shapes with. */
-function shapesPrefixOf(context: EmitContext, graph: Graph): string {
-    const group = context.groups.find(each => each.shapes === graph)!;
-    return shapesPrefix(group);
 }
 
 function shapesPrefix(group: OntologyGroup): string {
@@ -2308,7 +2362,8 @@ function emitEndSubproperties(context: EmitContext, relation: Relation): void {
             const specificExpression = endExpression(context, end);
             const generalExpression = endExpression(context, generalEnd);
             if (specificExpression && generalExpression) {
-                context.graph.add(specificExpression, 'rdfs:subPropertyOf', generalExpression);
+                if (!emitSubproperty(context, context.relationPlans.get(relation)!, context.relationPlans.get(generalEnd.$container)!,
+                    specificExpression, generalExpression)) continue;
             } else {
                 note(context, end, 'reverse-data-end-not-expressible',
                     `The ${kind} constraint needs an inverse data property, which OWL cannot express.`);
@@ -2840,7 +2895,9 @@ function literal(value: string, language?: string): string {
     return language ? `${written}@${language}` : written;
 }
 
-function note(context: EmitContext, node: AstNode, condition: ExportCondition, message: string): void {
+function note(
+    context: EmitContext, node: AstNode, condition: ExportCondition, message: string, severity: GufoSeverity = 'information'
+): void {
     const code = exportCode(context.alignment, condition);
     const existing = context.diagnostics.find(entry => entry.code === code
         && entry.file === AstUtils.getDocument(node).uri.fsPath
@@ -2850,7 +2907,7 @@ function note(context: EmitContext, node: AstNode, condition: ExportCondition, m
         if (!existing.message.includes(message)) existing.message = `${existing.message} ${message}`;
         return;
     }
-    context.diagnostics.push(diagnostic(context.alignment, node, 'information', condition, message));
+    context.diagnostics.push(diagnostic(context.alignment, node, severity, condition, message));
 }
 
 function isLifetimeWide(classifier: Classifier): boolean {

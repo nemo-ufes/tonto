@@ -7,6 +7,7 @@ import { CodeActionKind } from 'vscode-languageserver';
 import type { Model, Ontology, OntologyBody, Package } from '../generated/ast.js';
 import { isBundleEntry, isImport, isOntology, isOntologyBody, isPackage } from '../generated/ast.js';
 import { docLinesAbove } from '../documentation/doc-comment.js';
+import { relativeLocation } from '../utils/paths.js';
 import { PACKAGE_NAME_HINT, validPackageName } from '../names.js';
 import { bundleTargets, ownerOf, relativeBundleLocation } from '../publication/workspace.js';
 import type { OntologyUnit, PublicationWorkspace } from '../publication/workspace.js';
@@ -91,7 +92,7 @@ export function bundleMember(document: LangiumDocument, diagnostic: Diagnostic, 
     // rather than adding a second bundle for the same package.
     if (existing.length > 1 || existing.some(bundle => bundleTargets.has(bundle))) return undefined;
     const oldLocation = existing[0] && GrammarUtils.findNodeForProperty(existing[0].$cstNode, 'location');
-    const location = entry && relative(dirname(entry.root!.uri.fsPath), document.uri.fsPath).split(sep).join('/');
+    const location = entry && relativeLocation(entry.root!.uri.fsPath, document.uri.fsPath);
     const edit = oldLocation && location
         ? { range: oldLocation.range, newText: `<${location}>` }
         : existing.length ? undefined : entry && bundleEdit(entry, pkg.name, document);
@@ -114,7 +115,7 @@ function bundlingEntries(workspace: PublicationWorkspace): OntologyUnit[] {
 function bundleEdit(entry: OntologyUnit, name: string, member: LangiumDocument): TextEdit | undefined {
     const ontology = entry.declaration!;
     const ontologyFile = entry.root!;
-    const location = relative(dirname(ontologyFile.uri.fsPath), member.uri.fsPath).split(sep).join('/');
+    const location = relativeLocation(ontologyFile.uri.fsPath, member.uri.fsPath);
     const eol = newline(ontologyFile);
     const line = `${name} from <${location}>`;
     const last = ontology.bundles.at(-1)?.$cstNode ?? (ontology.bundled ? GrammarUtils.findNodeForKeyword(ontology.$cstNode, 'bundles') : undefined);
@@ -358,7 +359,8 @@ export function splitOneFileOntologyFiles(document: LangiumDocument): SplitOntol
  * the bundle entries in `more`. Names in `reserved` are not used for `core`.
  */
 function splitEdit(
-    document: LangiumDocument, more: readonly string[] = [], reserved: readonly string[] = []
+    document: LangiumDocument, more: readonly string[] = [], reserved: readonly string[] = [],
+    open: (uri: URI) => boolean = () => false
 ): { edit: WorkspaceEdit; core: string; uri: string; ontologyText: string; packageText: string } | undefined {
     const model = document.parseResult.value as Model;
     const ontology = model.ontologies[0];
@@ -367,7 +369,8 @@ function splitEdit(
         || model.packages.length > 1 || document.uri.scheme !== 'file') return undefined;
     const header = ontology.$cstNode.range;
     const folder = dirname(document.uri.fsPath);
-    const taken = (name: string): boolean => existsSync(join(folder, `${name}.tonto`)) || name === ontology.name || reserved.includes(name);
+    const taken = (name: string): boolean => existsSync(join(folder, `${name}.tonto`)) || name === ontology.name
+        || reserved.includes(name) || open(URI.file(join(folder, name + '.tonto')));
     let name = 'core';
     for (let suffix = 2; taken(name); suffix++) name = `core${suffix}`;
     const target = URI.file(join(folder, `${name}.tonto`)).toString();
@@ -428,7 +431,7 @@ export function newPackageEdit(
     const path = join(folder, `${name.split('.').at(-1)}.tonto`);
     if (existsSync(path) || open(URI.file(path))) return { problem: `${relative(dirname(document.uri.fsPath), path).split(sep).join('/')} already exists.` };
     const uri = URI.file(path).toString();
-    const location = relative(dirname(document.uri.fsPath), path).split(sep).join('/');
+    const location = relativeLocation(document.uri.fsPath, path);
     const eol = newline(document);
     const created: WorkspaceEdit['documentChanges'] = [
         { kind: 'create', uri, options: { overwrite: false, ignoreIfExists: false } },
@@ -436,7 +439,8 @@ export function newPackageEdit(
     ];
     const entry = `${name} from <${location}>`;
     if (unit.packages.some(isOntologyBody)) {
-        const split = splitEdit(document, [entry], [name]);
+        // A dotted package reserves its final segment as a file name in the destination folder.
+        const split = splitEdit(document, [entry], [name], candidate => candidate.toString() === uri || open(candidate));
         if (!split) return { problem: `Ontology "${ontology.name}" cannot be split to bundle a package.` };
         return { edit: { documentChanges: [...created, ...split.edit.documentChanges!] }, uri, split: split.core };
     }

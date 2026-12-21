@@ -4,6 +4,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { TontoSession } from '../src/api.js';
+import { run } from '../src/cli/index.js';
+import { canonicalPath } from '../src/utils/paths.js';
 import { writeBeside, writeInto } from '../src/exports.js';
 
 // Fails file-system steps on demand, in order: keeping a backup of a target,
@@ -93,6 +96,39 @@ describe('what every export writes, whatever its format', () => {
             { ontology: 'other', file: 'other.ttl', content: 'new' }
         ])).toThrow(/not a file/);
         expect(readFileSync(target, 'utf8')).toBe('previous');
+    });
+
+    test('a failed second install rolls back a cross-file case repair', async () => {
+        const workspace = canonicalPath(join(project(), 'shop'));
+        const core = join(workspace, 'core.tonto');
+        const sales = join(workspace, 'sales.tonto');
+        const before = ['package core in shop\nkind person', 'package sales in shop\nuse core\nsubkind Adult specializes person'];
+        writeFileSync(join(workspace, 'shop.tonto'), 'ontology shop bundles core from <core.tonto> sales from <sales.tonto>');
+        writeFileSync(core, before[0]);
+        writeFileSync(sales, before[1]);
+        fault.queue = [['install', realpathSync(sales)]];
+        try {
+            await expect(new TontoSession({ workspace }).fixFiles([workspace])).rejects.toThrow('injected install failure');
+            expect([core, sales].map(path => readFileSync(path, 'utf8'))).toEqual(before);
+        } finally {
+            fault.queue = [];
+        }
+    });
+
+    test('check --fix reports a failed install and leaves the model intact', async () => {
+        const file = join(project(), 'shop', 'shop.tonto');
+        const source = 'ontology shop\nkind product\n';
+        writeFileSync(file, source);
+        fault.queue = [['install', realpathSync(file)]];
+        const output = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+        try {
+            expect(await run(['check', file, '--fix', '--isolated'])).toBe(2);
+            expect(output).toHaveBeenCalledWith(expect.stringContaining('injected install failure'));
+            expect(readFileSync(file, 'utf8')).toBe(source);
+        } finally {
+            output.mockRestore();
+            fault.queue = [];
+        }
     });
 
     const twoExports = () => [

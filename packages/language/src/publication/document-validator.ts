@@ -1,7 +1,7 @@
 import { AstUtils, DefaultDocumentValidator } from 'langium';
 import type { AstNode, DiagnosticInfo, ValidationSeverity, LangiumCoreServices, LangiumDocument, ValidationOptions } from 'langium';
 import type { Diagnostic } from 'vscode-languageserver';
-import { dirname, relative, sep } from 'node:path';
+import { relativeLocation } from '../utils/paths.js';
 import { isImport, isPackage } from '../generated/ast.js';
 import type { Import, Model } from '../generated/ast.js';
 import { importCandidates } from './import-assist.js';
@@ -75,7 +75,7 @@ export class PublicationDocumentValidator extends DefaultDocumentValidator {
         }
         const file = owner.root!.uri;
         const location = file.scheme === 'file' && document.uri.scheme === 'file'
-            ? relative(dirname(document.uri.fsPath), file.fsPath).split(sep).join('/') : file.toString();
+            ? relativeLocation(document.uri.fsPath, file.fsPath) : file.toString();
         return `Package "${name}" belongs to ontology "${owner.name}", which a "use" cannot reach. `
             + `Import the ontology by location, as in \`import ${owner.name} from <${location}>\`, and qualify its names with \`${owner.name}.\`.`;
     }

@@ -21,7 +21,6 @@ import { describe, expect, test } from 'vitest';
 const NODE_IMPORTS: Record<string, string[]> = {
     'lsp/ontology-actions.ts': ['node:fs', 'node:path'],
     'lsp/tonto-file-operation-handler.ts': ['node:path'],
-    'publication/document-validator.ts': ['node:path'],
     'publication/workspace.ts': ['node:async_hooks', 'node:crypto', 'node:fs', 'node:path'],
     'utils/paths.ts': ['node:fs', 'node:path']
 };

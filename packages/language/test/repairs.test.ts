@@ -51,6 +51,63 @@ function applyTo(text: string, edits: Array<{ range: Range; newText: string }>):
             text.slice(0, offsetOf(edit.range.start)) + edit.newText + text.slice(offsetOf(edit.range.end)), text);
 }
 
+describe('case corrections and inline repairs', () => {
+    test.each(['kind A { Class: string }', 'kind A { -- (Const) B } kind B', 'kind person\nkind Person', 'kind Person { Name: string name: string }'])(
+        'does not create a keyword or name collision in %s', async body => {
+            const source = 'ontology sample\n' + body;
+            expect(await session.fixText(source)).toMatchObject({ text: source, applied: [] });
+        });
+
+    test('a case correction also updates a reference through the renamed type', async () => {
+        const source = 'ontology university\nkind person\nevent Graduation\n'
+            + '@participation relation person (const) [1..*] -- graduatedIn -- [*] (addOnly) Graduation\n'
+            + 'historicalRole Graduate specializes person derivedFrom person.graduatedIn';
+        const result = await session.fixText(source);
+        expect(result.text).toBe(source.replaceAll('person', 'Person'));
+        expect(result.left).toEqual([]);
+    });
+
+    test.each([
+        ['', '', true], ['/// One\n', '', true], ['/// One\n', '/// One\n', true],
+        ['', '/// Two\n', false], ['/// One\n', '/// Two\n', false], ['', '/** Two */\n', false]
+    ] as const)('duplicate documentation %j and %j is handled without reassignment', async (first, second, automatic) => {
+        const before = 'ontology demo\nkind Person {\n' + first + 'name: string\n';
+        const after = 'age: number\n}';
+        const source = before + second + 'name: string\n' + after;
+        const result = await session.fixText(source);
+        expect(result.text).toBe(automatic ? before + after : source);
+        if (!automatic) {
+            expect(result.left.find(d => d.code === 'duplicate-member')?.fixes[0]?.batchSafe).toBe(false);
+            expect((await session.applyFix(source, 'duplicate-member')).text).toBe(before + after);
+        }
+    });
+
+    test('a legacy label belongs only to its owner even when a sibling starts on the same line', async () => {
+        const result = await session.fixText('ontology demo\nkind Person kind Company { label { @en "Legal entity" } }');
+        expect(result.text).toBe('ontology demo\nkind Person\n/// @label:en Legal entity\nkind Company');
+        const output = await session.gufoText(result.text);
+        expect(output.turtle.match(/"Legal entity"@en/g)).toHaveLength(1);
+        const sameLine = await session.gufoText('ontology demo\n/// @label:en Human\nkind Person kind Company');
+        expect(sameLine.turtle.match(/"Human"@en/g)).toHaveLength(1);
+    });
+
+    test('the phase partition name is free among all declarations', async () => {
+        const source = 'ontology demo\nkind PersonPhase\ndatatype PersonPhase2\nkind Person\n'
+            + 'phase Adult specializes Person\nphase Child specializes Person';
+        const result = await session.applyFix(source, 'phases-without-partition');
+        expect(result.text).toContain('genset PersonPhase3 where');
+        expect(result.left).toEqual([]);
+    });
+
+    test('inline legacy documentation leaves the rest of the body intact', async () => {
+        const result = await session.fixText('ontology people\nkind Person { label { @en "Person" } age: number }');
+        expect(result.text).toContain('/// @label:en Person');
+        expect(result.text).toContain('age: number');
+        expect(result.left).toEqual([]);
+        expect(result.applied).toHaveLength(1);
+    });
+});
+
 async function models(): Promise<Array<[string, string]>> {
     const preamble = 'ontology repairs\ndatatype string\ndatatype date\ndatatype number\n';
     return [

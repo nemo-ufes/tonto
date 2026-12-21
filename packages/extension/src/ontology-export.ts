@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { workspaceRootOf } from 'tonto-language';
+import { workspaceRootOf, writeBeside as writeExport } from 'tonto-language';
 import type { ExportedFile, WorkspaceOntology } from 'tonto-language';
 import type { TextDocument, Uri } from 'vscode';
 import * as vscode from 'vscode';
@@ -122,33 +122,10 @@ export async function saveChangedModelFiles(root: string): Promise<boolean> {
     return true;
 }
 
-/**
- * Writes each exported file beside the ontology file it came from, as every
- * format does, each one atomically.
- */
-export async function writeBeside(files: readonly ExportedFile[], target: Target): Promise<Uri[]> {
-    const uris: Uri[] = [];
-    for (const file of files) {
-        const uri = vscode.Uri.file(path.join(path.dirname(file.source ?? target.file), file.file));
-        await writeAtomically(uri, file.content);
-        uris.push(uri);
-    }
-    return uris;
-}
-
-export async function writeAtomically(target: Uri, contents: string): Promise<void> {
-    const temporary = target.with({ path: `${target.path}.${process.pid}.${Date.now()}.tmp` });
-    try {
-        await vscode.workspace.fs.writeFile(temporary, new TextEncoder().encode(contents));
-        await vscode.workspace.fs.rename(temporary, target, { overwrite: true });
-    } catch (error) {
-        try {
-            await vscode.workspace.fs.delete(temporary);
-        } catch {
-            // Nothing was written, or the rename already completed.
-        }
-        throw error;
-    }
+/** Commit the core document and its snapshot layers together. */
+export function writeBeside(files: readonly ExportedFile[], target: Target): Uri[] {
+    return writeExport(files.map(file => ({ ...file, source: file.source ?? target.file })))
+        .map(written => vscode.Uri.file(written.path));
 }
 
 export function isInside(root: string, candidate: string): boolean {

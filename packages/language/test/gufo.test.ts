@@ -24,7 +24,79 @@ function flat(turtle: string): string {
     return turtle.replace(/\n +/g, ' ');
 }
 
+describe.each(['gufo', 'plain-owl'] as const)('property categories and snapshot paths in %s', alignment => {
+    const base = '/// @namespace https://example.org/demo#\nontology demo\n';
+    test.each([
+        'number [*] -- cost -- [*] Price specializes valueOf }',
+        'number [*] -- cost -- [*] Price }\ngenset Prices where Product.cost specializes Product.valueOf',
+        '(values) number [*] -- cost -- [*] (costs subsets values) Price }',
+        '(values) number [*] -- cost -- [*] (costs redefines values) Price }'
+    ])('omits mixed object and data property specializations in %s', async ends => {
+        const source = base + 'datatype Price specializes number { amount: const number }\n'
+            + 'kind Product { [*] -- valueOf -- [*] ' + ends;
+        const result = await gufoOf(source, { alignment });
+        expect(result.turtle).toContain('demo:Product.cost a owl:ObjectProperty');
+        expect(result.turtle).toContain('demo:Product.valueOf a owl:DatatypeProperty');
+        expect(result.turtle).not.toContain('rdfs:subPropertyOf demo:Product.valueOf');
+        expect(result.diagnostics).toContainEqual(expect.objectContaining({
+            severity: 'warning', code: (alignment === 'gufo' ? 'gufo' : 'owl') + '-property-specialization-not-expressible'
+        }));
+    });
+
+    test('an inverse and its subproperties count in both directions', async () => {
+        const result = await gufoOf(base + 'kind Person\nkind Organization\n'
+            + 'relation Person -- worksFor -- Organization\nrelation Organization -- employs -- Person inverseOf Person.worksFor\n'
+            + 'relation Organization -- hires -- Person specializes Organization.employs', { alignment, snapshot: true });
+        const shapes = flat(result.files.find(file => file.shapes)!.content);
+        expect(shapes).toContain('sh:alternativePath ( [ sh:inversePath demo:Organization.employs ] '
+            + '[ sh:inversePath demo:Organization.hires ] demo:Person.worksFor )');
+        expect(shapes).toContain('sh:alternativePath ( [ sh:inversePath demo:Person.worksFor ] '
+            + 'demo:Organization.employs demo:Organization.hires )');
+    });
+
+    test('legal classifier and generalization set names produce safe shape IRIs', async () => {
+        const result = await gufoOf(base + 'kind Some~Class { name: string }\nkind Vehicle\n'
+            + 'subkind Car specializes Vehicle\nsubkind Truck specializes Vehicle\n'
+            + 'disjoint genset Cars/Trucks where Car, Truck specializes Vehicle', { alignment, snapshot: true });
+        const shapes = result.files.find(file => file.shapes)!.content;
+        expect(shapes).toContain('<https://example.org/demo-shapes#Some~Class> a sh:NodeShape');
+        expect(shapes).toContain('demo-shapes:Cars%2FTrucks a sh:NodeShape');
+    });
+});
+
 describe('the gUFO mapping', () => {
+    test.each(['gufo', 'plain-owl'] as const)('withholds a chain that would turn trucks into cars (%s)', async alignment => {
+        const ownership = '/// @namespace https://example.org/fleet#\nontology fleet\nkind Person\nkind Vehicle\n'
+            + 'subkind Car specializes Vehicle\nrelator Ownership {\n    @mediation [*] -- owner -- (const) Person\n'
+            + '    @mediation [*] -- asset -- (const) Vehicle\n}\n';
+        for (const ends of ['Person [*] -- ownsCar -- [*] Car', 'Car [*] -- belongsTo -- [*] Person']) {
+            const source = ownership + '@material relation ' + ends + ' derivedFrom Ownership';
+            const result = await gufoOf(source, { alignment });
+            expect(result.turtle).toContain('owl:ObjectProperty');
+            expect(result.turtle).not.toContain('owl:propertyChainAxiom');
+            expect(result.diagnostics).toContainEqual(expect.objectContaining({
+                code: (alignment === 'gufo' ? 'gufo' : 'owl') + '-derivation-chain-withheld',
+                message: expect.stringMatching(/Vehicle.*Car/)
+            }));
+            const exact = source.replace('asset -- (const) Vehicle', 'asset -- (const) Car');
+            expect((await gufoOf(exact, { alignment })).turtle).toContain('owl:propertyChainAxiom');
+        }
+    });
+
+    test.each(['sh', 'vann', 'dcterms', 'demo-shapes'])('reserves vocabulary and shape prefixes alongside %s', async name => {
+        const result = await gufoOf('/// @namespace https://example.org/demo#\nontology ' + name
+            + '\nkind Person { age: number }', { snapshot: true });
+        expect(result.files).toHaveLength(3);
+        for (const file of result.files) {
+            const prefixes = [...file.content.matchAll(/^@prefix (\S+):/gm)].map(match => match[1]);
+            expect(new Set(prefixes).size).toBe(prefixes.length);
+        }
+        const shapes = result.files.find(file => file.shapes)!.content;
+        expect(shapes).toContain('@prefix sh: <http://www.w3.org/ns/shacl#>');
+        expect(shapes).toContain('sh:targetClass ' + name + '_2:Person');
+        expect(shapes).toContain('sh:minCount 1');
+    });
+
     test('pins the canonical gUFO 1.0.0 ontology used by conformance checks', () => {
         const fixture = readFileSync(new URL('fixtures/gufo-1.0.0.ttl', import.meta.url));
         expect(fixture.toString()).toContain('owl:versionIRI <http://purl.org/nemo/gufo#/1.0.0>');
@@ -1104,6 +1176,21 @@ describe('the gUFO mapping', () => {
             @material relation Organization [0..*] -- hasLoyalist -- [0..*] Person derivedFrom Loyalty`);
             expect(flat(result.turtle)).toContain('owl:propertyChainAxiom'
                 + ' ( [ owl:inverseOf p:Loyalty.externallyDependsOnOrganization ] p:Loyalty.inheresInPerson ) .');
+        });
+
+        test('a mode depending on any organization cannot derive a chain restricted to universities', async () => {
+            const result = await exportModel(`
+            package p
+            kind Person
+            kind Organization
+            subkind University specializes Organization
+            extrinsicMode Loyalty {
+                @characterization [0..*] -- [1] (const) Person
+                @externalDependence [0..*] -- [1] (const) Organization
+            }
+            @material relation University [0..*] -- hasLoyalist -- [0..*] Person derivedFrom Loyalty`);
+            expect(chains(result.turtle)).toEqual([]);
+            expect(withheld(result)).toEqual([expect.stringMatching(/externalDependence.*Organization.*University/)]);
         });
 
         test('but not where OWL 2 DL would then drop a bound the model states', async () => {

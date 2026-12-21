@@ -1,6 +1,6 @@
 import type {
     AstNode, AstNodeLocator, CstNode, IndexManager, LangiumDocument, LangiumDocuments,
-    Reference, ReferenceDescription
+    Reference
 } from 'langium';
 import { AstUtils, CstUtils, GrammarAST, GrammarUtils, URI, isReference } from 'langium';
 import type { AstReflection, ScopeProvider } from 'langium';
@@ -9,7 +9,7 @@ import type { CodeAction, CodeActionParams, Command, Diagnostic, Position, Range
 import { CodeActionKind } from 'vscode-languageserver';
 import { DocumentValidator } from 'langium';
 import { importCandidates, importEdit, importRepairIsValid } from '../publication/import-assist.js';
-import { bundleTargets, ownerOf, publicationWorkspace } from '../publication/workspace.js';
+import { ownerOf, publicationWorkspace } from '../publication/workspace.js';
 import type { LinkingErrorData } from 'langium';
 import type {
     Attribute, Cardinality, ClassDeclaration, Classifier, Datatype, EnumLiteral, Enumeration, GeneralizationSet, LegacyTextBlock,
@@ -56,6 +56,7 @@ import { outgoingByStereotype } from '../validation/incoming-relations.js';
 import { createReverseLookup } from '../validation/incoming-relations.js';
 import { qualifiedRelationName } from '../validation/relation-checks.js';
 import { docLinesAbove } from '../documentation/doc-comment.js';
+import { TontoRenameProvider } from './tonto-rename-provider.js';
 import { claimLines } from './edit-batch.js';
 import { identityWouldHold, identityWouldSurvive, rankByNatureFit, suggestedStereotypes } from './stereotype-suggestions.js';
 import type { ConstraintKind } from '../utils/nature-reasoning.js';
@@ -68,11 +69,6 @@ import { ENDURANT_NATURES, TABLE_NATURE_NAMES } from '../validation/natures.js';
 import {
     allowedNaturesFor, expandNatures, SUGGESTED_CLASS_STEREOTYPES, isUltimateSortal,
     naturesNotPermittedBy, canSpecializeByStereotype, isNonSortal } from '../validation/stereotype-model.js';
-
-/** The last segment of a possibly qualified name. */
-function lastSegment(name: string): string {
-    return name.split('.').pop() ?? name;
-}
 
 /** Recases the last segment, leaving any package qualification alone. */
 function recase(name: string, to: 'upper' | 'lower'): string {
@@ -337,7 +333,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
             // An editor saving a file asks for `source.fixAll` and nothing
             // else. Answering with every quick fix at the cursor as well made
             // the response say yes to a question nobody asked.
-            return this.writableActions(this.sourceActions(document, params));
+            return this.writableActions(await this.sourceActions(document, params));
         }
         for (const diagnostic of params.context.diagnostics) {
             if (diagnostic.code === 'ontology-name-case') {
@@ -412,7 +408,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
                 continue;
             }
             const batchSafe = MECHANICAL.has(String(diagnostic.code));
-            for (const action of this.createFixes(document, diagnostic)) {
+            for (const action of await this.checkedFixes(document, diagnostic)) {
                 const key = `${action.title}\u0000${JSON.stringify(action.edit?.changes ?? {})}`;
                 if (!offered.has(key)) {
                     offered.add(key);
@@ -435,7 +431,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
                 }
             }
         }
-        return this.writableActions([...actions, ...this.sourceActions(document, params)]);
+        return this.writableActions([...actions, ...await this.sourceActions(document, params)]);
     }
 
     private writableActions(actions: CodeAction[]): CodeAction[] {
@@ -478,10 +474,10 @@ export class TontoCodeActionProvider implements CodeActionProvider {
      * anything here to do, and offer nothing when there is not: a menu of
      * entries that turn out to be no-ops is worse than a short menu.
      */
-    private sourceActions(document: LangiumDocument, params: CodeActionParams): CodeAction[] {
+    private async sourceActions(document: LangiumDocument, params: CodeActionParams): Promise<CodeAction[]> {
         const actions: CodeAction[] = [];
         if (wants(params, FIX_ALL)) {
-            const all = this.repairEverythingSafe(document);
+            const all = await this.repairEverythingSafe(document);
             if (all) {
                 actions.push(all);
             }
@@ -521,7 +517,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
      * combined, which is what `claimLines` is for -- an editor running this on
      * save gets the rest on the next save.
      */
-    private repairEverythingSafe(document: LangiumDocument): CodeAction | undefined {
+    private async repairEverythingSafe(document: LangiumDocument): Promise<CodeAction | undefined> {
         const edits: TextEdit[] = [];
         const taken = new Map<string, Set<number>>();
         const uri = document.textDocument.uri;
@@ -530,7 +526,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
             if (!MECHANICAL.has(String(diagnostic.code))) {
                 continue;
             }
-            const offered = this.createFixes(document, diagnostic);
+            const offered = await this.checkedFixes(document, diagnostic);
             // A rule may be mechanical in general while this particular
             // repair decides something about the model.
             if (offered.length === 1
@@ -1304,9 +1300,9 @@ export class TontoCodeActionProvider implements CodeActionProvider {
 
     /** The lines a relation occupies, its `///` run included. */
     private withDocumentation(relation: Relation, documentation: Array<{ line: number }>): Range {
-        const lines = this.lineRange(relation.$cstNode!.range);
+        const lines = this.deletionRange(AstUtils.getDocument(relation), relation.$cstNode!.range);
         return documentation.length > 0
-            ? { start: { line: documentation[documentation.length - 1].line, character: 0 }, end: lines.end }
+            ? { start: { line: documentation[0].line, character: 0 }, end: lines.end }
             : lines;
     }
 
@@ -1385,9 +1381,10 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         return leaf && AstUtils.getContainerOfType(leaf.astNode, isClassDeclaration);
     }
 
-    /** A name no non-relation declaration in the package has taken. */
+    /** A fresh declaration name across the ontology's packages. Relations have their own namespace. */
     private freeName(wanted: string, pkg: Package): string {
-        const taken = new Set(pkg.declarations.filter(declaration => !isExternalRelation(declaration))
+        const packages = ownerOf(pkg)?.packages ?? [pkg];
+        const taken = new Set(packages.flatMap(member => member.declarations).filter(declaration => !isExternalRelation(declaration))
             .map(declaration => declaration.name));
         if (!taken.has(wanted)) {
             return wanted;
@@ -1397,6 +1394,17 @@ export class TontoCodeActionProvider implements CodeActionProvider {
                 return `${wanted}${suffix}`;
             }
         }
+    }
+
+    private async checkedFixes(document: LangiumDocument, diagnostic: Diagnostic): Promise<CodeAction[]> {
+        const actions = this.createFixes(document, diagnostic);
+        // A spelling correction can introduce a reserved word or collide with another declaration.
+        // Check all affected files before either quick fix or fix-all may use the rename.
+        if (['type-name-case', 'member-name-case', 'package-name-case'].includes(String(diagnostic.code))) {
+            const changes = actions[0]?.edit?.changes;
+            if (changes && !await importRepairIsValid(this.services, document, changes)) return [];
+        }
+        return actions;
     }
 
     private createFixes(document: LangiumDocument, diagnostic: Diagnostic): CodeAction[] {
@@ -2686,14 +2694,29 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         if (!member || !range) {
             return undefined;
         }
+        // A duplicate can carry the only description. Never move it onto the next member
+        // or let an unattended repair discard it.
+        const documentation = (node: AstNode) => {
+            const lines = docLinesAbove(node);
+            if (lines.length) return {
+                start: { line: lines[0].line, character: 0 },
+                text: lines.map(line => line.text).join('\n')
+            };
+            const comment = CstUtils.findCommentNode(node.$cstNode, ['ML_COMMENT']);
+            return comment?.text.startsWith('/**') ? { start: comment.range.start, text: comment.text } : undefined;
+        };
+        const docs = documentation(member);
+        const preservesDocs = (twin?: AstNode): boolean => !docs || (!!twin && documentation(twin)?.text === docs.text);
         if (isEnumLiteral(member)) {
             // Literals are comma-separated, so take the preceding comma too.
             const literals = (member.$container as Enumeration).literals;
             const index = literals.indexOf(member);
             const previous = index > 0 ? literals[index - 1].$cstNode?.range.end : undefined;
-            return this.edit(document, diagnostic, `Remove the duplicate literal "${member.name}"`, [
+            const action = this.edit(document, diagnostic, `Remove the duplicate literal "${member.name}"`, [
                 { range: previous ? { start: previous, end: range.end } : range, newText: '' }
             ]);
+            return preservesDocs(literals.find(other => other !== member && other.name === member.name))
+                ? action : { ...action, data: { batchSafe: false } };
         }
         // Two declarations of one name are not always two of one thing.
         // `name: string` written twice says it twice, and deleting the second
@@ -2704,12 +2727,13 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         // `--fix` used to take a whole relation out of the model in silence.
         const collision = this.collidingName(member);
         const equivalent = collision?.twin !== undefined
-            && normalizedText(collision.twin) === normalizedText(member);
+            && normalizedText(collision.twin) === normalizedText(member) && preservesDocs(collision.twin);
+        const removal = docs ? { start: docs.start, end: range.end } : range;
         const action = this.edit(document, diagnostic,
             equivalent
                 ? 'Remove the duplicate declaration'
                 : `Remove this declaration of "${collision?.name ?? '?'}", and what it says`,
-            [{ range: this.lineRange(range), newText: '' }]);
+            [{ range: this.deletionRange(document, removal), newText: '' }]);
         return equivalent ? action : { ...action, data: { ...(action.data as object ?? {}), batchSafe: false } };
     }
 
@@ -2839,18 +2863,22 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         return undefined;
     }
 
-    private lineRange(range: Range): Range {
-        return {
-            start: { line: range.start.line, character: 0 },
-            end: { line: range.end.line + 1, character: 0 }
-        };
+    /** Only consume a whole line if the node owns all its non-whitespace text. */
+    private deletionRange(document: LangiumDocument, range: Range): Range {
+        const text = document.textDocument;
+        const start = { line: range.start.line, character: 0 };
+        const end = text.positionAt(text.offsetAt({ line: range.end.line + 1, character: 0 }));
+        if (text.getText({ start, end: range.start }).trim() || text.getText({ start: range.end, end }).trim()) {
+            return range;
+        }
+        return { start, end };
     }
 
     // --- fixes ------------------------------------------------------------
 
     private removeUse(document: LangiumDocument, diagnostic: Diagnostic): CodeAction | undefined {
         const node = this.nodeAt(document, diagnostic, isImport);
-        const range = node && this.wholeLines(document, node);
+        const range = node?.$cstNode && this.deletionRange(document, node.$cstNode.range);
         if (!range) {
             return undefined;
         }
@@ -3091,18 +3119,6 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         const offset = document.textDocument.offsetAt(diagnostic.range.start);
         const leaf = CstUtils.findLeafNodeAtOffset(root, offset);
         return leaf && AstUtils.getContainerOfType(leaf.astNode, predicate);
-    }
-
-    /** The full lines a node occupies, so deleting it leaves no blank line behind. */
-    private wholeLines(document: LangiumDocument, node: Import): Range | undefined {
-        const range = node.$cstNode?.range;
-        if (!range) {
-            return undefined;
-        }
-        return {
-            start: { line: range.start.line, character: 0 },
-            end: { line: range.end.line + 1, character: 0 }
-        };
     }
 
     /**
@@ -3384,15 +3400,15 @@ export class TontoCodeActionProvider implements CodeActionProvider {
                 || AstUtils.getContainerOfType(referrer, isClassDeclaration) === aspect);
         if (alone && aspect.$cstNode) {
             // Its `///` run goes with it, or it would document what follows.
-            const lines = this.lineRange(aspect.$cstNode.range);
+            const lines = this.deletionRange(AstUtils.getDocument(aspect), aspect.$cstNode.range);
             const above = docLinesAbove(aspect).map(line => line.line);
             const start = above.length > 0 ? { line: Math.min(...above), character: 0 } : lines.start;
             into(aspect, { range: { start, end: lines.end }, newText: '' });
             if (!inBody) {
-                into(relation, { range: this.lineRange(relation.$cstNode.range), newText: '' });
+                into(relation, { range: this.deletionRange(AstUtils.getDocument(relation), relation.$cstNode.range), newText: '' });
             }
         } else {
-            into(relation, { range: this.lineRange(relation.$cstNode.range), newText: '' });
+            into(relation, { range: this.deletionRange(AstUtils.getDocument(relation), relation.$cstNode.range), newText: '' });
         }
         return {
             title: `Record it as a "const" property of "${bearer.name}"${alone ? `, in place of "${aspect.name}"` : ''}`,
@@ -3803,79 +3819,12 @@ export class TontoCodeActionProvider implements CodeActionProvider {
                 [{ range: keyword.range, newText: stereotype }], index === 0));
     }
 
-    /** Package names are conventionally capitalized. */
-    /**
-     * Renames a package to lower case, with everything that spells its name.
-     *
-     * Two kinds of reference do: a `use` of the package, and any name
-     * qualified by it -- `Sales.Customer`, `Sales.Team.members` -- which
-     * resolves to the declaration inside rather than to the package, so
-     * `renameAction` would never see it and the rename would leave it
-     * dangling. A reference through an import alias (`S.Customer`) does not
-     * spell the package and is left alone, as is one to a package that merely
-     * shares the prefix (`Sales.reports.X` belongs to `Sales.reports`, which
-     * answers for its own name).
-     */
     private lowerCasePackageName(document: LangiumDocument, diagnostic: Diagnostic): CodeAction | undefined {
         const pkg = this.nodeAt(document, diagnostic, isPackage);
-        const nameNode = pkg && GrammarUtils.findNodeForProperty(pkg.$cstNode, 'name');
-        if (!pkg?.name || !nameNode) {
-            return undefined;
-        }
-        const oldName = pkg.name;
-        const newName = lowerCasePackageName(oldName);
-        if (newName === oldName) {
-            return undefined;
-        }
+        if (!pkg?.name) return undefined;
+        const newName = lowerCasePackageName(pkg.name);
         if (ownerOf(pkg)?.packages.some(other => other !== pkg && other.name === newName)) return undefined;
-        const changes: Record<string, TextEdit[]> = {
-            [document.textDocument.uri]: [{ range: nameNode.range, newText: newName }]
-        };
-        let references = 0;
-        // An import names the package whole. A reference to something inside
-        // it spells the package only as a qualifier: `specializes Person`
-        // inside `package Person` names the class, and is left as it is.
-        const rewrite = (reference: ReferenceDescription, whole: boolean): void => {
-            const source = this.documents.getDocument(reference.sourceUri);
-            if (!source) {
-                return;
-            }
-            if (!whole && !((source.parseResult.value as Model).packages ?? []).some(other => ownerOf(other) === ownerOf(pkg))) return;
-            const written = source.textDocument.getText(reference.segment.range);
-            const newText = whole && written === oldName ? newName
-                : written.startsWith(`${oldName}.`) ? newName + written.slice(oldName.length)
-                    : undefined;
-            if (newText !== undefined) {
-                (changes[source.textDocument.uri] ??= []).push({ range: reference.segment.range, newText });
-                references++;
-            }
-        };
-        for (const reference of this.indexManager.findAllReferences(pkg, this.locator.getAstNodePath(pkg))) {
-            rewrite(reference, true);
-        }
-        for (const node of AstUtils.streamAllContents(pkg)) {
-            if (typeof (node as { name?: unknown }).name === 'string') {
-                for (const reference of this.indexManager.findAllReferences(node, this.locator.getAstNodePath(node))) {
-                    rewrite(reference, false);
-                }
-            }
-        }
-        for (const source of this.documents.all) for (const ontology of (source.parseResult.value as Model).ontologies ?? []) {
-            for (const bundle of ontology.bundles) {
-                const at = bundleTargets.get(bundle) === pkg && GrammarUtils.findNodeForProperty(bundle.$cstNode, 'name');
-                if (at) (changes[source.uri.toString()] ??= []).push({ range: at.range, newText: newName });
-            }
-        }
-        const scope = references === 0
-            ? ''
-            : ` and ${references === 1 ? 'its one reference' : `its ${references} references`}`;
-        return {
-            title: `Rename to "${newName}"${scope}`,
-            kind: CodeActionKind.QuickFix,
-            diagnostics: [diagnostic],
-            isPreferred: true,
-            edit: { changes }
-        };
+        return this.renameAction(diagnostic, pkg, newName);
     }
 
     /** Recases a type or member name, leaving any package qualification alone. */
@@ -3884,56 +3833,24 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         if (!node?.name) {
             return undefined;
         }
-        return this.renameAction(document, diagnostic, node, recase(node.name, to));
+        return this.renameAction(diagnostic, node, recase(node.name, to));
     }
 
-    /**
-     * Renames a declaration *and everything that names it*, in this document
-     * and any other that is loaded.
-     *
-     * Editing only the declaration is not a rename, it is a break: the first
-     * version of this fix turned `kind carro` into `kind Carro` and left
-     * `specializes carro` dangling. References may be written qualified, so
-     * each one has its own last segment replaced rather than the whole text.
-     */
     private renameAction(
-        document: LangiumDocument, diagnostic: Diagnostic, node: AstNode & { name?: string }, newName: string
+        diagnostic: Diagnostic, node: AstNode & { name?: string }, newName: string
     ): CodeAction | undefined {
-        if (newName === node.name) {
-            return undefined;
-        }
-        const nameNode = GrammarUtils.findNodeForProperty(node.$cstNode, 'name');
-        if (!nameNode) {
-            return undefined;
-        }
-        const changes: Record<string, TextEdit[]> = {
-            [document.textDocument.uri]: [{ range: nameNode.range, newText: newName }]
-        };
-        const simple = lastSegment(newName);
-        let references = 0;
-        for (const reference of this.indexManager.findAllReferences(node, this.locator.getAstNodePath(node))) {
-            const source = this.documents.getDocument(reference.sourceUri);
-            if (!source) {
-                continue;
-            }
-            const written = source.textDocument.getText(reference.segment.range);
-            const segments = written.split('.');
-            segments[segments.length - 1] = simple;
-            (changes[source.textDocument.uri] ??= []).push({
-                range: reference.segment.range,
-                newText: segments.join('.')
-            });
-            references++;
-        }
-        const scope = references === 0
-            ? ''
-            : ` and ${references === 1 ? 'its one reference' : `its ${references} references`}`;
+        const provider = this.services.lsp.RenameProvider;
+        if (newName === node.name || !(provider instanceof TontoRenameProvider)) return undefined;
+        // These are valid decorators on their own, so parsing the result would miss the lost name.
+        if (isRelationEndMetaAttributes(node) && (newName === 'const' || newName === 'addOnly')) return undefined;
+        const rename = provider.renameTarget(node, newName);
+        if (!rename) return undefined;
+        const { edit, references } = rename;
+        const scope = references === 0 ? ''
+            : ' and its ' + (references === 1 ? 'one reference' : references + ' references');
         return {
-            title: `Rename to "${simple}"${scope}`,
-            kind: CodeActionKind.QuickFix,
-            diagnostics: [diagnostic],
-            isPreferred: true,
-            edit: { changes }
+            title: 'Rename to "' + newName + '"' + scope,
+            kind: CodeActionKind.QuickFix, diagnostics: [diagnostic], isPreferred: true, edit
         };
     }
 
@@ -3961,11 +3878,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         if (phases.length < 2 || data?.local === false) {
             return undefined;
         }
-        const taken = new Set(AstUtils.streamAst(document.parseResult.value).filter(isGeneralizationSet).map(set => set.name));
-        let name = `${parent.name}Phase`;
-        for (let count = 2; taken.has(name); count++) {
-            name = `${parent.name}Phase${count}`;
-        }
+        const name = this.freeName(`${parent.name}Phase`, parent.$container);
         // Named, not counted: beside an existing partition the set holds only
         // the phases outside it, and which those are is what the title has
         // to say for the choice to be an informed one.
@@ -3998,20 +3911,24 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         const lines = block.items.flatMap(item => this.documentationLines(block.kind, item));
         if (lines.length === 0) {
             return this.edit(document, diagnostic, `Remove the empty "${block.kind}" block`, [
-                { range: this.lineRange(blockRange), newText: '' }
+                { range: this.deletionRange(document, blockRange), newText: '' }
             ]);
         }
-        const indent = ' '.repeat(ownerRange.start.character);
-        const written = lines.map(line => `${indent}/// ${line}`.trimEnd() + '\n').join('');
-        // At the declaration's own line, so anything it is already documented
-        // with stays above: prose first, then the tags, which is the order a
-        // run is read in.
-        const at = { line: ownerRange.start.line, character: 0 };
+        const start = { line: ownerRange.start.line, character: 0 };
+        const prefix = document.textDocument.getText({ start, end: ownerRange.start });
+        const indent = prefix.match(/^\s*/)?.[0] ?? '';
+        const eol = document.textDocument.getText().includes('\r\n') ? '\r\n' : '\n';
+        const written = lines.map(line => (indent + '/// ' + line).trimEnd() + eol).join('');
+        // Split off a preceding declaration before placing documentation above its owner.
+        const insertion = prefix.trim()
+            ? { range: { start: { ...start, character: prefix.trimEnd().length }, end: ownerRange.start },
+                newText: eol + written + indent }
+            : { range: { start, end: start }, newText: written };
         return this.edit(document, diagnostic, 'Convert to "///" documentation', [
-            { range: { start: at, end: at }, newText: written },
+            insertion,
             // A body that held nothing else goes with the block: `kind Person`
             // says what `kind Person { }` says, with one thing to read.
-            this.emptiedBody(document, block) ?? { range: this.lineRange(blockRange), newText: '' }
+            this.emptiedBody(document, block) ?? { range: this.deletionRange(document, blockRange), newText: '' }
         ]);
     }
 
@@ -4130,7 +4047,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
             // generalization is not a repair, it is a leftover.
             return genset.$cstNode && this.edit(
                 document, diagnostic, `Remove the generalization set "${genset.name}"`,
-                [{ range: this.lineRange(genset.$cstNode.range), newText: '' }]);
+                [{ range: this.deletionRange(document, genset.$cstNode.range), newText: '' }]);
         }
         // Specifics are comma-separated; take the joining comma with the entry.
         const previous = index > 0 ? genset.specifics[index - 1].$refNode?.range.end : undefined;
@@ -5206,12 +5123,12 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         const item = this.nodeAt(document, diagnostic, isLanguageText);
         if (item?.$cstNode) {
             return this.edit(document, diagnostic, 'Remove the duplicate language', [
-                { range: this.lineRange(item.$cstNode.range), newText: '' }
+                { range: this.deletionRange(document, item.$cstNode.range), newText: '' }
             ]);
         }
-        return this.edit(document, diagnostic, 'Remove this documentation line', [
-            { range: this.lineRange(diagnostic.range), newText: '' }
-        ]);
+        const start = { line: diagnostic.range.start.line, character: 0 };
+        const end = { line: diagnostic.range.end.line + 1, character: 0 };
+        return this.edit(document, diagnostic, 'Remove this documentation line', [{ range: { start, end }, newText: '' }]);
     }
 
     /**
@@ -5268,7 +5185,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
             return undefined;
         }
         return this.edit(document, diagnostic, 'Remove the categorizer', [
-            { range: this.lineRange({ start: keyword.range.start, end: last.range.end }), newText: '' }
+            { range: this.deletionRange(document, { start: keyword.range.start, end: last.range.end }), newText: '' }
         ]);
     }
 

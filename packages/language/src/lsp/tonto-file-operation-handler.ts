@@ -1,4 +1,5 @@
-import { dirname, join, posix, relative, sep } from 'node:path';
+import { sep } from 'node:path';
+import { relativeLocation } from '../utils/paths.js';
 import { AstUtils, GrammarUtils, URI } from 'langium';
 import type { LangiumDocument } from 'langium';
 import type { FileOperationHandler, LangiumSharedServices } from 'langium/lsp';
@@ -56,10 +57,14 @@ function locationEdits(document: LangiumDocument, moved: (path: string) => strin
     const edits: TextEdit[] = [];
     for (const node of AstUtils.streamAllContents(model)) {
         if (!(isBundleEntry(node) || isImport(node)) || !node.location || !relativeBundleLocation(node.location)) continue;
-        // Joined, not resolved: resolving a path with no drive adds the current one on Windows.
-        const target = join(dirname(from), ...node.location.slice(1, -1).split('/'));
+        let target: string;
+        try {
+            target = URI.parse(new URL(node.location.slice(1, -1), document.uri.toString()).href).fsPath;
+        } catch {
+            continue;
+        }
         if (moved(from) === from && moved(target) === target) continue;
-        const location = `<${relative(dirname(moved(from)), moved(target)).split(sep).join(posix.sep)}>`;
+        const location = `<${relativeLocation(moved(from), moved(target))}>`;
         const cst = GrammarUtils.findNodeForProperty(node.$cstNode, 'location');
         if (cst && location !== node.location) edits.push({ range: cst.range, newText: location });
     }

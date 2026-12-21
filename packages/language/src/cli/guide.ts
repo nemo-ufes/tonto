@@ -322,6 +322,10 @@ other relation is derived from anything. An inverse is the same association
 read backwards, so when one material declaration names its ground, its inverse
 need not repeat the \`derivedFrom\` clause.
 
+A material end can be narrower than its mediation. If Ownership mediates a
+Vehicle and ownsCar requires a Car, only ownerships of cars qualify. Tonto
+warns so you can decide whether all vehicles should qualify instead.
+
 With one exact mediation to each distinct end, the material multiplicities
 are derived too. For \`R [rPerS] -- [sPerR] S\` and
 \`R [rPerT] -- [tPerR] T\`, the \`S\`s per \`T\` are at most

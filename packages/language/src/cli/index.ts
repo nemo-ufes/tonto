@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, delimiter, dirname, join, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { collectFiles, workspaceRootOf, TontoSession } from '../api.js';
-import { writeBeside } from '../exports.js';
+import { writeBeside, writeInto, writeSingleExport } from '../exports.js';
 import type { GufoDiagnostic, GufoResult } from '../gufo.js';
 import { article } from '../validation/wording.js';
 import { fetchSummary, parseLocations } from '../publication/workspace.js';
@@ -83,7 +83,15 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
                 : [...new Set(targets.map(target => workspaceRootOf(target)))],
         antiPatterns: options.antiPatterns, locations: options.locations, publication: options.publication
     });
-    const repaired = options.fix ? await session.fixFiles(files, options.only) : [];
+    let repaired: string[] = [];
+    if (options.fix) {
+        try {
+            repaired = await session.fixFiles(files, options.only);
+        } catch (error) {
+            process.stderr.write('tonto: could not apply repairs. ' + (error instanceof Error ? error.message : String(error)) + '\n');
+            return 2;
+        }
+    }
     const { diagnostics: reported, checked } = await session.validateSavedFiles(files);
 
     const root = process.cwd();
@@ -178,6 +186,7 @@ export async function gufo(paths: string[], options: GufoCliOptions): Promise<nu
     const session = new TontoSession({ workspace: roots.length > 0 ? roots : undefined,
         locations: options.locations, publication: options.publication });
     let result: GufoResult;
+    const inputs = stdin ? [] : collectFiles(targets);
     const exportOptions = {
         namespaceIri: options.namespaceIri, directSpecializations: options.directSpecializations, snapshot: options.snapshot,
         alignment: options.plain ? 'plain-owl' as const : 'gufo' as const
@@ -185,12 +194,11 @@ export async function gufo(paths: string[], options: GufoCliOptions): Promise<nu
     if (stdin) {
         result = await session.gufoText(await readStdin(), exportOptions, 'stdin');
     } else {
-        const files = collectFiles(targets);
-        if (files.length === 0) {
+        if (inputs.length === 0) {
             process.stderr.write('no .tonto files found\n');
             return 1;
         }
-        result = await session.gufoFiles(files, exportOptions);
+        result = await session.gufoFiles(inputs, exportOptions);
     }
 
     const root = process.cwd();
@@ -209,19 +217,20 @@ export async function gufo(paths: string[], options: GufoCliOptions): Promise<nu
     }
     let outputPath: string | undefined;
     const outputs: Array<{ ontology: string; path: string }> = [];
-    if (!failed && options.write) {
-        outputs.push(...writeBeside(result.files));
-    } else if (!failed && options.outDir) {
-        const directory = resolve(options.outDir);
-        mkdirSync(directory, { recursive: true });
-        for (const file of result.files) {
-            const path = join(directory, file.file);
-            writeAtomically(path, file.content);
-            outputs.push({ ontology: file.ontology, path });
+    try {
+        if (!failed && options.write) {
+            outputs.push(...writeBeside(result.files));
+        } else if (!failed && options.outDir) {
+            const directory = resolve(options.outDir);
+            mkdirSync(directory, { recursive: true });
+            outputs.push(...writeInto(directory, '.', result.files));
+        } else if (!failed && options.out) {
+            outputPath = resolve(options.out);
+            writeSingleExport(outputPath, result.turtle, inputs);
         }
-    } else if (!failed && options.out) {
-        outputPath = resolve(options.out);
-        writeAtomically(outputPath, result.turtle);
+    } catch (error) {
+        process.stderr.write('tonto: could not write export. ' + (error instanceof Error ? error.message : String(error)) + '\n');
+        return 2;
     }
     if (options.json) {
         const written = options.outDir || options.write ? { outputs }
@@ -234,17 +243,6 @@ export async function gufo(paths: string[], options: GufoCliOptions): Promise<nu
         writeGufoDiagnostics(diagnostics);
     }
     return failed ? 1 : 0;
-}
-
-function writeAtomically(path: string, contents: string): void {
-    const temporary = resolve(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
-    try {
-        writeFileSync(temporary, contents, 'utf8');
-        renameSync(temporary, path);
-    } catch (error) {
-        try { unlinkSync(temporary); } catch { /* Nothing was written, or rename already completed. */ }
-        throw error;
-    }
 }
 
 function writeGufoDiagnostics(diagnostics: readonly GufoDiagnostic[]): void {

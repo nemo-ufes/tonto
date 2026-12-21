@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectFiles, workspaceRootOf, TontoSession } from '../src/api.js';
@@ -10,6 +10,26 @@ import { canonicalPath } from '../src/utils/paths.js';
 const sameOntology = (source: string): string => source.replace(/^(package [\w.]+)$/m, '$1 in review');
 
 describe('bounded model discovery', () => {
+    test('same-size edits with unchanged timestamps invalidate saved diagnostics and hashes', async () => {
+        const workspace = canonicalPath(mkdtempSync(join(tmpdir(), 'tonto-stamp-')));
+        try {
+            const file = join(workspace, 'shop.tonto');
+            const session = new TontoSession({ workspace });
+            const check = (name: string) => {
+                writeFileSync(file, 'ontology shop\nkind ' + name);
+                utimesSync(file, 1700000000, 1700000000);
+                return session.validateSavedFiles([workspace]);
+            };
+            const before = await check('Person');
+            expect(before.diagnostics).toEqual([]);
+            const after = await check('123456');
+            expect(after.checked[0].sha256).not.toBe(before.checked[0].sha256);
+            expect(after.diagnostics.some(one => one.code === 'parsing-error')).toBe(true);
+        } finally {
+            rmSync(workspace, { recursive: true, force: true });
+        }
+    });
+
     test('does not follow directory links found inside a workspace', () => {
         const root = canonicalPath(mkdtempSync(join(tmpdir(), 'tonto-links-')));
         try {

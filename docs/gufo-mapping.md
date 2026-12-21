@@ -129,6 +129,9 @@ Six, corresponding to each rule below.
   importer's namespace, nor changed by its downstream importers. Selecting
   one root exports that root rather than republishing its dependencies.
   Snapshot and SHACL outputs use these same ownership boundaries.
+  A placeholder namespace that would merge two ontologies stops the export.
+  Requesting a snapshot also checks the generated snapshot and shapes IRIs
+  against the ontology and term IRIs of the selected roots and their imports.
 
 - **Deterministic output.** Files in lexicographic order of their absolute
   paths, declarations in source order within a file, the axioms about one
@@ -794,10 +797,15 @@ without taking anything away, and otherwise withheld with
 
 - Each end is reached by exactly one of `D`'s *own* mediations (or, for a
   mode, its own characterization or external dependence), where "reached"
-  counts a mediation of a supertype of the end. A mediation `D` inherits is
-  shared with every other specialization of its owner, and the chain would
-  relate what those bind as well. Two mediations reaching one end leave the
-  pairing unsaid.
+  counts a mediation of a supertype when checking for ambiguity. Each
+  dependence must also have the exact type of its corresponding end.
+  If Ownership mediates a Vehicle and ownsCar requires a Car, only
+  ownerships of cars ground that relation. A chain through Vehicle would
+  infer that every owned vehicle is a car. Tonto warns about the narrower
+  end with `material-end-narrower-than-ground` and withholds the chain.
+  An inherited mediation is shared with every other specialization of its
+  owner, and the chain would relate what those bind as well. Two mediations
+  reaching one end leave the pairing unsaid.
 - The two differ. `relator Marriage { @mediation -- [2] Spouse }` has one
   mediation for both spouses, and read both ways it relates each spouse to
   themselves.
@@ -919,6 +927,14 @@ of an event or a situation is a tonto error; export never sees it. Process as
 Only the claim gUFO would refute is withheld.
 
 ### 9.6 Ends, `specializes`, `inverseOf`, `subsets`, `redefines`
+
+A subproperty axiom requires two object properties or two data properties.
+For example, a relation to a structured `Price` may specialize a relation
+to `number` in Tonto. The former reaches an individual and the latter a
+literal in OWL. Both properties are exported, with the incompatible axiom
+omitted and a `gufo-property-specialization-not-expressible` warning.
+This applies to explicit specializations, generalization sets, subsetting
+and redefinition.
 
 - **An association end never mints a property.** Its name is a tonto
   navigation and reference handle for multiplicity, `subsets` and
@@ -1282,6 +1298,7 @@ under `--json`, so tools that read one read the other.
 | `gufo-alignment-dropped` | information | a gUFO super-property or superclass left out by the guard (sections 7, 8.2, 9.5) |
 | `gufo-upper-bound-not-expressible` | information | a finite upper bound withheld (section 10) |
 | `gufo-disjointness-not-expressible` | information | a pair in a `disjoint` set can hold at different times under the accumulated reading (section 6) |
+| `gufo-property-specialization-not-expressible` | warning | a specialization would mix object and data properties (section 9.6) |
 | `gufo-datatype-specialization-not-expressible` | information | a specialization among literal datatypes or to a built-in datatype is omitted (section 5.3) |
 | `gufo-derivation-chain-withheld` | information | a material relation's derivation is not written as a property chain, and why (section 9.2) |
 | `gufo-snapshot-bound-withheld` | information | the snapshot layer omits an upper bound on a property a chain implies (section 18) |
@@ -1597,8 +1614,9 @@ the exporter.
   `tonto check` (`--workspace`, `--isolated`, and `-` for stdin). Without
   `--out`, one ontology's Turtle goes to stdout and human-readable
   diagnostics to stderr. `--write` writes each ontology atomically beside
-  its ontology file, where the editor's export writes it. `--out` writes the named file atomically (write a
-  sibling then rename; normally with a `.ttl` suffix). Several ontologies
+  its ontology file, where the editor's export writes it. `--out` writes
+  the named file atomically and refuses a `.tonto` destination or an alias
+  of an input model. Several ontologies
   need `--write` or `--out-dir`, which writes each atomically. Each file is named after
   its ontology: `sales` becomes `sales.ttl`, wherever its namespace is, and
   however many packages it has. Equal filenames
@@ -1831,6 +1849,7 @@ separate shapes graphs; no aggregate graph is invented.
 |---|---|
 | a multiplicity at an end or on an attribute | `sh:minCount` and `sh:maxCount` on the owner's node shape -- every bound, including the ones the snapshot module leaves to a chain, since SHACL has no rule of simplicity |
 | the class at an end | `sh:class`; for a built-in datatype, the literal datatypes its range admits (`number` takes `xsd:decimal` or `xsd:integer`, `datetime` `xsd:dateTime` or `xsd:dateTimeStamp`, and a time point only the latter), since `sh:datatype` compares the IRI exactly; nothing for a literal datatype of the model's own, which is all of `rdfs:Literal` (section 5.3) |
+| a declared inverse | either direction supplies the same links via `sh:alternativePath` and `sh:inversePath`, including subproperties in both directions |
 | a subsetting, redefining or specializing property | its values count toward the property above: the path is `sh:alternativePath` over the property and every property of the model below it, so that no inference is needed |
 | a `disjoint complete` set | `sh:xone` over the specifics: exactly one |
 | a `complete` set | `sh:or`: at least one |

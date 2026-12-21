@@ -230,6 +230,11 @@ rather than `gufo-`: `owl-model-has-errors`, `owl-iri-collision`,
 `owl-upper-bound-not-expressible` and the rest. Both are drawn from one list,
 `EXPORT_CONDITIONS` in `gufo.ts`, so that they cannot drift apart.
 
+A relation to a structured value may specialize one to a literal datatype in
+Tonto. When this would mix object and data properties in a subproperty axiom,
+both properties are kept and the axiom is omitted with the warning
+`owl-property-specialization-not-expressible` (mapping §9.6).
+
 What only gUFO can meet, it does not report: `gufo-alignment-dropped`, and
 what gUFO lacks of a stereotype -- historical roles, anti-rigid event types,
 `@change`, the kinds of event parthood. In their place:

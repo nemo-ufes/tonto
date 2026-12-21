@@ -312,6 +312,7 @@ export function registerValidationChecks(services: TontoServices): AntiPatternSe
             checkDatatypeNatureRestriction,
             checkDatatypeSpecializationTarget,
             checkEnumerationMembers,
+            checkNoDatatypeAttributeCycle,
             checkEnumerationHasLiterals
         ],
         GeneralizationSet: [

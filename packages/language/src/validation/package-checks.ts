@@ -1,8 +1,8 @@
 import type { ValidationAcceptor } from 'langium';
 import { AstUtils } from 'langium';
-import type { ClassDeclaration, Model, Package } from '../generated/ast.js';
-import { isClassDeclaration, isExternalRelation, isModel, isOntologyBody } from '../generated/ast.js';
-import { getDirectGeneralizations } from '../utils/generalizations.js';
+import type { Model, Package, Relation, RelationEndTarget } from '../generated/ast.js';
+import { isClassDeclaration, isExternalRelation, isGeneralizationSet, isModel, isOntologyBody, isRelation } from '../generated/ast.js';
+import { directSupertypes } from '../utils/generalizations.js';
 import { chain } from './wording.js';
 
 /**
@@ -89,26 +89,24 @@ export function checkNoDuplicateDeclarationNames(pkg: Package, accept: Validatio
     }
 }
 
-/**
- * Detects specialization cycles reachable from this package's classes.
- *
- * Generalizations declared by a generalization set count as edges (see
- * `getDirectGeneralizations`), and because `specializes` references resolve
- * to nodes in any document, a cycle that runs through another package is
- * found too -- it is simply reported from whichever package's class the walk
- * started at.
- */
+type Specializable = RelationEndTarget | Relation;
+
+/** Include relations declared both inside a class and at package level. */
 export function checkNoCircularSpecialization(pkg: Package, accept: ValidationAcceptor): void {
-    const classDeclarations = pkg.declarations.filter(isClassDeclaration);
-    for (const classDeclaration of classDeclarations) {
-        const cycle = cycleThrough(classDeclaration);
-        if (cycle) {
-            accept('error', `${chain([...cycle.map(member => member.name), classDeclaration.name], 'specializes', false)} -- a cycle, so each would have to be a subtype of the other.`, {
-                node: classDeclaration,
-                property: 'specializes',
-                code: 'specialization-cycle'
-            });
-        }
+    for (const declaration of pkg.declarations) {
+        if (isGeneralizationSet(declaration)) continue;
+        check(declaration);
+        if (isClassDeclaration(declaration)) declaration.relations.forEach(check);
+    }
+
+    function check(node: Specializable): void {
+        if (isRelation(node) && !node.name) return;
+        const cycle = cycleThrough(node);
+        if (!cycle) return;
+        const names = [...cycle, node].map(member => member.name ?? '?');
+        accept('error', `${chain(names, 'specializes', false)} -- a cycle, so each would have to be a subtype of the other.`, {
+            node, property: 'specializes', code: 'specialization-cycle'
+        });
     }
 }
 
@@ -123,15 +121,17 @@ export function checkNoCircularSpecialization(pkg: Package, accept: ValidationAc
  * `B` and `C`'s problem to report; the paths that lead into one are as many as
  * the model has classes.
  */
-function cycleThrough(start: ClassDeclaration): ClassDeclaration[] | undefined {
-    const walk = (current: ClassDeclaration, path: ClassDeclaration[]): ClassDeclaration[] | undefined => {
-        for (const parent of getDirectGeneralizations(current)) {
+function cycleThrough(start: Specializable): Specializable[] | undefined {
+    const seen = new Set<Specializable>();
+    const walk = (current: Specializable, path: Specializable[]): Specializable[] | undefined => {
+        seen.add(current);
+        for (const parent of directSupertypes(current)) {
             if (parent === start) {
                 return [...path, current];
             }
             // Somebody else's cycle: stepping into it again would not
             // terminate, and it is not the one being asked about.
-            if (parent === current || path.includes(parent)) {
+            if (seen.has(parent)) {
                 continue;
             }
             const found = walk(parent, [...path, current]);

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import {
-    existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync
+    existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CodeAction, Diagnostic, TextEdit, WorkspaceEdit } from 'vscode-languageserver';
@@ -32,7 +32,7 @@ import type { ModelFacts, ModelChange } from './model-diff.js';
 import { createReverseLookup } from './validation/incoming-relations.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
-import { writeWorkspaceFiles } from './exports.js';
+import { replaceModelFiles, writeWorkspaceFiles } from './exports.js';
 import type { WorkspaceFileChange } from './exports.js';
 import { authoredOntologies, newPackageEdit, splitOneFileOntologyFiles } from './lsp/ontology-actions.js';
 import type { AuthoredOntology } from './lsp/ontology-actions.js';
@@ -275,6 +275,7 @@ function fileChanges(edit: WorkspaceEdit, documentOf: (uri: string) => LangiumDo
     for (const change of edit.documentChanges ?? []) {
         if ('kind' in change) {
             if (change.kind !== 'create') throw new Error(`An edit that ${change.kind}s a file is not written here.`);
+            if (files.has(change.uri)) throw new Error('The edit creates the same file twice.');
             files.set(change.uri, { document: TextDocument.create(change.uri, 'tonto', 0, ''), created: true });
             continue;
         }
@@ -1042,8 +1043,8 @@ export class TontoSession {
      * whole of it is checked: files edited, files that have appeared, files
      * that have gone.
      *
-     * `mtime` first and contents only where that differs, so asking again
-     * about an unchanged workspace costs a stat per file.
+     * Compare the text even when size and mtime match. A restored file or a
+     * rapid same-size edit can have the same metadata and different contents.
      */
     private async syncWorkspace(wanted: Set<string>): Promise<void> {
         const folders = this.folders();
@@ -1065,7 +1066,7 @@ export class TontoSession {
             loaded.add(path);
             if (!onDisk.has(path)) {
                 deleted.push(document.uri);
-            } else if (this.differs(document)) {
+            } else if (readFileSync(path, 'utf8') !== document.textDocument.getText()) {
                 changed.push(document.uri);
             }
         }
@@ -1079,33 +1080,6 @@ export class TontoSession {
             await this.services.shared.workspace.DocumentBuilder.update(changed, deleted);
         }
     }
-
-    /** Whether what is on disk is no longer what was parsed. */
-    private differs(document: LangiumDocument): boolean {
-        const path = document.uri.fsPath;
-        try {
-            // Size as well as time, both off the one stat. An edit that
-            // leaves the timestamp alone is not exotic: `cp -p`, `rsync
-            // --times` and `tar -x` all restore it, and a filesystem whose
-            // mtime is coarser than the gap between two writes reports the
-            // same instant for both. On the time alone such a file was never
-            // re-read, and the session went on answering about text that was
-            // no longer there.
-            const { mtimeMs, size } = statSync(path);
-            const stamp = `${mtimeMs}:${size}`;
-            if (this.stamped.get(path) === stamp) {
-                return false;
-            }
-            this.stamped.set(path, stamp);
-            return readFileSync(path, 'utf8') !== document.textDocument.getText();
-        } catch {
-            // Unreadable now: leave it as parsed rather than guess.
-            return false;
-        }
-    }
-
-    /** What each file looked like when last read, so an unchanged one is not. */
-    private readonly stamped = new Map<string, string>();
 
     /**
      * The text with every unambiguous repair applied. Where a rule offers a
@@ -1196,19 +1170,17 @@ export class TontoSession {
                     }
                 }
             }
-            let changed = false;
+            const changes = [];
             for (const [uri, written] of edits) {
                 const document = known.get(uri) as LangiumDocument;
                 const before = document.textDocument.getText();
                 const after = applyEdits(before, document, written);
                 if (after !== before) {
-                    writeFileSync(document.uri.fsPath, after);
-                    changed = true;
+                    changes.push({ path: document.uri.fsPath, before, content: after });
                 }
             }
-            if (!changed) {
-                return applied;
-            }
+            if (!changes.length) return applied;
+            replaceModelFiles(changes);
             applied.push(...titles);
             await this.services.shared.workspace.DocumentBuilder.update(
                 this.documents(wanted).map(document => document.uri), []);

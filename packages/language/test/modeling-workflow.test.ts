@@ -29,7 +29,7 @@ describe('a model across roles, relators, events and derived relations', () => {
         const session = new TontoSession();
         const changed = campus.replace('(const) Student\n', '(const) Person\n');
         const difference = await session.compareText(campus, changed);
-        expect(difference.introduced.map(d => d.code)).toEqual(['role-without-relator']);
+        expect(difference.introduced.map(d => d.code)).toEqual(['role-without-relator', 'material-end-narrower-than-ground']);
         expect(difference.introduced[0].message).toContain('the mediation of "Person"');
         expect(difference.resolved).toEqual([]);
     });

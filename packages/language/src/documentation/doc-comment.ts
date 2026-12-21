@@ -184,6 +184,9 @@ export function docLinesAbove(node: AstNode): DocLine[] {
         return [];
     }
     const { lines, quoted } = source;
+    const { line, character } = cstNode.range.start;
+    // Siblings can start on the same line. Only the first owns the preceding run.
+    if (lines[line]?.slice(0, character).trim()) return [];
     const collected: DocLine[] = [];
     for (let line = cstNode.range.start.line - 1; line >= 0; line--) {
         const text = lines[line]?.trim() ?? '';

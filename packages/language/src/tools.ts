@@ -229,6 +229,9 @@ export const TOOLS: readonly ToolDefinition[] = [
             const { diagnostics, checked } = source !== undefined
                 ? { diagnostics: await session.validateText(source), checked: [] }
                 : await session.validateSavedFiles(files!);
+            if (source === undefined && checked.length === 0) {
+                throw new ToolError('No .tonto files found at the requested paths.');
+            }
             const collisions = await session.heldSavedCollisions();
             const heldWarnings = heldCollisionWarning(collisions, host);
             return {

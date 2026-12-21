@@ -173,15 +173,22 @@ function checkOverride(
 }
 
 export function isEndTypeCompatible(specific: RelationEndTarget, general: RelationEndTarget): boolean {
-    if (specific === general) {
-        return true;
+    // Datatypes and enumerations can specialize other value types and, through them,
+    // abstract classes. Only a declared path justifies a change of end type.
+    const pending = [specific];
+    const seen = new Set<RelationEndTarget>();
+    while (pending.length) {
+        const type = pending.pop()!;
+        if (type === general) return true;
+        if (seen.has(type)) continue;
+        seen.add(type);
+        if (isClassDeclaration(type)) {
+            if (isClassDeclaration(general) && isSameOrSpecializes(type, general)) return true;
+        } else {
+            for (const parent of type.specializes) if (parent.ref) pending.push(parent.ref);
+        }
     }
-    if (isClassDeclaration(specific) && isClassDeclaration(general)) {
-        return isSameOrSpecializes(specific, general);
-    }
-    // Datatypes/relations at an end: only exact identity is checked, since
-    // their specialization rules are validated elsewhere.
-    return true;
+    return false;
 }
 
 function nameOf(target: RelationEndTarget): string {

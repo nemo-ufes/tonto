@@ -1,6 +1,6 @@
 import { AstUtils } from 'langium';
-import type { ClassDeclaration, GeneralizationSet, Model } from '../generated/ast.js';
-import { isClassDeclaration, isGeneralizationSet } from '../generated/ast.js';
+import type { ClassDeclaration, GeneralizableElement, GeneralizationSet, Model, Relation, RelationEndTarget } from '../generated/ast.js';
+import { isClassDeclaration, isGeneralizationSet, isRelation } from '../generated/ast.js';
 import { registerDerivedCacheReset } from './derived-cache.js';
 
 /**
@@ -42,7 +42,7 @@ registerDerivedCacheReset(() => {
  * Without one -- a document built without validation, say -- ancestry falls
  * back to the document's own sets, which is where it was before.
  */
-export type GeneralizationSetLookup = (node: ClassDeclaration) => GeneralizationSet[];
+export type GeneralizationSetLookup = (node: GeneralizableElement) => GeneralizationSet[];
 
 const LOOKUP = Symbol('tonto.generalizationSetLookup');
 
@@ -55,7 +55,7 @@ export function bindGeneralizationSetLookup(document: object, lookup: Generaliza
     (document as WithLookup)[LOOKUP] = lookup;
 }
 
-function lookupFor(node: ClassDeclaration): GeneralizationSetLookup | undefined {
+function lookupFor(node: GeneralizableElement): GeneralizationSetLookup | undefined {
     return (AstUtils.getDocument(node) as unknown as WithLookup)[LOOKUP];
 }
 
@@ -65,12 +65,12 @@ function lookupFor(node: ClassDeclaration): GeneralizationSetLookup | undefined 
  * Disjointness asks the same question ancestry does -- a set in a third
  * document says what a local one says -- so both read the one lookup.
  */
-export function referringGeneralizationSets(node: ClassDeclaration): GeneralizationSet[] {
+export function referringGeneralizationSets(node: GeneralizableElement): GeneralizationSet[] {
     return lookupFor(node)?.(node) ?? [];
 }
 
 /** All generalization sets declared in a node's own document. */
-function documentGeneralizationSets(node: ClassDeclaration): GeneralizationSet[] {
+function documentGeneralizationSets(node: GeneralizableElement): GeneralizationSet[] {
     const model = AstUtils.getDocument(node).parseResult.value as Model;
     let sets = generalizationSetCache.get(model);
     if (!sets) {
@@ -85,6 +85,24 @@ function documentGeneralizationSets(node: ClassDeclaration): GeneralizationSet[]
         generalizationSetCache.set(model, sets);
     }
     return sets;
+}
+
+function generalizationSetsOf(node: GeneralizableElement): Set<GeneralizationSet> {
+    return new Set([...documentGeneralizationSets(node), ...referringGeneralizationSets(node)]);
+}
+
+/** Explicit and generalization-set edges, with datatype inheritance terminating in classes. */
+export function directSupertypes(node: RelationEndTarget): RelationEndTarget[];
+export function directSupertypes(node: Relation | RelationEndTarget): Array<Relation | RelationEndTarget>;
+export function directSupertypes(node: Relation | RelationEndTarget): Array<Relation | RelationEndTarget> {
+    if (isClassDeclaration(node)) return getDirectGeneralizations(node);
+    if (!isRelation(node)) return node.specializes.flatMap(parent => parent.ref ? [parent.ref] : []);
+    const parents = node.specializes?.ref ? [node.specializes.ref] : [];
+    for (const set of generalizationSetsOf(node)) {
+        const general = set.general?.ref;
+        if (isRelation(general) && set.specifics.some(specific => specific.ref === node)) parents.push(general);
+    }
+    return parents;
 }
 
 /**
@@ -107,11 +125,7 @@ export function getDirectGeneralizations(classDeclaration: ClassDeclaration): Cl
             parents.push(ref.ref);
         }
     }
-    const gensets = new Set([
-        ...documentGeneralizationSets(classDeclaration),
-        ...(lookupFor(classDeclaration)?.(classDeclaration) ?? [])
-    ]);
-    for (const genset of gensets) {
+    for (const genset of generalizationSetsOf(classDeclaration)) {
         const general = genset.general?.ref;
         if (!general || !isClassDeclaration(general)) {
             continue;

@@ -29,6 +29,22 @@ function unparsedOrUnlinked(d: { code?: unknown; data?: unknown }): boolean {
     return code === 'linking-error' || code === 'parsing-error' || code === 'lexing-error';
 }
 
+test('value ends must follow an actual specialization path', async () => {
+    const session = new TontoSession();
+    const source = 'ontology people\nkind Person {\n    [*] -- knows -- [*] (friends) Person\n'
+        + '    [*] -- nickname -- [*] string specializes knows\n}';
+    expect((await session.validateText(source)).map(d => d.code)).toContain('relation-specialization-not-narrower');
+    for (const clause of ['subsets', 'redefines']) {
+        const override = source.replace('string specializes knows', '(aliases ' + clause + ' friends) string');
+        expect((await session.validateText(override)).map(d => d.code)).toContain('override-type-not-narrower');
+    }
+    const values = 'ontology valuespace\ndatatype Value\ndatatype Code specializes Value\n'
+        + 'datatype Id specializes Code\nkind Item { [*] -- hasValue -- [*] Value [*] -- hasId -- [*] Id specializes hasValue }';
+    expect((await session.validateText(values)).filter(d => d.severity === 'error')).toEqual([]);
+    expect((await session.validateText(values.replace('[*] Id', '[*] string'))).map(d => d.code))
+        .toContain('relation-specialization-not-narrower');
+});
+
 function messages(diagnostics: { message: string }[]): string {
     return diagnostics.map(d => d.message).join('\n');
 }
@@ -245,6 +261,18 @@ describe('what depends on something must have it', () => {
 });
 
 describe('a specialization cycle', () => {
+    test.each([
+        ['datatype A specializes A', 1],
+        ['datatype A specializes B\nenum B specializes A { blue, red }', 2],
+        ['kind Node { [*] -- next -- [*] Node specializes next }', 1],
+        ['kind Node\nrelation Node [*] -- next -- [*] Node specializes step\n'
+            + 'relation Node [*] -- step -- [*] Node specializes next', 2]
+    ] as const)('rejects cycles in %s', async (body, count) => {
+        const result = await new TontoSession().fixText('ontology demo\n' + body);
+        expect(result.applied).toEqual([]);
+        expect(result.left.filter(d => d.severity === 'error').map(d => d.code)).toEqual(Array(count).fill('specialization-cycle'));
+    });
+
     test('is reported by the classes in it, with the cycle it is', async () => {
         const { diagnostics } = await validate('package p\nkind B specializes C\nkind C specializes B');
         expect(diagnostics.filter(d => d.code === 'specialization-cycle').map(d => d.message)).toEqual([
@@ -342,6 +370,17 @@ describe('a relation that specializes another', () => {
 });
 
 describe('a datatype that contains itself', () => {
+    test('inherits required containment through all ancestors without assuming a subtype', async () => {
+        const model = (type: string) => 'ontology trees\ndatatype Tree { child: ' + type + ' }\n'
+            + 'datatype Limb specializes Tree\ndatatype Branch specializes Limb';
+        const session = new TontoSession();
+        const cycles = async (type: string) => (await session.validateText(model(type))).filter(d => d.code === 'datatype-attribute-cycle');
+        expect(await cycles('const Branch')).toMatchObject([{ message: expect.stringMatching(/Branch.*inherits.*child.*Tree/) }]);
+        expect(await cycles('const Branch [0..1]')).toEqual([]);
+        expect(await cycles('derived Branch')).toEqual([]);
+        expect(await cycles('const Tree')).toHaveLength(1);
+    });
+
     test('through what must be there, which is not everything', async () => {
         await expectError('package p\ndatatype Node {\nnext: Node\n}', /contains itself through its attribute "next"/);
         await expectError(
@@ -4011,6 +4050,20 @@ relator Marriage {
 }
 @material relation Person [0..1] -- marriedTo -- [0..1] Person derivedFrom Marriage`))
             .not.toContain('derivation-not-grounded');
+    });
+
+    test('only a narrower material end warns, with no automatic widening', async () => {
+        const session = new TontoSession();
+        const base = 'ontology fleet\nkind Vehicle\nsubkind Car specializes Vehicle\nkind Person\n'
+            + 'relator Ownership { @mediation [*] -- (const) Person @mediation [*] -- (const) Vehicle }\n';
+        for (const [side, ends] of [['source', 'Car [*] -- belongsTo -- [*] Person'], ['target', 'Person [*] -- ownsCar -- [*] Car']]) {
+            const source = base + '@material relation ' + ends + ' derivedFrom Ownership';
+            const result = await session.fixText(source);
+            expect(result.text).toBe(source);
+            expect(result.left).toMatchObject([{ code: 'material-end-narrower-than-ground', severity: 'warning',
+                message: expect.stringContaining(side), fixes: [] }]);
+            expect(await session.validateText(source.replace(ends, ends.replace(/\bCar\b/, 'Vehicle')))).toEqual([]);
+        }
     });
 
     const cardinalityCodes = ['material-cardinality-mismatch', 'material-cardinality-weaker', 'material-cardinality-narrower'];

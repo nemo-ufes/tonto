@@ -1,7 +1,8 @@
 import type { ValidationAcceptor } from 'langium';
-import type { Attribute, Datatype, Enumeration } from '../generated/ast.js';
-import { isClassDeclaration, isDatatype } from '../generated/ast.js';
+import type { Attribute, Datatype, Enumeration, RelationEndTarget } from '../generated/ast.js';
+import { isClassDeclaration } from '../generated/ast.js';
 import { classifiesOnly } from '../utils/nature-reasoning.js';
+import { directSupertypes } from '../utils/generalizations.js';
 import { getBounds } from './cardinality-checks.js';
 
 type DatatypeLike = Datatype | Enumeration;
@@ -40,15 +41,16 @@ export function checkEnumerationHasLiterals(enumeration: Enumeration, accept: Va
  * the two commonest recursive shapes there are. A derived attribute is
  * computed rather than held, so it nests nothing either.
  */
-export function checkNoDatatypeAttributeCycle(datatype: Datatype, accept: ValidationAcceptor): void {
+export function checkNoDatatypeAttributeCycle(datatype: DatatypeLike, accept: ValidationAcceptor): void {
     const path = findAttributeCycle(datatype, datatype, new Set());
-    if (path) {
-        accept('error', `Datatype "${datatype.name}" contains itself through ${path.length === 1 ? `its attribute "${path[0]}"` : `"${path.join('", then "')}"`}.`, {
-            node: datatype,
-            property: 'name',
-            code: 'datatype-attribute-cycle'
-        });
-    }
+    if (!path) return;
+    const first = path[0];
+    const inherited = first.$container !== datatype
+        ? `"${datatype.name}" inherits "${first.name}" from "${first.$container.name}". ` : '';
+    const steps = (path.length === 1 ? 'its attribute ' : '') + path.map(attribute => `"${attribute.name}"`).join(', then ');
+    accept('error', inherited + `Datatype "${datatype.name}" contains itself through ${steps}, requiring infinite nesting. Make an attribute optional if nesting may stop there.`, {
+        node: datatype, property: 'name', code: 'datatype-attribute-cycle'
+    });
 }
 
 /** Whether a value of the datatype always holds one of these. */
@@ -60,22 +62,19 @@ function mustBeThere(attribute: Attribute): boolean {
     return !bounds || bounds.lower >= 1;
 }
 
-function findAttributeCycle(current: Datatype, start: Datatype, visited: Set<Datatype>): string[] | undefined {
-    if (visited.has(current)) {
-        return undefined;
-    }
+function findAttributeCycle(current: DatatypeLike, start: DatatypeLike, visited: Set<DatatypeLike>): Attribute[] | undefined {
+    if (visited.has(current)) return undefined;
     visited.add(current);
-    for (const attribute of current.attributes) {
-        const type = attribute.type?.ref;
-        if (!type || !isDatatype(type) || !mustBeThere(attribute)) {
-            continue;
-        }
-        if (type === start) {
-            return [attribute.name];
-        }
-        const rest = findAttributeCycle(type, start, visited);
-        if (rest) {
-            return [attribute.name, ...rest];
+    // Inheritance contributes attributes, never a containment step of its own.
+    const owners = new Set<RelationEndTarget>([current]);
+    for (const owner of owners) {
+        for (const parent of directSupertypes(owner)) owners.add(parent);
+        for (const attribute of owner.attributes) {
+            const type = attribute.type?.ref;
+            if (!type || !mustBeThere(attribute)) continue;
+            if (type === start) return [attribute];
+            const rest = findAttributeCycle(type, start, visited);
+            if (rest) return [attribute, ...rest];
         }
     }
     return undefined;

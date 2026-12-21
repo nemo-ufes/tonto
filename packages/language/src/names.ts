@@ -1,3 +1,6 @@
+import { AstUtils, GrammarAST } from 'langium';
+import { TontoGrammar } from './generated/grammar.js';
+
 /**
  * The names a new ontology or package may be given, by every host that
  * creates one: the editor, the command line and the agent tools. Kept apart
@@ -23,8 +26,12 @@ export function validOntologyName(value: string): boolean {
     return ONTOLOGY_NAME.test(value);
 }
 
+// A package is a QualifiedName. Each segment must be usable outside a delimiter.
+const reserved = new Set(TontoGrammar().rules.filter(rule => rule.name === 'HardKeyword')
+    .flatMap(rule => AstUtils.streamAllContents(rule).filter(GrammarAST.isKeyword).map(word => word.value).toArray()));
+
 export function validPackageName(value: string): boolean {
-    return PACKAGE_NAME.test(value);
+    return PACKAGE_NAME.test(value) && value.split('.').every(segment => !reserved.has(segment));
 }
 
 export const ONTOLOGY_NAME_HINT = 'Use one lower-case name, for example "sales", "university" or "car-rental".';

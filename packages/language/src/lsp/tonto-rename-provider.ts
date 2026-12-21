@@ -44,8 +44,13 @@ export class TontoRenameProvider extends DefaultRenameProvider {
         const leaf = root && CstUtils.findDeclarationNodeAtOffset(
             root, document.textDocument.offsetAt(params.position), this.grammarConfig.nameRegexp);
         const target = leaf && this.references.findDeclarations(leaf)[0];
-        const oldName = target && this.nameProvider.getName(target);
-        if (!target || !oldName) {
+        return target && this.renameTarget(target, params.newName)?.edit;
+    }
+
+    /** Case repairs must update the same qualified references as an interactive rename. */
+    renameTarget(target: AstNode, newName: string): { edit: WorkspaceEdit; references: number } | undefined {
+        const oldName = this.nameProvider.getName(target);
+        if (!oldName) {
             return undefined;
         }
         const changes: Record<string, TextEdit[]> = {};
@@ -62,8 +67,8 @@ export class TontoRenameProvider extends DefaultRenameProvider {
             add(reference.sourceUri.toString(), {
                 range: reference.segment.range,
                 newText: dot >= 0 && written.slice(dot + 1) === oldName
-                    ? `${written.slice(0, dot + 1)}${params.newName}`
-                    : params.newName
+                    ? `${written.slice(0, dot + 1)}${newName}`
+                    : newName
             });
         }
 
@@ -73,7 +78,7 @@ export class TontoRenameProvider extends DefaultRenameProvider {
             for (const each of this.documents.all) {
                 for (const node of AstUtils.streamAst(each.parseResult.value)) {
                     for (const reference of referencesOf(node)) {
-                        const edit = this.throughRenamed(reference, target, oldName, params.newName);
+                        const edit = this.throughRenamed(reference, target, oldName, newName);
                         if (edit) {
                             add(each.textDocument.uri, edit);
                         }
@@ -81,21 +86,23 @@ export class TontoRenameProvider extends DefaultRenameProvider {
                 }
             }
         }
+        // Bundle names and ownership clauses are part of the declaration, outside the reference index.
+        const references = Object.values(changes).flat().length - 1;
         // Members name their ontology in `in`, a name rather than a reference.
         if (isOntology(target)) {
-            for (const [uri, edits] of Object.entries(ownerRenames(target, params.newName, this.documents.all))) edits.forEach(edit => add(uri, edit));
+            for (const [uri, edits] of Object.entries(ownerRenames(target, newName, this.documents.all))) edits.forEach(edit => add(uri, edit));
         }
         if (isPackage(target)) for (const source of this.documents.all) {
             for (const ontology of (source.parseResult.value as Model).ontologies ?? []) for (const bundle of ontology.bundles) {
                 const name = bundleTargets.get(bundle) === target && GrammarUtils.findNodeForProperty(bundle.$cstNode, 'name');
-                if (name) add(source.uri.toString(), { range: name.range, newText: params.newName });
+                if (name) add(source.uri.toString(), { range: name.range, newText: newName });
             }
         }
         if (Object.keys(changes).some(uri => {
             const source = this.documents.getDocument(URI.parse(uri));
             return source && this.publication.isReadOnly(source);
         })) return undefined;
-        return { changes };
+        return { edit: { changes }, references };
     }
 
     /**

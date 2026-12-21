@@ -80,6 +80,29 @@ function mentionsGufo(turtle) {
 // OWL 2 DL profile.
 const regressions = [
     {
+        name: 'structured-price',
+        model: 'datatype Price specializes number { amount: const number }\n'
+            + 'kind Product { [*] -- valueOf -- [*] number [*] -- cost -- [*] Price specializes valueOf }\n'
+    },
+    {
+        name: 'inverse-links',
+        model: 'kind Person\nkind Organization\nrelation Person -- worksFor -- Organization\n'
+            + 'relation Organization -- employs -- Person inverseOf Person.worksFor\n'
+    },
+    {
+        name: 'shape-names',
+        model: 'kind Some~Class { name: string }\nkind Vehicle\nsubkind Car specializes Vehicle\n'
+            + 'subkind Truck specializes Vehicle\ndisjoint genset Cars/Trucks where Car, Truck specializes Vehicle\n'
+    },
+    {
+        name: 'vehicle-ownership',
+        model: 'kind Person\nkind Vehicle\nsubkind Car specializes Vehicle\nsubkind Truck specializes Vehicle\n'
+            + 'disjoint genset Vehicles where Car, Truck specializes Vehicle\n'
+            + 'relator Ownership {\n    @mediation [*] -- owner -- (const) Person\n'
+            + '    @mediation [*] -- asset -- (const) Vehicle\n}\n'
+            + '@material relation Person [*] -- ownsCar -- [*] Car derivedFrom Ownership\n'
+    },
+    {
         name: 'bounded-range',
         model: 'kind Car {\n    code: const string [1..2]\n    @componenthood [1] <>-- [2..4] (const) Wheel\n}\nkind Wheel\n'
     },
@@ -152,6 +175,9 @@ const header = name => `/// The "${name}" pattern, as the conformance suite expo
 // decision 5 of docs/plain-owl-export.md). `expected` is per format, and a
 // case with none for a format is not run in it.
 const aboxes = [
+    { model: 'vehicle-ownership', what: 'ownership of a truck when only car ownership defines ownsCar',
+        facts: ':purchase a :Ownership ; :Ownership.owner :alice ; :Ownership.asset :truck .\n:truck a :Truck .',
+        expected: { gufo: true, 'plain-owl': true } },
     { model: 'nature-disjointness', what: 'an Agent that is an Employment',
         facts: ':x a :Agent, :Employment .', expected: { gufo: false, 'plain-owl': false } },
     { model: 'nature-disjointness', what: 'an Agent that is a Group, beneath a Thing of both',
@@ -275,6 +301,20 @@ try {
                     { encoding: 'utf8' });
                 if (run.status !== 0) {
                     throw new Error(`${pattern.name}'s shapes did not load (${format.name}):\n${run.stdout}${run.stderr}`);
+                }
+                if (pattern.name === 'inverse-links') {
+                    const data = join(work, 'employment.ttl');
+                    const forward = ':alice :Person.worksFor :x . :bob :Person.worksFor :y .';
+                    const reverse = ':x :Organization.employs :alice . :y :Organization.employs :bob .';
+                    const crossed = ':x :Organization.employs :bob . :y :Organization.employs :alice .';
+                    for (const [links, expected] of [[forward, true], [reverse, true], [forward + ' ' + reverse, true], [forward + ' ' + crossed, false]]) {
+                        writeFileSync(data, '@prefix : <' + namespace + '> .\n'
+                            + ':alice a :Person . :bob a :Person . :x a :Organization . :y a :Organization .\n' + links);
+                        const check = spawnSync(pyshacl, ['-s', shapesFile, '-e', ontology, '-i', 'rdfs', data], { encoding: 'utf8' });
+                        if (check.status !== (expected ? 0 : 1) || (!expected && !check.stdout.includes('MaxCountConstraintComponent'))) {
+                            throw new Error(format.name + ' inverse paths failed for ' + links + '\n' + check.stdout + check.stderr);
+                        }
+                    }
                 }
             }
         }

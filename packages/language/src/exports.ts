@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-    constants, copyFileSync, linkSync, lstatSync, mkdirSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync
+    accessSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -34,6 +34,18 @@ export interface WorkspaceFileChange {
     createOnly?: boolean;
     /** Refuse to create a file when the target is missing. */
     mustExist?: boolean;
+}
+
+/** A repair may span several roots, including files explicitly named in isolated mode. */
+export function replaceModelFiles(changes: readonly { path: string; before: string; content: string }[]): void {
+    writeStagedPaths(changes.map(change => {
+        const target = realpathSync(change.path);
+        accessSync(target, constants.W_OK);
+        if (readFileSync(target, 'utf8') !== change.before) {
+            throw new Error('The model changed during repair: ' + change.path);
+        }
+        return { target, content: change.content, mustExist: true };
+    }));
 }
 
 /** Writes model files inside a workspace, replacing all targets or none. */
@@ -99,6 +111,18 @@ export function writeInto(workspaceRoot: string, outputDirectory: string, files:
     return writeStaged(files.map(file => ({ file, directory })));
 }
 
+/** An explicit CLI destination can have an arbitrary name, but must never replace a model. */
+export function writeSingleExport(path: string, content: string, inputs: readonly string[]): void {
+    const existing = statSync(path, { throwIfNoEntry: false });
+    if (/\.tonto$/i.test(path) || (existing && (/\.tonto$/i.test(realpathSync(path)) || inputs.some(input => {
+        const source = statSync(input);
+        return source.dev === existing.dev && source.ino === existing.ino;
+    })))) {
+        throw new Error(`Cannot export to "${path}" because it would replace a Tonto model.`);
+    }
+    writeStagedPaths([{ target: path, content }]);
+}
+
 /** A plain file name with an extension, which an export may not use to overwrite a model. */
 function checkName(file: ExportedFile): void {
     if (basename(file.file) !== file.file || file.file.startsWith('.') || !/\.[a-z0-9]+$/i.test(file.file)
@@ -143,7 +167,10 @@ function writeStagedPaths(targets: ReadonlyArray<{ target: string; content: stri
     const backedUp = new Set<(typeof staged)[number]>();
     const installed: typeof staged = [];
     try {
-        for (const { content, temporary } of staged) writeFileSync(temporary, content, { encoding: 'utf8', flag: 'wx' });
+        for (const { content, temporary, target, mustExist } of staged) {
+            const mode = mustExist ? lstatSync(target).mode : undefined;
+            writeFileSync(temporary, content, { encoding: 'utf8', flag: 'wx', mode });
+        }
         for (const item of staged) {
             const existing = existingTarget(item.target);
             if (item.createOnly && existing) {
