@@ -136,3 +136,35 @@ to check whether a design decision still matches the implementation. The
 principles in the guide are prose, so cross-check them against the checks.
 The current AST
 and grammar layout are described in [development.md](development.md#grammar-and-ast).
+
+## Proposed structural extension for orderless types
+
+**Design requirement, pending implementation.** A classifier can be
+explicitly declared **orderless**. This is a property of its declaration
+in the structural model. Preserve it across imports and expose it to
+textual and graphical hosts. The concrete spelling remains open.
+
+| Declaration and evidence | Consequence |
+|---|---|
+| Ordered type whose order is known | Enforce that order, whether stated or inferred |
+| Ordered type whose order is still undetermined | Retain the order constraints and reject contradictions even before a numerical order is known |
+| Explicitly orderless type | The type has no fixed ontological order. Its instances need not all have the same order |
+
+An omitted number, a lack of instances and a failure to infer a consistent
+order never establish orderlessness. The `of types` clause restricts the
+nature of the instances. It does not declare the classifier orderless.
+An orderless classifier remains subject to its nature restrictions,
+stereotype, specializations and other axioms.
+
+For ordered types, instantiation raises order by one. A cycle of such
+steps is inconsistent even if no starting order is known. Explicitly
+orderless types can instantiate themselves or each other when the
+remaining constraints permit it. Proper specialization stays acyclic.
+Never infer orderlessness as a repair for a cycle.
+
+The [current validator](../packages/language/src/validation/mlt-checks.ts)
+checks declared instantiation cycles without this distinction. The
+[relational extension](relational-extension.md#31-instantiation) also
+checks memberships established by definitions. The [instances
+extension](instances-extension.md#34-when-a-state-may-introduce-a-type)
+separately checks whether a state may introduce a given type.

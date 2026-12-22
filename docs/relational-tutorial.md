@@ -21,14 +21,16 @@ with [the same axioms written separately](#the-same-axioms-standalone).
 
 > **Language preview.** The structural declarations use today's Tonto.
 > The formulas are proposed syntax, so evaluate them by hand using the
-> tables. Tonto declares types, not individuals. Ana and bike 17 appear
-> only in the tables and the text.
+> tables. The [instances proposal](instances-extension.md#1-a-fleet-and-one-of-its-states)
+> shows how to name individuals such as Ana and bike 17 in Tonto.
 
 ## 1. Read the fleet
 
 It's May 30, 2026. The library owns four bikes. Ana and Bo have bikes
 on loan. Cy has none. These two tables list every bike and every current
-loan at that instant. We'll call this a **snapshot**.
+loan at that instant. Together with the people and styles, they
+describe one **state** of the fleet. A state can hold throughout an
+interval in which the modeled facts stay the same.
 
 | Bike | Style | Built on |
 |---|---|---|
@@ -192,7 +194,7 @@ each candidate, `self` is that person and `loans` means `self.loans`.
 | Bo | {L3} | True | Yes |
 | Cy | ∅ | False | No |
 
-The snapshot now settles who the borrowers are. `Borrower.instances`
+The state now settles who the borrowers are. `Borrower.instances`
 contains Ana and Bo.
 
 The capital letter matters. `Borrower(p)` asks whether the person `p` is
@@ -422,7 +424,7 @@ The result is **{MountainBike}**. The variable `s` plays both parts from
 step 5. It is one of the things we collect, and it is also a type that we
 test each bicycle against.
 
-**Change the snapshot.** Ana returns bike 23 and borrows bike 58, a road
+**Change the state.** Ana returns bike 23 and borrows bike 58, a road
 bike. Which of her two counts changes? What does the first comprehension
 give now?
 
@@ -437,7 +439,7 @@ comprehension gives the empty set. Ana is still a borrower.
 
 ## 7. Handle an absent value
 
-Go back to the original snapshot. Let `b` denote bike 58, which nobody
+Go back to the original state. Let `b` denote bike 58, which nobody
 has borrowed. Then `b.borrower` is the empty set.
 
 | Formula | Result | Reason |
@@ -532,7 +534,7 @@ instances. It has merely stopped playing this role.
 
 Define `sharesStyleWith(p, q)` for two **different** people who each have
 a bike of the same style on loan. Predict the pairs in the original
-snapshot and after Ana exchanges bike 23 for bike 58.
+state and after Ana exchanges bike 23 for bike 58.
 
 <details>
 <summary>Compare the pairs before and after the exchange</summary>
@@ -696,13 +698,13 @@ after Ana exchanges bike 23 for bike 58.
 <details>
 <summary>Trace both uses of the helper</summary>
 
-| Snapshot | `stylesOf(p)` | `stylesOf(q)` | `common` | `sharesStyleWith(p, q)` |
+| State | `stylesOf(p)` | `stylesOf(q)` | `common` | `sharesStyleWith(p, q)` |
 |---|---|---|---|---|
 | Original | {MountainBike} | {RoadBike} | ∅ | False |
 | After the exchange | {MountainBike, RoadBike} | {RoadBike} | {RoadBike} | True |
 
 Counting the elements in the second column gives Ana's `styleCount` in
-each snapshot.
+each state.
 
 </details>
 
@@ -715,4 +717,4 @@ For the formal rules, see [standalone definitions](relational-extension.md#252-s
 [definitions and invariants](relational-extension.md#2-definitions-and-invariants),
 [instantiation associations](relational-extension.md#312-instantiation-associations),
 [expressions](relational-extension.md#5-expression-language) and
-[snapshot evaluation](relational-extension.md#9-evaluating-a-snapshot).
+[state evaluation](relational-extension.md#9-evaluating-a-state).
