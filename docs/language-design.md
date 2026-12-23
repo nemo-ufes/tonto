@@ -72,8 +72,9 @@ values do not change. `addOnly` says they can only grow: at every later time,
 all links or values held earlier are still held, though more may have been
 added. This also applies to an optional single link or value, which may go
 from absent to present once but cannot be removed or replaced. Multiplicity
-still has to hold at every time; with a fixed multiplicity, nothing can be
-added and `const` is the meaningful flag.
+must hold [whenever the bound applies](temporal-integration.md#when-multiplicities-apply).
+With a fixed multiplicity, nothing can be added and `const` is the
+meaningful flag.
 
 For an ordered attribute, `addOnly` preserves membership but does not require
 new values to be appended or the earlier sequence to remain a prefix. It
@@ -136,6 +137,134 @@ to check whether a design decision still matches the implementation. The
 principles in the guide are prose, so cross-check them against the checks.
 The current AST
 and grammar layout are described in [development.md](development.md#grammar-and-ast).
+
+## Classification and generalization sets
+
+The [design decision index](design-decisions/README.md) links the
+alternatives and counterexamples behind the proposed extensions.
+See [multi-level modeling](design-decisions/multi-level-modeling.md)
+for the reasoning behind the enumeration table.
+
+**Design for the extensions.** The following rules distinguish what
+an ontology commits to, what a structural checker can reject and what
+one complete state must exhibit. They include proposed checks beyond
+the current validator.
+
+### Possibility and the defaults
+
+Every admissible type must have a possible instance. Its extension may
+be empty in a particular state or throughout a particular history.
+The obligation also applies to types introduced in a state.
+
+Every generalization set makes two commitments. Omitting a modifier
+selects its default. There is no unspecified case or new keyword.
+
+| Written modifiers | Coverage | Exclusivity |
+|---|---|---|
+| Neither | Incomplete | Overlapping |
+| `complete` | Complete | Overlapping |
+| `disjoint` | Incomplete | Disjoint |
+| `complete disjoint` | Complete | Disjoint |
+
+For a general type G and the listed specifics, use these readings at
+every classification level.
+
+| Reading | Commitment |
+|---|---|
+| Complete | In every admissible interpretation, every G instantiates at least one specific. |
+| Incomplete | Some admissible interpretation has a G outside all the specifics. |
+| Disjoint | In every admissible interpretation, each G instantiates at most one specific. |
+| Overlapping | Some admissible interpretation has a G instantiating two distinct specifics simultaneously. One such pair suffices. |
+
+Different possibilities can have different witnesses in different
+interpretations. A [complete state](instances-extension.md#21-completeness)
+must respect coverage and exclusion where required. It need not exhibit
+a gap, an overlap or an instance of every type.
+
+**Structural checks.** Reject an overlapping set if every pair of
+specifics is provably disjoint, even with no population. For example,
+two distinct kinds under a category cannot share an instance. With
+three specifics, proving just one pair disjoint is insufficient.
+Use established structural incompatibilities and
+[classification rules](instances-extension.md#37-identity-and-joint-classification).
+An incomplete set whose specifics necessarily cover G would also be
+inconsistent. Defer general proofs of necessary coverage and type
+satisfiability. Counting the known descendants of G cannot prove
+coverage. Keep the direct checks below.
+
+### Multiplicities and categorizers
+
+Multiplicities constrain cardinalities wherever they apply. A zero
+lower bound permits absence. An unbounded upper bound places no maximum.
+Neither requires a possible witness at a particular cardinality.
+Specialization, subsetting, redefinition and other axioms can tighten a
+bound. For example, covering redefinitions each requiring exactly one
+value can make a general `[0..1]` end effectively mandatory.
+
+A generalization set with categorizer H makes each listed specific an
+instance of H. Instances of H properly specialize the general type B.
+**Without a matching `@instantiation` association**, infer only these
+consequences and those of the other axioms. Do not synthesize an
+association or infer its multiplicities from the modifiers. Even a
+complete, disjoint set alone does not close H. A Cardelli power type
+includes B itself and cannot serve as the categorizer.
+
+**With a matching association from B to H**, apply the following
+additional structural check. The row uses the declared multiplicity
+at H, including the usual default `[1]` on an existing association.
+The columns describe the listed specifics. This preserves the outcomes
+of [Carvalho, Almeida and Guizzardi (2016), Table 3](https://nemo.inf.ufes.br/wp-content/papercite-data/pdf/using_a_well_founded_multi_level_theory_to_support_the_analysis_and_representation_of_the_powertype_pattern_in_conceptual_modeling_2016.pdf#page=11)
+as a well-formedness criterion for the four patterns.
+
+| At H | Complete, disjoint | Incomplete, disjoint | Complete, overlapping | Incomplete, overlapping |
+|---|---|---|---|---|
+| `[1]` | Enumerated | Non-enumerated | Invalid | Invalid |
+| `[0..1]` | Invalid | Silent | Invalid | Invalid |
+| `[1..*]` | Non-enumerated | Non-enumerated | Silent | Non-enumerated |
+| `[*]` | Invalid | Non-enumerated | Invalid | Silent |
+
+- **Enumerated.** The listed specifics exhaust H. A further instance
+  of H is excluded even if it currently classifies nothing.
+- **Non-enumerated.** Additional instances of H must be admissible.
+  An explicit axiom closing H to just the listed specifics conflicts
+  with this requirement. A state containing only the listed types can
+  still be valid. Never manufacture another type to populate a state.
+- **Silent.** The combination leaves enumeration to the other axioms.
+- **Invalid.** Reject the declarations independently of the population.
+  Retain the [existing structural checks](../packages/language/src/validation/mlt-checks.ts)
+  for `complete` paired with a lower bound of zero and overlapping
+  paired with an upper bound of one.
+
+For example, with complete, disjoint specifics and `[1..*]`, every
+individual must instantiate exactly one *listed* type. The pattern
+must leave room for another type to overlap that partition. This is
+why closing H to the list fails the structural check even though the
+cardinality formula alone would allow it. With `[1]`, any additional
+instance of H would necessarily have an empty extension. See the
+[state and ontology examples](instances-extension.md#36-closing-a-higher-order-extension).
+
+## Extrinsic classifications of abstract individuals
+
+**Temporal decision.** An abstract individual is timeless. Its intrinsic
+classifications are fixed, but it can acquire and lose a classification
+grounded in a changing relation to something else. A university can
+require a theorem in its curriculum and later drop that requirement.
+Being required by the curriculum is a Cambridge property of the theorem.
+The theorem undergoes no intrinsic change.
+
+**Open structural question.** How should Tonto express and validate
+such a classification? The current [stereotype rules](../packages/language/src/validation/stereotype-model.ts)
+exclude `role` beneath `abstractum` and `roleMixin` over
+`abstract-individuals`. The [relation end check](../packages/language/src/validation/relation-nature-checks.ts)
+also warns when an ordinary end owned by the theorem, such as the set
+of curricula requiring it, lacks `const` (`immutable-end-not-const`).
+
+Decide which stereotypes may express this dependence, what grounds
+the classification and how to recognize a varying inverse end. Preserve
+the restrictions on intrinsic change. Simply marking abstract individuals
+as changeable would also admit intrinsic phases. The
+[temporal example](temporal-integration.md#extrinsic-classification-of-abstract-individuals)
+gives the behavior a structural solution must support.
 
 ## Proposed structural extension for orderless types
 

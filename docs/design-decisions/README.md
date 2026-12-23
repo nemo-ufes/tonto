@@ -1,0 +1,128 @@
+# Tonto language design decisions
+
+These records preserve the alternatives, counterexamples and reasoning
+behind the proposed language extensions. They reconstruct the design
+discussion through December 23, 2026, together with the technical notes.
+An alternative considered in a record need never have been adopted.
+The records are a rationale for the specifications, which remain
+authoritative. Acceptance here concerns design. Consult the language
+guide for current implementation support.
+
+| For the rules | For the reasoning |
+|---|---|
+| [Relational axioms and definitions](../relational-extension.md) | [Relational notation and semantics](relational-language.md) |
+| [Individuals, classifier instances and states](../instances-extension.md) | [Instances and identity](instances-and-identity.md) |
+| [Classification and generalization sets](../language-design.md#classification-and-generalization-sets) | [Multi-level modeling](multi-level-modeling.md) |
+| [Temporal interpretation](../temporal-integration.md#4-temporal-interpretation) | [Temporal semantics](temporal-semantics.md) |
+| [State evaluation](../relational-extension.md#9-evaluating-a-state) and [entailment](../relational-extension.md#10-satisfiability-and-entailment) | [Verification](verification.md) |
+
+## Three decisions that changed direction
+
+- **Can a categorizer admit a third style?** A binary choice between
+  closure and inclusion missed the interaction with multiplicity.
+  Start with the [VehicleModel counterexample](multi-level-modeling.md#mlt-06-multiplicity-bounds-can-be-strengthened),
+  then follow [the return to Table 3](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive).
+- **Does Ana still count for the theorem after she forgets it?**
+  The [Cambridge property example](temporal-semantics.md#time-04-multiplicities-count-the-navigable-relation)
+  explains why counting different histories at opposite ends would
+  break the correspondence between navigation and multiplicity.
+- **Can the diagram determine an Agent's kind?** A missing premise
+  changed both [inference by elimination](instances-and-identity.md#ins-07-inference-by-elimination-needs-an-exhaustive-candidate-set)
+  and the [scope of structural validation](verification.md#ver-02-general-proofs-of-necessary-coverage).
+
+## Research questions
+
+| Question | Case a proposed answer must explain |
+|---|---|
+| How should temporal MLT relate possible instantiation, current extensions and classifier lifetimes? | An unused car model can exist. A third mutually exclusive style under an exhaustive partition can never have an instance. See [MLT-04](multi-level-modeling.md#mlt-04-empty-now-versus-impossible-to-instantiate) and [TIME-06](temporal-semantics.md#time-06-a-classifier-has-a-lifetime-of-its-own). |
+| Which structural and modal commitments admit useful complete checks? | A zero lower bound permits one value, yet a matching complete generalization set can make the declaration invalid. Explore how [MLT-07](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive) interacts with [open-ended classification](verification.md#ver-02-general-proofs-of-necessary-coverage). |
+| Which stereotypes and grounds support extrinsic classifications of timeless individuals? | A theorem enters and leaves a curriculum without acquiring intrinsic phases. See [TIME-07](temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification). |
+| How should a historical instantiation end count a classifier that has ceased to exist? | An examination keeps its format and a past alert keeps its category. See [TIME-08](temporal-semantics.md#time-08-a-retained-classification-can-outlive-its-association-target). |
+| When may orderless classifiers justify one another's introduction? | A consistent membership cycle might never reach an ontology declaration. See [MLT-08](multi-level-modeling.md#mlt-08-orderlessness-requires-structural-support). |
+| Which apparent definition cycles can be eliminated soundly? | The sale has four fixed points before the endpoint and count checks. See [VER-04](verification.md#ver-04-a-solvable-endpoint-dependency-need-not-license-recursion) and the [finite comparison](../endpoint-dependencies.md#5-reproduce-the-finite-check). |
+
+## Maintaining the record
+
+Use the next unused ID within a topic. Keep existing IDs and heading
+links stable. Each record has a status, a question with alternatives,
+the decision, the reason it matters, consequences and references to
+the applicable specification or investigation. Preserve the smallest
+example that distinguishes the readings.
+
+- **Accepted** records an agreed design rule.
+- **Provisional** identifies a working choice and what could change it.
+- **Deferred** marks a question or capability deliberately left open
+  and the behavior that applies in the meantime.
+- **Superseded** preserves a former decision. Link it to the replacement
+  and link back from the new decision. Keep the original rationale.
+
+When revising a rule, update its specification, examples and index
+entry together. Keep open research questions separate from accepted
+behavior. The topic prefixes group decisions by subject. The numbers
+are local to each topic and imply no chronology.
+
+## Decision index
+
+### Relational language
+
+| ID | Decision | Status |
+|---|---|---|
+| REL-01 | [What a definition commits the ontology to](relational-language.md#rel-01-what-a-definition-commits-the-ontology-to) | Accepted |
+| REL-02 | [A relation definition binds both participants](relational-language.md#rel-02-a-relation-definition-binds-both-participants) | Accepted |
+| REL-03 | [Full Tonto semantics in every host](relational-language.md#rel-03-full-tonto-semantics-in-every-host) | Accepted |
+| REL-04 | [A dot can name a declaration or navigate from a type](relational-language.md#rel-04-a-dot-can-name-a-declaration-or-navigate-from-a-type) | Accepted |
+| REL-05 | [Helpers have lexical scope](relational-language.md#rel-05-helpers-have-lexical-scope) | Accepted |
+| REL-06 | [A ground may leave the extension open](relational-language.md#rel-06-a-ground-may-leave-the-extension-open) | Accepted |
+| REL-07 | [Navigation returns sets even at multiplicity one](relational-language.md#rel-07-navigation-returns-sets-even-at-multiplicity-one) | Accepted |
+| REL-08 | [Arithmetic and ordered values](relational-language.md#rel-08-arithmetic-and-ordered-values) | Provisional |
+| REL-09 | [Compact bindings and repeated navigation](relational-language.md#rel-09-compact-bindings-and-repeated-navigation) | Accepted |
+
+### Instances and identity
+
+| ID | Decision | Status |
+|---|---|---|
+| INS-01 | [A complete state needs no clock](instances-and-identity.md#ins-01-a-complete-state-needs-no-clock) | Accepted |
+| INS-02 | [Names distinguish entities within a state](instances-and-identity.md#ins-02-names-distinguish-entities-within-a-state) | Accepted |
+| INS-03 | [Facts supply evidence and exact sets add obligations](instances-and-identity.md#ins-03-facts-supply-evidence-and-exact-sets-add-obligations) | Accepted |
+| INS-04 | [Limits on what a state may declare](instances-and-identity.md#ins-04-limits-on-what-a-state-may-declare) | Provisional |
+| INS-05 | [Identity can be required before its source is known](instances-and-identity.md#ins-05-identity-can-be-required-before-its-source-is-known) | Accepted |
+| INS-06 | [Evidence for joint classification](instances-and-identity.md#ins-06-evidence-for-joint-classification) | Accepted |
+| INS-07 | [Inference by elimination needs an exhaustive candidate set](instances-and-identity.md#ins-07-inference-by-elimination-needs-an-exhaustive-candidate-set) | Accepted |
+| INS-08 | [Member lookup across contributions](instances-and-identity.md#ins-08-member-lookup-across-contributions) | Provisional |
+
+### Multi-level modeling
+
+| ID | Decision | Status |
+|---|---|---|
+| MLT-01 | [One entity can classify and be classified](multi-level-modeling.md#mlt-01-one-entity-can-classify-and-be-classified) | Accepted |
+| MLT-02 | [What authorizes a new classifier](multi-level-modeling.md#mlt-02-what-authorizes-a-new-classifier) | Accepted |
+| MLT-03 | [Ultimate sortals recur across levels](multi-level-modeling.md#mlt-03-ultimate-sortals-recur-across-levels) | Accepted |
+| MLT-04 | [Empty now versus impossible to instantiate](multi-level-modeling.md#mlt-04-empty-now-versus-impossible-to-instantiate) | Accepted |
+| MLT-05 | [Omitted modifiers still make commitments](multi-level-modeling.md#mlt-05-omitted-modifiers-still-make-commitments) | Accepted |
+| MLT-06 | [Multiplicity bounds can be strengthened](multi-level-modeling.md#mlt-06-multiplicity-bounds-can-be-strengthened) | Accepted |
+| MLT-07 | [When a categorizer is exhaustive](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive) | Accepted |
+| MLT-08 | [Orderlessness requires structural support](multi-level-modeling.md#mlt-08-orderlessness-requires-structural-support) | Deferred |
+
+### Temporal semantics
+
+| ID | Decision | Status |
+|---|---|---|
+| TIME-01 | [Identity persists across changes of domain membership](temporal-semantics.md#time-01-identity-persists-across-changes-of-domain-membership) | Accepted |
+| TIME-02 | [A declaration does not prescribe a lifetime](temporal-semantics.md#time-02-a-declaration-does-not-prescribe-a-lifetime) | Accepted |
+| TIME-03 | [Event completion establishes lasting participation](temporal-semantics.md#time-03-event-completion-establishes-lasting-participation) | Accepted |
+| TIME-04 | [Multiplicities count the navigable relation](temporal-semantics.md#time-04-multiplicities-count-the-navigable-relation) | Accepted |
+| TIME-05 | [A process minimum and a completion deadline differ](temporal-semantics.md#time-05-a-process-minimum-and-a-completion-deadline-differ) | Accepted |
+| TIME-06 | [A classifier has a lifetime of its own](temporal-semantics.md#time-06-a-classifier-has-a-lifetime-of-its-own) | Accepted |
+| TIME-07 | [A timeless entity can acquire an extrinsic classification](temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification) | Accepted |
+| TIME-08 | [A retained classification can outlive its association target](temporal-semantics.md#time-08-a-retained-classification-can-outlive-its-association-target) | Deferred |
+
+### Verification
+
+| ID | Decision | Status |
+|---|---|---|
+| VER-01 | [Separate the judgments a checker can make](verification.md#ver-01-separate-the-judgments-a-checker-can-make) | Accepted |
+| VER-02 | [General proofs of necessary coverage](verification.md#ver-02-general-proofs-of-necessary-coverage) | Deferred |
+| VER-03 | [Preserve independent evidence for definitions](verification.md#ver-03-preserve-independent-evidence-for-definitions) | Accepted |
+| VER-04 | [A solvable endpoint dependency need not license recursion](verification.md#ver-04-a-solvable-endpoint-dependency-need-not-license-recursion) | Accepted |
+| VER-05 | [Preserve exactness across representations](verification.md#ver-05-preserve-exactness-across-representations) | Accepted |
+| VER-06 | [Keep history checking independent of the simulator](verification.md#ver-06-keep-history-checking-independent-of-the-simulator) | Accepted |

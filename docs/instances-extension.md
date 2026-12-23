@@ -2,6 +2,8 @@
 
 **Requirements for the instances extension · Working proposal**
 
+[Design rationale](design-decisions/instances-and-identity.md) · [Multi-level decisions](design-decisions/multi-level-modeling.md)
+
 An author must be able to name individuals and describe the types they
 instantiate as instances in their own right. For example, a bicycle
 instantiates MountainBike, which in turn instantiates BikeStyle.
@@ -18,6 +20,8 @@ supplies the expression language, definitions and evaluation rules.
 | What does a state commit me to? | [States](#2-states) |
 | What introduces a new entity? | [Declarations and identity](#3-declarations-and-identity) |
 | When may a state introduce a type? | [Higher-order instantiation](#34-when-a-state-may-introduce-a-type) · [Generalization sets](#35-coverage-of-instances) |
+| What establishes identity and compatible classifications? | [Ultimate sortals and common subtypes](#37-identity-and-joint-classification) |
+| What changes in a history? | [Temporal interpretation](temporal-integration.md#4-temporal-interpretation) |
 | How can an ontology limit the available types? | [Closing a higher-order extension](#36-closing-a-higher-order-extension) |
 | How do I assert a link, a classification or an exact set? | [Facts](#4-facts) |
 | What can a checker infer or reject? | [Evaluation](#5-evaluating-a-state) · [Acceptance cases](#6-acceptance-cases) |
@@ -124,6 +128,17 @@ them. A state supplies one complete interpretation after combining all
 contributions and applying the semantic rules. Generalization sets
 constrain membership within that interpretation (§3.5).
 
+Completeness here means that queries have a determinate population to
+range over. In a particular state the listed specifics of an incomplete
+generalization set may cover every instance of the general type.
+The [possibility commitments](language-design.md#possibility-and-the-defaults)
+of the ontology extend beyond any one population.
+
+Completeness includes computed extensions. For example, when
+[covering redefinitions](relational-extension.md#213-definitions-from-covering-redefinitions)
+determine a general association, the state can supply the evidence for
+the specialized definitions and omit every general link (§6.1).
+
 | Question | In an ontology | In a state |
 |---|---|---|
 | Are there other people? | Further people are possible unless excluded | All people must be accounted for |
@@ -156,6 +171,12 @@ domain and relations to have that scope.
 For example, if Ana returns one bike before borrowing another, a state
 with both loans current would say she borrowed both simultaneously.
 The dates of the handovers alone cannot justify that state.
+
+Standalone states include the individuals and facts declared in the
+ontology. A [history](temporal-integration.md#4-temporal-interpretation)
+supplies stable identities, the selected instant and the temporal
+scope of contingent facts. Matching names in independent states
+provides none of that evidence.
 
 ## 3. Declarations and identity
 
@@ -237,12 +258,47 @@ and is outside the first implementation (§7).
 
 ### 3.4 When a state may introduce a type
 
-Every type introduced in a state must itself instantiate at least one
-higher-order type in the **completed interpretation**. A membership
-established by the ontology's semantics counts just as an explicit
-membership does. All other types are completely specified in the
-ontology and its imports. Apply the rule to each new type, including
-a new higher-order type.
+Every type introduced in a state must itself instantiate a higher-order
+type in the **completed interpretation** and draw identity from exactly
+one ultimate sortal at that higher level (§3.7). The membership may be
+explicit, inherited or independently entailed. Merely needing a
+classification to justify a declaration supplies no evidence for it.
+The ontology and its imports fix the remaining vocabulary.
+
+Apply the same test recursively to a higher-order ultimate sortal
+introduced by the state. For example, the university declares what an
+examination is and allows more than one way of classifying examinations.
+
+```tonto
+ontology examinations
+
+type ExaminationClassificationScheme
+event Examination
+kind Person
+@participation relation Person (const candidates) [1..*] -- took -- [*] (addOnly exams) Examination
+```
+
+```tonto
+state Finals of examinations {
+    type ExaminationFormat (instanceOf ExaminationClassificationScheme)
+    subkind FormatX (instanceOf ExaminationFormat) specializes Examination
+    individual exam1 instanceOf FormatX
+    individual Ana instanceOf Person
+    took(Ana, exam1)
+}
+```
+
+| Entity | Ultimate sortal | Reason |
+|---|---|---|
+| `Ana` | `Person` | Ana is a candidate in exam1 |
+| `exam1` | `Examination` | FormatX specializes Examination |
+| `FormatX` | `ExaminationFormat` | FormatX is itself a format |
+| `ExaminationFormat` | `ExaminationClassificationScheme` | The format classifier instantiates the scheme declared in the ontology |
+
+In the ordered fragment each such chain must reach the ontology or an
+import. A structural declaration there needs no further level merely
+because it classifies something. A type's own ultimate sortal and the
+one supplying identity to its instances answer different questions.
 
 For example, consider three alternative declarations in a state of
 `fleet`.
@@ -308,10 +364,12 @@ solely by its own orderless memberships remains open (§7).
 
 A generalization set constrains the **instances of its general type**.
 For a general `G` with specifics `A` and `B`, `complete` requires
-`G.instances = A.instances + B.instances`. Without `complete`, the set
-allows an instance of `G` to belong to neither specific. It requires
-no such witness in any given state. Independently, `disjoint` forbids
-an instance from belonging to both.
+`G.instances = A.instances + B.instances`. Without `complete`, some
+admissible interpretation must have a G in neither specific.
+Independently, `disjoint` forbids shared instances. Without it some
+pair of distinct specifics must be able to share an instance. Neither
+possibility needs a witness in the state under test. See the
+[defaults and structural checks](language-design.md#possibility-and-the-defaults).
 
 ```tonto
 ontology vehicles
@@ -381,6 +439,104 @@ An author who wants both styles in every state can move the declaration
 of `RoadBike` and its terrain fact into the ontology and enumerate
 `{MountainBike, RoadBike}` instead.
 
+**Closure and categorization.** In that two-style ontology, consider
+the following generalization set, initially without the equality.
+
+```tonto
+disjoint complete genset byStyle {
+    general Bicycle
+    categorizer BikeStyle
+    specifics MountainBike, RoadBike
+}
+```
+
+The [enumeration table](language-design.md#multiplicities-and-categorizers)
+uses the declared bound at BikeStyle. Compare the following alternatives.
+
+| Association from Bicycle | May a state contain just the two listed styles? | May the ontology close BikeStyle to exactly those two? |
+|---|---|---|
+| None (remove `hasStyle`) | Yes | Yes. The set alone leaves additional styles possible. |
+| `[1]` at BikeStyle | Yes | Yes. The equality already follows. |
+| `[1..*]` at BikeStyle | Yes | No. Additional styles must remain admissible. |
+| `[0..1]` at BikeStyle | Invalid declaration | The lower bound conflicts structurally with `complete`. |
+
+With `[1]`, every bicycle already instantiates one listed style. A
+third style could never have an instance. With `[1..*]`, the very
+same equality can be true as a query in a state and impermissible as
+an invariant. The association in §1 alone has no matching generalization
+set and leaves room for RoadBike.
+
+### 3.7 Identity and joint classification
+
+**Ultimate sortals.** Each named individual and each classifier
+presented as an instance must instantiate exactly one ultimate sortal
+at the relevant level, directly or by consequence. Additional
+classifications must be compatible with it. An open ontology can leave
+the choice unresolved. A complete state must establish it. Unique
+names (§3.2) settle which declarations denote different entities.
+They cannot settle which sortal supplies identity.
+
+**Common types.** For any two classifications of the same entity,
+consider the reflexive, transitive specialization hierarchy at their
+level. This includes each classifier itself. It leaves the direct
+`supertypes` and `subtypes` steps unchanged.
+
+1. The classifiers must have a common supertype or a common subtype.
+   Compatible natures alone do not suffice. A shared supertype permits
+   overlap subject to all other constraints, including disjointness and
+   the uniqueness of the ultimate sortal.
+2. If there is no common supertype, the entity must instantiate at
+   least one common subtype. An open description can leave the witness
+   undetermined. In a complete state the membership must be established.
+   A common subtype elsewhere in the hierarchy with no such membership
+   is insufficient.
+
+**Elimination.** Assemble the applicable vocabulary, including all
+candidate state declarations, before eliminating alternatives. Consider
+all compatible ultimate sortals. For example, if Agent and Organization
+share the supertype SocialEntity, an Agent may be an Organization
+without Organization specializing Agent. Listing only the kinds
+directly under Agent would miss this possibility.
+
+Exclude candidates ruled out by known natures, specialization,
+disjointness, coverage and other established constraints. Apply the
+same reasoning to required common subtypes. Count inherited membership
+once. If a classification is forced, infer it and retain its grounds.
+When several witnesses are possible, one established common subtype
+suffices. Never select arbitrarily among alternatives. An empty set of
+admissible candidates is inconsistent. Unresolved alternatives in a
+complete state require more classification information. For an open
+ontology, account for permitted higher-order introductions before
+concluding that the list is exhaustive. This check requires no general
+search for models. A forced claim about a defined type still faces the
+independent check in §4.2.
+
+**A common subtype supplied by a state.** Consider the following open
+ontology and one completion.
+
+```tonto
+ontology organizations
+
+category Agent of functional-complexes
+category LegalEntity of functional-complexes
+type OrganizationKind
+
+individual Acme instanceOf Agent
+LegalEntity(Acme)
+```
+
+```tonto
+state Registry of organizations {
+    kind Corporation (instanceOf OrganizationKind) specializes Agent, LegalEntity
+    Corporation(Acme)
+}
+```
+
+The ontology permits a new kind through OrganizationKind. Registry
+supplies it. Corporation is both a common subtype and Acme's ultimate
+sortal. OrganizationKind is Corporation's ultimate sortal. No ontology
+axiom acquires a new name binding.
+
 ## 4. Facts
 
 A fact asserts something about an entity or a pair. It introduces no
@@ -439,7 +595,8 @@ L1.bike = bike17
 
 **Provisional member lookup.** Collect explicit classifications across
 the relevant contributions before resolving members. Include inherited
-classifications. Reject classifications that imply distinct ultimate
+and statically forced classifications (§3.7). A member spelling cannot
+select a sortal. Reject classifications that imply distinct ultimate
 sortals. For example, if `Employee` specializes the kind `Person`,
 both classifications draw identity from Person. If `Employee` declares
 `employeeNumber`, then `Employee(Ana)` makes `Ana.employeeNumber`
@@ -483,6 +640,17 @@ following claims about §1.
 - `borrows(Bo, bike41)` fails without a loan binding Bo to bike41.
   The claim creates no loan.
 
+Apply the same distinction separately to each specializing relation
+and to a general relation computed from them. A claimed general
+link supplies no evidence for any branch. An asserted exact set on
+the general end must agree with the whole computed union.
+
+Where [an endpoint dependency can be resolved](relational-extension.md#831-resolving-an-endpoint-dependency),
+keep each ordinary link that requires membership, even if the
+individual fails the candidate restrictions. A provisional witness
+pair is internal to evaluation. It cannot supply an asserted link,
+satisfy a claim or count toward a bound.
+
 An expression that tests a result must never supply the evidence for
 that result. The [rules for defined elements](relational-extension.md#29-assertions-about-defined-types-and-members)
 apply equally to assertions in the ontology, its imports and the state.
@@ -496,19 +664,30 @@ A state supplies the data for that procedure. The checker follows these steps.
    without rebinding those names. Include new candidate classifiers,
    even those with empty extensions, in the specialization graph and
    in the domains used for dependency analysis. Validate the structure.
+   Apply relational §8.3.1 without using population facts to prove
+   coverage of the paths. Reject remaining definition cycles.
 2. Collect ordinary facts, exact constraints and claims about defined
    elements separately. Preserve their sources. Normalize inverse
    orientations and equivalent instantiation facts. Apply ordinary
    specialization consequences, including the candidate restrictions
    entailed by claims about defined types. Apply power type membership
-   to the combined specialization graph.
+   to the combined specialization graph. Establish forced ordinary
+   classifications (§3.7) before evaluating their dependents.
 3. Compute definitions in dependency order, including elaborations
-   from grounds. Reject cycles of definition dependencies.
+   from grounds and covering redefinitions. For a resolved endpoint
+   compute membership from the independent paths and candidate restrictions,
+   then compute the relations over both declared domains. Compute each
+   contributing relation before its union. Include dependencies of
+   classification inferences. A conclusion cannot supply its own evidence.
 4. Check the completed instantiation relation for order conflicts
    within the supported structural language (§3.3).
-   Check that every new type has a qualifying higher-order membership.
+   Check each new type's higher-order membership and ultimate sortal
+   chain. Check identity and required common subtypes for the completed
+   classifications (§3.7).
    Check claims, exact sets, endpoints,
-   bounds, declared disjointness and coverage, and invariants. Never
+   bounds, declared disjointness and coverage, specialization, subsetting,
+   redefinition equalities and invariants. Recheck the original membership
+   conditions and endpoint obligations for resolved dependencies. Never
    manufacture an unnamed witness to make a state pass.
 5. Make the resulting extensions available for expression evaluation.
    Distinguish an invalid state from a false formula in a valid state.
@@ -554,7 +733,7 @@ are requirements for future tests of the extension.
 | Supply `BikeStyle(RoadBike)` separately after `RoadBike.terrain = "roads"` | The attribute resolves. Same classification and results as in §1 |
 | Give the state-local RoadBike an `iff` definition | Outside the first implementation. The ontology's definition of Borrower remains available |
 | Evaluate T in §3.4 with or without scooter17 | The power type supplies `VehicleType(Scooter)` in both cases |
-| An independently computed higher-order membership is the only qualifying membership of a new type | Accept it without an explicit `instanceOf` clause |
+| An independently computed higher-order membership entails a unique ultimate sortal | Accept it without an explicit `instanceOf` clause |
 | A state introduces an individual named `loans` | `some loans` in the ontology's definition of Borrower still reads `self.loans` |
 | State body contains `Ana.loans = Bo.loans` | Reject the general constraint in this position. The expression remains available as a query |
 | Declare an additional `kind Company` in S1 with no higher-order membership | Reject the declaration even if Company has no instances |
@@ -566,6 +745,92 @@ are requirements for future tests of the extension.
 | Use RoadBike in a sibling state without declaring it there or in the ontology | Unresolved name |
 | Compare two local declarations spelled `Bo` in different states | No cross-state identity judgment |
 | Supply a state without a time or world | Fully evaluable |
+
+### 6.1 The partners to an exchange
+
+Use the [exchange ontology](relational-extension.md#77-the-parties-to-an-economic-agreement).
+Ana owes Bo a bicycle and Bo owes Ana payment. Each commitment has
+a matching claim held by the other person.
+
+```tonto
+state Sale of exchange {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+
+    individual delivery instanceOf Commitment {
+        bearer = Ana
+        counterparty = Bo
+    }
+    individual deliveryClaim instanceOf Claim {
+        bearer = Bo
+        counterparty = Ana
+    }
+    individual payment instanceOf Commitment {
+        bearer = Bo
+        counterparty = Ana
+    }
+    individual paymentClaim instanceOf Claim {
+        bearer = Ana
+        counterparty = Bo
+    }
+
+    individual goods instanceOf EconomicPositionPair {
+        commitment = delivery
+        claim = deliveryClaim
+    }
+    individual price instanceOf EconomicPositionPair {
+        commitment = payment
+        claim = paymentClaim
+    }
+    individual sale instanceOf EconomicAgreement {
+        pairs = {goods, price}
+    }
+}
+```
+
+The position links establish `AgreementPartner` for Ana and Bo. Each
+pair mediates both of them. The agreement therefore mediates two
+people, even though each can be reached through both pairs.
+
+| Query or independent change | Expected result |
+|---|---|
+| `goods.pairPartners`, `price.pairPartners`, `sale.agreementPartners` | Each yields `{Ana, Bo}` |
+| `sale.partners` | `{Ana, Bo}` from the union, without an assertion |
+| `Ana.mediatedBy` | `{goods, price, sale}` from six general tuples in total |
+| Add `mediates(sale, Ana)` | The claim agrees. Both partners remain |
+| Add `sale.partners = {Ana}` | Exact equality fails with unexpected Bo |
+| Add `goods.pairPartners = {}` | Exact equality fails with unexpected Ana and Bo. The computed union still includes both |
+| Replace Ana with a third person Cy in the payment commitment and claim only | Both pairs still have two partners. The agreement has three and violates its bound |
+
+Repeat the table with the [alternative role definition](relational-extension.md#77-the-parties-to-an-economic-agreement)
+`iff some mediatedBy`. The six links in the unmodified sale and the
+seven in the three-person variant are the same under both definitions.
+In the variant retain the seventh link for the failed count check.
+
+With the alternative definition, add a person Cy with no position.
+Claiming `AgreementPartner(Cy)` or `mediates(sale, Cy)` fails the
+respective membership or tuple check. Neither assertion changes the
+six computed links. In a separate run give Cy an additional commitment
+to Ana outside both pairs. The bearer link now requires Cy to be a partner,
+yet no pair reaches Cy. Report the bearer endpoint and the missing
+path as well as the commitment's missing whole. Keep the two existing
+pairs unchanged.
+
+### 6.2 Classification and enumeration
+
+| Case | Expected result |
+|---|---|
+| Finals in §3.4, presenting the format before or after FormatX | Resolve both higher-order levels. Only exam1 instantiates FormatX. |
+| Remove the scheme membership of ExaminationFormat in Finals | Reject the ungrounded higher level even though FormatX has a classification. |
+| Open `organizations` in §3.7 | Leave the common subtype and ultimate sortal unresolved. The ontology permits a state to supply both. |
+| Registry without `Corporation(Acme)`, with Corporation the sole admissible common subtype | Infer the membership and both inherited classifications. |
+| Add a second eligible kind and leave Acme's kind unresolved | Require a classification in the state. Asserting either one suffices. Asserting both violates uniqueness. |
+| Remove Corporation and supply no common subtype in the state | Reject the state. No new kind is invented. |
+| Two classifications share a supertype but imply different ultimate sortals | Reject the combination. |
+| A higher-order role lapses while the type retains its ultimate sortal | Loss of the role alone does not end the type. |
+| An overlapping set has three specifics and only one pair can share an instance | The pair suffices. A particular state need not exhibit the overlap. |
+| Every pair of specifics is necessarily disjoint in an overlapping set | Structural error before evaluating any state. |
+| In §3.6, `byStyle` with `[1..*]` and just the two styles | Accept the population. Reject an invariant limiting BikeStyle to those styles. |
 
 ## 7. Deferred questions
 
@@ -584,9 +849,13 @@ are requirements for future tests of the extension.
   conditions for obtaining, and any correspondence between a state and
   a maximal situation. Do not infer an answer from the unique name or
   completeness rules.
-- **Worlds and time.** Defer identity across states, succession,
-  associating states with intervals, and checks across a history.
+- **Worlds and time.** The [temporal interpretation](temporal-integration.md#4-temporal-interpretation)
+  specifies identity, lifetimes and facts in a history. Defer temporal
+  syntax, interval representation and execution of history checks.
   Keep the existing structural checks on `const` and `addOnly`.
+- **Reasoning over possibilities.** Defer general proofs of necessary
+  coverage, possible instantiation and satisfiability. Preserve the
+  direct structural checks and the complete-state checks above.
 - **Selective completeness.** Partial descriptions remain meaningful
   as ontology assertions. Closing particular extensions or portions
   of a domain in an otherwise incomplete state requires a later design.

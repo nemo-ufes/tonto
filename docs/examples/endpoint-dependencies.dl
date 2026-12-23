@@ -1,0 +1,83 @@
+// Run with souffle -D - docs/examples/endpoint-dependencies.dl
+// A bit mask represents a subset of {0,1}. Each input consists of two
+// independent rows of H followed by the sets D, B and E, all in base 4.
+.decl mask(m:number)
+.decl bit(m:number, a:number)
+mask(0). mask(1). mask(2). mask(3).
+bit(1,0). bit(2,1). bit(3,0). bit(3,1).
+
+.decl fixture(i:number, first:number, second:number, d:number, b:number, e:number)
+fixture(I,X,Y,D,B,E) :- mask(X), mask(Y), mask(D), mask(B), mask(E),
+                         I = 256*X + 64*Y + 16*D + 4*B + E.
+.decl test(i:number)
+.decl raw(i:number, source:number, a:number)
+.decl domain(i:number, a:number)
+.decl basis(i:number, a:number)
+.decl required(i:number, a:number)
+test(I) :- fixture(I,_,_,_,_,_).
+raw(I,0,A) :- fixture(I,X,_,_,_,_), bit(X,A).
+raw(I,1,A) :- fixture(I,_,Y,_,_,_), bit(Y,A).
+domain(I,A) :- fixture(I,_,_,D,_,_), bit(D,A).
+basis(I,A) :- fixture(I,_,_,_,B,_), bit(B,A).
+required(I,A) :- fixture(I,_,_,_,_,E), bit(E,A).
+
+// Direct reading. Try each proposed P independently. Evaluate the guarded
+// relation, check the two directions of the role equation and check E.
+.decl trial(i:number, p:number, source:number, a:number)
+.decl rhs(i:number, p:number, a:number)
+.decl reject(i:number, p:number)
+.decl solution(i:number, p:number)
+trial(I,P,R,A) :- raw(I,R,A), bit(P,A).
+rhs(I,P,A) :- domain(I,A), mask(P), basis(I,A).
+rhs(I,P,A) :- domain(I,A), trial(I,P,_,A).
+reject(I,P) :- rhs(I,P,A), !bit(P,A).
+reject(I,P) :- test(I), bit(P,A), !rhs(I,P,A).
+reject(I,P) :- required(I,A), mask(P), !bit(P,A).
+solution(I,P) :- test(I), mask(P), !reject(I,P).
+
+// Independent set bounds. Neither uses trial, rhs or solution.
+.decl lower(i:number, a:number)
+.decl upper(i:number, a:number)
+.decl outside(i:number, p:number)
+.decl interval(i:number, p:number)
+lower(I,A) :- required(I,A).
+lower(I,A) :- domain(I,A), basis(I,A).
+upper(I,A) :- domain(I,A), basis(I,A).
+upper(I,A) :- domain(I,A), raw(I,_,A).
+outside(I,P) :- lower(I,A), mask(P), !bit(P,A).
+outside(I,P) :- test(I), bit(P,A), !upper(I,A).
+interval(I,P) :- test(I), mask(P), !outside(I,P).
+
+// Inspect whether this particular input satisfies U subset L. In Tonto
+// the evidence for accepting a definition must hold across all inputs.
+.decl gap(i:number)
+.decl conflict(i:number)
+.decl proposed(i:number, a:number)
+.decl computed(i:number, source:number, a:number)
+gap(I) :- upper(I,A), !lower(I,A).
+conflict(I) :- lower(I,A), !upper(I,A).
+proposed(I,A) :- upper(I,A), !gap(I), !conflict(I).
+computed(I,R,A) :- raw(I,R,A), proposed(I,A).
+
+.decl tally(i:number, n:number)
+.decl grouped(i:number, covered:symbol, n:number)
+.decl summary(covered:symbol, solutions:number, inputs:number)
+tally(I,N) :- test(I), N = count : { solution(I,_) }.
+grouped(I,"yes",N) :- tally(I,N), !gap(I).
+grouped(I,"no",N) :- tally(I,N), gap(I).
+summary(C,N,K) :- grouped(_,C,N), K = count : { grouped(_,C,N) }.
+.output summary
+
+// Keep a witness input for each discrepancy. An empty table is success.
+.decl difference(problem:symbol, i:number, p:number)
+difference("excluded solution",I,P) :- solution(I,P), !interval(I,P).
+difference("spurious solution",I,P) :- interval(I,P), !solution(I,P).
+difference("wrong inconsistency",I,N) :- conflict(I), tally(I,N), N != 0.
+difference("missed inconsistency",I,0) :- tally(I,0), !conflict(I).
+difference("wrong uniqueness",I,N) :- tally(I,N), !gap(I), !conflict(I), N != 1.
+difference("missed ambiguity",I,1) :- tally(I,1), gap(I).
+difference("missing member",I,P) :- solution(I,P), !gap(I), bit(P,A), !proposed(I,A).
+difference("extra member",I,P) :- solution(I,P), proposed(I,A), !bit(P,A).
+difference("missing tuple",I,P) :- solution(I,P), !gap(I), trial(I,P,R,A), !computed(I,R,A).
+difference("extra tuple",I,P) :- solution(I,P), computed(I,R,A), !trial(I,P,R,A).
+.output difference

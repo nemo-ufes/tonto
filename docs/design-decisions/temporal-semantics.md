@@ -1,0 +1,198 @@
+# Temporal semantics
+
+[Decision index](README.md) · [Temporal interpretation](../temporal-integration.md#4-temporal-interpretation)
+
+These decisions concern the meaning of a history. Simulator observations
+are evidence for the cases the design must distinguish. A standalone
+state remains evaluable without a history.
+
+## TIME-01 Identity persists across changes of domain membership
+
+**Accepted**
+
+**Question.** Should a person disappear from the domain at death?
+Should every person in a history count in every state?
+
+**Decision.** Fix identities for a history. Evaluate classifier
+extensions and typed quantifiers at the selected instant. Distinguish
+identity, classification, temporal presence and inclusion in the state.
+
+**Reason.** After Ana dies, `Ana` denotes the same singleton and
+`Person(Ana)` is false. Counting her as a current person would
+subject her to current obligations. Erasing her identity would break
+historical references. Worse, if a variable bound to a terminated
+loan became the empty set, testing its inclusion in Ana's next set of
+loans would succeed even when she had returned every bicycle.
+
+**Consequence.** A rigid classification holds whenever its bearer
+exists. A resolved absent entity, an unknown name and an empty
+navigation give different answers. Completed events and situations
+that have ceased to obtain can remain in the state.
+
+[Domain and scope](../temporal-integration.md#domain-and-scope-of-facts) · [Moving a binding across instants](../temporal-integration.md#5-how-a-formula-could-cross-instants)
+
+## TIME-02 A declaration does not prescribe a lifetime
+
+**Accepted**
+
+**Question.** Must someone named in an ontology appear throughout a
+history, or at least once? Does a contingent assertion initialize
+the first state?
+
+**Decision.** Make the identity available throughout the history.
+Require rigid classifications during existence. Require an explicit
+scope for contingent facts, such as an invariant, an opening
+assumption or a fact at a selected instant.
+
+**Reason.** A history of a fleet can end before Ana is born. A loan
+mentioned in an account may start long after the fleet opens.
+Interpreting every assertion as an invariant would keep the loan
+in force indefinitely. Treating the opening population as a set of
+births would invent earlier facts.
+
+**Consequence.** Preserve the ontology's assertions in a standalone
+state. A history needs additional scope information. Correcting a
+recorded birth date changes the account without causing a new birth.
+
+[Scope of facts](../temporal-integration.md#domain-and-scope-of-facts) · [Revisions](../temporal-integration.md#completeness-and-revisions)
+
+## TIME-03 Event completion establishes lasting participation
+
+**Accepted**
+
+**Question.** Should an occurring participation already confer Graduate?
+Should a participant's death remove the tuple?
+
+**Decision.** Keep evidence of occurrence separate. At event
+completion establish the ordinary participation tuple and retain it.
+Qualify the participant at the relevant time during the event,
+including its boundaries.
+
+**Reason.** Mary can take part in the ceremony before she is a graduate.
+She can also die during it. Requiring her presence at settlement would
+erase a real participation. Removing the tuple later would alter the
+constitution of a completed graduation and could break its minimum.
+
+**Consequence.** After Mary's death, application and both navigations
+still report the pair. The Person domain excludes Mary from Graduate.
+Attendance at some point establishes neither continuous attendance
+nor a quorum. Preserve evidence for defined participations too. A
+later reconstruction from current persons could lose a relay runner.
+
+[Graduation experiment](../temporal-integration.md#graduation-and-the-meaning-of-a-historical-ground) · [Settled participation](../temporal-integration.md#settled-participation) · [Historical roles](../relational-extension.md#273-historical-role)
+
+## TIME-04 Multiplicities count the navigable relation
+
+**Accepted**
+
+**Question.** May an end's multiplicity count a different set from the
+one returned by navigation? Simulator rule D14 can count retained links
+differently for the two owners.
+
+**Decision.** Whenever a bound applies, count distinct values in the
+corresponding end. Both directions project the same relation.
+
+**Reason.** Ana learns a theorem and later forgets it. Being known by
+Ana is a Cambridge property of the theorem. Its timelessness gives no
+reason to retain the pair in `knows` on the theorem's side. Asking
+who ever knew the theorem is a separate historical question.
+
+**Consequence.** The pair leaves both navigations together. Death
+leaves a settled graduation tuple intact under TIME-03. The ordinary
+count works in both cases because the relations have different
+persistence conditions.
+
+[Bound applicability](../temporal-integration.md#when-multiplicities-apply) · [Association identity](../relational-extension.md#26-association-identity-and-navigation)
+
+## TIME-05 A process minimum and a completion deadline differ
+
+**Accepted**
+
+**Question.** A wedding starts without a vow. A vow constitutes it in
+the completing transition. Has a minimum of one been respected?
+
+**Decision.** A process owner's bounds apply from the start and
+throughout execution. An event owner's bounds apply from completion.
+Express a deadline separately from a running minimum.
+
+**Reason.** The example violates a running minimum but meets a deadline.
+Checking only the final state misses a wedding completed without a
+vow, since the process has left the state. Counting any vow in the
+completing step would let another wedding's vow discharge this one.
+
+**Consequence.** A model requiring a vow only by completion must allow
+zero while running. Preserve transition evidence and attribution to
+the same wedding. A still-running wedding may have an outstanding
+deadline. Temporal syntax and general deadline checking remain deferred.
+
+[Four wedding cases](../temporal-integration.md#multiplicity-and-a-deadline) · [Timing by nature](../temporal-integration.md#when-multiplicities-apply)
+
+## TIME-06 A classifier has a lifetime of its own
+
+**Accepted**
+
+**Question.** Should a dynamically introduced type last forever or
+exist exactly while its extension is populated?
+
+**Decision.** Its lifetime can begin before its first instance and end
+after its last. Require the type to exist during the temporal presence
+of its instances under that classification. Preserve the type's identity
+for historical reference. No new instance may enter it after cessation.
+
+**Reason.** Designing a car model precedes manufacture. Ending production
+and destroying the last car each say something different from abolishing
+the model. At another level, settled events can remain in a state
+indefinitely. Requiring their classifier to remain alive for that entire
+period would prevent abolishing an examination format ever used.
+
+**Consequence.** FormatX must exist during the examination. RedAlert
+must exist while its situation obtains. Later, the examination and
+the situation retain their classifications even if the classifiers
+cease to instantiate their own higher-order types. This revises the
+simulator's A23 reading for the proposed language.
+
+[Classifier lifetimes](../temporal-integration.md#classifier-lifetimes) · [Recursive identity](multi-level-modeling.md#mlt-03-ultimate-sortals-recur-across-levels)
+
+## TIME-07 A timeless entity can acquire an extrinsic classification
+
+**Accepted**
+
+**Question.** If a theorem has no lifetime to divide, must all its
+classifications be timeless?
+
+**Decision.** Intrinsic classifications remain fixed. Extrinsic
+classifications can vary with their grounds. The classifier must
+exist during the corresponding membership.
+
+**Reason.** Adding the Pythagorean theorem to a curriculum makes it
+required by that curriculum. Dropping the requirement changes no
+intrinsic property of the theorem. The curriculum can introduce and
+later abolish this category without making the theorem temporal.
+
+**Consequence.** The choice of stereotypes and grounding checks
+remains open. Broadening the set of changeable natures would also
+permit intrinsic phases. Check inverse ends as well as classifiers
+when revisiting the structural language.
+
+[Curriculum example](../temporal-integration.md#extrinsic-classification-of-abstract-individuals) · [Open structural issue](../language-design.md#extrinsic-classifications-of-abstract-individuals)
+
+## TIME-08 A retained classification can outlive its association target
+
+**Deferred**
+
+**Question.** What should a mandatory format end count after FormatX
+ceases to be an ExaminationFormat?
+
+**Decision.** Keep the ordinary standalone association rule and the
+settled membership. Defer the historical endpoint rule for this case.
+
+**Reason.** E1 still instantiates FormatX. Filtering by the current
+extension of ExaminationFormat would discard the pair. Keeping FormatX
+alive solely to satisfy that filter would undo TIME-06.
+
+**Consequence.** A proposed solution must give consistent answers for
+membership, relation application, both navigations and the applicable
+bound. Test an abolished alert category as well as an examination format.
+Do not restore the classifier's higher-order membership implicitly.
+
+[Open history check](../temporal-integration.md#classifier-lifetimes) · [Standalone restriction](../relational-extension.md#312-instantiation-associations)

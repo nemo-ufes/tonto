@@ -1,0 +1,200 @@
+// Run from the repository root with souffle -D - docs/examples/datalog-states.dl
+// Each section projects a small state onto the predicates under test.
+// A single output table reports differences from the expected results.
+
+.decl observed(test:symbol, x:symbol, y:symbol)
+.decl expected(test:symbol, x:symbol, y:symbol)
+
+// Employment and service contracts. Cy's claim cannot serve as evidence.
+.decl person(p:symbol)
+.decl employment(e:symbol)
+.decl organization(o:symbol)
+.decl employee(e:symbol, p:symbol)
+.decl contractor(c:symbol, p:symbol)
+.decl employer(e:symbol, o:symbol)
+.decl workerClaim(p:symbol)
+.decl worker(p:symbol)
+.decl employedBy(p:symbol, o:symbol)
+person("Ana"). person("Bo"). person("Cy").
+employment("job"). organization("firm").
+employee("job","Ana"). employer("job","firm").
+contractor("contract","Bo"). workerClaim("Cy").
+
+worker(P) :- person(P), employee(_,P).
+worker(P) :- person(P), contractor(_,P).
+employedBy(P,O) :- worker(P), organization(O), employment(E), employee(E,P), employer(E,O).
+observed("worker",P,"") :- worker(P).
+observed("employer",P,O) :- employedBy(P,O).
+observed("unsupported worker",P,"") :- workerClaim(P), !worker(P).
+expected("worker","Ana",""). expected("worker","Bo","").
+expected("employer","Ana","firm"). expected("unsupported worker","Cy","").
+
+// Exchange. Only the payee and the rule selecting partners vary between runs.
+.decl payee(s:symbol, p:symbol)
+payee("sale","Ana"). payee("third","Cy"). payee("cycle","Ana").
+.decl pair(p:symbol)
+.decl agreement(g:symbol)
+.decl pairs(g:symbol, p:symbol)
+.decl position(p:symbol, x:symbol)
+.decl bearer(s:symbol, x:symbol, a:symbol)
+.decl counterparty(s:symbol, x:symbol, a:symbol)
+pair("goods"). pair("price"). agreement("deal").
+pairs("deal","goods"). pairs("deal","price").
+// Project the two independently supplied position ends into one relation.
+position("goods","delivery"). position("goods","deliveryClaim").
+position("price","payment"). position("price","paymentClaim").
+bearer(S,"delivery","Ana") :- payee(S,_).
+counterparty(S,"delivery","Bo") :- payee(S,_).
+bearer(S,"deliveryClaim","Bo") :- payee(S,_).
+counterparty(S,"deliveryClaim","Ana") :- payee(S,_).
+bearer(S,"payment","Bo") :- payee(S,_).
+counterparty(S,"payment",A) :- payee(S,A).
+bearer(S,"paymentClaim",A) :- payee(S,A).
+counterparty(S,"paymentClaim","Bo") :- payee(S,_).
+
+.decl party(s:symbol, x:symbol, a:symbol)
+.decl partner(s:symbol, a:symbol)
+.decl atPair(s:symbol, p:symbol, a:symbol)
+.decl atAgreement(s:symbol, g:symbol, a:symbol)
+.decl mediates(s:symbol, r:symbol, a:symbol)
+party(S,X,A) :- bearer(S,X,A).
+party(S,X,A) :- counterparty(S,X,A).
+partner(S,A) :- person(A), party(S,_,A), S != "cycle".
+// Counterfactual only. Evaluate the raw cycle without the rewrite of §8.3.1.
+partner("cycle",A) :- person(A), mediates("cycle",_,A).
+atPair(S,P,A) :- pair(P), partner(S,A), position(P,X), party(S,X,A).
+atAgreement(S,G,A) :- agreement(G), partner(S,A), pairs(G,P), atPair(S,P,A).
+mediates(S,P,A) :- atPair(S,P,A).
+mediates(S,G,A) :- atAgreement(S,G,A).
+
+.decl relator(r:symbol)
+.decl partnerCount(s:symbol, r:symbol, n:number)
+relator(P) :- pair(P).
+relator(G) :- agreement(G).
+partnerCount(S,R,N) :- payee(S,_), relator(R), N = count : { mediates(S,R,_) }.
+observed("sale link",R,A) :- mediates("sale",R,A).
+observed("bad endpoint",S,A) :- party(S,_,A), !partner(S,A).
+observed("wrong count",S,R) :- partnerCount(S,R,N), N != 2.
+observed("deal count",S,to_string(N)) :- partnerCount(S,"deal",N).
+expected("sale link","goods","Ana"). expected("sale link","goods","Bo").
+expected("sale link","price","Ana"). expected("sale link","price","Bo").
+expected("sale link","deal","Ana"). expected("sale link","deal","Bo").
+expected("bad endpoint","cycle","Ana"). expected("bad endpoint","cycle","Bo").
+expected("wrong count","third","deal").
+expected("wrong count","cycle","goods"). expected("wrong count","cycle","price").
+expected("wrong count","cycle","deal").
+expected("deal count","sale","2"). expected("deal count","third","3").
+expected("deal count","cycle","0").
+
+// Independently enumerate all proposed partner sets for the two-person sale.
+// Each set is a candidate interpretation, never a source of evaluation facts.
+.decl candidate(k:symbol)
+.decl proposed(k:symbol, a:symbol)
+.decl witness(r:symbol, a:symbol)
+.decl trial(k:symbol, r:symbol, a:symbol)
+.decl projected(k:symbol, a:symbol)
+.decl unequal(k:symbol)
+.decl fails(k:symbol)
+candidate("none"). candidate("ana"). candidate("bo"). candidate("both").
+proposed("ana","Ana"). proposed("bo","Bo").
+proposed("both","Ana"). proposed("both","Bo").
+witness(P,A) :- pair(P), position(P,X), party("sale",X,A).
+witness(G,A) :- agreement(G), pairs(G,P), witness(P,A).
+trial(K,R,A) :- proposed(K,A), witness(R,A).
+projected(K,A) :- person(A), trial(K,_,A).
+unequal(K) :- proposed(K,A), !projected(K,A).
+unequal(K) :- projected(K,A), !proposed(K,A).
+fails(K) :- candidate(K), party("sale",_,A), !proposed(K,A).
+fails(K) :- candidate(K), relator(R), N = count : { trial(K,R,_) }, N != 2.
+observed("fixed point",K,"") :- candidate(K), !unequal(K).
+observed("passes checks",K,"") :- candidate(K), !unequal(K), !fails(K).
+expected("fixed point","none",""). expected("fixed point","ana","").
+expected("fixed point","bo",""). expected("fixed point","both","").
+expected("passes checks","both","").
+
+// §8.3.1. Both terminal ends independently require partners. Derive the
+// candidate-restricted role, then restore both original endpoint guards.
+.decl pathAtPair(s:symbol, p:symbol, a:symbol)
+.decl reached(s:symbol, r:symbol, a:symbol)
+.decl qualified(s:symbol, a:symbol)
+.decl guardedPair(s:symbol, p:symbol, a:symbol)
+.decl guarded(s:symbol, r:symbol, a:symbol)
+pathAtPair(S,P,A) :- pair(P), position(P,X), party(S,X,A).
+reached(S,P,A) :- pathAtPair(S,P,A).
+reached(S,G,A) :- agreement(G), pairs(G,P), pathAtPair(S,P,A).
+qualified(S,A) :- person(A), reached(S,_,A).
+guardedPair(S,P,A) :- pair(P), qualified(S,A), position(P,X), party(S,X,A).
+guarded(S,P,A) :- guardedPair(S,P,A).
+guarded(S,G,A) :- agreement(G), qualified(S,A), pairs(G,P), guardedPair(S,P,A).
+
+// Compare both directions with the independent position-based definition.
+// The cycle fixture uses the sale's input, so use the sale as its reference.
+.decl reference(s:symbol, ref:symbol)
+reference("sale","sale"). reference("third","third"). reference("cycle","sale").
+observed(cat("missing guarded ",S),R,A) :- reference(S,T), mediates(T,R,A), !guarded(S,R,A).
+observed(cat("extra guarded ",S),R,A) :- reference(S,T), guarded(S,R,A), !mediates(T,R,A).
+observed("failed endpoint",S,A) :- party(S,_,A), !qualified(S,A).
+observed("unwitnessed",S,A) :- qualified(S,A), !guarded(S,_,A).
+observed("rewritten",S,to_string(N)) :- reference(S,_), N = count : { guarded(S,_,_) }.
+expected("rewritten","sale","6"). expected("rewritten","third","7").
+expected("rewritten","cycle","6").
+
+// Overlap. An applicable branch may itself be empty.
+.decl applies(b:symbol, x:symbol)
+.decl branch(b:symbol, x:symbol, y:symbol)
+.decl general(x:symbol, y:symbol)
+applies("L","both"). applies("R","both"). applies("L","onlyL").
+applies("L","emptyR"). applies("R","emptyR").
+branch("L","both","Ana"). branch("R","both","Bo").
+branch("L","onlyL","Bo"). branch("L","emptyR","Ana").
+general(X,Y) :- branch(_,X,Y).
+observed(B,X,Y) :- applies(B,X), general(X,Y), !branch(B,X,Y).
+expected("L","both","Bo"). expected("R","both","Ana").
+expected("R","emptyR","Ana").
+
+// Four legs, three runners. Each participant's completed relay supplies a role.
+.decl relay(r:symbol)
+.decl leg(r:symbol, l:symbol)
+.decl ran(p:symbol, l:symbol)
+.decl ranIn(p:symbol, r:symbol)
+.decl relayRunner(p:symbol)
+relay("race").
+leg("race","1"). leg("race","2"). leg("race","3"). leg("race","4").
+ran("Ana","1"). ran("Bo","2"). ran("Cy","3"). ran("Ana","4").
+ranIn(P,R) :- person(P), relay(R), leg(R,L), ran(P,L).
+relayRunner(P) :- person(P), ranIn(P,_).
+observed("relay",P,R) :- ranIn(P,R).
+observed("runner",P,"") :- relayRunner(P).
+expected("relay","Ana","race"). expected("relay","Bo","race").
+expected("relay","Cy","race").
+expected("runner","Ana",""). expected("runner","Bo",""). expected("runner","Cy","").
+
+// Fleet without bike41. The two spellings of the same ordinary membership agree.
+.decl ordinary(x:symbol, t:symbol)
+.decl assertedStyle(x:symbol, t:symbol)
+.decl specializes(t:symbol, u:symbol)
+.decl member(x:symbol, t:symbol)
+.decl hasStyle(x:symbol, t:symbol)
+.decl fleetSize(t:symbol, n:number)
+ordinary("bike17","MountainBike"). assertedStyle("bike17","MountainBike").
+ordinary("MountainBike","BikeStyle"). ordinary("RoadBike","BikeStyle").
+specializes("MountainBike","Bicycle"). specializes("RoadBike","Bicycle").
+member(X,T) :- ordinary(X,T).
+member(X,T) :- assertedStyle(X,T).
+member(X,U) :- member(X,T), specializes(T,U).
+hasStyle(X,T) :- member(X,"Bicycle"), member(T,"BikeStyle"), member(X,T).
+fleetSize(T,N) :- member(T,"BikeStyle"), N = count : { member(_,T) }.
+observed("membership",X,T) :- member(X,T).
+observed("style",X,T) :- hasStyle(X,T).
+observed("size",T,to_string(N)) :- fleetSize(T,N).
+expected("membership","bike17","MountainBike").
+expected("membership","bike17","Bicycle").
+expected("membership","MountainBike","BikeStyle").
+expected("membership","RoadBike","BikeStyle").
+expected("style","bike17","MountainBike").
+expected("size","MountainBike","1"). expected("size","RoadBike","0").
+
+.decl difference(kind:symbol, test:symbol, x:symbol, y:symbol)
+difference("missing",T,X,Y) :- expected(T,X,Y), !observed(T,X,Y).
+difference("unexpected",T,X,Y) :- observed(T,X,Y), !expected(T,X,Y).
+.output difference

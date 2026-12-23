@@ -2,6 +2,8 @@
 
 **Working language proposal**
 
+[Design rationale](design-decisions/relational-language.md) · [Verification decisions](design-decisions/verification.md)
+
 Start with [Two bikes, one style](relational-tutorial.md) for a guided
 example with a state, worked answers and the same axioms written
 both inside a Tonto model and in a standalone document.
@@ -9,6 +11,10 @@ both inside a Tonto model and in a standalone document.
 The companion [instances extension](instances-extension.md) proposes
 how to name individuals, state facts about them and about classifiers,
 and supply a complete interpretation with `state`.
+The [classification rules](language-design.md#classification-and-generalization-sets)
+specify structural and modal commitments. The
+[temporal interpretation](temporal-integration.md#4-temporal-interpretation)
+specifies what carries over to a history.
 
 Tonto already lets an author say that every worker is a person, that an employment
 binds a worker to an organization, and how many parties it binds. Some
@@ -38,9 +44,9 @@ attribute flag but cannot validate the new expressions.
 |---|---|
 | How to supply an axiomatization | [Host model](#14-the-host-model) · [Embedded and standalone syntax](#25-declaration-syntax) · [Contexts](#253-contexts) · [Auxiliary definitions](#64-auxiliary-definitions-with-let) |
 | What a declaration means | [Principles](#1-axioms-and-definitions) · [Definitions and invariants](#2-definitions-and-invariants) · [Grounding](#27-grounding-and-elaboration-with-derivedfrom) |
-| How types relate | [Candidate domains](#21-necessary-and-sufficient-conditions-for-instantiation) · [Inheritance](#212-specialization-inheritance-and-redefinition) · [Instantiation associations](#312-instantiation-associations) · [Multi-level tests](#115-multi-level-modeling) |
+| How types relate | [Candidate domains](#21-necessary-and-sufficient-conditions-for-instantiation) · [Inheritance](#212-specialization-inheritance-and-redefinition) · [Covering redefinitions](#213-definitions-from-covering-redefinitions) · [Instantiation associations](#312-instantiation-associations) · [Multi-level tests](#115-multi-level-modeling) |
 | How to write a formula | [Navigation](#3-built-in-ontological-navigation) · [Closure](#4-relational-closure-operators) · [Expressions](#5-expression-language) · [Set literals](#541-set-literals) · [Predicate application](#56-predicate-application) · [Bindings](#6-typed-comprehension-and-quantification) · [Examples](#7-examples) |
-| How to check a model | [Static analysis](#8-static-analysis) · [Diagnostics](#86-diagnostics) · [Evaluation](#9-evaluating-a-state) · [Reasoning](#10-satisfiability-and-entailment) |
+| How to check a model | [Static analysis](#8-static-analysis) · [Endpoint dependencies](#831-resolving-an-endpoint-dependency) · [Diagnostics](#86-diagnostics) · [Evaluation](#9-evaluating-a-state) · [Reasoning](#10-satisfiability-and-entailment) |
 | How to implement the proposal | [Conformance tests](#11-conformance-tests) · [Roadmap](#12-implementation-roadmap) · [Open questions](#13-open-questions) |
 
 ## 1. Axioms and definitions
@@ -119,6 +125,12 @@ values each attribute has. It satisfies the ontology when all its axioms
 hold together. The stereotypes and change constraints also impose
 commitments across instants (§8.7).
 
+Distinguish three judgments. Structural validation checks the
+declarations even without a population. A state check tests one
+completed interpretation. Modal requirements concern what is possible
+across interpretations (§10). In particular, a type can be empty here
+and must be capable of having an instance somewhere.
+
 A [**state**](instances-extension.md#2-states) presents one finite,
 complete interpretation for evaluation. The same state can hold at an
 instant or throughout an interval. Evaluating it requires no timestamp.
@@ -187,6 +199,13 @@ definition. The association with the host model is an input to the
 language. Document headers, file extensions and discovery remain open
 (§13).
 
+For evaluation, let the host supply four inputs independently. Combine
+the structural ontology and its embedded axioms with zero or more
+standalone axiomatizations. Check each supplied state in its own scope
+against that model. Evaluate queries against the resulting extensions.
+The same model can serve several states. A query contributes no facts,
+and a failed state check is distinct from a false query.
+
 ## 2. Definitions and invariants
 
 ### 2.1 Necessary and sufficient conditions for instantiation
@@ -214,15 +233,20 @@ x instantiates C  ⇔  x belongs to the candidate domain of C and P(x)
 ```
 
 For example, a teaching assistant must be both a student and an
-employee in the following ontology. Only someone in both extensions
-is tested for a teaching assignment. The root category `Agent` uses
-its nature clause to select candidates without a common supertype.
+employee in the following example. Only someone in both extensions
+is tested for a teaching assignment. In the second example Agent
+shares a supertype with Person and Organization. Its definition
+selects just those social entities that are people or organizations.
 
 ```tonto
 role TeachingAssistant specializes Student, Employee
     iff some teachingAssignments
 
-category Agent of functional-complexes
+category SocialEntity of functional-complexes
+kind Person specializes SocialEntity
+kind Organization specializes SocialEntity
+
+category Agent of functional-complexes specializes SocialEntity
     iff Person(self) or Organization(self)
 ```
 
@@ -295,6 +319,15 @@ Every pair in `R` must also have the declared endpoint types. There is
 no implicit `self`, even when the declaration is inside a class. The
 predicate speaks about both participants. From it one can determine
 either participant's neighbors by fixing the other (§2.6).
+These domain restrictions apply even when independent paths establish
+membership in one endpoint type (§8.3.1).
+
+An explicit predicate can define a mediation or participation (§8.7).
+The relation retains its stereotype and all structural constraints.
+For example, a relator can mediate exactly the parties to its constituent
+positions (§7.7). A completed relay can have exactly the runners of
+its legs (§7.8). Each equivalence is a commitment of that ontology.
+Parthood alone supplies neither definition.
 
 Both endpoints must be classifiers or enumerations. An enumeration
 endpoint ranges over its declared literals. Tonto also allows a relation
@@ -474,6 +507,8 @@ sites even for identical formulas or different parameter names. Additional
 conditions can be written as invariants. Two orientations of the same
 association count once (§2.6). An explicit definition takes precedence
 over automatic elaboration and must respect the ground (§2.7).
+Specializing associations have distinct identities. Each may have its
+own definition, even when its end redefines an inherited end (§2.13).
 
 For instance, if `shop` is an imported ontology, a local axiom may test
 `shop.Customer(p)`. It cannot supply `shop.Customer(p) iff …`. Use
@@ -511,6 +546,8 @@ Two declarations connected by `inverseOf` name one association in
 opposite directions. Normalize the argument order before elaboration,
 dependency analysis and evaluation. A definition on either side
 determines both extensions. Defining both sides is a duplicate (§2.5.4).
+Keep track of which participant owns each end when orienting
+redefinitions (§2.13).
 Check ownership before accepting either orientation. A local inverse
 cannot supply a new definition of an imported association.
 
@@ -538,14 +575,21 @@ resolving ownership, inverse orientation and duplicates (§§2.5–2.6).
    of the named type in the selected roles. A predicate can select the
    roles even when declaration order would select another pair. Analyze
    the actual predicate when inferring bounds (§8.4.1).
-2. Otherwise, use the complete elaboration if available. Attribute
-   diagnostics to the `derivedFrom` clause.
-3. Otherwise, retain the grounding axioms. Several extensions may
+2. Otherwise, use the complete elaboration from the ground if
+   available. Attribute diagnostics to the `derivedFrom` clause.
+3. Otherwise, for an eligible association, use the union supplied by
+   covering redefinitions (§2.13). Keep the grounding axioms in force.
+4. Otherwise, retain the grounding axioms. Several extensions may
    satisfy them. For example, naming a quality as a ground still
    leaves the choice of comparison open (§2.7.4).
 
 An elaborated definition participates in typing, dependency analysis,
 evaluation and verification exactly as an explicit one does.
+An elaborated material relation can read a defined mediation, and a
+historical role can read a defined participation. Apply the same path
+selection rules and include the definitions read in the dependency
+graph (§8.3). The mediation and participation themselves take no
+`derivedFrom` clause.
 
 **Selecting a material path.** Consider the named ground's own and
 inherited mediations, characterizations and external dependences.
@@ -697,6 +741,12 @@ multiplicity `[1]`, this is equivalent to `birth in BirthInBrazil.instances`.
 For an optional event end the application is false when the event is
 absent. For a multivalued end, quantify over events (§5.6).
 
+In a history, `graduatedIn` enters the ordinary extension at graduation
+completion. Earlier evidence of participation cannot confer Graduate.
+The tuple persists after a participant dies. The Person restriction on
+the definition of Graduate still selects only current persons. See
+[settled participation](temporal-integration.md#settled-participation).
+
 If even one founding reference fails to resolve, withhold the whole
 elaboration. Omitting its disjunct could exclude legitimate members.
 The [gUFO mapping of relational conditions](gufo-mapping.md#101-relational-conditions) already gives the equivalence
@@ -744,7 +794,9 @@ definitions remains open (§13).
 ### 2.8 Endpoint axioms and evidence in a state
 
 An endpoint type imposes a necessary condition on every link. In a
-state, the same link can supply evidence for this condition. In §7.6,
+standalone state, the same link can supply evidence for this condition.
+For a settled event in a history, the time of endpoint qualification
+can differ from the time of evaluation (§9.6). In §7.6,
 suppose the state includes two people, Ana and Bo, and an employment
 whose employee is Ana.
 
@@ -763,6 +815,13 @@ and report its endpoint violation.
 Read asserted links directly. Read a defined relation only after computing
 its definition. Enumerating `Worker.instances` also requires the computed
 extension. Only the latter two operations introduce definition dependencies in this example.
+
+An inverse of a defined mediation can occur in the membership condition
+of its endpoint type. Usually this creates a cycle. In §7.7 the
+ordinary position links already require every person reached by the
+mediation paths to be a partner. [§8.3.1](#831-resolving-an-endpoint-dependency)
+specifies when those paths determine membership before the evaluator
+computes the mediation. A claim about the mediation supplies no path.
 
 ### 2.9 Assertions about defined types and members
 
@@ -809,6 +868,10 @@ pairs. Membership in a subtype entails the supertype’s defining
 condition. A state that contradicts that condition violates the ontology.
 Preserve both the membership claim and the conflicting evidence for
 diagnostics (§9.5).
+
+This includes a general association computed from its redefinitions.
+Check claims in either orientation against the computed union and
+claims about each specializing association against its own result.
 
 ### 2.10 Invariants
 
@@ -859,10 +922,12 @@ invariant availableStyles: BikeStyle.instances = {MountainBike, RoadBike}
 ```
 
 The equality requires both styles and excludes every other style.
-In contrast, `{MountainBike, RoadBike} in BikeStyle.instances` requires
-both and permits more. A `complete` generalization set over `Bicycle`
-requires coverage of the bicycles (§8.8). It leaves open whether
-another style with no bicycles exists.
+The inclusion `{MountainBike, RoadBike} in BikeStyle.instances` requires
+both and adds no upper bound. Other axioms can still exclude additional
+styles. In the tutorial, coverage of all bicycles by the two styles,
+exactly one style per bicycle and possible instantiation of every
+style together already preclude a third. The [fleet example](instances-extension.md#36-closing-a-higher-order-extension)
+shows where equality adds a constraint.
 
 Check equality against the completed extension, including inherited
 and computed memberships and [types introduced by a state](instances-extension.md#36-closing-a-higher-order-extension).
@@ -894,7 +959,8 @@ A shared path prefix proves nothing about the final targets. Check any
 unproved inclusion on the population and report `subsets-violated` with
 the receiver and offending targets.
 
-A defined end or relation supplies no links to an ordinary one that it
+First determine whether covering redefinitions supply a definition
+(§2.13). A defined end or relation supplies no links to an ordinary one that it
 subsets or specializes. The state's supplied facts are complete for
 that ordinary relation (§9.6), so a computed pair missing from it is a
 violation. In the example above, the predicate can therefore read
@@ -928,6 +994,66 @@ The chosen declaration remains the same even when more specific
 memberships become known. During candidate evaluation this permits a
 read of an asserted end without first deciding subtype membership (§2.8).
 
+### 2.13 Definitions from covering redefinitions
+
+Suppose the `partners` of every economic relator are exactly its
+`pairPartners` when it is a position pair and exactly its
+`agreementPartners` when it is an agreement. If these two types cover
+all economic relators, the two specialized associations together
+determine every pair of the general association (§7.7).
+
+Apply this rule to either end of an association eligible for an explicit
+predicate (§§2.3, 8.7). Respect ownership (§2.5.4), the precedence in
+§2.7 and the built-in definition of `@instantiation` (§3.1.2). Resolve
+the owner's ontology independently of any additional declarations in
+importing ontologies or states.
+
+For an end `e` owned by `C`, require all of the following.
+
+1. A declared `complete` generalization set has general `C` and
+   specifics `C₁, …, Cₙ`.
+2. For each `Cᵢ`, select one end `eᵢ` declared on it that directly
+   `redefines e`. Each qualifying selection constitutes a cover.
+3. Each contributing association has an explicit or elaborated
+   definition. A declaration of `specializes` or `subsets` alone cannot
+   stand in for the equality in step 2.
+
+Orient each association from the owner of the redefining end to its
+values. For each receiver `x` in `C.instances`, compute
+
+```text
+x.e = union of x.eᵢ over all i for which Cᵢ(x)
+```
+
+In association terms this is the set union of the specializing
+relations, with each pair restored to the general association's
+source-to-target order. Compute one extension for both navigations.
+Every contributed pair belongs to the general association by
+specialization. Conversely, every receiver belongs to at least one
+specific by completeness, and the redefinition there requires every
+general value to occur among its specialized values.
+
+Find covers in rounds, starting with the independently defined
+associations. In each round use only definitions established before
+that round. For each still undefined association combine all qualifying
+covers found in that round into one union, counting each oriented pair
+once. Repeat until no definition is added. This makes the result
+independent of declaration order. Check every redefinition, including
+those outside the selected covers. Attribute the elaboration to its
+generalization sets and redefining ends.
+
+Disjointness is optional. Where specifics overlap, compare each
+applicable end with the full result for that receiver. Different sets
+violate `redefines` even when their union satisfies the general bounds.
+Report `redefinition-violated` with the differing values. An uncovered
+receiver violates `complete` (§8.8). Neither violation authorizes
+choosing a branch or filling the gap with a claim.
+
+Without a qualifying cover, retain the ordinary interpretation if no
+other definition applies (§2.11). Actual coverage in one state, matching
+multiplicities and a mixture of asserted and defined branches supply
+no elaboration.
+
 ## 3. Built-in ontological navigation
 
 | Step | Receiver | Result |
@@ -951,6 +1077,11 @@ and all memberships entailed by the axioms. If `x` instantiates `T` and
 `T` specializes `U`, then `x` instantiates `U`. Instantiation itself is
 nontransitive. Cecil instantiates `Lion` and `Lion` instantiates `Species`.
 Neither fact makes Cecil a species.
+
+Apply the [identity and joint classification rules](instances-extension.md#37-identity-and-joint-classification)
+to the completed membership relation at every level. A common type
+is found by specialization. Two classifiers instantiating the same
+higher-order type do not thereby share a supertype.
 
 The expression language requires no order numbers. Use the existing
 [classifiesTypes](../packages/language/src/utils/nature-reasoning.ts)
@@ -991,17 +1122,19 @@ Extend the existing single reference to a nonempty comma-separated list.
 ```tonto
 enum Powertrain { combustion, hybrid, electric }
 
-type CarModel {
+category CatalogType of types
+type CarModel specializes CatalogType {
     powertrain: const Powertrain
 }
-category ProductType of types {
+category ProductType of types specializes CatalogType {
     listPrice: number
 }
 kind Car
 subkind Corolla (instanceOf CarModel, ProductType) specializes Car
 ```
 
-`Corolla.types` contains both classifiers. `Corolla.powertrain` and
+`Corolla.types` contains both classifiers and their shared supertype
+`CatalogType`. `Corolla.powertrain` and
 `Corolla.listPrice` navigate from the same classifier entity. The example
 uses one ultimate sortal and one non-sortal. Listing several classifiers
 does not waive disjointness or grant an entity two principles of identity.
@@ -1042,6 +1175,13 @@ Count distinct partners in the restriction in both directions. Here
 Selecting only the most specific model would hide the violation.
 The existing base, categorization, partition and power type rules still
 apply. Section 9.2 describes the two RDF representations of membership.
+
+When H categorizes a generalization set of B, check the
+[structural enumeration table](language-design.md#multiplicities-and-categorizers)
+against a matching declaration from B to H. Without that declaration,
+the set alone supplies neither an implicit `[1]` nor an exhaustive list
+of H's instances. A set equality can [close the extension](instances-extension.md#36-closing-a-higher-order-extension)
+where the structural commitments permit it.
 
 ### 3.2 Specialization
 
@@ -1816,6 +1956,113 @@ The two formulations can then admit the same interpretations. The
 explicit `iff` identifies a definition that the state evaluator can
 use to establish membership (§2.8).
 
+### 7.7 The parties to an economic agreement
+
+In this exchange a commitment and its matching claim form a position
+pair. Each agreement consists of two such pairs. Each pair and the
+agreement itself mediate exactly two distinct people.
+
+```tonto
+ontology exchange
+
+kind Person
+role AgreementPartner specializes Person
+    iff some (positionsHeld + positionsOwedTo)
+
+category Position of extrinsic-modes {
+    @characterization (positionsHeld) [*] -- [1] (const bearer) AgreementPartner
+    @externalDependence (positionsOwedTo) [*] -- [1] (const counterparty) AgreementPartner
+}
+
+extrinsicMode Commitment specializes Position
+extrinsicMode Claim specializes Position
+
+category EconomicRelator of relators {
+    @mediation (mediatedBy) [1..*] -- mediates -- [2] (const partners) AgreementPartner
+}
+
+relator EconomicPositionPair specializes EconomicRelator {
+    (const) [1] <>-- [1] (const commitment) Commitment
+    (const) [1] <>-- [1] (const claim) Claim
+
+    @mediation [*] -- mediatesInPair -- [2] (const pairPartners redefines partners)
+        AgreementPartner specializes mediates
+    mediatesInPair(p, a) iff
+        a in (p.commitment.bearer + p.commitment.counterparty
+            + p.claim.bearer + p.claim.counterparty)
+
+    invariant mirrored: claim.bearer = commitment.counterparty
+        and claim.counterparty = commitment.bearer
+}
+
+relator EconomicAgreement specializes EconomicRelator {
+    (const) [1] <>-- [2] (const pairs) EconomicPositionPair
+
+    @mediation [*] -- mediatesInAgreement -- [2] (const agreementPartners redefines partners)
+        AgreementPartner specializes mediates
+    mediatesInAgreement(g, a) iff a in g.pairs.pairPartners
+}
+
+disjoint complete genset EconomicRelators {
+    general EconomicRelator
+    specifics EconomicPositionPair, EconomicAgreement
+}
+```
+
+The inverse ends `positionsHeld` and `positionsOwedTo` read asserted
+characterizations and external dependences. They establish the partners
+from the people in the state (§2.8). Compute `mediatesInPair` over those
+partners, then `mediatesInAgreement` using the specific `pairPartners`
+end. Section 2.13 determines the remaining relation.
+
+```text
+mediates = mediatesInPair ∪ mediatesInAgreement
+```
+
+**Alternative role definition.** Replace only the role declaration with
+
+```tonto
+role AgreementPartner specializes Person
+    iff some mediatedBy
+```
+
+Every path from a pair to a partner ends at `bearer` or `counterparty`.
+Both ordinary ends require an `AgreementPartner`. Following `pairs`
+first preserves that same person. Thus §8.3.1 lets us find the people
+reached through the positions, establish their role and then compute
+both mediations and their union. For example, the delivery commitment
+requires Ana to be a partner before any claim about `mediates` is read.
+
+Reading `g.pairs.partners` instead of `g.pairs.pairPartners` would still
+depend on the general relation being computed. Resolving the participant
+domain cannot break that separate cycle.
+See the [exchange state](instances-extension.md#61-the-partners-to-an-exchange)
+for a population requiring no mediation assertions.
+
+### 7.8 Who ran in a relay
+
+A four-leg relay admits repeat runners in this example. Each leg has
+one runner. Exactly those who ran a leg count as runners in the relay.
+
+```tonto
+kind Person
+event Leg
+event Relay {
+    @structural (const) [1] <>-- [4] (const legs) Leg
+}
+
+@participation relation Person (const runner) [1] -- ran -- [*] (addOnly legsRun) Leg
+@participation relation Person (const runners) [1..4] -- ranIn -- [*] (addOnly relaysRun) Relay
+ranIn(p, r) iff p in r.legs.runner
+
+historicalRole RelayRunner specializes Person derivedFrom Person.ranIn
+```
+
+The person is the source of each participation. If Ana runs two legs,
+Bo one and Cy one, the relay has three runners. The historical role
+uses the resulting participation just as it would an asserted one.
+Another participant, such as an official, need not be a runner.
+
 ## 8. Static analysis
 
 ### 8.1 Name resolution
@@ -1870,8 +2117,9 @@ Keep three relations separate.
 | Instantiation | Check order constraints on the participating memberships (§3.1). Cycles among explicitly orderless types can be valid |
 | One definition depends on another | Reject recursion, including for definitions of orderless types |
 
-The language requires acyclic definitions, including when recursion is
-positive. Each definition states an ordinary equivalence. There is no
+The language requires an acyclic evaluation order after the restricted
+rewrite in §8.3.1. Reject remaining recursion even when it is positive.
+Each definition states an ordinary equivalence. There is no
 implicit choice of a least or greatest fixed point. A cycle alone does
 not imply a logical contradiction.
 
@@ -1897,6 +2145,7 @@ equation through inheritance adds no new node.
 | Use an `@instantiation` relation | Its implicit definition reads both endpoint domains and membership in each possible target classifier (§3.1.2) |
 | Read a path through an inherited ground | Membership in the named ground and the narrowed endpoints, as well as the steps read |
 | Read an ordinary relation | None. A defined subrelation is checked against it and supplies no pairs (§2.11). Check obligations on a defined superrelation independently |
+| Compute a general association from covering redefinitions (§2.13) | The contributing association definitions and definitions needed for their domains, in addition to the general participant domains |
 | Enumerate `T.instances`, including a binding over `T` | The definition of `T`, if any. A defined subtype draws its candidates from `T`, so it adds neither a member nor a dependency |
 | Read `x.types` | Memberships established by definitions that can contribute to the result |
 | Follow `instances` from a classifier-valued expression | Membership definitions for every possible receiver, plus the results needed to find those receivers |
@@ -1924,6 +2173,13 @@ Check inclusions and redefinition equalities as constraints (§2.12).
 An equality check between two computed extensions adds no recursive
 read. An actual reference in either equation does.
 
+Select elaborations before analyzing cycles. In §7.7 the union depends
+on both specialized mediations and the agreement mediation depends on
+the pair mediation. If any contributor reads the resulting union, even
+through its inverse, report `definition-cycle`. Keep the original
+dependencies on both participant domains. Do not drop an elaboration
+to break a cycle.
+
 For `PopulatedCarModel` (§7.5), include a dependency on each car model
 with a definition whose instances can affect the test. Account for possible
 receivers from higher-order definitions as well as explicit `instanceOf`
@@ -1932,12 +2188,88 @@ computed membership to discover an edge can hide a cycle. Include
 state-local classifiers when determining possible receivers. Keep
 ontology references bound to their original declarations (§2.12).
 
-Reject a self-loop or a strongly connected component with several nodes.
-Report `definition-cycle` with the path of declarations and reads.
-For example, `Worker → Worker.isEmployedBy → Worker` is cyclic when the
-predicate reads that defined end and the relation needs the extension
-of `Worker` as one of its participant domains. Reachability over an
-independently established relation requires no recursion between definitions.
+For each strongly connected component containing a cycle, try §8.3.1.
+Reject every remaining self-loop or cycle through several definitions.
+Report `definition-cycle` with the original path of declarations and
+reads. Reachability over an independently established relation requires
+no recursion between definitions.
+
+#### 8.3.1 Resolving an endpoint dependency
+
+Suppose `P` means “a candidate related to something by `R`” and `R`
+requires a participant of type `P`. The apparent cycle can be eliminated
+when independent paths already require the relevant individuals to
+instantiate `P`. Apply the following rule statically, before looking at
+the population. It introduces no new syntax.
+
+**Recognize the component.** After resolving aliases, expanding
+auxiliaries and orienting inverses, require exactly one classifier
+definition `P` in the component. The remaining nodes must be association
+definitions. Orient `R` with `P` on the right for the analysis only,
+transposing a source endpoint when needed. A computation is independent
+if it reads no result of the component, directly or indirectly.
+Require all of the following.
+
+1. The candidate domain `D` of §2.1 is independent of the component.
+   The predicate is `some end` from the candidate along `R`, optionally
+   disjoined in either order with an independent condition `B`. An
+   existential over the full opposite domain applying `R` to the two
+   participants has the same reading. Take `B` to be false when omitted.
+2. Every dependency on `P` inside the contributing associations is an
+   implicit endpoint test on the **same individual**. Setting aside
+   just those tests leaves an acyclic computation. Retain the opposite
+   domains and all other restrictions. Reject explicit reads of `P`,
+   including through helpers, classifier variables or built-in navigation.
+3. Expand the association predicates into positive path membership
+   tests, unions (including §2.13) and independent conjunctive filters.
+   A path may prefix a contributing relation with independent steps.
+   Its guarded participant must remain the final value. Every branch
+   must retain the same guard. A test on an intermediate individual,
+   a negated dependency or a count over the component is outside this rule.
+
+This gives an independent relation of witnesses `H`. Repeated tests
+of the same endpoint reduce to one. Write `W` for the range of `H` and
+use `B` also for the set satisfying the independent alternative.
+
+```text
+R = { (x,y) in H | y in P }
+P = D ∩ (B ∪ range(R))
+```
+
+**Prove every branch.** Require a structural proof of
+`D ∩ W ⊆ B ∪ E`. Here `E` contains the individuals whom ordinary
+links independently require to instantiate `P`. Accept exactly these
+proofs for each branch, after the expansion above.
+
+- The final step is an ordinary end whose value type is exactly `P`.
+  Include every raw value of that end in `E`, even values outside
+  `D` or unreachable by the prefix. Preserve the originating links.
+- The branch requires the independent alternative `B` on the same
+  individual. Match the resolved expression after substitution of the
+  candidate, ignoring bound variable names. A matching conjunct suffices.
+
+An independent prefix or filter may discard values. It cannot add a
+new terminal value. The endpoint annotation of a computed relation,
+an asserted claim about it, multiplicities and accidental coverage in
+one state supply no proof. If any branch lacks a proof, retain the cycle.
+
+**Replace the dependency.** In the evaluation graph replace the read
+of `R` in the membership predicate by the independent computation of
+`W`. Keep all dependencies of that computation and recheck the graph.
+At evaluation time use `U = D ∩ (B ∪ W)` for membership in `P`.
+Keep the obligation `E ⊆ U`.
+Build all original relations using both participant domains, including
+the computed `P`. Only these guarded pairs are visible to navigation,
+claims, counts and other definitions. Check the original equivalences
+and all structural obligations.
+
+To see why this works, every solution has
+`E ∪ (D ∩ B) ⊆ P ⊆ U`. The branch proof gives the reverse inclusion
+`U ⊆ E ∪ (D ∩ B)`. Thus every solution has `P = U`. Conversely, when
+`E ⊆ U`, each candidate in `U` satisfies `B` or has a witness surviving
+the guard on `U`. Nothing outside `U` qualifies. A failed obligation
+rules out a solution. See the [proof and counterexamples](endpoint-dependencies.md)
+for the bounds and the [finite comparison](examples/endpoint-dependencies.dl).
 
 ### 8.4 Multiplicity checking
 
@@ -1945,6 +2277,12 @@ Count distinct targets per source and distinct sources per target.
 Check both directions even when only one end has a name. A defined
 attribute has a value count for each owner. Check all declared bounds
 on the completed population, including an omitted bound's default `[1]`.
+
+Bounds are necessary constraints. A declared `[0..1]` can become
+effectively `[1]` through a covering redefinition. An unbounded end
+need never have multiple values. Preserve the declared bounds and
+check the independent structural requirements of §3.1.2. In a history
+use the [applicability of each bound](temporal-integration.md#when-multiplicities-apply).
 
 #### 8.4.1 Multiplicities implied by definitions
 
@@ -2012,6 +2350,21 @@ associations. For example, `[0..2]` written against `[1..3]` should
 offer `[1..2]`. The analysis cannot prove that every count inside the
 inferred interval is attainable.
 
+#### 8.4.2 Bounds for covering redefinitions
+
+For one cover, take the bounds `[lᵢ..uᵢ]` of the contributing ends in
+the direction from each specific to its values. Every receiver has at
+least one applicable end, and all applicable ends must agree. A safe
+interval is `[minᵢ lᵢ .. maxᵢ uᵢ]`. In §7.7 two ends with bound
+`[2]` imply two partners per relator.
+
+In reverse, one partner may belong to several pairs and agreements.
+Use the union rule of §8.4.1 on the reverse intervals, allowing a
+lower bound of zero for any branch whose target domain can exclude
+that partner. Orient each cover consistently. Multiple complete covers
+constrain the same result, so intersect their proven intervals in
+each direction. Check the actual distinct counts at both ends.
+
 ### 8.5 Closure validation
 
 Resolve the step, check repeatability (§4) and check the result type,
@@ -2063,7 +2416,7 @@ mandatory.
 | `subsets-violated` | error | A defined end or relation goes beyond the one it subsets or specializes: proven statically, or found on a population (§2.11) | The source and the targets outside the subsetted end or the general relation. |
 | `redefinition-violated` | error | Two ends related by `redefines` give different sets for a receiver in the specializing domain (§2.12) | Show the receiver and values exclusive to either end. |
 | `ultimate-sortal-with-definition` | error | An ultimate sortal with an `iff` clause (§8.7) | The stereotype. |
-| `relation-definition-not-allowed` | error | An explicit relation predicate on a stereotyped association other than `@material` or `@comparative` (§8.7) | Identify the stereotype. For `@instantiation`, explain its built-in definition. |
+| `relation-definition-not-allowed` | error | An explicit relation predicate on a stereotype outside the list in §8.7 | Identify the stereotype. For `@instantiation`, explain its built-in definition. |
 | `relation-definition-over-datatype` | error | A relation predicate where an endpoint is a built-in or user-defined datatype (§2.3) | Identify the endpoint. Suggest an attribute equation. |
 | `rigid-definition-reads-mutable` | error | A rigid type’s definition reads something mutable (§8.7) | The mutable reads. |
 | `anti-rigid-definition-immutable` | warning | An anti-rigid type’s definition reads only immutable things (§8.7) | Offer `subkind` or `category`, `batchSafe: false`. |
@@ -2074,7 +2427,7 @@ mandatory.
 | `defined-specifics-incomplete` | error, or warning | Defined specifics of a `complete` set can leave an instance of the general uncovered: an error when proven or found, a warning when only absent values leave the gap (§8.8) | For the warning, offer `[1]` on the attribute. |
 | `closure-not-repeatable` | error | A closure step whose result cannot receive the same step again (§4.2) | The step, its source and target types. |
 | `legacy-derived-flag` | warning | The former attribute flag `name: derived Type` (§2.4) | Offer removing the flag, `batchSafe: false`. |
-| `definition-cycle` | error | A direct or indirect cycle among definitions, including auxiliaries | Show the dependency path. |
+| `definition-cycle` | error | A cycle remaining after §8.3.1, including auxiliary cycles | Show the original dependency path and, where applicable, the unproved branch or remaining recursive read. |
 | `instantiation-cycle` | error | A cycle of memberships is incompatible with the order constraints, including a cycle established by a definition | Show the membership path and the source of each step. Preserve explicit orderlessness. |
 | `material-cardinality-ambiguous` | warning | Several compatible paths or no common file order for two same-typed roles. Include inherited and extrinsic-mode paths (§2.7.1–2.7.2) | List the candidates. Offer each expressible candidate definition, `batchSafe: false`. |
 | `material-cardinality-mismatch`, `material-cardinality-weaker`, `material-cardinality-narrower` | error, warning, hint | Existing codes. Written vs derived multiplicity of a material relation (§8.4.1) | As today. |
@@ -2097,8 +2450,9 @@ the commitments of the declarations it reads (§9.6).
 #### Kinds of read
 
 **Immutability** concerns change while the reader exists. Treat `const`
-members, direct taxonomy edges, membership of a fixed entity in a rigid
-classifier and scalar literals as immutable. A set literal inherits the
+members, direct taxonomy edges and scalar literals as immutable.
+Rigid membership is stable while the entity exists. A fixed identity
+alone does not guarantee continuing presence (§9.6). A set literal inherits the
 reads of all its entries. A path is immutable when every step
 is. Comparisons and arithmetic inherit immutability from their operands.
 
@@ -2113,6 +2467,11 @@ union and intersection preserve growth. Applying `some` to a growing
 set preserves truth. Negation, `no`, universal quantification over a
 growing domain and comparisons of mutable values provide no such
 guarantee in general. Treat reads through defined members transitively.
+
+After §8.3.1 analyze the equivalent membership expression `U`, including
+the candidate domain, the independent alternative and every witness
+path. Analyze the associations with their original endpoint restrictions.
+Keep all stereotype and change obligations on the original declarations.
 
 A rigid membership test on a fixed entity differs from enumerating all
 instances of a rigid classifier. New persons can appear without anyone
@@ -2132,11 +2491,25 @@ an `iff` clause on an ultimate sortal with `ultimate-sortal-with-definition`. A 
 sortal or non-sortal may have a definition subject to the rules below.
 An unstereotyped `class` makes no rigidity commitment.
 
-Allow an explicit association predicate with `@material`, `@comparative`
-or no stereotype. Report `relation-definition-not-allowed` for other
-stereotypes. In particular, `@instantiation` already has the exact
+Allow an explicit association predicate with `@material`, `@comparative`,
+`@mediation`, `@participation` or no stereotype. Report
+`relation-definition-not-allowed` for other stereotypes. In particular,
+`@instantiation` already has the exact
 definition in §3.1.2. Attribute equations must respect the existing
 structural constraints and the restriction on `ordered` in §2.4.
+
+Apply the ordinary endpoint, nature, multiplicity and change rules to
+computed pairs. In particular, a relator depends on at least two
+distinct mediated individuals. Its mediated individuals remain fixed
+while it exists. A completed event's participants are fixed, and each
+participant's history of completed events can only grow. Preserve the
+separate rules for participation in an ongoing process.
+
+Analyze each direction as in §2.11. For a covering union include the
+memberships that determine which redefinitions apply. Even if each
+step is fixed, changing from one phase to another can change the
+result. Apply `definition-flag-not-implied` to an unproved written
+flag and retain the obligation across states (§9.6).
 
 | Classifier | Check on the predicate |
 |---|---|
@@ -2164,8 +2537,13 @@ unchanged in a sample population supplies no static guarantee. Declare
 ### 8.8 Generalization sets over defined types
 
 A `disjoint` set requires mutual exclusion among the specifics. A `complete`
-set requires them to cover the general's extension. Without `complete`,
-this set permits instances of the general outside all its specifics.
+set requires them to cover the general's extension. The
+[defaults](language-design.md#possibility-and-the-defaults) are incomplete
+and overlapping. Each expresses a possibility. The checker must reject
+an overlapping set when every pair is provably disjoint. It must not
+require an overlap or an uncovered individual in any particular state.
+General proofs that an incomplete set necessarily covers its general
+remain deferred. Apply the direct structural checks in §3.1.2.
 Coverage applies equally when those instances are classifiers. The
 [rule for introducing types in a state](instances-extension.md#34-when-a-state-may-introduce-a-type)
 is independent of coverage. The following cases admit direct proofs.
@@ -2208,6 +2586,11 @@ If `ageInYears` were optional, an absent age would satisfy neither
 comparison (§5.1). Warn with `defined-specifics-incomplete` when
 absence is the only potential gap. Offer `[1]` if a mandatory age would
 be appropriate. An actual uncovered person is an error.
+
+Section 2.13 uses declared completeness even for ordinary specifics.
+Check coverage and any declared disjointness independently of the
+computed links. An empty set of values cannot establish membership
+in a missing specific.
 
 ## 9. Evaluating a state
 
@@ -2284,25 +2667,34 @@ read asserted mediations. The `Worker` endpoint annotations impose
 checks on the result.
 
 1. Load the population and the ontology's assertions, including imports.
-   Normalize inverse pairs (§2.6) and membership claims (§9.2). Separate
-   claims about defined memberships, tuples and values before using
-   them as facts. Retain raw asserted links and ordinary memberships.
+   Normalize inverse pairs (§2.6) and membership claims (§9.2). Set
+   aside claims about defined memberships, tuples and values, including
+   tuples of associations defined by §2.13. Retain raw asserted links
+   and ordinary memberships.
 2. Establish the candidate universe and the natures of its entities.
    Include classifier entities even when their own extensions are empty.
    Apply power type membership to the assembled specialization graph.
    Establish ordinary memberships, including ordinary supertypes required
    by asserted classifications in defined types (§2.9), and inclusions
-   between ordinary relations. Keep
+   between ordinary relations. Include forced classifications by
+   [elimination](instances-extension.md#37-identity-and-joint-classification)
+   before their dependents. Track their grounds as for other
+   classification dependencies. Keep
    every consequence about a defined extension as an obligation for
    independent checking. In §2.9, `Corolla` enters the `CarModel` domain
    but the assertion cannot supply the powertrain needed by the predicate.
 3. Evaluate in dependency order, prerequisites first. For each result,
    update the corresponding membership, link or value indexes, including
-   inverse navigation and ordinary specialization consequences. For a
-   type, apply all domain restrictions in §2.1 before its predicate.
+   inverse navigation and ordinary specialization consequences subject
+   to §2.11. For a type, apply all domain restrictions in §2.1. Where
+   §8.3.1 applies, compute `U` from independent inputs before evaluating
+   the guarded associations. Keep witness pairs out of the link indexes.
    For a relation, include exactly the pairs in the two domains that
    satisfy its predicate. An implementation may join the participants
-   through a common witness instead of enumerating every pair. Preserve
+   through a common witness instead of enumerating every pair. For
+   §2.13, union the oriented pairs after computing all contributors.
+   Retain the contributing ends for each pair so an overlap disagreement
+   can identify the receiver, ends and differences (§2.12). Preserve
    the original asserted facts for endpoint and contradiction checks.
    Evaluate one definition for both inverse orientations, reversing
    pairs as appropriate. An auxiliary can be expanded or cached with
@@ -2311,10 +2703,17 @@ checks on the result.
    order rules, including memberships obtained through definitions.
    For each type introduced in a state, use this same relation to
    [check higher-order membership](instances-extension.md#34-when-a-state-may-introduce-a-type).
+   Check the required ultimate sortals and common subtype memberships
+   after all contributions and independent consequences are available.
    Check the claims from step 1 and the obligations from step 2. Check
    endpoint types, multiplicities, specialization, `subsets`, `redefines`,
    grounding conditions, generalization sets and the remaining structural
-   rules. Include bounds on computed `@instantiation` pairs.
+   rules. Include bounds on computed `@instantiation` pairs. For §8.3.1
+   recheck the original membership condition against the completed
+   relation. For each required individual outside `U`, report the
+   original endpoint violation, identifying the requiring link and
+   the failed candidate restriction or missing qualifying path.
+   A failed check cannot authorize further membership or links.
 5. Evaluate class and package invariants on the completed interpretation.
    Report the receiver or binding and the values that explain a failure.
 
@@ -2335,7 +2734,8 @@ establish absence in the world.
 The initial implementation checks the form of definitions (§8.7)
 and verifies states. Keep two further questions separate.
 
-- **Temporal verification** compares successive states. For example,
+- **Temporal verification** uses states, transitions and evidence
+  of earlier qualification. For example,
   removing a graduation from a surviving person's `addOnly graduations`
   violates the flag. If it was their only graduation, losing the
   resulting `Graduate` membership also violates historical persistence.
@@ -2343,6 +2743,16 @@ and verifies states. Keep two further questions separate.
 - **Modal verification** concerns possibilities. Observing an employee
   remain employed throughout a history cannot establish whether that
   person could have ceased to be an employee while continuing to exist.
+
+In a [history](temporal-integration.md#4-temporal-interpretation), use
+a fixed domain of identities and evaluate typed quantifiers over the
+selected instant's extensions. A bound variable still denotes one
+entity after it leaves the state. Translating it to the empty set
+would make inclusion vacuously true. Use a single relation extension
+for navigation, inverse lookup, application and applicable bounds.
+Preserve settled event participants, including computed ones, even
+when current endpoint populations shrink. Other cases such as an
+ordinary loan follow their current grounds.
 
 Neither a temporal expression language nor a general temporal or modal
 verifier is part of the initial implementation (§13).
@@ -2368,6 +2778,18 @@ claims separate. A merge with the original graph before checking would
 let a false claim verify itself. Use SHACL-SPARQL constraints for the
 concrete checks, including package invariants even when there are no
 class instances.
+
+For §8.3.1 use local query bindings or private intermediate relations
+for witnesses. Compute membership before emitting the guarded pairs.
+Retain all asserted endpoint evidence for the checks. A witness alone
+must never appear as an association triple.
+
+For a covering union, construct general pairs from computed specialized
+pairs in the selected orientations. Check exact redefinition on each
+applicable domain, including overlaps. Keep asserted general pairs out
+of that computation. In the accumulated ontology retain the sound
+subproperty inclusions. These express only the direction from each
+specialization to the general relation.
 
 For `@instantiation`, implement the correspondence in §9.2 in both
 directions before checking bounds. The existing [gUFO mapping,
@@ -2453,7 +2875,8 @@ With only the invariant, an interpretation in which she is outside
 excludes every such interpretation. The endpoint axioms in §7.6
 would also exclude it.
 
-For a type `C` with candidate domain `D` and predicate `P`, a relation
+For a standalone interpretation, given a type `C` with candidate domain
+`D` and predicate `P`, a relation
 `R` from `A` to `B` with predicate `Q`, and an attribute `F` on `O` with
 value expression `V`, require the following equivalences.
 
@@ -2479,6 +2902,13 @@ assertions about defined types as axioms alongside their equivalences.
 Enforce the inclusions and receiver-specific equalities in §2.12.
 These requirements describe the intended semantics for a future
 verifier. State evaluation requires no search over interpretations.
+
+For modal verification, require possible instantiation for every type
+and the witnesses specified by the [generalization set defaults](language-design.md#possibility-and-the-defaults).
+Incompleteness requires a possible gap. Overlap requires a possible
+shared instance. Neither a single population nor one history must
+contain all these witnesses. Rejecting a direct structural contradiction
+requires no general proof procedure.
 
 Distinguish a violation in a supplied population from a counterexample
 found by searching possible populations. Report the witnesses and, for
@@ -2520,7 +2950,7 @@ models separately from the proposed syntax.
 | `p.instances` with `p` statically an individual of a first-order class | `expression-type-mismatch` |
 | Classifier definition with `iff` | Exact membership equivalence over the candidate domain |
 | `TeachingAssistant` in §2.1 with a teaching assignment, only one required supertype and no claim of membership | Outside the domain. A candidate with both supertypes and the assignment qualifies |
-| Root `Agent` in §2.1 | Test every functional complex. Exactly those instantiating `Person` or `Organization` qualify |
+| `Agent` in §2.1 | Test the functional complexes in SocialEntity. Exactly those instantiating Person or Organization qualify |
 | Root category `of functional-complexes, events` | Both natures supply candidates. A quality is outside the domain |
 | `iff` after `derivedFrom` and before a body containing an invariant | Both apply. The explicit predicate supplies the definition |
 | `iff some parent+ {}` | Closure ends the predicate. The braces delimit an empty class body |
@@ -2545,7 +2975,7 @@ models separately from the proposed syntax.
 | Defined type over asserted mediation | No spurious computational cycle |
 | Cyclic definitions | Dependency error |
 | `role Leader specializes Person iff some p: Person \| p.manager = self` | Accepted. Enumerating `Person` does not depend on `Leader` |
-| A positive cycle, including one through an `inverseOf` reference | `definition-cycle`. No fixed point is chosen |
+| A positive cycle remaining after §8.3.1, including one through an `inverseOf` reference | `definition-cycle`. No fixed point is chosen |
 | `unit.parent+` versus `unit.(parent.parent)+` | The first repeats a single step. Reject the second. A named end of a defined relation may be repeated |
 | Defined association multiplicity violation | Verification counterexample |
 | User-defined end named `instances` | `builtin-navigation-name-reused` error |
@@ -2591,12 +3021,12 @@ models separately from the proposed syntax.
 | Explicit `iff` beside an elaborating `derivedFrom` | The explicit definition replaces the elaboration |
 | Written multiplicity disjoint from the derived one | Error, as `material-cardinality-mismatch` today |
 | Derived multiplicity of `employments.employer` | Composition of the two mediations' bounds |
-| `(instanceOf CarModel, ProductType)` | `.types` contains both |
+| `(instanceOf CarModel, ProductType)` in §3.1.1 | `.types` contains both and CatalogType. CarModel supplies identity |
 | `instanceOf` listing a type and one of its supertypes | `instance-of-redundant` warning, removal offered |
 | `subkind ElectricCarModel specializes CarModel iff …` | Candidates are `CarModel`'s instances |
 | `self` in a defined type's `iff` | Typed as the classifier being defined. Its ends and its supertypes' ends resolve |
 | `Worker iff some (employments + contracts)` with `Worker`-typed mediations | Membership computed from the asserted tuples. No cycle |
-| A defined type's `iff` reading a defined member of the same classifier | `definition-cycle` |
+| A defined type's `iff` reading a defined attribute of that same classifier | `definition-cycle` |
 | `name: derived number` (former flag) | `legacy-derived-flag` warning. Flag removal offered, not batch-safe |
 | `total: number = …` | Defined attribute |
 | `total: number` | Attribute constrained by its type and multiplicity alone |
@@ -2688,7 +3118,7 @@ models separately from the proposed syntax.
 | Defined end over a stable domain with only `const` steps | Implied `const` |
 | `const` written on a defined end over mutable steps | `definition-flag-not-implied` (hint) |
 | `kind … iff …` | `ultimate-sortal-with-definition` |
-| `@mediation` with a relation predicate | `relation-definition-not-allowed` |
+| `@characterization` with a relation predicate | `relation-definition-not-allowed` |
 | `relation Person [*] -- exceedsAge -- [*] number` with `exceedsAge(p, n) iff n > p.age` | `relation-definition-over-datatype` |
 | `subkind … iff some employments` | `rigid-definition-reads-mutable` |
 | `role … iff powertrain = electric`, `powertrain` `const` | `anti-rigid-definition-immutable` and `role-definition-intrinsic`. Offer legal stereotype changes |
@@ -2772,10 +3202,57 @@ axioms. Allow the source locations to differ.
 | A rigid definition reads a mutable value through `let` | Same diagnostic as the expanded formula. Attribute the read to its source |
 | Local, reusable and expanded forms of `sharesStyleWith` | Identical ordered pairs. No auxiliary terms in the exported ontology |
 
+### 11.7 Defined mediations, participations and covering redefinitions
+
+| Test | Expected result |
+|---|---|
+| §7.7 with the exchange state in the instances extension | Accept both mediation predicates. Compute two partners per pair and per agreement, with six distinct general pairs |
+| One position pair with the same bearer and counterparty on both positions | Only one distinct partner. Report `multiplicity-violated` |
+| Pairs binding Ana and Bo, then Bo and Cy, with mirrored positions | Both pairs meet their bounds. The agreement has three partners and violates its bound |
+| One defined mediation reads a mutable step to determine a written `const` end | `definition-flag-not-implied` unless stability is otherwise established |
+| §2.7.1 with the two selected mediations independently defined | Compute both before the material relation. Keep the shared witness requirement |
+| §7.8 with four legs and three distinct runners | Three `ranIn` pairs for the relay. All three people qualify as `RelayRunner` |
+| Remove `complete` in §7.7, even with all relators covered in the state | No union. Supply `mediates` independently and check redefinitions |
+| Keep `complete` but replace one redefinition with subsetting or specialization alone | No union, even with equal multiplicities. Check inclusion |
+| One specific has only an ordinary redefining relation | No union from that set. The general relation remains ordinary absent another definition |
+| A complete set permits overlap and two applicable ends both yield Ana | One pair for that receiver and Ana |
+| The overlapping ends yield Ana and Bo respectively | `redefinition-violated` even if the union meets the general bound |
+| A receiver falls outside every specific in a declared complete set | Coverage violation even if the general lower bound is zero |
+| A contributing association is defined on its inverse | Reverse pairs before union. Both navigations agree |
+| Two covers qualify in the same round | One union independent of declaration order. Deduplicate pairs and check every redefinition |
+| A contributing relation itself needs a covering union | Select the inner union first. Compute it before the outer union |
+| A complete phase partition selects different fixed targets for a general end declared `const` | The changing classifications prevent inferring `const`. Retain the flag and report `definition-flag-not-implied` |
+| A partner belongs to both pairs in §7.7 | Two partners per relator, three distinct relators in that partner's inverse navigation |
+| The general association has its own explicit predicate | Compute it independently and check each equality. No duplicate definition |
+| A contributor reads `g.pairs.partners` in §7.7 | `definition-cycle` through the union |
+| Replace the role predicate in §7.7 with `some mediatedBy` | §8.3.1 applies. Compute the same six tuples as for the original sale |
+| A supplied general tuple lies outside the computed union | `tuple-contradicts-definition` in native and snapshot evaluation |
+
+### 11.8 Endpoint dependencies
+
+Use the alternative role definition of §7.7. Apply each change
+independently. Require the same static decision with an empty state.
+
+| Test | Expected result |
+|---|---|
+| Read the same association through an inverse declaration or an expanded auxiliary | Same proof and orientation. The candidate remains the guarded individual |
+| In an unstereotyped example, transpose the declaration, predicate and ends so the candidate is the source | Use the domain projection in the original orientation. Restore source-to-target order for the computed tuples |
+| Widen only `counterparty` to `Person` | `definition-cycle` naming the unproved path, even if the mirror invariant holds |
+| A path goes through a required partner to a different person | The intermediate endpoint proves nothing about the final one. Report `definition-cycle` |
+| Add an explicit `AgreementPartner(a)` test inside the pair predicate through a helper | `definition-cycle` including the helper. The explicit read remains after removing the implicit endpoint test |
+| Replace `some mediatedBy` with `no mediatedBy` or `#mediatedBy > 0` | `definition-cycle`. Neither form qualifies for the syntactic rule |
+| Use the general `partners` in the agreement predicate | The association cycle survives factoring out the endpoint. Report `definition-cycle` |
+| An independent disjunct `B` occurs as a filter on the final individual in an otherwise unproved branch | Accept that branch. Test all the others separately |
+| A required individual is outside one direct supertype of the candidate | Report the raw endpoint violation. Preserve the evidence even though the guarded pair is absent |
+| Only the guard excludes a noncandidate reached by a branch justified by `B` | No tuple for that individual in either navigation, native results or snapshot triples |
+| A membership or mediation claim offers the only support for an unproved branch | The claim cannot discharge the proof. Report `definition-cycle` |
+
 ## 12. Implementation roadmap
 
-Use two entry points over shared grammar fragments and a single semantic
-model (§1.4). Keep source locations through resolution and substitution.
+Use two entry points for embedded and standalone axioms over shared
+grammar fragments and a single semantic model (§1.4). Share the
+expression grammar with state facts and queries. Keep source locations
+through resolution and substitution.
 An adapter supplies structural declarations to the same Tonto checks
 whether the author works in a text editor or a graphical modeler.
 
@@ -2791,14 +3268,18 @@ whether the author works in a text editor or a graphical modeler.
    specialization principles, mediation selection and interval logic.
    Give each diagnostic a `tonto rules` entry and a worked example.
 3. Normalize inverse declarations before checking duplicates. Resolve
-   auxiliary dependencies, elaborate grounds and instantiation
-   restrictions, and construct the graph. Test cycles, candidate
-   evidence, inherited paths, flags and phase partitions.
+   auxiliary dependencies, elaborate grounds, instantiation restrictions
+   and covering redefinitions, and construct the graph. Apply §8.3.1
+   and test remaining cycles, candidate evidence, inherited paths,
+   flags and phase partitions.
 4. Build the state evaluator and compare computed extensions and
    violations against §11, including multi-level cases and equivalent
-   embedded and standalone forms (§§11.5–11.6).
-   Keep cases about entailment from partial information separate for
-   future verifier translations.
+   embedded and standalone forms (§§11.5–11.6), and the defined
+   associations, covering redefinitions and endpoint cases in §§11.7–11.8.
+   Include the [classification and enumeration cases](instances-extension.md#62-classification-and-enumeration).
+   The [Datalog examples](datalog-semantics.md) exercise individual
+   translations. Keep cases about entailment from partial information
+   separate for future verifier translations.
 5. Extend the gUFO export and test the snapshot layer separately from
    the accumulated ontology. Check that an OWL property chain alone
    never counts as verification of an exact association.
@@ -2818,4 +3299,4 @@ sections apply until these questions are resolved.
 | Sequences | What expressions could determine order as well as membership for an `ordered` attribute? |
 | Temporal arithmetic | How should durations, calendar units and elapsed time interact with temporal values? |
 | Recursion | Would explicit fixed-point operators be useful beyond single-step closure? What semantics and restrictions would they require? |
-| Temporal and modal verification | How should a future verifier represent successive instants, continuing existence and alternative possibilities? Which commitments require each (§9.6)? |
+| Temporal and modal verification | Implement the [history semantics](temporal-integration.md#4-temporal-interpretation) separately from state evaluation. Resolve bounds on retained classifications. Defer general satisfiability, necessary coverage and reasoning over alternative histories. |
