@@ -1,5 +1,7 @@
 import { collection, evaluate, formula, kindOf, mismatch, render, values, type Result, type Values } from './expressions.js';
 import { Population } from './population.js';
+import { endpointPlans, witnesses, type EndpointPlan } from './endpoints.js';
+import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { schemaFor, type Schema, type Slot } from './schema.js';
 import { fail, parseInput, parseQuery, StateError, type Definition, type Expression, type Location, type StateDiagnostic } from './syntax.js';
 
@@ -12,6 +14,7 @@ export interface StateRequest {
 
 export interface StateResult {
     diagnostics: StateDiagnostic[];
+    warnings?: StateDiagnostic[];
     answers: { query: string; result: string }[];
 }
 
@@ -20,20 +23,33 @@ const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 class Evaluator {
     private readonly active = new Set<Definition>();
     private readonly done = new Set<Definition>();
+    private readonly building = new Set<Slot>();
+    private readonly built = new Set<Slot>();
 
-    constructor(private readonly schema: Schema, private readonly population: Population) {}
+    constructor(private readonly schema: Schema, private readonly population: Population,
+        private readonly plans: Map<Definition, EndpointPlan>) {}
+
+    private candidates(owner: string): string[] {
+        const parents = getDirectGeneralizations(this.schema.classes.get(owner)!);
+        const domains = parents.map(parent => new Set(this.instances(parent.name)));
+        return [...domains[0]].filter(x => domains.every(domain => domain.has(x)));
+    }
 
     private compute(def: Definition, owner: string, slot?: Slot): void {
         if (this.done.has(def)) return;
         if (this.active.has(def)) fail(def.at, 'definition-cycle', `Circular definition of ${def.name}.`);
         this.active.add(def);
-        const type = this.schema.classes.get(owner)!;
-        const parents = type.specializes.map(p => p.ref!.name);
-        const candidates = slot ? this.instances(owner) :
-            this.instances(parents[0]).filter(x => parents.slice(1).every(p => this.instances(p).includes(x)));
+        const candidates = slot ? this.instances(owner) : this.candidates(owner);
+        const plan = this.plans.get(def);
+        const reached = plan && witnesses(plan, this.population);
         // Resolve names and check the body even for an empty candidate domain.
         for (const entity of candidates.length ? candidates : [undefined]) {
-            const self = values('entity', entity ? [entity] : [], this.schema.lineage.get(owner), true);
+            const self = this.self(owner, entity);
+            if (plan) {
+                const alternative = plan.alternative && formula(def.at, this.run(plan.alternative, self, def.parameter));
+                if (entity && (alternative || reached!.has(entity))) this.population.types.get(entity)!.add(owner);
+                continue;
+            }
             const value = this.run(def.body, self, def.parameter);
             if (slot) {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
@@ -54,29 +70,88 @@ class Evaluator {
         return this.population.instances(name);
     }
 
-    private navigate(at: Location, subject: Values, name: string): Values {
+    private computeRelation(end: Slot): void {
+        const slot = end.forward;
+        if (this.built.has(slot)) return;
+        if (this.building.has(slot)) {
+            const path = [...this.building, slot].map(s => s.relation!.name ?? s.name ?? s.target);
+            fail(slot.predicate?.at ?? this.schema.locations.get(slot.owner)!, 'definition-cycle',
+                `Circular relation definitions through ${path.join(' → ')}.`);
+        }
+        this.building.add(slot);
+        if (slot.predicate) {
+            const def = slot.predicate;
+            const left = this.instances(slot.owner), right = this.instances(slot.target);
+            // Check the expression once even if the product is empty.
+            const test = (a?: string, b?: string) => {
+                const bindings = new Map([[def.parameter!, this.self(slot.owner, a)], [def.second!, this.self(slot.target, b)]]);
+                const holds = formula(def.at, this.run(def.body, undefined, undefined, bindings));
+                if (holds && a && b) slot.link(a, b);
+            };
+            if (!left.length || !right.length) test();
+            else for (const a of left) for (const b of right) test(a, b);
+        } else if (slot.relation!.stereotype === 'material') {
+            this.population.derive(slot, mediation => this.computeRelation(mediation));
+        } else {
+            // A computed specific cannot populate an ordinary general.
+            // Without a cover, check those inclusions independently (§2.11).
+            const branches = slot.cover ?? (slot.defined ? [] : [...slot.specifics].filter(s => !s.defined));
+            for (const branch of branches) {
+                this.computeRelation(branch);
+                for (const [x, ys] of branch.data) for (const y of ys) slot.link(x, y);
+            }
+        }
+        this.building.delete(slot);
+        this.built.add(slot);
+    }
+
+    private self(owner: string, entity?: string): Values {
+        return values('entity', entity ? [entity] : [], [this.schema.receiver(this.schema.lineage.get(owner)!)], true);
+    }
+
+    private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values {
         if (subject.kind !== 'entity') mismatch(at, `${name} requires an entity.`);
+        if (closure) {
+            const result = this.navigate(at, subject, name);
+            // Specialization is already transitive. For instantiation,
+            // every new member of the set is another step to explore.
+            if (name === 'instances' || name === 'types') {
+                for (const x of result.items) {
+                    if (!this.schema.classes.has(x)) continue;
+                    const next = name === 'instances' ? this.instances(x) : this.population.types.get(x)!;
+                    for (const item of next) result.items.add(item);
+                }
+                if (name === 'instances') result.alternatives = [{ types: new Set() }];
+            }
+            if (closure === '*') {
+                for (const x of subject.items) result.items.add(x);
+                result.alternatives.push(...subject.alternatives);
+            }
+            return result;
+        }
         const receivers = [...subject.items];
         if (name === 'types') {
             for (const def of this.schema.definitions.values()) this.compute(def, def.name);
-            return values('entity', receivers.flatMap(x => [...this.population.types.get(x)!]));
+            return values('entity', receivers.flatMap(x => [...this.population.types.get(x)!]), [{ types: new Set(), bases: new Set() }]);
         }
         if (navigation.includes(name)) {
-            for (const x of receivers) {
-                if (!this.schema.classes.has(x)) mismatch(at, `${x} is not a classifier.`);
-            }
+            const bases = subject.alternatives.map(r => r.bases ?? mismatch(at, `${name} requires classifiers.`));
             if (name === 'instances') {
-                const types = receivers.flatMap(x => [...this.schema.lineage.get(x)!]);
-                return values('entity', receivers.flatMap(x => this.instances(x)), types);
+                return values('entity', receivers.flatMap(x => this.instances(x)), bases.map(b => this.schema.receiver(b)));
             }
             const classes = [...this.schema.classes.keys()];
             return values('entity', receivers.flatMap(x => classes.filter(y => x !== y &&
-                (name === 'supertypes' ? this.schema.lineage.get(x)!.has(y) : this.schema.lineage.get(y)!.has(x)))));
+                (name === 'supertypes' ? this.schema.lineage.get(x)!.has(y) : this.schema.lineage.get(y)!.has(x)))),
+                bases.map(b => ({ types: new Set(), bases: name === 'subtypes' ? b : new Set() })));
         }
-        const slot = this.schema.member(at, subject.types, name);
+        const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name)));
+        const [slot] = members;
+        if (members.size !== 1) fail(at, 'unresolved-member', `Expected one declaration of ${name} across receiver alternatives.`);
         if (slot.equation) this.compute(slot.equation, slot.owner, slot);
+        if (slot.relation) this.computeRelation(slot);
         const items = receivers.flatMap(x => [...slot.read(x)]);
-        return values(slot.kind, items, this.schema.lineage.get(slot.target), subject.single && slot.bounds.upper === 1);
+        const alternatives = slot.relation ? [this.schema.receiver(this.schema.lineage.get(slot.target)!)] : [];
+        return values(slot.kind, items, alternatives, subject.single && slot.bounds.upper === 1);
     }
 
     private predicate(at: Location, name: string, args: Values[]): boolean {
@@ -86,42 +161,56 @@ class Evaluator {
         }
         const [left, right] = args.map(a => [...a.items][0]);
         if (args.length === 1) {
-            const type = this.schema.classifier(at, name);
-            if (left && type.stereotype === 'type' && !this.schema.classes.has(left)) {
-                mismatch(at, `${name} classifies types, but ${left} is an individual.`);
+            this.schema.classifier(at, name);
+            if (left && !this.schema.acceptsLevel(name, this.schema.classes.has(left))) {
+                mismatch(at, `${name} cannot classify ${left} at this level.`);
             }
             return this.instances(name).includes(left);
         }
         if (args.length !== 2) mismatch(at, 'Expected one or two arguments.');
-        return this.schema.association(at, name).read(left).has(right);
+        const slot = this.schema.association(at, name);
+        this.computeRelation(slot);
+        return slot.read(left).has(right);
     }
 
-    run(expr: Expression, self?: Values, parameter?: string): Result {
+    run(expr: Expression, self?: Values, parameter?: string, bindings?: Map<string, Values>): Result {
         return evaluate(expr, {
             atom: (at, name) => {
+                if (bindings?.has(name)) return bindings.get(name)!;
                 const kind = kindOf(name);
                 if (kind !== 'entity') return values(kind, [name], [], true);
                 if (self && name === (parameter ?? 'self')) return self;
                 if (self && !parameter && (navigation.includes(name) ||
-                    this.schema.slots.some(s => s.name === name && self.types.has(s.owner)))) {
+                    this.schema.slots.some(s => s.name === name && self.alternatives[0].types.has(s.owner)))) {
                     return this.navigate(at, self, name);
                 }
                 this.schema.entity(at, name);
-                return values('entity', [name], this.population.types.get(name), true);
+                return values('entity', [name], [this.schema.receiver(this.population.types.get(name)!, name)], true);
             },
-            navigate: (at, subject, name) => this.navigate(at, subject, name),
+            navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure),
             predicate: (at, name, args) => this.predicate(at, name, args)
         });
     }
 
-    check(): void {
+    check(): StateDiagnostic[] {
         for (const [name, def] of this.schema.definitions) this.compute(def, name);
+        for (const slot of this.schema.relations) this.computeRelation(slot);
+        // Recheck the original predicate over the final, guarded links.
+        for (const def of this.plans.keys()) {
+            for (const x of this.candidates(def.name)) {
+                const holds = formula(def.at, this.run(def.body, this.self(def.name, x), def.parameter));
+                if (holds !== this.population.has(x, def.name)) {
+                    fail(def.at, 'membership-contradicts-definition', `${def.name}(${x}) disagrees with its computed links.`);
+                }
+            }
+        }
         for (const slot of this.schema.slots) if (slot.equation) this.compute(slot.equation, slot.owner, slot);
-        this.population.check();
+        const issues = this.population.check();
+        if (issues.length) return issues;
         for (const { owner, body, name, at } of this.schema.invariants) {
             const domain = owner ? this.instances(owner) : [];
             for (const entity of domain.length ? domain : [undefined]) {
-                const self = owner ? values('entity', entity ? [entity] : [], this.schema.lineage.get(owner), true) : undefined;
+                const self = owner ? this.self(owner, entity) : undefined;
                 const holds = formula(at, this.run(body, self));
                 if (!holds && (!owner || entity)) {
                     const detail = body.op === '=' ? ` Found ${render(this.run(body.args[0], self))}, expected ${render(this.run(body.args[1], self))}.` : '';
@@ -129,11 +218,13 @@ class Evaluator {
                 }
             }
         }
+        return [];
     }
 }
 
 /** Evaluate one complete standalone state in a fresh, isolated workspace. */
 export async function evaluateState(request: StateRequest): Promise<StateResult> {
+    let notices: Pick<StateResult, 'warnings'> = {};
     try {
         const ontology = parseInput('ontology', request.ontology);
         const axioms = parseInput('axioms', request.axioms ?? '');
@@ -142,15 +233,19 @@ export async function evaluateState(request: StateRequest): Promise<StateResult>
             fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${ontology.ontology}.`);
         }
         const schema = await schemaFor(ontology, state, axioms);
+        const warnings = schema.warnings();
+        if (warnings.length) notices = { warnings };
+        const plans = endpointPlans(schema);
         const population = new Population(schema, [...ontology.facts, ...axioms.facts, ...state.facts]);
-        const evaluator = new Evaluator(schema, population);
-        evaluator.check();
+        const evaluator = new Evaluator(schema, population, plans);
+        const issues = evaluator.check();
+        if (issues.length) return { diagnostics: issues, answers: [], ...notices };
         const answers = (request.queries ?? []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index)))
         }));
-        return { diagnostics: [], answers };
+        return { diagnostics: [], answers, ...notices };
     } catch (error) {
-        if (error instanceof StateError) return { diagnostics: [error.diagnostic], answers: [] };
+        if (error instanceof StateError) return { diagnostics: [error.diagnostic], answers: [], ...notices };
         throw error;
     }
 }

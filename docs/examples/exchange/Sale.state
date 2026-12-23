@@ -1,0 +1,33 @@
+state Sale of exchange {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+
+    individual delivery instanceOf Commitment {
+        bearer = Ana
+        counterparty = Bo
+    }
+    individual deliveryClaim instanceOf Claim {
+        bearer = Bo
+        counterparty = Ana
+    }
+    individual payment instanceOf Commitment {
+        bearer = Bo
+        counterparty = Ana
+    }
+    individual paymentClaim instanceOf Claim {
+        bearer = Ana
+        counterparty = Bo
+    }
+
+    individual goods instanceOf EconomicPositionPair {
+        commitment = delivery
+        claim = deliveryClaim
+    }
+    individual price instanceOf EconomicPositionPair {
+        commitment = payment
+        claim = paymentClaim
+    }
+    individual sale instanceOf EconomicAgreement {
+        pairs = {goods, price}
+    }
+}

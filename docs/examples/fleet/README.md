@@ -49,8 +49,9 @@ context BikeStyle {
 ```
 
 Omit queries to check the state alone. Use `--json` for structured
-output. Exit status 0 includes false queries. Status 1 reports the
-first error and returns no answers. Status 2 indicates a usage or
+output. Exit status 0 includes false queries. Status 1 reports errors
+and returns no answers. Endpoint and multiplicity failures can appear
+together. Status 2 indicates a usage or
 file error. The `tonto-language` API exposes the same operation as
 `evaluateState({ ontology, state, axioms, queries })` with source strings
 and an array of query strings. Each answer pairs the query with its
@@ -65,21 +66,32 @@ publication tools still use the structural language.
 
 - Use unqualified names, named individuals, state-local classifier
   headers, ordinary links and exact member facts. The preview checks
-  ultimate sortals, association and attribute bounds, and claims about
-  computed results. It reports structural errors and omits structural
-  warnings.
+  ultimate sortals, classifier generalization sets, association and
+  attribute bounds, and claims about computed results.
+- Explore [power types and classifier identity](../transport/README.md).
+  The four built-in navigation steps accept `+` and `*`. A declared
+  base lets the evaluator check paths like `CarModel.instances.instances.vin`
+  even when there are no cars. For each `type` without a declared or
+  inherited base, `evaluate` emits a warning on stderr or in the JSON
+  `warnings` array. Other structural warnings remain outside the preview.
 - Define roles or phases over declared supertypes with `iff`. Use
   attribute equations, named invariants, and contexts. The fleet uses
   one instantiation association and a material relation grounded in
   one relator with a distinct mediation to each endpoint.
+- Try [the economic agreement](../exchange/README.md) for binary
+  relation definitions, specialization and covering redefinitions.
+  For a role defined through a computed end, the preview recognizes
+  the exchange's positive paths and unions ending in ordinary links
+  that require that role. Other forms of the endpoint rule, including
+  proofs through conjunctive filters, remain outside this subset.
 - Query names, literals, sets, paths, membership and relation predicates,
   counts, comparisons and Boolean combinations. Attributes support
   `number`, `string` and `boolean`. Decimal comparisons are exact.
 
-This is a first implementation of the
-[fleet scenario](../../instances-extension.md#1-a-fleet-and-one-of-its-states).
-It does not implement the full static or multi-level semantics. Examples
-outside its scope include imports, generalization sets, power types,
-relation definitions written with `iff`, recursive definitions, general
-path closure, arithmetic, quantifiers, temporal histories and reasoning
-over incomplete information.
+The preview covers the [fleet scenario](../../instances-extension.md#1-a-fleet-and-one-of-its-states)
+and selected multi-level cases. It can infer a unique eligible common
+subtype or ultimate sortal. It does not search for models. Imports,
+relation generalization sets, explicit inverse declarations, unresolved
+recursive definitions, general path closure, arithmetic, quantifiers,
+temporal histories and reasoning over incomplete information remain
+outside its scope.

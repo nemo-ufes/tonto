@@ -59,6 +59,16 @@ describe('the command-line interface', () => {
         expect(invalid.out).toBe('');
     });
 
+    test('evaluate warns about a missing base without failing valid queries', async () => {
+        const dir = project('ontology cars\ntype CarModel');
+        const state = join(dir, 'S.state');
+        writeFileSync(state, 'state S of cars {}');
+        const result = await tonto('evaluate', join(dir, 'model.tonto'), state, '--query=CarModel.instances.instances');
+        expect(result.code).toBe(0);
+        expect(result.err).toContain(':2:6 warning [higher-order-type-without-base]');
+        expect(result.out).toBe('CarModel.instances.instances = {}\n');
+    });
+
     test('publication checking/export and explicit fetch are available without network dependencies', async () => {
         const directory = project('/// @namespace https://example.org/people#\nontology people\nkind Person');
         const fetched = await tonto('fetch', directory, `--workspace=${directory}`, '--publication', '--json');

@@ -76,9 +76,12 @@ describe('the fleet in instances-extension §1', () => {
 
     test('violated bounds report the witnesses', async () => {
         const changed = withFact('individual L2 instanceOf Loan { borrower = Bo bike = bike17 }');
-        const diagnostic = await invalid({ state: changed }, 'multiplicity-violated');
-        expect(diagnostic.message).toMatch(/bike17\.loan.*L1, L2/);
-        expect(diagnostic).toMatchObject({ source: 'state', line: 6 });
+        const result = await evaluateState({ ontology, state: changed, queries });
+        expect(result.answers).toEqual([]);
+        expect(result.diagnostics).toMatchObject([
+            { code: 'multiplicity-violated', source: 'state', line: 6, message: expect.stringMatching(/bike17\.loan.*L1, L2/) },
+            { code: 'multiplicity-violated', source: 'state', line: 6, message: expect.stringMatching(/bike17\.borrower.*Ana, Bo/) }
+        ]);
         const styles = await invalid({ state: withFact('RoadBike(bike17)') }, 'multiplicity-violated');
         expect(styles.message).toMatch(/bike17\.style.*MountainBike.*RoadBike/);
     });

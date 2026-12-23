@@ -1,18 +1,32 @@
 import { fail, type Expression, type Location } from './syntax.js';
 
 export type Kind = 'entity' | 'string' | 'number' | 'empty' | 'boolean';
+// A union preserves alternatives. An intersection combines the guarantees
+// on each alternative. Neither depends on which receivers happen to exist.
+export interface Receiver {
+    types: Set<string>;
+    // An empty set establishes classifierhood without a known base.
+    bases?: Set<string>;
+}
+
 export interface Values {
     kind: Kind;
     items: Set<string>;
-    // Declared receiver types survive navigation through empty sets.
-    types: Set<string>;
+    alternatives: Receiver[];
     single: boolean;
 }
 
 export type Result = Values | boolean;
 
-export function values(kind: Kind, items: Iterable<string>, types: Iterable<string> = [], single = false): Values {
-    return { kind, items: new Set(items), types: new Set(types), single };
+export function values(kind: Kind, items: Iterable<string>, alternatives: Receiver[] = [], single = false): Values {
+    return { kind, items: new Set(items), alternatives, single };
+}
+
+function intersection(left: Receiver[], right: Receiver[]): Receiver[] {
+    return left.flatMap(a => right.map(b => ({
+        types: new Set([...a.types, ...b.types]),
+        bases: a.bases || b.bases ? new Set([...a.bases ?? [], ...b.bases ?? []]) : undefined
+    })));
 }
 
 export function kindOf(value: string): Kind {
@@ -60,7 +74,7 @@ function compareNumbers(a: string, b: string): number {
 
 export interface Scope {
     atom(at: Location, name: string): Values;
-    navigate(at: Location, subject: Values, name: string): Values;
+    navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
     predicate(at: Location, name: string, args: Values[]): boolean;
 }
 
@@ -75,7 +89,7 @@ export function evaluate(expr: Expression, scope: Scope): Result {
     }
     const sets = args.map(arg => collection(at, arg));
     const [left, right] = sets;
-    if (op === '.') return scope.navigate(at, left, name!);
+    if (op === '.') return scope.navigate(at, left, name!, expr.closure);
     if (op === 'predicate') return scope.predicate(at, name!, sets);
     if (op === 'set') {
         const result = values('empty', [], [], sets.length <= 1);
@@ -83,7 +97,7 @@ export function evaluate(expr: Expression, scope: Scope): Result {
             if (!part.single) fail(at, 'operand-may-be-multivalued', 'Expected a single set entry.');
             result.kind = combine(at, result, part);
             for (const item of part.items) result.items.add(item);
-            for (const type of part.types) result.types.add(type);
+            result.alternatives.push(...part.alternatives);
         }
         return result;
     }
@@ -104,8 +118,8 @@ export function evaluate(expr: Expression, scope: Scope): Result {
         const order = compareNumbers(a[0], b[0]);
         return op === '>' ? order > 0 : op === '<' ? order < 0 : op === '>=' ? order >= 0 : order <= 0;
     }
-    if (op === '&') return values(kind, a.filter(x => right.items.has(x)), [...left.types, ...right.types], left.single || right.single);
+    if (op === '&') return values(kind, a.filter(x => right.items.has(x)), intersection(left.alternatives, right.alternatives), left.single || right.single);
     if (kind === 'number') fail(at, 'unsupported-expression', 'Numeric arithmetic is outside the state preview.');
-    if (op === '-') return values(kind, a.filter(x => !right.items.has(x)), left.types, left.single);
-    return values(kind, [...a, ...b], [...left.types, ...right.types]);
+    if (op === '-') return values(kind, a.filter(x => !right.items.has(x)), left.alternatives, left.single);
+    return values(kind, [...a, ...b], [...left.alternatives, ...right.alternatives]);
 }

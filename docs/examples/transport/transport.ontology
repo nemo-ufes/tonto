@@ -1,0 +1,8 @@
+ontology transport
+
+kind Vehicle
+category VehicleType of types isPowerType
+@instantiation relation Vehicle [*] -- hasType -- [1..*] VehicleType
+
+type VehicleCategory specializes VehicleType
+@instantiation relation Vehicle [*] -- categoryOf -- [*] VehicleCategory

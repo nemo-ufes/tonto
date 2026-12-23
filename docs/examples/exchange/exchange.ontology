@@ -1,0 +1,44 @@
+ontology exchange
+
+kind Person
+role AgreementPartner specializes Person
+    iff some (positionsHeld + positionsOwedTo)
+
+category Position of extrinsic-modes {
+    @characterization (positionsHeld) [*] -- [1] (const bearer) AgreementPartner
+    @externalDependence (positionsOwedTo) [*] -- [1] (const counterparty) AgreementPartner
+}
+
+extrinsicMode Commitment specializes Position
+extrinsicMode Claim specializes Position
+
+category EconomicRelator of relators {
+    @mediation (mediatedBy) [1..*] -- mediates -- [2] (const partners) AgreementPartner
+}
+
+relator EconomicPositionPair specializes EconomicRelator {
+    (const) [1] <>-- [1] (const commitment) Commitment
+    (const) [1] <>-- [1] (const claim) Claim
+
+    @mediation [*] -- mediatesInPair -- [2] (const pairPartners redefines partners)
+        AgreementPartner specializes mediates
+    mediatesInPair(p, a) iff
+        a in (p.commitment.bearer + p.commitment.counterparty
+            + p.claim.bearer + p.claim.counterparty)
+
+    invariant mirrored: claim.bearer = commitment.counterparty
+        and claim.counterparty = commitment.bearer
+}
+
+relator EconomicAgreement specializes EconomicRelator {
+    (const) [1] <>-- [2] (const pairs) EconomicPositionPair
+
+    @mediation [*] -- mediatesInAgreement -- [2] (const agreementPartners redefines partners)
+        AgreementPartner specializes mediates
+    mediatesInAgreement(g, a) iff a in g.pairs.pairPartners
+}
+
+disjoint complete genset EconomicRelators {
+    general EconomicRelator
+    specifics EconomicPositionPair, EconomicAgreement
+}

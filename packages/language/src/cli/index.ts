@@ -778,10 +778,11 @@ async function evaluateCommand(args: string[]): Promise<number> {
     });
     if (json) process.stdout.write(JSON.stringify(result, undefined, 2) + '\n');
     else {
-        for (const d of result.diagnostics) {
+        for (const d of [...result.warnings ?? [], ...result.diagnostics]) {
             const file = d.source === 'ontology' ? files[0] : d.source === 'state' ? files[1]
                 : d.source === 'axioms' ? axioms[0] : d.source;
-            process.stderr.write(`${file}:${d.line}:${d.column} [${d.code}] ${d.message}\n`);
+            const prefix = result.warnings?.includes(d) ? 'warning ' : '';
+            process.stderr.write(`${file}:${d.line}:${d.column} ${prefix}[${d.code}] ${d.message}\n`);
         }
         for (const answer of result.answers) process.stdout.write(`${answer.query} = ${answer.result}\n`);
         if (!queries.length && !result.diagnostics.length) process.stdout.write('State valid.\n');

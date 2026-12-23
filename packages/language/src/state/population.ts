@@ -1,6 +1,6 @@
-import { isUltimateSortal } from '../validation/stereotype-model.js';
 import { findCycle } from '../utils/relation-graph.js';
-import { fail, type Fact, type Location } from './syntax.js';
+import { checkOrders, Identity } from './identity.js';
+import { fail, type Fact, type Location, type StateDiagnostic } from './syntax.js';
 import { kindOf, mismatch } from './expressions.js';
 import type { Schema, Slot } from './schema.js';
 
@@ -16,14 +16,23 @@ interface Claim {
 // definition constrains the result but cannot provide its own witness.
 export class Population {
     readonly types = new Map<string, Set<string>>();
-    private readonly memberships: Extract<Fact, { kind: 'membership' }>[] = [];
+    private readonly memberships: { at: Location; entity: string; type: string; endpoint?: string }[] = [];
     private readonly claims: Claim[] = [];
+    private readonly identity: Identity;
 
     constructor(readonly schema: Schema, facts: Fact[]) {
+        this.identity = new Identity(schema);
         for (const [entity, at] of schema.locations) {
             this.types.set(entity, new Set());
+            for (const t of this.identity.automatic.get(entity) ?? []) this.include(at, entity, t);
             const higher = schema.classes.get(entity)?.instanceOf?.ref;
             if (higher) this.classify(at, entity, higher.name);
+        }
+        for (const group of schema.groups) {
+            if (!group.categorizer) continue;
+            for (const specific of group.specifics) {
+                this.include(schema.locations.get(specific)!, specific, group.categorizer);
+            }
         }
         for (const fact of facts) {
             if (fact.kind === 'membership') this.classify(fact.at, fact.entity, fact.type);
@@ -35,10 +44,14 @@ export class Population {
         // An endpoint supplied elsewhere may establish a receiver's type.
         // Never select an owner just because a spelling is unique.
         let pending = facts.filter(f => f.kind === 'slot');
+        this.inferClassifications();
         while (pending.length) {
             const next = pending.filter(f => {
                 schema.entity(f.at, f.entity);
-                const types = this.types.get(f.entity)!;
+                // An asserted or required classification can resolve a
+                // member, but still has to pass its own definition check.
+                const types = new Set(this.types.get(f.entity)!);
+                for (const claim of this.memberships) if (claim.entity === f.entity) types.add(claim.type);
                 if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return true;
                 this.supply(f.at, schema.member(f.at, types, f.member), f.entity, f.values, f.exact);
                 return false;
@@ -48,6 +61,7 @@ export class Population {
                 fail(at, 'unresolved-member', `No member ${member} on ${entity}.`);
             }
             pending = next;
+            this.inferClassifications();
         }
         for (const r of schema.relations) {
             if (r.relation!.stereotype === 'instantiation') {
@@ -59,7 +73,6 @@ export class Population {
                     for (const t of this.types.get(x)!) if (this.has(t, r.target)) r.link(x, t);
                 }
             }
-            if (r.relation!.stereotype === 'material') this.derive(r);
         }
     }
 
@@ -74,20 +87,35 @@ export class Population {
     private classify(at: Location, entity: string, type: string): void {
         this.schema.entity(at, entity);
         this.schema.classifier(at, type);
+        this.include(at, entity, type);
+    }
+
+    private inferClassifications(): void {
+        for (const [entity, types] of this.types) {
+            let next: string | undefined;
+            while ((next = this.identity.forced(entity, types))) {
+                const before = types.size;
+                this.include(this.schema.locations.get(entity)!, entity, next);
+                // A defined classifier still needs an independent witness.
+                if (types.size === before) break;
+            }
+        }
+    }
+
+    private include(at: Location, entity: string, type: string, endpoint?: string): void {
         for (const parent of this.schema.lineage.get(type)!) {
-            const { stereotype } = this.schema.classes.get(parent)!;
-            if (isUltimateSortal(stereotype) && (stereotype === 'type') !== this.schema.classes.has(entity)) {
+            if (!this.schema.acceptsLevel(parent, this.schema.classes.has(entity))) {
                 fail(at, 'invalid-ultimate-sortal', `${entity} cannot instantiate ${parent} at this level.`);
             }
-            for (const r of this.schema.relations) {
-                if (r.relation!.stereotype !== 'instantiation' || parent !== r.target) continue;
-                if (entity === r.owner || !this.schema.lineage.get(entity)?.has(r.owner)) {
-                    fail(at, entity === r.owner ? 'instance-is-its-own-base' : 'instance-not-specializing-base',
-                        `${entity} must properly specialize ${r.owner} to instantiate ${parent}.`);
+            for (const base of this.schema.bases.get(parent) ?? []) {
+                const power = this.schema.classes.get(parent)!.isPowerType;
+                if ((!power && entity === base) || !this.schema.lineage.get(entity)?.has(base)) {
+                    fail(at, entity === base ? 'instance-is-its-own-base' : 'instance-not-specializing-base',
+                        `${entity} must ${power ? '' : 'properly '}specialize ${base} to instantiate ${parent}.`);
                 }
             }
             if (this.schema.definitions.has(parent)) {
-                this.memberships.push({ kind: 'membership', at, entity, type: parent });
+                this.memberships.push({ at, entity, type: parent, endpoint });
             } else this.types.get(entity)!.add(parent);
         }
     }
@@ -95,13 +123,14 @@ export class Population {
     private supply(at: Location, slot: Slot, subject: string, values: string[], exact: boolean): void {
         this.schema.entity(at, subject);
         const stereotype = slot.relation?.stereotype;
-        const computed = stereotype === 'material' || slot.equation;
+        const computed = slot.defined;
         for (const value of values) {
             if (kindOf(value) !== slot.kind) mismatch(at, `Expected ${slot.target} for ${subject}.${slot.name}.`);
             if (slot.relation) {
                 this.schema.entity(at, value);
-                this.classify(at, subject, slot.owner);
-                this.classify(at, value, slot.target);
+                const endpoint = `${subject}.${slot.name ?? slot.relation.name ?? slot.target} = ${value}`;
+                this.include(at, subject, slot.owner, endpoint);
+                this.include(at, value, slot.target, endpoint);
                 if (stereotype === 'instantiation') {
                     const forward = this.schema.relations.includes(slot);
                     this.classify(at, forward ? subject : value, forward ? value : subject);
@@ -113,7 +142,7 @@ export class Population {
         if (exact || computed) this.claims.push({ at, slot, subject, expected: new Set(values), exact });
     }
 
-    private derive(relation: Slot): void {
+    derive(relation: Slot, compute: (end: Slot) => void): void {
         const ground = relation.relation!.derivedFrom[0].ref!.name;
         const at = this.schema.locations.get(ground)!;
         const path = (type: string) => {
@@ -125,19 +154,18 @@ export class Population {
             return paths[0];
         };
         const left = path(relation.owner), right = path(relation.target);
+        compute(left);
+        compute(right);
         for (const witness of this.instances(ground)) {
             for (const a of left.read(witness)) for (const b of right.read(witness)) relation.link(a, b);
         }
     }
 
-    check(): void {
+    check(): StateDiagnostic[] {
         for (const type of this.schema.classes.values()) {
             const cycle = findCycle(type, c => [...this.types.get(c.name)!].map(t => this.schema.classes.get(t)!));
             if (cycle) fail(this.schema.locations.get(type.name)!, 'instantiation-cycle',
                 `Instantiation cycle through ${[type.name, ...cycle].join(' → ')}.`);
-        }
-        for (const { at, entity, type } of this.memberships) {
-            if (!this.has(entity, type)) fail(at, 'membership-contradicts-definition', `${type}(${entity}) has no witness.`);
         }
         for (const { at, slot, subject, expected, exact } of this.claims) {
             const actual = slot.read(subject);
@@ -145,29 +173,68 @@ export class Population {
             const unexpected = exact ? [...actual].filter(x => !expected.has(x)) : [];
             if (missing.length || unexpected.length) {
                 const name = slot.name ?? slot.relation!.name;
-                fail(at, missing.length && (slot.equation || slot.relation?.stereotype === 'material')
-                    ? 'tuple-contradicts-definition' : 'exact-set-mismatch',
-                `${subject}.${name} is missing {${missing.join(', ')}} and has unexpected {${unexpected.join(', ')}}.`);
+                const code = missing.length && slot.defined ? 'tuple-contradicts-definition' : 'exact-set-mismatch';
+                const differences = [];
+                if (missing.length) differences.push(`is missing {${missing.join(', ')}}`);
+                if (unexpected.length) differences.push(`has unexpected {${unexpected.join(', ')}}`);
+                fail(at, code, `${subject}.${name} ${differences.join(' and ')}.`);
             }
         }
-        for (const [entity, types] of this.types) {
-            const at = this.schema.locations.get(entity)!;
-            const classifier = this.schema.classes.has(entity);
-            if (classifier && at.source === 'ontology' && !types.size) continue;
-            const roots = [...types].filter(t => isUltimateSortal(this.schema.classes.get(t)!.stereotype));
-            if (roots.length !== 1 || classifier !== (this.schema.classes.get(roots[0])!.stereotype === 'type')) {
-                fail(at, 'invalid-ultimate-sortal', `${entity} requires one ${classifier ? 'higher-order ' : ''}ultimate sortal. Found {${roots.join(', ')}}.`);
+        const issues: StateDiagnostic[] = [];
+        for (const { at, entity, type, endpoint } of this.memberships) {
+            if (this.has(entity, type)) continue;
+            const via = endpoint ? `${endpoint} requires ` : '';
+            const def = this.schema.definitions.get(type)!;
+            const path = def.body.op === 'some' ? def.body.args[0].name : undefined;
+            const missing = path ? `No path through ${path} reaches ${entity}.` : 'No independent witness was found.';
+            issues.push({ source: at.source, line: at.line, column: at.column, code: 'membership-contradicts-definition',
+                message: `${via}${type}(${entity}). ${missing}` });
+        }
+        for (const group of this.schema.groups) {
+            const uncovered: string[] = [];
+            for (const x of this.instances(group.general)) {
+                const matches = group.specifics.filter(t => this.has(x, t));
+                if (group.disjoint && matches.length > 1) {
+                    fail(this.schema.locations.get(x)!, 'disjointness-violated',
+                        `${group.name} is disjoint. ${x} instantiates ${matches.join(', ')}.`);
+                }
+                if (group.complete && !matches.length) uncovered.push(x);
+            }
+            if (uncovered.length) {
+                fail(this.schema.locations.get(uncovered[0])!, 'coverage-violated',
+                    `${group.name} is complete. Classify ${uncovered.join(', ')} under ${group.specifics.join(' or ')}.`);
+            }
+        }
+        for (const [entity, types] of this.types) this.identity.check(entity, types);
+        checkOrders(this.schema, this.types);
+        for (const general of this.schema.relations) {
+            for (const specific of general.specifics) {
+                for (const [x, ys] of specific.data) {
+                    for (const y of ys) if (!general.read(x).has(y)) {
+                        fail(this.schema.locations.get(x)!, 'specialization-violated',
+                            `${general.relation!.name ?? general.name} must include (${x}, ${y}).`);
+                    }
+                }
             }
         }
         for (const slot of this.schema.slots) {
             for (const entity of this.instances(slot.owner)) {
                 const set = slot.read(entity);
+                const at = this.schema.locations.get(entity)!;
+                if (slot.redefines) {
+                    const general = slot.redefines.read(entity);
+                    if (general.size !== set.size || [...set].some(y => !general.has(y))) {
+                        fail(at, 'redefinition-violated',
+                            `${entity}.${slot.name} yielded {${[...set].join(', ')}} but ${entity}.${slot.redefines.name} yielded {${[...general].join(', ')}}.`);
+                    }
+                }
                 if (set.size < slot.bounds.lower || set.size > slot.bounds.upper) {
                     const name = slot.name ?? slot.relation?.name ?? slot.target;
-                    fail(this.schema.locations.get(entity)!, 'multiplicity-violated',
-                        `${entity}.${name} requires ${slot.label}, found {${[...set].join(', ')}}.`);
+                    issues.push({ source: at.source, line: at.line, column: at.column, code: 'multiplicity-violated',
+                        message: `${entity}.${name} requires ${slot.label}, found {${[...set].join(', ')}}.` });
                 }
             }
         }
+        return issues;
     }
 }

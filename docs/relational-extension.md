@@ -37,7 +37,8 @@ Worker(p) iff some (p.employments + p.contracts)
 ```
 
 The examples use proposed syntax and omit surrounding declarations
-where possible. The [fleet preview](examples/fleet/README.md) evaluates
+where possible. The [fleet](examples/fleet/README.md) and
+[transport](examples/transport/README.md) examples evaluate
 a subset of the expressions with `tonto evaluate`. The ordinary Tonto
 parser supports `derivedFrom` and the old attribute flag.
 
@@ -2018,6 +2019,8 @@ explicit `iff` identifies a definition that the state evaluator can
 use to establish membership (§2.8).
 
 ### 7.7 The parties to an economic agreement
+
+[Run this example](examples/exchange/README.md) · [State and expected results](instances-extension.md#61-the-partners-to-an-exchange)
 
 In this exchange a commitment and its matching claim form a position
 pair. Each agreement consists of two such pairs. Each pair and the

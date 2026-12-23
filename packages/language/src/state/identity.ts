@@ -1,0 +1,151 @@
+import { cannotShareInstances } from '../utils/disjointness.js';
+import { isUltimateSortal } from '../validation/stereotype-model.js';
+import type { Schema } from './schema.js';
+import { fail } from './syntax.js';
+
+// An acyclic graph can still require a classifier to be one and two
+// levels above the same entity. Compare relative orders in each connected
+// component. Only components with first-order evidence need an origin.
+export function checkOrders(schema: Schema, memberships: Map<string, Set<string>>): void {
+    const links = new Map<string, [string, number][]>();
+    const first = new Set<string>();
+    for (const name of schema.classes.keys()) {
+        links.set(name, []);
+        if (!schema.acceptsLevel(name, true)) first.add(name);
+    }
+    function relate(a: string, b: string, step: number): void {
+        links.get(a)!.push([b, step]);
+        links.get(b)!.push([a, -step]);
+    }
+    for (const [name, lineage] of schema.lineage) {
+        for (const parent of lineage) if (parent !== name) relate(name, parent, 0);
+    }
+    for (const [higher, bases] of schema.bases) for (const base of bases) relate(base, higher, 1);
+    for (const [entity, types] of memberships) {
+        for (const type of types) {
+            if (links.has(entity)) relate(entity, type, 1);
+            else first.add(type);
+        }
+    }
+    const orders = new Map<string, number>();
+    for (const start of [...first, ...links.keys()]) {
+        if (orders.has(start)) continue;
+        const anchored = first.has(start);
+        orders.set(start, anchored ? 1 : 0);
+        const pending = [start];
+        for (const current of pending) {
+            const order = orders.get(current)!;
+            if (anchored && ((first.has(current) && order !== 1) ||
+                order < (schema.acceptsLevel(current, false) ? 1 : 2))) {
+                fail(schema.locations.get(current)!, 'order-conflict',
+                    `${current} cannot have order ${order}. Check its classifications and specializations.`);
+            }
+            for (const [other, step] of links.get(current)!) {
+                const expected = order + step;
+                if (!orders.has(other)) {
+                    orders.set(other, expected);
+                    pending.push(other);
+                } else if (orders.get(other) !== expected) {
+                    fail(schema.locations.get(current)!, 'order-conflict',
+                        `The classifications and specializations of ${current} and ${other} imply incompatible orders.`);
+                }
+            }
+        }
+    }
+}
+
+// Work over the combined hierarchy. A new kind supplied by a state can
+// settle an ontology individual's identity without entering ontology scope.
+export class Identity {
+    private readonly roots: string[];
+    readonly automatic = new Map<string, Set<string>>();
+
+    constructor(private readonly schema: Schema) {
+        this.roots = [...schema.classes.keys()].filter(t => this.isRoot(t));
+        for (const [entity, lineage] of schema.lineage) {
+            const types = new Set<string>();
+            for (const base of lineage) {
+                const power = schema.powers.get(base);
+                if (power) for (const t of schema.lineage.get(power)!) types.add(t);
+            }
+            this.automatic.set(entity, types);
+        }
+    }
+
+    private isRoot(t: string): boolean {
+        return isUltimateSortal(this.schema.classes.get(t)!.stereotype);
+    }
+
+    private sharesAncestor(a: string, b: string): boolean {
+        const lineage = this.schema.lineage;
+        return [...lineage.get(a)!].some(t => lineage.get(b)!.has(t));
+    }
+
+    private excluded(a: string, b: string): boolean {
+        return cannotShareInstances(this.schema.classes.get(a)!, this.schema.classes.get(b)!);
+    }
+
+    private possible(entity: string, candidate: string, known: string[]): boolean {
+        const { classes, lineage, bases, groups } = this.schema;
+        const combined = new Set([...known, ...lineage.get(candidate)!]);
+        for (const t of lineage.get(candidate)!) {
+            if (!this.schema.acceptsLevel(t, classes.has(entity))) return false;
+            if (known.some(other => this.excluded(t, other))) return false;
+            for (const base of bases.get(t) ?? []) {
+                if (!lineage.get(entity)?.has(base) || (entity === base && !classes.get(t)!.isPowerType)) return false;
+            }
+        }
+        return groups.every(g => !g.complete || !combined.has(g.general) ||
+            g.specifics.some(s => [...combined].every(t => !this.excluded(s, t))));
+    }
+
+    private common(a: string, b: string): string[] {
+        return [...this.schema.lineage].filter(([, parents]) => parents.has(a) && parents.has(b)).map(([t]) => t);
+    }
+
+    private *unresolved(known: string[]): Generator<[string, string]> {
+        for (const [i, a] of known.entries()) {
+            for (const b of known.slice(i + 1)) {
+                if (this.sharesAncestor(a, b)) continue;
+                if (!known.some(t => this.schema.lineage.get(t)!.has(a) && this.schema.lineage.get(t)!.has(b))) {
+                    yield [a, b];
+                }
+            }
+        }
+    }
+
+    // Only a unique consequence is evidence. A bare declaration or a power
+    // type's automatic membership alone never selects a categorizer.
+    forced(entity: string, types: Set<string>): string | undefined {
+        const known = [...types];
+        if (known.every(t => this.automatic.get(entity)?.has(t))) return;
+        for (const [a, b] of this.unresolved(known)) {
+            const candidates = this.common(a, b).filter(t => this.possible(entity, t, known));
+            if (candidates.length === 1) return candidates[0];
+        }
+        if (known.some(t => this.isRoot(t))) return;
+        const choices = this.roots.filter(root => this.possible(entity, root, known) &&
+            known.every(t => this.sharesAncestor(root, t) ||
+                this.common(root, t).some(w => this.possible(entity, w, known))));
+        if (choices.length === 1) return choices[0];
+    }
+
+    check(entity: string, types: Set<string>): void {
+        const at = this.schema.locations.get(entity)!;
+        const classifier = this.schema.classes.has(entity);
+        const known = [...types];
+        const roots = known.filter(t => this.isRoot(t));
+        const exempt = classifier && at.source === 'ontology' && known.every(t => this.automatic.get(entity)!.has(t));
+        if (!exempt && roots.length !== 1) {
+            fail(at, 'invalid-ultimate-sortal', `${entity} requires one ${classifier ? 'higher-order ' : ''}ultimate sortal. Found {${roots.join(', ')}}.`);
+        }
+        for (const [i, a] of known.entries()) {
+            for (const b of known.slice(i + 1)) {
+                if (this.excluded(a, b)) fail(at, 'incompatible-classifications', `${entity} cannot instantiate both ${a} and ${b}.`);
+            }
+        }
+        for (const [a, b] of this.unresolved(known)) {
+            fail(at, 'missing-common-subtype', `${entity} must instantiate a common subtype of ${a} and ${b}.`);
+        }
+    }
+}

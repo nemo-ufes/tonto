@@ -18,15 +18,17 @@ export interface Expression {
     at: Location;
     op: string;
     name?: string;
+    closure?: '+' | '*';
     args: Expression[];
 }
 
 export interface Definition {
     at: Location;
-    kind: 'type' | 'attribute' | 'invariant';
+    kind: 'type' | 'attribute' | 'invariant' | 'relation';
     owner?: string;
     name: string;
     parameter?: string;
+    second?: string;
     body: Expression;
 }
 
@@ -51,7 +53,7 @@ const decimal = /^\d+(?:\.\d+)?$/;
 
 function tokenize(source: string, input: string): Token[] {
     const pattern = new RegExp([WS, SL_COMMENT, ML_COMMENT, STRING, ID,
-        /\d+(?:\.\d+)?/, /--|\.\.|!=|<=|>=|./].map(r => r.source).join('|'), 'gy');
+        /\d+(?:\.\d+)?/, /<>--|--<>|--|\.\.|!=|<=|>=|./].map(r => r.source).join('|'), 'gy');
     const tokens: Token[] = [];
     let line = 1, start = 0;
     for (const item of input.matchAll(pattern)) {
@@ -166,9 +168,11 @@ class Reader {
             const step = this.at;
             const name = this.name();
             left = { at: step, op: '.', name, args: [left] };
-            // Proper specialization already includes every nonempty path.
-            if (['supertypes', 'subtypes'].includes(name) && this.peek() === '+' &&
-                ['', ')', '}', ',', '.', '=', '!=', 'in', 'and', 'or', '+', '&', '-'].includes(this.peek(1))) this.index++;
+            if (['types', 'instances', 'supertypes', 'subtypes'].includes(name)) {
+                if (this.take('*')) left.closure = '*';
+                else if (['', ')', '}', ',', '.', '=', '!=', 'in', 'and', 'or', '+', '&', '-'].includes(this.peek(1)) &&
+                    this.take('+')) left.closure = '+';
+            }
         }
         while ((precedence.get(this.peek()) ?? -1) >= min) {
             const operator = this.at;
@@ -183,7 +187,7 @@ class Reader {
         if (this.peek()) this.error('end of input');
     }
 
-    private fact(local?: string): void {
+    private fact(local?: string, owner?: string): void {
         const at = this.at;
         if (!local && this.peek(1) === '(') {
             const name = this.name();
@@ -191,8 +195,16 @@ class Reader {
             const left = this.name();
             const right = this.take(',') ? this.name() : undefined;
             this.expect(')');
-            if (this.peek() === 'iff' || this.peek() === '=') {
-                if (at.source === 'state' || right) this.error('a ground fact');
+            if (owner || this.peek() === 'iff' || this.peek() === '=') {
+                if (at.source === 'state') this.error('a ground fact');
+                if (owner && !right) this.error('two relation parameters');
+                if (right) {
+                    this.expect('iff');
+                    if (right === left) fail(at, 'duplicate-parameter', 'Use distinct names for the two participants.');
+                    this.input.definitions.push({ at, kind: 'relation', owner, name, parameter: left, second: right,
+                        body: this.expression() });
+                    return;
+                }
                 const kind = this.take('iff') ? 'type' : 'attribute';
                 if (kind === 'attribute') this.expect('=');
                 this.input.definitions.push({ at, kind, name, parameter: left, body: this.expression() });
@@ -260,12 +272,36 @@ class Reader {
         }
         this.bracket('(', ')');
         this.bracket('[', ']');
-        this.expect('--');
-        if (this.peek(1) === '--') { this.name(); this.expect('--'); }
+        if (!this.take('<>--') && !this.take('--<>')) this.expect('--');
+        if (this.peek(1) === '--' || this.peek(1) === '--<>') { this.name(); this.index++; }
         this.bracket('[', ']');
         this.bracket('(', ')');
         this.name();
+        if (this.take('specializes')) {
+            this.name();
+            if (this.take('.')) this.name();
+        }
         if (this.take('derivedFrom')) this.name();
+    }
+
+    private generalizationSet(): void {
+        this.take('disjoint');
+        this.take('complete');
+        this.expect('genset');
+        this.name();
+        if (this.take('where')) {
+            do { this.name(); } while (this.take(','));
+            this.expect('specializes');
+            this.name();
+        } else {
+            this.expect('{');
+            this.expect('general');
+            this.name();
+            if (this.take('categorizer')) this.name();
+            this.expect('specifics');
+            do { this.name(); } while (this.take(','));
+            this.expect('}');
+        }
     }
 
     private classifier(state: boolean): void {
@@ -273,9 +309,17 @@ class Reader {
         this.input.classifiers.push(this.at);
         const owner = this.name();
         if (this.take('of')) do { this.name(); } while (this.take(','));
+        if (!state) this.take('isPowerType');
         if (this.take('(')) {
             this.expect('instanceOf');
             this.name();
+            // Langium accepts one inline reference. Further entries have
+            // the same semantics as separate membership assertions.
+            const extra = this.at;
+            while (this.take(',')) {
+                this.input.facts.push({ at: this.at, kind: 'membership', entity: owner, type: this.name() });
+            }
+            this.omit(extra);
             this.expect(')');
         }
         if (this.take('specializes')) do { this.name(); } while (this.take(','));
@@ -295,7 +339,11 @@ class Reader {
                 this.bracket('[', ']');
                 if (this.peek() === '=') this.equation(owner, name);
             } else if (this.peek() === 'invariant') this.invariant(owner);
-            else this.relation(false);
+            else if (identifier.test(this.peek()) && this.peek(1) === '(') {
+                const at = this.at;
+                this.fact(undefined, owner);
+                this.omit(at);
+            } else this.relation(false);
         }
     }
 
@@ -319,6 +367,8 @@ class Reader {
                 this.classifier(state);
             } else if (source === 'ontology' && ['@', 'relation'].includes(this.peek())) {
                 this.relation(true);
+            } else if (source === 'ontology' && ['disjoint', 'complete', 'genset'].includes(this.peek())) {
+                this.generalizationSet();
             } else {
                 if (source !== 'axioms' && this.peek(1) !== '.' && this.take('individual')) this.individual();
                 else if (!state && this.peek() === 'invariant') this.invariant();

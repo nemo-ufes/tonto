@@ -10,10 +10,11 @@ instantiates MountainBike, which in turn instantiates BikeStyle.
 The same facts can contribute to an open ontology or present a complete
 state for evaluation. This document specifies the difference.
 
-The [fleet preview](examples/fleet/README.md) runs §1 with
-`tonto evaluate`. The remaining sections describe requirements beyond
-the preview. The [relational proposal](relational-extension.md) supplies
-the expression language, definitions and evaluation rules.
+Try the [fleet](examples/fleet/README.md), [transport](examples/transport/README.md)
+and [exchange](examples/exchange/README.md) examples with `tonto evaluate`.
+The preview implements part of these requirements. The
+[relational proposal](relational-extension.md) supplies the expression
+language, definitions and evaluation rules.
 
 | Question | Section |
 |---|---|
@@ -814,8 +815,9 @@ with the bicycle and its styles if the count differs from one.
 ## 6. Acceptance cases
 
 Use §1 as the baseline and apply each change independently. The
-[preview tests](../packages/language/test/state.test.ts) exercise the
-first group of fleet cases. The full table gives the target behavior.
+[fleet tests](../packages/language/test/state.test.ts) and
+[multi-level tests](../packages/language/test/state-levels.test.ts)
+exercise a subset of the cases. The full table gives the target behavior.
 
 | Case | Expected result |
 |---|---|
@@ -856,6 +858,8 @@ first group of fleet cases. The full table gives the target behavior.
 | Check exam1 in Finals (§3.4) without a completion date | Treat exam1 as completed and check its candidate bound. Removing the only candidate link violates the bound. |
 
 ### 6.1 The partners to an exchange
+
+[Run the sale](examples/exchange/README.md) · [Preview tests](../packages/language/test/state-exchange.test.ts)
 
 Use the [exchange ontology](relational-extension.md#77-the-parties-to-an-economic-agreement).
 Ana owes Bo a bicycle and Bo owes Ana payment. Each commitment has

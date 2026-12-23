@@ -282,7 +282,8 @@ It says nothing about a generalization set or a proof for all states.
 
 This checks the algebra independently of the path recognizer.
 The [exchange experiment](datalog-semantics.md#5-why-stratification-alone-is-insufficient)
-exercises the concrete paths. Neither program implements a Tonto
-compiler. A future implementation would also need tests for branch
-orientation, hidden dependencies, source locations and equivalent
-embedded and standalone definitions.
+exercises the concrete paths. The [state preview](examples/exchange/README.md)
+now evaluates both definitions of AgreementPartner. Its
+[tests](../packages/language/test/state-exchange.test.ts) cover reversed
+orientation, cycles, unproved paths, and embedded and standalone predicates.
+The preview recognizes a subset of the branch proofs in §3.

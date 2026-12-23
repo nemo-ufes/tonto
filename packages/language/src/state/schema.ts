@@ -1,11 +1,12 @@
 import { EmptyFileSystem, URI } from 'langium';
-import { isClassDeclaration, isExternalRelation, type Cardinality, type ClassDeclaration, type Model, type Relation } from '../generated/ast.js';
+import { isClassDeclaration, isExternalRelation, isGeneralizationSet, type Cardinality, type ClassDeclaration, type Model, type Relation } from '../generated/ast.js';
 import { createTontoServices } from '../tonto-module.js';
 import { getRelationSource } from '../utils/relations.js';
 import { collectAncestors } from '../utils/generalizations.js';
+import { classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
-import { fail, type Definition, type Input, type Location } from './syntax.js';
-import type { Kind } from './expressions.js';
+import { fail, type Definition, type Input, type Location, type StateDiagnostic } from './syntax.js';
+import type { Kind, Receiver } from './expressions.js';
 
 export class Slot {
     readonly data = new Map<string, Set<string>>();
@@ -13,6 +14,18 @@ export class Slot {
     readonly label;
     inverse?: Slot;
     equation?: Definition;
+    forward: Slot = this;
+    predicate?: Definition;
+    cover?: Slot[];
+    // The specific end and the general end must be read from the same
+    // receiver, even when their associations run in opposite directions.
+    readonly specifics = new Set<Slot>();
+    redefines?: Slot;
+
+    get defined(): boolean {
+        return !!(this.equation || this.forward.predicate || this.forward.cover ||
+            this.relation?.stereotype === 'material' || this.relation?.stereotype === 'instantiation');
+    }
 
     constructor(readonly owner: string, readonly name: string | undefined,
         readonly target: string, readonly kind: Kind, cardinality?: Cardinality, readonly relation?: Relation) {
@@ -38,6 +51,9 @@ export class Slot {
 export class Schema {
     readonly classes = new Map<string, ClassDeclaration>();
     readonly lineage = new Map<string, Set<string>>();
+    readonly bases = new Map<string, Set<string>>();
+    readonly powers = new Map<string, string>();
+    readonly groups: { name: string; general: string; specifics: string[]; categorizer?: string; disjoint: boolean; complete: boolean }[] = [];
     readonly slots: Slot[] = [];
     readonly relations: Slot[] = [];
     readonly locations = new Map<string, Location>();
@@ -66,6 +82,18 @@ export class Schema {
             for (const relation of type.relations) this.relation(relation);
         }
         for (const relation of declarations.filter(isExternalRelation)) this.relation(relation);
+        for (const group of declarations.filter(isGeneralizationSet)) {
+            if (![group.general, ...group.specifics, ...group.categorizers].every(ref => isClassDeclaration(ref.ref))) {
+                const start = group.$cstNode!.range.start;
+                fail({ source: 'ontology', line: start.line + 1, column: start.character + 1 },
+                    'unsupported-genset', 'The preview supports generalization sets of classifiers.');
+            }
+            const { name, disjoint, complete } = group;
+            const general = group.general.$refText, categorizer = group.categorizers[0]?.$refText;
+            this.groups.push({ name, general, disjoint, complete, categorizer, specifics: group.specifics.map(s => s.$refText) });
+            if (categorizer) this.recordBase(categorizer, general);
+        }
+        this.completeHierarchy();
         for (const def of [...ontology.definitions, ...axioms.definitions]) {
             const { at, owner, name } = def;
             if (owner) this.classifier(at, owner);
@@ -74,9 +102,15 @@ export class Schema {
                 if (!['role', 'phase'].includes(type.stereotype)) {
                     fail(at, 'unsupported-definition', 'The preview supports iff on roles and phases.');
                 }
-                if (!type.specializes.length) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
+                if (this.lineage.get(type.name)!.size === 1) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
                 if (this.definitions.has(name)) fail(at, 'duplicate-definition', `Two definitions of ${name}.`);
                 this.definitions.set(name, def);
+            } else if (def.kind === 'relation') {
+                const matches = this.relations.filter(s => s.relation!.name === name && (!owner || s.owner === owner));
+                if (matches.length !== 1) fail(at, 'unresolved-relation', `Expected one relation named ${name}.`);
+                const slot = matches[0];
+                if (slot.defined) fail(at, 'duplicate-definition', `${name} already has a definition.`);
+                slot.predicate = def;
             } else if (def.kind === 'attribute') {
                 const slots = this.slots.filter(s => !s.relation && s.name === name && (!owner || s.owner === owner));
                 if (slots.length !== 1) fail(at, 'unresolved-attribute', `Expected one attribute named ${name}.`);
@@ -84,8 +118,8 @@ export class Schema {
                 slots[0].equation = def;
             } else this.invariants.push(def);
         }
-        // These associations are elaborated from ordinary membership and
-        // mediation facts before any user-defined classification runs.
+        this.resolveSpecializations();
+        // These built-in rules still require ordinary endpoint domains.
         for (const slot of this.relations) {
             const r = slot.relation!;
             if (!['material', 'instantiation'].includes(r.stereotype ?? '')) continue;
@@ -96,12 +130,130 @@ export class Schema {
         }
     }
 
+    private resolveSpecializations(): void {
+        const relations = new Map(this.relations.map(slot => [slot.relation!, slot]));
+        for (const slot of this.relations) {
+            const relation = slot.relation!;
+            const parent = relation.specializes?.ref;
+            if (parent) relations.get(parent)!.specifics.add(slot);
+            for (const end of [slot, slot.inverse!]) {
+                const meta = end === slot ? relation.targetMeta : relation.sourceMeta;
+                const ref = meta?.redefines?.ref ?? meta?.subsets?.ref;
+                if (!ref) continue;
+                const other = relations.get(ref.$container)!;
+                const general = ref === ref.$container.targetMeta ? other : other.inverse!;
+                if (meta?.redefines) end.redefines = general;
+                other.specifics.add(general === other ? end : end.inverse!);
+            }
+        }
+        // Discover all complete covers in a round before publishing any
+        // of them. A nested cover can only contribute in the next round.
+        for (;;) {
+            const next = new Map<Slot, Set<Slot>>();
+            for (const general of this.relations) {
+                if (general.defined || !general.specifics.size) continue;
+                const branches = new Set([...this.contributors(general), ...this.contributors(general.inverse!)]);
+                if (branches.size) next.set(general, branches);
+            }
+            if (!next.size) break;
+            for (const [general, branches] of next) general.cover = [...branches];
+        }
+    }
+
+    private *contributors(end: Slot): Generator<Slot> {
+        const byOwner = new Map<string, Slot[]>();
+        for (const branch of end.forward.specifics) {
+            const fromOwner = end === end.forward ? branch : branch.inverse!;
+            if (!branch.defined || fromOwner.redefines !== end) continue;
+            if (!byOwner.has(fromOwner.owner)) byOwner.set(fromOwner.owner, []);
+            byOwner.get(fromOwner.owner)!.push(branch);
+        }
+        for (const group of this.groups) {
+            if (!group.complete || group.general !== end.owner || !group.specifics.every(t => byOwner.has(t))) continue;
+            for (const type of group.specifics) yield* byOwner.get(type)!;
+        }
+    }
+
+    private recordBase(higher: string, base: string): void {
+        if (!this.bases.has(higher)) this.bases.set(higher, new Set());
+        this.bases.get(higher)!.add(base);
+    }
+
+    private completeHierarchy(): void {
+        for (const slot of this.relations) {
+            if (slot.relation!.stereotype === 'instantiation') this.recordBase(slot.target, slot.owner);
+        }
+        for (const [name, type] of this.classes) {
+            if (!type.isPowerType) continue;
+            const at = this.locations.get(name)!;
+            if (type.stereotype !== 'category') {
+                fail(at, 'unsupported-power-type', `Use category ${name} of types isPowerType in the preview.`);
+            }
+            const bases = [...this.bases.get(name) ?? []];
+            if (bases.length !== 1) fail(at, 'powertype-without-base', `Declare one @instantiation base for ${name}.`);
+            this.powers.set(bases[0], name);
+        }
+        // Canonicality adds semantic edges even when the structural
+        // validator only suggests writing the generalization explicitly.
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const [name, ancestors] of this.lineage) {
+                const before = ancestors.size;
+                for (const base of this.inheritedBases(ancestors)) {
+                    const power = this.powers.get(base);
+                    if (!power || power === name) continue;
+                    if (this.lineage.get(power)!.has(name)) {
+                        fail(this.locations.get(name)!, 'specialization-cycle',
+                            `${name} must specialize ${power} but is already its supertype.`);
+                    }
+                    for (const parent of this.lineage.get(power)!) ancestors.add(parent);
+                }
+                if (before !== ancestors.size) changed = true;
+            }
+        }
+    }
+
+    private inheritedBases(types: Set<string>): Set<string> {
+        const result = new Set<string>();
+        for (const t of types) {
+            for (const base of this.bases.get(t) ?? []) {
+                for (const general of this.lineage.get(base)!) result.add(general);
+            }
+        }
+        return result;
+    }
+
+    acceptsLevel(type: string, classifier: boolean): boolean {
+        const natures = possibleNaturesOf(this.classes.get(type)!);
+        if (!natures) return true;
+        return classifier ? natures.has('types') : [...natures].some(n => n !== 'types');
+    }
+
+    receiver(types: Set<string>, named?: string): Receiver {
+        const bases = this.inheritedBases(types);
+        if (named) for (const t of this.lineage.get(named) ?? []) bases.add(t);
+        const classifier = [...types].some(t => classifiesTypes(this.classes.get(t)!));
+        return { types, bases: classifier || bases.size ? bases : undefined };
+    }
+
+    warnings(): StateDiagnostic[] {
+        const warnings: StateDiagnostic[] = [];
+        for (const [name, type] of this.classes) {
+            if (type.stereotype !== 'type' || type.isPowerType) continue;
+            if ([...this.lineage.get(name)!].some(t => this.bases.has(t))) continue;
+            const { source, line, column } = this.locations.get(name)!;
+            warnings.push({ source, line, column, code: 'higher-order-type-without-base',
+                message: `${name} has no established base. To constrain the types it classifies, declare an @instantiation or name it as a generalization set's categorizer.` });
+        }
+        return warnings;
+    }
+
     private relation(r: Relation): void {
         const left = getRelationSource(r)!.name, right = r.target!.ref!.name;
         const start = r.$cstNode!.range.start;
         const at = { source: 'ontology', line: start.line + 1, column: start.character + 1 };
-        if ((r.stereotype && !['instantiation', 'mediation', 'material'].includes(r.stereotype)) ||
-            r.sourceMeta?.subsets || r.targetMeta?.subsets || r.sourceMeta?.redefines || r.targetMeta?.redefines ||
+        if ((r.stereotype && !['instantiation', 'mediation', 'material', 'participation', 'characterization', 'externalDependence'].includes(r.stereotype)) ||
             !isClassDeclaration(getRelationSource(r)) || !isClassDeclaration(r.target?.ref) ||
             (r.stereotype === 'material' && r.derivedFrom.length !== 1)) {
             fail(at, 'unsupported-relation', `Unsupported relation between ${left} and ${right}.`);
@@ -110,6 +262,7 @@ export class Schema {
         const backward = new Slot(right, r.sourceMeta?.name, left, 'entity', r.sourceCardinality, r);
         forward.inverse = backward;
         backward.inverse = forward;
+        backward.forward = forward;
         this.relations.push(forward);
         this.slots.push(forward, backward);
     }

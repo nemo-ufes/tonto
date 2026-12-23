@@ -196,7 +196,9 @@ type CarModel { modelName: const string }
 @instantiation relation Car [*] -- hasModel -- [*] CarModel
 ```
 
-**Proposed structural warning.** Check every declaration with the
+**Proposed structural warning.** The [state preview](examples/fleet/README.md#scope-of-the-preview)
+implements this warning for a one-file ontology and its state.
+Check every declaration with the
 `type` stereotype after resolving the applicable declarations across
 packages and imports. If no base is established, report
 `higher-order-type-without-base` once on the type name, even if
