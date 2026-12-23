@@ -17,11 +17,15 @@ guide for current implementation support.
 | [State evaluation](../relational-extension.md#9-evaluating-a-state) and [entailment](../relational-extension.md#10-satisfiability-and-entailment) | [Verification](verification.md) |
 
 [Findings across the formal experiments](../solver-studies.md#findings-across-the-techniques)
-separate the agreed rules from outstanding questions about enumeration,
-the reverse multiplicity and the gUFO export.
+explain the decisions on enumeration and the gUFO export, and the
+remaining questions about the reverse multiplicity and rigid partitioners.
 
 ## Revisions to multi-level modeling
 
+- **Can a listed specific leave its categorizer?** [MLT-16](multi-level-modeling.md#mlt-16-essential-membership-in-a-named-categorizer)
+  fixes its membership for its lifetime. [MLT-17](multi-level-modeling.md#mlt-17-rigidity-under-exhaustive-enumeration)
+  explains when that makes the categorizer rigid. [VER-07](verification.md#ver-07-when-the-gufo-export-asserts-partitioning)
+  gives the separate test for asserting a partition.
 - **Why does VehicleModel specialize VehicleType?** Necessary inclusion
   generally fails to establish [essential refinement](multi-level-modeling.md#mlt-10-specialization-is-an-essential-refinement).
   [Canonical power types](multi-level-modeling.md#mlt-12-canonical-power-types)
@@ -53,9 +57,9 @@ the reverse multiplicity and the gUFO export.
 | How should temporal MLT relate possible instantiation, current extensions and classifier lifetimes? | An unused car model can exist. A third mutually exclusive style under an exhaustive partition can never have an instance. See [MLT-04](multi-level-modeling.md#mlt-04-empty-now-versus-impossible-to-instantiate) and [TIME-09](temporal-semantics.md#time-09-types-are-created-and-persist). |
 | Which structural and modal commitments admit useful complete checks? | A zero lower bound permits one value, yet a matching complete generalization set can make the declaration invalid. Explore how [MLT-07](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive) interacts with [open-ended classification](verification.md#ver-02-general-proofs-of-necessary-coverage). |
 | Which stereotypes and grounds support extrinsic classifications of timeless individuals? | A theorem enters and leaves a curriculum without acquiring intrinsic phases. See [TIME-07](temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification). |
+| Does a second spell in a role reset a `const` end? | The end is fixed within each [continuous spell](../temporal-integration.md#multiplicity-and-a-deadline). Should a returning role holder be compared with the last values in the earlier spell? See [relational §13](../relational-extension.md#13-open-questions). |
 | Can T14 be recovered for rigid partitioners? | The [dynamic counterexample](multi-level-modeling.md#mlt-14-categorizer-rigidity-and-t14) leaves open which rigidity and existence assumptions suffice. See [MLT-15](multi-level-modeling.md#mlt-15-rigid-partitioners). |
-| When does an exact-one end entail enumeration under dynamic classification? | An extra classifier can be empty exactly while it belongs to the categorizer. Compare [the two-world example](../solver-studies.md#dynamic-membership-and-enumeration) with the structural commitment in [MLT-07](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive). |
-| When should the gUFO export assert a partition? | [A complete disjoint list](../solver-studies.md#what-the-gufo-export-asserts) leaves room for overlapping unlisted classifiers unless another axiom excludes them. |
+| When can a reverse minimum justify a structural check? | A [positive minimum of cars per model](../solver-studies.md#the-bound-at-the-other-end) on the broader partitioner excludes an empty model while both partitions apply. Can the checker establish that the constraints apply throughout coexistence? |
 | When may orderless classifiers justify one another's introduction? | A consistent membership cycle might never reach an ontology declaration. See [MLT-08](multi-level-modeling.md#mlt-08-orderlessness-requires-structural-support). |
 | Which apparent definition cycles can be eliminated soundly? | The sale has four fixed points before the endpoint and count checks. See [VER-04](verification.md#ver-04-a-solvable-endpoint-dependency-need-not-license-recursion) and the [finite comparison](../endpoint-dependencies.md#5-reproduce-the-finite-check). |
 
@@ -94,6 +98,14 @@ are local to each topic and imply no chronology.
 | REL-07 | [Navigation returns sets even at multiplicity one](relational-language.md#rel-07-navigation-returns-sets-even-at-multiplicity-one) | Accepted |
 | REL-08 | [Arithmetic and ordered values](relational-language.md#rel-08-arithmetic-and-ordered-values) | Provisional |
 | REL-09 | [Compact bindings and repeated navigation](relational-language.md#rel-09-compact-bindings-and-repeated-navigation) | Accepted |
+| REL-10 | [Typing set expressions](relational-language.md#rel-10-typing-set-expressions) | Accepted |
+| REL-11 | [Positive membership tests in comprehensions](relational-language.md#rel-11-positive-membership-tests-in-comprehensions) | Accepted |
+| REL-12 | [Order-independent refinement in conjunctions](relational-language.md#rel-12-order-independent-refinement-in-conjunctions) | Accepted |
+| REL-13 | [Refinement through implication](relational-language.md#rel-13-refinement-through-implication) | Superseded |
+| REL-14 | [Order-independent refinement in disjunctions](relational-language.md#rel-14-order-independent-refinement-in-disjunctions) | Accepted |
+| REL-15 | [Composing typing guarantees](relational-language.md#rel-15-composing-typing-guarantees) | Accepted |
+| REL-16 | [Symmetric refinement through implication](relational-language.md#rel-16-symmetric-refinement-through-implication) | Accepted |
+| REL-17 | [Refinement through auxiliaries](relational-language.md#rel-17-refinement-through-auxiliaries) | Accepted |
 
 ### Instances and identity
 
@@ -127,6 +139,12 @@ are local to each topic and imply no chronology.
 | MLT-13 | [Optional power types and creation](multi-level-modeling.md#mlt-13-optional-power-types-and-creation) | Accepted |
 | MLT-14 | [Categorizer rigidity and T14](multi-level-modeling.md#mlt-14-categorizer-rigidity-and-t14) | Accepted |
 | MLT-15 | [Rigid partitioners](multi-level-modeling.md#mlt-15-rigid-partitioners) | Deferred |
+| MLT-16 | [Essential membership in a named categorizer](multi-level-modeling.md#mlt-16-essential-membership-in-a-named-categorizer) | Accepted |
+| MLT-17 | [Rigidity under exhaustive enumeration](multi-level-modeling.md#mlt-17-rigidity-under-exhaustive-enumeration) | Accepted |
+| MLT-18 | [When to check a classifier's identity](multi-level-modeling.md#mlt-18-when-to-check-a-classifiers-identity) | Accepted |
+| MLT-19 | [Navigation by proper specialization](multi-level-modeling.md#mlt-19-navigation-by-proper-specialization) | Accepted |
+| MLT-20 | [What a higher-order type classifies](multi-level-modeling.md#mlt-20-what-a-higher-order-type-classifies) | Accepted |
+| MLT-21 | [Inheriting several bases](multi-level-modeling.md#mlt-21-inheriting-several-bases) | Accepted |
 
 ### Temporal semantics
 
@@ -141,6 +159,9 @@ are local to each topic and imply no chronology.
 | TIME-07 | [A timeless entity can acquire an extrinsic classification](temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification) | Accepted |
 | TIME-08 | [A retained classification can outlive its association target](temporal-semantics.md#time-08-a-retained-classification-can-outlive-its-association-target) | Superseded |
 | TIME-09 | [Types are created and persist](temporal-semantics.md#time-09-types-are-created-and-persist) | Accepted |
+| TIME-10 | [Which links settle](temporal-semantics.md#time-10-which-links-settle) | Accepted |
+| TIME-11 | [When an event enters its types](temporal-semantics.md#time-11-when-an-event-enters-its-types) | Accepted |
+| TIME-12 | [Timeless classifiers](temporal-semantics.md#time-12-timeless-classifiers) | Accepted |
 
 ### Verification
 
@@ -152,3 +173,4 @@ are local to each topic and imply no chronology.
 | VER-04 | [A solvable endpoint dependency need not license recursion](verification.md#ver-04-a-solvable-endpoint-dependency-need-not-license-recursion) | Accepted |
 | VER-05 | [Preserve exactness across representations](verification.md#ver-05-preserve-exactness-across-representations) | Accepted |
 | VER-06 | [Keep history checking independent of the simulator](verification.md#ver-06-keep-history-checking-independent-of-the-simulator) | Accepted |
+| VER-07 | [When the gUFO export asserts partitioning](verification.md#ver-07-when-the-gufo-export-asserts-partitioning) | Accepted |

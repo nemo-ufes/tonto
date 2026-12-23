@@ -562,7 +562,7 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
         disjointPairs: new Map(),
         ultimateSortals: new Set(classes.filter(classifier => isUltimateSortal(classifier.stereotype))),
         categorizerInstances: new Map(),
-        categorizations: [],
+        categorizations: new Map(),
         ontology: `<${groups[0]!.ontology}>`,
         groups,
         enter: pkg => {
@@ -610,6 +610,7 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     emitHistoricalDerivations(context);
     emitParticipationUpward(context);
     emitInstantiation(context);
+    if (context.gufo) emitCategorizations(context);
     emitUltimateDisjointness(context);
     emitPartitionDisjointness(context);
     // After every other disjointness, so that a pair they already separate
@@ -1049,7 +1050,7 @@ interface EmitContext {
      * writes each as `gufo:categorizes` or `gufo:partitions`; both exports
      * read them for the disjointness they allow.
      */
-    categorizations: Array<{ higher: ClassDeclaration; base: ClassDeclaration | Datatype | Enumeration; partitions: boolean; pkg: Package }>;
+    categorizations: Map<string, Categorization>;
     /** The ontology being written, as a Turtle term: what a minted term is defined by. */
     ontology: string;
     groups: readonly OntologyGroup[];
@@ -1527,12 +1528,9 @@ function emitGeneralizationSets(context: EmitContext): void {
                 context.graph.add(context.termOfClassifier(specific), 'rdf:type', categorizerTerm);
                 recordInstance(context, categorizer, specific);
             }
-            const partitions = genset.disjoint && genset.complete;
-            // Recorded in both exports, since which disjointness may be
-            // written follows from it; stated only in the gUFO export, whose
-            // vocabulary it is (docs/owl-mapping.md, section 4).
-            context.categorizations.push({ higher: categorizer, base: general, partitions, pkg: genset.$container });
-            if (context.gufo) context.graph.add(categorizerTerm, partitions ? 'gufo:partitions' : 'gufo:categorizes', context.termOfClassifier(general));
+            // Coverage of the list covers the base. Disjointness of the list
+            // says nothing about another instance of the categorizer.
+            recordCategorization(context, genset.$container, categorizer, general, genset.complete, false);
         }
     }
 }
@@ -2548,6 +2546,41 @@ function declareDatatypes(groups: readonly OntologyGroup[]): void {
     }
 }
 
+interface Categorization {
+    higher: ClassDeclaration;
+    base: ClassDeclaration | Datatype | Enumeration;
+    pkg: Package;
+    covers: boolean;
+    exclusive: boolean;
+}
+
+/**
+ * All instantiation associations between the same two classifiers restrict
+ * the same membership relation. Combine their bounds within the ontology
+ * that states them, so an importing ontology cannot strengthen its imports.
+ */
+function recordCategorization(
+    context: EmitContext, pkg: Package, higher: ClassDeclaration, base: Categorization['base'],
+    covers: boolean, exclusive: boolean
+): void {
+    const key = [context.ontology, context.termOfClassifier(higher), context.termOfClassifier(base)].join(' ');
+    const prior = context.categorizations.get(key);
+    if (prior) {
+        prior.covers ||= covers;
+        prior.exclusive ||= exclusive;
+    } else {
+        context.categorizations.set(key, { higher, base, pkg, covers, exclusive });
+    }
+}
+
+function emitCategorizations(context: EmitContext): void {
+    for (const { higher, base, pkg, covers, exclusive } of context.categorizations.values()) {
+        context.enter(pkg);
+        context.graph.add(context.termOfClassifier(higher),
+            covers && exclusive ? 'gufo:partitions' : 'gufo:categorizes', context.termOfClassifier(base));
+    }
+}
+
 function emitInstantiation(context: EmitContext): void {
     // A class's specializations, and a datatype's that are classes too:
     // what a powertype has as instances (section 7).
@@ -2588,12 +2621,8 @@ function emitInstantiation(context: EmitContext): void {
                 : 'OWL cannot state that future specializations are instances of an isPowerType classifier.');
         } else {
             const bounds = boundsOf(relation.targetCardinality);
-            const partitions = bounds.lower === 1 && bounds.upper === 1;
-            if (context.gufo) {
-                context.graph.add(context.termOfClassifier(higher),
-                    partitions ? 'gufo:partitions' : 'gufo:categorizes', context.termOfClassifier(base));
-            }
-            context.categorizations.push({ higher, base, partitions, pkg: packageOfRelation(relation) });
+            recordCategorization(context, packageOfRelation(relation), higher, base,
+                bounds.lower >= 1, bounds.upper === 1);
         }
     }
 }
@@ -2754,8 +2783,8 @@ function soundlyDisjoint(one: ClassDeclaration, two: ClassDeclaration): boolean 
  */
 function emitPartitionDisjointness(context: EmitContext): void {
     const done = new Set<ClassDeclaration>();
-    for (const { higher, partitions, pkg } of context.categorizations) {
-        if (!partitions || done.has(higher)) continue;
+    for (const { higher, covers, exclusive, pkg } of context.categorizations.values()) {
+        if (!covers || !exclusive || done.has(higher)) continue;
         done.add(higher);
         context.enter(pkg);
         const members = [...context.categorizerInstances.get(higher) ?? []]
@@ -2843,7 +2872,7 @@ function emitDirectSpecializations(context: EmitContext): void {
             }
         }
     }
-    for (const { higher, base, pkg } of context.categorizations) {
+    for (const { higher, base, pkg } of context.categorizations.values()) {
         if (!isClassDeclaration(base)) continue;
         context.enter(pkg);
         for (const instance of context.categorizerInstances.get(higher) ?? []) {

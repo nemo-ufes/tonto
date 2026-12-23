@@ -278,6 +278,63 @@ describe('the gUFO mapping', () => {
         const block = (turtle: string, subject: string) =>
             turtle.split('\n\n').find(chunk => chunk.startsWith(`${subject} `)) ?? '';
 
+        test.each([
+            ['no association', '', 'categorizes'],
+            ['unbounded', '@instantiation relation Bicycle [*] -- style -- [1..*] BikeStyle', 'categorizes'],
+            ['exactly one', '@instantiation relation Bicycle [*] -- style -- [1] BikeStyle', 'partitions'],
+            ['implicit one', '@instantiation relation Bicycle [*] -- style -- BikeStyle', 'partitions']
+        ])('a complete disjoint list partitions the base among the listed styles (%s)', async (_, association, expected) => {
+            const result = await exportModel(`
+                package p
+                kind Bicycle
+                type BikeStyle
+                subkind MountainBike specializes Bicycle
+                subkind RoadBike specializes Bicycle
+                disjoint complete genset byStyle {
+                    general Bicycle
+                    categorizer BikeStyle
+                    specifics MountainBike, RoadBike
+                }
+                ${association}
+            `);
+            expect(result.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+            expect(block(result.turtle, 'p:BikeStyle').match(/gufo:(?:partitions|categorizes) p:Bicycle/g))
+                .toEqual([`gufo:${expected} p:Bicycle`]);
+            expect(block(result.turtle, 'p:MountainBike')).toContain('p:BikeStyle');
+            expect(flat(result.turtle)).toContain('owl:unionOf ( p:MountainBike p:RoadBike )');
+            expect(flat(result.turtle)).toContain('owl:members ( p:MountainBike p:RoadBike )');
+        });
+
+        test.each([
+            ['[0..1]', 'categorizes'],
+            ['[*]', 'categorizes'],
+            ['[1..*]', 'categorizes'],
+            ['[1]', 'partitions']
+        ])('the higher end %s determines categorization independently of a list', async (bound, expected) => {
+            const result = await exportModel(`
+                package p
+                kind Bicycle { @instantiation [*] -- ${bound} BikeStyle }
+                type BikeStyle
+            `);
+            expect(block(result.turtle, 'p:BikeStyle')).toContain(`gufo:${expected} p:Bicycle`);
+        });
+
+        test('combines bounds only for the same higher type and base', async () => {
+            const result = await exportModel(`
+                package p
+                kind Bicycle {
+                    @instantiation [*] -- requiredStyle -- [1..*] BikeStyle
+                    @instantiation [*] -- uniqueStyle -- [0..1] BikeStyle
+                    @instantiation [*] -- finish -- [0..1] Finish
+                }
+                type BikeStyle
+                type Finish
+            `);
+            expect(result.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+            expect(block(result.turtle, 'p:BikeStyle')).toContain('gufo:partitions p:Bicycle');
+            expect(block(result.turtle, 'p:Finish')).toContain('gufo:categorizes p:Bicycle');
+        });
+
         test('a partition\'s instances are stated disjoint, in one list when every pair is', async () => {
             // Disjoint through their lineage: Male and Female are, so Man and
             // Woman are, which the shape asks to see written for the pair.
@@ -317,7 +374,7 @@ describe('the gUFO mapping', () => {
         test('but not what may hold at different times, nor what the model left open', async () => {
             const phases = await exportModel(`
                 package p
-                kind Person
+                kind Person { @instantiation [*] -- [1] AgeGroup }
                 phase Child specializes Person
                 phase Adult specializes Person
                 type AgeGroup

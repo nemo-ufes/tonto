@@ -162,3 +162,30 @@ earlier results. Start with agreement on the fleet, then use graduation
 and wedding cases to test what additional evidence is needed.
 
 [Fleet experiment](../temporal-integration.md#2-what-carries-over-directly) · [Integration plan](../temporal-integration.md#6-a-path-to-integration)
+
+## VER-07 When the gUFO export asserts partitioning
+
+**Accepted**
+
+**Question.** Does a complete disjoint list with categorizer H suffice
+to assert that H partitions the base B?
+
+**Decision.** Emit `gufo:partitions` when the ontology establishes that
+each B instantiates exactly one member of H, counting all members.
+Otherwise emit `gufo:categorizes`. Emit just the strongest supported
+predicate for the pair in that ontology.
+
+**Reason.** A bicycle can instantiate one listed style and an unlisted
+one. The listed styles still partition Bicycle. A matching `[1]` end
+rules out the second classification even without a list. Conversely,
+an ontology axiom exhausting H with the complete disjoint list suffices
+even without an association.
+
+**Consequence.** Preserve covering, disjointness and membership of the
+listed types independently. Combine bounds on the same instantiation
+relation. The default `[1]` applies only to an existing association.
+Recognition of explicit enumeration invariants awaits the relational
+extension. A single state's population cannot justify the stronger
+predicate.
+
+[gUFO mapping](../gufo-mapping.md#6-specialization-and-generalization-sets) · [Bicycle experiment](../solver-studies.md#what-the-gufo-export-asserts)

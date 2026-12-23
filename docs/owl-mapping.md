@@ -92,7 +92,9 @@ nowhere to write it.
 
 A categorization -- a generalization set with a categorizer, or an
 `@instantiation` under Odell's reading (mapping §6 and §7) -- is stated by
-the gUFO export at class level, `AgePhase gufo:partitions Person`. The plain
+the gUFO export at class level. A set alone gives
+`AgePhase gufo:categorizes Person`. An exact-one restriction over all
+age phases gives `AgePhase gufo:partitions Person`. The plain
 OWL export states no such assertion, and declares no property to state it
 with: the only vocabulary it could use would be one of its own, which no
 reader shares and which nothing in OWL defines. This is the same choice it

@@ -339,12 +339,15 @@ zero or more times. Compare the two ways of climbing.
 
 | Expression | Follows | Result |
 |---|---|---|
-| `MountainBike.supertypes+` | Specialization | {Bicycle} |
+| `MountainBike.supertypes` | Proper specialization | {Bicycle} |
+| `MountainBike.supertypes+` | Repeated proper specialization | {Bicycle} |
 | `MountainBike.supertypes*` | Specialization, starting point included | {MountainBike, Bicycle} |
 | `b.types+` | Instantiation | {MountainBike, Bicycle, BikeStyle} |
 
-The last path reaches `BikeStyle` through `MountainBike`. That still does
-not make bike 17 a style.
+`supertypes` already reaches every proper supertype, so `+` adds
+nothing, even in a deeper hierarchy. Instantiation works differently.
+The last path reaches `BikeStyle` through `MountainBike`. Bike 17
+itself instantiates only MountainBike and Bicycle.
 
 </details>
 

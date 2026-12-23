@@ -24,6 +24,7 @@ supplies the expression language, definitions and evaluation rules.
 | What changes in a history? | [Temporal interpretation](temporal-integration.md#4-temporal-interpretation) |
 | How can an ontology limit the available types? | [Closing a higher-order extension](#36-closing-a-higher-order-extension) |
 | How do I assert a link, a classification or an exact set? | [Facts](#4-facts) |
+| Which declarations and facts can I combine? | [Provisional grammar](#43-provisional-grammar) |
 | What can a checker infer or reject? | [Evaluation](#5-evaluating-a-state) · [Acceptance cases](#6-acceptance-cases) |
 | What remains undecided? | [Deferred questions](#7-deferred-questions) |
 
@@ -178,6 +179,12 @@ supplies stable identities, the selected instant and the temporal
 scope of contingent facts. Matching names in independent states
 provides none of that evidence.
 
+**Events.** A named event in a standalone state
+counts as completed for checking its definitions, invariants and bounds.
+Apply the ordinary endpoint checks in that state. No earlier population
+or completion date is implied. Only a [history](temporal-integration.md#event-definitions-and-invariants)
+can distinguish an occurring event from a settled one.
+
 ## 3. Declarations and identity
 
 ### 3.1 Introducing an entity
@@ -192,8 +199,12 @@ subkind RoadBike (instanceOf BikeStyle) specializes Bicycle
 individual bike41 instanceOf RoadBike
 ```
 
-A declaration introduces one entity. Its `instanceOf` clause asserts a
-membership. Further memberships can be asserted about that same entity
+A declaration introduces one entity. Provisionally, an individual can
+omit `instanceOf` or list one or more classifiers after it. For example,
+`individual Acme instanceOf Agent, LegalEntity` asserts both memberships.
+`individual Acme` with separate `Agent(Acme)` and `LegalEntity(Acme)`
+asserts the same facts. In either form §3.7 still applies.
+Further memberships can be asserted about that same entity
 without declaring it again. For example, `Borrower(Ana)` concerns the
 person already named `Ana`. Reject undeclared references and duplicate
 declarations. Resolve forward references within the applicable scope.
@@ -320,16 +331,16 @@ explain that an ordinary addition to the type vocabulary belongs in
 the ontology.
 
 **Membership by consequence.** In a separate example, suppose the
-ontology declares the power type of Vehicle. This example isolates the
-membership inference. It uses the existing spelling for a power type
-while its [structural treatment](language-design.md#type-identity-and-power-types)
-is under revision.
+ontology declares the power type of Vehicle. The existing `category`
+spelling expresses a rigid non-sortal. How to treat existing
+[`type … isPowerType` declarations](design-decisions/multi-level-modeling.md#mlt-11-power-types-are-rigid-non-sortals)
+remains open.
 
 ```tonto
 ontology transport
 
 kind Vehicle
-type VehicleType isPowerType
+category VehicleType of types isPowerType
 @instantiation relation Vehicle [*] -- hasType -- [1..*] VehicleType
 ```
 
@@ -361,6 +372,20 @@ and establish `VehicleCategory(Scooter)` in T. Canonicality makes
 VehicleCategory specialize VehicleType. VehicleCategory alone supplies
 identity to Scooter in this example. Membership in the power type
 does not itself entail membership in VehicleCategory.
+
+Add these declarations to `transport`.
+
+```tonto
+type VehicleCategory specializes VehicleType
+@instantiation relation Vehicle [*] -- categoryOf -- [*] VehicleCategory
+```
+
+In T, use `subkind Scooter (instanceOf VehicleCategory) specializes Vehicle`.
+Vehicle itself cannot instantiate VehicleCategory. A categorizer
+classifies proper specializations of its base. Under §3.7,
+Vehicle's automatic membership in VehicleType requires
+no further declaration. Scooter still needs its own source of identity
+because T introduces it.
 
 The same principle applies to a membership computed from `iff`.
 Use the [candidate domain](relational-extension.md#21-necessary-and-sufficient-conditions-for-instantiation)
@@ -473,11 +498,18 @@ uses the declared bound at BikeStyle. Compare the following alternatives.
 | `[1..*]` at BikeStyle | Yes | No. Additional styles must remain admissible. |
 | `[0..1]` at BikeStyle | Invalid declaration | The lower bound conflicts structurally with `complete`. |
 
-With `[1]`, every bicycle already instantiates one listed style. A
-third style could never have an instance. With `[1..*]`, the very
-same equality can be true as a query in a state and impermissible as
-an invariant. The association in §1 alone has no matching generalization
-set and leaves room for RoadBike.
+With `[1]`, every bicycle already instantiates one listed style. The
+structural rule excludes a third style even if it classifies no bicycles.
+With `[1..*]`, the very same equality can be true as a query in a state
+and impermissible as an invariant. The association in §1 alone has no
+matching generalization set and leaves room for RoadBike.
+
+The listed types necessarily instantiate BikeStyle throughout their
+existence. Whenever the ontology makes this list exhaustive, that
+commitment [entails rigidity](design-decisions/multi-level-modeling.md#mlt-17-rigidity-under-exhaustive-enumeration)
+even for a categorizer whose stereotype would otherwise allow
+contingent classification. A state containing only the two styles
+cannot establish that conclusion on its own.
 
 ### 3.7 Identity and joint classification
 
@@ -489,6 +521,21 @@ the choice unresolved. A complete state must establish it. Unique
 names (§3.2) settle which declarations denote different entities.
 They cannot settle which sortal supplies identity.
 
+**Presented as an instance.** Always check a classifier
+introduced by a state, even when its only higher-order membership
+comes from a power type. For a classifier declared in the ontology
+or an import, check for a higher-order ultimate sortal when the
+completed interpretation establishes a higher-order classification
+beyond what the power type rule and its specialization consequences
+already supply. Count assertions and independent inferences alike.
+Restating an automatic membership changes nothing.
+
+Thus `VehicleType(Vehicle)` alone leaves Vehicle a structural declaration.
+Keep that membership for queries, bounds and compatibility checks.
+The [exception](design-decisions/multi-level-modeling.md#mlt-18-when-to-check-a-classifiers-identity)
+concerns only when the state must establish a source of identity.
+A power type never supplies one.
+
 For classifiers, matching extensions in a state or even across all
 admissible interpretations generally leave identity open. Never merge
 two type declarations on that basis. Enforce the [uniqueness of a
@@ -497,8 +544,9 @@ for its base.
 
 **Common types.** For any two classifications of the same entity,
 consider the reflexive, transitive specialization hierarchy at their
-level. This includes each classifier itself. It leaves the direct
-`supertypes` and `subtypes` steps unchanged.
+level. Include each classifier itself by using
+[`supertypes*` and `subtypes*`](relational-extension.md#32-specialization).
+The unstarred steps give all proper supertypes and subtypes.
 
 1. The classifiers must have a common supertype or a common subtype.
    Compatible natures alone do not suffice. A shared supertype permits
@@ -674,6 +722,39 @@ An expression that tests a result must never supply the evidence for
 that result. The [rules for defined elements](relational-extension.md#29-assertions-about-defined-types-and-members)
 apply equally to assertions in the ontology, its imports and the state.
 
+### 4.3 Provisional grammar
+
+Use the [relational grammar](relational-extension.md#55-core-grammar)
+for names, literals, predicate names and set literals. The following
+productions restrict their use to ground facts. An ontology may also
+contain `individualDecl` and `fact` alongside its ordinary declarations.
+
+```ebnf
+stateDecl      ::= "state" name "of" qualifiedName "{" stateItem* "}"
+stateItem      ::= individualDecl | localType | fact
+individualDecl ::= "individual" name ("instanceOf" typeList)? ("{" localFact* "}")?
+typeList       ::= qualifiedName ("," qualifiedName)*
+localType      ::= classHeader
+fact           ::= predicateName "(" entity ("," entity)? ")"
+                 | slot "=" exact | ground "in" slot | "no" slot
+localFact      ::= member "=" exact | ground "in" member | "no" member
+slot           ::= entity "." member
+entity         ::= qualifiedName
+exact          ::= ground | setLiteral
+ground         ::= qualifiedName | literal | "-" number
+```
+
+Use the [structural `classHeader`](relational-extension.md#251-embedded-forms)
+subject to §3.1. Its optional `(instanceOf …)` clause uses the same
+nonempty `typeList` as the [relational extension](relational-extension.md#311-several-instanceof-entries).
+Only individuals have a fact body.
+In `slot` the final segment names one end or attribute on the named
+receiver. In `ground` a name resolves to an entity or enumeration
+literal. Each entry of `setLiteral` must itself be ground. Thus
+`Ana.loans = Bo.loans` fails even though the right side has the shape
+of a qualified name. Resolve applications as classifier membership
+or a named relation and check arity. An auxiliary is never a fact.
+
 ## 5. Evaluating a state
 
 Use the relational proposal's [evaluation order](relational-extension.md#95-evaluation-order).
@@ -690,7 +771,8 @@ A state supplies the data for that procedure. The checker follows these steps.
    orientations and equivalent instantiation facts. Apply ordinary
    specialization consequences, including the candidate restrictions
    entailed by claims about defined types. Apply power type membership
-   to the combined specialization graph. Establish forced ordinary
+   to the combined hierarchy, including implied specializations.
+   Establish forced ordinary
    classifications (§3.7) before evaluating their dependents.
 3. Compute definitions in dependency order, including elaborations
    from grounds and covering redefinitions. For a resolved endpoint
@@ -701,7 +783,9 @@ A state supplies the data for that procedure. The checker follows these steps.
 4. Check the completed instantiation relation for order conflicts
    within the supported structural language (§3.3).
    Check each new type's higher-order membership and ultimate sortal
-   chain. Check identity and required common subtypes for the completed
+   chain. Apply §3.7 to ontology and imported classifiers too, preserving
+   the exception for automatic power type membership alone.
+   Check identity and required common subtypes for the completed
    classifications (§3.7).
    Check claims, exact sets, endpoints,
    bounds, declared disjointness and coverage, specialization, subsetting,
@@ -752,6 +836,8 @@ are requirements for future tests of the extension.
 | Supply `BikeStyle(RoadBike)` separately after `RoadBike.terrain = "roads"` | The attribute resolves. Same classification and results as in §1 |
 | Give the state-local RoadBike an `iff` definition | Outside the first implementation. The ontology's definition of Borrower remains available |
 | Evaluate T in §3.4 with or without scooter17 | The power type supplies `VehicleType(Scooter)` in both cases. Report the missing higher-order ultimate sortal in T as written. |
+| Vehicle declared in §3.4 or imported, with only `VehicleType(Vehicle)` | Accept Vehicle without a further sortal. Restating the membership makes no difference. |
+| Assert `VehicleCategory(Vehicle)` in the extended example | Reject. Vehicle is the base itself. |
 | Add VehicleCategory and the membership from §3.4 | Accept Scooter with one source of identity. Count its membership in VehicleType once. |
 | An independently computed higher-order membership entails a unique ultimate sortal | Accept it without an explicit `instanceOf` clause |
 | A state introduces an individual named `loans` | `some loans` in the ontology's definition of Borrower still reads `self.loans` |
@@ -765,6 +851,7 @@ are requirements for future tests of the extension.
 | Use RoadBike in a sibling state without declaring it there or in the ontology | Unresolved name |
 | Compare two local declarations spelled `Bo` in different states | No cross-state identity judgment |
 | Supply a state without a time or world | Fully evaluable |
+| Check exam1 in Finals (§3.4) without a completion date | Treat exam1 as completed and check its candidate bound. Removing the only candidate link violates the bound. |
 
 ### 6.1 The partners to an exchange
 
@@ -843,6 +930,8 @@ pairs unchanged.
 | Finals in §3.4, presenting the format before or after FormatX | Resolve both higher-order levels. Only exam1 instantiates FormatX. |
 | Remove the scheme membership of ExaminationFormat in Finals | Reject the ungrounded higher level even though FormatX has a classification. |
 | Open `organizations` in §3.7 | Leave the common subtype and ultimate sortal unresolved. The ontology permits a state to supply both. |
+| Give Acme both classifications in one `instanceOf` list or both as separate facts after `individual Acme` | Same result in Registry. A written `instanceOf` without an entry is a syntax error. |
+| Declare an individual without any asserted or entailed classification in a complete state | Report the missing ultimate sortal. |
 | Registry without `Corporation(Acme)`, with Corporation the sole admissible common subtype | Infer the membership and both inherited classifications. |
 | Add a second eligible kind and leave Acme's kind unresolved | Require a classification in the state. Asserting either one suffices. Asserting both violates uniqueness. |
 | Remove Corporation and supply no common subtype in the state | Reject the state. No new kind is invented. |

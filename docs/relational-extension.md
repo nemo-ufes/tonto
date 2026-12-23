@@ -178,7 +178,7 @@ through the same model interface used for embedded axioms.
 | Model element | What the language needs |
 |---|---|
 | Vocabulary | Stable declaration identities, names, owning ontologies, visible packages, imports and aliases |
-| Classifiers | Stereotypes, admissible natures, order constraints, direct specializations, declared memberships, power types and generalization sets |
+| Classifiers | Stereotypes, admissible natures, order constraints, declared specializations and memberships, power types and generalization sets |
 | Attributes and associations | Declaring owners, ordered endpoints, names, types, multiplicities, modifiers, stereotypes, grounds and any shared declaration order used by §2.7.1 |
 | Relationships among members | Inverses, specialization, subsetting, redefinition and inherited members |
 | Axioms | Existing definitions and invariants, including those in imports, with locations for diagnostics |
@@ -216,10 +216,11 @@ of type it is. For example, `Worker` is a role. The `iff` clause states when a p
 instantiates that role.
 
 For a classifier `C`, form its **candidate domain** from the entities
-in the interpretation, including classifiers. Apply each restriction
-that the declaration supplies.
+in the interpretation, including classifiers. In a [history](temporal-integration.md#event-definitions-and-invariants),
+exclude occurring events from the candidates even when `C` has no
+declared supertype. Apply each restriction that the declaration supplies.
 
-- An entity must instantiate **every** direct supertype of `C`.
+- An entity must instantiate **every** supertype required by the declaration of `C`. Inherited membership covers their supertypes too (§3.2).
 - If `C` has an `of` clause, the entity must have **one of** the
   listed natures. Expand `objects` as in the existing nature rules.
 
@@ -308,7 +309,7 @@ can omit the explicit definition. In §2.7.4 the ground leaves the
 comparison open and the predicate makes the choice.
 
 For a relation `R` from `A` to `B` with predicate `P`, every admissible
-interpretation satisfies
+standalone interpretation satisfies
 
 ```text
 For every a in A.instances and b in B.instances,
@@ -321,6 +322,8 @@ predicate speaks about both participants. From it one can determine
 either participant's neighbors by fixing the other (§2.6).
 These domain restrictions apply even when independent paths establish
 membership in one endpoint type (§8.3.1).
+For a history, §10 gives the equivalence for a relation settled by an
+event. Its endpoint witnesses can come from earlier instants.
 
 An explicit predicate can define a mediation or participation (§8.7).
 The relation retains its stereotype and all structural constraints.
@@ -746,6 +749,9 @@ completion. Earlier evidence of participation cannot confer Graduate.
 The tuple persists after a participant dies. The Person restriction on
 the definition of Graduate still selects only current persons. See
 [settled participation](temporal-integration.md#settled-participation).
+Likewise, `wasBornIn(Mary, B)` holds from completion of B onward.
+After Mary dies, B still has its one person. Neither Person nor
+BornInBrazil includes Mary then.
 
 If even one founding reference fails to resolve, withhold the whole
 elaboration. Omitting its disjunct could exclude legitimate members.
@@ -796,7 +802,10 @@ definitions remains open (§13).
 An endpoint type imposes a necessary condition on every link. In a
 standalone state, the same link can supply evidence for this condition.
 For a settled event in a history, the time of endpoint qualification
-can differ from the time of evaluation (§9.6). In §7.6,
+can differ from the time of evaluation (§9.6). A death can establish
+an `@termination` pair even though the person qualifies immediately
+before the transition and is absent just afterward. Check the dated
+evidence for both asserted and computed pairs. In §7.6,
 suppose the state includes two people, Ana and Bo, and an employment
 whose employee is Ana.
 
@@ -924,9 +933,13 @@ invariant availableStyles: BikeStyle.instances = {MountainBike, RoadBike}
 The equality requires both styles and excludes every other style.
 The inclusion `{MountainBike, RoadBike} in BikeStyle.instances` requires
 both and adds no upper bound. Other axioms can still exclude additional
-styles. In the tutorial, coverage of all bicycles by the two styles,
-exactly one style per bicycle and possible instantiation of every
-style together already preclude a third. The [fleet example](instances-extension.md#36-closing-a-higher-order-extension)
+styles. In the tutorial, BikeStyle is an ultimate sortal and therefore
+rigid. A third style would remain a style whenever it had a bicycle.
+Coverage by the two listed styles and exactly one style per bicycle
+would make that impossible, contrary to possible instantiation.
+A [dynamic categorizer](solver-studies.md#dynamic-membership-and-enumeration)
+could instead classify the extra type only while it was empty.
+The [fleet example](instances-extension.md#36-closing-a-higher-order-extension)
 shows where equality adds a constraint.
 
 Check equality against the completed extension, including inherited
@@ -1060,8 +1073,8 @@ no elaboration.
 |---|---|---|
 | `x.types` | Individual or classifier | All classifiers instantiated by `x` |
 | `T.instances` | Classifier | All entities instantiating `T` |
-| `T.supertypes` | Classifier | Direct supertypes of `T` |
-| `T.subtypes` | Classifier | Direct subtypes of `T` |
+| `T.supertypes` | Classifier | All proper supertypes of `T` |
+| `T.subtypes` | Classifier | All proper subtypes of `T` |
 
 Each step takes the union over its receivers. With an implicit receiver,
 `some instances` means `some self.instances`. A classifier name in value
@@ -1112,8 +1125,11 @@ case, retain all other checks on the resulting memberships.
 **Power types.** A power type classifies its base and every specialization
 of that base, including specializations supplied by a state. Apply this
 rule before evaluating formulas that read those memberships. A power
-type is a rigid non-sortal. A regular categorizer alone gives no such
-converse for membership. If the base also has a power type, the
+type is a rigid non-sortal. Automatic membership alone triggers no
+further [identity check](instances-extension.md#37-identity-and-joint-classification)
+for an ontology or import declaration. A state-introduced type still
+needs its own ultimate sortal. For a regular categorizer, specializing
+the base alone entails no membership. If the base also has a power type, the
 categorizer properly specializes it by [canonicality](language-design.md#type-identity-and-power-types). See the
 [VehicleType example](instances-extension.md#34-when-a-state-may-introduce-a-type).
 
@@ -1178,25 +1194,51 @@ Selecting only the most specific model would hide the violation.
 The existing base, categorization, partition and power type rules still
 apply. Section 9.2 describes the two RDF representations of membership.
 
-When H categorizes a generalization set of B, check the
+When a generalization set of B names H as its categorizer, each listed
+specific necessarily instantiates H throughout its existence. Check the
 [structural enumeration table](language-design.md#multiplicities-and-categorizers)
 against a matching declaration from B to H. Without that declaration,
 the set alone supplies neither an implicit `[1]` nor an exhaustive list
 of H's instances. A set equality can [close the extension](instances-extension.md#36-closing-a-higher-order-extension)
-where the structural commitments permit it.
+where the structural commitments permit it. Exhaustion by the listed
+specifics [makes H rigid](design-decisions/multi-level-modeling.md#mlt-17-rigidity-under-exhaustive-enumeration).
 
 ### 3.2 Specialization
 
-Use [semantic specialization](language-design.md#type-identity-and-power-types)
-for inherited membership and power type reasoning. Keep its consequences
-distinct from the direct steps below. In general, an invariant forcing
-extension inclusion supplies no specialization edge.
+For `Poodle specializes Dog` and `Dog specializes Animal`,
+`Poodle.supertypes` contains both Dog and Animal. Conversely,
+`Animal.subtypes` contains both Dog and Poodle. Writing the redundant
+specialization of Poodle under Animal changes neither answer.
 
-If `T specializes U`, then `U in T.supertypes` and `T in U.subtypes`.
-These steps expose only direct edges. For `Poodle specializes Dog` and
-`Dog specializes Animal`, a poodle's `types` includes `Animal`.
-`Poodle.supertypes` contains only `Dog` in this hierarchy, while
-`Poodle.supertypes+` contains both `Dog` and `Animal`.
+Use the same [semantic specialization](language-design.md#type-identity-and-power-types)
+for navigation, inherited membership and power type reasoning. Write
+`S(T,U)` for specialization including identity. For a single classifier T,
+
+```text
+U in T.supertypes  ⇔  T in U.subtypes  ⇔  S(T,U) and T != U
+T.supertypes+ = T.supertypes       T.subtypes+ = T.subtypes
+T.supertypes* = T.supertypes + {T}  T.subtypes* = T.subtypes + {T}
+```
+
+Include [canonical power type consequences](design-decisions/multi-level-modeling.md#mlt-12-canonical-power-types).
+Suppose Car specializes Vehicle, with respective power types CarType
+and VehicleType. If CarModel categorizes Car, `CarModel.supertypes`
+includes both CarType and VehicleType even when neither specialization
+is written. An invariant forcing extension inclusion alone generally
+establishes no specialization.
+
+**Current validator.** In this example, omitting both implied edges
+triggers `powertype-hierarchy-mismatch` for CarType and
+`categorizer-not-under-powertype` for CarModel. Write both edges
+to check the example today. The proposed [conformance cases](#115-multi-level-modeling)
+require the same semantic answers with either spelling.
+
+To find the immediate supertypes of one classifier T, use
+`T.supertypes - T.supertypes.supertypes`. The second path reaches
+exactly those supertypes with an intervening classifier. The same
+expression with `subtypes` finds immediate subtypes. The structural
+API retains the author's declarations for editing and explanation.
+See [MLT-19](design-decisions/multi-level-modeling.md#mlt-19-navigation-by-proper-specialization).
 
 ### 3.3 Name resolution and reserved words
 
@@ -1216,6 +1258,7 @@ as required by the [grammar tests](../packages/language/test/grammar.test.ts).
 |---|---|---|---|
 | `invariant` | Begins a declaration | Hard keyword, like a class stereotype | A relation name, an end name, and any other delimited position |
 | `context`, `let` | Introduce a context or an auxiliary binding | Contextual keywords | Preserve existing names outside these positions, including members after `.` |
+| `individual`, `state` | Introduce [instance declarations](instances-extension.md#43-provisional-grammar) | Contextual keywords | Preserve existing names including `individual: string`, `state: string` and both names after `.` |
 | `iff` | Introduces a type or relation predicate | Hard keyword | The same delimited positions |
 | `self` | Begins an expression as a value | Hard keyword | A relation name only. Reserve it for the receiver at a path head (§3.4) |
 | `some`, `no`, `all`, `in`, `and`, `or`, `not`, `implies`, `true`, `false` (§5) | Only inside expressions | Soft keyword, like `in` and the relation stereotypes today | Any name position |
@@ -1317,8 +1360,9 @@ let `step(X)` be the union of their targets. Apply it zero times to get
 
 Take the union of results at the indicated lengths. A cycle can return
 the starting entity even for `+`. In `A → B → A`, both closures from
-`A` return `{A, B}`. Specialization must remain acyclic, so only
-`supertypes*` includes the starting classifier in a valid taxonomy.
+`A` return `{A, B}`. Proper specialization is acyclic. From one
+classifier, only `*` includes that classifier along either direction
+of specialization.
 
 ### 4.1 Binding
 
@@ -1343,7 +1387,8 @@ the starting entities. Reject nonrepeatable ends and attributes with
 
 ### 4.3 Ontological ends
 
-`supertypes` and `subtypes` repeat over classifiers. `x.types+` follows
+`supertypes` and `subtypes` are already transitive (§3.2). Adding
+`+` to either leaves the result unchanged. By contrast, `x.types+` follows
 one or more instantiation steps. In §3.1, Cecil reaches `Species` by this
 path without instantiating it. `T.instances+` follows the inverse links.
 A branch ends when it reaches an individual. This special traversal rule
@@ -1420,8 +1465,9 @@ kind Person {
 }
 ```
 
-An address present in both sets occurs once in `emails`. Entity unions
-can contain several types (§8.2). Report `expression-type-mismatch` for
+An address present in both sets occurs once in `emails`. For navigation
+from entity sets, use the [typing rules in §8.2.2](#822-typing-set-expressions).
+Report `expression-type-mismatch` for
 incompatible operand kinds and `operand-may-be-multivalued` for an
 arithmetic or ordering operand that may have more than one value.
 The numeric domain and precision remain open (§13).
@@ -1735,8 +1781,14 @@ in scope throughout the predicate, including nested quantifiers.
 
 The variable is fresh within the enclosing bindings and cannot reuse
 a namespace in scope. Its scope is the body of the comprehension or
-quantifier. Its static type is `T`. Check the body as a formula. Report
-ambiguous references with the competing declarations.
+quantifier. Its declared type is `T`. Check the body as a formula. Report
+ambiguous references with the competing declarations. The result of
+a comprehension can carry [additional classifications](#823-typing-comprehension-results).
+Within a conjunction, [positive membership tests](#824-refinement-within-a-conjunction)
+can also justify navigation in other conjuncts. An implication can
+[refine either operand](#825-refinement-through-implication). A negated
+membership test can [refine other disjuncts](#826-refinement-within-a-disjunction).
+For compound formulas, use the [guarantees of each truth value](#827-composing-typing-guarantees).
 
 ### 6.3 Higher-order comprehension
 
@@ -1831,7 +1883,8 @@ structural predicates (§5.6) is applied only to actual predicate tests
 in the expanded body.
 
 Check the expanded meaning at every use, preserving the result type,
-cardinality, reads, source locations and dependencies. In particular,
+[typing guarantees](#827-composing-typing-guarantees), cardinality,
+reads, source locations and dependencies. In particular,
 an auxiliary cannot conceal a mutable read from a rigid definition or
 a read outside a comparative ground. Check auxiliary cycles before
 expansion (§8.3).
@@ -1908,7 +1961,7 @@ Suppose `Corolla.powertrain` is `hybrid`. Then `Corolla` belongs to
 powertrain makes this a rigid distinction.
 
 For Cardelli's power type, use `isPowerType`. It includes the base itself.
-`Person in supertypes+` selects only proper specializations. Using `*`
+`Person in supertypes` selects only proper specializations. Using `*`
 includes `Person` too, but a predicate can still see only its candidates.
 
 ### 7.5 Higher-order membership based on instances
@@ -2070,6 +2123,25 @@ Bo one and Cy one, the relay has three runners. The historical role
 uses the resulting participation just as it would an asserted one.
 Another participant, such as an official, need not be a runner.
 
+Replace the Relay declaration as follows and add a subkind. Keep both
+participations and the definition of `ranIn` above.
+
+```tonto
+event Relay {
+    @structural (const) [1] <>-- [4] (const legs) Leg
+    runnerCount: const number = #runners
+    invariant fourLegs: #legs = 4
+}
+subkind FourRunnerRelay specializes Relay iff #runners = 4
+```
+
+In a history, the first completed leg has a runner. The occurring
+relay is still outside `Relay.instances`. At completion with four
+different runners, the count starts at four, the invariant holds
+and the relay instantiates FourRunnerRelay. With Ana running twice
+in the original example the count starts at three. The invariant
+still holds. See the [history cases](temporal-integration.md#acceptance-cases-for-histories).
+
 ## 8. Static analysis
 
 ### 8.1 Name resolution
@@ -2110,9 +2182,314 @@ Check all possible alternatives when navigating a union. For example,
 `employments + contracts` may contain two different kinds of relators.
 `some` accepts the union even though only an employment has an `employer`.
 
+**Two steps through `instances`.** In the [CarModel example](language-design.md#a-higher-order-type-without-a-base),
+the first step reaches models. The second reaches cars. For a variable
+`t: CarModel`, the declaration of CarModel establishes that t is a
+classifier. Categorization establishes that each instance of t is a Car.
+
+| Expression | Static guarantee |
+|---|---|
+| `CarModel.instances.modelName` | The receiver of `modelName` is a CarModel. The result contains strings. |
+| `CarModel.instances.instances.vin` | The receiver of `vin` is a Car. The result contains strings. |
+| `CarModel.instances.vin` | Reject. The models themselves have no such member. |
+
+For a categorizer H of B, each instance of H properly specializes B.
+For the power type of B, B itself also qualifies. In either case
+`H.instances.instances in B.instances` holds. Carry this guarantee
+through specialization of H. A positive lower bound at H on an
+`@instantiation` from B also establishes the reverse inclusion for H.
+That coverage need not hold for a specialization of H.
+
+Remove the association in the example. `t.instances` remains legal,
+as does `CarModel.instances.instances`. Without another ground for
+the base, reject the subsequent `.vin` step. Even if every known model
+specializes Car today, a later state could introduce a model outside
+that hierarchy. Retain whatever restrictions the declarations do
+establish. An unknown base assigns no numerical order.
+
 Check the form of each axiom in §1, the operand requirements in §5 and
 the binding rules in §6. Keep endpoint and cardinality obligations
 that require actual population data for §9.5.
+
+#### 8.2.1 Inheriting several bases
+
+A manufacturer offers diesel trucks, electric buses and electric
+trucks. Truck models and battery-electric models classify vehicles
+along different dimensions.
+
+```tonto
+kind Vehicle
+subkind Truck specializes Vehicle {
+    ratedPayloadKg: const number
+}
+subkind BatteryElectricVehicle specializes Vehicle {
+    batteryCapacityKWh: number
+}
+
+type VehicleModel
+subkind TruckModel specializes VehicleModel
+subkind BatteryElectricModel specializes VehicleModel
+subkind ElectricTruckModel specializes TruckModel, BatteryElectricModel
+
+@instantiation relation Vehicle [*] -- hasModel -- [*] VehicleModel
+@instantiation relation Truck [*] -- hasTruckModel -- [*] TruckModel
+@instantiation relation BatteryElectricVehicle [*] -- hasElectricModel -- [*] BatteryElectricModel
+```
+
+Take `m: ElectricTruckModel`. Since m instantiates TruckModel, it
+properly specializes Truck. Since it also instantiates BatteryElectricModel,
+it properly specializes BatteryElectricVehicle. Every vehicle of model
+m therefore satisfies both classifications.
+
+| Expression | Static result |
+|---|---|
+| `m.instances` | Every element is both a Truck and a BatteryElectricVehicle |
+| `m.instances.ratedPayloadKg` | Numbers, through Truck |
+| `m.instances.batteryCapacityKWh` | Numbers, through BatteryElectricVehicle |
+| `m.ratedPayloadKg` | Reject. Payload is a property of the truck |
+
+Keep all applicable base guarantees together as an intersection in
+the type checker. Apply this rule to declared and inherited guarantees,
+even when no model or vehicle has been introduced. No additional
+syntax or named lower-level type is required. Resolve members against
+all guaranteed classifications. Two paths to one declaration agree.
+Unrelated declarations of the same name remain ambiguous (§3.4).
+
+Compare `(TruckModel.instances + BatteryElectricModel.instances).instances`.
+This union can reach a diesel truck or an electric bus. Neither
+attribute is available across all alternatives. The population in
+one state cannot strengthen that static guarantee.
+
+The common bases constrain the result by inclusion. They do not
+require every battery-electric truck to instantiate a model in
+`ElectricTruckModel.instances`. See [MLT-21](design-decisions/multi-level-modeling.md#mlt-21-inheriting-several-bases).
+
+#### 8.2.2 Typing set expressions
+
+Omit ElectricTruckModel from §8.2.1. We can still ask for the battery
+capacities of trucks whose model belongs to both classifications.
+
+```tonto
+(TruckModel.instances & BatteryElectricModel.instances).instances.batteryCapacityKWh
+```
+
+Every model selected by `&` is both a truck model and a battery-electric
+model. Its vehicles therefore have both `batteryCapacityKWh` and
+`ratedPayloadKg`. Apply the following rules to entity sets after
+checking operand compatibility (§5.1).
+
+| Expression | What is known about each element | Member lookup |
+|---|---|---|
+| `A + B` | It can come from either operand | Check the step for every alternative |
+| `A & B` | It belongs to both operands | Combine the guarantees of both sides. A member supplied by either is available, subject to the ordinary ambiguity rules |
+| `A - B` | It comes from A | Keep A's guarantees. Removing elements supplies no additional member |
+
+Carry the result through subsequent steps, including `instances`.
+Apply the rules recursively. For example, intersecting a union with
+a third set adds the third set's guarantees to each alternative.
+A repeated path to the same member still identifies one declaration.
+
+Restoring the declaration of ElectricTruckModel gives
+`ElectricTruckModel.instances in (TruckModel.instances & BatteryElectricModel.instances)`.
+The converse needs an additional axiom. Neither the expression nor
+the inferred intersection declares a classifier or supplies membership
+in a named subtype. See [REL-10](design-decisions/relational-language.md#rel-10-typing-set-expressions).
+
+#### 8.2.3 Typing comprehension results
+
+The query in §8.2.2 can also be written as a comprehension.
+
+```tonto
+{ m: TruckModel | BatteryElectricModel(m) }.instances.batteryCapacityKWh
+```
+
+Every selected model instantiates both TruckModel and BatteryElectricModel.
+The same two classifications hold if we also require the model to
+have at least one vehicle.
+
+```tonto
+{ m: TruckModel | some m.instances and BatteryElectricModel(m) }
+```
+
+For `{ x: T | F }`, start with T and add the classifications guaranteed
+for x when F is true (§8.2.7). For a named classifier C, each of these
+tests on the bound variable x establishes C when true.
+
+- `C(x)`
+- `x in C.instances`
+- `C in x.types`
+
+Resolve names first. The three tests express the same membership
+because x denotes one entity (§3.1). Combine all such guarantees as
+for intersection (§8.2.2), even when the result is empty. Other
+conjuncts still filter the result. A test on a different variable
+or on a navigation from x supplies no classification of x.
+
+For a disjunction, retain only guarantees shared by the alternatives.
+For example,
+`BatteryElectricModel(m) or some m.instances` admits a diesel model
+with vehicles. Keep the original binding domain, predicate and
+definition dependencies. This rule governs navigation from the
+result. See [REL-11](design-decisions/relational-language.md#rel-11-positive-membership-tests-in-comprehensions).
+
+#### 8.2.4 Refinement within a conjunction
+
+Using the vehicles in §8.2.1, select battery-electric trucks with
+more than 400 kWh of battery capacity. Both orders are well typed.
+
+```tonto
+{ v: Truck | BatteryElectricVehicle(v) and v.batteryCapacityKWh > 400 }
+{ v: Truck | v.batteryCapacityKWh > 400 and BatteryElectricVehicle(v) }
+```
+
+Check each conjunct with the guarantees that follow when all the
+other conjuncts are true (§8.2.7). Combine those guarantees with
+the enclosing context for each variable. Reordering or regrouping
+`and` leaves the result unchanged.
+
+In both queries `v` ranges over Truck. The test on `v` makes the
+battery attribute available in the comparison. A test on another
+truck cannot justify that read. Neither can a test in just one branch
+of an `or`. Preserve all membership checks and definition dependencies.
+See [REL-12](design-decisions/relational-language.md#rel-12-order-independent-refinement-in-conjunctions).
+
+#### 8.2.5 Refinement through implication
+
+Using §8.2.1, ask whether every battery-electric truck has a positive
+battery capacity.
+
+```tonto
+all v: Truck |
+    BatteryElectricVehicle(v) implies v.batteryCapacityKWh > 0
+```
+
+In `P implies Q`, extend the enclosing context separately for each
+operand. Use the [guarantees in §8.2.7](#827-composing-typing-guarantees).
+
+| Operand being checked | Additional classifications |
+|---|---|
+| Antecedent P | `F(Q)`, guaranteed when Q is false |
+| Consequent Q | `T(P)`, guaranteed when P is true |
+
+This gives each operand the same context as in `not P or Q`. Several
+tests can contribute to one context.
+
+```tonto
+all v: Vehicle |
+    Truck(v) and BatteryElectricVehicle(v)
+    implies v.ratedPayloadKg > 0 and v.batteryCapacityKWh > 0
+```
+
+Both attributes are available in the consequent in either order of
+the two tests. Now take the contrapositive of the first query.
+
+```tonto
+all v: Truck |
+    not (v.batteryCapacityKWh > 0) implies not BatteryElectricVehicle(v)
+```
+
+The consequent is false only for a battery-electric vehicle. This
+establishes the classification needed to read capacity in the
+antecedent. Simply reversing the original implication gives
+`v.batteryCapacityKWh > 0 implies BatteryElectricVehicle(v)`.
+Here the falsity of the consequent supplies no such guarantee. Reject
+the read.
+
+Keep these assumptions local to their respective operands. For the
+result of a comprehension, use the guarantees of the whole filter.
+Preserve the dependencies of both operands.
+See [REL-16](design-decisions/relational-language.md#rel-16-symmetric-refinement-through-implication).
+
+#### 8.2.6 Refinement within a disjunction
+
+The first query in §8.2.5 can also be written in either order below.
+
+```tonto
+all v: Truck |
+    not BatteryElectricVehicle(v) or v.batteryCapacityKWh > 0
+
+all v: Truck |
+    v.batteryCapacityKWh > 0 or not BatteryElectricVehicle(v)
+```
+
+The comparison matters only when the negated test is false. In that
+case v is a battery-electric vehicle and has a battery capacity.
+
+Check each disjunct with the guarantees that follow when all the
+other disjuncts are false (§8.2.7), regardless of the order or grouping
+of `or`. For example, the falsity of `not C(x)`, `not (x in C.instances)`
+or `not (C in x.types)` establishes C for the same variable x (§8.2.3).
+
+A positive disjunct `C(x)` cannot justify a member of C in another
+disjunct. It is precisely when x falls outside C that the other
+disjunct can decide the result. The assumptions used to check a branch
+are local to that branch. The whole disjunction can still guarantee
+classifications shared by every alternative. Preserve all dependencies.
+See [REL-14](design-decisions/relational-language.md#rel-14-order-independent-refinement-in-disjunctions).
+
+#### 8.2.7 Composing typing guarantees
+
+Consider another way of writing the second query in §8.2.5.
+
+```tonto
+all v: Vehicle |
+    not (Truck(v) and BatteryElectricVehicle(v))
+    or (v.ratedPayloadKg > 0 and v.batteryCapacityKWh > 0)
+```
+
+When the first disjunct is false, both membership tests hold.
+That licenses both attribute reads in the second disjunct.
+
+For each formula P, compute two sets of additional classifications.
+`T(P)` lists those guaranteed when P is true and `F(P)` those
+guaranteed when P is false. Each entry
+pairs a resolved variable with a classifier. Include all semantic
+supertypes (§3.2) of that classifier before combining sets. Union
+(`∪`) combines guarantees that hold together. Intersection (`∩`)
+keeps only guarantees common to the alternatives.
+
+| Formula | Guaranteed when true | Guaranteed when false |
+|---|---|---|
+| `C(x)` or either equivalent test in §8.2.3 | x instantiates C and its supertypes | ∅ |
+| `not P` | `F(P)` | `T(P)` |
+| `P and Q` | `T(P) ∪ T(Q)` | `F(P) ∩ F(Q)` |
+| `P or Q` | `T(P) ∩ T(Q)` | `F(P) ∪ F(Q)` |
+| `P implies Q` | `F(P) ∩ T(Q)` | `T(P) ∪ F(Q)` |
+
+For example, if Car and Truck specialize Vehicle, either branch of
+`Car(v) or Truck(v)` establishes Vehicle for v. Neither classification
+alone follows from the disjunction. In `Car(v) or Truck(w)` the
+variables differ, so neither gains Vehicle from the formula.
+
+Compute these sets from the resolved tests outward. For other atomic
+formulas use two empty sets. Check quantified bodies in their own
+scope. The quantifier itself contributes no guarantees here. An empty
+set leaves the enclosing context unchanged. It says nothing about
+whether the formula can hold.
+
+Use the sets to check the contexts specified in §§8.2.3–8.2.6.
+Never use a formula's own conclusion to justify a read needed to
+establish it. Keep all original tests, including tests on defined
+classifiers that require independent verification. No search for
+equivalent formulas is required. See [REL-15](design-decisions/relational-language.md#rel-15-composing-typing-guarantees).
+
+**Auxiliaries.** Apply the same calculation after substituting the
+arguments of a `let` binding (§6.4). For example, extract the condition
+in §8.2.5 into a reusable predicate.
+
+```tonto
+let isElectricTruck(v: Vehicle) iff Truck(v) and BatteryElectricVehicle(v)
+
+invariant positiveRatings:
+    all t: Vehicle |
+        isElectricTruck(t) implies t.ratedPayloadKg > 0 and t.batteryCapacityKWh > 0
+```
+
+When the call is true, t has both classifications. When it is false,
+neither is guaranteed. Preserve lexical bindings and the actual
+arguments' cardinalities. A cached calculation must agree with
+expansion, including when two parameters receive the same variable
+or an optional argument is empty (§5.6). See [REL-17](design-decisions/relational-language.md#rel-17-refinement-through-auxiliaries).
 
 ### 8.3 Dependency analysis
 
@@ -2400,6 +2777,7 @@ mandatory.
 | `path-head-hides-member` | warning | A namespace or classifier hides a member of the implicit `self` at a path head | Name both readings. Offer the explicit `self.` form. |
 | `bound-variable-names-namespace` | error | A bound variable shares its name with a namespace in scope | Name the namespace. The author chooses a new name. |
 | `builtin-navigation-name-reused` | error | An end or attribute named `instances`, `types`, `supertypes`, or `subtypes` (§3.3) | The author chooses a new name. |
+| `higher-order-type-without-base` | warning | A `type` declaration lacks an [established base](language-design.md#a-higher-order-type-without-a-base), even with no instances | Explain that the types it classifies have no guaranteed base. Suggest declaring the intended categorization. Leave the base and bounds to the author. |
 | `relation-definition-mismatch` | error | An attached definition follows an unnamed relation or repeats the wrong verb (§2.5.1) | Show the declaration and inferred signature. |
 | `definition-target-unresolved` | error | No declaration of the required kind and owner resolves for the head | Show the expected kind and scope. An auxiliary starts with `let`. |
 | `definition-target-ambiguous` | error | Several declarations match a standalone head | Offer valid qualified heads with `batchSafe: false`. |
@@ -2457,7 +2835,15 @@ the commitments of the declarations it reads (§9.6).
 #### Kinds of read
 
 **Immutability** concerns change while the reader exists. Treat `const`
-members, direct taxonomy edges and scalar literals as immutable.
+members, scalar literals and `supertypes` of a fixed classifier as
+immutable. Treat `subtypes` as `addOnly`. A new type can specialize an
+existing one. The same guarantees apply to `+` and `*` for that
+receiver. Analyze changes to the receiver set separately. See
+[classifier lifetimes](temporal-integration.md#classifier-lifetimes).
+
+For an event, start at completion. In §7.8, `runners` is fixed then.
+An earlier occurring relay supplies no candidate for FourRunnerRelay
+and no initial `runnerCount` of zero.
 Rigid membership is stable while the entity exists. A fixed identity
 alone does not guarantee continuing presence (§9.6). A set literal inherits the
 reads of all its entries. A path is immutable when every step
@@ -2616,8 +3002,11 @@ A value supplied in another state cannot fill a gap in this one.
 
 Use one interpreted membership relation for `types` and its inverse
 `instances`. Include specialization consequences as definitions become
-available. Keep the direct specialization graph separate, so transitive
-inference never changes the result of one `supertypes` step.
+available. For `supertypes` and `subtypes`, use the two directions of
+proper specialization (§3.2). Include state-local classifiers and
+deduplicate results across all paths. Preserve declaration sources
+separately. Adding or omitting a redundant RDF subclass triple must
+leave navigation unchanged.
 
 Evaluate applications against these same extensions. For `C(x)`, test
 the interpreted membership of the argument, including specialization
@@ -2656,6 +3045,27 @@ the predicate holds. Indexes and query rewrites may avoid a full scan.
 They must preserve distinct results, empty domains and the enclosing
 receiver.
 
+When a navigation relies on a membership test in the same conjunction
+(§8.2.4), establish that membership before evaluating the dependent
+read, regardless of the written order. A diesel truck outside
+BatteryElectricVehicle makes the conjunction false. It requires no
+battery value. Keep the original quantifier domain too. Under `all`
+that diesel truck would be a counterexample to the conjunction.
+
+For [implication](#825-refinement-through-implication), establish the
+memberships needed for a read before evaluating it, whichever side
+contains the read. The diesel truck satisfies the first query by a
+false antecedent and its contrapositive by a true consequent. Neither
+requires its battery capacity. The quantifier still ranges over all
+trucks.
+
+For the [equivalent disjunction](#826-refinement-within-a-disjunction),
+establish the required memberships before any dependent read. A true
+disjunct suffices for the whole formula. In either order the diesel
+truck satisfies it without a battery read. In §8.2.7 a vehicle outside
+either classification satisfies the first disjunct, so neither
+attribute is needed.
+
 ### 9.5 Evaluation order
 
 Resolve ontology axioms in their declaring scopes. A name supplied by
@@ -2680,7 +3090,8 @@ checks on the result.
    and ordinary memberships.
 2. Establish the candidate universe and the natures of its entities.
    Include classifier entities even when their own extensions are empty.
-   Apply power type membership to the assembled specialization graph.
+   Include implied specializations (§3.2) across the assembled
+   classifiers and apply power type membership.
    Establish ordinary memberships, including ordinary supertypes required
    by asserted classifications in defined types (§2.9), and inclusions
    between ordinary relations. Include forced classifications by
@@ -2730,8 +3141,8 @@ A state can be supplied as a finite graph in the gUFO export's
 vocabulary or through the proposed [state declaration](instances-extension.md#2-states).
 Take the classifiers from the ontology and its imports. A state may
 introduce additional classifiers only as instances of higher-order
-types. Keep direct specialization edges distinct from inferred graph
-triples.
+types. Derive specialization from Tonto's rules (§3.2). An arbitrary
+RDF subclass triple alone cannot establish an essential refinement.
 
 Report results relative to the supplied state. For example,
 `no contracts` succeeds when the input and applicable definitions
@@ -2757,12 +3168,18 @@ selected instant's extensions. A bound variable still denotes one
 entity after it leaves the state. Translating it to the empty set
 would make inclusion vacuously true. Use a single relation extension
 for navigation, inverse lookup, application and applicable bounds.
-Preserve settled event participants, including computed ones, even
-when current endpoint populations shrink. Other cases such as an
-ordinary loan follow their current grounds. Types [persist from
-creation](temporal-integration.md#classifier-lifetimes). Withdrawal
+Preserve [settled links](temporal-integration.md#settled-participation)
+in both directions even when current endpoint populations shrink.
+Other cases such as an ordinary loan follow their current grounds.
+Types [are timeless or persist from creation](temporal-integration.md#classifier-lifetimes). Withdrawal
 of a format's approval can change a restriction to approved formats
 while leaving the format of a settled examination intact.
+
+An [occurring event](temporal-integration.md#event-definitions-and-invariants)
+is absent from every type extension. At completion, apply the ordinary
+candidate and definition rules. Evaluate event invariants, attribute
+equations and bounds from then onward. Start comparisons of `const`
+values at completion. A standalone state checks its events as completed.
 
 Neither a temporal expression language nor a general temporal or modal
 verifier is part of the initial implementation (§13).
@@ -2780,6 +3197,13 @@ the ontology unchanged.
 Use the same resolved axioms for embedded and standalone sources.
 Expand auxiliaries with their lexical bindings before translation.
 No auxiliary gets a class, property or other term in the gUFO export.
+
+**Partitioning.** Apply the [exact-one test](design-decisions/verification.md#ver-07-when-the-gufo-export-asserts-partitioning)
+across all instances of the categorizer. An ontology invariant
+equating `H.instances` with the listed specifics of a complete disjoint
+generalization set establishes `gufo:partitions` even without a matching
+association. A subset assertion or an equality observed in one state
+leaves open the possibility of overlapping unlisted classifiers.
 
 **Snapshot layer.** Include every definition and invariant. Generate
 SHACL rules or equivalent SPARQL `CONSTRUCT` queries for memberships,
@@ -2901,8 +3325,33 @@ outside the endpoint types contradicts the second equivalence. Report
 that pair even if an evaluator visited only well-typed candidates.
 Check the attribute value type, all bounds and each invariant separately.
 
-Keep instantiation distinct from specialization, enforce the acyclic
-specialization hierarchy and encode closure as reachability, including
+**History form for settled relations.** Orient the pair with the
+settling event e second. Let c be its completion, B the event type
+and A the other endpoint type. For a defined relation R use
+
+```text
+R(x,e) at t  ⇔  e has completed by t
+                 and B(e) at c
+                 and x qualified for A at the relevant time for R and e
+                 and Q(x,e) at c
+```
+
+Use the [qualification rule](temporal-integration.md#settled-participation)
+for the relation. Bind x to its identity even if it has already left
+A at c. Evaluate the predicate at completion, with any explicit typed
+quantifiers ranging over their extensions then. In §7.8 the settled
+legs and their runners establish `p in r.legs.runner`. A subsequent
+death cannot remove that pair. Before completion there is no pair.
+Reverse the same pairs for inverse navigation.
+
+This changes no permission in §8.7. Of the event relations fixed at
+completion, only participation currently admits an explicit predicate.
+For an asserted link require the same timing and qualification and
+the supplied evidence of the link itself. Keep §3.1.2's current
+endpoint restriction for `@instantiation`.
+
+Keep instantiation distinct from specialization, enforce acyclicity
+of proper specialization and encode closure as reachability, including
 the identity case for `*`. Preserve higher-order memberships and their
 specialization consequences. Use the same `I` for every occurrence of
 instantiation, including the two directions of §3.1.2. Constrain `I`
@@ -2946,11 +3395,9 @@ models separately from the proposed syntax.
 | `parent+` | One-or-more-step reachability |
 | `parent*` | Includes source and reachable targets |
 | `parent+ + relatedUnits` | Closure followed by union |
-| `self.supertypes+` | All reachable supertypes |
-| `self.supertypes*` | Source classifier plus supertypes |
-| `self.subtypes+` | All reachable subtypes |
-| `self.supertypes` | Direct supertypes only |
-| `self.subtypes` | Direct subtypes only |
+| `self.supertypes` and `self.supertypes+` | Both give all proper supertypes |
+| `self.subtypes` and `self.subtypes+` | Both give all proper subtypes |
+| `self.supertypes*` and `self.subtypes*` | Each adds the source classifier, even when there are no proper relatives in that direction |
 | `self.instances` | Interpreted instances, including membership inherited through specialization |
 | `self.types` | Interpreted types, including membership inherited through specialization |
 | `Person` in expression position | The classifier entity itself |
@@ -2995,8 +3442,8 @@ models separately from the proposed syntax.
 | Asserted pair outside a defined relation’s endpoint types | Report the offending pair. No silent filtering |
 | `.types` includes specialization-entitled membership | Included in interpreted typing |
 | `.instances` includes instances inherited from a subtype | Included in interpreted extension |
-| `.supertypes` omits indirect ancestors | Immediate edges only |
-| `.supertypes+` includes indirect ancestors | All reachable supertypes |
+| Poodle, Dog and Animal in §3.2, with or without a redundant declaration | `Poodle.supertypes = {Dog, Animal}` and `Animal.subtypes = {Dog, Poodle}` |
+| `Poodle.supertypes - Poodle.supertypes.supertypes` in that hierarchy | Only Dog |
 | `self.parent*` with no parent edge | Singleton set containing `self` |
 | `self.parent+` with no parent edge | Empty set |
 | Unqualified `parent+` in a context with `self` | Equivalent to `self.parent+` |
@@ -3160,15 +3607,52 @@ only models of individual cars in this state.
 |---|---|
 | `c.types` and `c.types+` | Both reach `Corolla` and `Car`. Only the closure reaches `CarModel`. |
 | `CarModel.instances` and `CarModel.instances.instances` | The first reaches `Corolla`. The second reaches `c`. |
+| [CarModel example](language-design.md#a-higher-order-type-without-a-base) without the association, with or without `subkind Corolla (instanceOf CarModel) specializes Car` | Warn once on CarModel in both cases. Two `instances` steps are legal. A subsequent `.vin` fails static lookup. |
+| Restore the association with `[*]` at CarModel | No warning. Accept `.vin` after both steps. A car without a model need not occur in the result. |
+| Use `[1..*]` at CarModel instead | Same static type. Every car occurs in the result. |
+| The sole base comes from a generalization set naming CarModel as categorizer or from its supertype | No warning. The same `.vin` navigation is legal without a local association. |
+| `m: ElectricTruckModel` in §8.2.1, even with no vehicles | Accept both attribute paths through `m.instances`. No missing-base warning. |
+| `ElectricTruckModel.instances.instances` in §8.2.1 | Each result belongs to `Truck.instances & BatteryElectricVehicle.instances`. Equality is not required. |
+| The union in §8.2.1 contains only electric truck models in a state | Still reject navigation to either attribute after the union's `instances` step. |
+| Intersect the two model populations in §8.2.2, with or without ElectricTruckModel | Accept both vehicle attribute paths, even for an empty intersection. Reversing the operands preserves both results. |
+| `(TruckModel.instances - BatteryElectricModel.instances).instances` | Accept a further `.ratedPayloadKg` step. Reject `.batteryCapacityKWh`. Reversing the difference reverses the available attributes. |
+| A model instantiates both TruckModel and BatteryElectricModel | Include it in the intersection. The two memberships alone do not establish `ElectricTruckModel` membership. |
+| Replace the membership test in the first query of §8.2.3 with either inclusion spelling | Same models, permitted paths and battery capacities as in §8.2.2 |
+| Add `some m.instances` as a conjunct in either order | Exclude empty models. Both vehicle attribute paths remain legal even if no model qualifies. |
+| Use `not BatteryElectricModel(m)` or the disjunction in §8.2.3 | Retain TruckModel alone. After `.instances`, accept `.ratedPayloadKg` and reject `.batteryCapacityKWh`. |
+| Both queries in §8.2.4 with a diesel truck and battery-electric trucks of 400 and 450 kWh | Select only the 450 kWh truck in either order. Never read a battery capacity on the diesel truck. |
+| Replace `BatteryElectricVehicle(v)` with `v in BatteryElectricVehicle.instances` or `BatteryElectricVehicle in v.types` | Same typing and results in both orders. |
+| Remove the membership test or apply it only to a different bound variable | Reject the battery navigation on `v`, even in an all-electric fleet. |
+| Use the conjunction in §8.2.4 under `all v: Truck` with a diesel truck and a 450 kWh battery-electric truck | False in either order. Both trucks belong to the quantifier domain. |
+| First query in §8.2.5 on the same trucks, using any of the three membership spellings | True. No battery read on the diesel truck. A battery-electric truck with zero capacity makes the query false. |
+| Second query in §8.2.5 with the two antecedent tests in either order | Accept both reads. Removing either test leaves its corresponding attribute unavailable. |
+| Take the contrapositive in §8.2.5 with any of the three membership spellings | Accept the read in the antecedent. Same results as the first query, including no battery read on the diesel truck. |
+| Take the converse of the first query in §8.2.5 | Reject the battery read in the antecedent. Falsity of the positive membership test establishes no classification. |
+| Use the first implication in §8.2.5 as a comprehension filter over Truck | A diesel truck qualifies. Reject a subsequent `.batteryCapacityKWh` on the result. |
+| Both orders in §8.2.6 with each of the three negated membership tests | Same results as §8.2.5. A diesel truck needs no battery read. A battery-electric truck with zero capacity falsifies the query. |
+| Drop `not` in either query in §8.2.6 or test a different variable | Reject the battery read on v. |
+| For `v: Vehicle`, test `not Truck(v) or not BatteryElectricVehicle(v) or (v.ratedPayloadKg > 0 and v.batteryCapacityKWh > 0)` | Both reads are legal in any order of the three disjuncts. |
+| Use the disjunction in §8.2.6 as a comprehension filter over Truck | A diesel truck qualifies. The result alone provides no battery attribute. |
+| Compare §8.2.7 with the second query of §8.2.5 and the three-disjunct form above | Same typing and answers, including for a diesel truck and an electric bus. Both attributes are required for an electric truck. |
+| Car and Truck specialize Vehicle. Compare `Car(v) or Truck(v)` and `Car(v) or Truck(w)` | Only the first guarantees Vehicle for v. Neither guarantees Truck for v. |
+| `not (Truck(v) implies not BatteryElectricVehicle(v))` | Truth establishes both classifications of v. Replacing the implication with `not Truck(v) or not BatteryElectricVehicle(v)` preserves both guarantees. |
+| `not (not Car(v) and not Truck(v))` with the same hierarchy | Truth guarantees Vehicle for v, just as the positive disjunction does. |
+| `not BatteryElectricVehicle(v) implies BatteryElectricVehicle(v)` | Truth guarantees BatteryElectricVehicle for v through both alternatives. |
+| A non-sortal restricted to types with no base, or a power type missing its base | No warning for the non-sortal. Report only the missing-base error for the power type. |
 | `(CarModel.instances+).instances` | Reject the final step. The closure can return individuals as well as classifiers (§4.3). |
 | `some t: CarModel \| t(c)` | True with `Corolla` as a witness. The same witness satisfies `c in t.instances` and `t in c.types`. |
 | §3.1.2 with either `rdf:type` for `Corolla` or a `hasModel` triple, or both, and the endpoint memberships | The same `Corolla(c)` and `hasModel(c, Corolla)` hold in all three representations of the state. Count one model. |
 | A second `@instantiation` association with the same endpoints | Both relations have the same extension. |
+| A generalization set names an anti-rigid categorizer | Reject. Every listed specific necessarily instantiates the categorizer. |
+| A semi-rigid categorizer with essential listed members and contingent unlisted members | Allow if other axioms permit the unlisted members. Reject exhaustive closure to the list. |
+| A complete disjoint set with categorizer H, no matching association and only `{A, B} in H.instances` for its listed specifics | Emit `gufo:categorizes`. With the ontology invariant `H.instances = {A, B}` instead, emit `gufo:partitions` and require H to be rigid. |
 | `c` instantiates `CorollaHybrid` in §3.1.2 | Both models count. Report `multiplicity-violated` at `[1]` even with only one explicit link. |
 | A property tuple claims membership in a defined classifier whose predicate fails | `membership-contradicts-definition`. The tuple cannot establish the membership it claims. |
 | `@instantiation` with a user-written `iff` | `relation-definition-not-allowed`. The endpoint restriction already defines the pairs. |
 | A model with no cars acquires its first car, then loses its last (§7.5) | Membership in `PopulatedCarModel` changes from false to true to false. The model remains an instance of `CarModel` throughout. |
 | A power type with a new state-local specialization of its base | Include the specialization in the power type's extension even before it has instances |
+| CarModel in §3.2 with the implied specializations omitted or stated | Both CarType and VehicleType are in `CarModel.supertypes`. Both inverse navigations include CarModel. Membership and identity judgments agree. |
+| In a history, a new type specializes Car | `Vehicle.subtypes` gains it. `Car.supertypes` stays fixed. Infer `addOnly` for the former and `const` for the latter. |
 | The equality in §2.10 with exactly the listed styles and no bicycles | Satisfied. The styles themselves are the elements being compared |
 | The equality in §2.10 with a missing listed style or an additional style inferred by specialization | `invariant-violated`. Identify the missing or unexpected classifier |
 | Two ordered types instantiate one another, with neither numerical order supplied | `instantiation-cycle`. No choice of starting order satisfies the cycle |
@@ -3203,6 +3687,7 @@ axioms. Allow the source locations to differ.
 | A local definition targeting an imported classifier, relation or attribute | `definition-not-owned`, including through aliases or a local inverse |
 | A local invariant or auxiliary reading an imported definition | Accepted. The imported meaning is unchanged |
 | A top-level auxiliary used before its declaration | Accepted in that document. The binding is invisible in a sibling document or importing ontology |
+| Inline `isElectricTruck(t)` in §8.2.7 or use the auxiliary in the contrapositive | Same guarantees and results. Only battery-electric trucks require both reads. |
 | A context binding read in a different block, or an expression binding read outside its body | Out of scope |
 | A helper that needs `self` used from a relation predicate | `navigation-end-unresolved`. Pass the participant explicitly |
 | A nested binding shadows a parameter | `binding-name-conflict` |
@@ -3222,6 +3707,7 @@ axioms. Allow the source locations to differ.
 | One defined mediation reads a mutable step to determine a written `const` end | `definition-flag-not-implied` unless stability is otherwise established |
 | §2.7.1 with the two selected mediations independently defined | Compute both before the material relation. Keep the shared witness requirement |
 | §7.8 with four legs and three distinct runners | Three `ranIn` pairs for the relay. All three people qualify as `RelayRunner` |
+| §7.8 in a history, first with a single finished leg and later with four distinct runners | Apply the [history cases](temporal-integration.md#acceptance-cases-for-histories). No relay membership or `ranIn` pair until completion. |
 | Remove `complete` in §7.7, even with all relators covered in the state | No union. Supply `mediates` independently and check redefinitions |
 | Keep `complete` but replace one redefinition with subsetting or specialization alone | No union, even with equal multiplicities. Check inclusion |
 | One specific has only an ordinary redefining relation | No union from that set. The general relation remains ordinary absent another definition |
@@ -3253,7 +3739,7 @@ independently. Require the same static decision with an empty state.
 | Replace `some mediatedBy` with `no mediatedBy` or `#mediatedBy > 0` | `definition-cycle`. Neither form qualifies for the syntactic rule |
 | Use the general `partners` in the agreement predicate | The association cycle survives factoring out the endpoint. Report `definition-cycle` |
 | An independent disjunct `B` occurs as a filter on the final individual in an otherwise unproved branch | Accept that branch. Test all the others separately |
-| A required individual is outside one direct supertype of the candidate | Report the raw endpoint violation. Preserve the evidence even though the guarded pair is absent |
+| A required individual is outside one declared supertype of the candidate | Report the raw endpoint violation. Preserve the evidence even though the guarded pair is absent |
 | Only the guard excludes a noncandidate reached by a branch justified by `B` | No tuple for that individual in either navigation, native results or snapshot triples |
 | A membership or mediation claim offers the only support for an unproved branch | The claim cannot discharge the proof. Report `definition-cycle` |
 
@@ -3305,11 +3791,11 @@ sections apply until these questions are resolved.
 |---|---|
 | Standalone documents | How should a host persist the association with a structural model? Document headers, file extensions and discovery are deferred. The host supplies the association directly in the meantime. |
 | **Multi-level modeling — priority follow-up** | Review §11.5 for cases where natures and specialization alone leave a navigation or application undecided. |
-| Inferred specialization | Decide which [canonical power type consequences](design-decisions/multi-level-modeling.md#mlt-12-canonical-power-types) appear in direct navigation and its closure. Keep semantic membership independent of the spelling of an implied edge. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Datatypes (provisional) | Revisit exact rational arithmetic (§5.1), rounding, temporal comparisons and ordered values in the separate datatype design. Decide how to represent results with no finite decimal expansion in RDF. |
 | Sequences | What expressions could determine order as well as membership for an `ordered` attribute? |
 | Temporal arithmetic | How should durations, calendar units and elapsed time interact with temporal values? |
+| Repeated roles | If a person leaves a role and later resumes it, does a `const` end reset or retain its earlier values? Keep it fixed within each [continuous spell](temporal-integration.md#multiplicity-and-a-deadline). |
 | Recursion | Would explicit fixed-point operators be useful beyond single-step closure? What semantics and restrictions would they require? |
 | Temporal and modal verification | Implement the [history semantics](temporal-integration.md#4-temporal-interpretation) separately from state evaluation. Check the [scope of reverse bounds](solver-studies.md#the-bound-at-the-other-end) and [rigid partitioners](design-decisions/multi-level-modeling.md#mlt-15-rigid-partitioners). Defer general satisfiability, necessary coverage and reasoning over alternative histories. |

@@ -380,7 +380,7 @@ describe('categorization, in the plain OWL export', () => {
         const assertions = (turtle: string): string[] =>
             facts(turtle).filter(statement => /^\S+ \S+:(categorizes|partitions) \S+$/.test(statement));
         expect(assertions(gufo.files[0]!.content).sort()).toEqual([
-            'p:AgePhase gufo:partitions p:Person',
+            'p:AgePhase gufo:categorizes p:Person',
             'p:CarColor gufo:categorizes p:Car',
             'p:PersonBySex gufo:partitions p:Person'
         ]);

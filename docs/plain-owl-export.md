@@ -119,7 +119,7 @@ Both formats share the following mappings.
 | mapping §5.2 | `rdfs:subClassOf gufo:FunctionalComplex`, or a union of nature classes | nothing | nature labels; disjointness consequences are stated directly |
 | mapping §5.2 | a participational portion `⊑ gufo:Participation` | nothing | the portion has exactly one participant |
 | mapping §5.3 | a reified datatype `a gufo:AbstractIndividualType ; ⊑ gufo:QualityValue` | `owl:Class` only | that its instances are values |
-| mapping §6 | `C gufo:categorizes G`, or `gufo:partitions` | the specifics' `rdf:type C`, and the set's disjointness and covering | the class-level link (decision 4, as revised) |
+| mapping §6 | `C gufo:categorizes G` from the set alone | the specifics' `rdf:type C`, and the set's disjointness and covering | the class-level link (decision 4, as revised) |
 | mapping §7 | a higher-order class `⊑ gufo:Type` | nothing | that its instances are types |
 | mapping §7 | Odell's `@instantiation` as `H gufo:categorizes B`, or `gufo:partitions` where the higher end is `[1]` | the instantiation's property, from `B` to `H` | the class-level link (decision 4, as revised) |
 | mapping §7, mapping §9.1 | a named or minted property for each writable `@instantiation` (new in both formats) | the same property and restrictions | literal sources cannot be represented in either format |

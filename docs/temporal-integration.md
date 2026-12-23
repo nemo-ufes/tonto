@@ -37,7 +37,7 @@ Tonto proposal is implemented yet.
 | **Narrative**, **step** | A narrative supplies putative changes. Changes in one step are simultaneous. The order in which the author lists them has no significance. |
 | **History**, **transition** | Playing out a narrative under a model's signature gives states alternating with transitions. A transition contains the changes effected, both admitted and entailed. A difference between states loses information such as which process brought a change about. |
 | **Record**, **revision** | The record explains outcomes, including refused changes. A correction revises the narrative. Ask what held **at** an instant **as of** a revision. Correcting a birth date introduces no change in the person's life. |
-| **Signature** | The available classifiers, specializations, relations, attributes, generalization sets and cross-level structure. A history can extend it. In the proposed semantics a classifier persists from creation onward. |
+| **Signature** | The available classifiers, specializations, relations, attributes, generalization sets and cross-level structure. A history can extend it. A created classifier persists. A timeless classifier is always available. |
 
 Reserve *moment* for the UFO sense of an aspect, *world* for a possible
 world, and *snapshot* for the RDF layer. A Tonto `state` declaration
@@ -51,9 +51,12 @@ presence (D11). These are the cases for a fixed history.
 |---|---|---|
 | Endurant | From creation until termination, excluding termination | Mutable |
 | Process | From beginning until completion, excluding completion | Mutable while running |
-| Event | From beginning onward | Occurring until completion, settled from completion |
+| Event | From beginning onward in the simulator's history | Occurring until completion, settled from completion |
 | Situation | From when it first obtains onward | Settled even while it obtains. It can cease to obtain and remain in the state. |
 | Abstract individual | At every instant | Timeless |
+
+In Tonto, only a **completed** event belongs to its type extensions.
+The simulator can supply earlier evidence of occurrence (§4).
 
 Links have their own statuses — present, occurring, settled or timeless.
 A settled link can outlast an endpoint. A situation's obtaining interval
@@ -100,7 +103,7 @@ Mary's death against the simulator's university example. The completion
 step names the earlier beginning and links Mary to the graduation.
 The full run had no refusals or unmet requirements.
 
-| Instant | Graduation | Simulator participation | Mary in the state | Graduate |
+| Instant | Graduation G1 in the simulator | Simulator participation | Mary in the state | Graduate |
 |---|---|---|---|---|
 | 1 | Absent | Absent | Yes | No |
 | 2 and 3 | Occurring | Occurring | Yes | No |
@@ -109,6 +112,7 @@ The full run had no refusals or unmet requirements.
 
 Playing out just the first three steps produced no graduation at
 instant 3. The longer narrative establishes an earlier occurrence.
+In both accounts `Graduation.instances` excludes G1 at instant 3.
 Cache a result by history and instant, and invalidate affected earlier
 results when a later step supplies such evidence (P5).
 
@@ -209,8 +213,11 @@ classification, presence, obtaining and inclusion in the state distinct.
 
 For a fixed history use one domain of identities. At each instant t,
 ordinary typed quantifiers range over the extension at t. Use the
-inclusion rules in §1 for endurants, processes, events, situations and
-abstract individuals. A resolved name or bound variable still denotes
+inclusion rules in §1 for endurants, processes, situations and
+abstract individuals. Distinguish a known occurrence from a completed
+event. Until completion an event belongs to **none** of its type
+extensions, including those of supertypes. Keep the evidence of its
+beginning and progress separately. A resolved name or bound variable still denotes
 a singleton when the entity is absent. An unresolved name is an error.
 For example, if Mary is a person during her life, the following hold.
 
@@ -222,6 +229,8 @@ For example, if Mary is a person during her life, the following hold.
 | `Person in Mary.types` | False | True | False |
 
 Rigidity preserves the classification whenever its bearer exists.
+For an event this commitment starts at completion. Learning when it
+began leaves the earlier type extensions unchanged.
 Death ends Mary's presence. It is no counterexample to the rigidity
 of Person or the persistence of a historical role during life.
 
@@ -265,6 +274,65 @@ Never reintroduce her into `Person.instances` to satisfy an endpoint
 check. If evidence of past qualification is unavailable, identify the
 missing evidence. The RDF snapshot alone may be insufficient (§3).
 
+**Other relations fixed by the event.** Mary dies long after her
+[birth](relational-extension.md#273-historical-role). The Birth still
+has exactly one person. Apply the same settlement rule to each relation
+below. The pair enters the ordinary relation at completion of the
+indicated event and stays in both directions. Use dated evidence for
+the other endpoint, including the relevant side of a transition.
+
+| Relation | Event that settles the pair | Evidence for the other endpoint |
+|---|---|---|
+| `@participation` in an event | Event participated in | Qualified during the event, including either boundary |
+| `@creation` | Creating event | Qualified upon creation |
+| `@termination` | Terminating event | Qualified just before termination, even if absent in the resulting state |
+| `@change`, `@manifestation` | Event of change or manifestation | Qualified at the change or when the aspect manifested |
+| Event parthood (`@structural`, `@temporal`, `@participational`) | Whole event | The part qualifies and has settled by the whole's completion |
+
+The first leg can finish before the relay. Who ran that leg is then
+fixed. The relay names its legs only when the relay finishes.
+Resolve an inverse to the same pair and use the same settling event.
+Participation in a running process still holds only while the
+participant takes part. An ordinary association to an event gains no
+retention simply because one endpoint is an event.
+
+**Historical dependence.** A child can depend historically on a parent
+who died before the child's birth. Require evidence that the dependee
+qualified earlier. Fix `@historicalDependence` at the dependent's
+origin (creation, process beginning or first obtaining), or at completion
+for a dependent event. Retain the pair after either endpoint leaves,
+including through a declared inverse. New dependents can accrue to the
+same dependee. A correction of the original evidence revises the history.
+See [TIME-10](design-decisions/temporal-semantics.md#time-10-which-links-settle).
+
+### Event definitions and invariants
+
+Consider a [relay](relational-extension.md#78-who-ran-in-a-relay)
+with four distinct runners. Its first leg has finished. That leg
+belongs to `Leg.instances`. The relay is still absent from
+`Relay.instances`, so no relay is being classified on the basis of
+an empty set of runners.
+
+At completion, include the event in its ordinary asserted types and
+evaluate definitions in dependency order. A claim about a defined
+type still needs independent support. Use the settled parts and the
+evidence for the participants, including anyone who died before
+completion. Establish the defined event classifications then. A rigid
+classification holds from that point onward. Apply event invariants
+and attribute equations from completion onward and compare `const`
+values beginning with the completion value. A package invariant still
+applies at each instant. Its typed quantifiers only see settled events.
+
+For a defined participation, determine the pairs at completion and
+retain them. The [history equivalence](relational-extension.md#10-satisfiability-and-entailment)
+uses the participants who qualified during the event. A later change
+in the population cannot change who ran. Corrections to the history
+can change the evidence and require a new evaluation.
+
+A standalone state presents completed events. Evaluate it directly,
+using the endpoint populations it supplies. It needs no occurrence
+interval or evidence from other states.
+
 ### When multiplicities apply
 
 Whenever a bound applies, count the distinct values of the corresponding
@@ -281,6 +349,17 @@ while the owner is in its extension, subject to the following timing.
 | Event | From completion onward |
 | Situation | From first obtaining onward, including its settled constitution after it ceases to obtain |
 | Abstract individual | At every instant, using the applicable relations at that instant |
+
+**A part awaiting its whole.** In the [relay](relational-extension.md#78-who-ran-in-a-relay)
+the `[1]` at the whole end belongs to each leg. If evidence places a
+finished leg in a particular relay still occurring, defer that check
+until the relay settles. Use the values then as the starting point
+for `const` comparisons on that end. The pending attribution supplies
+no navigable pair.
+At settlement require the actual link and check the full count.
+An unrelated running relay cannot excuse a missing whole. With no
+such attribution in a complete history, the leg's bound applies at
+its own completion. An unfinished account must identify pending checks.
 
 For example, one vow required only by the completion of a wedding
 needs a separate history constraint. A minimum of one on a running
@@ -304,7 +383,7 @@ The simulator closes every generalization set's categorizer to creation
 (A22). Tonto uses the [enumeration rules](language-design.md#multiplicities-and-categorizers)
 and [explicit closure](instances-extension.md#36-closing-a-higher-order-extension).
 
-**Types have a beginning and persist.** Write `I(x,T,w,t)` for
+**Created and timeless types.** Write `I(x,T,w,t)` for
 instantiation in world w at instant t. Along each history, for types
 T and U, require
 
@@ -314,11 +393,15 @@ I(x,T,w,t)                      ⇒ existsAt(T,w,t)
 T specializes U                 ⇒ creation(U) ≤ creation(T)
 ```
 
-The last line compares creations in the same history. The source of a
-type's identity must likewise exist by its creation. Simultaneous
-creation is permitted. Apply these constraints recursively. An optional
-[power type](language-design.md#type-identity-and-power-types) begins
-with its base. Its existence requires power types for the base's
+Created types have a genuine beginning. A timeless type exists at
+every instant. For the last comparison alone, give all timeless types
+the same rank before every creation. This assigns them no creation
+event, even in a history with a first instant. The source of a type's
+identity must likewise be available whenever the type exists.
+Simultaneous creation is permitted. Apply these constraints recursively.
+An optional [power type](language-design.md#type-identity-and-power-types)
+is timeless with a timeless base and otherwise begins with its base.
+Its existence requires power types for the base's
 supertypes. A state declaration introduces a name into the account.
 It supplies no creation date by itself.
 
@@ -329,18 +412,25 @@ specializations persist. It draws identity from the same
 A car model can lose the computed role `PopulatedCarModel` and remain
 a CarModel. Dynamic classifications must respect rigidity at each level.
 
+For a fixed classifier, [`supertypes`](relational-extension.md#32-specialization)
+is `const`. All essential supertypes must already exist when it begins,
+and the specialization relation is immutable. The inverse navigation
+`subtypes` is `addOnly`. A new subtype can come into existence, and existing ones
+persist. These guarantees concern one history. A revision can reveal
+a previously unknown specialization.
+
 **Withdrawal of approval.** Suppose FormatX instantiates
 ExaminationFormat as its ultimate sortal and also instantiates
 ApprovedExaminationFormat while approved. E1 is an examination under
 FormatX. The university withdraws approval after E1 settles.
 
-| Question | During E1 | After withdrawal |
-|---|---|---|
-| Does E1 instantiate FormatX? | Yes | Yes |
-| Is FormatX an ExaminationFormat? | Yes | Yes |
-| Is FormatX an ApprovedExaminationFormat? | Yes | No |
-| Does the association to ExaminationFormat include (E1, FormatX)? | Yes | Yes |
-| Would a restriction to currently approved formats include the pair? | Yes | No |
+| Question | While E1 occurs | At completion | After withdrawal |
+|---|---|---|---|
+| Does E1 instantiate FormatX? | No | Yes | Yes |
+| Is FormatX an ExaminationFormat? | Yes | Yes | Yes |
+| Is FormatX an ApprovedExaminationFormat? | Yes | Yes | No |
+| Does the association to ExaminationFormat include (E1, FormatX)? | No | Yes | Yes |
+| Would a restriction to currently approved formats include the pair? | No | Yes | No |
 
 Keep the [same endpoint restriction](relational-extension.md#312-instantiation-associations)
 for application, both navigations and counting. A mandatory format
@@ -364,13 +454,26 @@ alternatives beyond the observed history.
 
 ### Extrinsic classification of abstract individuals
 
-An abstract individual belongs to the domain at every instant. Its
-extrinsic classifications can vary with their grounds. Suppose a
+An abstract individual belongs to the domain at every instant. A type
+that rigidly classifies abstract individuals is timeless. At the first
+instant, the Pythagorean theorem already instantiates Theorem. Its
+classifier, every required supertype and its power type if present
+must already be available. The same rule applies recursively to their
+essential classifications. A timeless classifier can still gain
+instances as other types or individuals come into existence.
+
+Provisionally, datatypes and enumerations and their value domains
+are timeless. Declaring a literal makes a name available to the model.
+It creates no value in the history. Revisit this convention in the
+separate datatype design.
+
+An abstract individual's extrinsic classifications can vary with their grounds. Suppose a
 university introduces a classifier for the theorems its curriculum
 currently requires. Let T be the Pythagorean theorem.
 
 | Curriculum decision | T is a theorem | The curriculum requires T | T belongs to the required class |
 |---|---|---|---|
+| First instant, before the curriculum classifier exists | Yes | No | No |
 | Introduce the class with no requirements | Yes | No | No |
 | Require T | Yes | Yes | Yes |
 | Withdraw the requirement | Yes | No | No |
@@ -379,7 +482,25 @@ The classifier must exist while T instantiates it. T is timeless even
 though the classifier has a beginning. Withdrawing the last requirement
 leaves the classifier in existence with an empty extension. The
 [choice of Tonto stereotypes and structural checks](language-design.md#extrinsic-classifications-of-abstract-individuals)
-remains open.
+remains open. See [TIME-07](design-decisions/temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification)
+and [TIME-12](design-decisions/temporal-semantics.md#time-12-timeless-classifiers).
+
+### Acceptance cases for histories
+
+Use the [birth](relational-extension.md#273-historical-role) and
+[relay](relational-extension.md#78-who-ran-in-a-relay) examples.
+Assume four different people run one leg each.
+
+| Observation | Expected result |
+|---|---|
+| Mary dies after her birth B | `wasBornIn(Mary, B)` remains true. B counts one person. `Person(Mary)` is false. |
+| The dependee dies before the dependent is born | Earlier qualification suffices for historical dependence. The link survives the dependent's death too. |
+| First leg complete, relay r still occurring | The leg has a runner. Its whole is pending. No `ranIn(p, r)` pair or navigable whole yet. `FourRunnerRelay(r)` is false and `fourLegs` has no receiver. |
+| Completed leg with no whole or pending attribution in a complete history | Report the missing whole even if another relay is running. |
+| Query the same instant after the relay finishes | Both `Relay(r)` and `FourRunnerRelay(r)` remain false there. The `fourLegs` invariant has no receiver there. |
+| Relay completes with four legs | All four whole links settle. `fourLegs` holds. `FourRunnerRelay(r)` is true and `runnerCount` starts at four. With only three legs, report the invariant and bound violations at completion. |
+| First runner dies after running, before or after the relay finishes | From completion onward the relay retains all four runners and the count stays four. After death the runner is outside `Person.instances`. |
+| First instant of the theorem example | Theorem exists and classifies T. A later introduction of the curriculum classifier affects neither fact. |
 
 ## 5. How a formula could cross instants
 
@@ -420,7 +541,9 @@ worth testing in the evaluator before adding any temporal syntax.
    The simulator's `packages/schema/src/language.ts` already concentrates
    its private imports from Tonto in one place.
 2. **Build one finite evaluator.** Let a standalone state and a history
-   at a selected instant supply the same resolved inputs. Keep ordinary
+   at a selected instant supply the same resolved inputs. Identify
+   occurring and settled events separately. Supply completion evidence,
+   including pending attributions of parts to wholes. Keep ordinary
    relation tuples separate from dated evidence for endpoint checks,
    historical grounds and checks across instants. Require the two inputs
    to agree on the fleet example whenever they describe the same facts.
@@ -447,7 +570,7 @@ requires a timestamp on a standalone state or a new narrative format.
 
 ### Sources in tonto-simulator
 
-- `docs/SEMANTICS.md` D1–D22, A4–A10, A17, A21–A23, P5 and §10 give
+- `docs/SEMANTICS.md` D1–D22, A4–A17, A21–A23, P5 and §10 give
   the draft definitions, assumptions and open points. `docs/TIME.md`
   and `docs/MULTIPLICITIES.md` explain their motivation and application.
 - `docs/TONTO.md` questions 1–5, 9, 13, 18–20, 24 and 27 identify

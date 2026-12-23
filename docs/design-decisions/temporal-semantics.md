@@ -81,6 +81,10 @@ later reconstruction from current persons could lose a relay runner.
 
 [Graduation experiment](../temporal-integration.md#graduation-and-the-meaning-of-a-historical-ground) · [Settled participation](../temporal-integration.md#settled-participation) · [Historical roles](../relational-extension.md#273-historical-role)
 
+**Follow-up.** [TIME-10](#time-10-which-links-settle) extends retention
+to the other event relations. [TIME-11](#time-11-when-an-event-enters-its-types)
+distinguishes occurrence evidence from event membership.
+
 ## TIME-04 Multiplicities count the navigable relation
 
 **Accepted**
@@ -178,6 +182,9 @@ when revisiting the structural language.
 
 [Curriculum example](../temporal-integration.md#extrinsic-classification-of-abstract-individuals) · [Open structural issue](../language-design.md#extrinsic-classifications-of-abstract-individuals)
 
+**Follow-up.** [TIME-12](#time-12-timeless-classifiers) distinguishes
+Theorem from the classifier introduced by the curriculum.
+
 ## TIME-08 A retained classification can outlive its association target
 
 **Superseded** by [TIME-09](#time-09-types-are-created-and-persist).
@@ -204,6 +211,7 @@ Do not restore the classifier's higher-order membership implicitly.
 
 **Accepted** · Supersedes [TIME-06](#time-06-a-classifier-has-a-lifetime-of-its-own)
 and [TIME-08](#time-08-a-retained-classification-can-outlive-its-association-target).
+See [TIME-12](#time-12-timeless-classifiers) for the exception to creation.
 
 **Question.** When a university withdraws an examination format, must
 a settled examination lose its format link? Should the association
@@ -239,3 +247,75 @@ open. The rule for [settled participation](#time-03-event-completion-establishes
 still applies when a person dies.
 
 [Classifier lifetimes](../temporal-integration.md#classifier-lifetimes) · [Application criteria](multi-level-modeling.md#mlt-09-application-criteria-and-type-identity) · [Power type creation](multi-level-modeling.md#mlt-13-optional-power-types-and-creation)
+
+## TIME-10 Which links settle
+
+**Accepted**
+
+**Question.** Should only participation survive an endpoint's death?
+
+**Decision.** At completion retain the event's participation, creation,
+termination, change and manifestation pairs and the parts of the whole
+event. Check qualification from the relevant evidence. Historical
+dependence is fixed at the dependent's origin, or at completion for an
+event, and survives the loss of either endpoint.
+
+**Reason.** Removing Mary from her birth after she dies would leave
+the birth with no person. Requiring both endpoints to be present would
+also rule out dependence on a parent who died before the child was born.
+Compare the simulator's D3, D12, A9 and A11–A13.
+
+**Consequence.** The whole settles its own links. A completed leg
+attributed to an occurring relay awaits that relay's completion for
+its whole-end check. No earlier link is visible. Running process
+participation still ends when the participant stops taking part.
+
+[TIME-03](#time-03-event-completion-establishes-lasting-participation) · [Settlement](../temporal-integration.md#settled-participation) · [Timing of bounds](../temporal-integration.md#when-multiplicities-apply)
+
+## TIME-11 When an event enters its types
+
+**Accepted**
+
+**Question.** Should an occurring relay instantiate Relay before its
+legs and runners are settled?
+
+**Decision.** An event enters its type extensions at completion.
+Evaluate defined event types there. From then on check invariants,
+attribute equations and change restrictions. Establish defined
+participations at completion using dated endpoint evidence. Treat an
+event in a standalone state as completed.
+
+**Reason.** An occurring relay can have a finished leg. Classifying
+the relay before settlement would give it a runner count of zero and
+could make it acquire FourRunnerRelay later. Backdating that subtype
+would put the event in an earlier extension despite its being unfinished.
+
+**Consequence.** A later completion can establish when the relay began.
+It cannot give a runner an earlier completed relay. A runner who later
+dies remains among the four. Standalone checking uses the same
+equivalences and endpoint checks as before.
+
+[TIME-03](#time-03-event-completion-establishes-lasting-participation) · [Relay](../relational-extension.md#78-who-ran-in-a-relay) · [Event definitions](../temporal-integration.md#event-definitions-and-invariants) · [History equivalence](../relational-extension.md#10-satisfiability-and-entailment)
+
+## TIME-12 Timeless classifiers
+
+**Accepted**
+
+**Question.** Can Theorem begin after the first instant at which a
+theorem exists?
+
+**Decision.** A type rigidly classifying abstract individuals is
+timeless. For creation comparisons, timeless types precede every
+creation. Their supertypes and any corresponding power types must
+also be timeless.
+
+**Reason.** The Pythagorean theorem instantiates Theorem even at the
+first instant. Instantiation requires Theorem to exist. Making the
+first instant a creation would confuse the start of an account with
+the origin of its subject.
+
+**Consequence.** The university can still introduce a classifier for
+the theorems it requires. Provisionally treat datatypes, enumerations
+and their value domains as timeless pending the datatype design.
+
+[TIME-07](#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification) · [TIME-09](#time-09-types-are-created-and-persist) · [Classifier lifetimes](../temporal-integration.md#classifier-lifetimes) · [Theorem example](../temporal-integration.md#extrinsic-classification-of-abstract-individuals)

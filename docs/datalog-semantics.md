@@ -159,7 +159,7 @@ these results to the full language.
 
 ### Producing an extension
 
-Use all direct supertype and nature restrictions to construct a type's
+Use all declared supertype and nature restrictions to construct a type's
 candidate domain. For a relation bind both participant domains. For an
 attribute bind its owner. The generic rules have these shapes.
 
@@ -303,7 +303,9 @@ For the general translation, normalize both spellings before splitting
 ordinary memberships from claims. Restrict propagation into a defined
 type to an obligation to check. Include power type consequences over
 the assembled classifier graph, including state-local classifiers.
-Preserve direct specialization separately for `supertypes`.
+For [`supertypes` and `subtypes`](relational-extension.md#32-specialization),
+project the full semantic specialization relation in each direction,
+excluding identity pairs. Include canonical power type consequences.
 
 One logical instantiation relation need not mean one recursive Datalog
 predicate. For example, computing a type from the complement of another

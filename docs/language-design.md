@@ -155,7 +155,8 @@ the current validator.
 An application criterion is essential to a type. Two independently
 established types can nevertheless have the same possible extensions.
 Use [identity at the appropriate level](instances-extension.md#37-identity-and-joint-classification)
-to distinguish them. A type [persists after creation](temporal-integration.md#classifier-lifetimes).
+to distinguish them. A [created type persists](temporal-integration.md#classifier-lifetimes).
+A timeless type exists at every instant.
 Its contingent classifications can change.
 
 Specialization is an immutable, reflexive, transitive and antisymmetric
@@ -174,11 +175,46 @@ For example, CarType specializes VehicleType if they are the respective
 power types of Car and Vehicle and Car specializes Vehicle.
 
 A base has at most one power type. A power type has exactly one base.
-Power types are optional. Each is created with its base, and its
+Power types are optional. A power type is timeless when its base is
+timeless and begins with its base when the base is created. Its
 existence requires power types for all supertypes of the base.
-Declaration order carries no temporal commitment. The spelling and
-validation of power type declarations under the revised account remain
-a [structural design issue](design-decisions/multi-level-modeling.md#mlt-11-power-types-are-rigid-non-sortals).
+Declaration order carries no temporal commitment. Write
+`category VehicleType of types isPowerType`. The treatment of existing
+`type … isPowerType` declarations remains a
+[structural design issue](design-decisions/multi-level-modeling.md#mlt-11-power-types-are-rigid-non-sortals).
+
+### A higher-order type without a base
+
+`type CarModel` says that its instances are classifiers. To say that
+each model classifies only cars, establish Car as a base. For example,
+the following declaration permits any number of models per car and
+any number of cars per model.
+
+```tonto
+kind Car { vin: const string }
+type CarModel { modelName: const string }
+@instantiation relation Car [*] -- hasModel -- [*] CarModel
+```
+
+**Proposed structural warning.** Check every declaration with the
+`type` stereotype after resolving the applicable declarations across
+packages and imports. If no base is established, report
+`higher-order-type-without-base` once on the type name, even if
+the type has no known instances and no expression uses it.
+
+An `@instantiation` from Car or a generalization set of Car naming
+CarModel as categorizer establishes the base. A higher-order type
+also inherits the guarantee from a supertype, including a power type
+of Car. A particular model specializing Car supplies no such rule for
+other models. Never infer a base by inspecting the current population
+or insert an association automatically.
+
+A general non-sortal such as `category CatalogEntry of types` may
+classify types across domains. Leave it outside this warning. A power
+type requires its own base. Use `powertype-without-base` for a missing
+base there and suppress the weaker warning.
+
+[Rationale](design-decisions/multi-level-modeling.md#mlt-20-what-a-higher-order-type-classifies) · [Typing navigation](relational-extension.md#82-type-checking)
 
 ### Possibility and the defaults
 
@@ -239,8 +275,12 @@ Specialization, subsetting, redefinition and other axioms can tighten a
 bound. For example, covering redefinitions each requiring exactly one
 value can make a general `[0..1]` end effectively mandatory.
 
-A generalization set with categorizer H makes each listed specific an
-instance of H. Instances of H properly specialize the general type B.
+A generalization set naming H as categorizer commits each listed
+specific to [essential membership in H](design-decisions/multi-level-modeling.md#mlt-16-essential-membership-in-a-named-categorizer).
+Whenever the specific exists, H exists and classifies it. This excludes
+an anti-rigid H. A semi-rigid H can classify unlisted types contingently.
+Instances of H properly specialize the general type B.
+
 **Without a matching `@instantiation` association**, infer only these
 consequences and those of the other axioms. Do not synthesize an
 association or infer its multiplicities from the modifiers. Even a
@@ -281,13 +321,21 @@ cardinality formula alone would allow it. With `[1]`, an additional
 type must be empty whenever it belongs to H and the partition applies.
 In the [dynamic case](solver-studies.md#dynamic-membership-and-enumeration)
 it could be populated elsewhere. The structural table still excludes
-the type from H. See the
-[state and ontology examples](instances-extension.md#36-closing-a-higher-order-extension).
+the type from H.
+
+If the list exhausts H by this rule or by an independent ontology axiom,
+[H is rigid](design-decisions/multi-level-modeling.md#mlt-17-rigidity-under-exhaustive-enumeration).
+Every possible member has essential membership. For example, AgePhase
+can be rigid even though Child and Adult are anti-rigid. Equality in a
+[single state](instances-extension.md#36-closing-a-higher-order-extension)
+does not establish exhaustiveness.
 
 ## Extrinsic classifications of abstract individuals
 
-**Temporal decision.** An abstract individual is timeless. Its intrinsic
-classifications are fixed, but it can acquire and lose a classification
+**Temporal decision.** An abstract individual and the types that
+[rigidly classify it](temporal-integration.md#extrinsic-classification-of-abstract-individuals)
+are timeless. Its intrinsic classifications are fixed, but it can
+acquire and lose a classification
 grounded in a changing relation to something else. A university can
 require a theorem in its curriculum and later drop that requirement.
 Being required by the curriculum is a Cambridge property of the theorem.

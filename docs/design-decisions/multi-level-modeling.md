@@ -94,9 +94,12 @@ history. This is the temporal design's adaptation of the earlier account.
 
 **Reason.** A car model may precede production. Now suppose every
 bicycle has exactly one style and the two listed styles cover Bicycle.
+Assume BikeStyle is an ultimate sortal, hence rigid. Each style is a
+style whenever it exists.
 Any bicycle instantiating a third style would have at least two styles.
 The third style could **never** have an instance. An empty fleet today
-cannot reveal that distinction.
+cannot reveal that distinction. A [dynamic categorizer](../solver-studies.md#dynamic-membership-and-enumeration)
+could lose the extra type precisely when that type gained an instance.
 
 **Consequence.** Count an empty style when counting styles. Reject
 direct structural contradictions such as the enumerated case in MLT-07.
@@ -344,9 +347,11 @@ instantiates VehicleModel.
 **Consequence.** VehicleModel can be an ultimate sortal specializing
 VehicleType. Corolla then instantiates both, with VehicleModel supplying
 its identity. A new Scooter's membership in VehicleType alone leaves
-the higher-order identity check outstanding. The existing spelling
-`isPowerType` does not resolve how the structural language should
-express and check the revised nature of a power type.
+the higher-order identity check outstanding. The declaration
+`category VehicleType of types isPowerType` already expresses the
+rigid non-sortal. How to handle existing `type … isPowerType`
+declarations remains open. See [MLT-18](#mlt-18-when-to-check-a-classifiers-identity)
+for the scope of the identity check.
 
 [State introductions](../instances-extension.md#34-when-a-state-may-introduce-a-type) · [Structural proposal](../language-design.md#type-identity-and-power-types)
 
@@ -402,6 +407,9 @@ for canonical power types without extending it to arbitrary types.
 ## MLT-13 Optional power types and creation
 
 **Accepted**
+
+For a timeless base, [TIME-12](temporal-semantics.md#time-12-timeless-classifiers)
+gives the same timeless status to its power type.
 
 **Question.** Can VehicleType first come into existence after Vehicle,
 or after the creation of CarType?
@@ -502,3 +510,160 @@ counterpart. Require a proof under explicit assumptions or a
 counterexample before proposing a restricted check.
 
 [Dynamic case and T14′](#mlt-14-categorizer-rigidity-and-t14) · [Type creation](temporal-semantics.md#time-09-types-are-created-and-persist)
+
+## MLT-16 Essential membership in a named categorizer
+
+**Accepted**
+
+**Question.** If a generalization set names H as its categorizer, can
+a listed specific cease to instantiate H while continuing to exist?
+
+**Decision.** Each listed specific necessarily instantiates H throughout
+its own existence. H must exist by the time the specific comes into
+existence. The declaration leaves the membership of unlisted types
+to the other axioms.
+
+**Reason.** A generalization set identifies the criterion under which
+the author groups those particular types. If Child and Adult are listed
+under AgePhase, a person can cease to be a child while Child remains
+an age phase. The two classifications occur at different levels.
+
+**Consequence.** An anti-rigid H is incompatible with even one such
+essential membership. A semi-rigid H can also classify other types
+contingently if the ontology allows them. For a criterion such as
+being a currently populated model, use an `@instantiation` association
+without fixing the models as listed specifics of that categorizer.
+
+[Dynamic partitioners](#mlt-14-categorizer-rigidity-and-t14) · [Type creation](temporal-semantics.md#time-09-types-are-created-and-persist)
+
+## MLT-17 Rigidity under exhaustive enumeration
+
+**Accepted**
+
+**Question.** Should dynamic classification change any of the sixteen
+outcomes in [MLT-07](#mlt-07-when-a-categorizer-is-exhaustive)?
+
+**Decision.** Keep the table. When the listed specifics exhaust H in
+every admissible interpretation, H is rigid. Exhaustiveness can follow
+from the structural rule for a complete disjoint list with a matching
+`[1]` end, or from an independent ontology axiom where closure is allowed.
+
+**Reason.** Every possible instance of H is then one of the listed
+specifics. Each necessarily instantiates H whenever it exists by
+[MLT-16](#mlt-16-essential-membership-in-a-named-categorizer).
+There is no possible instance left to classify contingently.
+In contrast, the [two-world example](../solver-studies.md#dynamic-membership-and-enumeration)
+allows Extra to belong to H only while empty. It satisfies the
+cardinality formula but violates the structural enumeration rule.
+
+**Consequence.** A genuinely semi-rigid H is incompatible with such
+an exhaustive list. Observing only the listed types in one state cannot
+establish rigidity. A rigid AgePhase can classify anti-rigid phases
+Child and Adult. This result leaves [T14 for rigid partitioners](#mlt-15-rigid-partitioners)
+open.
+
+[Two styles and explicit closure](../instances-extension.md#36-closing-a-higher-order-extension) · [Partitioning in gUFO](verification.md#ver-07-when-the-gufo-export-asserts-partitioning)
+
+## MLT-18 When to check a classifier's identity
+
+**Accepted**
+
+**Question.** Should declaring the power type VehicleType force a
+separate higher-order ultimate sortal for Vehicle itself?
+
+**Decision.** Require an ultimate sortal for every state-introduced
+type. For an ontology or import declaration, automatic power type
+membership alone requires no further classification. Apply the check
+as soon as the completed interpretation goes beyond that membership
+and its consequences.
+
+**Reason.** The power type rule includes Vehicle itself. VehicleCategory
+can supply identity to Scooter but excludes its own base, Vehicle.
+The strict reading would require a separate sortal for Vehicle just
+to state what already follows from the structural hierarchy.
+
+**Consequence.** Preserve all inferred memberships. Repeating one
+as an assertion changes no result. Scooter introduced in a state still
+needs a sortal, even when it has no instances. This concerns what a
+complete state must establish. VehicleType supplies identity to none
+of its instances.
+
+[MLT-11](#mlt-11-power-types-are-rigid-non-sortals) · [Vehicle and Scooter](../instances-extension.md#34-when-a-state-may-introduce-a-type) · [Identity check](../instances-extension.md#37-identity-and-joint-classification)
+
+## MLT-19 Navigation by proper specialization
+
+**Accepted**
+
+**Question.** Should `supertypes` return the types named by the author,
+the immediate supertypes, or all proper supertypes?
+
+**Decision.** Navigate proper semantic specialization in both
+directions. Include declared and implied specializations. Both
+`supertypes` and `subtypes` are transitive, so `+` adds nothing.
+Use `*` to include the starting classifier. Keep declared edges
+available through the structural API.
+
+**Reason.** CarModel categorizes Car. Car specializes Vehicle.
+Given their power types, [T12 and T13](#mlt-12-canonical-power-types)
+place CarModel under both CarType and VehicleType. A query about
+VehicleType should give the same answer whether the author spells
+out that consequence or leaves it implicit. Restricting the step to
+immediate supertypes would hide VehicleType behind CarType. A set
+difference can recover immediacy when needed.
+
+**Consequence.** For a fixed classifier in a history, `supertypes`
+is `const` and `subtypes` is `addOnly`. Creating a new specialization
+can enlarge the latter. Instantiation remains nontransitive, so
+`types+` can still reach classifiers beyond `types`.
+
+[Navigation](../relational-extension.md#32-specialization) · [Lifetimes](../temporal-integration.md#classifier-lifetimes) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## MLT-20 What a higher-order type classifies
+
+**Accepted**
+
+**Question.** Should Tonto warn about a missing base only after the
+first model is declared or when a navigation needs that base?
+
+**Decision.** Warn on every `type` declaration without an established
+base. Check for an instantiation association, an explicit categorizer
+on a generalization set and guarantees inherited from supertypes.
+Keep the separate error for power types. Other non-sortals may span
+several domains without a common base.
+
+**Reason.** An empty CarModel can already express a commitment that
+every model classifies only cars. Conversely, knowing that Corolla
+specializes Car establishes nothing about the next model. Choosing
+Car from today's examples would impose an axiom on future states.
+
+**Consequence.** For `t: CarModel`, the stereotype suffices to read
+`t.instances`. A base of Car also licenses `t.instances.vin` when
+Car declares `vin`. The warning concerns the ontology even when nobody
+writes that expression. Leave the choice of base and multiplicities
+to the author.
+
+[Structural warning](../language-design.md#a-higher-order-type-without-a-base) · [Static typing](../relational-extension.md#82-type-checking) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## MLT-21 Inheriting several bases
+
+**Accepted**
+
+**Question.** When a model type inherits two categorization constraints,
+should navigation retain both bases or only their common supertype?
+
+**Decision.** Keep the intersection of all guaranteed bases as the
+static element type of the model's instances. No new type declaration
+or intersection syntax is needed.
+
+**Reason.** An electric truck model is both a truck model and a
+battery-electric model. Its vehicles have both a rated payload and
+a battery capacity. Keeping only Vehicle would lose both attributes.
+Taking the union of the two model populations would also admit diesel
+trucks and electric buses.
+
+**Consequence.** Each base can justify member lookup. Ordinary
+ambiguity and joint classification checks still apply. The guarantee
+holds even for a model with an empty extension and entails no coverage
+of the intersection.
+
+[Base inference](#mlt-20-what-a-higher-order-type-classifies) · [Electric trucks](../relational-extension.md#821-inheriting-several-bases) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)

@@ -216,3 +216,190 @@ asserting direct membership. A return path through a cycle alone
 establishes no self-instantiation.
 
 [Quantification](../relational-extension.md#6-typed-comprehension-and-quantification) · [Closure](../relational-extension.md#4-relational-closure-operators)
+
+## REL-10 Typing set expressions
+
+**Accepted**
+
+**Question.** Must the ontology name a common subtype before an author
+can use the members guaranteed by both sides of a set intersection?
+
+**Decision.** For entity sets, keep the alternatives of a union, combine
+the guarantees of an intersection and retain the left operand's
+guarantees for a difference.
+
+**Reason.** A model in the intersection of TruckModel and
+BatteryElectricModel classifies vehicles with both a rated payload and
+a battery capacity. The union can also include diesel truck models.
+Removing the battery-electric models still leaves only truck models.
+
+**Consequence.** The two attribute paths through the intersection
+remain well typed without a named ElectricTruckModel. Declaring that
+subtype alone leaves open whether it exhausts the intersection.
+
+[Set expressions](../relational-extension.md#822-typing-set-expressions) · [Inherited bases](multi-level-modeling.md#mlt-21-inheriting-several-bases) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## REL-11 Positive membership tests in comprehensions
+
+**Accepted**
+
+[REL-15](#rel-15-composing-typing-guarantees) generalizes the rules
+in REL-11 through REL-14 to compound formulas.
+
+**Question.** Should rewriting an intersection as a comprehension
+lose a classification needed for subsequent navigation?
+
+**Decision.** Retain the declared type and each classification of the
+bound variable established by an explicit positive membership test
+in the filter or its conjunctions. Recognize all three spellings of
+[instantiation](multi-level-modeling.md#mlt-01-one-entity-can-classify-and-be-classified).
+
+**Reason.** Selecting the truck models that instantiate BatteryElectricModel
+gives the same models as intersecting the two extensions. In either
+form their vehicles have both a payload and a battery capacity.
+
+**Consequence.** The checker can recover these guarantees from the
+resolved expression without proving arbitrary implications. The rule
+concerns the elements returned by the comprehension. The scope of
+refinement within a conjunction is covered by [REL-12](#rel-12-order-independent-refinement-in-conjunctions).
+
+[Result typing](../relational-extension.md#823-typing-comprehension-results) · [Set expressions](#rel-10-typing-set-expressions) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## REL-12 Order-independent refinement in conjunctions
+
+**Accepted**
+
+**Question.** Must a membership test precede the navigation it justifies?
+
+**Decision.** Collect explicit positive membership tests across the
+conjunction. Use them to refine the same variable in other conjuncts
+regardless of textual order.
+
+**Reason.** A truck has a battery capacity available through its
+classification as a battery-electric vehicle. Reversing the order of
+the classification test and the capacity comparison asks the same
+question about the same trucks.
+
+**Consequence.** Check membership before a dependent read. A diesel
+truck outside the classification makes the conjunction false and
+remains in the domain of a quantifier over trucks.
+
+[Typing rule](../relational-extension.md#824-refinement-within-a-conjunction) · [Evaluation](../relational-extension.md#94-comprehension-evaluation) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## REL-13 Refinement through implication
+
+**Superseded** by [REL-16](#rel-16-symmetric-refinement-through-implication).
+
+**Question.** Can a formula about all trucks refer to battery capacity
+when its antecedent establishes that the truck is battery-electric?
+
+**Decision.** In `P implies Q`, check P in the enclosing context.
+Use its explicit positive membership tests, including tests combined
+by [conjunction](#rel-12-order-independent-refinement-in-conjunctions),
+to refine the corresponding variables throughout Q only.
+
+**Reason.** A diesel truck outside BatteryElectricVehicle satisfies
+the implication without a battery value. For a battery-electric truck,
+the test establishes exactly the classification needed to read it.
+
+**Consequence.** Preserve the quantifier domain. A successful
+implication alone establishes no membership from its antecedent.
+Keep the dependencies of both operands even when the population
+contains no battery-electric trucks.
+
+[Typing rule](../relational-extension.md#825-refinement-through-implication) · [Evaluation](../relational-extension.md#94-comprehension-evaluation) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## REL-14 Order-independent refinement in disjunctions
+
+**Accepted**
+
+**Question.** Should writing `P implies Q` as `not P or Q` lose the
+classification that permits a read in Q?
+
+**Decision.** For an explicit membership test P, use the falsity of
+`not P` to refine the same variable in the other disjuncts. Accept
+all three membership spellings and either order of the operands.
+
+**Reason.** A diesel truck already satisfies the negated membership
+test. Only a battery-electric truck needs the capacity comparison.
+Reversing the disjuncts changes neither the question nor the vehicles
+for which the comparison matters.
+
+**Consequence.** Check the membership before the dependent read.
+The refinement ends with the disjunction. A positive membership test
+as a disjunct supplies no such guarantee to its siblings.
+
+[Typing rule](../relational-extension.md#826-refinement-within-a-disjunction) · [Implication](#rel-16-symmetric-refinement-through-implication) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## REL-15 Composing typing guarantees
+
+**Accepted**
+
+**Question.** Can the checker handle nested formulas and shared
+supertypes without searching for logical equivalents?
+
+**Decision.** Compute the positive classifications guaranteed by
+each truth value of a formula. Negation swaps the two sets. Combine
+guarantees that hold together and retain common guarantees across
+alternatives. Include semantic supertypes before taking the intersection
+and keep each classification attached to its resolved variable.
+
+**Reason.** If `not (Truck(v) and BatteryElectricVehicle(v))` is false,
+v has both classifications. If `Car(v) or Truck(v)` is true, v has
+their common supertype Vehicle. The latter inference would be lost
+if the checker compared only the two written classifier names.
+
+**Consequence.** Use the same calculation for [comprehension results](#rel-11-positive-membership-tests-in-comprehensions),
+[conjunction](#rel-12-order-independent-refinement-in-conjunctions),
+[implication](#rel-16-symmetric-refinement-through-implication) and
+[disjunction](#rel-14-order-independent-refinement-in-disjunctions).
+Preserve the original binding domains and definition dependencies.
+The calculation establishes sufficient guarantees and can miss
+consequences that require further logical reasoning.
+
+[Composition table](../relational-extension.md#827-composing-typing-guarantees) · [Semantic specialization](multi-level-modeling.md#mlt-19-navigation-by-proper-specialization) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## REL-16 Symmetric refinement through implication
+
+**Accepted** · Supersedes [REL-13](#rel-13-refinement-through-implication).
+
+**Question.** Should taking the contrapositive of a well-typed
+implication make an attribute read invalid?
+
+**Decision.** In `P implies Q`, check P with the classifications
+guaranteed by the falsity of Q. Check Q with those guaranteed by
+the truth of P. Use the [composition table](#rel-15-composing-typing-guarantees)
+to compute both sets independently of the reads they justify.
+
+**Reason.** The earlier rule handled the battery capacity of a truck
+when the antecedent classified it as battery-electric. Taking the
+contrapositive moves the read to the antecedent and the negated test
+to the consequent. The same trucks still require a capacity check.
+Writing `not P or Q` already permits both refinements under
+[REL-14](#rel-14-order-independent-refinement-in-disjunctions).
+
+**Consequence.** Check the relevant membership before a dependent
+read on either side. The converse can still fail to type-check.
+Preserve the quantifier domain, both operands' dependencies and the
+separate guarantees of the whole formula.
+
+[Typing rule](../relational-extension.md#825-refinement-through-implication) · [Evaluation](../relational-extension.md#94-comprehension-evaluation) · [Conformance cases](../relational-extension.md#115-multi-level-modeling)
+
+## REL-17 Refinement through auxiliaries
+
+**Accepted**
+
+**Question.** Can extracting a condition into a `let` binding make a
+previously valid navigation ill-typed?
+
+**Decision.** Preserve the true and false guarantees of the expanded
+body at each use, with actual arguments substituted in lexical scope.
+
+**Reason.** Naming the test for electric trucks changes neither the
+vehicles selected nor the attributes available on those vehicles.
+
+**Consequence.** A checker can reuse results when they agree with
+expansion. This decision concerns auxiliaries. Whether to unfold
+ontological definitions for refinement remains open.
+
+[Auxiliaries](../relational-extension.md#64-auxiliary-definitions-with-let) · [Example](../relational-extension.md#827-composing-typing-guarantees)

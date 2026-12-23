@@ -201,6 +201,20 @@ describe.each(['gufo', 'plain-owl'] as const)('export ownership in %s', alignmen
     });
 });
 
+test('an importing ontology can assert a partition without strengthening the imported ontology', async () => {
+    const workspace = onDisk({
+        'fleet.tonto': '/// @namespace https://example.org/fleet#\nontology fleet\nkind Bicycle\ntype BikeStyle\n'
+            + '@instantiation relation Bicycle [*] -- style -- [1..*] BikeStyle',
+        'report.tonto': '/// @namespace https://example.org/report#\nontology report\nimport fleet from <fleet.tonto>\n'
+            + '@instantiation relation fleet.Bicycle [*] -- singleStyle -- [1] fleet.BikeStyle'
+    });
+    const result = await new TontoSession({ workspace }).gufoFiles([workspace]);
+    const predicates = (name: string) => result.files.find(file => file.file === name)?.content
+        .match(/gufo:(?:categorizes|partitions) fleet:Bicycle/g);
+    expect(predicates('fleet.ttl')).toEqual(['gufo:categorizes fleet:Bicycle']);
+    expect(predicates('report.ttl')).toEqual(['gufo:partitions fleet:Bicycle']);
+});
+
 test('a relation cycle can pass through a generalization set in another package', async () => {
     const root = onDisk({
         'demo.tonto': 'ontology demo bundles core from <core.tonto> sets from <sets.tonto>',

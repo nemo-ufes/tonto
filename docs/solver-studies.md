@@ -4,14 +4,14 @@
 
 ## Findings across the techniques
 
-The main outstanding question is **what follows about all instances
-of a categorizer from a list of some of them**. Three experiments
-separate the structural, logical and export consequences.
+What follows about **all instances of a categorizer** from a list of
+some of them? Three experiments distinguish what the structural rules
+require, what the logic entails and what the gUFO export can assert.
 
 | Finding | Consequence for the proposals |
 |---|---|
 | [Alloy with dynamic membership](#dynamic-membership-and-enumeration) | Exactly one classification per bicycle can coexist with an additional, currently empty classifier. Preserve MLT-07 as a structural rule. Its logical justification needs an extra premise about when a classifier can have instances. |
-| [Actual gUFO output](#what-the-gufo-export-asserts) | The exporter can assert a partition of the entire base when only the named specifics are known to partition it. Review the mapping before relying on this triple. |
+| [Actual gUFO output](#what-the-gufo-export-asserts) | The gUFO export now distinguishes a partition of the named specifics from an exact-one restriction across the categorizer. The example below reproduces the earlier overstatement. |
 | [Alloy with a reverse minimum](#the-bound-at-the-other-end) | A positive minimum of cars per model can rule out proper specialization between partitioners independently of rigidity. This is narrower than the removed prohibition. |
 
 The remaining studies support existing decisions or expose work for the
@@ -26,14 +26,14 @@ the tasks.
 | [SHACL and RDFS](temporal-integration.md#a-participant-who-has-died-in-the-rdf-snapshot-layer) | Restoring a deceased participant's present class subjects her to current obligations. A history needs evidence of past qualification. Its RDF representation remains open. |
 | [Temporal Alloy trace](#4-what-survives-settlement) | The old format example motivated TIME-09. Types persist and approvals can lapse. The trace exercises the superseded assumption. |
 
-One further implementation decision follows from [canonicality](design-decisions/multi-level-modeling.md#mlt-12-canonical-power-types).
-If VehicleModel specializes VehicleType by T13 with no written edge,
-how should `VehicleModel.supertypes` and `VehicleModel.supertypes+`
-behave? The proposals distinguish direct edges from semantic
-specialization. Test the same hierarchy with the implied edge omitted
-and explicitly written. Membership, identity checks and power type
-consequences should agree. Specify separately which direct steps the
-host exposes before using an RDF subclass path to answer either query.
+[Canonicality](design-decisions/multi-level-modeling.md#mlt-12-canonical-power-types)
+also affects [navigation](design-decisions/multi-level-modeling.md#mlt-19-navigation-by-proper-specialization).
+When VehicleModel specializes VehicleType by T13, both
+`VehicleModel.supertypes` and `VehicleModel.supertypes+` include
+VehicleType. Test the same hierarchy with the implied edge omitted
+and explicitly written. Navigation, membership, identity checks and
+power type consequences must agree. An RDF subclass path over written
+edges alone can miss an implied specialization.
 
 ## Reading the experiments
 
@@ -367,6 +367,12 @@ to H and the list and bound apply**. Requiring this of all categorizers
 would rule out useful classifications of empty types. The experiment
 makes no such proposal.
 
+Tonto instead combines the structural exclusion with
+[essential membership of the listed specifics](design-decisions/multi-level-modeling.md#mlt-16-essential-membership-in-a-named-categorizer).
+In the enumerated case these two commitments
+[entail rigidity of H](design-decisions/multi-level-modeling.md#mlt-17-rigidity-under-exhaustive-enumeration).
+An exact-one association on its own still permits dynamic partitioners.
+
 ### What the gUFO export asserts
 
 The [gUFO definition of partitioning](https://nemo-ufes.github.io/gufo/)
@@ -381,21 +387,19 @@ MountainBike and RoadBike, the complete disjoint set with BikeStyle as
 categorizer, and the association variants below. No explicit enumeration
 invariant was present. All three inputs passed structural validation.
 
-| Bound at BikeStyle | Exported predicates from BikeStyle to Bicycle | Warranted by the proposal |
+| Bound at BikeStyle | Earlier gUFO export | Current gUFO export |
 |---|---|---|
 | No association | `gufo:partitions` | `gufo:categorizes` |
 | `[1..*]` | `gufo:partitions` and `gufo:categorizes` | `gufo:categorizes` |
 | `[1]` | `gufo:partitions` | `gufo:partitions` |
 
 The [generalization set mapping](gufo-mapping.md#6-specialization-and-generalization-sets)
-and the [association mapping](gufo-mapping.md#7-types-of-types) can
-emit triples independently. **Recommendation for export review.**
-Preserve coverage and disjointness of the listed specifics. Emit
-`gufo:partitions` only with grounds for exact coverage across the
-whole higher-order extension, such as the matching `[1]` end. Review
-the pairwise disjointness checks fed by the same decision. This is a
-difference between the existing implementation and the proposal.
-The experiment leaves the exporter unchanged.
+and [association mapping](gufo-mapping.md#7-types-of-types) now
+contribute evidence for one predicate per pair in each ontology.
+The same exact-one test governs which categorizers trigger the
+additional pairwise disjointness checks. The listed specifics retain
+their own coverage and disjointness. The [regression tests](../packages/language/test/gufo.test.ts)
+also cover omitted bounds and complementary restrictions.
 
 ## 4. What survives settlement
 

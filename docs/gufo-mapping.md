@@ -517,8 +517,11 @@ IRI from being forced to act as both a data range and a class.
   relations, which no class of types has, and gUFO's categorization relates
   classes by `rdfs:subClassOf`. Each specific is an instance of `C` by
   class/individual punning (`ex:Child a ex:AgePhase`), and
-  `C gufo:categorizes G` for the general `G` -- or `gufo:partitions`, its
-  specialization, when the set is `disjoint complete`.
+  `C gufo:categorizes G` for the general `G`. Even a `disjoint complete`
+  list can leave room for another instance of C that overlaps a listed
+  specific. Keep the coverage and disjointness of the list. Use the
+  stronger `gufo:partitions` only when the ontology establishes exactly
+  one classification across all instances of C (section 7).
 - **A set of relations** yields `rdfs:subPropertyOf` for each specific. OWL
   has no union of properties, and disjoint properties fail the reading of
   time just as anti-rigid classes do, so `disjoint` and `complete` are not
@@ -560,8 +563,10 @@ meet:
   - **What it says of the two types**, read through `crossLevelsFrom`
     (`mlt-graph.ts`):
     - `H` without `isPowerType` (Odell's reading, MLT *characterizes*):
-      `H gufo:categorizes B`, or `H gufo:partitions B` where the higher end
-      is `[1]` (`partitionsBase`; an omitted multiplicity is `[1]`).
+      `H gufo:categorizes B`, strengthened to `H gufo:partitions B`
+      when every B instantiates exactly one member of H. A higher end
+      of `[1]`, including the default on an existing association, suffices.
+      In isolation, `[0..1]`, `[1..*]` and `[*]` each give categorization.
     - `H isPowerType` (Cardelli's reading, MLT *powertype of*): gUFO has no
       property for it. The exporter writes what can be written: `B a H`, and
       `S a H` for every class `S` in the model that specializes `B`. The rule
@@ -572,6 +577,14 @@ meet:
     datatype is not an OWL class: its values cannot be the subjects of the
     property, nor can it be the object of `categorizes`. Neither is written,
     and `gufo-no-counterpart` says so of both.
+- For each higher type and base, combine evidence in the ontology being
+  published. All matching instantiation associations restrict the same
+  membership relation. For example, a lower bound of one on one such
+  association and an upper bound of one on another establish a partition.
+  Emit only the strongest supported predicate for the pair. A declaration
+  in an importing ontology cannot strengthen the published import.
+  The [proposed enumeration invariant](instances-extension.md#36-closing-a-higher-order-extension)
+  could also close a disjoint complete list. Its syntax is still pending.
 - Emit each triple once. A Cardelli powertype already implies `B a H`; an
   extra `(instanceOf H)` on `B` is the same axiom.
 - **Relations and attributes that reach a type** where gUFO expects an
@@ -1709,8 +1722,7 @@ the export of every pattern and of a counterexample for each case below.
 | `PartitionPairwiseDisjointnessShape` | Not for anti-rigid instances, nor for instances the model leaves undeclared (below). Every other pair is written. |
 
 **Pair-level disjointness.** The instances of a type written with
-`gufo:partitions` -- from a `disjoint complete` set with a categorizer, or an
-`@instantiation` whose higher end is `[1]` -- are stated disjoint pair by
+`gufo:partitions` under the exact-one test in section 7 are stated disjoint pair by
 pair wherever `cannotShareInstances` proves it and section 3 lets it be
 written: disjoint through their lineage (`Man` and `Woman` under disjoint
 `Male` and `Female`), through different ultimate sortals, or through
@@ -1756,9 +1768,10 @@ It would export `p:leases a p:Tenure ; rdfs:subPropertyOf p:owns` and
 language refuses the model instead (`categorizer-on-relation-set`, repaired
 by removing the categorizer), so no export reaches the shape with one.
 
-**Decided: anti-rigid partitions stay undeclared.** A phase partition with a
-categorizer -- `AgeGroup` partitioning `Person` over `Child` and `Adult` --
-exports `gufo:partitions` and no disjointness between the phases, and fails
+**Disjointness of phases.** A disjoint complete set of `Child` and
+`Adult` categorized by `AgeGroup` gives `AgeGroup gufo:categorizes Person`.
+Adding an `@instantiation` from Person with `[1]` at AgeGroup gives
+`gufo:partitions` and no disjointness between the phases, and fails
 `PartitionPairwiseDisjointnessShape`. Section 3 reads membership as "at some
 time", and a person is a child at one time and an adult at another, so
 `Child owl:disjointWith Adult` would be false of every adult. The shape's
