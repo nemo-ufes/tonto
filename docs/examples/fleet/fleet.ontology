@@ -1,0 +1,27 @@
+ontology fleet
+
+kind Person
+individual Ana instanceOf Person
+
+kind Bicycle
+
+type BikeStyle {
+    terrain: const string
+    fleetSize: number = #instances
+}
+
+subkind MountainBike (instanceOf BikeStyle) specializes Bicycle
+MountainBike.terrain = "trails"
+
+@instantiation relation Bicycle [*] -- hasStyle -- [1] (style) BikeStyle
+
+relator Loan {
+    @mediation (loans) [*] -- [1] (const borrower) Person
+    @mediation (loan) [0..1] -- [1] (const bike) Bicycle
+}
+
+role Borrower specializes Person
+    iff some loans
+
+@material relation Person (borrower) [0..1] -- borrows -- [*] (bikes) Bicycle
+    derivedFrom Loan

@@ -37,8 +37,9 @@ Worker(p) iff some (p.employments + p.contracts)
 ```
 
 The examples use proposed syntax and omit surrounding declarations
-where possible. The current parser supports `derivedFrom` and the old
-attribute flag but cannot validate the new expressions.
+where possible. The [fleet preview](examples/fleet/README.md) evaluates
+a subset of the expressions with `tonto evaluate`. The ordinary Tonto
+parser supports `derivedFrom` and the old attribute flag.
 
 | To find | Sections |
 |---|---|

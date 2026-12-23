@@ -10,9 +10,10 @@ instantiates MountainBike, which in turn instantiates BikeStyle.
 The same facts can contribute to an open ontology or present a complete
 state for evaluation. This document specifies the difference.
 
-The examples illustrate proposed syntax. The current parser does not
-accept the extension. The [relational proposal](relational-extension.md)
-supplies the expression language, definitions and evaluation rules.
+The [fleet preview](examples/fleet/README.md) runs §1 with
+`tonto evaluate`. The remaining sections describe requirements beyond
+the preview. The [relational proposal](relational-extension.md) supplies
+the expression language, definitions and evaluation rules.
 
 | Question | Section |
 |---|---|
@@ -812,8 +813,9 @@ with the bicycle and its styles if the count differs from one.
 
 ## 6. Acceptance cases
 
-Use §1 as the baseline and apply each change independently. These
-are requirements for future tests of the extension.
+Use §1 as the baseline and apply each change independently. The
+[preview tests](../packages/language/test/state.test.ts) exercise the
+first group of fleet cases. The full table gives the target behavior.
 
 | Case | Expected result |
 |---|---|

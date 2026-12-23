@@ -1,0 +1,356 @@
+import { TontoTerminals } from '../generated/ast.js';
+import { STEREOTYPES } from '../validation/stereotype-model.js';
+
+export interface Location { source: string; line: number; column: number }
+export interface StateDiagnostic extends Location { code: string; message: string }
+
+export class StateError extends Error {
+    constructor(readonly diagnostic: StateDiagnostic) { super(diagnostic.message); }
+}
+
+export function fail(at: Location, code: string, message: string): never {
+    const { source, line, column } = at;
+    throw new StateError({ source, line, column, code, message });
+}
+
+interface Token extends Location { text: string; offset: number }
+export interface Expression {
+    at: Location;
+    op: string;
+    name?: string;
+    args: Expression[];
+}
+
+export interface Definition {
+    at: Location;
+    kind: 'type' | 'attribute' | 'invariant';
+    owner?: string;
+    name: string;
+    parameter?: string;
+    body: Expression;
+}
+
+export type Fact = { at: Location } & (
+    | { kind: 'membership'; entity: string; type: string }
+    | { kind: 'pair'; name: string; left: string; right: string }
+    | { kind: 'slot'; entity: string; member: string; values: string[]; exact: boolean }
+);
+
+export interface Input {
+    ontology: string;
+    structure: string;
+    individuals: Token[];
+    classifiers: Token[];
+    definitions: Definition[];
+    facts: Fact[];
+}
+
+const { ID, STRING, WS, SL_COMMENT, ML_COMMENT } = TontoTerminals;
+const identifier = new RegExp('^' + ID.source + '$');
+const decimal = /^\d+(?:\.\d+)?$/;
+
+function tokenize(source: string, input: string): Token[] {
+    const pattern = new RegExp([WS, SL_COMMENT, ML_COMMENT, STRING, ID,
+        /\d+(?:\.\d+)?/, /--|\.\.|!=|<=|>=|./].map(r => r.source).join('|'), 'gy');
+    const tokens: Token[] = [];
+    let line = 1, start = 0;
+    for (const item of input.matchAll(pattern)) {
+        const text = item[0], offset = item.index;
+        if (!/^\s|^\/\/|^\/\*/.test(text)) {
+            tokens.push({ text, offset, line, column: offset - start + 1, source });
+        }
+        for (const newline of text.matchAll(/\r\n?|\n/g)) {
+            line++;
+            start = offset + newline.index + newline[0].length;
+        }
+    }
+    tokens.push({ text: '', offset: input.length, line, column: input.length - start + 1, source });
+    return tokens;
+}
+
+const precedence = new Map([
+    ['or', 1], ['and', 2], ['=', 3], ['!=', 3], ['in', 3],
+    ['<', 3], ['>', 3], ['<=', 3], ['>=', 3], ['+', 4], ['-', 4], ['&', 5]
+]);
+
+// Keep structural text at its original offsets. Only the opt-in evaluator
+// consumes extension syntax. Langium still links and checks the declarations.
+class Reader {
+    private readonly tokens: Token[];
+    private readonly projection: string[];
+    private index = 0;
+    private readonly input: Input = {
+        ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], facts: []
+    };
+
+    constructor(source: string, text: string) {
+        this.tokens = tokenize(source, text);
+        this.projection = text.split('');
+    }
+
+    private get at(): Token { return this.tokens[this.index]; }
+    private peek(n = 0): string { return this.tokens[this.index + n]?.text ?? ''; }
+
+    private error(expected: string): never {
+        fail(this.at, 'syntax-error', `Expected ${expected}, found ${this.peek() || 'end of input'}.`);
+    }
+
+    private take(text: string): boolean {
+        if (text !== this.peek()) return false;
+        this.index++;
+        return true;
+    }
+
+    private expect(text: string): void {
+        if (!this.take(text)) this.error(text);
+    }
+
+    private name(): string {
+        if (!identifier.test(this.peek())) this.error('a name');
+        return this.tokens[this.index++].text;
+    }
+
+    private omit(from: Token): void {
+        for (let i = from.offset; i < this.at.offset; i++) {
+            if (!/[\r\n]/.test(this.projection[i])) this.projection[i] = ' ';
+        }
+    }
+
+    private list<T>(end: string, read: () => T): T[] {
+        const values: T[] = [];
+        if (!this.take(end)) {
+            do { values.push(read()); } while (this.take(','));
+            this.expect(end);
+        }
+        return values;
+    }
+
+    // Canonical spellings keep identifiers, quoted strings and numbers
+    // distinct, and make decimal equality independent of floating point.
+    private ground(): string {
+        const token = this.peek();
+        if (/^["']/.test(token)) {
+            if (token.length < 2) this.error('a closed string');
+            this.index++;
+            return JSON.stringify(token.slice(1, -1));
+        }
+        const negative = this.take('-');
+        if (!decimal.test(this.peek())) {
+            if (negative) this.error('a number');
+            return this.name();
+        }
+        const [integer, fraction = ''] = this.tokens[this.index++].text.split('.');
+        const digits = fraction.replace(/0+$/, '');
+        const value = integer.replace(/^0+(?=\d)/, '') + (digits ? '.' + digits : '');
+        return negative && value !== '0' ? '-' + value : value;
+    }
+
+    expression(min = 0): Expression {
+        const at = this.at, op = this.peek();
+        let left: Expression;
+        if (this.take('(')) {
+            left = this.expression();
+            this.expect(')');
+        } else if (this.take('{')) {
+            left = { at, op: 'set', args: this.list('}', () => this.expression()) };
+        } else if (['some', 'no', '#', 'not'].includes(op)) {
+            this.index++;
+            left = { at, op, args: [this.expression(op === '#' ? 6 : 3)] };
+        } else {
+            const name = this.ground();
+            left = identifier.test(name) && this.take('(')
+                ? { at, op: 'predicate', name, args: this.list(')', () => this.expression()) }
+                : { at, op: 'atom', name, args: [] };
+        }
+        while (this.take('.')) {
+            const step = this.at;
+            const name = this.name();
+            left = { at: step, op: '.', name, args: [left] };
+            // Proper specialization already includes every nonempty path.
+            if (['supertypes', 'subtypes'].includes(name) && this.peek() === '+' &&
+                ['', ')', '}', ',', '.', '=', '!=', 'in', 'and', 'or', '+', '&', '-'].includes(this.peek(1))) this.index++;
+        }
+        while ((precedence.get(this.peek()) ?? -1) >= min) {
+            const operator = this.at;
+            this.index++;
+            const right = this.expression(precedence.get(operator.text)! + 1);
+            left = { at: operator, op: operator.text, args: [left, right] };
+        }
+        return left;
+    }
+
+    end(): void {
+        if (this.peek()) this.error('end of input');
+    }
+
+    private fact(local?: string): void {
+        const at = this.at;
+        if (!local && this.peek(1) === '(') {
+            const name = this.name();
+            this.expect('(');
+            const left = this.name();
+            const right = this.take(',') ? this.name() : undefined;
+            this.expect(')');
+            if (this.peek() === 'iff' || this.peek() === '=') {
+                if (at.source === 'state' || right) this.error('a ground fact');
+                const kind = this.take('iff') ? 'type' : 'attribute';
+                if (kind === 'attribute') this.expect('=');
+                this.input.definitions.push({ at, kind, name, parameter: left, body: this.expression() });
+            } else {
+                this.input.facts.push(right ? { at, kind: 'pair', name, left, right }
+                    : { at, kind: 'membership', type: name, entity: left });
+            }
+            return;
+        }
+        const empty = this.peek(1) !== '=' && this.take('no');
+        const inclusion = !empty && (this.peek(1) === 'in' || this.peek() === '-');
+        const values = inclusion ? [this.ground()] : [];
+        if (inclusion) this.expect('in');
+        const entity = local ?? this.name();
+        if (!local) this.expect('.');
+        const member = this.name();
+        if (!empty && !inclusion) {
+            this.expect('=');
+            if (this.take('{')) values.push(...this.list('}', () => this.ground()));
+            else values.push(this.ground());
+        }
+        this.input.facts.push({ at, kind: 'slot', entity, member, values, exact: !inclusion });
+    }
+
+    private individual(): void {
+        const at = this.at;
+        const entity = this.name();
+        this.input.individuals.push(at);
+        if (this.take('instanceOf')) {
+            do {
+                this.input.facts.push({ at: this.at, kind: 'membership', entity, type: this.name() });
+            } while (this.take(','));
+        }
+        if (this.take('{')) while (!this.take('}')) this.fact(entity);
+    }
+
+    private invariant(owner?: string): void {
+        const at = this.at;
+        this.expect('invariant');
+        const name = this.name();
+        this.expect(':');
+        this.input.definitions.push({ at, kind: 'invariant', owner, name, body: this.expression() });
+        this.omit(at);
+    }
+
+    private equation(owner: string, name: string): void {
+        const at = this.at;
+        this.expect('=');
+        this.input.definitions.push({ at, kind: 'attribute', owner, name, body: this.expression() });
+        this.omit(at);
+    }
+
+    private bracket(open: string, close: string): void {
+        if (this.take(open)) while (!this.take(close)) {
+            if (!this.peek()) this.error(close);
+            this.index++;
+        }
+    }
+
+    private relation(external: boolean): void {
+        if (this.take('@')) this.name();
+        if (external) {
+            this.expect('relation');
+            this.name();
+        }
+        this.bracket('(', ')');
+        this.bracket('[', ']');
+        this.expect('--');
+        if (this.peek(1) === '--') { this.name(); this.expect('--'); }
+        this.bracket('[', ']');
+        this.bracket('(', ')');
+        this.name();
+        if (this.take('derivedFrom')) this.name();
+    }
+
+    private classifier(state: boolean): void {
+        this.index++;
+        this.input.classifiers.push(this.at);
+        const owner = this.name();
+        if (this.take('of')) do { this.name(); } while (this.take(','));
+        if (this.take('(')) {
+            this.expect('instanceOf');
+            this.name();
+            this.expect(')');
+        }
+        if (this.take('specializes')) do { this.name(); } while (this.take(','));
+        if (state) return;
+        const head = this.at;
+        if (this.take('iff')) {
+            this.input.definitions.push({ at: head, kind: 'type', name: owner, body: this.expression() });
+            this.omit(head);
+        }
+        if (!this.take('{')) return;
+        while (!this.take('}')) {
+            if (this.peek(1) === ':') {
+                const name = this.name();
+                this.expect(':');
+                if (!this.take('const')) this.take('addOnly');
+                this.name();
+                this.bracket('[', ']');
+                if (this.peek() === '=') this.equation(owner, name);
+            } else if (this.peek() === 'invariant') this.invariant(owner);
+            else this.relation(false);
+        }
+    }
+
+    document(source: 'ontology' | 'state' | 'axioms'): Input {
+        const state = source === 'state';
+        if (state) {
+            const start = this.at;
+            this.expect('state');
+            this.name();
+            this.expect('of');
+            this.input.ontology = this.name();
+            this.expect('{');
+            this.omit(start);
+        } else if (source === 'ontology') {
+            this.expect('ontology');
+            this.input.ontology = this.name();
+        }
+        while (this.peek() && !(state && this.peek() === '}')) {
+            const at = this.at;
+            if (source !== 'axioms' && Object.hasOwn(STEREOTYPES, this.peek())) {
+                this.classifier(state);
+            } else if (source === 'ontology' && ['@', 'relation'].includes(this.peek())) {
+                this.relation(true);
+            } else {
+                if (source !== 'axioms' && this.peek(1) !== '.' && this.take('individual')) this.individual();
+                else if (!state && this.peek() === 'invariant') this.invariant();
+                else if (!state && this.take('context')) {
+                    const owner = this.name();
+                    this.expect('{');
+                    while (!this.take('}')) {
+                        if (this.peek() === 'invariant') this.invariant(owner);
+                        else this.equation(owner, this.name());
+                    }
+                } else this.fact();
+                this.omit(at);
+            }
+        }
+        if (state) {
+            const end = this.at;
+            this.expect('}');
+            this.omit(end);
+        }
+        this.end();
+        this.input.structure = this.projection.join('');
+        return this.input;
+    }
+}
+
+export function parseInput(source: 'ontology' | 'state' | 'axioms', text: string): Input {
+    return new Reader(source, text).document(source);
+}
+
+export function parseQuery(text: string, index: number): Expression {
+    const reader = new Reader(`query ${index + 1}`, text);
+    const result = reader.expression();
+    reader.end();
+    return result;
+}

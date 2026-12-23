@@ -663,6 +663,12 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
     --publication            check/export the unmapped publication model
     --locations=<json>       URL-to-location mappings overriding tonto.json
 
+  tonto evaluate <ontology> <state>
+                             check a standalone state (experimental)
+    --axioms=<file>          additional definitions and invariants
+    --query=<expression>     evaluate a query (repeatable)
+    --json                   machine-readable answers and diagnostics
+
   tonto check [paths...]     validate .tonto files (a directory is searched,
                              "-" reads the model from stdin)
     --json                   machine-readable diagnostics, with every repair
@@ -755,6 +761,34 @@ async function unknownCodes(only: ReadonlySet<string>): Promise<string[]> {
     return [...only].filter(code => !known.has(code));
 }
 
+async function evaluateCommand(args: string[]): Promise<number> {
+    const files = args.filter(x => !x.startsWith('-'));
+    const axioms = args.filter(x => x.startsWith('--axioms=')).map(x => x.slice(9));
+    const queries = args.filter(x => x.startsWith('--query=')).map(x => x.slice(8));
+    const json = args.includes('--json');
+    if (files.length !== 2 || axioms.length > 1 || axioms.includes('') || queries.includes('') ||
+        args.length !== files.length + axioms.length + queries.length + Number(json)) {
+        process.stderr.write('Usage: tonto evaluate <ontology> <state> [--axioms=<file>] [--query=<expression> ...] [--json]\n');
+        return 2;
+    }
+    const { evaluateState } = await import('../state/evaluate.js');
+    const result = await evaluateState({
+        ontology: readFileSync(files[0], 'utf8'), state: readFileSync(files[1], 'utf8'),
+        axioms: axioms.length ? readFileSync(axioms[0], 'utf8') : undefined, queries
+    });
+    if (json) process.stdout.write(JSON.stringify(result, undefined, 2) + '\n');
+    else {
+        for (const d of result.diagnostics) {
+            const file = d.source === 'ontology' ? files[0] : d.source === 'state' ? files[1]
+                : d.source === 'axioms' ? axioms[0] : d.source;
+            process.stderr.write(`${file}:${d.line}:${d.column} [${d.code}] ${d.message}\n`);
+        }
+        for (const answer of result.answers) process.stdout.write(`${answer.query} = ${answer.result}\n`);
+        if (!queries.length && !result.diagnostics.length) process.stdout.write('State valid.\n');
+    }
+    return result.diagnostics.length ? 1 : 0;
+}
+
 async function dispatch(argv: string[]): Promise<number> {
     const [command, ...rest] = argv;
     if (command === '--version' || command === '-V') {
@@ -767,6 +801,7 @@ async function dispatch(argv: string[]): Promise<number> {
         process.stdout.write(USAGE);
         return 0;
     }
+    if (command === 'evaluate') return evaluateCommand(rest);
     if (command === 'fetch') {
         const flags = rest.filter(argument => argument.startsWith('--'));
         const workspace = flags.find(flag => flag.startsWith('--workspace='))?.slice('--workspace='.length) ?? process.cwd();

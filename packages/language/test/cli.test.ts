@@ -38,6 +38,27 @@ function project(source: string): string {
 }
 
 describe('the command-line interface', () => {
+    test('evaluate reads separate inputs and distinguishes false, invalid data and usage errors', async () => {
+        const dir = project('ontology people\nkind Person\nindividual Ana instanceOf Person');
+        const ontology = join(dir, 'model.tonto'), state = join(dir, 'S.state'), axioms = join(dir, 'rules.txt');
+        writeFileSync(state, 'state S of people {}');
+        writeFileSync(axioms, 'invariant populated: some Person.instances');
+        const args = ['evaluate', ontology, state, '--axioms=' + axioms];
+        const result = await tonto(...args, '--query=no Person.instances', '--query=Person.instances', '--json');
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.out)).toEqual({ diagnostics: [], answers: [
+            { query: 'no Person.instances', result: 'false' },
+            { query: 'Person.instances', result: '{Ana}' }
+        ] });
+        expect((await tonto(...args)).out).toBe('State valid.\n');
+        expect((await tonto(...args, '--bad-option')).code).toBe(2);
+        writeFileSync(state, 'state S of people {\n Person(nobody)\n}');
+        const invalid = await tonto(...args, '--query=Person.instances');
+        expect(invalid.code).toBe(1);
+        expect(invalid.err).toContain(state + ':2:2 [unresolved-reference]');
+        expect(invalid.out).toBe('');
+    });
+
     test('publication checking/export and explicit fetch are available without network dependencies', async () => {
         const directory = project('/// @namespace https://example.org/people#\nontology people\nkind Person');
         const fetched = await tonto('fetch', directory, `--workspace=${directory}`, '--publication', '--json');
