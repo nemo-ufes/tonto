@@ -257,34 +257,6 @@ export function checkPowertypeHierarchyMirrorsBase(
 }
 
 /**
- * "If two types t' and t'' both partition the same type t then it is not
- * possible for t' to specialize t''."
- *
- * Two partitions of one base type cut it along independent criteria -- age and
- * gender, say -- and every individual is in exactly one class of each. A
- * specialization between them would force the two criteria to agree.
- */
-export function checkPartitionsDoNotSpecialize(
-    lookup: ReverseLookup, classDeclaration: ClassDeclaration, accept: ValidationAcceptor
-): void {
-    const partitioners = crossLevelsFrom(lookup, classDeclaration)
-        .filter(link => isCharacterizationLink(link) && partitionsBase(link))
-        .map(link => link.higher);
-    for (const one of partitioners) {
-        for (const other of partitioners) {
-            if (one !== other && isSameOrSpecializes(one, other)) {
-                accept(
-                    'error',
-                    `"${one.name}" and "${other.name}" both partition "${classDeclaration.name}", so they cut it along independent criteria and neither may specialize the other.`,
-                    { node: classDeclaration, property: 'name', code: 'partition-specializes-partition' }
-                );
-                return;
-            }
-        }
-    }
-}
-
-/**
  * Table 3 -- the combinations of an instantiation multiplicity with a
  * generalization set's own constraints that the paper marks *invalid*.
  *

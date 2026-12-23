@@ -1,0 +1,23 @@
+// Agent and LegalEntity have no common supertype. The kind names are
+// candidates, not declarations introduced by a solver. The host supplies
+// availability and the two specialization tests on the assembled graph.
+vocabulary V {
+    type Kind := {corporation, cooperative, unrelated}
+    available: Kind -> Bool
+    underAgent: Kind -> Bool
+    underLegalEntity: Kind -> Bool
+    kindOfAcme: Kind -> Bool
+}
+theory Identity: V {
+    #{k in Kind: kindOfAcme(k)} = 1.
+    !k in Kind: kindOfAcme(k) => available(k) & underAgent(k) & underLegalEntity(k).
+}
+structure Graph: V {
+    underAgent := {corporation, cooperative, unrelated}.
+    underLegalEntity := {corporation, cooperative}.
+}
+structure Neither: V { available := {unrelated}. }
+structure Registry: V { available := {corporation, unrelated}. }
+structure Either: V { available := {corporation, cooperative, unrelated}. }
+theory Named: V { kindOfAcme(corporation). }
+theory Both: V { kindOfAcme(corporation). kindOfAcme(cooperative). }

@@ -1779,11 +1779,23 @@ describe('MLT: the powertype pattern', () => {
             );
         });
 
-        test('two partitions of one type cannot specialize each other', async () => {
-            await expectError(
-                'package p\nkind Person\ntype PersonGender\ntype PersonAgePhase specializes PersonGender\n@instantiation relation Person [0..*] -- [1] PersonGender\n@instantiation relation Person [0..*] -- [1] PersonAgePhase',
-                /both partition "Person"/
-            );
+        test('a model with no cars can fall outside the narrower partitioner', async () => {
+            // Each car witnesses that its own model is populated. See MLT-14.
+            await expectNoErrors(`package p
+kind Car
+type CarModel
+role PopulatedCarModel specializes CarModel
+@instantiation relation Car [*] -- [1] CarModel
+@instantiation relation Car [*] -- [1] PopulatedCarModel`);
+        });
+
+        test('rigidity alone triggers no structural prohibition on partitioners', async () => {
+            await expectNoErrors(`package p
+kind Car
+type CarModel
+subkind ProductionModel specializes CarModel
+@instantiation relation Car [*] -- [1] CarModel
+@instantiation relation Car [*] -- [1] ProductionModel`);
         });
 
         test('two independent partitions are fine', async () => {

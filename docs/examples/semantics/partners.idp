@@ -1,0 +1,38 @@
+// Compare three readings on the same finite paths through positions.
+vocabulary V {
+    type Party := {ana, bo}
+    type Relator := {goods, price, sale}
+    reaches: Relator * Party -> Bool
+    partner: Party -> Bool
+    mediates: Relator * Party -> Bool
+}
+structure Sale: V {
+    reaches := {(goods,ana), (goods,bo), (price,ana), (price,bo), (sale,ana), (sale,bo)}.
+}
+structure MissingBo: V {
+    reaches := {(goods,ana), (price,ana), (sale,ana)}.
+}
+
+// Constraints leave all solutions available.
+theory Equations: V {
+    !r in Relator, p in Party: mediates(r,p) <=> reaches(r,p) & partner(p).
+    !p in Party: partner(p) <=> (?r in Relator: mediates(r,p)).
+}
+
+// One positive recursive definition deliberately chooses a fixed point.
+theory Inductive: V {
+    {
+        !r in Relator, p in Party: mediates(r,p) <- reaches(r,p) & partner(p).
+        !p in Party: partner(p) <- ?r in Relator: mediates(r,p).
+    }
+}
+
+// Use only where every reached candidate is independently required.
+// Keep the guard on the association and check all original obligations.
+theory Factored: V {
+    { !p in Party: partner(p) <- ?r in Relator: reaches(r,p). }
+    { !r in Relator, p in Party: mediates(r,p) <- reaches(r,p) & partner(p). }
+}
+theory RequireAna: V { partner(ana). }
+theory Endpoints: V { !p in Party: partner(p). }
+theory Bounds: V { !r in Relator: #{p in Party: mediates(r,p)} = 2. }

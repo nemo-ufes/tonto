@@ -320,7 +320,10 @@ explain that an ordinary addition to the type vocabulary belongs in
 the ontology.
 
 **Membership by consequence.** In a separate example, suppose the
-ontology declares the power type of Vehicle.
+ontology declares the power type of Vehicle. This example isolates the
+membership inference. It uses the existing spelling for a power type
+while its [structural treatment](language-design.md#type-identity-and-power-types)
+is under revision.
 
 ```tonto
 ontology transport
@@ -348,6 +351,16 @@ The power type axiom supplies `VehicleType(Scooter)` even if no scooter
 exists. The individual `scooter17` does not instantiate `VehicleType`.
 An ordinary categorizer lacks the power type's converse implication.
 This is why specializing `Bicycle` alone is insufficient in `fleet`.
+
+**Identity still needs a source.** Under the revised account VehicleType
+is a rigid non-sortal. As written, T lacks an ultimate sortal for
+Scooter at the higher level. Vehicle supplies identity to scooter17.
+It cannot do that for Scooter. To supply that ground, let the ontology
+also supply an ultimate sortal VehicleCategory that categorizes Vehicle,
+and establish `VehicleCategory(Scooter)` in T. Canonicality makes
+VehicleCategory specialize VehicleType. VehicleCategory alone supplies
+identity to Scooter in this example. Membership in the power type
+does not itself entail membership in VehicleCategory.
 
 The same principle applies to a membership computed from `iff`.
 Use the [candidate domain](relational-extension.md#21-necessary-and-sufficient-conditions-for-instantiation)
@@ -475,6 +488,12 @@ classifications must be compatible with it. An open ontology can leave
 the choice unresolved. A complete state must establish it. Unique
 names (§3.2) settle which declarations denote different entities.
 They cannot settle which sortal supplies identity.
+
+For classifiers, matching extensions in a state or even across all
+admissible interpretations generally leave identity open. Never merge
+two type declarations on that basis. Enforce the [uniqueness of a
+canonical power type](language-design.md#type-identity-and-power-types)
+for its base.
 
 **Common types.** For any two classifications of the same entity,
 consider the reflexive, transitive specialization hierarchy at their
@@ -732,7 +751,8 @@ are requirements for future tests of the extension.
 | Remove only the `instanceOf BikeStyle` clause from RoadBike | Reject the new type without a higher-order membership. Its specialization of Bicycle is insufficient |
 | Supply `BikeStyle(RoadBike)` separately after `RoadBike.terrain = "roads"` | The attribute resolves. Same classification and results as in §1 |
 | Give the state-local RoadBike an `iff` definition | Outside the first implementation. The ontology's definition of Borrower remains available |
-| Evaluate T in §3.4 with or without scooter17 | The power type supplies `VehicleType(Scooter)` in both cases |
+| Evaluate T in §3.4 with or without scooter17 | The power type supplies `VehicleType(Scooter)` in both cases. Report the missing higher-order ultimate sortal in T as written. |
+| Add VehicleCategory and the membership from §3.4 | Accept Scooter with one source of identity. Count its membership in VehicleType once. |
 | An independently computed higher-order membership entails a unique ultimate sortal | Accept it without an explicit `instanceOf` clause |
 | A state introduces an individual named `loans` | `some loans` in the ontology's definition of Borrower still reads `self.loans` |
 | State body contains `Ana.loans = Bo.loans` | Reject the general constraint in this position. The expression remains available as a query |

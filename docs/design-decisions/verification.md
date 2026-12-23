@@ -111,7 +111,7 @@ Do not count provisional witness pairs. A backend may use recursion
 for transitive closure without choosing a meaning for arbitrary
 recursive user definitions.
 
-[Endpoint rule](../relational-extension.md#831-resolving-an-endpoint-dependency) · [Proof and limits](../endpoint-dependencies.md) · [Four fixed points](../datalog-semantics.md#a-counterexample-with-four-fixed-points)
+[Endpoint rule](../relational-extension.md#831-resolving-an-endpoint-dependency) · [Proof and limits](../endpoint-dependencies.md) · [Four fixed points](../datalog-semantics.md#a-counterexample-with-four-fixed-points) · [Alloy and FO[·] comparison](../solver-studies.md#1-the-sale)
 
 ## VER-05 Preserve exactness across representations
 

@@ -37,7 +37,7 @@ Tonto proposal is implemented yet.
 | **Narrative**, **step** | A narrative supplies putative changes. Changes in one step are simultaneous. The order in which the author lists them has no significance. |
 | **History**, **transition** | Playing out a narrative under a model's signature gives states alternating with transitions. A transition contains the changes effected, both admitted and entailed. A difference between states loses information such as which process brought a change about. |
 | **Record**, **revision** | The record explains outcomes, including refused changes. A correction revises the narrative. Ask what held **at** an instant **as of** a revision. Correcting a birth date introduces no change in the person's life. |
-| **Signature** | The available classifiers, specializations, relations, attributes, generalization sets and cross-level structure. A history can extend it. A classifier may remain available for reference after its own life as a type instance ends. |
+| **Signature** | The available classifiers, specializations, relations, attributes, generalization sets and cross-level structure. A history can extend it. In the proposed semantics a classifier persists from creation onward. |
 
 Reserve *moment* for the UFO sense of an aspect, *world* for a possible
 world, and *snapshot* for the RDF layer. A Tonto `state` declaration
@@ -304,38 +304,52 @@ The simulator closes every generalization set's categorizer to creation
 (A22). Tonto uses the [enumeration rules](language-design.md#multiplicities-and-categorizers)
 and [explicit closure](instances-extension.md#36-closing-a-higher-order-extension).
 
-A dynamically introduced classifier has its own lifetime. It may exist
-before its first instance and after its last. Losing its last instance
-alone establishes no cessation. Its identity remains available for
-historical reference after it ceases. No new instantiation may begin
-while the classifier is absent.
+**Types have a beginning and persist.** Write `I(x,T,w,t)` for
+instantiation in world w at instant t. Along each history, for types
+T and U, require
 
-Throughout its lifetime the classifier draws identity from the same
+```text
+existsAt(T,w,t) and t ≤ u       ⇒ existsAt(T,w,u)
+I(x,T,w,t)                      ⇒ existsAt(T,w,t)
+T specializes U                 ⇒ creation(U) ≤ creation(T)
+```
+
+The last line compares creations in the same history. The source of a
+type's identity must likewise exist by its creation. Simultaneous
+creation is permitted. Apply these constraints recursively. An optional
+[power type](language-design.md#type-identity-and-power-types) begins
+with its base. Its existence requires power types for the base's
+supertypes. A state declaration introduces a name into the account.
+It supplies no creation date by itself.
+
+A type may precede its first instance, outlast its last or remain
+empty throughout a history. Its application criteria and essential
+specializations persist. It draws identity from the same
 [higher-order ultimate sortal](instances-extension.md#34-when-a-state-may-introduce-a-type).
-This applies recursively. A car model may lose the computed role
-`PopulatedCarModel` while remaining a CarModel. Losing the sole source
-of identity while continuing to exist would violate rigidity.
+A car model can lose the computed role `PopulatedCarModel` and remain
+a CarModel. Dynamic classifications must respect rigidity at each level.
 
-Unlike simulator A23, require a type to exist while its instances are
-temporally present under that classification. For a process this covers
-execution, for an event its occurrence and for a situation its obtaining
-interval. Preserve settled classifications after those intervals.
+**Withdrawal of approval.** Suppose FormatX instantiates
+ExaminationFormat as its ultimate sortal and also instantiates
+ApprovedExaminationFormat while approved. E1 is an examination under
+FormatX. The university withdraws approval after E1 settles.
 
-| History | Later query results |
-|---|---|
-| Examination E1 occurs under FormatX. The university abolishes FormatX after E1 finishes. | `ExaminationFormat(FormatX)` is false. `FormatX(E1)`, `E1 in FormatX.instances` and `FormatX in E1.types` remain true. |
-| Alert A1 ceases to obtain. The authority later abolishes RedAlert. | A1 still instantiates RedAlert. RedAlert has ceased to instantiate AlertCategory. A1 no longer obtains. |
+| Question | During E1 | After withdrawal |
+|---|---|---|
+| Does E1 instantiate FormatX? | Yes | Yes |
+| Is FormatX an ExaminationFormat? | Yes | Yes |
+| Is FormatX an ApprovedExaminationFormat? | Yes | No |
+| Does the association to ExaminationFormat include (E1, FormatX)? | Yes | Yes |
+| Would a restriction to currently approved formats include the pair? | Yes | No |
 
-The retained memberships concern the settled entities. They do not
-restore the former classifier's own higher-order membership.
-
-**Open for history checking.** Suppose an `@instantiation` association
-requires exactly one format per examination. Restricting its endpoints
-to current formats would drop the pair for E1 after FormatX ceases,
-even though `FormatX(E1)` persists. Specify how to qualify and count
-such pairs in a history before applying that bound to settled events
-or situations. The [standalone rule](relational-extension.md#312-instantiation-associations)
-is unchanged.
+Keep the [same endpoint restriction](relational-extension.md#312-instantiation-associations)
+for application, both navigations and counting. A mandatory format
+end still counts FormatX. Asking whether the format was approved
+during E1 requires evidence from that time. Similarly, an alert that
+has ceased to obtain retains its RedAlert classification. An authority
+can discontinue use of RedAlert while it remains an AlertCategory.
+[Earlier alternatives and the reason for the change](design-decisions/temporal-semantics.md#time-09-types-are-created-and-persist)
+include the proposal to freeze pairs at settlement.
 
 ### Completeness and revisions
 
@@ -361,10 +375,10 @@ currently requires. Let T be the Pythagorean theorem.
 | Require T | Yes | Yes | Yes |
 | Withdraw the requirement | Yes | No | No |
 
-The classifier must exist while T instantiates it. The theorem's
-timelessness imposes no requirement that this classifier exist before
-or after that membership. The university may retain the empty class or
-abolish it. The [choice of Tonto stereotypes and structural checks](language-design.md#extrinsic-classifications-of-abstract-individuals)
+The classifier must exist while T instantiates it. T is timeless even
+though the classifier has a beginning. Withdrawing the last requirement
+leaves the classifier in existence with an empty extension. The
+[choice of Tonto stereotypes and structural checks](language-design.md#extrinsic-classifications-of-abstract-individuals)
 remains open.
 
 ## 5. How a formula could cross instants

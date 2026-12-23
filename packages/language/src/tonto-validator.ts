@@ -42,7 +42,7 @@ import {
 import {
     checkCategorizerIsNotAPowertype, checkCategorizerUnderPowertype, checkGensetAgreesWithInstantiation,
     checkInstanceSpecializesBase, checkNoInstantiationCycle, checkPartitionInstancesAreDisjoint,
-    checkPartitionsDoNotSpecialize, checkPowertypeHasBase,
+    checkPowertypeHasBase,
     checkPowertypeHierarchyMirrorsBase, checkPowertypeInstantiationBounds, checkPowertypeIsUnique
 } from './validation/mlt-checks.js';
 import {
@@ -266,7 +266,6 @@ export function registerValidationChecks(services: TontoServices): AntiPatternSe
                 checkCategorizerUnderPowertype(reverse, locate, node, accept),
             (node: ClassDeclaration, accept: ValidationAcceptor): void =>
                 checkPowertypeHierarchyMirrorsBase(reverse, locate, node, accept),
-            bindMlt(checkPartitionsDoNotSpecialize),
             // gufoshapes (nemo-ufes), read from the instance side.
             (node: ClassDeclaration, accept: ValidationAcceptor): void =>
                 checkInstanceSpecializesBase(reverse, locate, node, accept),

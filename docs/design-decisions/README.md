@@ -16,6 +16,22 @@ guide for current implementation support.
 | [Temporal interpretation](../temporal-integration.md#4-temporal-interpretation) | [Temporal semantics](temporal-semantics.md) |
 | [State evaluation](../relational-extension.md#9-evaluating-a-state) and [entailment](../relational-extension.md#10-satisfiability-and-entailment) | [Verification](verification.md) |
 
+[Findings across the formal experiments](../solver-studies.md#findings-across-the-techniques)
+separate the agreed rules from outstanding questions about enumeration,
+the reverse multiplicity and the gUFO export.
+
+## Revisions to multi-level modeling
+
+- **Why does VehicleModel specialize VehicleType?** Necessary inclusion
+  generally fails to establish [essential refinement](multi-level-modeling.md#mlt-10-specialization-is-an-essential-refinement).
+  [Canonical power types](multi-level-modeling.md#mlt-12-canonical-power-types)
+  explain why T13 survives and how T10–T12 follow.
+- **Can a university abolish an examination format?** The earlier
+  [Alloy trace](../solver-studies.md#4-what-survives-settlement) forced
+  a choice between losing the pair and retaining a former target.
+  [TIME-09](temporal-semantics.md#time-09-types-are-created-and-persist)
+  separates withdrawal of approval from the existence of the type.
+
 ## Three decisions that changed direction
 
 - **Can a categorizer admit a third style?** A binary choice between
@@ -34,10 +50,12 @@ guide for current implementation support.
 
 | Question | Case a proposed answer must explain |
 |---|---|
-| How should temporal MLT relate possible instantiation, current extensions and classifier lifetimes? | An unused car model can exist. A third mutually exclusive style under an exhaustive partition can never have an instance. See [MLT-04](multi-level-modeling.md#mlt-04-empty-now-versus-impossible-to-instantiate) and [TIME-06](temporal-semantics.md#time-06-a-classifier-has-a-lifetime-of-its-own). |
+| How should temporal MLT relate possible instantiation, current extensions and classifier lifetimes? | An unused car model can exist. A third mutually exclusive style under an exhaustive partition can never have an instance. See [MLT-04](multi-level-modeling.md#mlt-04-empty-now-versus-impossible-to-instantiate) and [TIME-09](temporal-semantics.md#time-09-types-are-created-and-persist). |
 | Which structural and modal commitments admit useful complete checks? | A zero lower bound permits one value, yet a matching complete generalization set can make the declaration invalid. Explore how [MLT-07](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive) interacts with [open-ended classification](verification.md#ver-02-general-proofs-of-necessary-coverage). |
 | Which stereotypes and grounds support extrinsic classifications of timeless individuals? | A theorem enters and leaves a curriculum without acquiring intrinsic phases. See [TIME-07](temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification). |
-| How should a historical instantiation end count a classifier that has ceased to exist? | An examination keeps its format and a past alert keeps its category. See [TIME-08](temporal-semantics.md#time-08-a-retained-classification-can-outlive-its-association-target). |
+| Can T14 be recovered for rigid partitioners? | The [dynamic counterexample](multi-level-modeling.md#mlt-14-categorizer-rigidity-and-t14) leaves open which rigidity and existence assumptions suffice. See [MLT-15](multi-level-modeling.md#mlt-15-rigid-partitioners). |
+| When does an exact-one end entail enumeration under dynamic classification? | An extra classifier can be empty exactly while it belongs to the categorizer. Compare [the two-world example](../solver-studies.md#dynamic-membership-and-enumeration) with the structural commitment in [MLT-07](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive). |
+| When should the gUFO export assert a partition? | [A complete disjoint list](../solver-studies.md#what-the-gufo-export-asserts) leaves room for overlapping unlisted classifiers unless another axiom excludes them. |
 | When may orderless classifiers justify one another's introduction? | A consistent membership cycle might never reach an ontology declaration. See [MLT-08](multi-level-modeling.md#mlt-08-orderlessness-requires-structural-support). |
 | Which apparent definition cycles can be eliminated soundly? | The sale has four fixed points before the endpoint and count checks. See [VER-04](verification.md#ver-04-a-solvable-endpoint-dependency-need-not-license-recursion) and the [finite comparison](../endpoint-dependencies.md#5-reproduce-the-finite-check). |
 
@@ -102,6 +120,13 @@ are local to each topic and imply no chronology.
 | MLT-06 | [Multiplicity bounds can be strengthened](multi-level-modeling.md#mlt-06-multiplicity-bounds-can-be-strengthened) | Accepted |
 | MLT-07 | [When a categorizer is exhaustive](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive) | Accepted |
 | MLT-08 | [Orderlessness requires structural support](multi-level-modeling.md#mlt-08-orderlessness-requires-structural-support) | Deferred |
+| MLT-09 | [Application criteria and type identity](multi-level-modeling.md#mlt-09-application-criteria-and-type-identity) | Accepted |
+| MLT-10 | [Specialization is an essential refinement](multi-level-modeling.md#mlt-10-specialization-is-an-essential-refinement) | Accepted |
+| MLT-11 | [Power types are rigid non-sortals](multi-level-modeling.md#mlt-11-power-types-are-rigid-non-sortals) | Accepted |
+| MLT-12 | [Canonical power types](multi-level-modeling.md#mlt-12-canonical-power-types) | Accepted |
+| MLT-13 | [Optional power types and creation](multi-level-modeling.md#mlt-13-optional-power-types-and-creation) | Accepted |
+| MLT-14 | [Categorizer rigidity and T14](multi-level-modeling.md#mlt-14-categorizer-rigidity-and-t14) | Accepted |
+| MLT-15 | [Rigid partitioners](multi-level-modeling.md#mlt-15-rigid-partitioners) | Deferred |
 
 ### Temporal semantics
 
@@ -112,9 +137,10 @@ are local to each topic and imply no chronology.
 | TIME-03 | [Event completion establishes lasting participation](temporal-semantics.md#time-03-event-completion-establishes-lasting-participation) | Accepted |
 | TIME-04 | [Multiplicities count the navigable relation](temporal-semantics.md#time-04-multiplicities-count-the-navigable-relation) | Accepted |
 | TIME-05 | [A process minimum and a completion deadline differ](temporal-semantics.md#time-05-a-process-minimum-and-a-completion-deadline-differ) | Accepted |
-| TIME-06 | [A classifier has a lifetime of its own](temporal-semantics.md#time-06-a-classifier-has-a-lifetime-of-its-own) | Accepted |
+| TIME-06 | [A classifier has a lifetime of its own](temporal-semantics.md#time-06-a-classifier-has-a-lifetime-of-its-own) | Superseded |
 | TIME-07 | [A timeless entity can acquire an extrinsic classification](temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification) | Accepted |
-| TIME-08 | [A retained classification can outlive its association target](temporal-semantics.md#time-08-a-retained-classification-can-outlive-its-association-target) | Deferred |
+| TIME-08 | [A retained classification can outlive its association target](temporal-semantics.md#time-08-a-retained-classification-can-outlive-its-association-target) | Superseded |
+| TIME-09 | [Types are created and persist](temporal-semantics.md#time-09-types-are-created-and-persist) | Accepted |
 
 ### Verification
 

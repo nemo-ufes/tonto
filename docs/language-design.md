@@ -150,6 +150,36 @@ an ontology commits to, what a structural checker can reject and what
 one complete state must exhibit. They include proposed checks beyond
 the current validator.
 
+### Type identity and power types
+
+An application criterion is essential to a type. Two independently
+established types can nevertheless have the same possible extensions.
+Use [identity at the appropriate level](instances-extension.md#37-identity-and-joint-classification)
+to distinguish them. A type [persists after creation](temporal-integration.md#classifier-lifetimes).
+Its contingent classifications can change.
+
+Specialization is an immutable, reflexive, transitive and antisymmetric
+relation. It entails necessary inclusion. A proper specialization
+also requires a possible instance of the supertype outside the subtype
+while both exist. Strict necessary inclusion alone does not generally
+establish specialization. The [rationale for revising A5–A7](design-decisions/multi-level-modeling.md#mlt-09-application-criteria-and-type-identity)
+explains the additional essential dependence.
+
+A power type P of B is a rigid non-sortal. It classifies B and all
+its specializations. A classifier H of types specializes P exactly when
+every possible instance of H specializes B. This [canonicality principle](design-decisions/multi-level-modeling.md#mlt-12-canonical-power-types)
+makes each categorizer of B a proper specialization of P whenever P
+exists. It also makes the power type of a specialization of B specialize P.
+For example, CarType specializes VehicleType if they are the respective
+power types of Car and Vehicle and Car specializes Vehicle.
+
+A base has at most one power type. A power type has exactly one base.
+Power types are optional. Each is created with its base, and its
+existence requires power types for all supertypes of the base.
+Declaration order carries no temporal commitment. The spelling and
+validation of power type declarations under the revised account remain
+a [structural design issue](design-decisions/multi-level-modeling.md#mlt-11-power-types-are-rigid-non-sortals).
+
 ### Possibility and the defaults
 
 Every admissible type must have a possible instance. Its extension may
@@ -193,6 +223,14 @@ satisfiability. Counting the known descendants of G cannot prove
 coverage. Keep the direct checks below.
 
 ### Multiplicities and categorizers
+
+Two categorizers can each partition the same base even when one
+specializes the other. Every car with exactly one model also has
+exactly one populated model. The two target extensions can differ
+only on classifiers with empty extensions at that point. Keep the
+individual partition checks. See [the dynamic counterexample and
+proof](design-decisions/multi-level-modeling.md#mlt-14-categorizer-rigidity-and-t14)
+and the [open question for rigid partitioners](design-decisions/multi-level-modeling.md#mlt-15-rigid-partitioners).
 
 Multiplicities constrain cardinalities wherever they apply. A zero
 lower bound permits absence. An unbounded upper bound places no maximum.
@@ -239,8 +277,11 @@ For example, with complete, disjoint specifics and `[1..*]`, every
 individual must instantiate exactly one *listed* type. The pattern
 must leave room for another type to overlap that partition. This is
 why closing H to the list fails the structural check even though the
-cardinality formula alone would allow it. With `[1]`, any additional
-instance of H would necessarily have an empty extension. See the
+cardinality formula alone would allow it. With `[1]`, an additional
+type must be empty whenever it belongs to H and the partition applies.
+In the [dynamic case](solver-studies.md#dynamic-membership-and-enumeration)
+it could be populated elsewhere. The structural table still excludes
+the type from H. See the
 [state and ontology examples](instances-extension.md#36-closing-a-higher-order-extension).
 
 ## Extrinsic classifications of abstract individuals

@@ -1111,8 +1111,10 @@ case, retain all other checks on the resulting memberships.
 
 **Power types.** A power type classifies its base and every specialization
 of that base, including specializations supplied by a state. Apply this
-rule before evaluating formulas that read those memberships. A regular
-categorizer alone gives no such converse. See the
+rule before evaluating formulas that read those memberships. A power
+type is a rigid non-sortal. A regular categorizer alone gives no such
+converse for membership. If the base also has a power type, the
+categorizer properly specializes it by [canonicality](language-design.md#type-identity-and-power-types). See the
 [VehicleType example](instances-extension.md#34-when-a-state-may-introduce-a-type).
 
 #### 3.1.1 Several `instanceOf` entries
@@ -1184,6 +1186,11 @@ of H's instances. A set equality can [close the extension](instances-extension.m
 where the structural commitments permit it.
 
 ### 3.2 Specialization
+
+Use [semantic specialization](language-design.md#type-identity-and-power-types)
+for inherited membership and power type reasoning. Keep its consequences
+distinct from the direct steps below. In general, an invariant forcing
+extension inclusion supplies no specialization edge.
 
 If `T specializes U`, then `U in T.supertypes` and `T in U.subtypes`.
 These steps expose only direct edges. For `Poodle specializes Dog` and
@@ -2752,7 +2759,10 @@ would make inclusion vacuously true. Use a single relation extension
 for navigation, inverse lookup, application and applicable bounds.
 Preserve settled event participants, including computed ones, even
 when current endpoint populations shrink. Other cases such as an
-ordinary loan follow their current grounds.
+ordinary loan follow their current grounds. Types [persist from
+creation](temporal-integration.md#classifier-lifetimes). Withdrawal
+of a format's approval can change a restriction to approved formats
+while leaving the format of a settled examination intact.
 
 Neither a temporal expression language nor a general temporal or modal
 verifier is part of the initial implementation (§13).
@@ -3278,8 +3288,10 @@ whether the author works in a text editor or a graphical modeler.
    associations, covering redefinitions and endpoint cases in §§11.7–11.8.
    Include the [classification and enumeration cases](instances-extension.md#62-classification-and-enumeration).
    The [Datalog examples](datalog-semantics.md) exercise individual
-   translations. Keep cases about entailment from partial information
-   separate for future verifier translations.
+   translations. The [Alloy and FO[·] studies](solver-studies.md)
+   compare alternative interpretations and distinguish forced answers
+   from individual completions. Keep cases about entailment from partial
+   information separate for future verifier translations.
 5. Extend the gUFO export and test the snapshot layer separately from
    the accumulated ontology. Check that an OWL property chain alone
    never counts as verification of an exact association.
@@ -3293,10 +3305,11 @@ sections apply until these questions are resolved.
 |---|---|
 | Standalone documents | How should a host persist the association with a structural model? Document headers, file extensions and discovery are deferred. The host supplies the association directly in the meantime. |
 | **Multi-level modeling — priority follow-up** | Review §11.5 for cases where natures and specialization alone leave a navigation or application undecided. |
+| Inferred specialization | Decide which [canonical power type consequences](design-decisions/multi-level-modeling.md#mlt-12-canonical-power-types) appear in direct navigation and its closure. Keep semantic membership independent of the spelling of an implied edge. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Datatypes (provisional) | Revisit exact rational arithmetic (§5.1), rounding, temporal comparisons and ordered values in the separate datatype design. Decide how to represent results with no finite decimal expansion in RDF. |
 | Sequences | What expressions could determine order as well as membership for an `ordered` attribute? |
 | Temporal arithmetic | How should durations, calendar units and elapsed time interact with temporal values? |
 | Recursion | Would explicit fixed-point operators be useful beyond single-step closure? What semantics and restrictions would they require? |
-| Temporal and modal verification | Implement the [history semantics](temporal-integration.md#4-temporal-interpretation) separately from state evaluation. Resolve bounds on retained classifications. Defer general satisfiability, necessary coverage and reasoning over alternative histories. |
+| Temporal and modal verification | Implement the [history semantics](temporal-integration.md#4-temporal-interpretation) separately from state evaluation. Check the [scope of reverse bounds](solver-studies.md#the-bound-at-the-other-end) and [rigid partitioners](design-decisions/multi-level-modeling.md#mlt-15-rigid-partitioners). Defer general satisfiability, necessary coverage and reasoning over alternative histories. |

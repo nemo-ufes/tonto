@@ -1,0 +1,28 @@
+// Two slots for possible loans, one bicycle and two possible borrowers.
+// Only active slots represent loans. The bicycle admits at most one.
+vocabulary V {
+    type Person := {ana, bo}
+    type Bicycle := {bike17}
+    type Loan := {l1, l2}
+    active: Loan -> Bool
+    borrowerOf: Loan * Person -> Bool
+    bikeOf: Loan * Bicycle -> Bool
+    borrows: Person * Bicycle -> Bool
+    borrower: Person -> Bool
+}
+theory Fleet: V {
+    !l in Loan: active(l) <=> (?p in Person: borrowerOf(l,p)).
+    !l in Loan: #{p in Person: borrowerOf(l,p)} =< 1.
+    !l in Loan: bikeOf(l,bike17) <=> active(l).
+    #{l in Loan: bikeOf(l,bike17)} =< 1.
+    {
+        !p in Person, b in Bicycle: borrows(p,b) <- ?l in Loan: borrowerOf(l,p) & bikeOf(l,b).
+        !p in Person: borrower(p) <- ?l in Loan: borrowerOf(l,p).
+    }
+}
+theory Claim: V { borrower(ana). }
+theory Tuple: V { borrows(ana,bike17). }
+structure Closed: V { borrowerOf := {}. }
+structure Witness: V { borrowerOf := {(l1,ana)}. }
+structure Other: V { borrowerOf := {(l1,bo)}. }
+structure Duplicate: V { borrowerOf := {(l1,ana), (l2,ana)}. }

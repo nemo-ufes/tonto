@@ -129,7 +129,8 @@ deadline. Temporal syntax and general deadline checking remain deferred.
 
 ## TIME-06 A classifier has a lifetime of its own
 
-**Accepted**
+**Superseded** by [TIME-09](#time-09-types-are-created-and-persist).
+The following records the earlier question and its assumptions.
 
 **Question.** Should a dynamically introduced type last forever or
 exist exactly while its extension is populated?
@@ -167,7 +168,8 @@ exist during the corresponding membership.
 **Reason.** Adding the Pythagorean theorem to a curriculum makes it
 required by that curriculum. Dropping the requirement changes no
 intrinsic property of the theorem. The curriculum can introduce and
-later abolish this category without making the theorem temporal.
+later withdraw the requirement without making the theorem temporal.
+The category persists even when its extension becomes empty.
 
 **Consequence.** The choice of stereotypes and grounding checks
 remains open. Broadening the set of changeable natures would also
@@ -178,7 +180,8 @@ when revisiting the structural language.
 
 ## TIME-08 A retained classification can outlive its association target
 
-**Deferred**
+**Superseded** by [TIME-09](#time-09-types-are-created-and-persist).
+The following records the earlier proposal.
 
 **Question.** What should a mandatory format end count after FormatX
 ceases to be an ExaminationFormat?
@@ -195,4 +198,44 @@ membership, relation application, both navigations and the applicable
 bound. Test an abolished alert category as well as an examination format.
 Do not restore the classifier's higher-order membership implicitly.
 
-[Open history check](../temporal-integration.md#classifier-lifetimes) · [Standalone restriction](../relational-extension.md#312-instantiation-associations)
+[Revised history rule](../temporal-integration.md#classifier-lifetimes) · [Four-step Alloy trace](../solver-studies.md#4-what-survives-settlement) · [Standalone restriction](../relational-extension.md#312-instantiation-associations)
+
+## TIME-09 Types are created and persist
+
+**Accepted** · Supersedes [TIME-06](#time-06-a-classifier-has-a-lifetime-of-its-own)
+and [TIME-08](#time-08-a-retained-classification-can-outlive-its-association-target).
+
+**Question.** When a university withdraws an examination format, must
+a settled examination lose its format link? Should the association
+retain a copy of the pair established at settlement?
+
+**Decision.** A type genuinely comes into existence. It persists from
+creation onward, even if it never has an instance in the actual history.
+Its essential supertypes and the ultimate sortal it instantiates must
+exist by its creation. Simultaneous creation is permitted. Every
+instantiation requires the classifier to exist at the evaluation
+instant. Allow dynamic classification at every level subject to the
+applicable rigidity and persistence conditions.
+
+**Reason.** The [earlier trace](../solver-studies.md#4-what-survives-settlement)
+removed FormatX from ExaminationFormat after E1 settled. The current
+endpoint restriction then lost the pair. Freezing it preserved the
+count but made the association reach outside its target. Both readings
+assumed the university could end the existence of FormatX. The
+[dynamic version of MLT](https://github.com/nemo-ufes/mlt-ontology/blob/master/mlt_dynamicclassification.als#L11-L24)
+supports changing membership across worlds. We apply that distinction
+across time. FormatX remains an ExaminationFormat while
+it loses a contingent classification such as ApprovedExaminationFormat.
+A type can have a creation date even though its application criteria
+are immutable. The first use, last use, declaration and withdrawal of
+approval are all separate from its creation.
+
+**Consequence.** Keep one instantiation relation and restrict it to the
+current endpoints. E1 still has exactly one format. The question
+whether that format was approved when E1 occurred needs the earlier
+classification. A rule forbidding new uses after withdrawal requires
+its own ground. Persistence of the type alone leaves that question
+open. The rule for [settled participation](#time-03-event-completion-establishes-lasting-participation)
+still applies when a person dies.
+
+[Classifier lifetimes](../temporal-integration.md#classifier-lifetimes) · [Application criteria](multi-level-modeling.md#mlt-09-application-criteria-and-type-identity) · [Power type creation](multi-level-modeling.md#mlt-13-optional-power-types-and-creation)
