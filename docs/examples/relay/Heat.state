@@ -1,0 +1,10 @@
+state Heat of race {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+    individual Cy instanceOf Person
+    individual l1 instanceOf Leg { runner = Ana }
+    individual l2 instanceOf Leg { runner = Bo }
+    individual l3 instanceOf Leg { runner = Cy }
+    individual l4 instanceOf Leg { runner = Ana }
+    individual r instanceOf Relay { legs = {l1, l2, l3, l4} }
+}

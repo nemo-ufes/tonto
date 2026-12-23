@@ -1,5 +1,6 @@
 import { collection, evaluate, formula, kindOf, mismatch, render, values, type Result, type Values } from './expressions.js';
 import { Population } from './population.js';
+import { Timeline, type SimulationHistory } from './history.js';
 import { endpointPlans, witnesses, type EndpointPlan } from './endpoints.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { schemaFor, type Schema, type Slot } from './schema.js';
@@ -10,6 +11,11 @@ export interface StateRequest {
     state: string;
     axioms?: string;
     queries?: readonly string[];
+}
+
+export interface HistoryRequest extends Omit<StateRequest, 'state'> {
+    history: SimulationHistory;
+    position: number;
 }
 
 export interface StateResult {
@@ -42,15 +48,26 @@ class Evaluator {
         const candidates = slot ? this.instances(owner) : this.candidates(owner);
         const plan = this.plans.get(def);
         const reached = plan && witnesses(plan, this.population);
+        const grounds = this.schema.historical.get(def);
+        for (const ground of grounds ?? []) {
+            this.computeRelation(ground.slot);
+            this.instances(ground.event);
+        }
         // Resolve names and check the body even for an empty candidate domain.
         for (const entity of candidates.length ? candidates : [undefined]) {
             const self = this.self(owner, entity);
+            if (grounds) {
+                if (entity && grounds.some(g => [...g.slot.read(entity)].some(event =>
+                    this.population.has(event, g.event)))) this.population.types.get(entity)!.add(owner);
+                continue;
+            }
             if (plan) {
                 const alternative = plan.alternative && formula(def.at, this.run(plan.alternative, self, def.parameter));
                 if (entity && (alternative || reached!.has(entity))) this.population.types.get(entity)!.add(owner);
                 continue;
             }
-            const value = this.run(def.body, self, def.parameter);
+            const rigid = !slot && this.schema.classes.get(owner)!.stereotype === 'subkind';
+            const value = this.run(def.body, self, def.parameter, undefined, rigid);
             if (slot) {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
                     ? values('boolean', [String(value)], [], true) : collection(def.at, value);
@@ -70,6 +87,13 @@ class Evaluator {
         return this.population.instances(name);
     }
 
+    private *pairs(slot: Slot): Iterable<[string, string]> {
+        const left = this.instances(slot.owner), right = this.instances(slot.target);
+        const domain = this.population.history?.settlingPairs(slot, this.population);
+        if (domain) yield* domain;
+        else for (const a of left) for (const b of right) yield [a, b];
+    }
+
     private computeRelation(end: Slot): void {
         const slot = end.forward;
         if (this.built.has(slot)) return;
@@ -81,15 +105,18 @@ class Evaluator {
         this.building.add(slot);
         if (slot.predicate) {
             const def = slot.predicate;
-            const left = this.instances(slot.owner), right = this.instances(slot.target);
             // Check the expression once even if the product is empty.
             const test = (a?: string, b?: string) => {
                 const bindings = new Map([[def.parameter!, this.self(slot.owner, a)], [def.second!, this.self(slot.target, b)]]);
                 const holds = formula(def.at, this.run(def.body, undefined, undefined, bindings));
                 if (holds && a && b) slot.link(a, b);
             };
-            if (!left.length || !right.length) test();
-            else for (const a of left) for (const b of right) test(a, b);
+            let tested = false;
+            for (const [a, b] of this.pairs(slot)) {
+                test(a, b);
+                tested = true;
+            }
+            if (!tested) test();
         } else if (slot.relation!.stereotype === 'material') {
             this.population.derive(slot, mediation => this.computeRelation(mediation));
         } else {
@@ -109,8 +136,11 @@ class Evaluator {
         return values('entity', entity ? [entity] : [], [this.schema.receiver(this.schema.lineage.get(owner)!)], true);
     }
 
-    private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values {
+    private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*', rigid = false): Values {
         if (subject.kind !== 'entity') mismatch(at, `${name} requires an entity.`);
+        if (rigid && ['types', 'instances', 'subtypes'].includes(name)) {
+            fail(at, 'rigid-definition-reads-mutable', `${name} can change after the event completes.`);
+        }
         if (closure) {
             const result = this.navigate(at, subject, name);
             // Specialization is already transitive. For instantiation,
@@ -147,6 +177,9 @@ class Evaluator {
         const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name)));
         const [slot] = members;
         if (members.size !== 1) fail(at, 'unresolved-member', `Expected one declaration of ${name} across receiver alternatives.`);
+        if (rigid && !slot.constant) {
+            fail(at, 'rigid-definition-reads-mutable', `${slot.owner}.${name} can change after the event completes.`);
+        }
         if (slot.equation) this.compute(slot.equation, slot.owner, slot);
         if (slot.relation) this.computeRelation(slot);
         const items = receivers.flatMap(x => [...slot.read(x)]);
@@ -173,7 +206,7 @@ class Evaluator {
         return slot.read(left).has(right);
     }
 
-    run(expr: Expression, self?: Values, parameter?: string, bindings?: Map<string, Values>): Result {
+    run(expr: Expression, self?: Values, parameter?: string, bindings?: Map<string, Values>, rigid = false): Result {
         return evaluate(expr, {
             atom: (at, name) => {
                 if (bindings?.has(name)) return bindings.get(name)!;
@@ -182,12 +215,14 @@ class Evaluator {
                 if (self && name === (parameter ?? 'self')) return self;
                 if (self && !parameter && (navigation.includes(name) ||
                     this.schema.slots.some(s => s.name === name && self.alternatives[0].types.has(s.owner)))) {
-                    return this.navigate(at, self, name);
+                    return this.navigate(at, self, name, undefined, rigid);
                 }
                 this.schema.entity(at, name);
-                return values('entity', [name], [this.schema.receiver(this.population.types.get(name)!, name)], true);
+                const current = this.population.types.get(name)!;
+                const types = this.population.history?.receiver(name, current) ?? current;
+                return values('entity', [name], [this.schema.receiver(types, name)], true);
             },
-            navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure),
+            navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure, rigid),
             predicate: (at, name, args) => this.predicate(at, name, args)
         });
     }
@@ -206,7 +241,6 @@ class Evaluator {
         }
         for (const slot of this.schema.slots) if (slot.equation) this.compute(slot.equation, slot.owner, slot);
         const issues = this.population.check();
-        if (issues.length) return issues;
         for (const { owner, body, name, at } of this.schema.invariants) {
             const domain = owner ? this.instances(owner) : [];
             for (const entity of domain.length ? domain : [undefined]) {
@@ -214,38 +248,59 @@ class Evaluator {
                 const holds = formula(at, this.run(body, self));
                 if (!holds && (!owner || entity)) {
                     const detail = body.op === '=' ? ` Found ${render(this.run(body.args[0], self))}, expected ${render(this.run(body.args[1], self))}.` : '';
-                    fail(at, 'invariant-violated', `${name} fails${entity ? ' for ' + entity : ''}.${detail}`);
+                    issues.push({ source: at.source, line: at.line, column: at.column, code: 'invariant-violated',
+                        message: `${name} fails${entity ? ' for ' + entity : ''}.${detail}` });
                 }
             }
         }
-        return [];
+        return issues;
     }
 }
 
 /** Evaluate one complete standalone state in a fresh, isolated workspace. */
-export async function evaluateState(request: StateRequest): Promise<StateResult> {
+export function evaluateState(request: StateRequest): Promise<StateResult> {
+    return evaluateInput(request);
+}
+
+/** Check a simulator play-out through the selected zero-based position. */
+export function evaluateHistory(request: HistoryRequest): Promise<StateResult> {
+    return evaluateInput(request);
+}
+
+async function evaluateInput(request: StateRequest | HistoryRequest): Promise<StateResult> {
     let notices: Pick<StateResult, 'warnings'> = {};
+    let instant: number | undefined;
+    const report = (d: StateDiagnostic) => instant === undefined ? d : { ...d, message: `At position ${instant}: ${d.message}` };
     try {
         const ontology = parseInput('ontology', request.ontology);
         const axioms = parseInput('axioms', request.axioms ?? '');
-        const state = parseInput('state', request.state);
-        if (state.ontology !== ontology.ontology) {
+        const state = 'state' in request ? parseInput('state', request.state) : parseInput('axioms', '');
+        if ('state' in request && state.ontology !== ontology.ontology) {
             fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${ontology.ontology}.`);
         }
         const schema = await schemaFor(ontology, state, axioms);
         const warnings = schema.warnings();
         if (warnings.length) notices = { warnings };
         const plans = endpointPlans(schema);
-        const population = new Population(schema, [...ontology.facts, ...axioms.facts, ...state.facts]);
-        const evaluator = new Evaluator(schema, population, plans);
-        const issues = evaluator.check();
-        if (issues.length) return { diagnostics: issues, answers: [], ...notices };
+        const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history, request.position) : undefined;
+        const facts = [...ontology.facts, ...axioms.facts, ...state.facts];
+        const last = 'position' in request ? request.position : 0;
+        let evaluator!: Evaluator;
+        for (let i = 0; i <= last; i++) {
+            if (history) instant = i;
+            const population = new Population(schema, history?.begin(i, facts) ?? facts, history);
+            evaluator = new Evaluator(schema, population, plans);
+            const issues = evaluator.check();
+            history?.finish(population);
+            if (issues.length) return { diagnostics: issues.map(report), answers: [], ...notices };
+        }
+        instant = undefined;
         const answers = (request.queries ?? []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index)))
         }));
         return { diagnostics: [], answers, ...notices };
     } catch (error) {
-        if (error instanceof StateError) return { diagnostics: [error.diagnostic], answers: [], ...notices };
+        if (error instanceof StateError) return { diagnostics: [report(error.diagnostic)], answers: [], ...notices };
         throw error;
     }
 }

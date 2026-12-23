@@ -59,6 +59,21 @@ describe('the command-line interface', () => {
         expect(invalid.out).toBe('');
     });
 
+    test('evaluate selects a zero-based simulator position and diagnoses invalid input', async () => {
+        const dir = project('ontology people\nkind Person');
+        const history = join(dir, 'history.json');
+        const args = ['evaluate', join(dir, 'model.tonto'), history, '--query=Person.instances'];
+        writeFileSync(history, '{}');
+        expect((await tonto(...args, '--at=0')).code).toBe(1);
+        writeFileSync(history, JSON.stringify({ states: [{ individuals: {}, types: {}, links: [] }] }));
+        expect((await tonto(...args, '--at=0')).out).toBe('Person.instances = {}\n');
+        expect((await tonto(...args, '--at=1')).err).toContain('[invalid-history]');
+        expect((await tonto(...args, '--at=0', '--at=1')).code).toBe(2);
+        expect((await tonto(...args, '--at=-1')).code).toBe(2);
+        writeFileSync(history, '{');
+        expect((await tonto(...args, '--at=0')).code).toBe(2);
+    });
+
     test('evaluate warns about a missing base without failing valid queries', async () => {
         const dir = project('ontology cars\ntype CarModel');
         const state = join(dir, 'S.state');

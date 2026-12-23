@@ -324,6 +324,12 @@ class Reader {
         }
         if (this.take('specializes')) do { this.name(); } while (this.take(','));
         if (state) return;
+        if (this.take('derivedFrom')) {
+            do {
+                this.name();
+                if (this.take('.')) this.name();
+            } while (this.take(','));
+        }
         const head = this.at;
         if (this.take('iff')) {
             this.input.definitions.push({ at: head, kind: 'type', name: owner, body: this.expression() });

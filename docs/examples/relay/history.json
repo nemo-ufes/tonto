@@ -1,0 +1,137 @@
+{
+  "states": [
+    {
+      "individuals": {
+      },
+      "types": {},
+      "links": [
+      ]
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Cy": {"id":"Cy","name":"Cy","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Di": {"id":"Di","name":"Di","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}}
+      },
+      "types": {},
+      "links": [
+      ]
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Cy": {"id":"Cy","name":"Cy","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Di": {"id":"Di","name":"Di","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "l1": {"id":"l1","name":"l1","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "r": {"id":"r","name":"r","status":"occurring","nature":"event","classes":["race::Relay"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Ana","target":"l1","status":"settled"}
+      ]
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Cy": {"id":"Cy","name":"Cy","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Di": {"id":"Di","name":"Di","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "l1": {"id":"l1","name":"l1","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l2": {"id":"l2","name":"l2","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "r": {"id":"r","name":"r","status":"occurring","nature":"event","classes":["race::Relay"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Ana","target":"l1","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Bo","target":"l2","status":"settled"}
+      ]
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Cy": {"id":"Cy","name":"Cy","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Di": {"id":"Di","name":"Di","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "l1": {"id":"l1","name":"l1","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l2": {"id":"l2","name":"l2","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l3": {"id":"l3","name":"l3","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "r": {"id":"r","name":"r","status":"occurring","nature":"event","classes":["race::Relay"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Ana","target":"l1","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Bo","target":"l2","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Cy","target":"l3","status":"settled"}
+      ]
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Cy": {"id":"Cy","name":"Cy","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Di": {"id":"Di","name":"Di","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "l1": {"id":"l1","name":"l1","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l2": {"id":"l2","name":"l2","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l3": {"id":"l3","name":"l3","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l4": {"id":"l4","name":"l4","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "r": {"id":"r","name":"r","status":"occurring","nature":"event","classes":["race::Relay"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Ana","target":"l1","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Bo","target":"l2","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Cy","target":"l3","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Di","target":"l4","status":"settled"}
+      ]
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Cy": {"id":"Cy","name":"Cy","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Di": {"id":"Di","name":"Di","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "l1": {"id":"l1","name":"l1","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l2": {"id":"l2","name":"l2","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l3": {"id":"l3","name":"l3","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l4": {"id":"l4","name":"l4","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "r": {"id":"r","name":"r","status":"settled","nature":"event","classes":["race::Relay"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Ana","target":"l1","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Bo","target":"l2","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Cy","target":"l3","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Di","target":"l4","status":"settled"},
+        {"relation":"rel:race::Relay->race::Leg:structural:","source":"r","target":"l1","status":"settled"},
+        {"relation":"rel:race::Relay->race::Leg:structural:","source":"r","target":"l2","status":"settled"},
+        {"relation":"rel:race::Relay->race::Leg:structural:","source":"r","target":"l3","status":"settled"},
+        {"relation":"rel:race::Relay->race::Leg:structural:","source":"r","target":"l4","status":"settled"}
+      ]
+    },
+    {
+      "individuals": {
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Cy": {"id":"Cy","name":"Cy","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "Di": {"id":"Di","name":"Di","status":"mutable","nature":"endurant","classes":["race::Person"],"values":{}},
+        "l1": {"id":"l1","name":"l1","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l2": {"id":"l2","name":"l2","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l3": {"id":"l3","name":"l3","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "l4": {"id":"l4","name":"l4","status":"settled","nature":"event","classes":["race::Leg"],"values":{}},
+        "r": {"id":"r","name":"r","status":"settled","nature":"event","classes":["race::Relay"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Ana","target":"l1","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Bo","target":"l2","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Cy","target":"l3","status":"settled"},
+        {"relation":"rel:race::Person->race::Leg:participation:ran","source":"Di","target":"l4","status":"settled"},
+        {"relation":"rel:race::Relay->race::Leg:structural:","source":"r","target":"l1","status":"settled"},
+        {"relation":"rel:race::Relay->race::Leg:structural:","source":"r","target":"l2","status":"settled"},
+        {"relation":"rel:race::Relay->race::Leg:structural:","source":"r","target":"l3","status":"settled"},
+        {"relation":"rel:race::Relay->race::Leg:structural:","source":"r","target":"l4","status":"settled"}
+      ]
+    }
+  ]
+}

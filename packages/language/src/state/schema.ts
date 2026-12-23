@@ -3,7 +3,8 @@ import { isClassDeclaration, isExternalRelation, isGeneralizationSet, type Cardi
 import { createTontoServices } from '../tonto-module.js';
 import { getRelationSource } from '../utils/relations.js';
 import { collectAncestors } from '../utils/generalizations.js';
-import { classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
+import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
+import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { fail, type Definition, type Input, type Location, type StateDiagnostic } from './syntax.js';
 import type { Kind, Receiver } from './expressions.js';
@@ -21,6 +22,7 @@ export class Slot {
     // receiver, even when their associations run in opposite directions.
     readonly specifics = new Set<Slot>();
     redefines?: Slot;
+    constant = false;
 
     get defined(): boolean {
         return !!(this.equation || this.forward.predicate || this.forward.cover ||
@@ -58,6 +60,7 @@ export class Schema {
     readonly relations: Slot[] = [];
     readonly locations = new Map<string, Location>();
     readonly definitions = new Map<string, Definition>();
+    readonly historical = new Map<Definition, { slot: Slot; event: string }[]>();
     readonly invariants: Definition[] = [];
 
     constructor(model: Model, ontology: Input, state: Input, axioms: Input) {
@@ -77,7 +80,9 @@ export class Schema {
                 if (target !== 'string' && target !== 'number' && target !== 'boolean') {
                     fail(this.locations.get(type.name)!, 'unsupported-datatype', `Cannot evaluate ${target} yet.`);
                 }
-                this.slots.push(new Slot(type.name, attr.name, target, target, attr.cardinality));
+                const slot = new Slot(type.name, attr.name, target, target, attr.cardinality);
+                slot.constant = attr.isConst;
+                this.slots.push(slot);
             }
             for (const relation of type.relations) this.relation(relation);
         }
@@ -94,13 +99,15 @@ export class Schema {
             if (categorizer) this.recordBase(categorizer, general);
         }
         this.completeHierarchy();
+        this.historicalRoles();
         for (const def of [...ontology.definitions, ...axioms.definitions]) {
             const { at, owner, name } = def;
             if (owner) this.classifier(at, owner);
             if (def.kind === 'type') {
                 const type = this.classifier(at, name);
-                if (!['role', 'phase'].includes(type.stereotype)) {
-                    fail(at, 'unsupported-definition', 'The preview supports iff on roles and phases.');
+                if (!['role', 'phase'].includes(type.stereotype) &&
+                    !(type.stereotype === 'subkind' && classifiesOnly(type, 'events'))) {
+                    fail(at, 'unsupported-definition', 'The preview supports iff on roles, phases and event subkinds.');
                 }
                 if (this.lineage.get(type.name)!.size === 1) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
                 if (this.definitions.has(name)) fail(at, 'duplicate-definition', `Two definitions of ${name}.`);
@@ -127,6 +134,22 @@ export class Schema {
                 const def = this.definitions.get(type);
                 if (def) fail(def.at, 'unsupported-dependency', `Cannot elaborate ${r.stereotype} with defined endpoint or ground ${type}.`);
             }
+        }
+    }
+
+    private historicalRoles(): void {
+        const relations = this.relations.map(slot => slot.relation!);
+        for (const [name, type] of this.classes) {
+            if (foundingOf(type) !== 'historical' || !type.derivedFrom.length) continue;
+            const at = this.locations.get(name)!;
+            if (!type.specializes.length) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
+            const grounds = derivationsOf(type, () => relations).map(({ relation, event }) => ({
+                slot: this.relations.find(s => s.relation === relation)!, event: event.name
+            }));
+            if (!grounds.length) fail(at, 'unsupported-ground', `Expected a founding relation for ${name}.`);
+            const def: Definition = { kind: 'type', at, name, body: { at, op: 'historical', args: [] } };
+            this.definitions.set(name, def);
+            this.historical.set(def, grounds);
         }
     }
 
@@ -253,7 +276,8 @@ export class Schema {
         const left = getRelationSource(r)!.name, right = r.target!.ref!.name;
         const start = r.$cstNode!.range.start;
         const at = { source: 'ontology', line: start.line + 1, column: start.character + 1 };
-        if ((r.stereotype && !['instantiation', 'mediation', 'material', 'participation', 'characterization', 'externalDependence'].includes(r.stereotype)) ||
+        if ((r.stereotype && !['instantiation', 'mediation', 'material', 'participation', 'characterization', 'externalDependence',
+            'structural', 'temporal', 'participational', 'creation', 'termination'].includes(r.stereotype)) ||
             !isClassDeclaration(getRelationSource(r)) || !isClassDeclaration(r.target?.ref) ||
             (r.stereotype === 'material' && r.derivedFrom.length !== 1)) {
             fail(at, 'unsupported-relation', `Unsupported relation between ${left} and ${right}.`);
@@ -263,6 +287,8 @@ export class Schema {
         forward.inverse = backward;
         backward.inverse = forward;
         backward.forward = forward;
+        forward.constant = !!r.targetMeta?.isConst;
+        backward.constant = !!r.sourceMeta?.isConst;
         this.relations.push(forward);
         this.slots.push(forward, backward);
     }

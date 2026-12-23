@@ -2105,6 +2105,8 @@ for a population requiring no mediation assertions.
 
 ### 7.8 Who ran in a relay
 
+[Run the standalone relay and the simulator history](examples/relay/README.md)
+
 A four-leg relay admits repeat runners in this example. Each leg has
 one runner. Exactly those who ran a leg count as runners in the relay.
 

@@ -18,9 +18,10 @@ list of pairs read as current facts cannot answer all three questions.
 
 The [temporal interpretation](#4-temporal-interpretation) gives the
 decisions for Tonto. Sections 1–3 use observations from the simulator
-to motivate them. Section 5 explores notation. The initial evaluator
-checks standalone states. Temporal operators, a narrative language
-and a general history verifier are deferred.
+to motivate them. Section 5 explores notation. The experimental evaluator
+checks standalone states and [selected positions in a simulator
+history](examples/relay/README.md). Temporal operators, a narrative
+language and a general history verifier are deferred.
 
 The comparison used Tonto at `0b96ec8` and the working tree of
 `tonto-simulator` at `7ad5145`, including its local design drafts.

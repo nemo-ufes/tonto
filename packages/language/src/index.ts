@@ -1,8 +1,9 @@
 export * from './generated/ast.js';
 export { TontoLanguageMetaData } from './generated/module.js';
 export * from './tonto-module.js';
-export { evaluateState } from './state/evaluate.js';
-export type { StateRequest, StateResult } from './state/evaluate.js';
+export { evaluateHistory, evaluateState } from './state/evaluate.js';
+export type { HistoryRequest, StateRequest, StateResult } from './state/evaluate.js';
+export type { SimulationHistory } from './state/history.js';
 export type { StateDiagnostic } from './state/syntax.js';
 export { TontoSession, collectFiles, workspaceRootOf, applyEdits, ontologyNameProblem } from './api.js';
 export { writeBeside, writeInto } from './exports.js';

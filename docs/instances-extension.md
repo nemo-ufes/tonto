@@ -10,8 +10,9 @@ instantiates MountainBike, which in turn instantiates BikeStyle.
 The same facts can contribute to an open ontology or present a complete
 state for evaluation. This document specifies the difference.
 
-Try the [fleet](examples/fleet/README.md), [transport](examples/transport/README.md)
-and [exchange](examples/exchange/README.md) examples with `tonto evaluate`.
+Try the [fleet](examples/fleet/README.md), [transport](examples/transport/README.md),
+[exchange](examples/exchange/README.md) and [relay](examples/relay/README.md)
+examples with `tonto evaluate`.
 The preview implements part of these requirements. The
 [relational proposal](relational-extension.md) supplies the expression
 language, definitions and evaluation rules.

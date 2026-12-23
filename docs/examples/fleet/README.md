@@ -60,7 +60,8 @@ result in Tonto notation.
 ## Scope of the preview
 
 The command reads one self-contained ontology, one complete standalone
-state and an optional axioms file. The file suffixes here are examples.
+state and an optional axioms file. With `--at`, a simulator history
+supplies the population. The file suffixes here are examples.
 Only `evaluate` reads the proposed syntax. The editor, `check` and the
 publication tools still use the structural language.
 
@@ -84,6 +85,8 @@ publication tools still use the structural language.
   the exchange's positive paths and unions ending in ordinary links
   that require that role. Other forms of the endpoint rule, including
   proofs through conjunctive filters, remain outside this subset.
+- Try [the relay](../relay/README.md) for event parthood, historical
+  roles, event subkinds and participation after a runner dies.
 - Query names, literals, sets, paths, membership and relation predicates,
   counts, comparisons and Boolean combinations. Attributes support
   `number`, `string` and `boolean`. Decimal comparisons are exact.
@@ -93,5 +96,5 @@ and selected multi-level cases. It can infer a unique eligible common
 subtype or ultimate sortal. It does not search for models. Imports,
 relation generalization sets, explicit inverse declarations, unresolved
 recursive definitions, general path closure, arithmetic, quantifiers,
-temporal histories and reasoning over incomplete information remain
+temporal operators and reasoning over incomplete information remain
 outside its scope.

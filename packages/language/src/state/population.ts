@@ -3,6 +3,7 @@ import { checkOrders, Identity } from './identity.js';
 import { fail, type Fact, type Location, type StateDiagnostic } from './syntax.js';
 import { kindOf, mismatch } from './expressions.js';
 import type { Schema, Slot } from './schema.js';
+import type { Timeline } from './history.js';
 
 interface Claim {
     at: Location;
@@ -20,7 +21,7 @@ export class Population {
     private readonly claims: Claim[] = [];
     private readonly identity: Identity;
 
-    constructor(readonly schema: Schema, facts: Fact[]) {
+    constructor(readonly schema: Schema, facts: Fact[], readonly history?: Timeline) {
         this.identity = new Identity(schema);
         for (const [entity, at] of schema.locations) {
             this.types.set(entity, new Set());
@@ -41,6 +42,14 @@ export class Population {
                 this.supply(fact.at, slot, fact.left, [fact.right], false);
             }
         }
+        // Simulator classifications are supplied separately. A settled
+        // link must never classify a departed endpoint in the present.
+        for (const { slot, source, target } of history?.links ?? []) {
+            if (slot.defined) {
+                this.claims.push({ at: schema.locations.get(source) ?? schema.locations.get(slot.owner)!,
+                    slot, subject: source, expected: new Set([target]), exact: false });
+            } else slot.link(source, target);
+        }
         // An endpoint supplied elsewhere may establish a receiver's type.
         // Never select an owner just because a spelling is unique.
         let pending = facts.filter(f => f.kind === 'slot');
@@ -53,7 +62,11 @@ export class Population {
                 const types = new Set(this.types.get(f.entity)!);
                 for (const claim of this.memberships) if (claim.entity === f.entity) types.add(claim.type);
                 if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return true;
-                this.supply(f.at, schema.member(f.at, types, f.member), f.entity, f.values, f.exact);
+                const slot = schema.member(f.at, types, f.member);
+                if (history && (slot.relation || (f.at.source === 'ontology' && !slot.constant))) {
+                    fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
+                }
+                this.supply(f.at, slot, f.entity, f.values, f.exact);
                 return false;
             });
             if (next.length === pending.length) {
@@ -205,7 +218,9 @@ export class Population {
                     `${group.name} is complete. Classify ${uncovered.join(', ')} under ${group.specifics.join(' or ')}.`);
             }
         }
-        for (const [entity, types] of this.types) this.identity.check(entity, types);
+        for (const [entity, types] of this.types) {
+            if (!this.history || this.history.active(entity)) this.identity.check(entity, types);
+        }
         checkOrders(this.schema, this.types);
         for (const general of this.schema.relations) {
             for (const specific of general.specifics) {
@@ -228,7 +243,7 @@ export class Population {
                             `${entity}.${slot.name} yielded {${[...set].join(', ')}} but ${entity}.${slot.redefines.name} yielded {${[...general].join(', ')}}.`);
                     }
                 }
-                if (set.size < slot.bounds.lower || set.size > slot.bounds.upper) {
+                if ((set.size < slot.bounds.lower && !this.history?.pending(slot, entity)) || set.size > slot.bounds.upper) {
                     const name = slot.name ?? slot.relation?.name ?? slot.target;
                     issues.push({ source: at.source, line: at.line, column: at.column, code: 'multiplicity-violated',
                         message: `${entity}.${name} requires ${slot.label}, found {${[...set].join(', ')}}.` });

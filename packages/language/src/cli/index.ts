@@ -665,6 +665,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
 
   tonto evaluate <ontology> <state>
                              check a standalone state (experimental)
+  tonto evaluate <ontology> <history.json> --at=<position>
+                             check simulator states through a zero-based position
     --axioms=<file>          additional definitions and invariants
     --query=<expression>     evaluate a query (repeatable)
     --json                   machine-readable answers and diagnostics
@@ -765,17 +767,32 @@ async function evaluateCommand(args: string[]): Promise<number> {
     const files = args.filter(x => !x.startsWith('-'));
     const axioms = args.filter(x => x.startsWith('--axioms=')).map(x => x.slice(9));
     const queries = args.filter(x => x.startsWith('--query=')).map(x => x.slice(8));
+    const at = args.filter(x => x.startsWith('--at=')).map(x => x.slice(5));
     const json = args.includes('--json');
     if (files.length !== 2 || axioms.length > 1 || axioms.includes('') || queries.includes('') ||
-        args.length !== files.length + axioms.length + queries.length + Number(json)) {
-        process.stderr.write('Usage: tonto evaluate <ontology> <state> [--axioms=<file>] [--query=<expression> ...] [--json]\n');
+        at.length > 1 || at.some(x => !/^\d+$/.test(x)) ||
+        args.length !== files.length + axioms.length + queries.length + at.length + Number(json)) {
+        process.stderr.write('Usage: tonto evaluate <ontology> <state | history.json --at=N> [--axioms=<file>] [--query=<expression> ...] [--json]\n');
         return 2;
     }
-    const { evaluateState } = await import('../state/evaluate.js');
-    const result = await evaluateState({
-        ontology: readFileSync(files[0], 'utf8'), state: readFileSync(files[1], 'utf8'),
+    const { evaluateHistory, evaluateState } = await import('../state/evaluate.js');
+    const input = readFileSync(files[1], 'utf8');
+    const request = {
+        ontology: readFileSync(files[0], 'utf8'),
         axioms: axioms.length ? readFileSync(axioms[0], 'utf8') : undefined, queries
-    });
+    };
+    let history;
+    if (at.length) {
+        try {
+            history = JSON.parse(input);
+        } catch {
+            process.stderr.write(`tonto: expected a JSON history in ${files[1]}\n`);
+            return 2;
+        }
+    }
+    const result = at.length
+        ? await evaluateHistory({ ...request, history, position: Number(at[0]) })
+        : await evaluateState({ ...request, state: input });
     if (json) process.stdout.write(JSON.stringify(result, undefined, 2) + '\n');
     else {
         for (const d of [...result.warnings ?? [], ...result.diagnostics]) {
