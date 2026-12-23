@@ -17,12 +17,15 @@ interface Claim {
 // definition constrains the result but cannot provide its own witness.
 export class Population {
     readonly types = new Map<string, Set<string>>();
+    // Expressions consume a set. A const ordered attribute must also keep
+    // its sequence, including positions occupied by equal values.
+    readonly sequences = new Map<Slot, Map<string, readonly string[]>>();
     private readonly memberships: { at: Location; entity: string; type: string; endpoint?: string }[] = [];
     private readonly claims: Claim[] = [];
     private readonly identity: Identity;
 
     constructor(readonly schema: Schema, facts: Fact[], readonly history?: Timeline) {
-        this.identity = new Identity(schema);
+        this.identity = new Identity(schema, name => !history || history.active(name));
         for (const [entity, at] of schema.locations) {
             this.types.set(entity, new Set());
             for (const t of this.identity.automatic.get(entity) ?? []) this.include(at, entity, t);
@@ -65,6 +68,10 @@ export class Population {
                 const slot = schema.member(f.at, types, f.member);
                 if (history && (slot.relation || (f.at.source === 'ontology' && !slot.constant))) {
                     fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
+                }
+                if (slot.ordered && f.sequence) {
+                    if (!this.sequences.has(slot)) this.sequences.set(slot, new Map());
+                    this.sequences.get(slot)!.set(f.entity, f.values);
                 }
                 this.supply(f.at, slot, f.entity, f.values, f.exact);
                 return false;
@@ -221,7 +228,7 @@ export class Population {
         for (const [entity, types] of this.types) {
             if (!this.history || this.history.active(entity)) this.identity.check(entity, types);
         }
-        checkOrders(this.schema, this.types);
+        checkOrders(this.schema, this.types, this.identity.available);
         for (const general of this.schema.relations) {
             for (const specific of general.specifics) {
                 for (const [x, ys] of specific.data) {

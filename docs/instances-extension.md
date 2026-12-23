@@ -16,6 +16,8 @@ examples with `tonto evaluate`.
 The preview implements part of these requirements. The
 [relational proposal](relational-extension.md) supplies the expression
 language, definitions and evaluation rules.
+Compare the standalone fleet with [the same fleet at position 3 of
+a history](examples/fleet/README.md#when-does-a-bicycle-style-exist).
 
 | Question | Section |
 |---|---|

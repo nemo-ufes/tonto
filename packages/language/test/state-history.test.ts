@@ -133,19 +133,13 @@ historicalRole BornInBrazil specializes Person derivedFrom BirthInBrazil`;
     expect(await at(2, ask, input, model)).toEqual(['false', 'false', 'true', '{Mary}', '{B}']);
 });
 
-test('the fleet has the same answers through both inputs with a fixed classifier vocabulary', async () => {
-    const model = read('fleet/fleet.ontology') + '\nsubkind RoadBike (instanceOf BikeStyle) specializes Bicycle\nRoadBike.terrain = "roads"';
-    const s1 = read('fleet/S1.state').replace(/    subkind RoadBike.*\n    RoadBike.terrain.*\n/, '');
+test('the fleet at position 3 agrees with the standalone state including its new type', async () => {
+    const model = read('fleet/fleet.ontology');
+    const input = JSON.parse(read('fleet/history.json'));
     const ask = ['Person.instances', 'Borrower.instances', 'Ana.bikes', 'Bo.bikes', 'BikeStyle.instances',
-        'bike17.style', 'MountainBike.fleetSize', '{MountainBike, RoadBike}.instances'];
-    const standalone = await evaluateState({ ontology: model, state: s1, queries: ask });
+        'bike17.style', 'MountainBike.fleetSize', '{MountainBike, RoadBike}.instances', 'bike41.style',
+        'RoadBike.terrain', 'RoadBike.fleetSize', 'Bicycle.subtypes', 'RoadBike.supertypes', 'hasStyle(bike41, RoadBike)'];
+    const standalone = await evaluateState({ ontology: model, state: read('fleet/S1.state'), queries: ask });
     expect(standalone.diagnostics).toEqual([]);
-    const entry = (id: string, type: string) => ({ id, nature: 'endurant', status: 'mutable', classes: ['fleet::' + type], values: {} });
-    const individuals = { Ana: entry('Ana', 'Person'), Bo: entry('Bo', 'Person'),
-        bike17: entry('bike17', 'MountainBike'), bike41: entry('bike41', 'RoadBike'), L1: entry('L1', 'Loan') };
-    const links = ['Person', 'Bicycle'].map((type, i) => ({
-        relation: 'rel:fleet::Loan->fleet::' + type + ':mediation:', source: 'L1', target: i ? 'bike17' : 'Ana', status: 'present'
-    }));
-    const input = { states: [{ individuals, types: {}, links }] };
-    expect(await at(0, ask, input, model)).toEqual(standalone.answers.map(a => a.result));
+    expect(await at(3, ask, input, model)).toEqual(standalone.answers.map(a => a.result));
 });

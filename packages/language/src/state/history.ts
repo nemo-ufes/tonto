@@ -4,46 +4,7 @@ import { isRigid } from '../validation/stereotype-model.js';
 import type { Population } from './population.js';
 import type { Schema, Slot } from './schema.js';
 import { fail, type Fact, type Location } from './syntax.js';
-
-// The projection of a simulator play-out needed here. Step admission and
-// the reconstruction of occurrences belong to the simulator.
-interface Entry {
-    id: string;
-    classes: readonly string[];
-    values: Record<string, unknown>;
-}
-export interface SimulationHistory {
-    states: readonly {
-        individuals: Record<string, Entry & { nature: string; status: string }>;
-        types: Record<string, Entry & { declared: boolean }>;
-        links: readonly { relation: string; source: string; target: string; status: string }[];
-    }[];
-}
-
-interface Pair { slot: Slot; source: string; target: string }
-interface Frame {
-    facts: Fact[];
-    links: Pair[];
-    present: Set<string>;
-    occurring: Set<string>;
-    settled: Set<string>;
-    pending: Map<Slot, Set<string>>;
-}
-
-function location(i: number): Location {
-    return { source: `history[${i}]`, line: 1, column: 1 };
-}
-
-function record(value: unknown): boolean {
-    return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function literal(at: Location, value: unknown): string {
-    if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
-        return JSON.stringify(value);
-    }
-    fail(at, 'unsupported-value', 'Expected a string, number or boolean.');
-}
+import { location, readFrames, type Frame, type Pair, type SimulationHistory } from './simulator.js';
 
 // Oriented from the settling event to its other endpoint, regardless of
 // declaration direction. A process participation has no settling event.
@@ -52,111 +13,39 @@ function settlement(slot: Slot, schema: Schema): Slot | undefined {
     switch (r.stereotype) {
         case 'structural': case 'temporal': case 'participational':
             return wholeEndOf(r) === 'source' ? slot : slot.inverse;
+        case 'constitution':
+            return slot.inverse;
         case 'participation': case 'creation': case 'termination':
             return classifiesOnly(schema.classes.get(slot.target)!, 'events') ? slot.inverse : undefined;
     }
-}
-
-// Resolve simulator IDs once. A name can be in scope even before its first
-// appearance, but the occurrence supplies no ordinary facts until settlement.
-function readFrames(schema: Schema, ontology: string, history: SimulationHistory,
-    ends: Map<Slot, Slot>, known: Map<string, Set<string>>): Frame[] {
-    const relations = new Map<string, Slot>();
-    const qualify = (name: string) => `${ontology}::${name}`;
-    for (const slot of schema.relations) {
-        const r = slot.relation!;
-        const key = `rel:${qualify(slot.owner)}->${qualify(slot.target)}:${r.stereotype ?? ''}:${r.name ?? ''}`;
-        if (relations.has(key)) fail(location(0), 'ambiguous-relation', `Cannot distinguish simulator links for ${key}.`);
-        relations.set(key, slot);
-    }
-    const names = new Map([...schema.classes.keys()].map(name => [qualify(name), name]));
-    return history.states.map((state, i) => {
-        const at = location(i);
-        if (!record(state?.individuals) || !record(state.types) || !Array.isArray(state.links)) {
-            fail(at, 'invalid-history', 'Expected individuals, types and links from a simulator state.');
-        }
-        const frame: Frame = { facts: [], links: [], present: new Set(), occurring: new Set(), settled: new Set(), pending: new Map() };
-        const add = (entity: string, entry: Entry, event?: boolean) => {
-            if (!Array.isArray(entry.classes) || !record(entry.values)) fail(at, 'invalid-history', `Invalid entry for ${entity}.`);
-            const types = known.get(entity) ?? new Set<string>();
-            known.set(entity, types);
-            for (const id of entry.classes) {
-                const type = names.get(id) ?? fail(at, 'unknown-classifier', `Unknown classifier ${id}.`);
-                if (event !== undefined && classifiesOnly(schema.classes.get(type)!, 'events') && !event) {
-                    fail(at, 'invalid-history', `${entity} must be an event.`);
-                }
-                for (const parent of schema.lineage.get(type)!) types.add(parent);
-                if (!frame.occurring.has(entity)) frame.facts.push({ kind: 'membership', at, entity, type });
-            }
-            if (frame.occurring.has(entity)) return;
-            frame.present.add(entity);
-            for (const [member, value] of Object.entries(entry.values)) {
-                const values = (Array.isArray(value) ? value : [value]).map(v => literal(at, v));
-                frame.facts.push({ kind: 'slot', entity, member, values, exact: true, at });
-            }
-        };
-        for (const [id, entry] of Object.entries(state.individuals)) {
-            if (!entry || entry.id !== id || schema.classes.has(id) || !id || ['true', 'false'].includes(id) ||
-                !['event', 'endurant', 'process', 'situation', 'abstract'].includes(entry.nature)) {
-                fail(at, 'invalid-history', `Invalid individual ID ${id}.`);
-            }
-            if (!schema.locations.has(id)) schema.locations.set(id, { ...at, source: 'state' });
-            const event = entry.nature === 'event';
-            const valid = event ? ['occurring', 'settled'] : entry.nature === 'situation' ? ['settled']
-                : entry.nature === 'abstract' ? ['timeless'] : ['mutable'];
-            if (!valid.includes(entry.status)) {
-                fail(at, 'invalid-history', `Invalid status for ${id}.`);
-            }
-            if (entry.status === 'occurring') frame.occurring.add(id);
-            if (event && entry.status === 'settled') frame.settled.add(id);
-            add(id, entry, event);
-        }
-        for (const [id, entry] of Object.entries(state.types)) {
-            const name = names.get(id);
-            if (!entry?.declared || !name || entry.id !== id) fail(at, 'unsupported-history-type', `Expected a declared type for ${id}.`);
-            add(name, entry);
-        }
-        for (const link of state.links) {
-            const slot = relations.get(link?.relation) ?? fail(at, 'unknown-relation', `Unknown relation ${link?.relation}.`);
-            if (typeof link.source !== 'string' || typeof link.target !== 'string' ||
-                !['present', 'occurring', 'settled', 'timeless'].includes(link.status)) fail(at, 'invalid-history', 'Invalid link.');
-            const source = names.get(link.source) ?? link.source, target = names.get(link.target) ?? link.target;
-            // A simulator may retain an ordinary past link as evidence.
-            // Only the event relations above keep it in the extension.
-            if (link.status === 'occurring') continue;
-            if (link.status === 'settled' && !ends.has(slot) &&
-                [source, target].some(id => !frame.present.has(id) && !schema.classes.has(id))) continue;
-            frame.links.push({ slot, source, target });
-        }
-        return frame;
-    });
 }
 
 export class Timeline {
     private readonly frames: Frame[];
     private readonly ends = new Map<Slot, Slot>();
     private readonly known = new Map<string, Set<string>>();
+    private readonly timeless = new Set<string>();
     private readonly past: Map<string, Set<string>>[] = [];
     private readonly retained = new Map<Slot, Map<string, Set<string>>>();
-    private readonly constants = new Map<Slot, Map<string, Set<string>>>();
+    private readonly previousValues = new Map<Slot, Map<string, readonly string[]>>();
     private position = 0;
 
-    constructor(private readonly schema: Schema, ontology: string, history: SimulationHistory, position: number) {
-        if (!Array.isArray(history?.states) || !Number.isSafeInteger(position) || position < 0 || position >= history.states.length) {
-            fail(location(position), 'invalid-history', 'Expected a states array and a position within it, starting at zero.');
-        }
+    constructor(private readonly schema: Schema, ontology: string, history: SimulationHistory) {
         for (const slot of schema.relations) {
             const end = settlement(slot, schema);
             if (end) this.ends.set(slot, end);
         }
         this.frames = readFrames(schema, ontology, history, this.ends, this.known);
+        for (const state of history.states) {
+            for (const entry of Object.values(state.individuals)) if (entry.nature === 'abstract') this.timeless.add(entry.id);
+        }
         this.attributeParts();
     }
 
     private get current(): Frame { return this.frames[this.position]; }
 
-    active(id: string): boolean {
-        return this.schema.classes.has(id) || this.current.present.has(id);
+    active(id: string, frame = this.current): boolean {
+        return frame.present.has(id) || (this.schema.classes.has(id) && this.schema.locations.get(id)!.source === 'ontology');
     }
 
     receiver(id: string, current: Set<string>): Set<string> {
@@ -187,6 +76,7 @@ export class Timeline {
 
     begin(position: number, assertions: Fact[]): Fact[] {
         this.position = position;
+        this.checkSignature(location(position));
         for (const { source, target } of this.current.links) {
             for (const id of [source, target]) if (!this.schema.locations.has(id)) {
                 fail(location(position), 'missing-endpoint-evidence', `No evidence for endpoint ${id}.`);
@@ -210,6 +100,39 @@ export class Timeline {
         return [...scoped, ...this.current.facts];
     }
 
+    private checkSignature(at: Location): void {
+        for (const id of this.timeless) {
+            if (!this.active(id)) fail(at, 'missing-timeless-individual', `${id} is abstract and must be present at every position.`);
+        }
+        for (const name of this.frames[this.position - 1]?.created.keys() ?? []) {
+            if (!this.current.created.has(name)) fail(at, 'type-disappeared', `${name} must persist even with no instances.`);
+        }
+        for (const [name, { stereotype, parents }] of this.current.created) {
+            const type = this.schema.classes.get(name)!;
+            if (this.position && !this.frames[0].created.has(name) &&
+                isRigid(type.stereotype) && classifiesOnly(type, 'abstract-individuals')) {
+                fail(at, 'late-timeless-classifier', `${name} rigidly classifies abstract individuals and must exist from the start.`);
+            }
+            const expected = this.schema.lineage.get(name)!;
+            const actual = new Set([name]);
+            for (const parent of parents) {
+                if (!this.schema.classes.has(parent) || !this.active(parent) || parent === name) {
+                    fail(at, 'unavailable-supertype', `${name} requires an existing supertype ${parent}.`);
+                }
+                for (const ancestor of this.schema.lineage.get(parent)!) actual.add(ancestor);
+            }
+            if (stereotype !== type.stereotype ||
+                expected.size !== actual.size || [...expected].some(t => !actual.has(t))) {
+                fail(at, 'type-definition-changed', `${name} must keep its stereotype and supertypes from creation.`);
+            }
+        }
+        for (const fact of this.current.facts) {
+            if (fact.kind === 'membership' && !this.active(fact.type)) {
+                fail(at, 'unavailable-classifier', `${fact.entity} cannot instantiate ${fact.type} before it exists.`);
+            }
+        }
+    }
+
     get links(): readonly Pair[] { return this.current.links; }
 
     // The same evidence determines a defined relation's domain and checks
@@ -218,6 +141,13 @@ export class Timeline {
         const end = this.ends.get(slot)!;
         const kind = slot.relation!.stereotype;
         const result = new Set(population.instances(end.target));
+        // A process can leave in the same transition as its final event.
+        // An unrelated completion confers no qualification on this pair.
+        if (kind === 'constitution') {
+            for (const id of this.current.completed) {
+                if (this.past[this.position - 1]?.get(id)?.has(end.target)) result.add(id);
+            }
+        }
         if (kind === 'termination') result.clear();
         if (kind === 'participation' || kind === 'termination') {
             for (let i = this.position - 1; i >= 0; i--) {
@@ -275,18 +205,51 @@ export class Timeline {
                 events.set(event, others);
             }
         }
-        for (const slot of this.schema.slots.filter(s => s.constant)) {
-            const values = this.constants.get(slot) ?? new Map<string, Set<string>>();
-            this.constants.set(slot, values);
-            for (const event of population.instances(slot.owner)) {
-                if (!this.current.settled.has(event) || this.pending(slot, event)) continue;
-                const before = values.get(event), now = slot.read(event);
-                if (before && (before.size !== now.size || [...before].some(v => !now.has(v)))) {
-                    fail(at, 'const-changed', `${event}.${slot.name ?? slot.target} changed after completion.`);
+        this.checkChanges(population, at);
+        this.past.push(population.types);
+    }
+
+    // Compare the final extensions, including computed values and both
+    // directions of a relation. Only adjacent applicable instants are
+    // comparable. A later spell in a role is a separate open question.
+    private checkChanges(population: Population, at: Location): void {
+        const prior = this.past[this.position - 1];
+        if (prior) {
+            for (const [entity, current] of population.types) {
+                const before = prior.get(entity)!;
+                // Presence is independent of membership. A declared type
+                // can exist without instantiating any higher-order type.
+                if (!this.active(entity) || !this.active(entity, this.frames[this.position - 1])) continue;
+                for (const t of new Set([...before, ...current])) {
+                    if (before.has(t) !== current.has(t) && isRigid(this.schema.classes.get(t)!.stereotype)) {
+                        fail(at, 'rigid-classification-changed', `${entity} cannot ${current.has(t) ? 'gain' : 'lose'} the rigid classification ${t}.`);
+                    }
                 }
-                values.set(event, now);
             }
         }
-        this.past.push(population.types);
+        for (const slot of this.schema.slots) {
+            if (!slot.constant && !slot.addOnly) continue;
+            const previous = this.previousValues.get(slot);
+            const next = new Map<string, readonly string[]>();
+            for (const owner of population.instances(slot.owner)) {
+                if (this.pending(slot, owner)) continue;
+                const current = slot.read(owner);
+                const values = population.sequences.get(slot)?.get(owner) ?? [...current];
+                next.set(owner, values);
+                const before = previous?.get(owner);
+                if (!before) continue;
+                const removed = before.filter(value => !current.has(value));
+                const name = `${owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
+                if (slot.constant) {
+                    const changed = before.length !== values.length || (slot.ordered
+                        ? before.some((v, i) => v !== values[i]) : removed.length > 0);
+                    if (changed) fail(at, 'const-changed',
+                        `${name} is const. It changed from [${before.join(', ')}] to [${values.join(', ')}].`);
+                } else if (removed.length) {
+                    fail(at, 'add-only-removed', `${name} is addOnly. It lost {${removed.join(', ')}}.`);
+                }
+            }
+            this.previousValues.set(slot, next);
+        }
     }
 }

@@ -35,7 +35,7 @@ export interface Definition {
 export type Fact = { at: Location } & (
     | { kind: 'membership'; entity: string; type: string }
     | { kind: 'pair'; name: string; left: string; right: string }
-    | { kind: 'slot'; entity: string; member: string; values: string[]; exact: boolean }
+    | { kind: 'slot'; entity: string; member: string; values: string[]; exact: boolean; sequence?: boolean }
 );
 
 export interface Input {
@@ -48,7 +48,7 @@ export interface Input {
 }
 
 const { ID, STRING, WS, SL_COMMENT, ML_COMMENT } = TontoTerminals;
-const identifier = new RegExp('^' + ID.source + '$');
+export const identifier = new RegExp('^' + ID.source + '$');
 const decimal = /^\d+(?:\.\d+)?$/;
 
 function tokenize(source: string, input: string): Token[] {
@@ -340,6 +340,7 @@ class Reader {
             if (this.peek(1) === ':') {
                 const name = this.name();
                 this.expect(':');
+                this.take('ordered');
                 if (!this.take('const')) this.take('addOnly');
                 this.name();
                 this.bracket('[', ']');

@@ -88,13 +88,14 @@ the sequence. It checks populations in order through the requested
 position and stops at the first invalid one. Queries use individual
 IDs. Changing a display name leaves the answers unchanged.
 
-This preview takes one ontology with a fixed set of classifiers.
+This example uses a fixed set of classifiers. For a history that
+introduces types, also supply the [signatures](../fleet/README.md#supplying-the-signature).
 It supports event participation, creation, termination and event
 parthood, including links computed at completion. It checks event
 `const` values from completion. A history needs enough evidence to
 qualify the endpoints. A lone final state can lack that evidence.
 
 The [standalone preview limits](../fleet/README.md#scope-of-the-preview)
-also apply. Histories with newly created types, temporal operators,
-general change restrictions and verification of simulator steps
-remain outside this example.
+also apply. Try the [wedding experiment](../wedding/README.md) to see
+how a process can end with its final event. Temporal operators and
+verification of simulator steps remain outside this example.

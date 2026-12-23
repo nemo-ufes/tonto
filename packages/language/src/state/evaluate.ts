@@ -1,6 +1,7 @@
 import { collection, evaluate, formula, kindOf, mismatch, render, values, type Result, type Values } from './expressions.js';
 import { Population } from './population.js';
-import { Timeline, type SimulationHistory } from './history.js';
+import { Timeline } from './history.js';
+import { historyDeclarations, type SimulationHistory } from './simulator.js';
 import { endpointPlans, witnesses, type EndpointPlan } from './endpoints.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { schemaFor, type Schema, type Slot } from './schema.js';
@@ -169,8 +170,9 @@ class Evaluator {
             if (name === 'instances') {
                 return values('entity', receivers.flatMap(x => this.instances(x)), bases.map(b => this.schema.receiver(b)));
             }
-            const classes = [...this.schema.classes.keys()];
-            return values('entity', receivers.flatMap(x => classes.filter(y => x !== y &&
+            const visible = (x: string) => !this.population.history || this.population.history.active(x);
+            const classes = [...this.schema.classes.keys()].filter(visible);
+            return values('entity', receivers.filter(visible).flatMap(x => classes.filter(y => x !== y &&
                 (name === 'supertypes' ? this.schema.lineage.get(x)!.has(y) : this.schema.lineage.get(y)!.has(x)))),
                 bases.map(b => ({ types: new Set(), bases: name === 'subtypes' ? b : new Set() })));
         }
@@ -274,7 +276,8 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
     try {
         const ontology = parseInput('ontology', request.ontology);
         const axioms = parseInput('axioms', request.axioms ?? '');
-        const state = 'state' in request ? parseInput('state', request.state) : parseInput('axioms', '');
+        const state = 'state' in request ? parseInput('state', request.state)
+            : historyDeclarations(ontology.ontology, request.history, request.position);
         if ('state' in request && state.ontology !== ontology.ontology) {
             fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${ontology.ontology}.`);
         }
@@ -282,7 +285,7 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
         const warnings = schema.warnings();
         if (warnings.length) notices = { warnings };
         const plans = endpointPlans(schema);
-        const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history, request.position) : undefined;
+        const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history) : undefined;
         const facts = [...ontology.facts, ...axioms.facts, ...state.facts];
         const last = 'position' in request ? request.position : 0;
         let evaluator!: Evaluator;

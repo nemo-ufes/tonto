@@ -6,10 +6,11 @@ import { fail } from './syntax.js';
 // An acyclic graph can still require a classifier to be one and two
 // levels above the same entity. Compare relative orders in each connected
 // component. Only components with first-order evidence need an origin.
-export function checkOrders(schema: Schema, memberships: Map<string, Set<string>>): void {
+export function checkOrders(schema: Schema, memberships: Map<string, Set<string>>, available: (name: string) => boolean): void {
     const links = new Map<string, [string, number][]>();
     const first = new Set<string>();
     for (const name of schema.classes.keys()) {
+        if (!available(name)) continue;
         links.set(name, []);
         if (!schema.acceptsLevel(name, true)) first.add(name);
     }
@@ -18,6 +19,7 @@ export function checkOrders(schema: Schema, memberships: Map<string, Set<string>
         links.get(b)!.push([a, -step]);
     }
     for (const [name, lineage] of schema.lineage) {
+        if (!available(name)) continue;
         for (const parent of lineage) if (parent !== name) relate(name, parent, 0);
     }
     for (const [higher, bases] of schema.bases) for (const base of bases) relate(base, higher, 1);
@@ -60,9 +62,10 @@ export class Identity {
     private readonly roots: string[];
     readonly automatic = new Map<string, Set<string>>();
 
-    constructor(private readonly schema: Schema) {
-        this.roots = [...schema.classes.keys()].filter(t => this.isRoot(t));
+    constructor(private readonly schema: Schema, readonly available: (name: string) => boolean) {
+        this.roots = [...schema.classes.keys()].filter(t => available(t) && this.isRoot(t));
         for (const [entity, lineage] of schema.lineage) {
+            if (!available(entity)) continue;
             const types = new Set<string>();
             for (const base of lineage) {
                 const power = schema.powers.get(base);
@@ -100,7 +103,7 @@ export class Identity {
     }
 
     private common(a: string, b: string): string[] {
-        return [...this.schema.lineage].filter(([, parents]) => parents.has(a) && parents.has(b)).map(([t]) => t);
+        return [...this.schema.lineage].filter(([t, parents]) => this.available(t) && parents.has(a) && parents.has(b)).map(([t]) => t);
     }
 
     private *unresolved(known: string[]): Generator<[string, string]> {

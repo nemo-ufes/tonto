@@ -1,0 +1,71 @@
+{
+  "states": [
+    {
+      "individuals": {},
+      "types": {
+        "fleet::MountainBike": {"id":"fleet::MountainBike","name":"MountainBike","status":"mutable","declared":true,"stereotype":"subkind","classes":["fleet::BikeStyle"],"values":{}}
+      },
+      "links": []
+    },
+    {
+      "individuals": {
+        "bike17": {"id":"bike17","name":"bike17","status":"mutable","nature":"endurant","classes":["fleet::MountainBike"],"values":{}},
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["fleet::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["fleet::Person"],"values":{}}
+      },
+      "types": {
+        "fleet::MountainBike": {"id":"fleet::MountainBike","name":"MountainBike","status":"mutable","declared":true,"stereotype":"subkind","classes":["fleet::BikeStyle"],"values":{}}
+      },
+      "links": []
+    },
+    {
+      "individuals": {
+        "bike17": {"id":"bike17","name":"bike17","status":"mutable","nature":"endurant","classes":["fleet::MountainBike"],"values":{}},
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["fleet::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["fleet::Person"],"values":{}}
+      },
+      "types": {
+        "fleet::MountainBike": {"id":"fleet::MountainBike","name":"MountainBike","status":"mutable","declared":true,"stereotype":"subkind","classes":["fleet::BikeStyle"],"values":{}},
+        "fleet::RoadBike": {"id":"fleet::RoadBike","name":"Road bike","status":"mutable","declared":false,"stereotype":"subkind","classes":["fleet::BikeStyle"],"values":{"terrain":"roads"}}
+      },
+      "links": []
+    },
+    {
+      "individuals": {
+        "bike17": {"id":"bike17","name":"bike17","status":"mutable","nature":"endurant","classes":["fleet::MountainBike"],"values":{}},
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["fleet::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["fleet::Person"],"values":{}},
+        "L1": {"id":"L1","name":"L1","status":"mutable","nature":"endurant","classes":["fleet::Loan"],"values":{}},
+        "bike41": {"id":"bike41","name":"bike41","status":"mutable","nature":"endurant","classes":["fleet::RoadBike"],"values":{}}
+      },
+      "types": {
+        "fleet::MountainBike": {"id":"fleet::MountainBike","name":"MountainBike","status":"mutable","declared":true,"stereotype":"subkind","classes":["fleet::BikeStyle"],"values":{}},
+        "fleet::RoadBike": {"id":"fleet::RoadBike","name":"Road bike","status":"mutable","declared":false,"stereotype":"subkind","classes":["fleet::BikeStyle"],"values":{"terrain":"roads"}}
+      },
+      "links": [
+        {"relation":"rel:fleet::Loan->fleet::Bicycle:mediation:","source":"L1","target":"bike17","status":"present"},
+        {"relation":"rel:fleet::Loan->fleet::Person:mediation:","source":"L1","target":"Ana","status":"present"},
+        {"relation":"rel:fleet::Person->fleet::Bicycle:material:borrows","source":"Ana","target":"bike17","status":"present"}
+      ]
+    },
+    {
+      "individuals": {
+        "bike17": {"id":"bike17","name":"bike17","status":"mutable","nature":"endurant","classes":["fleet::MountainBike"],"values":{}},
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["fleet::Person"],"values":{}},
+        "Bo": {"id":"Bo","name":"Bo","status":"mutable","nature":"endurant","classes":["fleet::Person"],"values":{}}
+      },
+      "types": {
+        "fleet::MountainBike": {"id":"fleet::MountainBike","name":"MountainBike","status":"mutable","declared":true,"stereotype":"subkind","classes":["fleet::BikeStyle"],"values":{}},
+        "fleet::RoadBike": {"id":"fleet::RoadBike","name":"Road bike","status":"mutable","declared":false,"stereotype":"subkind","classes":["fleet::BikeStyle"],"values":{"terrain":"roads"}}
+      },
+      "links": []
+    }
+  ],
+  "signatures": [
+    {"schema":{"classes":[]}},
+    {"schema":{"classes":[]}},
+    {"schema":{"classes":[{"id":"fleet::RoadBike","supertypes":["fleet::Bicycle"]}]}},
+    {"schema":{"classes":[{"id":"fleet::RoadBike","supertypes":["fleet::Bicycle"]}]}},
+    {"schema":{"classes":[{"id":"fleet::RoadBike","supertypes":["fleet::Bicycle"]}]}}
+  ]
+}

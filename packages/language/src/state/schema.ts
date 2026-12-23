@@ -23,6 +23,8 @@ export class Slot {
     readonly specifics = new Set<Slot>();
     redefines?: Slot;
     constant = false;
+    addOnly = false;
+    ordered = false;
 
     get defined(): boolean {
         return !!(this.equation || this.forward.predicate || this.forward.cover ||
@@ -82,6 +84,8 @@ export class Schema {
                 }
                 const slot = new Slot(type.name, attr.name, target, target, attr.cardinality);
                 slot.constant = attr.isConst;
+                slot.addOnly = attr.isAddOnly;
+                slot.ordered = attr.isOrdered;
                 this.slots.push(slot);
             }
             for (const relation of type.relations) this.relation(relation);
@@ -121,6 +125,8 @@ export class Schema {
             } else if (def.kind === 'attribute') {
                 const slots = this.slots.filter(s => !s.relation && s.name === name && (!owner || s.owner === owner));
                 if (slots.length !== 1) fail(at, 'unresolved-attribute', `Expected one attribute named ${name}.`);
+                if (slots[0].ordered) fail(at, 'ordered-attribute-definition',
+                    `An equation for ${name} supplies a set. Supply its ordered values directly.`);
                 if (slots[0].equation) fail(at, 'duplicate-definition', `Two equations for ${name}.`);
                 slots[0].equation = def;
             } else this.invariants.push(def);
@@ -273,12 +279,15 @@ export class Schema {
     }
 
     private relation(r: Relation): void {
-        const left = getRelationSource(r)!.name, right = r.target!.ref!.name;
+        const source = getRelationSource(r)!, target = r.target!.ref!;
+        const left = source.name, right = target.name;
         const start = r.$cstNode!.range.start;
         const at = { source: 'ontology', line: start.line + 1, column: start.character + 1 };
-        if ((r.stereotype && !['instantiation', 'mediation', 'material', 'participation', 'characterization', 'externalDependence',
+        const processConstitution = r.stereotype === 'constitution' && isClassDeclaration(source) && isClassDeclaration(target) &&
+            classifiesOnly(source, 'processes') && classifiesOnly(target, 'events');
+        if ((r.stereotype && !processConstitution && !['instantiation', 'mediation', 'material', 'participation', 'characterization', 'externalDependence',
             'structural', 'temporal', 'participational', 'creation', 'termination'].includes(r.stereotype)) ||
-            !isClassDeclaration(getRelationSource(r)) || !isClassDeclaration(r.target?.ref) ||
+            !isClassDeclaration(source) || !isClassDeclaration(target) ||
             (r.stereotype === 'material' && r.derivedFrom.length !== 1)) {
             fail(at, 'unsupported-relation', `Unsupported relation between ${left} and ${right}.`);
         }
@@ -289,6 +298,8 @@ export class Schema {
         backward.forward = forward;
         forward.constant = !!r.targetMeta?.isConst;
         backward.constant = !!r.sourceMeta?.isConst;
+        forward.addOnly = !!r.targetMeta?.isAddOnly;
+        backward.addOnly = !!r.sourceMeta?.isAddOnly;
         this.relations.push(forward);
         this.slots.push(forward, backward);
     }

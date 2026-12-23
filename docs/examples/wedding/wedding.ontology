@@ -1,0 +1,9 @@
+ontology wedding
+
+kind Person
+event Vow
+process Wedding {
+    @constitution (const ceremony) [1] -- [*] (addOnly vows) Vow
+}
+
+@participation relation Person (const couple) [2] -- weds -- [0..1] (ceremony) Wedding

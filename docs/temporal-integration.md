@@ -157,6 +157,9 @@ test of temporal conformance.
 
 ### Multiplicity and a deadline
 
+[Run the two weddings](examples/wedding/README.md) to compare a
+running minimum with a requirement due at completion.
+
 For each end, separate four questions.
 
 1. **When does the bound apply to its owner?** Read the bound from
@@ -369,6 +372,10 @@ vow in the completing transition can be attributed to that wedding.
 
 ### Classifier lifetimes
 
+[Run the fleet history](examples/fleet/README.md#when-does-a-bicycle-style-exist)
+to see a style created before its first bicycle and retained after its
+last bicycle leaves.
+
 **Separate classifier availability from membership.** Use the signature
 at the selected instant. Preserve one instantiation relation for
 `instanceOf`, `@instantiation`, `types` and `instances`. A style can have
@@ -565,9 +572,15 @@ worth testing in the evaluator before adding any temporal syntax.
    a language constraint only once the evidence and behavior on an
    unfinished history are clear.
 
-The first useful milestone is agreement on the fleet cases **and** the
-ability to explain why graduation needs additional evidence. Neither
-requires a timestamp on a standalone state or a new narrative format.
+The preview compares the [standalone fleet](examples/fleet/S1.state)
+with [position 3 of its history](examples/fleet/history.json), including
+the creation of RoadBike. It checks explicit `const` and `addOnly`
+modifiers on consecutive applicable extensions. The [relay](examples/relay/README.md)
+exercises event settlement. The [wedding experiment](examples/wedding/README.md)
+uses the incoming process classification and an effected completion in
+the same transition as the final vow. The deadline remains a test.
+General temporal syntax and comparisons across separate spells in a
+role remain open.
 
 ### Sources in tonto-simulator
 

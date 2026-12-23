@@ -1,0 +1,80 @@
+{
+  "states": [
+    {
+      "individuals": {},
+      "types": {},
+      "links": []
+    },
+    {
+      "individuals": {
+        "Ann": {"id":"Ann","name":"Ann","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Bob": {"id":"Bob","name":"Bob","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Cal": {"id":"Cal","name":"Cal","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Dee": {"id":"Dee","name":"Dee","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}}
+      },
+      "types": {},
+      "links": []
+    },
+    {
+      "individuals": {
+        "Ann": {"id":"Ann","name":"Ann","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Bob": {"id":"Bob","name":"Bob","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Cal": {"id":"Cal","name":"Cal","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Dee": {"id":"Dee","name":"Dee","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "W": {"id":"W","name":"W","status":"mutable","nature":"process","classes":["wedding::Wedding"],"values":{}},
+        "X": {"id":"X","name":"X","status":"mutable","nature":"process","classes":["wedding::Wedding"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:wedding::Person->wedding::Wedding:participation:weds","source":"Ann","target":"W","status":"present"},
+        {"relation":"rel:wedding::Person->wedding::Wedding:participation:weds","source":"Bob","target":"W","status":"present"},
+        {"relation":"rel:wedding::Person->wedding::Wedding:participation:weds","source":"Cal","target":"X","status":"present"},
+        {"relation":"rel:wedding::Person->wedding::Wedding:participation:weds","source":"Dee","target":"X","status":"present"}
+      ]
+    },
+    {
+      "individuals": {
+        "Ann": {"id":"Ann","name":"Ann","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Bob": {"id":"Bob","name":"Bob","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Cal": {"id":"Cal","name":"Cal","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "Dee": {"id":"Dee","name":"Dee","status":"mutable","nature":"endurant","classes":["wedding::Person"],"values":{}},
+        "v": {"id":"v","name":"v","status":"settled","nature":"event","classes":["wedding::Vow"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:wedding::Wedding->wedding::Vow:constitution:","source":"W","target":"v","status":"settled"}
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "index":0,
+      "changes": [
+        {"change":{"op":"create","id":"Ann","name":"Ann","classes":["wedding::Person"]},"told":{"step":0,"change":0}},
+        {"change":{"op":"create","id":"Bob","name":"Bob","classes":["wedding::Person"]},"told":{"step":0,"change":1}},
+        {"change":{"op":"create","id":"Cal","name":"Cal","classes":["wedding::Person"]},"told":{"step":0,"change":2}},
+        {"change":{"op":"create","id":"Dee","name":"Dee","classes":["wedding::Person"]},"told":{"step":0,"change":3}}
+      ]
+    },
+    {
+      "index":1,"within":"W",
+      "changes": [
+        {"change":{"op":"create","id":"W","name":"W","classes":["wedding::Wedding"]},"told":{"step":1,"change":0}},
+        {"change":{"op":"link","relation":"rel:wedding::Person->wedding::Wedding:participation:weds","source":"Ann","target":"W"},"told":{"step":1,"change":1}},
+        {"change":{"op":"link","relation":"rel:wedding::Person->wedding::Wedding:participation:weds","source":"Bob","target":"W"},"told":{"step":1,"change":2}},
+        {"change":{"op":"create","id":"X","name":"X","classes":["wedding::Wedding"]},"told":{"step":1,"change":3}},
+        {"change":{"op":"link","relation":"rel:wedding::Person->wedding::Wedding:participation:weds","source":"Cal","target":"X"},"told":{"step":1,"change":4}},
+        {"change":{"op":"link","relation":"rel:wedding::Person->wedding::Wedding:participation:weds","source":"Dee","target":"X"},"told":{"step":1,"change":5}}
+      ]
+    },
+    {
+      "index":2,"within":"W",
+      "changes": [
+        {"change":{"op":"create","id":"v","name":"v","classes":["wedding::Vow"]},"told":{"step":2,"change":0}},
+        {"change":{"op":"terminate","id":"X"},"told":{"step":2,"change":1}},
+        {"change":{"op":"terminate","id":"W"},"told":{"step":2,"change":2}},
+        {"change":{"op":"link","relation":"rel:wedding::Wedding->wedding::Vow:constitution:","source":"W","target":"v"},"because":"it happened within W"}
+      ]
+    }
+  ]
+}

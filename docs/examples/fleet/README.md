@@ -57,6 +57,71 @@ file error. The `tonto-language` API exposes the same operation as
 and an array of query strings. Each answer pairs the query with its
 result in Tonto notation.
 
+## When does a bicycle style exist?
+
+In [this simulator history](history.json), the fleet introduces
+RoadBike before it has a single road bike. Try the four positions
+after the opening state.
+
+```sh
+for n in 1 2 3 4; do
+  node packages/language/bin/tonto.js evaluate docs/examples/fleet/fleet.ontology docs/examples/fleet/history.json \
+    --at="$n" --query=Bicycle.subtypes --query='BikeStyle(RoadBike)' \
+    --query=RoadBike.fleetSize --query=bike41.style --query=Ana.bikes
+done
+```
+
+| Position | `BikeStyle(RoadBike)` | `RoadBike.fleetSize` | `bike41.style` | `Ana.bikes` |
+|---|---|---|---|---|
+| 1. Only MountainBike exists as a style | `false` | `{}` | `{}` | `{}` |
+| 2. RoadBike comes into existence | `true` | `0` | `{}` | `{}` |
+| 3. The fleet gains bike41 and Ana borrows bike17 | `true` | `1` | `{RoadBike}` | `{bike17}` |
+| 4. The loan ends and bike41 leaves | `true` | `0` | `{}` | `{}` |
+
+The name `RoadBike` resolves throughout the history. At position 1
+its size has no value yet. At position 2 it appears in
+`Bicycle.subtypes` and its empty extension has size zero. At position 3
+the queries give the same answers as [S1](S1.state). At position 4
+the style still exists.
+
+Try adding this line to a copy of the ontology.
+
+```tonto
+role PopulatedStyle specializes BikeStyle iff some instances
+```
+
+Ask for `RoadBike.types`. At position 3 you get
+`{BikeStyle, PopulatedStyle}`. At position 4 you get `{BikeStyle}`.
+The role depends on the fleet. The classifier keeps its identity.
+
+Now change `(bikes)` to `(addOnly bikes)` in the material relation.
+The evaluator reports `add-only-removed` at position 4. Ending L1
+removes bike17 from `Ana.bikes` even though the history contains no
+explicit instruction to remove that pair. The check compares the
+computed sets at adjacent positions while the owner qualifies.
+
+### Supplying the signature
+
+Pass the simulator's `playOut` result directly to
+`evaluateHistory({ ontology, history: played, position: 3, queries })`.
+For the CLI, save the following object as JSON.
+
+```js
+const history = {
+    states: played.states,
+    signatures: played.signatures.map(({ schema }) => ({
+        schema: { classes: schema.classes.filter(c => c.created) }
+    }))
+};
+```
+
+The example keeps only `id` and `supertypes` for each created classifier
+in the signatures. The state says that RoadBike instantiates BikeStyle.
+The signature says that RoadBike specializes Bicycle. Supply both for
+each position where RoadBike exists. A fixed set of classifiers needs
+no signatures. For a process that ends with its final event, include
+the [transitions](../wedding/README.md#evidence-for-the-final-vow) too.
+
 ## Scope of the preview
 
 The command reads one self-contained ontology, one complete standalone
@@ -87,6 +152,13 @@ publication tools still use the structural language.
   proofs through conjunctive filters, remain outside this subset.
 - Try [the relay](../relay/README.md) for event parthood, historical
   roles, event subkinds and participation after a runner dies.
+- A simulator history can introduce subkinds, roles and phases.
+  Created types persist. Their supertypes and rigid classifications
+  must remain the same. The evaluator compares explicit `const` and
+  `addOnly` attributes and ends at adjacent applicable positions.
+  For an ordered attribute, `const` preserves the sequence and
+  `addOnly` preserves membership. Queries read distinct values.
+  Comparisons across separate spells in a role remain open.
 - Query names, literals, sets, paths, membership and relation predicates,
   counts, comparisons and Boolean combinations. Attributes support
   `number`, `string` and `boolean`. Decimal comparisons are exact.
