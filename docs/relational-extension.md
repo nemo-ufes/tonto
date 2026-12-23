@@ -473,7 +473,7 @@ classification or other axiom by itself. For example, these two blocks
 use declarations from the [tutorial](relational-tutorial.md).
 
 ```tonto
-context Person {
+context Borrower {
     bikeCount = #bikes
     styleCount = #bikes.style
 }
@@ -484,7 +484,7 @@ context Loan {
 ```
 
 - A bare equation defines an attribute declared by `T`. The first
-  equation above means `Person.bikeCount(p) = #p.bikes`. An inherited
+  equation above means `Borrower.bikeCount(p) = #p.bikes`. An inherited
   attribute retains its original owner and definition (§2.12).
 - An invariant applies to every instance of `T`, including subtype
   instances. It is equivalent to an invariant inside that class.
@@ -1824,7 +1824,7 @@ quantification over datatypes applies only to enumeration of a domain.
 
 **Local.** The bar separates the auxiliary from the expression that
 uses it. The latter determines the result kind of the whole `let`.
-For example, given a relation `sharesStyleWith` between people:
+For example, the tutorial compares the styles borrowed by two borrowers.
 
 ```tonto
 sharesStyleWith(p, q) iff
@@ -1837,9 +1837,9 @@ relation. The first auxiliary yields a set of classifiers. The second
 tests a pair. Both remain local to this document.
 
 ```tonto
-let stylesOf(p: Person) = p.bikes.style
+let stylesOf(p: Borrower) = p.bikes.style
 
-let haveCommonStyle(p: Person, q: Person) iff
+let haveCommonStyle(p: Borrower, q: Borrower) iff
     some (stylesOf(p) & stylesOf(q))
 
 sharesStyleWith(p, q) iff p != q and haveCommonStyle(p, q)
@@ -1864,7 +1864,7 @@ independent definitions is legal. A second context for the same
 classifier cannot see auxiliaries in the first.
 
 ```tonto
-context Person {
+context Borrower {
     let borrowedStyles = bikes.style
     styleCount = #borrowedStyles
 }
@@ -2012,11 +2012,13 @@ multiplicity constrains one mediation alone, so `[1..*]` on both would
 require both. With `[*]` on each, a contractor can be a worker with
 no employer.
 
-With just one founding mediation, `[1..*]` at its relator end can
-already require every employee to have an employment (§2.7.1).
-The two formulations can then admit the same interpretations. The
-explicit `iff` identifies a definition that the state evaluator can
-use to establish membership (§2.8).
+With a mediation to Employee and `[1..*]` at its relator end (§2.7.1),
+the employees are exactly the people reached at that endpoint.
+An ordinary employment link establishes membership (§2.8). The bound
+rules out a claimed employee with no employment in a complete state.
+Neither step needs an explicit `iff`. See the
+[review of structural entailments](structural-entailments.md) for
+the same argument with several relations and its limits.
 
 ### 7.7 The parties to an economic agreement
 
@@ -2051,9 +2053,9 @@ relator EconomicPositionPair specializes EconomicRelator {
 
     @mediation [*] -- mediatesInPair -- [2] (const pairPartners redefines partners)
         AgreementPartner specializes mediates
-    mediatesInPair(p, a) iff
-        a in (p.commitment.bearer + p.commitment.counterparty
-            + p.claim.bearer + p.claim.counterparty)
+    mediatesInPair(pair, partner) iff
+        partner in (pair.commitment.bearer + pair.commitment.counterparty
+                  + pair.claim.bearer + pair.claim.counterparty)
 
     invariant mirrored: claim.bearer = commitment.counterparty
         and claim.counterparty = commitment.bearer
@@ -2064,7 +2066,8 @@ relator EconomicAgreement specializes EconomicRelator {
 
     @mediation [*] -- mediatesInAgreement -- [2] (const agreementPartners redefines partners)
         AgreementPartner specializes mediates
-    mediatesInAgreement(g, a) iff a in g.pairs.pairPartners
+    mediatesInAgreement(agreement, partner) iff
+        partner in agreement.pairs.pairPartners
 }
 
 disjoint complete genset EconomicRelators {
@@ -2077,11 +2080,24 @@ The inverse ends `positionsHeld` and `positionsOwedTo` read asserted
 characterizations and external dependences. They establish the partners
 from the people in the state (§2.8). Compute `mediatesInPair` over those
 partners, then `mediatesInAgreement` using the specific `pairPartners`
-end. Section 2.13 determines the remaining relation.
+end.
+
+The predicate defines the whole association (§2.6). For example,
+`mediatesInAgreement(sale, Ana)` puts Ana in `sale.agreementPartners`
+and counts the sale toward Ana's `[*]` end. That end is unnamed.
+The general association supplies the name `mediatedBy` and includes
+both the agreement and its position pairs (§2.13).
 
 ```text
 mediates = mediatesInPair ∪ mediatesInAgreement
 ```
+
+**Try omitting the role definition.** Keep `role AgreementPartner specializes Person`.
+Every bearer and counterparty must be a partner. Conversely, each
+partner must occur in `mediatedBy` by `[1..*]`. Every such link comes
+from the union above, and both paths lead back to a bearer or
+counterparty. The role's `iff` is therefore redundant. Keeping it in
+this example lets us compare two explicit definitions.
 
 **Alternative role definition.** Replace only the role declaration with
 
@@ -2097,8 +2113,8 @@ reached through the positions, establish their role and then compute
 both mediations and their union. For example, the delivery commitment
 requires Ana to be a partner before any claim about `mediates` is read.
 
-Reading `g.pairs.partners` instead of `g.pairs.pairPartners` would still
-depend on the general relation being computed. Resolving the participant
+Reading `agreement.pairs.partners` instead of `agreement.pairs.pairPartners`
+would still depend on the general relation being computed. Resolving the participant
 domain cannot break that separate cycle.
 See the [exchange state](instances-extension.md#61-the-partners-to-an-exchange)
 for a population requiring no mediation assertions.
@@ -3678,7 +3694,7 @@ axioms. Allow the source locations to differ.
 |---|---|
 | The same `Adult(p) iff p.ageInYears >= 18` given a phase or a subkind and a mutable age | The subkind gives `rigid-definition-reads-mutable` in every host |
 | Standalone `Worker(p) iff some (p.employments + p.contracts)` in §7.6 | Search people, resolve the two ends on `Worker`, and read the asserted links before checking endpoints |
-| The tutorial roles `Borrower` and `StyleOnLoan` defined in a separate document | Both definitions supply a relational condition. Omit `role-without-relator` in both cases |
+| The tutorial roles `MultiBikeBorrower` and `StyleOnLoan` defined in a separate document | Both definitions supply a relational condition. Omit `role-without-relator` in both cases |
 | Two same-typed mediations with no shared order in a graphical editor | Moving their symbols leaves `material-cardinality-ambiguous` unchanged. An explicit definition can select the roles |
 | `total(o) = o.subtotal + o.shippingCost` and `context Order { total = subtotal + shippingCost }` in separate runs | Same definition as §2.4. Read its value with `o.total` |
 | An unqualified attribute head with two possible owners | `definition-target-ambiguous`. Qualify the head or supply a context |
@@ -3726,7 +3742,7 @@ axioms. Allow the source locations to differ.
 | A complete phase partition selects different fixed targets for a general end declared `const` | The changing classifications prevent inferring `const`. Retain the flag and report `definition-flag-not-implied` |
 | A partner belongs to both pairs in §7.7 | Two partners per relator, three distinct relators in that partner's inverse navigation |
 | The general association has its own explicit predicate | Compute it independently and check each equality. No duplicate definition |
-| A contributor reads `g.pairs.partners` in §7.7 | `definition-cycle` through the union |
+| A contributor reads `agreement.pairs.partners` in §7.7 | `definition-cycle` through the union |
 | Replace the role predicate in §7.7 with `some mediatedBy` | §8.3.1 applies. Compute the same six tuples as for the original sale |
 | A supplied general tuple lies outside the computed union | `tuple-contradicts-definition` in native and snapshot evaluation |
 
@@ -3795,6 +3811,7 @@ sections apply until these questions are resolved.
 
 | Area | Decision needed |
 |---|---|
+| Inferring change constraints | Which structural rules establish `const` or `addOnly` for the actual projection (§§2.11, 8.7)? Account for [withdrawal of approval and rotating chairs](cambridge-properties.md) before propagating flags through restrictions or subsets. |
 | Standalone documents | How should a host persist the association with a structural model? Document headers, file extensions and discovery are deferred. The host supplies the association directly in the meantime. |
 | **Multi-level modeling — priority follow-up** | Review §11.5 for cases where natures and specialization alone leave a navigation or application undecided. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |

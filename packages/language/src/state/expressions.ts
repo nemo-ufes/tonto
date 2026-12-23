@@ -5,6 +5,9 @@ export type Kind = 'entity' | 'string' | 'number' | 'empty' | 'boolean';
 // on each alternative. Neither depends on which receivers happen to exist.
 export interface Receiver {
     types: Set<string>;
+    // A named entity may still be queried through an end of a role
+    // it previously held. Prefer a declaration on its current types.
+    former?: Set<string>;
     // An empty set establishes classifierhood without a known base.
     bases?: Set<string>;
 }

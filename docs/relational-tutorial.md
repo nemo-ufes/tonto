@@ -8,21 +8,24 @@ How many bikes has she borrowed? **Two.** How many styles of bike?
 **One.**
 
 We'll build a small ontology that gives both answers. Along the way
-we'll distinguish three things you can say about a loan.
+we'll distinguish four things you can say about a loan.
 
 - **A fact about one loan.** Ana borrowed bike 17 on May 28.
+- **A structural consequence.** The borrower on each loan plays the
+  Borrower role. Every borrower has at least one loan.
 - **An invariant.** A loan cannot begin before the bicycle exists.
-- **A definition.** A person is a borrower exactly when they have a
-  current loan.
+- **A definition.** A borrower plays the MultiBikeBorrower role exactly
+  when they have more than one current loan.
 
 Work through the steps in order, then [try the exercises](#try-it-yourself).
 At the end, compare the [complete model](#the-complete-proposed-model)
 with [the same axioms written separately](#the-same-axioms-standalone).
 
 > **Language preview.** The structural declarations use today's Tonto.
-> The formulas are proposed syntax, so evaluate them by hand using the
-> tables. The [instances proposal](instances-extension.md#1-a-fleet-and-one-of-its-states)
-> shows how to name individuals such as Ana and bike 17 in Tonto.
+> Work through the full model using the tables. The evaluator supports
+> part of the proposal. The [runnable fleet](examples/fleet/README.md)
+> uses a different endpoint to make `loans` available on every person.
+> [Compare the two models](structural-entailments.md#who-is-a-borrower).
 
 ## 1. Read the fleet
 
@@ -58,6 +61,7 @@ loans.
 ontology bikeloans
 
 kind Person
+role Borrower specializes Person
 
 kind Bicycle {
     @begin builtOn: const date
@@ -67,7 +71,7 @@ relator Loan {
     @begin startedOn: const date
     dueOn: date [0..1]
 
-    @mediation (loans) [*] -- [1] (const borrower) Person
+    @mediation (loans) [1..*] -- [1] (const borrower) Borrower
     @mediation (loan) [0..1] -- [1] (const bike) Bicycle
 }
 ```
@@ -77,9 +81,9 @@ parentheses let you move between them in either direction.
 
 | Start from | Follow | Reach |
 |---|---|---|
-| A loan | `borrower` | Exactly one person |
+| A loan | `borrower` | Exactly one borrower |
 | A loan | `bike` | Exactly one bicycle |
-| A person | `loans` | Any number of current loans |
+| A borrower | `loans` | One or more current loans |
 | A bicycle | `loan` | One current loan or none |
 
 A loan keeps the same borrower and the same bike for as long as it
@@ -90,7 +94,7 @@ later.
 
 ### Follow a path
 
-Let `p` stand for Ana. Each dot takes one step. Try each expression on
+Let `p` stand for Ana in her role as a borrower. Each dot takes one step. Try each expression on
 the tables before reading its result.
 
 | Expression | Result | How to read it |
@@ -159,92 +163,107 @@ day the loan began.” The bar separates the variable from the formula.
 Outside a class there is no `self`, so we name the loan ourselves. Keep
 just one of the two spellings in the ontology.
 
-## 3. Define who is a borrower
+## 3. When does a role need a definition?
 
-Now a different question. Given the loans, can we work out **exactly
-who** is a borrower?
-
-An invariant gets us halfway. The word `some` tests whether a set has at
-least one member.
+Who are the borrowers? Read the first mediation from step 1 in both
+directions.
 
 ```tonto
-role Borrower specializes Person {
-    invariant hasLoan: some loans
+@mediation (loans) [1..*] -- [1] (const borrower) Borrower
+```
+
+- L1 names Ana as its borrower. The type at that end makes Ana a
+  `Borrower`. L2 reaches Ana again and L3 reaches Bo.
+- Every `Borrower` has at least one loan, by `[1..*]`. Our table lists
+  every current loan. None reaches Cy, so Cy cannot be a borrower.
+
+Together these tell us exactly who plays the role. We can already
+answer `Borrower.instances` with **{Ana, Bo}**. Writing `iff some loans`
+would repeat what the mediation says.
+
+**Try changing one premise.** Replace `[1..*]` with `[*]`. Ana and Bo
+still have to be borrowers. Now the mediation alone cannot rule Cy
+out. Restore the original bound before going on.
+
+**What if the facts are incomplete?** Even with the original bound,
+knowing only that Cy is a person leaves the question open. Learning
+that Cy is a borrower entails a loan, even if we don't know which bike.
+
+### Who is borrowing several bikes?
+
+Ana has two loans. Bo has one. We want a name for the borrowers who
+have more than one bike at a time. Each loan covers one bike and a bike
+has at most one current loan, so counting loans works here.
+
+Consider an invariant on a new role.
+
+```tonto
+role MultiBikeBorrower specializes Borrower {
+    invariant severalLoans: #loans > 1
 }
 ```
 
-Every borrower has a loan. Cy has none, so Cy is not a borrower. What
-about Ana? She has two loans, but nothing here says that a person with a
-loan **is** a borrower. The invariant would still hold if we said that
-nobody is one.
+This rules Bo out. Would it also put Ana in? Suppose nobody played
+the new role. The invariant would still hold, since it applies only
+to people already in that role.
 
-To state both directions, replace the invariant with a **definition**.
+Replace the invariant with a **definition**.
 
 ```tonto
-role Borrower specializes Person
-    iff some loans
+role MultiBikeBorrower specializes Borrower
+    iff #loans > 1
 ```
 
-Read `iff` as “if and only if.” `Person` supplies the candidates. For
-each candidate, `self` is that person and `loans` means `self.loans`.
+Read `iff` as “if and only if.” `Borrower` supplies the candidates.
+For each candidate, `self` is that borrower and `loans` means `self.loans`.
 
-| Candidate | `loans` | `some loans` | Is a `Borrower`? |
+| Candidate | `loans` | `#loans > 1` | Is a `MultiBikeBorrower`? |
 |---|---|---|---|
 | Ana | {L1, L2} | True | Yes |
-| Bo | {L3} | True | Yes |
-| Cy | ∅ | False | No |
+| Bo | {L3} | False | No |
 
-The state now settles who the borrowers are. `Borrower.instances`
-contains Ana and Bo.
+Cy never enters this table. The definition tells us something new
+about Ana without imposing a second loan on every borrower.
 
-The capital letter matters. `Borrower(p)` asks whether the person `p` is
-a borrower. The lowercase `borrower` in `l.borrower` is a step from a
-loan to a person.
-
-**What if the facts are incomplete?** We could rule Cy out because the
-tables list *every* current loan. If all you know is that Cy is a person,
-you cannot say whether Cy is a borrower. Conversely, if you learn only
-that Cy is a borrower, the definition tells you that Cy has some loan,
-even though you don't know of which bike.
-
-## 4. Define which person borrows which bike
+## 4. Find which borrower has which bike
 
 Ana is a borrower and bike 41 is on loan. Does Ana borrow bike 41? No.
-The row for bike 41 names Bo. Knowing about each of them separately is
-not enough. We need to look at the **pair**.
+The row for bike 41 names Bo. The **same loan** must reach both the
+borrower and the bicycle.
 
-Add this relation, followed immediately by its definition.
+Add the material relation.
 
 ```tonto
-@material relation Person (borrower) [0..1] -- borrows -- [*] (bikes) Bicycle
+@material relation Borrower (borrower) [0..1] -- borrows -- [1..*] (bikes) Bicycle
     derivedFrom Loan
-borrows(p, b) iff
-    some l: Loan | l.borrower = p and l.bike = b
 ```
 
-Read the definition as “`p` borrows `b` if and only if there is a loan
-`l` whose borrower is `p` and whose bike is `b`.” Both tests concern
-**the same loan**.
+Here `Loan` has just one mediation to each participant type. Tonto can
+work out exactly which pairs belong to `borrows`. Each borrower has at
+least one bike, and each bike has at most one borrower.
 
-The relation runs from `Person` to `Bicycle`, so `p` is a person and `b`
-is a bicycle. There is no need to repeat their types. The quantifier
-introduces a third variable, and there we do write `l: Loan`. Both
-participants have names, so there is no `self`.
-
-| Person `p` | Bike `b` | Loan connecting them | `borrows(p, b)` |
+| Borrower `p` | Bike `b` | Loan connecting them | `borrows(p, b)` |
 |---|---|---|---|
 | Ana | 17 | L1 | True |
 | Ana | 41 | None | False |
 | Bo | 41 | L3 | True |
 
-The clause `derivedFrom Loan` says what makes a pair hold, namely a loan.
-A loan has only one borrower and one bike, so under the proposal Tonto
-could work out this definition by itself. We write it out here so that
-you can read it.
+To see what `derivedFrom Loan` supplies, read the equivalent predicate.
+There is no need to add it to the model.
 
-The two ends give you new steps. From a person, `bikes` reaches the
+```tonto
+borrows(person, bicycle) iff
+    some loan: Loan | loan.borrower = person and loan.bike = bicycle
+```
+
+`some` asks whether at least one loan passes both tests. The relation
+declaration supplies the types of `person` and `bicycle`. The quantifier
+introduces a third variable, so we write `loan: Loan`. Both participants
+have names and there is no implicit `self`.
+
+The two ends give you new steps. From a borrower, `bikes` reaches the
 borrowed bicycles. From a bicycle, `borrower` reaches the person who has
-it. The following three formulas ask the same question about one person
+it. The following three formulas ask the same question about one borrower
 and one bicycle.
 
 ```tonto
@@ -353,26 +372,28 @@ itself instantiates only MountainBike and Bicycle.
 
 ### Answer the opening questions
 
-Replace the bare `kind Person` from step 1 with this declaration.
+Replace the bare `Borrower` declaration from step 1 with this one.
 
 ```tonto
-kind Person {
+role Borrower specializes Person {
     bikeCount: number = #bikes
     styleCount: number = #bikes.style
 }
 ```
 
-An equation gives the value of the attribute for each person. The step
-`bikes` reaches the bicycles that person has on loan, and one more step
+An equation gives the value of the attribute for each borrower. The step
+`bikes` reaches the bicycles that borrower has on loan, and one more step
 reaches their styles.
 
-| Person | `bikes` | `bikes.style` | `bikeCount` | `styleCount` |
+| Borrower | `bikes` | `bikes.style` | `bikeCount` | `styleCount` |
 |---|---|---|---:|---:|
 | Ana | {17, 23} | {MountainBike} | 2 | 1 |
 | Bo | {41} | {RoadBike} | 1 | 1 |
-| Cy | ∅ | ∅ | 0 | 0 |
 
-**Which of these is true of every person, whatever they borrow?**
+Cy has no current loans. The two attributes belong to `Borrower`, so
+Cy has no row here.
+
+**Which of these is true of every borrower?**
 
 ```tonto
 styleCount = bikeCount
@@ -397,11 +418,10 @@ A **comprehension** describes a set by giving a condition for its
 members. Who has borrowed more bikes than styles?
 
 ```tonto
-{ p: Person | p.bikeCount > p.styleCount }
+{ p: Borrower | p.bikeCount > p.styleCount }
 ```
 
-This gives **{Ana}**. The condition is true of Ana and false of Bo and
-Cy.
+This gives **{Ana}**. The condition is true of Ana and false of Bo.
 
 *Which* style does Ana have more than one of? Let `p` stand for Ana, and
 start with the mountain bikes she has borrowed.
@@ -443,7 +463,8 @@ comprehension gives the empty set. Ana is still a borrower.
 ## 7. Handle an absent value
 
 Go back to the original state. Let `b` denote bike 58, which nobody
-has borrowed. Then `b.borrower` is the empty set.
+has borrowed. Then `b.borrower` is the empty set. Applied to a set,
+`some` asks whether the set has at least one member.
 
 | Formula | Result | Reason |
 |---|---|---|
@@ -483,10 +504,10 @@ bicycles.
 
 ```tonto
 { b: Bicycle | no b.loan }
-Bicycle.instances - Person.instances.bikes
+Bicycle.instances - Borrower.instances.bikes
 ```
 
-Both give **{58}**. The second starts with every person, collects their
+Both give **{58}**. The second starts with every borrower, collects their
 bikes and subtracts them.
 
 </details>
@@ -494,13 +515,14 @@ bikes and subtracts them.
 ### B. Do all of a person's loans have a due date?
 
 Write a formula with `p` bound to a person. Predict its truth value for
-Ana, Bo and Cy. Take care with Cy.
+Ana, Bo and Cy. Only borrowers have a `loans` end, so start from the
+loans and test who borrowed each bike.
 
 <details>
 <summary>Check the empty case</summary>
 
 ```tonto
-all l: Loan | l in p.loans implies some l.dueOn
+all l: Loan | l.borrower = p implies some l.dueOn
 ```
 
 This is true for Ana and false for Bo. It is also true for Cy, who has no
@@ -508,7 +530,7 @@ loan that lacks a due date. To ask whether someone has at least one loan
 *and* all their loans have due dates, write
 
 ```tonto
-some p.loans and (all l: Loan | l in p.loans implies some l.dueOn)
+Borrower(p) and (all l: Loan | l.borrower = p implies some l.dueOn)
 ```
 
 </details>
@@ -543,7 +565,7 @@ state and after Ana exchanges bike 23 for bike 58.
 <summary>Compare the pairs before and after the exchange</summary>
 
 ```tonto
-relation Person [*] -- sharesStyleWith -- [*] (peers) Person
+relation Borrower [*] -- sharesStyleWith -- [*] (peers) Borrower
 sharesStyleWith(p, q) iff
     p != q and some (p.bikes.style & q.bikes.style)
 ```
@@ -564,14 +586,18 @@ Each new form answers its own kind of question.
 | Form | Question in this model |
 |---|---|
 | `invariant` | Which loans are possible? |
-| Type with `iff` | Who is a borrower? Which styles are on loan? |
-| Relation with `iff` | Who borrows which bike? Who shares a style with whom? |
-| Attribute with `=` | How many bikes and styles does each person have? How many bikes are there of each style? |
+| Mediation and bounds | Who is a borrower? |
+| `derivedFrom Loan` | Who borrows which bike? |
+| Type with `iff` | Who has several bikes? Which styles are on loan? |
+| Relation with `iff` | Who shares a style with whom? |
+| Attribute with `=` | How many bikes and styles does each borrower have? How many bikes are there of each style? |
 
 ```tonto
 ontology bikeloans
 
-kind Person {
+kind Person
+
+role Borrower specializes Person {
     bikeCount: number = #bikes
     styleCount: number = #bikes.style
 }
@@ -584,19 +610,17 @@ relator Loan {
     @begin startedOn: const date
     dueOn: date [0..1]
 
-    @mediation (loans) [*] -- [1] (const borrower) Person
+    @mediation (loans) [1..*] -- [1] (const borrower) Borrower
     @mediation (loan) [0..1] -- [1] (const bike) Bicycle
 
     invariant builtByLoanDate: bike.builtOn <= startedOn
 }
 
-role Borrower specializes Person
-    iff some loans
+role MultiBikeBorrower specializes Borrower
+    iff #loans > 1
 
-@material relation Person (borrower) [0..1] -- borrows -- [*] (bikes) Bicycle
+@material relation Borrower (borrower) [0..1] -- borrows -- [1..*] (bikes) Bicycle
     derivedFrom Loan
-borrows(p, b) iff
-    some l: Loan | l.borrower = p and l.bike = b
 
 type BikeStyle {
     fleetSize: number = #instances
@@ -612,7 +636,7 @@ disjoint complete genset styles where MountainBike, RoadBike specializes Bicycle
 role StyleOnLoan specializes BikeStyle
     iff some b: Bicycle | b in self.instances and some b.loan
 
-relation Person [*] -- sharesStyleWith -- [*] (peers) Person
+relation Borrower [*] -- sharesStyleWith -- [*] (peers) Borrower
 sharesStyleWith(p, q) iff
     p != q and some (p.bikes.style & q.bikes.style)
 ```
@@ -634,12 +658,9 @@ context Loan {
     invariant builtByLoanDate: bike.builtOn <= startedOn
 }
 
-Borrower(p) iff some p.loans
+MultiBikeBorrower(p) iff #p.loans > 1
 
-borrows(p, b) iff
-    some l: Loan | l.borrower = p and l.bike = b
-
-let stylesOf(p: Person) = p.bikes.style
+let stylesOf(p: Borrower) = p.bikes.style
 
 bikeCount(p) = #p.bikes
 styleCount(p) = #stylesOf(p)
@@ -656,10 +677,10 @@ sharesStyleWith(p, q) iff
 Define each element in one place only, either in the model or in the
 separate document.
 
-If you check just the structural declarations in today's Tonto, expect
-`role-without-relator` hints for `Borrower` and `StyleOnLoan`. The
-proposed checker would also read the separate definitions, which say when
-each role is played.
+Checking just the structural declarations gives a `role-without-relator`
+hint for `StyleOnLoan`. The proposed checker would also read the separate
+definition. `MultiBikeBorrower` already inherits the mediation of
+`Borrower`.
 
 ### Where did `self` go?
 
@@ -667,7 +688,7 @@ It depends on how the axiom begins.
 
 - **In a context**, `self` is still there. Inside `context Loan`, it
   denotes each loan in turn.
-- **In a definition with a head**, you choose the name. `Borrower(p)`
+- **In a definition with a head**, you choose the name. `MultiBikeBorrower(p)`
   calls the candidate `p`, and `StyleOnLoan(s)` calls it `s`. The
   right-hand side has no `self`.
 - **For a relation**, nothing changes. Both participants already had
@@ -677,20 +698,20 @@ A context saves repetition when several axioms concern the same type.
 This block can replace the equations for `bikeCount` and `styleCount`.
 
 ```tonto
-context Person {
+context Borrower {
     bikeCount = #bikes
     styleCount = #bikes.style
 }
 ```
 
 If another class also declares a `bikeCount`, write
-`Person.bikeCount(p) = #p.bikes` to say which one you mean.
+`Borrower.bikeCount(p) = #p.bikes` to say which one you mean.
 
 ### Give a calculation a name
 
 The path `p.bikes.style` helps answer two questions. How many styles has
 a person borrowed? Which styles do two people have in common? The line
-`let stylesOf(p: Person)` gives the path a name that you can use
+`let stylesOf(p: Borrower)` gives the path a name that you can use
 throughout this document. Here we do write the type of `p`, because no
 declaration in the model supplies it. The second `let` names the
 intersection `common`, only for the formula after the bar.

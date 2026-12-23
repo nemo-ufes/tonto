@@ -1,0 +1,52 @@
+{
+  "states": [
+    {
+      "individuals": {},
+      "types": {},
+      "links": []
+    },
+    {
+      "individuals": {
+        "f": {"id":"f","name":"f","status":"mutable","nature":"endurant","classes":["glass::Fragility"],"values":{}},
+        "g": {"id":"g","name":"g","status":"mutable","nature":"endurant","classes":["glass::Glass"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:glass::Fragility->glass::Glass:characterization:","source":"f","target":"g","status":"present"}
+      ]
+    },
+    {
+      "individuals": {
+        "f": {"id":"f","name":"f","status":"mutable","nature":"endurant","classes":["glass::Fragility"],"values":{}},
+        "g": {"id":"g","name":"g","status":"mutable","nature":"endurant","classes":["glass::Glass"],"values":{}},
+        "s": {"id":"s","name":"s","status":"occurring","nature":"event","classes":["glass::Shattering"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:glass::Fragility->glass::Glass:characterization:","source":"f","target":"g","status":"present"},
+        {"relation":"rel:glass::Fragility->glass::Shattering:manifestation:manifestedIn","source":"f","target":"s","status":"occurring"},
+        {"relation":"rel:glass::Glass->glass::Shattering:change:shatteredIn","source":"g","target":"s","status":"occurring"}
+      ]
+    },
+    {
+      "individuals": {
+        "s": {"id":"s","name":"s","status":"settled","nature":"event","classes":["glass::Shattering"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:glass::Fragility->glass::Shattering:manifestation:manifestedIn","source":"f","target":"s","status":"settled"},
+        {"relation":"rel:glass::Glass->glass::Shattering:change:shatteredIn","source":"g","target":"s","status":"settled"}
+      ]
+    },
+    {
+      "individuals": {
+        "s": {"id":"s","name":"s","status":"settled","nature":"event","classes":["glass::Shattering"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:glass::Fragility->glass::Shattering:manifestation:manifestedIn","source":"f","target":"s","status":"settled"},
+        {"relation":"rel:glass::Glass->glass::Shattering:change:shatteredIn","source":"g","target":"s","status":"settled"}
+      ]
+    }
+  ]
+}

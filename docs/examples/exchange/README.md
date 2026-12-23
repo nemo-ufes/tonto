@@ -34,6 +34,18 @@ specifics redefine `partners` with a computed end. Together they
 determine all six general links. Reading the links in reverse gives the
 three relators for each person.
 
+## Can we omit the role definition?
+
+Remove just `iff some (positionsHeld + positionsOwedTo)` from a copy.
+The six answers stay the same. The position links already require Ana
+and Bo to be partners. Every partner must be mediated by a pair or
+agreement, and both mediations lead back to positions.
+
+Try adding `individual Cy instanceOf AgreementPartner` to the state.
+With no position for Cy, no mediation reaches Cy either. The evaluator
+reports `multiplicity-violated` on `Cy.mediatedBy`. See the
+[argument in both directions](../../structural-entailments.md#who-is-an-agreement-partner).
+
 ## Try a different definition of partner
 
 Replace the role declaration in a copy of the ontology and run the
@@ -59,7 +71,7 @@ Try each change independently.
 | Add `sale.partners = {Ana}` | Exact equality fails. Bo is unexpected. |
 | Declare `individual Cy instanceOf Person` and replace Ana with Cy only in payment and paymentClaim | Each pair still has two partners. The agreement has three and exceeds its bound. |
 | Change the target of `counterparty` to Person | The path no longer establishes partner membership. The definition cycle remains even in an empty state. |
-| Change `g.pairs.pairPartners` to `g.pairs.partners` | The agreement now reads the general relation that depends on it. The evaluator reports a cycle. |
+| Change `agreement.pairs.pairPartners` to `agreement.pairs.partners` | The agreement now reads the general relation that depends on it. The evaluator reports a cycle. |
 
 Finally, add the following declarations inside Sale, keeping the
 alternative role definition.

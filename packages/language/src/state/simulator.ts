@@ -182,7 +182,7 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
                 !['present', 'occurring', 'settled', 'timeless'].includes(link.status)) fail(at, 'invalid-history', 'Invalid link.');
             const source = names.get(link.source) ?? link.source, target = names.get(link.target) ?? link.target;
             // A simulator may retain an ordinary past link as evidence.
-            // Only the event relations above keep it in the extension.
+            // Only relations with a settlement rule keep it in the extension.
             if (link.status === 'occurring') continue;
             if (link.status === 'settled' && !ends.has(slot) &&
                 [source, target].some(id => !frame.present.has(id) && !schema.classes.has(id))) continue;

@@ -22,9 +22,9 @@ relator EconomicPositionPair specializes EconomicRelator {
 
     @mediation [*] -- mediatesInPair -- [2] (const pairPartners redefines partners)
         AgreementPartner specializes mediates
-    mediatesInPair(p, a) iff
-        a in (p.commitment.bearer + p.commitment.counterparty
-            + p.claim.bearer + p.claim.counterparty)
+    mediatesInPair(pair, partner) iff
+        partner in (pair.commitment.bearer + pair.commitment.counterparty
+                  + pair.claim.bearer + pair.claim.counterparty)
 
     invariant mirrored: claim.bearer = commitment.counterparty
         and claim.counterparty = commitment.bearer
@@ -35,7 +35,8 @@ relator EconomicAgreement specializes EconomicRelator {
 
     @mediation [*] -- mediatesInAgreement -- [2] (const agreementPartners redefines partners)
         AgreementPartner specializes mediates
-    mediatesInAgreement(g, a) iff a in g.pairs.pairPartners
+    mediatesInAgreement(agreement, partner) iff
+        partner in agreement.pairs.pairPartners
 }
 
 disjoint complete genset EconomicRelators {

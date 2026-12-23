@@ -1,0 +1,4 @@
+ontology family
+
+kind Person
+@historicalDependence relation Person (addOnly children) [*] -- hasFather -- [0..1] (const father) Person

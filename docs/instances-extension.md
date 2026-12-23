@@ -36,8 +36,9 @@ a history](examples/fleet/README.md#when-does-a-bicycle-style-exist).
 ## 1. A fleet and one of its states
 
 Start with a smaller variant of the [bicycle tutorial](relational-tutorial.md).
-The ontology names one person and one style. It says what makes a
-person a borrower and how to count the bicycles of a style.
+Here Loan mediates Person directly. This lets us ask for any person's
+loans, including Bo's empty set. The role now needs its own definition.
+[Compare the two signatures](structural-entailments.md#who-is-a-borrower).
 
 ```tonto
 ontology fleet
@@ -435,6 +436,20 @@ The state is complete. The generalization set is incomplete. In `V`,
 Adding `complete` to the set makes `V` invalid. Leaving it off gives
 no permission to declare `subkind Scooter specializes Vehicle` in `V`.
 There is no higher-order type in this ontology for Scooter to instantiate.
+
+**When the state already determines the choice.** In the
+[race example](structural-entailments.md#when-is-only-one-classification-left),
+every bicycle must be electric or unassisted. Class A excludes electric
+bicycles. A class A bicycle therefore counts as unassisted without a
+second assertion. The drive categories need only be complete for this
+inference. The exclusion comes from a different set.
+
+For each member of the general still uncovered, eliminate specifics
+incompatible with its established classifications. If exactly one specific
+remains and it is ordinary, infer it and its supertypes. Repeat until no further
+classification follows. A defined specific must satisfy its predicate
+independently. With several choices still open, require evidence for
+at least one. With none, report the conflict and its grounds.
 
 The same rule applies one level up. Suppose the ontology in §1 also
 declares the following types and generalization set.
@@ -852,6 +867,7 @@ exercise a subset of the cases. The full table gives the target behavior.
 | Declare an additional `kind Company` in S1 with no higher-order membership | Reject the declaration even if Company has no instances |
 | Evaluate V in §3.5 with and without `complete` | Only the complete set requires v to instantiate a listed specific |
 | Add `subkind Scooter specializes Vehicle` to V | Reject under either coverage rule |
+| Evaluate [Race](structural-entailments.md#when-is-only-one-classification-left) with only the class A assertion | Infer UnassistedBike for bike17. Removing the exclusion leaves a choice. Removing completeness permits a bicycle outside both specifics. |
 | Add `byUse` from §3.5 to the ontology, then mark it `complete` | Report the uncovered styles MountainBike and RoadBike. Classifying the styles resolves the gap |
 | Add `availableStyles` from §3.6 to the ontology | Report `invariant-violated` for S1 with RoadBike as the unexpected style, even without bike41 |
 | Replace the equality in §3.6 with `{MountainBike} in BikeStyle.instances` | S1 satisfies the inclusion. RoadBike is allowed |

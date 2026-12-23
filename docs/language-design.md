@@ -89,6 +89,22 @@ marked `addOnly` can express that accumulation. An event participation should
 be named in the past (`delivered`, `participatedIn`); a participation in an
 ongoing process may use the present.
 
+### Approval and event ends
+
+**Open structural issue.** In the [examination example](examples/settlement/README.md#withdrawal-of-approval),
+E1 keeps FormatX as its format. Withdrawal of approval removes the
+pair from a second `@instantiation` association restricted to
+ApprovedExaminationFormat. The structural checker currently suggests
+`const` on this second end (`immutable-end-not-const`) because its
+owner is an event. Applying the suggestion would reject withdrawal.
+
+The [review of Cambridge properties](cambridge-properties.md) traces
+the same assumption through ordinary associations, dependence,
+definitions, automatic repairs and the two OWL exports. For this
+association check all three memberships in the restriction. An explicit
+`const` remains a constraint on its result. See
+[classifier lifetimes](temporal-integration.md#classifier-lifetimes).
+
 ## Relationships and their grounds
 
 A role is anti-rigid: an individual can cease to play it. A relator can found
@@ -355,7 +371,9 @@ the classification and how to recognize a varying inverse end. Preserve
 the restrictions on intrinsic change. Simply marking abstract individuals
 as changeable would also admit intrinsic phases. The
 [temporal example](temporal-integration.md#extrinsic-classification-of-abstract-individuals)
-gives the behavior a structural solution must support.
+gives the behavior a structural solution must support. The
+[curator example](cambridge-properties.md#what-the-tools-do-today)
+shows the effect of that choice on exported upper bounds.
 
 ## Proposed structural extension for orderless types
 

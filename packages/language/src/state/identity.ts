@@ -88,18 +88,36 @@ export class Identity {
         return cannotShareInstances(this.schema.classes.get(a)!, this.schema.classes.get(b)!);
     }
 
-    private possible(entity: string, candidate: string, known: string[]): boolean {
+    private exclusion(entity: string, candidate: string, known: string[]): string | undefined {
         const { classes, lineage, bases, groups } = this.schema;
-        const combined = new Set([...known, ...lineage.get(candidate)!]);
         for (const t of lineage.get(candidate)!) {
-            if (!this.schema.acceptsLevel(t, classes.has(entity))) return false;
-            if (known.some(other => this.excluded(t, other))) return false;
+            if (!this.schema.acceptsLevel(t, classes.has(entity))) return `${t} cannot classify ${entity} at this level`;
+            const conflict = known.find(other => this.excluded(t, other));
+            if (conflict) return `${t} is incompatible with ${conflict}`;
             for (const base of bases.get(t) ?? []) {
-                if (!lineage.get(entity)?.has(base) || (entity === base && !classes.get(t)!.isPowerType)) return false;
+                if (!lineage.get(entity)?.has(base) || (entity === base && !classes.get(t)!.isPowerType)) {
+                    return `${entity} does not satisfy the base restriction on ${t} for ${base}`;
+                }
             }
         }
-        return groups.every(g => !g.complete || !combined.has(g.general) ||
-            g.specifics.some(s => [...combined].every(t => !this.excluded(s, t))));
+        const combined = new Set([...known, ...lineage.get(candidate)!]);
+        const blocked = groups.find(g => g.complete && combined.has(g.general) &&
+            !g.specifics.some(s => [...combined].every(t => !this.excluded(s, t))));
+        if (blocked) return `no specific in ${blocked.name} is compatible`;
+    }
+
+    private possible(entity: string, candidate: string, known: string[]): boolean {
+        return !this.exclusion(entity, candidate, known);
+    }
+
+    coverage(entity: string, specifics: string[], known: string[]): { choices: string[]; reasons: string[] } {
+        const choices: string[] = [], reasons: string[] = [];
+        for (const specific of specifics) {
+            const reason = this.exclusion(entity, specific, known);
+            if (reason) reasons.push(`${specific}: ${reason}`);
+            else choices.push(specific);
+        }
+        return { choices, reasons };
     }
 
     private common(a: string, b: string): string[] {
@@ -121,6 +139,14 @@ export class Identity {
     // type's automatic membership alone never selects a categorizer.
     forced(entity: string, types: Set<string>): string | undefined {
         const known = [...types];
+        // A complete set is exhaustive even when its specifics can overlap.
+        // A defined specific must earn membership from its predicate. Leave
+        // that obligation for the coverage check after definitions run.
+        for (const group of this.schema.groups) {
+            if (!group.complete || !types.has(group.general) || group.specifics.some(t => types.has(t))) continue;
+            const { choices } = this.coverage(entity, group.specifics, known);
+            if (choices.length === 1 && !this.schema.definitions.has(choices[0])) return choices[0];
+        }
         if (known.every(t => this.automatic.get(entity)?.has(t))) return;
         for (const [a, b] of this.unresolved(known)) {
             const candidates = this.common(a, b).filter(t => this.possible(entity, t, known));

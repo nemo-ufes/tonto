@@ -1,0 +1,12 @@
+ontology examinations
+
+event Examination
+type ExaminationFormat { approved: boolean }
+role ApprovedExaminationFormat specializes ExaminationFormat
+    iff approved = true
+
+@instantiation relation Examination (exams) [*] -- hasFormat -- [1] (const format) ExaminationFormat
+@instantiation relation Examination (approvedExams) [*] -- hasApprovedFormat -- [0..1] (approvedFormat) ApprovedExaminationFormat
+
+kind Person
+@participation relation Person (const candidates) [1..*] -- took -- [*] (addOnly examinations) Examination

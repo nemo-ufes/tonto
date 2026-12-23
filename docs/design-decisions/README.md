@@ -20,6 +20,12 @@ guide for current implementation support.
 explain the decisions on enumeration and the gUFO export, and the
 remaining questions about the reverse multiplicity and rigid partitioners.
 
+The [review of structural entailments](../structural-entailments.md)
+compares the roles, relations and classifications that Tonto already
+determines with those that need a further axiom. It includes a case of
+[elimination across generalization sets](../structural-entailments.md#when-is-only-one-classification-left)
+with positive and negative tests.
+
 ## Revisions to multi-level modeling
 
 - **Can a listed specific leave its categorizer?** [MLT-16](multi-level-modeling.md#mlt-16-essential-membership-in-a-named-categorizer)
@@ -54,6 +60,7 @@ remaining questions about the reverse multiplicity and rigid partitioners.
 
 | Question | Case a proposed answer must explain |
 |---|---|
+| When does a relation end stay fixed? | A completed exam keeps its format while approval can lapse. The [review of Cambridge properties](../cambridge-properties.md) also asks when a subset can change within a fixed set. |
 | How should temporal MLT relate possible instantiation, current extensions and classifier lifetimes? | An unused car model can exist. A third mutually exclusive style under an exhaustive partition can never have an instance. See [MLT-04](multi-level-modeling.md#mlt-04-empty-now-versus-impossible-to-instantiate) and [TIME-09](temporal-semantics.md#time-09-types-are-created-and-persist). |
 | Which structural and modal commitments admit useful complete checks? | A zero lower bound permits one value, yet a matching complete generalization set can make the declaration invalid. Explore how [MLT-07](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive) interacts with [open-ended classification](verification.md#ver-02-general-proofs-of-necessary-coverage). |
 | Which stereotypes and grounds support extrinsic classifications of timeless individuals? | A theorem enters and leaves a curriculum without acquiring intrinsic phases. See [TIME-07](temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification). |

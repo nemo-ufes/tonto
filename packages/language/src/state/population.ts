@@ -83,17 +83,6 @@ export class Population {
             pending = next;
             this.inferClassifications();
         }
-        for (const r of schema.relations) {
-            if (r.relation!.stereotype === 'instantiation') {
-                for (const type of this.instances(r.target)) {
-                    const def = schema.definitions.get(type);
-                    if (def) fail(def.at, 'unsupported-dependency', `Cannot compute instantiation links through defined type ${type}.`);
-                }
-                for (const x of this.instances(r.owner)) {
-                    for (const t of this.types.get(x)!) if (this.has(t, r.target)) r.link(x, t);
-                }
-            }
-        }
     }
 
     has(entity: string, type: string): boolean {
@@ -218,7 +207,22 @@ export class Population {
                     fail(this.schema.locations.get(x)!, 'disjointness-violated',
                         `${group.name} is disjoint. ${x} instantiates ${matches.join(', ')}.`);
                 }
-                if (group.complete && !matches.length) uncovered.push(x);
+                if (!group.complete || matches.length) continue;
+                const { choices, reasons } = this.identity.coverage(x, group.specifics, [...this.types.get(x)!]);
+                const at = this.schema.locations.get(x)!;
+                if (!choices.length) {
+                    fail(at, 'coverage-violated',
+                        `${group.name} is complete. No specific can classify ${x}. ${reasons.join('. ')}.`);
+                }
+                if (choices.length === 1 && this.schema.definitions.has(choices[0])) {
+                    fail(at, 'membership-contradicts-definition',
+                        `${group.name} requires ${choices[0]}(${x}), but its definition does not hold. ${reasons.join('. ')}.`);
+                }
+                if (reasons.length) {
+                    fail(at, 'coverage-violated',
+                        `${group.name} is complete. Classify ${x} under ${choices.join(' or ')}. ${reasons.join('. ')}.`);
+                }
+                uncovered.push(x);
             }
             if (uncovered.length) {
                 fail(this.schema.locations.get(uncovered[0])!, 'coverage-violated',

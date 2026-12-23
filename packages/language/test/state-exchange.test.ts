@@ -77,12 +77,12 @@ describe.each([['ordinary positions', ontology], ['computed mediations', alterna
     });
 
     test('a standalone predicate has the same parameters and no implicit receiver', async () => {
-        const predicate = 'mediatesInAgreement(g, a) iff a in g.pairs.pairPartners';
+        const predicate = 'mediatesInAgreement(agreement, partner) iff\n        partner in agreement.pairs.pairPartners';
         expect(await answers(model.replace(predicate, ''), sale, queries, predicate)).toEqual(expected);
     });
 
     test('a path through the general association still recurses', async () => {
-        const bad = model.replace('g.pairs.pairPartners', 'g.pairs.partners');
+        const bad = model.replace('agreement.pairs.pairPartners', 'agreement.pairs.partners');
         for (const state of [sale, empty]) await issues(bad, state, 'definition-cycle');
     });
 });
@@ -100,7 +100,7 @@ test.each([
     alternative.replace('(const counterparty) AgreementPartner', '(const counterparty) Person'),
     alternative.replace('some mediatedBy', 'no mediatedBy'),
     alternative.replace('some mediatedBy', '#mediatedBy > 0'),
-    alternative.replace('a in (p.commitment', 'AgreementPartner(a) and a in (p.commitment')
+    alternative.replace('partner in (pair.commitment', 'AgreementPartner(partner) and partner in (pair.commitment')
 ])('an unproved cycle is rejected even without a population %#', async model => {
     for (const state of [empty, sale]) {
         const [error] = await issues(model, state, 'definition-cycle');

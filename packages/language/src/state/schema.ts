@@ -132,10 +132,10 @@ export class Schema {
             } else this.invariants.push(def);
         }
         this.resolveSpecializations();
-        // These built-in rules still require ordinary endpoint domains.
+        // Material derivation still requires ordinary endpoint domains.
         for (const slot of this.relations) {
             const r = slot.relation!;
-            if (!['material', 'instantiation'].includes(r.stereotype ?? '')) continue;
+            if (r.stereotype !== 'material') continue;
             for (const type of [slot.owner, slot.target, ...r.derivedFrom.map(ref => ref.$refText)]) {
                 const def = this.definitions.get(type);
                 if (def) fail(def.at, 'unsupported-dependency', `Cannot elaborate ${r.stereotype} with defined endpoint or ground ${type}.`);
@@ -286,7 +286,8 @@ export class Schema {
         const processConstitution = r.stereotype === 'constitution' && isClassDeclaration(source) && isClassDeclaration(target) &&
             classifiesOnly(source, 'processes') && classifiesOnly(target, 'events');
         if ((r.stereotype && !processConstitution && !['instantiation', 'mediation', 'material', 'participation', 'characterization', 'externalDependence',
-            'structural', 'temporal', 'participational', 'creation', 'termination'].includes(r.stereotype)) ||
+            'structural', 'temporal', 'participational', 'creation', 'termination', 'change', 'manifestation',
+            'historicalDependence'].includes(r.stereotype)) ||
             !isClassDeclaration(source) || !isClassDeclaration(target) ||
             (r.stereotype === 'material' && r.derivedFrom.length !== 1)) {
             fail(at, 'unsupported-relation', `Unsupported relation between ${left} and ${right}.`);
@@ -323,8 +324,9 @@ export class Schema {
         return matches[0];
     }
 
-    member(at: Location, types: Set<string>, name: string): Slot {
+    member(at: Location, types: Set<string>, name: string, former?: Set<string>): Slot {
         const matches = this.slots.filter(s => s.name === name && types.has(s.owner));
+        if (!matches.length && former && former !== types) return this.member(at, former, name);
         if (matches.length !== 1) fail(at, 'unresolved-member', `Expected one member ${name} on {${[...types].join(', ')}}.`);
         return matches[0];
     }

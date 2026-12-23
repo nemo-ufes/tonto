@@ -254,6 +254,9 @@ in a history. Never silently make it an initial fact or an invariant.
 
 ### Settled participation
 
+[Run the family and glass examples](examples/settlement/README.md)
+to compare earlier qualification with qualification during an event.
+
 At event completion, establish the participation tuple using evidence
 that the participant qualified at a relevant time during the event,
 including either boundary. Preserve it after the participant leaves the
@@ -427,7 +430,8 @@ and the specialization relation is immutable. The inverse navigation
 persist. These guarantees concern one history. A revision can reveal
 a previously unknown specialization.
 
-**Withdrawal of approval.** Suppose FormatX instantiates
+**Withdrawal of approval.** [Run the examination example](examples/settlement/README.md#withdrawal-of-approval).
+Suppose FormatX instantiates
 ExaminationFormat as its ultimate sortal and also instantiates
 ApprovedExaminationFormat while approved. E1 is an examination under
 FormatX. The university withdraws approval after E1 settles.

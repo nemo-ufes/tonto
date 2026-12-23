@@ -1,0 +1,9 @@
+ontology glass
+
+kind Glass
+intrinsicMode Fragility {
+    @characterization (fragility) [0..1] -- [1] (const bearer) Glass
+}
+event Shattering
+@change relation Glass (const object) [1] -- shatteredIn -- [*] (addOnly changes) Shattering
+@manifestation relation Fragility (const disposition) [1] -- manifestedIn -- [*] (addOnly manifestations) Shattering

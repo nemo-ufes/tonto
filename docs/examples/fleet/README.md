@@ -152,6 +152,10 @@ publication tools still use the structural language.
   proofs through conjunctive filters, remain outside this subset.
 - Try [the relay](../relay/README.md) for event parthood, historical
   roles, event subkinds and participation after a runner dies.
+- Compare [historical dependence, change and manifestation](../settlement/README.md)
+  with the withdrawal of approval for an examination format. The
+  latter example uses a computed higher-order role as an endpoint
+  of `@instantiation`.
 - A simulator history can introduce subkinds, roles and phases.
   Created types persist. Their supertypes and rigid classifications
   must remain the same. The evaluator compares explicit `const` and

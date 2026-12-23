@@ -1,0 +1,61 @@
+{
+  "states": [
+    {
+      "individuals": {},
+      "types": {},
+      "links": []
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["examinations::Person"],"values":{}}
+      },
+      "types": {
+        "examinations::FormatX": {"id":"examinations::FormatX","name":"Format X","status":"mutable","declared":false,"stereotype":"subkind","classes":["examinations::ExaminationFormat"],"values":{"approved":true}}
+      },
+      "links": []
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["examinations::Person"],"values":{}},
+        "E1": {"id":"E1","name":"E1","status":"occurring","nature":"event","classes":["examinations::FormatX"],"values":{}}
+      },
+      "types": {
+        "examinations::FormatX": {"id":"examinations::FormatX","name":"Format X","status":"mutable","declared":false,"stereotype":"subkind","classes":["examinations::ExaminationFormat"],"values":{"approved":true}}
+      },
+      "links": [
+        {"relation":"rel:examinations::Person->examinations::Examination:participation:took","source":"Ana","target":"E1","status":"occurring"}
+      ]
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["examinations::Person"],"values":{}},
+        "E1": {"id":"E1","name":"E1","status":"settled","nature":"event","classes":["examinations::FormatX"],"values":{}}
+      },
+      "types": {
+        "examinations::FormatX": {"id":"examinations::FormatX","name":"Format X","status":"mutable","declared":false,"stereotype":"subkind","classes":["examinations::ExaminationFormat"],"values":{"approved":true}}
+      },
+      "links": [
+        {"relation":"rel:examinations::Person->examinations::Examination:participation:took","source":"Ana","target":"E1","status":"settled"}
+      ]
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["examinations::Person"],"values":{}},
+        "E1": {"id":"E1","name":"E1","status":"settled","nature":"event","classes":["examinations::FormatX"],"values":{}}
+      },
+      "types": {
+        "examinations::FormatX": {"id":"examinations::FormatX","name":"Format X","status":"mutable","declared":false,"stereotype":"subkind","classes":["examinations::ExaminationFormat"],"values":{"approved":false}}
+      },
+      "links": [
+        {"relation":"rel:examinations::Person->examinations::Examination:participation:took","source":"Ana","target":"E1","status":"settled"}
+      ]
+    }
+  ],
+  "signatures": [
+    {"schema":{"classes":[]}},
+    {"schema":{"classes":[{"id":"examinations::FormatX","supertypes":["examinations::Examination"]}]}},
+    {"schema":{"classes":[{"id":"examinations::FormatX","supertypes":["examinations::Examination"]}]}},
+    {"schema":{"classes":[{"id":"examinations::FormatX","supertypes":["examinations::Examination"]}]}},
+    {"schema":{"classes":[{"id":"examinations::FormatX","supertypes":["examinations::Examination"]}]}}
+  ]
+}

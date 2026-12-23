@@ -1,0 +1,37 @@
+{
+  "states": [
+    {
+      "individuals": {},
+      "types": {},
+      "links": []
+    },
+    {
+      "individuals": {
+        "Paul": {"id":"Paul","name":"Paul","status":"mutable","nature":"endurant","classes":["family::Person"],"values":{}}
+      },
+      "types": {},
+      "links": []
+    },
+    {
+      "individuals": {},
+      "types": {},
+      "links": []
+    },
+    {
+      "individuals": {
+        "Ana": {"id":"Ana","name":"Ana","status":"mutable","nature":"endurant","classes":["family::Person"],"values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:family::Person->family::Person:historicalDependence:hasFather","source":"Ana","target":"Paul","status":"settled","lasting":true}
+      ]
+    },
+    {
+      "individuals": {},
+      "types": {},
+      "links": [
+        {"relation":"rel:family::Person->family::Person:historicalDependence:hasFather","source":"Ana","target":"Paul","status":"settled","lasting":true}
+      ]
+    }
+  ]
+}

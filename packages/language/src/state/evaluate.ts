@@ -118,6 +118,18 @@ class Evaluator {
                 tested = true;
             }
             if (!tested) test();
+        } else if (slot.relation!.stereotype === 'instantiation') {
+            // Resolve both restrictions and the memberships they select
+            // after their definitions. Approval can lapse while the event
+            // and its format keep their rigid classifications.
+            const sources = this.instances(slot.owner);
+            for (const type of this.instances(slot.target)) {
+                const def = this.schema.definitions.get(type);
+                if (def) this.compute(def, type);
+            }
+            for (const x of sources) {
+                for (const t of this.population.types.get(x)!) if (this.population.has(t, slot.target)) slot.link(x, t);
+            }
         } else if (slot.relation!.stereotype === 'material') {
             this.population.derive(slot, mediation => this.computeRelation(mediation));
         } else {
@@ -176,7 +188,7 @@ class Evaluator {
                 (name === 'supertypes' ? this.schema.lineage.get(x)!.has(y) : this.schema.lineage.get(y)!.has(x)))),
                 bases.map(b => ({ types: new Set(), bases: name === 'subtypes' ? b : new Set() })));
         }
-        const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name)));
+        const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
         const [slot] = members;
         if (members.size !== 1) fail(at, 'unresolved-member', `Expected one declaration of ${name} across receiver alternatives.`);
         if (rigid && !slot.constant) {
@@ -221,8 +233,8 @@ class Evaluator {
                 }
                 this.schema.entity(at, name);
                 const current = this.population.types.get(name)!;
-                const types = this.population.history?.receiver(name, current) ?? current;
-                return values('entity', [name], [this.schema.receiver(types, name)], true);
+                const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
+                return values('entity', [name], [receiver], true);
             },
             navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure, rigid),
             predicate: (at, name, args) => this.predicate(at, name, args)
