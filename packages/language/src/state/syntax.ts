@@ -73,7 +73,7 @@ function tokenize(source: string, input: string): Token[] {
 }
 
 const precedence = new Map([
-    ['or', 1], ['and', 2], ['=', 3], ['!=', 3], ['in', 3],
+    ['or', 1], ['and', 2], ['=', 3], ['!=', 3], ['in', 3], ['subsets', 3],
     ['<', 3], ['>', 3], ['<=', 3], ['>=', 3], ['+', 4], ['-', 4], ['&', 5]
 ]);
 

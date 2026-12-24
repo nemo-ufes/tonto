@@ -123,6 +123,9 @@ are local to each topic and imply no chronology.
 | REL-26 | [A header names the ontology](relational-language.md#rel-26-a-header-names-the-ontology) | Accepted |
 | REL-27 | [Several variables and fewer parentheses](relational-language.md#rel-27-several-variables-and-fewer-parentheses) | Accepted |
 | REL-28 | [A bare name in a context is a member first](relational-language.md#rel-28-a-bare-name-in-a-context-is-a-member-first) | Accepted |
+| REL-29 | [An operand must be present](relational-language.md#rel-29-an-operand-must-be-present) | Accepted |
+| REL-30 | [A default for an absent value](relational-language.md#rel-30-a-default-for-an-absent-value) | Accepted |
+| REL-31 | [Membership and inclusion](relational-language.md#rel-31-membership-and-inclusion) | Accepted |
 
 ### Instances and identity
 

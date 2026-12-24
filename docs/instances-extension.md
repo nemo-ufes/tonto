@@ -871,7 +871,7 @@ exercise a subset of the cases. The full table gives the target behavior.
 | Evaluate [Race](structural-entailments.md#when-is-only-one-classification-left) with only the class A assertion | Infer UnassistedBike for bike17. Removing the exclusion leaves a choice. Removing completeness permits a bicycle outside both specifics. |
 | Add `byUse` from §3.5 to the ontology, then mark it `complete` | Report the uncovered styles MountainBike and RoadBike. Classifying the styles resolves the gap |
 | Add `availableStyles` from §3.6 to the ontology | Report `invariant-violated` for S1 with RoadBike as the unexpected style, even without bike41 |
-| Replace the equality in §3.6 with `{MountainBike} in BikeStyle.instances` | S1 satisfies the inclusion. RoadBike is allowed |
+| Replace the equality in §3.6 with `{MountainBike} subsets BikeStyle.instances` | S1 satisfies the inclusion. RoadBike is allowed |
 | Use RoadBike in a sibling state without declaring it there or in the ontology | Unresolved name |
 | Compare two local declarations spelled `Bo` in different states | No cross-state identity judgment |
 | Supply a state without a time or world | Fully evaluable |

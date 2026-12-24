@@ -158,7 +158,8 @@ values alone remains open.
 and should a singleton silently change the meaning of equality?
 
 **Decision.** Use sets throughout value expressions, including finite
-literals and `{}`. Use equality for the whole set and `in` for inclusion.
+literals and `{}`. Use equality for the whole set and a separate operator
+for inclusion, first `in` and since [REL-31](#rel-31-membership-and-inclusion) `subsets`.
 Distinguish a formula's truth from the absence of a Boolean value.
 
 **Reason.** If optional numbers a and b are absent, `a = b` holds,
@@ -170,6 +171,9 @@ false would collapse these distinctions.
 extensions with the same operators. Counting uses distinct values.
 An empty argument to a predicate application fails that test. Empty-set
 inclusion still succeeds, which matters for identity across time.
+[REL-29](#rel-29-an-operand-must-be-present) later made the checker
+reject single-valued operands that may be absent. The results themselves
+are unchanged.
 
 [Values and sets](../relational-extension.md#51-values-and-sets) · [Predicate application](../relational-extension.md#56-predicate-application) · [Cross-instant binding](../temporal-integration.md#5-how-a-formula-could-cross-instants)
 
@@ -715,3 +719,122 @@ predicate has no `self`, so its bare names always refer to declarations.
 The evaluator preview already resolved names in this order.
 
 [Resolving the first segment](../relational-extension.md#resolving-the-first-segment) · [Predicates](../relational-extension.md#35-resolving-a-predicate)
+
+## REL-29 An operand must be present
+
+**Accepted** · Extends [REL-07](#rel-07-navigation-returns-sets-even-at-multiplicity-one).
+
+**Question.** An optional due date is absent. Does `startedOn <= dueOn`
+hold? REL-07 answers no, but an author who writes the invariant rarely
+means that every loan needs a due date. Is a rule for evaluation enough?
+
+**Decision.** Reject an operation on single values if an operand may
+be absent. The author can test for a value, bind it with `all d in dueOn`
+or `some d in dueOn`, supply a [default](#rel-30-a-default-for-an-absent-value)
+or change the multiplicity. Keep the rules of evaluation, and keep
+operations on sets as they are. Report only a warning in queries.
+
+**Reason.** No fixed result suits both readings. False makes the invariant
+too strong, and under `not` it makes the formula too weak. We first
+considered a warning on invariants alone, which would miss the second
+case. The checker already computed a minimum and a maximum for every
+expression and rejected an operand with several values. It now uses both.
+
+Languages with null safety such as Kotlin and TypeScript require a check
+before use and follow it through the code.
+[Cedar](https://docs.cedarpolicy.com/policies/validation.html) does the
+same for optional attributes in policies. The
+[formal core of EdgeQL](https://arxiv.org/pdf/2507.16089), whose values
+are also sets, gives equality one value on each side. Alloy has no
+such check, and its users report the
+[same surprise](https://alloytools.discourse.group/t/tip-pitfalls-with-using-in-for-typechecking/420)
+with inclusion. In Tonto an omitted multiplicity means `[1]`, so few
+operands need attention.
+
+**Consequence.** Only an explicit test shows that a value is present. If
+a comparison counted, two comparisons could justify each other, because
+conjuncts have no order. We enumerated small formulas with two optional
+values. No accepted formula changed its result when a comparison with an
+absent operand was taken to be true instead of false. Counting comparisons as
+evidence broke this.
+
+The same reasoning covers an equation. `deadline: date = dueOn` claims
+that every loan has a deadline and takes it from a value that a loan may
+lack, so it is an error. A filter that might leave nothing still gets only
+a hint. Its minimum of zero says that the analysis does not know, and an
+error would leave no way to write an equation that the author knows to be right.
+
+Inclusion between sets needs no value. A constraint such as
+`staff subsets hospital.employees` is common and correct for a case
+without staff. [REL-31](#rel-31-membership-and-inclusion) separates it
+from membership, which does need one.
+
+Equality needs only one side to be present. `currency != "EUR"` is
+therefore accepted and holds without a currency. Requiring both sides would
+be simpler to state and would reject it. We kept the weaker rule because
+`=` compares whole sets everywhere else. The evaluator preview does not
+perform this check yet.
+
+[Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [Composing guarantees](../relational-extension.md#827-composing-typing-guarantees) · [REL-12](#rel-12-order-independent-refinement-in-conjunctions)
+
+## REL-30 A default for an absent value
+
+**Accepted**
+
+**Question.** The total of an order includes a shipping cost that may be
+absent. How can an equation say that it then counts as zero?
+
+**Decision.** Add `E else F`, which gives `E` or, if it is empty, `F`.
+Require parentheses around it when it is an operand.
+
+**Reason.** Nothing in the language expressed this. Selecting from
+`{shippingCost, 0}` yields a set whose maximum is two, which arithmetic
+rejects. Since [REL-29](#rel-29-an-operand-must-be-present) rejects the
+bare sum, authors need a direct repair. Other languages write `??` or
+`?:`. We prefer a word, like the other operators on formulas and sets.
+They also give the operator a precedence, which readers must remember to
+tell the default of a term from the default of the sum.
+
+**Consequence.** `else` works for entities as well as numbers. Its result
+can change when a value is added, so it cannot define a historical role.
+We added no `if … then … else`, for lack of an example that needs one. The
+evaluator preview does not support `else` yet.
+
+[Values and sets](../relational-extension.md#51-values-and-sets) · [Grammar](../relational-extension.md#55-core-grammar)
+
+## REL-31 Membership and inclusion
+
+**Accepted** · Amends [REL-07](#rel-07-navigation-returns-sets-even-at-multiplicity-one).
+
+**Question.** `E in F` held when every element of `E` was in `F`. With
+one value on the left it tested membership, and with several it
+compared sets. Should one operator do both?
+
+**Decision.** `x in F` tests whether a single value is an element of `F`.
+`E subsets F` tests whether a set is included in another.
+
+**Reason.** The two agree only when the left side has exactly one value.
+`pet in Dog.instances` held for a person without a pet, which surprised
+readers because `in` sounds like membership. It also means membership in
+`all x in E | F` and in facts such as `bike17 in Ana.bikes`.
+
+The difference matters most for types. `Corolla in CarModel.instances` concerns
+instantiation. `Corolla.instances subsets Car.instances` concerns what
+specialization implies. Tonto keeps these two relations apart everywhere else.
+
+We had taken the single operator from
+[Alloy](https://alloytools.org/tutorials/online/sidenote-set-ops.html),
+which does not distinguish an atom from a singleton set. Dafny, OCL and set theory
+use two operators. We reused `subsets` because the declaration of an end already
+gives it this meaning. `<=` would suggest an order on values.
+
+**Consequence.** `x in C.instances` now agrees with `C(x)` even when `x` is
+absent. In an axiom the checker asks for a value in both. We first let `C(x)`
+stand for "x exists and is a C". `not C(x)` would then hold for an absent `x`, the
+same surprise that led to [REL-29](#rel-29-an-operand-must-be-present) for comparisons.
+An author with several values must choose between
+`subsets` and `some (E & F)`. An empty set is still included in every
+set, as the word leads one to expect. The evaluator preview implements
+both operators and rejects several values on the left of `in`.
+
+[Values and sets](../relational-extension.md#51-values-and-sets) · [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [REL-29](#rel-29-an-operand-must-be-present)

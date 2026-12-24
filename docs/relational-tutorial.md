@@ -470,22 +470,47 @@ has borrowed. Then `b.borrower` is the empty set. Applied to a set,
 |---|---|---|
 | `some b.borrower` | False | The set is empty |
 | `Borrower(b.borrower)` | False | There is nobody to be a borrower |
-| `b.borrower in Borrower.instances` | True | The empty set is included in every set |
+| `b.borrower subsets Borrower.instances` | True | The empty set is included in every set |
 
-The last row is easy to miss. `in` tests **set inclusion**, and an empty
-set passes. To require that a person is there, use one of the first two
-forms.
+The last row is easy to miss. `subsets` compares two **sets**, and an empty
+set is included in every other. Use `in` to ask about **one** element, as
+in `Ana in Borrower.instances`. The proposed checker rejects
+`b.borrower in Borrower.instances`, and also `Borrower(b.borrower)`, in an
+axiom. It knows from the multiplicity `[0..1]` that there may be nobody
+to ask about. To require that a person is there, write
+`some b.borrower` first, as in `some b.borrower and Borrower(b.borrower)`.
 
-Dates can be absent too. Find the loans due before June 2.
+Dates can be absent too. A loan should not be due before it starts.
+You might write
 
 ```tonto
-{ l: Loan | l.dueOn < date "2026-06-02" }
+context Loan {
+    invariant dueAfterStart: startedOn <= dueOn
+}
 ```
 
-This gives {L1, L2}. L3 has no due date, and a comparison with an absent
-value is false. For the same reason, L3 also fails the opposite test,
-`l.dueOn >= date "2026-06-02"`. To find open-ended loans, write
-`no l.dueOn`.
+L3 has no due date. Does it satisfy the invariant? The formula does not say
+what you intended, so the checker asks you to choose.
+
+```tonto
+all d in dueOn | startedOn <= d
+some d in dueOn | startedOn <= d
+```
+
+The first holds for a loan with no due date, since there is no `d` to
+check. The second fails, because it requires a due date. Here you want
+the first.
+
+A query works the same way. Find the loans due before June 2.
+
+```tonto
+{ l: Loan | some d in l.dueOn | d < date "2026-06-02" }
+```
+
+This gives {L1, L2}. L3 would also be left out of the loans due *after* June
+2. To find open-ended loans, write `no l.dueOn`. To treat a missing value
+as some other value, use `else`. For example, `l.dueOn else l.startedOn`
+gives the start date of a loan that has no due date.
 
 ## Try it yourself
 

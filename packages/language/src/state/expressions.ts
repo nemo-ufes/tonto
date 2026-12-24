@@ -109,10 +109,20 @@ export function evaluate(expr: Expression, scope: Scope): Result {
     if (op === 'no') return left.items.size === 0;
     const kind = combine(at, left, right);
     const a = [...left.items], b = [...right.items];
-    if (['=', '!=', 'in'].includes(op)) {
+    if (op === 'in') {
+        // Membership concerns one element. Taking the empty set for one would
+        // make `Ana.pet in Dog.instances` hold when she has no pet.
+        if (expr.args[0].op === 'set') mismatch(at, 'Expected a single value before "in". Compare two sets with "subsets".');
+        if (!left.single) {
+            fail(at, 'operand-may-be-multivalued',
+                'Expected a single value before "in". Use "subsets" for all of them, or "some (… & …)" for at least one.');
+        }
+        return a.length === 1 && right.items.has(a[0]);
+    }
+    if (['=', '!=', 'subsets'].includes(op)) {
         const included = a.every(value => right.items.has(value));
         const equal = included && a.length === b.length;
-        return op === 'in' ? included : op === '=' ? equal : !equal;
+        return op === 'subsets' ? included : op === '=' ? equal : !equal;
     }
     if (['>', '<', '>=', '<='].includes(op)) {
         if (kind !== 'number') mismatch(at, 'Ordering requires numbers.');

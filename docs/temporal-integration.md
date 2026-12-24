@@ -572,7 +572,7 @@ different bicycle each time.
 
 There is a subtle consequence for the [application rules](relational-extension.md#56-predicate-application).
 At the next instant, L1 has ceased but the variable `l` still denotes
-L1. If a host translated it to the empty set, `l in Ana.loans` would
+L1. If a host translated it to the empty set, `l subsets Ana.loans` would
 succeed by empty-set inclusion, even after all loans ended. A bound
 identity must remain a singleton across a change of instant. A
 navigation that finds no value can still yield the empty set. This is

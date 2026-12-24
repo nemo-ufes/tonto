@@ -154,7 +154,21 @@ describe('the fleet in instances-extension §1', () => {
         const axioms = 'invariant availableStyles: BikeStyle.instances = {MountainBike}';
         const error = await invalid({ axioms, state: state.replace('individual bike41 instanceOf RoadBike', '') }, 'invariant-violated');
         expect(error.message).toContain('RoadBike');
-        expect(await results({ axioms: 'invariant availableStyles: {MountainBike} in BikeStyle.instances' })).toEqual(expected);
+        expect(await results({ axioms: 'invariant availableStyles: {MountainBike} subsets BikeStyle.instances' })).toEqual(expected);
+    });
+
+    test('in tests one element and subsets compares sets', async () => {
+        const queries = ['bike17 in Ana.bikes', 'bike41 in Ana.bikes', 'MountainBike in BikeStyle.instances',
+            'MountainBike.instances subsets Bicycle.instances', 'Bicycle.instances subsets MountainBike.instances',
+            // Nobody has borrowed bike41, and Bo has no bikes.
+            'bike41.borrower in Borrower.instances', 'Borrower(bike41.borrower)', 'bike41.borrower subsets Borrower.instances',
+            'Bo.bikes subsets MountainBike.instances', 'some (Bo.bikes & MountainBike.instances)', 'not bike41.borrower in Person.instances'];
+        expect(await results({ queries })).toEqual(['true', 'false', 'true', 'true', 'false', 'false', 'false', 'true', 'true', 'false', 'true']);
+        // The bound decides, not how many bikes Ana happens to have.
+        await invalid({ queries: ['Ana.bikes in MountainBike.instances'] }, 'operand-may-be-multivalued');
+        await invalid({ queries: ['{MountainBike} in BikeStyle.instances'] }, 'expression-type-mismatch');
+        await invalid({ queries: ['Ana.bikes subsets 3'] }, 'expression-type-mismatch');
+        await invalid({ queries: ['Ana.bikes subsets Bo.bikes subsets Bicycle.instances'] }, 'expression-type-mismatch');
     });
 
     test('unresolved references and ill-typed expressions fail even over empty domains', async () => {
