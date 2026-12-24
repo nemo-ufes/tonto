@@ -700,9 +700,10 @@ still requires independent verification when defined (§4.2).
 Check the declared value type, endpoint types and multiplicities.
 A declaration body on a classifier continues to describe its instances.
 Use `MountainBike.terrain = "trails"` to supply a fact about MountainBike
-itself. An attribute equation such as `fleetSize(s) = #s.instances`
-defines a value for every owner. The fact `MountainBike.fleetSize = 1`
-makes a claim about one owner.
+itself. The [standalone equation](relational-extension.md#253-contexts)
+`context BikeStyle { fleetSize = #instances }` defines a value for
+each bicycle style. The fact `MountainBike.fleetSize = 1` makes a
+claim about one style.
 
 ### 4.2 Evidence and exactness
 

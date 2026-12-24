@@ -91,8 +91,8 @@ all its instances.
 names. Value positions navigate from the denoted entity. Use
 `context Person` to group axioms about people.
 
-**Reason.** In the head `Person.age(p) = …`, Person identifies the
-owner of age. In a value expression `Person.age` asks for a property
+**Reason.** In `context Person`, Person identifies the owner of an
+attribute such as age. In a value expression `Person.age` asks for a property
 of the classifier itself. A silent switch to `Person.instances.age`
 would make the meaning depend on whether a higher-order property of
 the same name happened to be present.
@@ -101,7 +101,7 @@ the same name happened to be present.
 `context BikeStyle` binds a style such as MountainBike. Inside it,
 `#instances` counts bicycles. The context does not create a classifier.
 
-[Contexts](../relational-extension.md#253-contexts) · [Qualification and navigation](../relational-extension.md#34-qualification-and-navigation-share-)
+[Contexts](../relational-extension.md#253-contexts) · [Qualification and navigation](../relational-extension.md#34-qualification-and-navigation-share-) · [REL-18](#rel-18-standalone-attribute-equations-require-a-context)
 
 ## REL-05 Helpers have lexical scope
 
@@ -403,3 +403,26 @@ expansion. This decision concerns auxiliaries. Whether to unfold
 ontological definitions for refinement remains open.
 
 [Auxiliaries](../relational-extension.md#64-auxiliary-definitions-with-let) · [Example](../relational-extension.md#827-composing-typing-guarantees)
+
+## REL-18 Standalone attribute equations require a context
+
+**Accepted**
+
+**Question.** Should an author also be able to define an attribute
+with a function-style head such as `bikeCount(borrower) = #borrower.bikes`?
+
+**Decision.** Use `context Borrower { bikeCount = #bikes }` as the
+only standalone form, even for one attribute. The context names the
+declaring classifier and binds `self` to each instance in turn.
+
+**Reason.** The context selects the owner even when several classifiers
+declare `bikeCount`. An author reads the value through `Ana.bikeCount`.
+Allowing a call only in the definition would teach a second notation
+that cannot be used to read the value.
+
+**Consequence.** Keep named parameters for classifier and relation
+predicates and typed parameters for `let` helpers. A fact about a
+single owner still uses navigation. The evaluator preview currently
+also accepts the retired form.
+
+[REL-04](#rel-04-a-dot-can-name-a-declaration-or-navigate-from-a-type) · [Grammar](../relational-extension.md#252-standalone-forms) · [Tutorial](../relational-tutorial.md#the-same-axioms-standalone)

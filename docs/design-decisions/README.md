@@ -112,6 +112,7 @@ are local to each topic and imply no chronology.
 | REL-15 | [Composing typing guarantees](relational-language.md#rel-15-composing-typing-guarantees) | Accepted |
 | REL-16 | [Symmetric refinement through implication](relational-language.md#rel-16-symmetric-refinement-through-implication) | Accepted |
 | REL-17 | [Refinement through auxiliaries](relational-language.md#rel-17-refinement-through-auxiliaries) | Accepted |
+| REL-18 | [Standalone attribute equations require a context](relational-language.md#rel-18-standalone-attribute-equations-require-a-context) | Accepted |
 
 ### Instances and identity
 

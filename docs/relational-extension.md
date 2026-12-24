@@ -96,7 +96,7 @@ the mediations themselves require workers at their ends.
 |---|---|---|
 | Type with `iff` | The candidate, named explicitly or bound to `self`, is statically typed as the type being defined | Exactly the candidates satisfying the predicate instantiate the type |
 | Relation with `iff` | A named source and target, no implicit `self` | Exactly the pairs satisfying the predicate stand in the relation |
-| Attribute with `=` | The owner, named explicitly or bound to `self` | The expression gives exactly its values |
+| Attribute with `=` | `self` ranges over instances of the declaring classifier | The expression gives exactly its values |
 | Class invariant | `self` ranges over instances, including instances of subtypes | Every instance satisfies the condition |
 | Package or standalone top-level invariant | No implicit receiver | The condition holds in the interpretation |
 
@@ -376,8 +376,8 @@ modeling claim. Other modifiers retain their order, as in
 ### 2.5 Declaration syntax
 
 A definition supplies a condition or a value for an existing declaration.
-The declaration supplies **all** parameter and result types. Bind fresh
-names in the head and use them only on the right. A type annotation
+The declaration supplies **all** parameter and result types. In a
+predicate head, bind fresh names and use them only on the right. A type annotation
 in such a head is a syntax error. Quantifiers, comprehensions and
 auxiliary parameters declare their own types (§6).
 
@@ -426,7 +426,6 @@ definition. An elaboration can refer directly to the declaration.
 axiomatization ::= (definition | invariantDecl | contextDecl | auxiliary)*
 definition     ::= target "(" name ")" "iff" formula
                  | target "(" name "," name ")" "iff" formula
-                 | target "(" name ")" "=" setExpr
 target         ::= head ("." member)*
 contextDecl    ::= "context" qualifiedName "{" contextItem* "}"
 contextItem    ::= name "=" setExpr | relationDefinition | invariantDecl | auxiliary
@@ -434,14 +433,16 @@ contextItem    ::= name "=" setExpr | relationDefinition | invariantDecl | auxil
 
 The standalone entry accepts only axioms over the supplied vocabulary
 and auxiliary bindings. It introduces no classifiers, relations or
-attributes. Resolve the target by the form of the head, then bind the
-parameters. Section 5.5 gives the shared expression grammar.
+attributes. Only a `context` block can contain a standalone attribute
+equation. Resolve its left side against the declaring classifier.
+Classifier and relation definitions bind their parameters in the head.
+Section 5.5 gives the shared expression grammar.
 
 | Head | Target | Bindings |
 |---|---|---|
 | `C(x) iff …` | Classifier `C` | `x` is the candidate of §2.1, with static type `C` |
 | `R(x, y) iff …` | Named association `R` | `x` is the source, `y` the target |
-| `a(x) = …` | Attribute `a` | `x` has the declaring owner's type. Check the result against the attribute type and multiplicity |
+| `context C { a = … }` | Attribute `a` declared by `C` | `self` has type `C`. Check the result against the attribute type and multiplicity |
 
 For example, given the declarations in §§1, 2.3 and 2.4, the following
 are standalone alternatives to their embedded definitions.
@@ -452,14 +453,15 @@ Worker(p) iff some (p.employments + p.contracts)
 worksFor(e, o) iff
     some x: Employment | x.employee = e and x.employer = o
 
-total(o) = o.subtotal + o.shippingCost
+context Order {
+    total = subtotal + shippingCost
+}
 ```
 
-A standalone head names its receiver explicitly. The right-hand side
-has no implicit `self`. To read the attribute, write `o.total`.
-Functional notation for an attribute is confined to its definition
-head. Inside a formula `o.total = 11` compares values. In an axiom
-position `total(o) = 11` defines the total for every order.
+In the two predicates, the named parameters supply the bindings.
+In the equation, `subtotal` abbreviates `self.subtotal`. The equation
+defines the total for every order. In a formula, `o.total = 11`
+compares the total of one order with 11.
 
 The relation participants have distinct variable names even for a
 self relation. They may denote the same entity unless the predicate
@@ -483,9 +485,10 @@ context Loan {
 }
 ```
 
-- A bare equation defines an attribute declared by `T`. The first
-  equation above means `Borrower.bikeCount(p) = #p.bikes`. An inherited
-  attribute retains its original owner and definition (§2.12).
+- A bare equation defines an attribute declared by `T`. Use the
+  declaring classifier's [context](design-decisions/relational-language.md#rel-18-standalone-attribute-equations-require-a-context)
+  even for a single equation. An inherited attribute retains its
+  original owner and definition (§2.12).
 - An invariant applies to every instance of `T`, including subtype
   instances. It is equivalent to an invariant inside that class.
 - In both cases, `self` denotes the current instance. For `context
@@ -1289,13 +1292,13 @@ For example, `Person.graduatedIn` in `derivedFrom` identifies the relation
 owned by `Person`. The same rule applies to `specializes`, `subsets`,
 `redefines` and `inverseOf`.
 
-Use the same dot in the standalone language. In a definition head,
-resolve the entire name as a declaration reference. Use a bare member
-name when it is unique, otherwise qualify by the declaring classifier
-and, if necessary, its namespace. For example, `Person.age(p) = …`
-defines the attribute owned by `Person`. In a value expression,
-`Person.age` navigates from the classifier entity. The grammar position
-selects the reading. There is no separate qualification operator.
+Use the same dot in the standalone language. In a predicate head,
+resolve the entire name as a declaration reference. Qualify an
+ambiguous relation by its source classifier and, if necessary, its
+namespace. For an attribute, qualify the classifier in `context`
+when needed and keep the attribute name bare. In `context Person`
+an equation for `age` defines the age of each person. In a value
+expression, `Person.age` navigates from the classifier entity.
 
 In a navigation path, qualify a name through an import alias or a package
 in scope through `use`, including a package alias. An enumeration can
@@ -1571,12 +1574,14 @@ are themselves formulas. In `invariant balanced: subtotal + shippingCost
 preceding axiom.
 
 ```tonto
-ancestorCount(u) = #(u.parent+)
-childCount(u) = #u.children
+context OrganizationalUnit {
+    ancestorCount = #(parent+)
+    childCount = #children
+}
 ```
 
 Without the parentheses, the first equation continues into the second
-as `#u.parent + childCount(u) = #u.children`. When this reading fails
+as `#parent + childCount = #children`. When this reading fails
 to resolve or type-check, offer the parenthesized closure as a repair.
 
 | Written | Read as |
@@ -1710,7 +1715,8 @@ admit names in the positions specified by §3.3, including `types`.
 After checking declaration boundaries (§5.3), recognize a name
 followed by an argument list as an application (§3.5)
 before consuming its segments as navigation. In declaration position,
-an untyped name list followed by `iff` or `=` is a definition head
+an untyped name list followed by `iff` binds predicate parameters.
+In a context, a bare attribute name followed by `=` begins an equation
 (§2.5). Within an expression, `=` is equality. Check call arity after
 resolution. Structural predicates take one or two arguments. An auxiliary
 takes exactly its declared parameters. Resolve enumeration
@@ -3450,7 +3456,7 @@ models separately from the proposed syntax.
 | `parent + {self}` and `parent + { p: Person \| p != self }` | Union with a set literal and with a comprehension, respectively |
 | `invariant enabled: active` followed by `(peers) [*] -- knows -- [*] Person` | `active` is the Boolean attribute. `peers` names the next relation's end |
 | A closure ending an axiom, followed by a definition head with `iff`, a `let`, a `context` block or an attribute `name:` | Closure ends the axiom. The next one is separate |
-| `ancestorCount(u) = #(u.parent+)` followed by `childCount(u) = #u.children` | Two definitions. Without the parentheses, an error on `childCount(u)` that offers them |
+| `ancestorCount = #(parent+)` followed by `childCount = #children` in `context OrganizationalUnit` | Two equations. Without the parentheses, an error on `childCount` that offers them |
 | `context Order { invariant balanced: subtotal + shippingCost = total }` | One invariant over a sum |
 | Type or relation declaration followed by `= …` | Syntax error. Only an attribute takes a defining equation |
 | Attribute definition using `=` | Exact value definition with type and cardinality checks |
@@ -3709,9 +3715,11 @@ axioms. Allow the source locations to differ.
 | Standalone `Worker(p) iff some (p.employments + p.contracts)` in §7.6 | Search people, resolve the two ends on `Worker`, and read the asserted links before checking endpoints |
 | The tutorial roles `MultiBikeBorrower` and `StyleOnLoan` defined in a separate document | Both definitions supply a relational condition. Omit `role-without-relator` in both cases |
 | Two same-typed mediations with no shared order in a graphical editor | Moving their symbols leaves `material-cardinality-ambiguous` unchanged. An explicit definition can select the roles |
-| `total(o) = o.subtotal + o.shippingCost` and `context Order { total = subtotal + shippingCost }` in separate runs | Same definition as §2.4. Read its value with `o.total` |
-| An unqualified attribute head with two possible owners | `definition-target-ambiguous`. Qualify the head or supply a context |
-| `Person.age(p) = …` and `Person.age` in a value expression | Resolve the former on the owner and navigate the classifier entity in the latter |
+| `context Order { total = subtotal + shippingCost }` | Same definition as §2.4. Read its value with `o.total` |
+| `total(o) = o.subtotal + o.shippingCost` or `Order.total(o) = …` | Syntax error even with a unique owner. Use `context Order` |
+| `total = subtotal + shippingCost` at top level | Syntax error. An attribute equation needs a context |
+| Two classifiers declare `total` | `context Order` selects the declaration on Order |
+| `age` in an equation in `context Person` and `Person.age` in a value expression | Resolve the former on the owner and navigate the classifier entity in the latter |
 | `context BikeStyle { fleetSize = #instances }` with an existing numeric attribute | Count the bicycles of each style separately |
 | `context Employee { worksFor(e, o) iff … }` | The context selects the source. Both variables are bound. Reject `self` in the predicate |
 | Explicit participant types in a structural definition head | Syntax error. Infer them from the declaration. Require types in parameterized `let` declarations |

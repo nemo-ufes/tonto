@@ -662,9 +662,14 @@ MultiBikeBorrower(p) iff #p.loans > 1
 
 let stylesOf(p: Borrower) = p.bikes.style
 
-bikeCount(p) = #p.bikes
-styleCount(p) = #stylesOf(p)
-fleetSize(s) = #s.instances
+context Borrower {
+    bikeCount = #bikes
+    styleCount = #stylesOf(self)
+}
+
+context BikeStyle {
+    fleetSize = #instances
+}
 
 StyleOnLoan(s) iff
     some b: Bicycle | b in s.instances and some b.loan
@@ -694,18 +699,15 @@ It depends on how the axiom begins.
 - **For a relation**, nothing changes. Both participants already had
   names.
 
-A context saves repetition when several axioms concern the same type.
-This block can replace the equations for `bikeCount` and `styleCount`.
+Write each standalone attribute equation in the context of the type
+that declares the attribute, even when there is only one equation.
+In `context Borrower`, `bikes` means `self.bikes`. For Ana, the first
+equation counts her bicycles and the second passes Ana to `stylesOf`.
+Read the results with `Ana.bikeCount` and `Ana.styleCount`.
 
-```tonto
-context Borrower {
-    bikeCount = #bikes
-    styleCount = #bikes.style
-}
-```
-
-If another class also declares a `bikeCount`, write
-`Borrower.bikeCount(p) = #p.bikes` to say which one you mean.
+In `context BikeStyle`, `self` can be MountainBike. The equation
+counts `MountainBike.instances`, the bicycles of that style.
+Read the result with `MountainBike.fleetSize`.
 
 ### Give a calculation a name
 
