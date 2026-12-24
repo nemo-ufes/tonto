@@ -5,12 +5,12 @@ export interface Location { source: string; line: number; column: number }
 export interface StateDiagnostic extends Location { code: string; message: string }
 
 export class StateError extends Error {
-    constructor(readonly diagnostic: StateDiagnostic) { super(diagnostic.message); }
+    constructor(readonly diagnostic: StateDiagnostic, readonly related: StateDiagnostic[] = []) { super(diagnostic.message); }
 }
 
-export function fail(at: Location, code: string, message: string): never {
-    const { source, line, column } = at;
-    throw new StateError({ source, line, column, code, message });
+export function fail(at: Location, code: string, message: string, previous?: Location): never {
+    const diagnostic = ({ source, line, column }: Location) => ({ source, line, column, code, message });
+    throw new StateError(diagnostic(at), previous ? [diagnostic(previous)] : []);
 }
 
 interface Token extends Location { text: string; offset: number }
@@ -56,6 +56,7 @@ export interface Definition {
     kind: 'type' | 'attribute' | 'invariant' | 'relation';
     owner?: string;
     name: string;
+    unnamed?: boolean;
     parameter?: string;
     second?: string;
     /** The value that an equation gives to an end of the owner. */
@@ -498,7 +499,7 @@ class Reader {
         const name = this.peek() === ':' ? undefined : this.name();
         this.expect(':');
         const start = this.index, body = this.expression();
-        this.define({ at, kind: 'invariant', owner, name: name ?? `Invariant "${this.written(start)}"`, body });
+        this.define({ at, kind: 'invariant', owner, unnamed: !name, name: name ?? `Invariant "${this.written(start)}"`, body });
         this.omit(at);
     }
 
@@ -721,8 +722,8 @@ class Reader {
     }
 }
 
-export function parseInput(source: 'ontology' | 'state' | 'axioms', text: string): Input {
-    return new Reader(source, text).document(source);
+export function parseInput(source: 'ontology' | 'state' | 'axioms', text: string, label: string = source): Input {
+    return new Reader(label, text).document(source);
 }
 
 export function parseQuery(text: string, index: number): Expression {

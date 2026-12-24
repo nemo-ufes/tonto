@@ -86,12 +86,67 @@ describe('the fleet in instances-extension §1', () => {
             ['borrows iff some loans', 'definition-target-unresolved'],
             ['lends(p, b) iff b in p.bikes', 'definition-target-unresolved'],
             ['borrows(p, p) iff p in p.bikes', 'relation-participant-repeated'],
-            [axioms + '\nBorrower iff no loans', 'definition-duplicate'],
             // Each of these reads like a fact about one entity and would define every one.
             ['borrows(Person, b) iff b in Person.bikes', 'parameter-names-declaration'],
             ['borrows(p, Bicycle) iff Bicycle in p.bikes', 'parameter-names-declaration']
         ])('rejects %s', async (axioms, code) => {
             await invalid({ ontology: structural, axioms }, code);
+        });
+    });
+
+    describe('several documents of axioms', () => {
+        const structural = ontology.replace('iff some loans', '').replace(' = #instances', '');
+        const documents = (...texts: string[]) => texts.map((text, i) => ({ source: `${'ab'[i]}.axioms`, text }));
+        const places = async (change: Partial<StateRequest>) => (await evaluateState({ ontology: structural, state, ...change }))
+            .diagnostics.map(d => [d.code, d.source, d.line]);
+
+        test('contribute to one ontology, whatever their order', async () => {
+            const [borrower, size] = ['axioms lending of fleet\nBorrower iff some loans', 'context BikeStyle { fleetSize = #instances }'];
+            for (const axioms of [documents(borrower, size), documents(size, borrower)]) {
+                expect(await results({ ontology: structural, axioms })).toEqual(expected);
+            }
+        });
+
+        test.each([
+            ['Borrower iff some loans', '\nBorrower iff no loans'],
+            ['context BikeStyle { fleetSize = #instances }', '\ncontext BikeStyle { fleetSize = 7 }'],
+            ['borrows(p, b) iff b in p.loans.bike', '\ncontext Person { bikes = loans.bike }'],
+            ['context Bicycle { borrower = loan.borrower }', '\ncontext Person { bikes = loans.bike }']
+        ])('two definitions are reported at both places: %s', async (first, second) => {
+            const code = 'definition-duplicate';
+            expect(await places({ axioms: documents(first, second) })).toEqual([[code, 'b.axioms', 2], [code, 'a.axioms', 1]]);
+            expect(await places({ axioms: first + second })).toEqual([[code, 'axioms', 2], [code, 'axioms', 1]]);
+        });
+
+        test('so is a second definition of what the ontology defines', async () => {
+            const found = await places({ ontology, axioms: documents('Borrower iff no loans') });
+            expect(found).toEqual([['definition-duplicate', 'a.axioms', 1], ['definition-duplicate', 'ontology', 24]]);
+        });
+
+        test('two invariants of one classifier, or of none, need distinct names', async () => {
+            const code = 'invariant-name-duplicate', axioms = 'Borrower iff some loans\n';
+            const named = (owner: string) => `context ${owner} { invariant a: true = true }`;
+            expect(await places({ axioms: documents(axioms + named('Person'), named('Person')) })).toEqual([[code, 'b.axioms', 1], [code, 'a.axioms', 2]]);
+            expect(await places({ axioms: axioms + 'invariant a: true = true\ninvariant a: true = true' })).toEqual([[code, 'axioms', 3], [code, 'axioms', 2]]);
+            // A subtype, the top level and an invariant without a name are apart.
+            const apart = [named('Person'), named('Borrower'), named('Loan'), 'invariant a: true = true',
+                'invariant: true = true', 'invariant: true = true'].join('\n');
+            expect(await places({ ontology, axioms: apart })).toEqual([]);
+        });
+
+        test('each has its own auxiliaries and header', async () => {
+            const few = 'let few(p: Person) iff #p.loans < 2';
+            expect(await places({ ontology, axioms: documents(few + '\ninvariant: all p: Person | few(p)', few) })).toEqual([]);
+            expect(await places({ axioms: documents(few, 'invariant: all p: Person | few(p)') })).toEqual([['predicate-unresolved', 'b.axioms', 1]]);
+            expect(await places({ axioms: documents('axioms x of fleet', '\naxioms y of store') })).toEqual([['wrong-ontology', 'b.axioms', 2]]);
+        });
+
+        test('none can name an individual of the state, even one from a file named like it', async () => {
+            const text = 'invariant: no Bo.bikes';
+            expect(await results({ queries: ['no Bo.bikes'] })).toEqual(['true']);
+            for (const source of ['state', 'query 1', 'history[0]']) {
+                expect(await places({ ontology, axioms: [{ source, text }] })).toEqual([['navigation-end-unresolved', source, 1]]);
+            }
         });
     });
 

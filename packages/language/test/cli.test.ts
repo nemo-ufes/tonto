@@ -52,6 +52,15 @@ describe('the command-line interface', () => {
         ] });
         expect((await tonto(...args)).out).toBe('State valid.\n');
         expect((await tonto(...args, '--bad-option')).code).toBe(2);
+        const more = join(dir, 'more.axioms');
+        writeFileSync(more, 'invariant alone: #Person.instances = 1\n\ninvariant populated: some Person.instances');
+        const repeated = await tonto(...args, '--axioms=' + more);
+        expect(repeated.code).toBe(1);
+        expect(repeated.err).toContain(more + ':3:1 [invariant-name-duplicate]');
+        expect(repeated.err).toContain(axioms + ':1:1 [invariant-name-duplicate]');
+        writeFileSync(more, 'invariant alone: #Person.instances = 1');
+        expect((await tonto(...args, '--axioms=' + more)).out).toBe('State valid.\n');
+        expect((await tonto(...args, '--axioms=')).code).toBe(2);
         writeFileSync(state, 'state S of people {\n Person(nobody)\n}');
         const invalid = await tonto(...args, '--query=Person.instances');
         expect(invalid.code).toBe(1);

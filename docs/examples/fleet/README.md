@@ -189,7 +189,8 @@ the missing classification without guessing which one applies.
 ## Scope of the preview
 
 The command reads one self-contained ontology, one complete standalone
-state and an optional axioms file. With `--at`, a simulator history
+state and any number of axioms files. Repeat `--axioms` for each file. Each
+keeps its own top-level `let` bindings. With `--at`, a simulator history
 supplies the population. The file suffixes here are examples.
 Only `evaluate` reads the proposed syntax. The editor, `check` and the
 publication tools still use the structural language.

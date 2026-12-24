@@ -82,8 +82,9 @@ export class Schema {
     readonly helpers: Helpers[];
     readonly constraints: { source: Constraint; slots: Slot[] }[] = [];
 
-    constructor(model: Model, ontology: Input, state: Input, axioms: Input) {
-        this.helpers = [...ontology.helpers, ...axioms.helpers];
+    constructor(model: Model, ontology: Input, state: Input, axioms: Input[]) {
+        const documents = [ontology, ...axioms];
+        this.helpers = documents.flatMap(d => d.helpers);
         for (const input of [ontology, state]) {
             for (const token of [...input.classifiers, ...input.individuals]) {
                 if (this.locations.has(token.text)) fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`);
@@ -124,7 +125,8 @@ export class Schema {
         }
         this.completeHierarchy();
         this.historicalRoles();
-        for (const def of [...ontology.definitions, ...axioms.definitions]) {
+        const named = new Map<string, Location>();
+        for (const def of documents.flatMap(d => d.definitions)) {
             const { at, owner, name } = def;
             if (owner) this.classifier(at, owner);
             // `worksFor(Ana, Acme) iff …` binds variables of those names and
@@ -146,29 +148,36 @@ export class Schema {
                 }
                 if (this.lineage.get(type.name)!.size === 1) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
                 const previous = this.definitions.get(name), grounds = previous && this.historical.get(previous);
-                if (previous && !grounds) fail(at, 'definition-duplicate', `Two definitions of ${name}.`);
+                if (previous && !grounds) fail(at, 'definition-duplicate', `Two definitions of ${name}.`, previous.at);
                 if (grounds) this.founded.set(def, grounds);
                 this.definitions.set(name, def);
             } else if (def.kind === 'relation') {
                 const slot = this.association(at, name, owner, 'definition-target');
                 this.definable(slot, at);
-                if (slot.forward.predicate) fail(at, 'definition-duplicate', `${name} already has a definition.`);
+                if (slot.forward.predicate) fail(at, 'definition-duplicate', `${name} already has a definition.`, slot.forward.predicate.at);
                 slot.forward.predicate = slot === slot.forward ? def : { ...def, parameter: def.second, second: def.parameter };
             } else if (def.kind === 'attribute' && !this.slots.some(s => !s.relation && s.name === name && s.owner === owner)) {
                 const slot = this.ownedEnd(at, owner!, name);
                 this.definable(slot, at);
-                if (slot.forward.predicate) fail(at, 'definition-duplicate', `The association of ${owner}.${name} already has a definition.`);
+                if (slot.forward.predicate) fail(at, 'definition-duplicate', `The association of ${owner}.${name} already has a definition.`, slot.forward.predicate.at);
                 slot.forward.predicate = this.endPredicate(def, slot);
             } else if (def.kind === 'attribute') {
                 const slot = this.slots.find(s => !s.relation && s.name === name && s.owner === owner)!;
                 if (slot.ordered) fail(at, 'ordered-attribute-definition',
                     `An equation for ${name} supplies a set. Supply its ordered values directly.`);
-                if (slot.equation) fail(at, 'definition-duplicate', `Two equations for ${name}.`);
+                if (slot.equation) fail(at, 'definition-duplicate', `Two equations for ${name}.`, slot.equation.at);
                 slot.equation = def;
-            } else this.invariants.push(def);
+            } else {
+                if (!def.unnamed) {
+                    const key = owner ? owner + '.' + name : name;
+                    if (named.has(key)) fail(at, 'invariant-name-duplicate', `Two invariants named ${key}.`, named.get(key));
+                    named.set(key, at);
+                }
+                this.invariants.push(def);
+            }
         }
         this.resolveSpecializations();
-        for (const source of [...ontology.constraints, ...axioms.constraints]) {
+        for (const source of documents.flatMap(d => d.constraints)) {
             this.constraints.push({ source, slots: this.constrained(source) });
         }
         for (const slot of this.relations) {
@@ -484,10 +493,10 @@ export class Schema {
         return forward;
     }
 
-    /** An axiom cannot name the individuals of one state. */
+    /** An axiom cannot name the individuals of one state. A query and a step of a history can. */
     private visible(at: Location, name: string): Location | undefined {
         const location = this.locations.get(name);
-        return location?.source === 'state' && ['ontology', 'axioms'].includes(at.source) ? undefined : location;
+        return location?.source === 'state' && /^(ontology|axioms)/.test(at.source) ? undefined : location;
     }
 
     entity(at: Location, name: string, code = 'unresolved-reference'): Location {
@@ -559,7 +568,7 @@ async function link(text: string, stateLine = Infinity): Promise<Model> {
     return doc.parseResult.value;
 }
 
-export async function schemaFor(ontology: Input, state: Input, axioms: Input): Promise<Schema> {
+export async function schemaFor(ontology: Input, state: Input, axioms: Input[]): Promise<Schema> {
     // A state-local declaration must never repair an unbound ontology name.
     let model = await link(ontology.structure);
     if (state.classifiers.length) {

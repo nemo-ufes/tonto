@@ -8,10 +8,16 @@ import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { schemaFor, type Founding, type Schema, type Slot } from './schema.js';
 import { fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Location, type StateDiagnostic } from './syntax.js';
 
+export interface AxiomDocument {
+    source: string;
+    text: string;
+}
+
 export interface StateRequest {
     ontology: string;
     state: string;
-    axioms?: string;
+    /** A single anonymous document, or separately scoped documents with diagnostic labels. */
+    axioms?: string | readonly AxiomDocument[];
     queries?: readonly string[];
 }
 
@@ -652,13 +658,22 @@ export function evaluateHistory(request: HistoryRequest): Promise<StateResult> {
 async function evaluateInput(request: StateRequest | HistoryRequest): Promise<StateResult> {
     let notices: Pick<StateResult, 'warnings'> = {};
     let instant: number | undefined;
-    const report = (d: StateDiagnostic) => instant === undefined ? d : { ...d, message: `At position ${instant}: ${d.message}` };
+    const files = new Map<string, string>();
+    const report = (d: StateDiagnostic) => ({ ...d, source: files.get(d.source) ?? d.source,
+        message: instant === undefined ? d.message : `At position ${instant}: ${d.message}` });
     try {
         const ontology = parseInput('ontology', request.ontology);
-        const axioms = parseInput('axioms', request.axioms ?? '');
-        if (axioms.header && axioms.ontology !== ontology.ontology) {
-            fail(axioms.header, 'wrong-ontology', `Expected axioms of ${ontology.ontology}, found axioms of ${axioms.ontology}.`);
-        }
+        const documents = typeof request.axioms === 'string' ? [{ source: 'axioms', text: request.axioms }] : request.axioms ?? [];
+        const axioms = documents.map(({ source, text }, i) => {
+            // A file named "state" must not get the state's visibility.
+            const label = `axioms ${i + 1}`;
+            files.set(label, source);
+            const input = parseInput('axioms', text, label);
+            if (input.header && input.ontology !== ontology.ontology) {
+                fail(input.header, 'wrong-ontology', `Expected axioms of ${ontology.ontology}, found axioms of ${input.ontology}.`);
+            }
+            return input;
+        });
         const state = 'state' in request ? parseInput('state', request.state)
             : historyDeclarations(ontology.ontology, request.history, request.position);
         if ('state' in request && state.ontology !== ontology.ontology) {
@@ -669,7 +684,7 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
         if (warnings.length) notices = { warnings };
         const plans = endpointPlans(schema);
         const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history) : undefined;
-        const facts = [...ontology.facts, ...axioms.facts, ...state.facts];
+        const facts = [...ontology.facts, ...axioms.flatMap(a => a.facts), ...state.facts];
         const last = 'position' in request ? request.position : 0;
         let evaluator!: Evaluator;
         for (let i = 0; i <= last; i++) {
@@ -696,7 +711,7 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
         if (doubts.length) notices = { warnings: [...warnings, ...doubts] };
         return { diagnostics: [], answers, ...notices };
     } catch (error) {
-        if (error instanceof StateError) return { diagnostics: [report(error.diagnostic)], answers: [], ...notices };
+        if (error instanceof StateError) return { diagnostics: [error.diagnostic, ...error.related].map(report), answers: [], ...notices };
         throw error;
     }
 }
