@@ -28,6 +28,11 @@ Follow the commitment and claim to their bearers and counterparties.
 Both paths reach the same two people. The agreement takes the union of
 its pairs' partners, so each person counts once.
 
+The command also prints three hints. Each concerns a multiplicity that is
+stricter than what the definitions give. For instance, a pair has two
+partners, although its four paths could reach up to four people. The
+state is checked against the stricter one.
+
 Why does `sale.partners` work too? The complete generalization set
 says that every economic relator is a pair or an agreement. Both
 specifics redefine `partners` with a computed end. Together they

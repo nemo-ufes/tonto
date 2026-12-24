@@ -147,9 +147,11 @@ parthood alone cannot say that everyone participating in a relay ran a leg.
 explicit definition can select participant roles but cannot dispense
 with a required common witness. Nor can a historical role admit someone
 without a founding event. `definition-exceeds-ground` reports either case
-on a state. The evaluator preview checks both, for a material relation
-only when its ground is a relator. How to establish dependence on aspect
-values alone remains open.
+on a state. The evaluator preview checks both, for relators and for
+extrinsic modes. For a comparison without a definition it compares the
+values of the named aspects, if each endpoint has one of each and no
+value is absent. How to establish dependence on aspect values alone
+remains open.
 
 [Grounding](../relational-extension.md#27-grounding-and-elaboration-with-derivedfrom) · [Comparatives](../relational-extension.md#274-comparative-relation) · [Relay](../relational-extension.md#78-who-ran-in-a-relay)
 
@@ -556,7 +558,7 @@ definition heads. Symmetry, transitivity and similar properties get no
 keywords. `supervisor != self` is already short. A way to record that a
 reported situation is intended remains open. The evaluator preview checks
 all three on a state, as the [surgery example](../examples/surgery/README.md)
-shows. It does not give the hint `unique-restates-multiplicity`.
+shows, and gives the hint `unique-restates-multiplicity`.
 
 [Constraints on ends and attributes](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Closure](../relational-extension.md#4-relational-closure-operators) · [REL-19](#rel-19-exactly-one)
 
@@ -735,7 +737,7 @@ Two later cases follow the same reasoning.
   `closed` still wins, and the message offers `LoanStatus.closed`. A
   literal comes before classifiers and individuals. An individual named
   `electric` would otherwise break `powertrain = electric`. The preview
-  has no enumerations yet.
+  applies this rule.
 - **Members of a narrower type.** `Truck(self) implies payload > 0` does
   not find the payload of a truck. The author writes `self.payload`. If the
   test changed which names are visible, adding it could silently change
@@ -805,9 +807,9 @@ be simpler to state and would reject it. We kept the weaker rule because
 `=` compares whole sets everywhere else.
 [REL-38](#rel-38-absence-satisfies-an-inequality) warns, and still
 evaluates, when that result is what absence alone produces. The evaluator
-preview performs the presence check, but gives neither the hint
-`presence-test-redundant`, nor `definition-multiplicity-narrower` for a
-divisor that may be zero, nor `inequality-holds-when-absent`.
+preview performs the presence check and gives these hints and warnings.
+Where each of two conjuncts makes the other redundant, it reports the
+second.
 
 [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [Composing guarantees](../relational-extension.md#827-composing-typing-guarantees) · [REL-12](#rel-12-order-independent-refinement-in-conjunctions)
 
@@ -1063,8 +1065,9 @@ on ordinary set algebra.
 every loan that states no currency. A definition classifies those loans,
 and the message says so. A guard such as `some currency and`, or the weak
 reading written out, suppresses the warning. Both sides absent remains
-`operand-may-be-absent`. The evaluator preview does not give this warning
-yet.
+`operand-may-be-absent`. The evaluator preview gives this warning. For an
+auxiliary it depends on the arguments, so an auxiliary that nothing uses
+gets none.
 
 [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [REL-29](#rel-29-an-operand-must-be-present) · [REL-34](#rel-34-not-in)
 
@@ -1098,11 +1101,11 @@ that, and would hide the choice between `a != b` and `a != b implies`
 under `all`.
 
 **Consequence.** `all a, b in staff | a != b implies F` and
-`no a, b in staff | a != b and F` need no hint. A top-level `a != b`
-under `all` still does. `s: Surgeon, c: SurgicalCase` is a different
+`no a, b in staff | a != b and F` need no hint, whatever else the
+antecedent requires. A top-level `a != b` under `all` still does. `s: Surgeon, c: SurgicalCase` is a different
 pair of domains. The checker does not prove that two different
 expressions denote the same set, and it does not search for a formula
-equivalent to the exclusion. The evaluator preview does not give these
-hints yet.
+equivalent to the exclusion. The evaluator preview gives these hints, also
+for a query.
 
 [Quantification](../relational-extension.md#6-typed-comprehension-and-quantification) · [REL-27](#rel-27-several-variables-and-fewer-parentheses)

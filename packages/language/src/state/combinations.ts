@@ -1,0 +1,57 @@
+import type { Notify } from './notices.js';
+import type { Expression } from './syntax.js';
+
+/** One text for formulas that differ only in the order of the operands of `=` and `!=`. */
+function canonical(expr: Expression, names: ReadonlyMap<string, string> = new Map()): string {
+    const rename = (name = '') => names.get(name) ?? name;
+    const args = expr.args.map(arg => canonical(arg, names));
+    if (expr.op === '=' || expr.op === '!=') args.sort();
+    const domains = expr.domains?.map(d => `${d.names.map(n => n.text)}:${d.type ?? canonical(d.values!, names)}`) ?? [];
+    const name = ['atom', 'predicate', 'filter'].includes(expr.op) ? rename(expr.name) : expr.name ?? '';
+    return `${expr.op} ${name}${expr.closure ?? ''}(${[...domains, ...args].join('; ')})`;
+}
+
+const conjuncts = (expr: Expression): Expression[] => expr.op === 'and' ? expr.args.flatMap(conjuncts) : [expr];
+
+const pair = (a: string, b: string) => [a, b].sort().join(' ');
+
+/** The two names that `a != b` or `not (a = b)` keeps apart. */
+function exclusion(expr: Expression): string | undefined {
+    const comparison = expr.op === 'not' && expr.args[0].op === '=' ? expr.args[0] : expr.op === '!=' ? expr : undefined;
+    const [a, b] = comparison?.args ?? [];
+    return a?.op === 'atom' && b.op === 'atom' ? pair(a.name!, b.name!) : undefined;
+}
+
+/**
+ * `all a, b in staff | F` reads as being about two members, but it also tests
+ * each one with itself (relational-extension.md, 6). `some` has the same
+ * combinations as its nested form, which nobody misreads. `pathOf` gives
+ * `staff` and `self.staff` one name.
+ */
+export function checkCombinations({ at, name, domains, args: [body] }: Expression, pathOf: (expr: Expression) => string | undefined, notify: Notify): void {
+    if (name === 'some') return;
+    const groups = new Map<string, string[]>();
+    for (const { type, values, names } of domains!) {
+        const domain = type ? ': ' + type : pathOf(values!) ?? canonical(values!);
+        groups.set(domain, [...groups.get(domain) ?? [], ...names.map(n => n.text)]);
+    }
+    const shared = [...groups.values()].filter(names => names.length > 1);
+    if (!shared.length) return;
+    const tested = name !== 'all' ? conjuncts(body) : body.op === 'implies' ? conjuncts(body.args[0]) : [];
+    const apart = new Set(tested.map(exclusion));
+    const missing = shared.flatMap(names => names.flatMap((a, i) => names.slice(i + 1).filter(b => !apart.has(pair(a, b))).map(b => [a, b])));
+    if (missing.length) {
+        const names = [...new Set(missing.flat())], test = missing.map(p => p.join(' != ')).join(' and ');
+        const advice = name === 'all' ? `To leave that out, write "${test} implies (…)".`
+            : name === 'no' ? `To leave that out, write "${test} and (…)".` : 'That counts as a combination.';
+        notify('hint', at, 'quantifier-includes-diagonal',
+            `${names.slice(0, -1).join(', ')} and ${names.at(-1)} have the same domain, so "${name}" also tests a value paired with itself. ${advice}`);
+        return;
+    }
+    const bound = [...groups.values()].flat();
+    if (name !== 'one' || bound.length !== 2) return;
+    const [a, b] = bound, rest = tested.filter(c => !exclusion(c));
+    const read = (names?: ReadonlyMap<string, string>) => rest.map(c => canonical(c, names)).sort().join();
+    if (read() === read(new Map([[a, b], [b, a]]))) notify('hint', at, 'one-counts-ordered-pairs',
+        `Exchanging ${a} and ${b} gives another combination that satisfies this, so "one" never holds. It counts ordered pairs.`);
+}

@@ -1,3 +1,5 @@
+import { checkCombinations } from './combinations.js';
+import type { Notify, Severity } from './notices.js';
 import { calculate, compareNumbers } from './numbers.js';
 import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
 import { fail, type Auxiliary, type Domain, type Expression, type Location, type Parameter } from './syntax.js';
@@ -31,6 +33,10 @@ export interface Values {
     alternatives: Receiver[];
     single: boolean;
     lack?: Lack;
+    /** Why it has a value, where a multiplicity or a test ensures one. */
+    given?: string;
+    /** An argument that a body can count on, though a use of it need not supply one. */
+    assumed?: boolean;
     // Value known independently of the population (for constant divisors).
     constant?: boolean;
     // A count of a path that is present, which can therefore be a divisor.
@@ -42,7 +48,20 @@ export interface Values {
     candidate?: string;
 }
 
-export type Report = (at: Location, code: string, message: string, lack?: Lack) => void;
+export interface Report {
+    (at: Location, code: string, message: string, lack?: Lack): void;
+    /** Takes what leaves an expression usable. */
+    readonly notify?: Notify;
+    /** The type or relation whose extension is being computed. */
+    readonly defines?: string;
+}
+
+/** The same report, passing on only findings of one severity. */
+function only(severity: Severity, report: Report, problem: Report = report): Report {
+    const { notify, defines } = report;
+    return Object.assign(((...args) => problem(...args)) satisfies Report,
+        { defines, notify: notify && ((...[found, ...rest]: Parameters<Notify>) => { if (found === severity) notify(found, ...rest); }) });
+}
 
 /** In an axiom the first problem ends the evaluation. */
 export const strict: Report = (at, code, message) => fail(at, code, message);
@@ -328,7 +347,9 @@ function* assignments(domains: Domain[], scope: Scope, facts: Facts, report: Rep
     yield* bind(0, scope, within, exists, element);
 }
 
-function quantify({ at, name, domains, args: [body] }: Expression, scope: Scope, facts: Facts, report: Report): boolean {
+function quantify(expr: Expression, scope: Scope, facts: Facts, report: Report): boolean {
+    const { at, name, domains, args: [body] } = expr;
+    if (report.notify) checkCombinations(expr, e => pathOf(e, scope), report.notify);
     let met = 0, failed = 0;
     for (const { exists, ...context } of assignments(domains!, scope, facts, report)) {
         const holds = formula(body.at, evaluate(body, context.scope, context.facts, report), report);
@@ -363,25 +384,25 @@ const silent: Report = () => {};
 /**
  * Check a `let` for names and types where it is written, even if nothing uses
  * it. Absent operands are reported where it is used, since a test there may
- * exclude them.
+ * exclude them. Hints concern the text itself, so they are given here alone.
  */
-export function checkAuxiliary({ parameters = [], formula: isFormula, body }: Auxiliary, scope: Scope, facts: Facts = new Set()): void {
+export function checkAuxiliary({ parameters = [], formula: isFormula, body }: Auxiliary, scope: Scope, facts: Facts, report: Report): void {
     const typical = parameters.map(p => [p.name, scope.typical(p)] as const);
     const inner = typical.reduce((s, [name, value]) => s.bind(name, name.text, value), scope);
     const known = new Set([...facts, ...typical.flatMap(([, value]) => value.kind === 'entity' ? scope.guaranteed(value) : [])]);
-    const result = evaluate(body, inner, known, silent);
+    const result = evaluate(body, inner, known, only('hint', report, silent));
     if (isFormula) formula(body.at, result, silent);
     else collection(body.at, result);
 }
 
-function checkArguments({ at, name, args }: Expression, { parameters = [] }: Helper, scope: Scope, facts: Facts): void {
+function checkArguments({ at, name, args }: Expression, { parameters = [] }: Helper, scope: Scope, facts: Facts, report: Report): void {
     if (args.length !== parameters.length) {
         const expected = parameters.map(p => `${p.name.text}: ${p.type}`).join(', ');
         fail(at, 'auxiliary-arity-mismatch', `${name} takes ${expected ? `(${expected})` : 'no arguments'}.`);
     }
     for (const [i, { name: parameter, type }] of parameters.entries()) {
         // Nothing requires a value here. The body says what it needs.
-        const value = collection(args[i].at, evaluate(args[i], scope, facts, silent));
+        const value = collection(args[i].at, evaluate(args[i], scope, facts, only('hint', report, silent)));
         if (!value.single) fail(args[i].at, 'operand-may-be-multivalued', `${name} expects a single ${parameter.text}.`);
         conform(args[i].at, value, scope.typical(parameters[i]), `The argument ${parameter.text} of ${name} requires ${type}.`);
     }
@@ -441,7 +462,7 @@ const uniform = ['set', 'else', '+', '-', '&'];
 const names = (expr: Expression): Expression[] => expr.op === 'atom' ? [expr] : uniform.includes(expr.op) ? expr.args.flatMap(names) : [];
 
 /** Two operands of one type, of which either can say what a bare literal in the other means. */
-function operands([a, b]: Expression[], scope: Scope, present: Facts, report: Report): [Result, Result] {
+export function operands([a, b]: Expression[], scope: Scope, present: Facts, report: Report): [Result, Result] {
     const read = (expr: Expression, expected?: Kind) => evaluate(expr, scope, present, report, expected);
     const kind = (result: Result) => typeof result !== 'boolean' && result.kind.startsWith('enum ') ? result.kind : undefined;
     const last = names(a).some(e => isFree(e.name!, scope)) && !names(b).some(e => isFree(e.name!, scope));
@@ -455,17 +476,47 @@ function operands([a, b]: Expression[], scope: Scope, present: Facts, report: Re
     return last ? [second, first] : [first, second];
 }
 
+// Conjuncts can be read in either order, so the left one can rely on a test
+// in the right one. A test that only a later one repeats is not redundant,
+// or `some a and some a` would lose both.
+const later = 'later ';
+const adding = (facts: Facts, further: Iterable<string>): Facts =>
+    new Set([...facts, ...[...further].filter(f => !facts.has(f)).flatMap(f => [f, later + f])]);
+
+/** A path as its author could write it. */
+const spoken = (path?: string) => path?.replace(/\?([^\s@]+)@\d+-\d+/g, '$1').replace(/let ([^\s@#]+)[@#][^\]]*/g, '$1').replace(/^self\./, '');
+
+/** `some P`, `no P` or `P else F` where P has a value whatever the state (relational-extension.md, 8.4.3). */
+function checkPresence({ at, op, args: [tested] }: Expression, value: Values, scope: Scope, present: Facts, report: Report): void {
+    if (value.lack || value.assumed || !report.notify) return;
+    const earlier = [...present].filter(f => !f.startsWith(later) && !present.has(later + f));
+    if (earlier.length < present.size && collection(at, evaluate(tested, scope, new Set(earlier), silent)).lack) return;
+    report.notify('hint', at, 'presence-test-redundant', `${spoken(value.path) ?? 'This'} always has a value here` +
+        `${value.given ? `, because ${value.given}` : ''}. ${op === 'else' ? 'The default never applies.' : `The test with "${op}" is always ${op === 'some'}.`}`);
+}
+
+/** Absence is not a value, and it satisfies an inequality (relational-extension.md, 8.4.3). */
+function checkInequality(at: Location, left: Values, right: Values, { notify, defines }: Report): void {
+    const { path, lack } = left.lack ? left : right;
+    if (!notify || !lack || left.lack && right.lack) return;
+    const optional = spoken(path) ?? 'the optional side';
+    notify('warning', at, 'inequality-holds-when-absent', `${path ? optional : 'One side'} may be absent, because ${lack.reason}. The inequality holds then` +
+        `${defines ? `, which adds whatever has no value to ${defines}` : ''}. ` +
+        `Write "some ${optional} and …" to require a value, or "no ${optional} or …" to say that there need not be one.`);
+}
+
 /** `present` holds the paths that the enclosing formula or type guarantees. */
 export function evaluate(expr: Expression, scope: Scope, present: Facts, report: Report, expected?: Kind): Result {
     const { at, op, name } = expr;
-    const known = (value: Values): Values => value.path && present.has(value.path) ? { ...value, lack: undefined } : value;
+    const known = (value: Values): Values => value.lack && value.path && present.has(value.path)
+        ? { ...value, lack: undefined, given: 'a test or a type already ensures it' } : value;
     if (op === 'and' || op === 'or' || op === 'implies' || op === 'iff') {
         // Each operand matters only where the other leaves the result open.
         // Both sides of `iff` matter whatever the other one is.
         const [p, q] = expr.args.map(arg => guarantees(arg, scope));
         const left = op === 'iff' ? [] : op === 'or' ? p.whenFalse : p.whenTrue;
         const right = op === 'iff' ? [] : op === 'and' ? q.whenTrue : q.whenFalse;
-        const a = formula(at, evaluate(expr.args[0], scope, new Set([...present, ...right]), report), report);
+        const a = formula(at, evaluate(expr.args[0], scope, adding(present, right), report), report);
         const b = formula(at, evaluate(expr.args[1], scope, new Set([...present, ...left]), report), report);
         return op === 'and' ? a && b : op === 'or' ? a || b : op === 'implies' ? !a || b : a === b;
     }
@@ -476,16 +527,17 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const [body, use] = expr.args;
         const auxiliary = { at, name: name!, parameters: expr.parameters, formula: op === 'let iff', body };
         const inner = scope.define(auxiliary);
-        checkAuxiliary(auxiliary, scope, present);
+        checkAuxiliary(auxiliary, scope, present, report);
         return evaluate(use, inner, present, report);
     }
     if (op === 'atom' || op === 'predicate') {
         scope.inspect?.(at);
         const local = scope.local(name!);
-        if (isHelper(local)) checkArguments(expr, local, scope, present);
+        if (isHelper(local)) checkArguments(expr, local, scope, present, report);
         const expansion = op === 'atom' ? local : call(expr, scope);
-        if (expansion) return evaluate(expansion.body, expansion.scope, present, report);
+        if (expansion) return evaluate(expansion.body, expansion.scope, present, only('warning', report));
     }
+    if (op === 'not' && expr.args[0].op === '=') return evaluate({ ...expr.args[0], op: '!=', name: '=' }, scope, present, report);
     const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0].name! : undefined;
     const literal = head && isFree(head, scope) ? scope.literal(at, head, name!) : undefined;
     if (literal) return literal;
@@ -530,6 +582,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     }
     if (op === '-' && !right) return arithmetic(at, op, { ...values('number', ['0'], [], true), constant: true }, left, present, report);
     if (op === '#') return { ...values('number', [String(left.items.size)], [], true), path: counted(left.path), nonzero: !left.lack };
+    if (op === 'some' || op === 'no' || op === 'else') checkPresence(expr, left, scope, present, report);
     if (op === 'some') return left.items.size > 0;
     if (op === 'no') return left.items.size === 0;
     if (op === 'one') return left.items.size === 1;
@@ -557,10 +610,11 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         // `{}` is written to say that there is no value.
         const compared = op !== 'subsets' && left.kind !== 'empty' && right.kind !== 'empty' && left.single && right.single;
         if (compared && left.lack && right.lack && !(left.path && right.path && present.has(either(left.path, right.path)))) {
-            report(at, 'operand-may-be-absent', `Both sides of "${op}" may be absent, because ${left.lack.reason}` +
+            report(at, 'operand-may-be-absent', `Both sides of "${name ?? op}" may be absent, because ${left.lack.reason}` +
                 `${left.lack.reason === right.lack.reason ? '' : ` and ${right.lack.reason}`}. ` +
                 'Two absent values are equal. Add "some … and" to exclude that, or "(no … and no …) or" to include it.');
         }
+        if (compared && op === '!=') checkInequality(at, left, right, report);
         return op === 'subsets' ? included : op === '=' ? equal : !equal;
     }
     if (['>', '<', '>=', '<='].includes(op)) {

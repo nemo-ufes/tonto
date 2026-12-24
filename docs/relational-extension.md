@@ -2396,8 +2396,10 @@ unordered pair.
 
 Suppress the hint when the body already keeps `(x, x)` out of the
 combinations being tested. Under `all`, that is a top-level implication
-whose antecedent is `a != b` or `not (a = b)`. Under `no`, it is a
-top-level conjunct of that form. A top-level `a != b` under `all` does
+whose antecedent is `a != b` or `not (a = b)`, or has it as a top-level
+conjunct. Under `no` and `one`, it is a top-level conjunct of that form.
+With more than two names on one domain, every two of them must be kept
+apart. A top-level `a != b` under `all` does
 not suppress the hint. Do not search for an equivalent formula.
 
 When `one` binds two variables from the same domain and the body already

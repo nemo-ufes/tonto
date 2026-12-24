@@ -79,11 +79,11 @@ export class Analysis {
         this.expander = new Expander(schema);
     }
 
-    /** What the condition of a type reads, and whether it can lapse. Nothing if it cannot be typed. */
+    /** What the condition of a type or an invariant reads, and whether it can lapse. Nothing if it cannot be typed. */
     condition(def: Definition): Reading & { reads: Read[] } | undefined {
         return this.attempt(() => {
-            const { body, names: [self] } = this.expanded(def);
-            const context = { variables: new Map([[self.name!, { ...this.entity(def.name), own: true }]]), reads: [] };
+            const { body, names: [self] } = this.expanded(def), type = def.kind === 'type' ? def.name : def.owner;
+            const context = { variables: new Map(type ? [[self.name!, { ...this.entity(type), own: true }]] : []), reads: [] };
             return { ...this.formula(body, context), reads: context.reads };
         });
     }
@@ -177,7 +177,8 @@ export class Analysis {
         }
     }
 
-    private expanded(def: Definition): { body: Expression; names: Expression[] } {
+    /** The body without auxiliaries, and the names that its receiver or participants have in it. */
+    expanded(def: Definition): { body: Expression; names: Expression[] } {
         let result = this.bodies.get(def);
         if (!result) {
             const names = def.kind === 'relation' ? [def.parameter!, def.second!] : ['self'];

@@ -45,7 +45,7 @@ describe('which types take a definition (relational-extension §8.7)', () => {
         expect(await said('subkind Elder specializes Person iff bornOn < date "1950-01-01"')).toEqual([]);
         expect(await said('subkind Athlete specializes Person iff stamina.level > 5')).toEqual(['diagnostics rigid-definition-reads-mutable']);
         expect(await said('subkind Clean specializes Organization iff powertrain = electric or powertrain = hybrid')).toEqual([]);
-        expect(await said('subkind Honored specializes Graduation iff honors and some graduate')).toEqual([]);
+        expect(await said('subkind Honored specializes Graduation iff honors')).toEqual([]);
         expect(await said('category Agent of functional-complexes iff Person(self) or Organization(self)')).toEqual([]);
         for (const condition of ['some employments', 'ageInYears > 18', 'Employee(self)', 'some graduations', 'self in Employee.instances',
             'some p: Person | p = self', 'let old = ageInYears > 60 | old', 'Employee in self.types']) {

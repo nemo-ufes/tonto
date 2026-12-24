@@ -12,6 +12,8 @@ interface Claim {
     exact: boolean;
 }
 
+interface Support { at: Location; type: string; endpoint?: string }
+
 // Ordinary facts supply evidence in both directions. A claim about a
 // definition constrains the result but cannot provide its own witness.
 export class Population {
@@ -21,6 +23,9 @@ export class Population {
     readonly sequences = new Map<Slot, Map<string, readonly string[]>>();
     private readonly memberships: { at: Location; entity: string; type: string; endpoint?: string }[] = [];
     private readonly claims: Claim[] = [];
+    // What makes an entity an instance of an ordinary type. A link at an end
+    // of a defined type claims its supertypes as an assertion of it does.
+    private readonly support = new Map<string, Map<string, Support[]>>();
     private readonly identity: Identity;
 
     constructor(readonly schema: Schema, facts: Fact[], readonly history?: Timeline) {
@@ -125,8 +130,25 @@ export class Population {
             }
             if (this.schema.definitions.has(parent)) {
                 this.memberships.push({ at, entity, type: parent, endpoint });
-            } else this.types.get(entity)!.add(parent);
+            } else {
+                this.types.get(entity)!.add(parent);
+                if (!this.support.has(entity)) this.support.set(entity, new Map());
+                const support = this.support.get(entity)!;
+                support.set(parent, [...support.get(parent) ?? [], { at, type, endpoint }]);
+            }
         }
+    }
+
+    /** A claim about a defined type, if nothing else puts the entity in its domain (relational-extension.md, 2.9). */
+    claimed(entity: string, type: string): Support & { types: string[] } | undefined {
+        const support = this.support.get(entity);
+        const types = [...this.schema.lineage.get(type)!].filter(t => support?.has(t) &&
+            support.get(t)!.every(claim => this.schema.lineage.get(claim.type)!.has(type)));
+        // Leave out what the others entail.
+        const lowest = types.filter(t => !types.some(other => other !== t && this.schema.lineage.get(other)!.has(t)));
+        if (!lowest.length) return undefined;
+        const claims = support!.get(lowest[0])!;
+        return { ...claims.find(c => !c.endpoint) ?? claims[0], types: lowest };
     }
 
     private supply(at: Location, slot: Slot, subject: string, values: string[], exact: boolean): void {

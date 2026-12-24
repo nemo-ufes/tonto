@@ -46,6 +46,16 @@ export function readTemporal(type: Temporal, text: string): string | undefined {
     return /^\d{4}-/.test(moved) ? write(`${moved.slice(0, 10)}T${at.value}`) : undefined;
 }
 
+/** The value one day later or earlier for a date, and one second for the others. */
+export function shiftTemporal(value: string, by: 1 | -1): string | undefined {
+    const [, type, text] = /^(\w+) "(.*)"$/.exec(value)!, zone = text.endsWith('Z') ? 'Z' : '';
+    const start = type === 'date' ? text + 'T00:00:00Z' : (type === 'time' ? '2000-01-01T' : '') + text.replace(/Z?$/, 'Z');
+    const moved = new Date(new Date(start).getTime() + by * (type === 'date' ? 24 * 60 * 60 : 1) * 1000).toISOString().slice(0, 19);
+    // Going past midnight or a year of four digits leaves the values in order.
+    if (type === 'time' && !moved.startsWith('2000-01-01')) return undefined;
+    return readTemporal(type as Temporal, type === 'date' ? moved.slice(0, 10) : (type === 'time' ? moved.slice(11) : moved) + zone);
+}
+
 /** Whether only one of two values fixes its offset, so that neither is known to be earlier. */
 export function incomparable(left: string, right: string): boolean {
     return left.endsWith('Z"') !== right.endsWith('Z"');

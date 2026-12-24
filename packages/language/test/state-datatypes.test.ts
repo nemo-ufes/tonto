@@ -132,11 +132,11 @@ describe('dates and times (relational-extension §5.4)', () => {
 
     test('a simulator writes dates and literals as strings', async () => {
         const individual = (values: object) => ({ individuals: { a: { id: 'a', nature: 'endurant', status: 'mutable', classes: ['h::Bike'], values } }, types: {}, links: [] });
-        const model = 'ontology h\nenum Colour { red, blue }\nkind Bike { colour: Colour built: const date }';
-        const ask = (values: object) => evaluateHistory({ ontology: model, history: { states: [individual(values)] }, position: 0, queries: ['a.colour', 'a.built'] });
-        expect((await ask({ colour: 'red', built: '2020-05-01' })).answers.map(a => a.result)).toEqual(['Colour.red', 'date "2020-05-01"']);
-        expect((await ask({ colour: 'red', built: 'May' })).diagnostics).toMatchObject([{ code: 'invalid-temporal-literal' }]);
-        expect((await ask({ colour: 'pink', built: '2020-05-01' })).diagnostics).toMatchObject([{ code: 'expression-type-mismatch' }]);
+        const model = 'ontology h\nenum Color { red, blue }\nkind Bike { color: Color built: const date }';
+        const ask = (values: object) => evaluateHistory({ ontology: model, history: { states: [individual(values)] }, position: 0, queries: ['a.color', 'a.built'] });
+        expect((await ask({ color: 'red', built: '2020-05-01' })).answers.map(a => a.result)).toEqual(['Color.red', 'date "2020-05-01"']);
+        expect((await ask({ color: 'red', built: 'May' })).diagnostics).toMatchObject([{ code: 'invalid-temporal-literal' }]);
+        expect((await ask({ color: 'pink', built: '2020-05-01' })).diagnostics).toMatchObject([{ code: 'expression-type-mismatch' }]);
     });
 });
 

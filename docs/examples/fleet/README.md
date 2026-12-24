@@ -242,18 +242,35 @@ tools use the structural language.
   inherited base, `evaluate` emits a warning on stderr or in the JSON
   `warnings` array. It also warns about a participant that a predicate never
   uses, and about a multiplicity that begins the line after an attribute but
-  looks like that of the next association. Other structural warnings remain
-  outside the preview.
+  looks like that of the next association. Information and hints have
+  arrays of their own. None of these keeps a state from being valid. Other
+  structural warnings remain outside the preview.
 - Define roles, historical roles or phases over declared supertypes with
-  `iff`. Use attribute equations, contexts, and invariants with or without
-  a name.
+  `iff`. A subkind or a non-sortal can have a condition too, and an
+  ultimate sortal cannot. Without a supertype, a non-sortal takes its
+  candidates from everything of its natures. Use attribute equations,
+  contexts, and invariants with or without a name.
   The fleet uses one instantiation association and a material relation
   grounded in one relator with a distinct mediation to each endpoint.
   A material relation can restrict a mediation to a defined participant
   type. Two mediations to the same type follow declaration order.
+  An extrinsic mode grounds a relation between its bearer and what it
+  depends on. If a ground could relate a pair in several ways,
+  `material-cardinality-ambiguous` asks for a definition.
   A predicate beside `derivedFrom` replaces what the ground would supply.
   `definition-exceeds-ground` reports a pair without a common relator, or
   someone in a historical role without a founding event.
+- The evaluator analyzes what each definition reads before it looks at the
+  state. It reports a [rigid type that reads something mutable](../../relational-extension.md#87-ontological-well-formedness-of-definitions),
+  a historical role that can lapse, a phase and a role that should change
+  places, and a flag or a multiplicity that the definition does not give.
+  For a disjoint or complete set of defined types it
+  [tries attribute values](../../relational-extension.md#88-generalization-sets-over-defined-types)
+  on, beside and between the constants of the conditions. It reports an
+  overlap or a gap with those values. Finding none is no proof.
+- Links classify what they relate as ordinary endpoint types, so
+  `endpoint-type-violated` does not occur here. A state that names only a
+  defined type of an individual gets the information `domain-rests-on-claim`.
 - Qualify an ambiguous verb with its source, as in
   `Company.employs(Co, Ana)`. Read an association through either verb of an `inverseOf` pair.
   Both declarations share facts, navigation and a single definition.
@@ -284,7 +301,12 @@ tools use the structural language.
 - Query names, literals, sets, paths, membership and relation predicates,
   counts, comparisons and defaults with `else`. Combine formulas with
   `not`, `and`, `or`, `implies` and `iff`. Attributes support `number`,
-  `string` and `boolean`. Use `+`, `-`, `*`, `/` and unary minus on
+  `string`, `boolean`, `date`, `time`, `datetime`, enumerations and
+  datatypes that specialize one of these. Write `date "2026-02-28"` for a
+  date, and `electric` or `Powertrain.electric` for a literal. A datetime
+  with an offset from UTC cannot be ordered against one without it.
+  Datatypes with attributes, and associations to a datatype, are not
+  supported. Use `+`, `-`, `*`, `/` and unary minus on
   single numbers. Write spaces around `-` and `/` between names.
   Both characters can occur inside an identifier.
 - Quantify with `all`, `some`, `no` and `one`, over a type as in
@@ -311,8 +333,12 @@ tools use the structural language.
   be zero needs a test within a formula, as in
   `some items implies total / #items > 1`. In the equation of a mandatory
   attribute it is accepted, and `multiplicity-violated` reports each
-  division by zero. The preview gives no hints, for instance about a
-  redundant test.
+  division by zero. `presence-test-redundant` points out a test that always
+  has the same answer. `inequality-holds-when-absent` warns that
+  `currency != "EUR"` holds without a currency.
+- `all a, b in staff | …` also tests each member with itself, which
+  [a hint](../../relational-extension.md#6-typed-comprehension-and-quantification)
+  points out for `all`, `no` and `one`.
 
 The preview covers the [fleet scenario](../../instances-extension.md#1-a-fleet-and-one-of-its-states)
 and selected multi-level cases. It can infer a unique eligible common

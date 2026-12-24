@@ -1,0 +1,284 @@
+import { describe, expect, test } from 'vitest';
+import { checkAxioms, evaluateState } from '../src/index.js';
+
+const model = `ontology clinic
+
+enum Color { red, green }
+
+kind Person {
+    licenseNumber: number
+    badge: number [0..1]
+    emails: string [*]
+    [*] -- reports -- [0..1] (reportsTo) Person
+    [*] -- keeps -- [0..1] (pet) Dog
+    [1] -- owes -- [1..*] (debts) Debt
+}
+kind Dog { tag: number }
+kind Debt
+kind Account { currency: string [0..1] subtotal: number shippingCost: number [0..1] opened: date closed: date [0..1] }
+kind Case {
+    [*] -- has -- [*] (staff) Person
+}
+relation Person [*] -- knows -- [*] Person
+`;
+
+async function evaluate(axioms: string, queries: string[] = [], facts = '') {
+    const { diagnostics, warnings = [], hints = [], information = [], answers } =
+        await evaluateState({ ontology: model + axioms, state: `state S of clinic {${facts}}`, queries });
+    expect(diagnostics).toEqual([]);
+    return { found: [...warnings, ...hints, ...information], answers: answers.map(a => a.result) };
+}
+
+const codes = async (axioms: string) => (await evaluate(axioms)).found.map(d => d.code);
+const inCase = (formula: string) => codes(`context Case { invariant: ${formula} }`);
+const inAccount = (formula: string) => codes(`context Account { invariant: ${formula} }`);
+
+describe('a value paired with itself (relational-extension §6)', () => {
+    const diagonal = ['quantifier-includes-diagonal'];
+
+    test.each([
+        'all a, b in staff | knows(a, b)',
+        'all a, b in staff | a != b',
+        'no a, b in staff | knows(a, b)',
+        'one a, b in staff | knows(a, b)',
+        'all a in staff, b in staff | knows(a, b)',
+        'all a in staff, b in self.staff | knows(a, b)',
+        'all a: Person, b: Person | knows(a, b)',
+        'all c: Case, a, b in c.staff | knows(a, b)',
+        'all a, b, c in staff | a != b and b != c implies knows(a, c)',
+        'no a, b in staff | a != b or knows(a, b)'
+    ])('%s', async formula => { expect(await inCase(formula)).toEqual(diagonal); });
+
+    test.each([
+        'all a, b in staff | a != b implies knows(a, b)',
+        'all a, b in staff | not (b = a) implies knows(a, b)',
+        'all a, b in staff | a != b and knows(a, b) implies knows(b, a)',
+        'all a, b, c in staff | a != b and b != c and a != c implies knows(a, c)',
+        'no a, b in staff | a != b and knows(a, b)',
+        'some a, b in staff | knows(a, b)',
+        'some x, y in staff | x != y',
+        'all a: Person, c: Case | a in c.staff',
+        'all a in staff, b in a.debts | some c: Case | c = self',
+        'all a in staff | all b in staff | knows(a, b)'
+    ])('nothing for %s', async formula => { expect(await inCase(formula)).toEqual([]); });
+
+    test('the message says how to leave it out, except for "one"', async () => {
+        const text = async (formula: string) => (await evaluate(`context Case { invariant: ${formula} }`)).found[0].message;
+        expect(await text('all a, b in staff | knows(a, b)')).toBe(
+            'a and b have the same domain, so "all" also tests a value paired with itself. To leave that out, write "a != b implies (…)".');
+        expect(await text('no a, b, c in staff | a != b and knows(a, c)')).toBe(
+            'a, c and b have the same domain, so "no" also tests a value paired with itself. To leave that out, write "a != c and b != c and (…)".');
+        expect(await text('one a, b in staff | knows(a, b)')).toContain('That counts as a combination.');
+    });
+
+    test('"one" counts ordered pairs', async () => {
+        for (const formula of ['a != b', 'a != b and a.badge = b.badge and some a.badge and some b.badge', 'not (a = b) and (knows(a, b) and knows(b, a))']) {
+            expect(await inCase(`one a, b in staff | ${formula}`), formula).toEqual(['one-counts-ordered-pairs']);
+        }
+        for (const formula of ['a != b and a.reportsTo = b', 'a != b and knows(a, b)']) {
+            expect(await inCase(`one a, b in staff | ${formula}`), formula).toEqual([]);
+        }
+    });
+
+    test('a query and the body of a "let" get the hint once', async () => {
+        const query = 'all a, b: Person | knows(a, b)';
+        expect((await evaluate('', [query])).found.map(d => d.code)).toEqual(diagonal);
+        const used = 'let friendly(c: Case) iff all a, b in c.staff | knows(a, b)\ncontext Case { invariant: friendly(self) invariant other: friendly(self) }';
+        expect(await codes(used)).toEqual(diagonal);
+    });
+});
+
+describe('absence and inequality (relational-extension §8.4.3)', () => {
+    const warning = ['inequality-holds-when-absent'];
+
+    test.each(['currency != "EUR"', 'not (currency = "EUR")', '"EUR" != currency', 'closed != opened',
+        'currency != "EUR" or currency = "USD"', 'let c = currency | c != "EUR"'])('%s', async formula => {
+        expect(await inAccount(formula)).toEqual(warning);
+    });
+
+    test.each(['currency = "EUR" or no currency', 'some currency and currency != "EUR"', 'no currency or currency != "EUR"', 'currency != "EUR" or no currency',
+        'some currency implies currency != "EUR"', 'all c in currency | c != "EUR"', 'subtotal != 3', 'some closed and closed != opened'])('nothing for %s', async formula => {
+        expect(await inAccount(formula)).toEqual([]);
+    });
+
+    test('sets, and one side that is known where the other is not', async () => {
+        expect(await codes('context Person { invariant: emails != {"a@b.com"} }')).toEqual([]);
+        const either = 'some a.badge or some b.badge';
+        expect(await codes(`invariant: all a: Person | all b: Person | (${either}) implies a.badge != b.badge`)).toEqual([]);
+    });
+
+    test('a definition gains candidates, and a query still gets its answer', async () => {
+        const { found } = await evaluate('phase NonEuro specializes Account iff currency != "EUR"');
+        expect(found).toMatchObject([{ code: 'inequality-holds-when-absent',
+            message: 'currency may be absent, because Account.currency is [0..1]. The inequality holds then, which adds whatever has no value to NonEuro. ' +
+                'Write "some currency and …" to require a value, or "no currency or …" to say that there need not be one.' }]);
+        const account = ' individual a instanceOf Account { subtotal = 1 opened = date "2020-01-01" } ';
+        const asked = await evaluate('', ['a.currency != "EUR"', 'a.currency = "EUR"'], account);
+        expect(asked.answers).toEqual(['true', 'false']);
+        expect(asked.found.map(d => d.code)).toEqual(warning);
+    });
+
+    test('a "let" depends on where it is used', async () => {
+        const foreign = 'let foreign(a: Account) iff a.currency != "EUR"\n';
+        expect(await codes(foreign)).toEqual([]);
+        expect(await codes(foreign + 'context Account { invariant: foreign(self) }')).toEqual(warning);
+        expect(await codes(foreign + 'context Account { invariant: some currency implies foreign(self) }')).toEqual([]);
+    });
+});
+
+describe('tests of what is always present (relational-extension §8.4.3)', () => {
+    const redundant = ['presence-test-redundant'];
+
+    test.each(['(subtotal else 0) > 1', 'some subtotal', 'some currency and some currency', 'some currency implies (currency else "EUR") = "EUR"',
+        'all c in currency | some currency', 'no currency or some currency', 'some self', 'some #currency'])('%s', async formula => {
+        expect(await inAccount(formula)).toEqual(redundant);
+    });
+
+    test.each(['some currency', 'subtotal + (shippingCost else 0) > 1', 'some currency and currency = "EUR"', 'some a: Account | a = self', 'some (currency - {"EUR"})',
+        'some Account.instances'])('nothing for %s', async formula => {
+        expect(await inAccount(formula)).toEqual([]);
+    });
+
+    test('the message names what ensures it', async () => {
+        const text = async (axioms: string) => (await evaluate(axioms)).found[0].message;
+        expect(await text('context Account { invariant: (subtotal else 0) > 1 }')).toBe(
+            'subtotal always has a value here, because Account.subtotal is [1]. The default never applies.');
+        expect(await text('invariant: all p: Person | no p.debts implies p.licenseNumber = 0')).toBe(
+            'p.debts always has a value here, because Person.debts is [1..*]. The test with "no" is always false.');
+        expect(await text('role Keeper specializes Person iff some pet\ncontext Keeper { invariant: some pet }')).toBe(
+            'pet always has a value here, because the definition of its type tests for one. The test with "some" is always true.');
+    });
+
+    test('a candidate, a parameter and a query need not have a value', async () => {
+        expect(await codes('role Debtor specializes Person iff some loans\nrelation Debtor [*] -- took -- [1..*] (loans) Debt')).toEqual([]);
+        expect(await codes('let known(p: Person) iff some p and p.licenseNumber > 0\ncontext Person { invariant: known(pet.tag else self) }'.replace('pet.tag else self', 'self'))).toEqual([]);
+        expect(await codes('let owing(p: Person) iff some p.debts')).toEqual(redundant);
+        expect((await evaluate('', ['some Person.instances.debts', 'all p: Person | some p.debts'])).found).toEqual([]);
+    });
+});
+
+describe('generalization sets over defined types (relational-extension §8.8)', () => {
+    async function partition(modifiers: string, attributes: string, conditions: Record<string, string>, more = '') {
+        const phases = Object.entries(conditions).map(([name, condition]) => `phase ${name} specializes Person iff ${condition}`).join('\n');
+        const { diagnostics, warnings = [] } = await evaluateState({ state: 'state S of people {}', ontology: `ontology people
+enum Size { small, medium, large }
+kind Person { ${attributes} }
+${phases}
+${modifiers} genset LifeStage { general Person specifics ${Object.keys(conditions).join(', ')} }
+${more}` });
+        return [...diagnostics, ...warnings].map(d => `${d.code}: ${d.message}`);
+    }
+    const age = 'age: number';
+
+    test('complementary comparisons are disjoint and complete', async () => {
+        expect(await partition('disjoint complete', age, { Child: 'age < 18', Adult: 'age >= 18' })).toEqual([]);
+        expect(await partition('disjoint complete', age, { Child: 'age < 18', Grown: 'age >= 18 and age < 65', Senior: 'age >= 65' })).toEqual([]);
+        expect(await partition('disjoint complete', 'born: const date', { Old: 'born < date "2000-01-01"', New: 'born >= date "2000-01-01"' })).toHaveLength(2);
+        expect(await partition('disjoint complete', 'size: Size', { S: 'size = small', M: 'size = medium', L: 'size = Size.large' })).toEqual([]);
+        expect(await partition('disjoint complete', 'active: boolean', { On: 'active', Off: 'not active' })).toEqual([]);
+        expect(await partition('disjoint complete', 'age: number limit: number', { Below: 'age < limit', Above: 'age >= limit' })).toEqual([]);
+    });
+
+    test('an overlap comes with a witness', async () => {
+        expect(await partition('disjoint', age, { Child: 'age < 18', Minor: 'age < 21' })).toEqual([
+            'defined-specifics-overlap: LifeStage is disjoint, but an instance of Person with age = 17 would belong to both Child and Minor.']);
+        expect(await partition('disjoint', 'emails: string [*]', { A: '"a" in emails', B: '"b" in emails' })).toEqual([
+            'defined-specifics-overlap: LifeStage is disjoint, but an instance of Person with emails = {"a", "b"} would belong to both A and B.']);
+        expect(await partition('disjoint', 'half: number age: number = half + half', { Child: 'age < 18', Minor: 'age < 21' })).toHaveLength(1);
+        expect(await partition('', age, { Child: 'age < 18', Minor: 'age < 21' })).toEqual([]);
+    });
+
+    test('a gap is an error, unless only absence leaves it', async () => {
+        expect(await partition('complete', age, { Child: 'age < 18', Adult: 'age > 18' })).toEqual([
+            'defined-specifics-incomplete: LifeStage is complete, but an instance of Person with age = 18 would belong to none of Child, Adult.']);
+        expect(await partition('disjoint complete', 'size: Size', { S: 'size = small', L: 'size = large' })).toEqual([
+            'defined-specifics-incomplete: LifeStage is complete, but an instance of Person with size = Size.medium would belong to none of S, L.']);
+        expect(await partition('disjoint complete', 'age: number [0..1]', { Child: 'some a in age | a < 18', Adult: 'some a in age | a >= 18' })).toEqual([
+            'defined-specifics-incomplete: LifeStage is complete, but an instance of Person without age would belong to none of Child, Adult. If every instance has a value for age, make it mandatory.']);
+        expect((await partition('disjoint complete', 'age: number [0..1]', { Child: 'age < 18', Adult: 'age >= 18' }))[0]).toContain('operand-may-be-absent');
+    });
+
+    test('what else is said about a person can rule a witness out', async () => {
+        const overlap = { Child: 'age < 18', Minor: 'age < 21' }, gap = { Child: 'age < 18', Adult: 'age > 18' };
+        expect(await partition('disjoint', age, overlap, 'context Person { invariant: age >= 18 }')).toEqual([]);
+        expect(await partition('complete', age, gap, 'context Person { invariant: age != 18 }')).toEqual([]);
+        expect(await partition('complete', age, gap, 'context Person { invariant: age != 19 }')).toHaveLength(1);
+        // Nothing is concluded from conditions that read more than the person.
+        expect(await partition('complete', age, gap, 'invariant: all p: Person | p.age != 18')).toEqual([]);
+        expect(await partition('disjoint', age, { Child: 'age < 18', Friend: 'some friends' }, 'relation Person [*] -- likes -- [*] (friends) Person')).toEqual(
+            [expect.stringContaining('phase-definition-not-intrinsic')]);
+    });
+});
+
+describe('axioms checked without a state', () => {
+    test('what a definition commits to needs no population', async () => {
+        const check = async (axioms: string) => {
+            const { diagnostics, warnings = [], hints = [] } = await checkAxioms({ ontology: model, axioms });
+            return [...diagnostics, ...warnings, ...hints].map(d => d.code);
+        };
+        expect(await check('axioms A of clinic context Case { invariant: all a, b in staff | knows(a, b) }')).toEqual(['quantifier-includes-diagonal']);
+        expect(await check('axioms A of clinic context Account { invariant: currency != "EUR" invariant other: some subtotal }'))
+            .toEqual(['inequality-holds-when-absent', 'presence-test-redundant']);
+        expect(await check('axioms A of clinic context Case { invariant: #staff > 3 }')).toEqual([]);
+        const phases = model + 'phase Low specializes Account phase High specializes Account disjoint genset Level { general Account specifics Low, High }';
+        expect((await checkAxioms({ ontology: phases, axioms: 'axioms A of clinic Low iff subtotal < 5 High iff subtotal > 3' })).diagnostics.map(d => d.code))
+            .toEqual(['defined-specifics-overlap']);
+    });
+});
+
+describe('claims and comparisons in a state', () => {
+    test('a domain that rests on the claim itself (relational-extension §2.9)', async () => {
+        const ontology = `ontology school
+kind Person
+role Student specializes Person
+role Employee specializes Person
+role Assistant specializes Student, Employee iff some assignments
+relator Assignment {
+    @mediation (assignments) [*] -- [1] (const assistant) Assistant
+    @mediation [*] -- of -- [1] (const course) Course
+}
+kind Course`;
+        const state = (claim: string) => `state S of school { individual x instanceOf ${claim} individual c instanceOf Course
+            individual a instanceOf Assignment { assistant = x course = c } }`;
+        const ask = async (claim: string) => (await evaluateState({ ontology, state: state(claim), queries: ['Assistant.instances'] }));
+        const rests = await ask('Assistant');
+        expect(rests).toMatchObject({ diagnostics: [], answers: [{ result: '{x}' }], information: [{ source: 'state', code: 'domain-rests-on-claim',
+            message: 'Assistant(x) holds, but only the claim Assistant(x) makes x an instance of Employee and Student. State that independently.' }] });
+        expect((await ask('Student')).information).toMatchObject([{ message:
+            'Assistant(x) holds, but only the link a.assistant = x makes x an instance of Employee. State that independently.' }]);
+        expect((await evaluateState({ ontology, state: state('Student').replace('individual c', 'Employee(x) Assistant(x) individual c') })).information).toBeUndefined();
+    });
+
+    test('an undefined comparison follows the values it compares (relational-extension §2.7.4)', async () => {
+        const ontology = `ontology people
+kind Person
+quality Height { centimeters: number note: string [0..1]
+    @characterization (height) [1] -- [1] (const bearer) Person }
+@comparative relation Person (taller) [*] -- tallerThan -- [*] (shorter) Person derivedFrom Height`;
+        const state = (facts: string, note = '') => `state S of people {
+individual Ana instanceOf Person { height = h1 } individual Bo instanceOf Person { height = h2 } individual Cy instanceOf Person { height = h3 }
+individual h1 instanceOf Height { centimeters = 180 ${note} } individual h2 instanceOf Height { centimeters = 170 ${note} } individual h3 instanceOf Height { centimeters = 170 ${note} }
+${facts} }`;
+        const plain = ontology.replace(' note: string [0..1]', '');
+        const check = async (facts: string, model = plain, note = '') => (await evaluateState({ ontology: model, state: state(facts, note) })).diagnostics;
+        expect(await check('tallerThan(Ana, Bo) tallerThan(Ana, Cy)')).toEqual([]);
+        expect(await check('tallerThan(Ana, Bo)')).toMatchObject([{ source: 'ontology', line: 5, code: 'comparative-not-supervenient',
+            message: 'tallerThan(Ana, Bo) holds and tallerThan(Ana, Cy) does not, though each Height has the same values. The relation is derived from Height, so both have to hold or neither.' }]);
+        expect(await check('tallerThan(Bo, Cy)')).toHaveLength(1);
+        // Whether an unknown note makes two heights differ is left open.
+        expect(await check('tallerThan(Ana, Bo)', ontology)).toEqual([]);
+        expect(await check('tallerThan(Ana, Bo)', ontology, 'note = "standing"')).toHaveLength(1);
+    });
+
+    test('a member with two unrelated declarations is ambiguous', async () => {
+        const { diagnostics } = await evaluateState({ ontology: 'ontology o kind A category B of functional-complexes { code: number } category C of functional-complexes { code: number } subkind D specializes A, B, C',
+            state: 'state S of o {}', queries: ['D.instances.code'] });
+        expect(diagnostics).toMatchObject([{ code: 'short-reference-ambiguous' }]);
+    });
+
+    test('a violated invariant about a literal says what was found', async () => {
+        const { diagnostics } = await evaluateState({ ontology: 'ontology o enum Color { red, green } kind A { color: Color } context A { invariant: color = red }',
+            state: 'state S of o { individual a instanceOf A { color = green } }' });
+        expect(diagnostics).toMatchObject([{ code: 'invariant-violated', message: expect.stringContaining('Found Color.green, expected Color.red.') }]);
+    });
+});

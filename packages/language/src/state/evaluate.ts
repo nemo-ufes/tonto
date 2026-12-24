@@ -1,4 +1,4 @@
-import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, type Kind, rebase, render, strict, values, type Deferred, type Helper, type Lack, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, values, type Deferred, type Helper, type Lack, type Report, type Result, type Scope, type Values } from './expressions.js';
 import { link, type Vocabulary } from './link.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
@@ -11,6 +11,7 @@ import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { Notices, type Notify } from './notices.js';
+import { Partitions } from './partitions.js';
 import { navigation, Schema, type Founding, type Slot } from './schema.js';
 import { emptyInput, fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
 
@@ -139,10 +140,17 @@ class Evaluator {
     private readonly conditions = new Map<string, Set<string>>();
     private readonly identities = new WeakMap<object, number>();
     private identified = 0;
+    private readonly axiom: Report;
 
     constructor(private readonly schema: Schema, private readonly population: Population,
         private readonly plans: Map<Definition, EndpointPlan>, private readonly notify: Notify, private readonly staticOnly = false,
-        private readonly inspect?: Inspect) {}
+        private readonly inspect?: Inspect) {
+        this.axiom = this.reporting();
+    }
+
+    private reporting(defines?: string, problem: Report = strict): Report {
+        return Object.assign(((...args) => problem(...args)) satisfies Report, { notify: this.notify, defines });
+    }
 
     private enter(node: Definition | Slot, at: Location, label: string): void {
         if (this.active.has(node)) {
@@ -198,7 +206,10 @@ class Evaluator {
             `${slot!.owner}.${slot!.name} is ${slot!.label}, but its value may be absent, because ${reason}. ` +
             `Give a default with "else", or make ${slot!.name} optional.`);
         const whole = new Set(slot?.bounds.lower ? arithmetic(def.body) : []);
-        const report: Report = (at, code, message, lack) => lack && !lack.contingent && whole.has(at) ? absent(lack) : fail(at, code, message);
+        const problem: Report = (at, code, message, lack) => lack && !lack.contingent && whole.has(at) ? absent(lack) : fail(at, code, message);
+        // The guarded condition has names that nobody wrote. The original is
+        // evaluated once the links are known.
+        const report = plan ? problem : this.reporting(slot ? undefined : def.name, problem);
         // Resolve names and check the body even for an empty candidate domain.
         for (const entity of candidates.length ? candidates : [undefined]) {
             const self = this.self(owner, entity, 'self', !slot);
@@ -249,7 +260,8 @@ class Evaluator {
                 const bindings = new Map([[def.parameter!, this.self(slot.owner, a, variable(def.parameter))],
                     [def.second!, this.self(slot.target, b, variable(def.second))]]);
                 const sites = this.inspect && new Map(def.participants?.map(p => [p.text, p]));
-                const holds = formula(def.at, this.run(def.body, { self: bindings.get('self'), bindings, sites, helpers: def.helpers }));
+                const context = { self: bindings.get('self'), bindings, sites, helpers: def.helpers };
+                const holds = formula(def.at, this.run(def.body, context, this.reporting(def.name)));
                 if (holds && a && b) slot.link(a, b);
             };
             let tested = false;
@@ -438,7 +450,8 @@ class Evaluator {
         if (slot.relation) this.computeRelation(slot);
         const items = receivers.flatMap(x => [...slot.read(x)]);
         const alternatives = slot.relation ? [this.schema.receiver(this.schema.lineage.get(slot.target)!)] : [];
-        return { ...values(slot.kind, items, alternatives, subject.single && slot.bounds.upper === 1), lack: this.lackOf(subject, slot, name) };
+        return { ...values(slot.kind, items, alternatives, subject.single && slot.bounds.upper === 1), lack: this.lackOf(subject, slot, name),
+            given: slot.bounds.lower ? `${slot.owner}.${name} is ${slot.label}` : this.schema.least(slot) ? 'every specific of a complete set has one' : 'the definition of its type tests for one' };
     }
 
     // Add what further steps reach to the result of the first one (§9.3).
@@ -492,10 +505,12 @@ class Evaluator {
         return slot.read(left).has(right);
     }
 
-    run(expr: Expression, context: Context = {}, report: Report = strict, expected?: Kind): Result {
-        const { self, bindings } = context;
-        const present = new Set([...self ? [self] : [], ...bindings?.values() ?? []].flatMap(value => this.guaranteed(value)));
-        return evaluate(expr, this.scope(context), present, report, expected);
+    run(expr: Expression, context: Context = {}, report: Report = this.axiom, expected?: Kind): Result {
+        return evaluate(expr, this.scope(context), this.present(context), report, expected);
+    }
+
+    private present({ self, bindings }: Context): Set<string> {
+        return new Set([...self ? [self] : [], ...bindings?.values() ?? []].flatMap(value => this.guaranteed(value)));
     }
 
     private named(at: Location, name: string): Values {
@@ -569,10 +584,10 @@ class Evaluator {
             typical: ({ name, type }) => {
                 const path = `?${name.text}@${name.line}-${name.column}`;
                 const kind = this.schema.scalar(type);
-                if (kind) return { ...values(kind, [], [], true), path };
+                if (kind) return { ...values(kind, [], [], true), path, assumed: true };
                 if (this.schema.isDatatype(type)) fail(name, 'unsupported-datatype', `Values of ${type} cannot be written, so nothing can be passed for ${name.text}.`);
                 this.schema.classifier(name, type);
-                return this.self(type, undefined, path);
+                return { ...this.self(type, undefined, path), assumed: true };
             },
             define: auxiliary => {
                 this.distinct(auxiliary, self?.alternatives[0].types);
@@ -653,7 +668,7 @@ class Evaluator {
         for (const auxiliary of own) visit(auxiliary, []);
         const self = block && this.self(block.owner);
         const scope = this.scope({ self, helpers });
-        for (const auxiliary of own) checkAuxiliary(auxiliary, scope, new Set(self && this.guaranteed(self)));
+        for (const auxiliary of own) checkAuxiliary(auxiliary, scope, new Set(self && this.guaranteed(self)), this.axiom);
     }
 
     check(): StateDiagnostic[] {
@@ -664,7 +679,7 @@ class Evaluator {
         for (const def of this.plans.keys()) {
             const candidates = this.candidates(def.name);
             for (const x of candidates.length ? candidates : [undefined]) {
-                const holds = formula(def.at, this.run(def.body, { helpers: def.helpers, self: this.self(def.name, x, 'self', true) }));
+                const holds = formula(def.at, this.run(def.body, { helpers: def.helpers, self: this.self(def.name, x, 'self', true) }, this.reporting(def.name)));
                 if (x && holds !== this.population.has(x, def.name)) {
                     fail(def.at, 'membership-contradicts-definition', `${def.name}(${x}) disagrees with its computed links.`);
                 }
@@ -678,13 +693,24 @@ class Evaluator {
                 issues.push({ source, line, column, code: 'definition-exceeds-ground', message });
             }
         }
+        for (const slot of this.schema.relations) {
+            const message = slot.relation!.stereotype === 'comparative' && !slot.defined ? this.discrepancy(slot) : undefined;
+            const { source, line, column } = this.schema.vocabulary.location(slot.relation!);
+            if (message) issues.push({ source, line, column, code: 'comparative-not-supervenient', message });
+        }
+        for (const [type] of this.schema.definitions) for (const entity of this.instances(type)) {
+            const claim = this.population.claimed(entity, type);
+            if (claim) this.notify('information', claim.at, 'domain-rests-on-claim',
+                `${type}(${entity}) holds, but only ${claim.endpoint ? `the link ${claim.endpoint}` : `the claim ${claim.type}(${entity})`} makes ${entity} an instance of ${enumerate(claim.types)}. State that independently.`);
+        }
         for (const { owner, body, name, at, helpers } of this.schema.invariants) {
             const domain = owner ? this.instances(owner) : [];
             for (const entity of domain.length ? domain : [undefined]) {
                 const context = { self: owner ? this.self(owner, entity) : undefined, helpers };
                 const holds = formula(at, this.run(body, context));
                 if (!this.staticOnly && !holds && (!owner || entity)) {
-                    const detail = body.op === '=' ? ` Found ${render(this.run(body.args[0], context))}, expected ${render(this.run(body.args[1], context))}.` : '';
+                    const [found, expected] = body.op === '=' ? operands(body.args, this.scope(context), this.present(context), strict).map(render) : [];
+                    const detail = found === undefined ? '' : ` Found ${found}, expected ${expected}.`;
                     issues.push({ source: at.source, line: at.line, column: at.column, code: 'invariant-violated',
                         message: `${name} fails${entity ? ' for ' + entity : ''}.${detail}` });
                 }
@@ -723,6 +749,41 @@ class Evaluator {
                     `${relation!.name ?? predicate?.name ?? relation!.targetMeta?.name ?? 'The relation'}(${a}, ${b}) has no ${witnesses![0].ground} that relates the two.`];
             }
         }
+    }
+
+    // Pairs whose aspects have the same values have to compare alike (§2.7.4).
+    // Which attributes count for an aspect, and what an absent or repeated
+    // one says, is still open, so only complete and unique values are compared.
+    private discrepancy(slot: Slot): string | undefined {
+        const aspects = slot.relation!.derivedFrom.map(g => this.schema.vocabulary.key(g.ref!));
+        const read = (domain: string) => new Map(this.instances(domain).flatMap(x => {
+            const profile = this.profile(x, aspects);
+            return profile ? [[x, profile] as const] : [];
+        }));
+        const left = read(slot.owner), right = read(slot.target);
+        const seen = new Map<string, { a: string; b: string; holds: boolean }>();
+        for (const [a, p] of left) for (const [b, q] of right) {
+            const holds = slot.read(a).has(b), other = seen.get(p + q);
+            if (!other) seen.set(p + q, { a, b, holds });
+            else if (other.holds !== holds) {
+                const [yes, no] = holds ? [{ a, b }, other] : [other, { a, b }], name = slot.relation!.name ?? 'The comparison';
+                return `${name}(${yes.a}, ${yes.b}) holds and ${name}(${no.a}, ${no.b}) does not, though each ${aspects.join(' and ')} has the same values. ` +
+                    `The relation is derived from ${aspects.join(' and ')}, so both have to hold or neither.`;
+            }
+        }
+        return undefined;
+    }
+
+    private profile(bearer: string, aspects: string[]): string | undefined {
+        const characterizations = this.schema.relations.filter(s => s.relation!.stereotype === 'characterization');
+        const profiles = aspects.map(aspect => {
+            const [quality, ...others] = this.instances(aspect).filter(q => characterizations.some(s => s.read(q).has(bearer)));
+            const attributes = quality && !others.length
+                ? this.schema.slots.filter(s => !s.relation && this.population.has(quality, s.owner)) : [];
+            const known = attributes.every(s => s.bounds.upper === 1 && s.read(quality).size);
+            return attributes.length && known ? attributes.map(s => `${s.owner}.${s.name}=${[...s.read(quality)][0]}`).join() : undefined;
+        });
+        return profiles.length && profiles.every(p => p !== undefined) ? JSON.stringify(profiles) : undefined;
     }
 
     // Each group of instances with the same values is one failure. An
@@ -853,7 +914,8 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         schema.checkBases();
         for (const w of unusedParticipants(schema)) notices.add('warning', w, w.code, w.message);
         const plans = endpointPlans(schema);
-        const { errors } = new Checks(schema, new Analysis(schema), notices.add);
+        const analysis = new Analysis(schema);
+        const errors = [Checks, Partitions].flatMap(Check => new Check(schema, analysis, notices.add).errors);
         if (errors.length) return finish(errors);
         const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history) : undefined;
         const facts = [...ontology.facts, ...axioms.flatMap(a => a.facts), ...state.facts];
@@ -870,12 +932,15 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         instant = undefined;
         // The author of a query sees its answer, so a value that may be absent
         // is worth a warning there and is evaluated all the same.
-        const doubt: Report = ({ source, line, column }, code, message) => {
+        const doubt: Report = Object.assign((({ source, line, column }, code, message) => {
             // The body of a quantifier is evaluated once for each value.
             if (!doubts.some(d => d.source === source && d.line === line && d.column === column && d.message === message)) {
                 doubts.push({ source, line, column, code, message });
             }
-        };
+        }) satisfies Report, {
+            // Asking whether there is a value is a question and not a test.
+            notify: ((severity, at, code, message) => { if (code !== 'presence-test-redundant') notices.add(severity, at, code, message); }) satisfies Notify
+        });
         const answers = ('queries' in request ? request.queries ?? [] : []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index, qualifications), {}, doubt))
         }));

@@ -757,7 +757,9 @@ export class Schema {
         const verb = matches.length ? undefined : [...this.orientations].find(([r, slot]) => r.name === name && types.has(slot.owner));
         if (verb) fail(at, 'navigation-by-relation-name', `${name} is the name of a relation, and a path takes the name of an end. ` +
             (verb[1].name ? `Write ${verb[1].name}.` : `Name the end at ${verb[1].target}, or write ${name}(x, y).`));
-        if (matches.length !== 1) fail(at, 'navigation-end-unresolved', `Expected one member ${name} on {${[...types].join(', ')}}.`);
+        if (matches.length > 1) fail(at, 'short-reference-ambiguous',
+            `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}. Restrict the path to instances of one of them, as in "…[${matches[0].owner}].${name}".`);
+        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.`);
         return matches[0];
     }
 }
