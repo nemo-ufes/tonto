@@ -20,6 +20,16 @@ export interface Expression {
     name?: string;
     closure?: '+' | '*';
     args: Expression[];
+    /** What a quantifier or a comprehension ranges over. */
+    domains?: Domain[];
+}
+
+/** Variables written before one domain share it, as in `a, b in staff`. */
+export interface Domain {
+    at: Location;
+    names: (Location & { text: string })[];
+    type?: string;
+    values?: Expression;
 }
 
 export interface Definition {
@@ -75,9 +85,11 @@ function tokenize(source: string, input: string): Token[] {
 }
 
 const precedence = new Map([
-    ['or', 1], ['and', 2], ['=', 3], ['!=', 3], ['in', 3], ['subsets', 3],
-    ['<', 3], ['>', 3], ['<=', 3], ['>=', 3], ['+', 4], ['-', 4], ['&', 5]
+    ['iff', 1], ['implies', 2], ['or', 3], ['and', 4], ['=', 5], ['!=', 5], ['in', 5], ['subsets', 5],
+    ['<', 5], ['>', 5], ['<=', 5], ['>=', 5], ['+', 6], ['-', 6], ['&', 7]
 ]);
+const condition = 2, comparison = 5, sum = 6, prefix = 8;
+const quantifiers = ['all', 'some', 'no', 'one'];
 
 // Keep structural text at its original offsets. Only the opt-in evaluator
 // consumes extension syntax. Langium still links and checks the declarations.
@@ -169,15 +181,27 @@ class Reader {
 
     expression(min = 0): Expression {
         const at = this.at, op = this.peek();
-        let left: Expression;
+        let left: Expression, formula = false;
         if (this.take('(')) {
             left = this.expression();
             this.expect(')');
         } else if (this.take('{')) {
-            left = { at, op: 'set', args: this.list('}', () => this.expression()) };
-        } else if (['some', 'no', '#', 'not'].includes(op)) {
+            if (this.binding()) {
+                left = { at, op: 'comprehension', domains: [this.domain()], args: [this.body()] };
+                this.expect('}');
+            } else left = { at, op: 'set', args: this.list('}', () => this.expression()) };
+        } else if (op === 'all' || (quantifiers.includes(op) && this.binding(1))) {
             this.index++;
-            left = { at, op, args: [this.expression(op === '#' ? 6 : 3)] };
+            const domains = this.separated(() => this.domain());
+            return { at, op: 'quantifier', name: op, domains, args: [this.body()] };
+        } else if (op === 'let' && identifier.test(this.peek(1))) {
+            return this.auxiliary();
+        } else if (quantifiers.includes(op) || op === 'not') {
+            this.index++;
+            formula = true;
+            left = { at, op, args: [this.expression(op === 'not' ? comparison : sum)] };
+        } else if (this.take('#')) {
+            left = { at, op, args: [this.expression(prefix)] };
         } else {
             const name = this.ground();
             left = identifier.test(name) && this.take('(')
@@ -198,27 +222,92 @@ class Reader {
         // A default has no precedence relative to other operators: it is a whole
         // expression or it is in parentheses, so nobody has to remember whether
         // `a + b else 0` completes the term or the sum.
-        if (min === 0 && this.peek() === 'else' && !['some', 'no', 'not'].includes(op)) {
+        if (min <= condition && this.peek() === 'else' && !formula) {
             while (this.peek() === 'else') {
                 const operator = this.at;
                 this.index++;
-                left = { at: operator, op: 'else', args: [left, this.expression(6)] };
+                left = { at: operator, op: 'else', args: [left, this.expression(prefix)] };
             }
-            if (precedence.has(this.peek())) this.misplacedDefault();
+            // `A implies b else c iff D` ends the consequent after its default.
+            const ends = min === condition && this.peek() === 'iff';
+            if (precedence.has(this.peek()) && !ends) this.misplacedDefault();
             return left;
         }
         while ((precedence.get(this.peek()) ?? -1) >= min) {
-            const operator = this.at;
+            const operator = this.at, level = precedence.get(operator.text)!;
+            if (formula && level >= comparison) {
+                fail(operator, 'syntax-error', `"${op}" gives a formula, which "${operator.text}" cannot take. Put its operand in parentheses.`);
+            }
             this.index++;
-            const right = this.expression(precedence.get(operator.text)! + 1);
+            const right = this.expression(Math.max(condition, operator.text === 'implies' ? level : level + 1));
             left = { at: operator, op: operator.text, args: [left, right] };
+            formula = false;
+            if (operator.text === 'iff') this.unchained();
         }
-        if (min === 0 && this.peek() === 'else') this.misplacedDefault();
+        if (min <= condition && this.peek() === 'else') this.misplacedDefault();
         return left;
+    }
+
+    /** The condition of a definition, whose own `iff` is the first of any chain. */
+    private condition(): Expression {
+        const result = this.expression(condition);
+        this.unchained();
+        return result;
+    }
+
+    // Readers could take `A iff B iff C` to say that all three agree, though
+    // either grouping also holds when just one of them is true.
+    private unchained(): void {
+        if (this.peek() === 'iff') fail(this.at, 'syntax-error', 'Put one "iff" in parentheses. A chain of them has two readings.');
+    }
+
+    // `some x in E` begins a binding and `some x` tests a set.
+    private binding(from = 0): boolean {
+        return identifier.test(this.peek(from)) && (from ? [':', 'in', ','] : [':', 'in']).includes(this.peek(from + 1));
+    }
+
+    private separated<T>(read: () => T): T[] {
+        const items = [read()];
+        while (this.take(',')) items.push(read());
+        return items;
+    }
+
+    private domain(): Domain {
+        const at = this.at;
+        const names = this.separated(() => {
+            const at = this.at;
+            this.name();
+            return at;
+        });
+        if (this.take(':')) return { at, names, type: this.name() };
+        this.expect('in');
+        return { at, names, values: this.expression(sum) };
+    }
+
+    private body(): Expression {
+        if (!this.take('|')) this.error('"|" and a formula about the variable');
+        return this.expression();
+    }
+
+    private auxiliary(): Expression {
+        const at = this.at;
+        this.index++;
+        const name = this.name();
+        if (this.peek() === '(') fail(at, 'unsupported-expression', 'A "let" with parameters is outside the state preview.');
+        const op = this.take('iff') ? 'let iff' : 'let';
+        if (op === 'let') this.expect('=');
+        const value = op === 'let' ? this.expression() : this.condition();
+        return { at, op, name, args: [value, this.body()] };
     }
 
     private misplacedDefault(): never {
         fail(this.at, 'syntax-error', 'Put the default in parentheses, as in "(dueOn else startedOn)", to show what it applies to.');
+    }
+
+    private reusable(): void {
+        if (identifier.test(this.peek(1))) {
+            fail(this.at, 'unsupported-expression', 'The preview supports "let" only inside an expression, as in "let x = E | F".');
+        }
     }
 
     end(): void {
@@ -231,7 +320,7 @@ class Reader {
         if (!local && !owner && at.source !== 'state' && this.peek(1) === 'iff') {
             const name = this.name();
             this.expect('iff');
-            this.input.definitions.push({ at, kind: 'type', name, body: this.expression() });
+            this.input.definitions.push({ at, kind: 'type', name, body: this.condition() });
             return;
         }
         if (!local && this.peek(1) === '(') {
@@ -247,12 +336,13 @@ class Reader {
                     this.expect('iff');
                     if (right === left) fail(at, 'duplicate-parameter', 'Use distinct names for the two participants.');
                     this.input.definitions.push({ at, kind: 'relation', owner, name, parameter: left, second: right,
-                        body: this.expression() });
+                        body: this.condition() });
                     return;
                 }
                 const kind = this.take('iff') ? 'type' : 'attribute';
                 if (kind === 'attribute') this.expect('=');
-                this.input.definitions.push({ at, kind, name, parameter: left, body: this.expression() });
+                this.input.definitions.push({ at, kind, name, parameter: left,
+                    body: kind === 'type' ? this.condition() : this.expression() });
             } else {
                 this.input.facts.push(right ? { at, kind: 'pair', name, left, right }
                     : { at, kind: 'membership', type: name, entity: left });
@@ -377,7 +467,7 @@ class Reader {
         }
         const head = this.at;
         if (this.take('iff')) {
-            this.input.definitions.push({ at: head, kind: 'type', name: owner, body: this.expression() });
+            this.input.definitions.push({ at: head, kind: 'type', name: owner, body: this.condition() });
             this.omit(head);
         }
         if (!this.take('{')) return;
@@ -438,10 +528,14 @@ class Reader {
                     const owner = this.name();
                     this.expect('{');
                     while (!this.take('}')) {
+                        if (this.peek() === 'let') this.reusable();
                         if (this.peek() === 'invariant') this.invariant(owner);
                         else this.equation(owner, this.name());
                     }
-                } else this.fact();
+                } else {
+                    if (!state && this.peek() === 'let') this.reusable();
+                    this.fact();
+                }
                 this.omit(at);
             }
         }

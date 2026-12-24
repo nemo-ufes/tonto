@@ -61,7 +61,7 @@ describe('the fleet in instances-extension §1', () => {
                 axioms: `context Bicycle { invariant claim: ${formula} }` })).diagnostics[0]?.code;
             const readme = read('examples/fleet/README.md');
             for (const [formula, expected] of [['some borrower and Borrower(borrower)', 'invariant-violated'],
-                ['no borrower or Borrower(borrower)', undefined]] as const) {
+                ['some borrower implies Borrower(borrower)', undefined]] as const) {
                 expect(readme).toContain('`' + formula + '`');
                 expect(await code(formula)).toBe(expected);
             }
@@ -280,7 +280,7 @@ subkind Adult specializes Person { limit: number }
     test('names the optional step and the repairs', async () => {
         const { diagnostics } = await run(adult('idol.name in emails'));
         expect(diagnostics[0].message).toBe('The value before "in" may be absent, because Person.idol is [0..1]. ' +
-            'Test it with "some … and" or "no … or", or give a default with "(… else …)".');
+            'Test it with "some … and" or "some … implies", or give a default with "(… else …)".');
     });
 
     test('the condition of a type holds in its context, and its own ends do not hold in its condition', async () => {

@@ -1,4 +1,4 @@
-import { collection, evaluate, formula, guarantees, kindOf, mismatch, rebase, render, values, type Report, type Result, type Values } from './expressions.js';
+import { collection, evaluate, formula, guarantees, kindOf, mismatch, rebase, render, values, type Names, type Report, type Result, type Scope, type Values } from './expressions.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
@@ -26,6 +26,12 @@ export interface StateResult {
 }
 
 const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
+
+// A variable may have the name of an individual, so mark its paths.
+const variable = (name?: string) => name && name !== 'self' ? '?' + name : 'self';
+
+/** Bound names. A `let` keeps the scope in which its expression is read. */
+type Bindings = ReadonlyMap<string, Values | { body: Expression; scope: Scope }>;
 
 class Evaluator {
     private readonly active = new Set<Definition>();
@@ -57,7 +63,7 @@ class Evaluator {
         }
         // Resolve names and check the body even for an empty candidate domain.
         for (const entity of candidates.length ? candidates : [undefined]) {
-            const self = this.self(owner, entity, def.parameter, !slot);
+            const self = this.self(owner, entity, variable(def.parameter), !slot);
             if (grounds) {
                 if (entity && grounds.some(g => [...g.slot.read(entity)].some(event =>
                     this.population.has(event, g.event)))) this.population.types.get(entity)!.add(owner);
@@ -114,8 +120,8 @@ class Evaluator {
             if (def.end) this.checkEnd(def, def.parameter === 'self' ? slot : slot.inverse!);
             // Check the expression once even if the product is empty.
             const test = (a?: string, b?: string) => {
-                const bindings = new Map([[def.parameter!, this.self(slot.owner, a, def.parameter)],
-                    [def.second!, this.self(slot.target, b, def.second)]]);
+                const bindings = new Map([[def.parameter!, this.self(slot.owner, a, variable(def.parameter))],
+                    [def.second!, this.self(slot.target, b, variable(def.second))]]);
                 const holds = formula(def.at, this.run(def.body, bindings.get('self'), undefined, bindings));
                 if (holds && a && b) slot.link(a, b);
             };
@@ -183,12 +189,13 @@ class Evaluator {
             paths = def ? guarantees(def.body, {
                 path: name => name === (def.parameter ?? 'self') ? 'self'
                     : !def.parameter && this.isMember(types, name) ? 'self.' + name : name,
-                implied: other => this.implied(other)
+                ...this.names()
             }).whenTrue : new Set();
             // A test of `self.loans` passes through `self`. Keeping that would
             // make `Borrower(x)` evidence that `x` is present, and two such
             // applications would vouch for each other.
-            paths = new Set([...paths].filter(p => !p.split(' | ').includes('self')));
+            // Classifications of `self` are left to its declared supertypes.
+            paths = new Set([...paths].filter(p => !p.includes(':') && !p.split(' | ').includes('self')));
             this.conditions.set(type, paths);
         }
         return paths;
@@ -205,6 +212,10 @@ class Evaluator {
         return Math.max(slot.bounds.lower, ...covers);
     }
 
+    private names(): Pick<Names, 'implied' | 'lineage' | 'local'> {
+        return { implied: type => this.implied(type), lineage: type => this.schema.lineage.get(type) ?? [], local: () => undefined };
+    }
+
     // Matched by name. An instance of two types with unrelated members of the
     // same name is the one case where the name could mean the other member.
     private implied(type: string): Set<string> {
@@ -215,8 +226,9 @@ class Evaluator {
 
     // What the type of a variable already guarantees about paths from it.
     private guaranteed(value: Values): string[] {
-        const types = [...value.alternatives[0].types].filter(t => t !== value.candidate);
-        return rebase(types.flatMap(t => [...this.condition(t)]), value.path!);
+        const [first = [], ...others] = value.alternatives.map(r =>
+            [...r.types].filter(t => t !== value.candidate).flatMap(t => [...this.condition(t)]));
+        return rebase(first.filter(p => others.every(o => o.includes(p))), value.path!);
     }
 
     private lackOf(subject: Values, slot: Slot, name: string): Values['lack'] {
@@ -303,27 +315,63 @@ class Evaluator {
     }
 
     run(expr: Expression, self?: Values, parameter?: string, bindings?: Map<string, Values>, rigid = false, report: Report = fail): Result {
-        const implicit = (name: string) => !!self && !parameter && !bindings?.has(name) && name !== 'self' &&
-            this.isMember(self.alternatives[0].types, name);
         const present = new Set([...self ? [self] : [], ...bindings?.values() ?? []].flatMap(value => this.guaranteed(value)));
-        return evaluate(expr, {
-            report,
-            path: name => implicit(name) ? `self.${name}` : name,
-            implied: type => this.implied(type),
+        return evaluate(expr, this.scope(self, parameter, bindings ?? new Map(), rigid), present, report);
+    }
+
+    private named(at: Location, name: string): Values {
+        this.schema.entity(at, name);
+        const current = this.population.types.get(name)!;
+        const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
+        return { ...values('entity', [name], [receiver], true), path: name };
+    }
+
+    private scope(self: Values | undefined, parameter: string | undefined, bindings: Bindings, rigid: boolean): Scope {
+        const implicit = (name: string) => !!self && !parameter && !bindings.has(name) && name !== 'self' &&
+            this.isMember(self.alternatives[0].types, name);
+        const extend = (at: Location, name: string, value: Values | { body: Expression; scope: Scope }) => {
+            if (bindings.has(name) || name === 'self' || name === parameter) {
+                fail(at, 'binding-name-conflict', `${name} is already bound here. Choose another name.`);
+            }
+            return this.scope(self, parameter, new Map([...bindings, [name, value]]), rigid);
+        };
+        const scope: Scope = {
+            ...this.names(),
+            path: name => {
+                const bound = bindings.get(name) ?? (name === (parameter ?? 'self') ? self : undefined);
+                return bound && 'path' in bound && bound.path ? bound.path : implicit(name) ? `self.${name}` : name;
+            },
+            local: name => {
+                const bound = bindings.get(name);
+                return bound && 'body' in bound ? bound : undefined;
+            },
+            receiver: type => this.schema.receiver(this.schema.lineage.get(type)!),
+            extension: (at, type) => {
+                this.schema.classifier(at, type);
+                return this.navigate(at, this.named(at, type), 'instances', undefined, rigid);
+            },
+            guaranteed: value => this.guaranteed(value),
+            bind: extend,
+            define: (at, name, body) => {
+                // Nobody could tell which of the two a later read means.
+                if (implicit(name) || this.schema.locations.has(name)) {
+                    fail(at, 'binding-name-conflict', `${name} is the name of a declaration in scope. Choose another name for the "let".`);
+                }
+                return extend(at, name, { body, scope });
+            },
             atom: (at, name) => {
-                if (bindings?.has(name)) return bindings.get(name)!;
+                const bound = bindings.get(name);
+                if (bound && 'items' in bound) return bound;
                 const kind = kindOf(name);
                 if (kind !== 'entity') return values(kind, [name], [], true);
                 if (self && name === (parameter ?? 'self')) return self;
                 if (self && implicit(name)) return { ...this.navigate(at, self, name, undefined, rigid), path: `self.${name}` };
-                this.schema.entity(at, name);
-                const current = this.population.types.get(name)!;
-                const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
-                return { ...values('entity', [name], [receiver], true), path: name };
+                return this.named(at, name);
             },
             navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure, rigid),
             predicate: (at, name, args) => this.predicate(at, name, args)
-        }, present);
+        };
+        return scope;
     }
 
     check(): StateDiagnostic[] {
@@ -332,7 +380,7 @@ class Evaluator {
         // Recheck the original predicate over the final, guarded links.
         for (const def of this.plans.keys()) {
             for (const x of this.candidates(def.name)) {
-                const holds = formula(def.at, this.run(def.body, this.self(def.name, x, def.parameter, true), def.parameter));
+                const holds = formula(def.at, this.run(def.body, this.self(def.name, x, variable(def.parameter), true), def.parameter));
                 if (holds !== this.population.has(x, def.name)) {
                     fail(def.at, 'membership-contradicts-definition', `${def.name}(${x}) disagrees with its computed links.`);
                 }
@@ -401,7 +449,12 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
         // The author of a query sees its answer, so a value that may be absent
         // is worth a warning there and is evaluated all the same.
         const doubts: StateDiagnostic[] = [];
-        const doubt: Report = ({ source, line, column }, code, message) => doubts.push({ source, line, column, code, message });
+        const doubt: Report = ({ source, line, column }, code, message) => {
+            // The body of a quantifier is evaluated once for each value.
+            if (!doubts.some(d => d.source === source && d.line === line && d.column === column && d.message === message)) {
+                doubts.push({ source, line, column, code, message });
+            }
+        };
         const answers = (request.queries ?? []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index), undefined, undefined, undefined, false, doubt))
         }));

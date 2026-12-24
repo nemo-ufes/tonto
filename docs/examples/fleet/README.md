@@ -54,7 +54,7 @@ about one person, and there may be none. The second compares sets, and an
 empty set is included in every set. In an axiom the first is an error,
 because its author has to say what should hold for such a bicycle. An
 invariant of `Bicycle` can say `some borrower and Borrower(borrower)` to
-require a borrower, or `no borrower or Borrower(borrower)` to allow none.
+require a borrower, or `some borrower implies Borrower(borrower)` to allow none.
 
 ## Standalone axioms
 
@@ -192,9 +192,15 @@ publication tools still use the structural language.
   `addOnly` preserves membership. Queries read distinct values.
   Comparisons across separate spells in a role remain open.
 - Query names, literals, sets, paths, membership and relation predicates,
-  counts, comparisons, defaults with `else` and Boolean combinations.
-  Attributes support `number`, `string` and `boolean`. Decimal comparisons
-  are exact.
+  counts, comparisons and defaults with `else`. Combine formulas with
+  `not`, `and`, `or`, `implies` and `iff`. Attributes support `number`,
+  `string` and `boolean`. Decimal comparisons are exact.
+- Quantify with `all`, `some`, `no` and `one`, over a type as in
+  `all l: Loan | l.bike in l.borrower.bikes` or over a path as in
+  `some b in Ana.bikes | MountainBike(b)`. Select with
+  `{ p: Person | #p.loans > 1 }`. Name a value or a formula within one
+  expression with `let`. Membership tests refine types and presence
+  across connectives, in any order.
 - An operation on single values needs [operands that are present](../../relational-extension.md#843-operands-that-may-be-absent).
   `operand-may-be-absent` is an error in axioms and a warning in queries.
   `mandatory-value-may-be-absent` reports an attribute equation that may
@@ -205,6 +211,7 @@ The preview covers the [fleet scenario](../../instances-extension.md#1-a-fleet-a
 and selected multi-level cases. It can infer a unique eligible common
 subtype or ultimate sortal. It does not search for models. Imports,
 relation generalization sets, explicit inverse declarations, unresolved
-recursive definitions, general path closure, arithmetic, quantifiers,
-temporal operators and reasoning over incomplete information remain
-outside its scope.
+recursive definitions, general path closure, arithmetic, reusable `let`
+declarations and those with parameters, the constraints `unique`,
+`disjoint` and `acyclic`, temporal operators and reasoning over
+incomplete information remain outside its scope.
