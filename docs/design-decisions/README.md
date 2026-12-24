@@ -113,6 +113,16 @@ are local to each topic and imply no chronology.
 | REL-16 | [Symmetric refinement through implication](relational-language.md#rel-16-symmetric-refinement-through-implication) | Accepted |
 | REL-17 | [Refinement through auxiliaries](relational-language.md#rel-17-refinement-through-auxiliaries) | Accepted |
 | REL-18 | [Standalone attribute equations require a context](relational-language.md#rel-18-standalone-attribute-equations-require-a-context) | Accepted |
+| REL-19 | [Exactly one](relational-language.md#rel-19-exactly-one) | Accepted |
+| REL-20 | [Binding over a path](relational-language.md#rel-20-binding-over-a-path) | Accepted |
+| REL-21 | [Biconditional formulas](relational-language.md#rel-21-biconditional-formulas) | Accepted |
+| REL-22 | [Unique, disjoint and acyclic](relational-language.md#rel-22-unique-disjoint-and-acyclic) | Accepted |
+| REL-23 | [Defining a relation through an end](relational-language.md#rel-23-defining-a-relation-through-an-end) | Accepted |
+| REL-24 | [Spacing separates closure from union](relational-language.md#rel-24-spacing-separates-closure-from-union) | Accepted |
+| REL-25 | [A type definition has no parameter](relational-language.md#rel-25-a-type-definition-has-no-parameter) | Accepted |
+| REL-26 | [A header names the ontology](relational-language.md#rel-26-a-header-names-the-ontology) | Accepted |
+| REL-27 | [Several variables and fewer parentheses](relational-language.md#rel-27-several-variables-and-fewer-parentheses) | Accepted |
+| REL-28 | [A bare name in a context is a member first](relational-language.md#rel-28-a-bare-name-in-a-context-is-a-member-first) | Accepted |
 
 ### Instances and identity
 

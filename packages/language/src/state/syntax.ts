@@ -40,6 +40,8 @@ export type Fact = { at: Location } & (
 
 export interface Input {
     ontology: string;
+    /** The header of a standalone axiom document, which may be left out. */
+    header?: Location;
     structure: string;
     individuals: Token[];
     classifiers: Token[];
@@ -112,6 +114,22 @@ class Reader {
         return this.tokens[this.index++].text;
     }
 
+    /**
+     * Takes a `+` or `*` that repeats the step just read. Spacing decides
+     * (relational-extension.md, 5.3): attached to the name, with no operand
+     * attached to it, it is a closure, and anything else is infix. So an axiom
+     * may end in a closure whatever declaration the next line begins.
+     */
+    private closure(): '+' | '*' | undefined {
+        const operator = this.peek(), previous = this.tokens[this.index - 1], next = this.tokens[this.index + 1];
+        if (operator !== '+' && operator !== '*') return undefined;
+        const spaced = previous.offset + previous.text.length !== this.at.offset;
+        const operand = next.offset === this.at.offset + 1 && /^(?:[\w"'({#]|-$)|^[^\x00-\x7f]/.test(next.text);
+        if (spaced || operand) return undefined;
+        this.index++;
+        return operator;
+    }
+
     private omit(from: Token): void {
         for (let i = from.offset; i < this.at.offset; i++) {
             if (!/[\r\n]/.test(this.projection[i])) this.projection[i] = ' ';
@@ -168,10 +186,11 @@ class Reader {
             const step = this.at;
             const name = this.name();
             left = { at: step, op: '.', name, args: [left] };
-            if (['types', 'instances', 'supertypes', 'subtypes'].includes(name)) {
-                if (this.take('*')) left.closure = '*';
-                else if (['', ')', '}', ',', '.', '=', '!=', 'in', 'and', 'or', '+', '&', '-'].includes(this.peek(1)) &&
-                    this.take('+')) left.closure = '+';
+            const at = this.at;
+            left.closure = this.closure();
+            if (left.closure && !['types', 'instances', 'supertypes', 'subtypes'].includes(name)) {
+                fail(at, 'unsupported-expression',
+                    `Closure of "${name}" is outside the state preview. For a union, put a space before "${at.text}".`);
             }
         }
         while ((precedence.get(this.peek()) ?? -1) >= min) {
@@ -189,6 +208,13 @@ class Reader {
 
     private fact(local?: string, owner?: string): void {
         const at = this.at;
+        // As after the header of a type, the candidate is `self`.
+        if (!local && !owner && at.source !== 'state' && this.peek(1) === 'iff') {
+            const name = this.name();
+            this.expect('iff');
+            this.input.definitions.push({ at, kind: 'type', name, body: this.expression() });
+            return;
+        }
         if (!local && this.peek(1) === '(') {
             const name = this.name();
             this.expect('(');
@@ -366,6 +392,12 @@ class Reader {
             this.omit(start);
         } else if (source === 'ontology') {
             this.expect('ontology');
+            this.input.ontology = this.name();
+        } else if (this.peek() === 'axioms' && this.peek(1) !== 'iff' && identifier.test(this.peek(1))) {
+            this.input.header = this.at;
+            this.index++;
+            this.name();
+            this.expect('of');
             this.input.ontology = this.name();
         }
         while (this.peek() && !(state && this.peek() === '}')) {

@@ -108,6 +108,14 @@ export class Schema {
         for (const def of [...ontology.definitions, ...axioms.definitions]) {
             const { at, owner, name } = def;
             if (owner) this.classifier(at, owner);
+            // `fleetSize(MountainBike) = 7` binds a variable of that name and
+            // gives every style seven bicycles, however much it reads like a fact.
+            for (const parameter of [def.parameter, def.second]) {
+                if (parameter && this.locations.get(parameter)?.source === 'ontology') {
+                    fail(at, 'parameter-names-declaration',
+                        `The parameter ${parameter} of ${name} has the name of a declaration. A definition covers every instance, so choose a fresh name.`);
+                }
+            }
             if (def.kind === 'type') {
                 const type = this.classifier(at, name);
                 if (!['role', 'phase'].includes(type.stereotype) &&

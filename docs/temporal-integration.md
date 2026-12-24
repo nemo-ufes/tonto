@@ -216,7 +216,9 @@ domain when asking about everyone who ever participated. Keep
 classification, presence, obtaining and inclusion in the state distinct.
 
 For a fixed history use one domain of identities. At each instant t,
-ordinary typed quantifiers range over the extension at t. Use the
+ordinary typed quantifiers range over the extension at t. A binding
+`x in E` ranges over the values of `E` at t, which can include a settled
+participant who is no longer present. Use the
 inclusion rules in §1 for endurants, processes, situations and
 abstract individuals. Distinguish a known occurrence from a completed
 event. Until completion an event belongs to **none** of its type
@@ -558,8 +560,8 @@ illustrative notation for questions about the fleet.
 | Scope | Question | Formula |
 |---|---|---|
 | State at t | Does Ana have a loan? | `some Ana.loans` |
-| Consecutive instants | Does at least one of her current loans continue through the next step? | `some l: Loan \| l in Ana.loans and next { l in Ana.loans }` |
-| Two selected instants | Does she borrow the same bicycle at t and u? | `some b: Bicycle \| b in Ana.bikes and at u { b in Ana.bikes }` evaluated at t |
+| Consecutive instants | Does at least one of her current loans continue through the next step? | `some l in Ana.loans \| next { l in Ana.loans }` |
+| Two selected instants | Does she borrow the same bicycle at t and u? | `some b in Ana.bikes \| at u { b in Ana.bikes }` evaluated at t |
 
 Assume Ana is present at both instants. For simultaneous replacement of
 L1 by L2 the answers are yes, no, yes. The last answer is also yes

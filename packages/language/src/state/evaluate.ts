@@ -288,6 +288,9 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
     try {
         const ontology = parseInput('ontology', request.ontology);
         const axioms = parseInput('axioms', request.axioms ?? '');
+        if (axioms.header && axioms.ontology !== ontology.ontology) {
+            fail(axioms.header, 'wrong-ontology', `Expected axioms of ${ontology.ontology}, found axioms of ${axioms.ontology}.`);
+        }
         const state = 'state' in request ? parseInput('state', request.state)
             : historyDeclarations(ontology.ontology, request.history, request.position);
         if ('state' in request && state.ontology !== ontology.ontology) {

@@ -42,6 +42,45 @@ describe('the fleet in instances-extension §1', () => {
         }
     });
 
+    describe('standalone axioms', () => {
+        const structural = ontology.replace('iff some loans', '').replace(' = #instances', '');
+        const axioms = 'Borrower iff some loans\ncontext BikeStyle { fleetSize = #instances }';
+
+        test.each([axioms, 'axioms rentals of fleet\n' + axioms, '// rentals\naxioms rentals of fleet ' + axioms,
+            axioms.replace('some loans', 'some self.loans')])('a type definition reads as it does in the model: %s', async axioms => {
+            expect(await results({ ontology: structural, axioms })).toEqual(expected);
+        });
+
+        test('the axioms in the fleet README', async () => {
+            const [, shown] = /```tonto\n(axioms [^`]*)```/.exec(read('examples/fleet/README.md'))!;
+            expect(await results({ ontology: structural, axioms: shown })).toEqual(expected);
+        });
+
+        test('a member comes before an individual of the same name', async () => {
+            const named = structural + '\nindividual loans instanceOf Person';
+            expect(await results({ ontology: named, axioms, queries: ['Borrower.instances'] })).toEqual(['{Ana}']);
+        });
+
+        test('the header must name the ontology being evaluated', async () => {
+            const found = await invalid({ ontology: structural, axioms: '\naxioms rentals of store\n' + axioms }, 'wrong-ontology');
+            expect(found).toMatchObject({ source: 'axioms', line: 2, column: 1 });
+        });
+
+        test.each([
+            [axioms + '\naxioms rentals of fleet', 'syntax-error'],
+            ['axioms of fleet\n' + axioms, 'syntax-error'],
+            ['context Person { Borrower iff some loans }', 'syntax-error'],
+            ['borrows iff some loans', 'unresolved-reference'],
+            [axioms + '\nBorrower iff no loans', 'duplicate-definition'],
+            // Each of these reads like a fact about one entity and would define every one.
+            ['fleetSize(Bicycle) = 7', 'parameter-names-declaration'],
+            ['borrows(Person, b) iff b in Person.bikes', 'parameter-names-declaration'],
+            ['borrows(p, Bicycle) iff Bicycle in p.bikes', 'parameter-names-declaration']
+        ])('rejects %s', async (axioms, code) => {
+            await invalid({ ontology: structural, axioms }, code);
+        });
+    });
+
     test.each([
         withFact('Ana.loans = {L1, L1}'),
         withFact('hasStyle(bike17, MountainBike)'),

@@ -39,10 +39,13 @@ individual L2 instanceOf Loan {
 To try a separate axiomatization, remove `iff some loans` and
 `= #instances` from a copy of the ontology. Put the following two
 definitions in a file and pass its path with `--axioms=<file>`.
-The answers stay the same.
+The answers stay the same. The first line names the document and its
+ontology, and is optional here because the command supplies the ontology.
 
 ```tonto
-Borrower(p) iff some p.loans
+axioms rentals of fleet
+
+Borrower iff some loans
 context BikeStyle {
     fleetSize = #instances
 }

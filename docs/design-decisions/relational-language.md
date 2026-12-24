@@ -36,7 +36,9 @@ beginning before its bicycle exists contradicts the intended ontology.
 end, or by a predicate on the pair? Should the head repeat the types
 in `borrows(p: Person, b: Bicycle)`?
 
-**Decision.** Write `borrows(p, b) iff …`. The structural declaration
+**Decision.** Write `borrows(p, b) iff …`. [REL-23](#rel-23-defining-a-relation-through-an-end)
+adds a form for relations given by a single path, and [REL-25](#rel-25-a-type-definition-has-no-parameter)
+removes the parameter from the definition of a type. The structural declaration
 supplies the parameter types in source-to-target order. Both names are
 explicit even inside a class. The predicate has no implicit `self`.
 
@@ -96,6 +98,8 @@ attribute such as age. In a value expression `Person.age` asks for a property
 of the classifier itself. A silent switch to `Person.instances.age`
 would make the meaning depend on whether a higher-order property of
 the same name happened to be present.
+[REL-28](#rel-28-a-bare-name-in-a-context-is-a-member-first) settles what
+a bare name means inside the context.
 
 **Consequence.** A missing classifier member merits a diagnostic.
 `context BikeStyle` binds a style such as MountainBike. Inside it,
@@ -201,6 +205,7 @@ entities without declaring an auxiliary relation for every step?
 
 **Decision.** Use typed bindings such as `some t: CarModel | t(c)`
 and comprehensions such as `{ t: CarModel | some t.instances }`.
+[REL-20](#rel-20-binding-over-a-path) adds bindings over a path.
 Keep the enclosing `self` in scope. Apply postfix `+` or `*` to the
 immediately preceding repeatable navigation step.
 
@@ -213,7 +218,11 @@ different question and may be ill-typed.
 **Consequence.** A named relation can expose a composed step for
 repetition. Traversing `types+` can reach a higher-order type without
 asserting direct membership. A return path through a cycle alone
-establishes no self-instantiation.
+establishes no self-instantiation. We considered a prefix form,
+`unit.^parent`, which would need no rule to tell closure from union.
+Keep the postfix form, familiar from regular expressions and SPARQL
+paths. [REL-24](#rel-24-spacing-separates-closure-from-union) tells it
+from union by spacing.
 
 [Quantification](../relational-extension.md#6-typed-comprehension-and-quantification) · [Closure](../relational-extension.md#4-relational-closure-operators)
 
@@ -420,9 +429,289 @@ declare `bikeCount`. An author reads the value through `Ana.bikeCount`.
 Allowing a call only in the definition would teach a second notation
 that cannot be used to read the value.
 
-**Consequence.** Keep named parameters for classifier and relation
-predicates and typed parameters for `let` helpers. A fact about a
+**Consequence.** Keep named parameters for relation predicates and typed
+parameters for `let` helpers. [REL-25](#rel-25-a-type-definition-has-no-parameter)
+later removed them from type definitions. A fact about a
 single owner still uses navigation. The evaluator preview currently
 also accepts the retired form.
 
 [REL-04](#rel-04-a-dot-can-name-a-declaration-or-navigate-from-a-type) · [Grammar](../relational-extension.md#252-standalone-forms) · [Tutorial](../relational-tutorial.md#the-same-axioms-standalone)
+
+## REL-19 Exactly one
+
+**Accepted**
+
+**Question.** `some` and `no` test a set and quantify a variable.
+Counting to one needed `#E = 1`, or a count of a comprehension.
+Should `one` complete the pair?
+
+**Decision.** Add `one E` and `one x: T | F` for exactly one, in the
+grammar positions of `some` and `no`. Add no word for "at most one"
+and no other counted quantifier.
+
+**Reason.** The rule that a provider has one appointment per hospital
+reads as `one a: StaffAppointment | a.provider = provider and
+a.hospital = hospital`. The alternative intersects two inverse
+navigations and counts the result, and is unavailable for attributes.
+The same form can compare license numbers. [REL-22](#rel-22-unique-disjoint-and-acyclic)
+abbreviates these two cases as `unique`. Alloy's `lone`
+is hard to guess, and `#E <= 1` is already clear.
+
+**Consequence.** `one` counts distinct values and ignores absent ones.
+It can become false as a set grows, so it cannot define a historical
+role. Nested uses count one variable at a time and do not say "exactly
+one pair". [REL-27](#rel-27-several-variables-and-fewer-parentheses) adds
+a form that does. A hint recommends the multiplicity `[1]` where `one` merely
+restates it.
+
+[Values and sets](../relational-extension.md#51-values-and-sets) · [Quantification](../relational-extension.md#6-typed-comprehension-and-quantification) · [REL-07](#rel-07-navigation-returns-sets-even-at-multiplicity-one)
+
+## REL-20 Binding over a path
+
+**Accepted** · Extends [REL-09](#rel-09-compact-bindings-and-repeated-navigation).
+
+**Question.** Must an author name a type and then filter it to talk
+about the values a path reaches?
+
+**Decision.** Allow `x in E` wherever a comprehension or quantifier
+binds a variable. Keep `x: T` for ranging over a type. Parameters of
+auxiliaries remain typed.
+
+**Reason.** `all l: Loan | l in loans implies some l.dueOn` needs
+`implies`, while the existential version needs `and`. Writing `and`
+under `all` demands that every loan belong to this borrower.
+`all l in loans | some l.dueOn` leaves no such choice. The path form
+also ranges over a set of numbers, which has no type extension to
+enumerate.
+
+**Consequence.** The variable takes its type from the expression and
+reads only what the expression reads. It adds no dependency on a type's
+definition. In a history it can reach a settled participant who has
+left the type's extension.
+
+[Bindings](../relational-extension.md#6-typed-comprehension-and-quantification) · [Dependencies](../relational-extension.md#83-dependency-analysis) · [Interpretations and time](../relational-extension.md#96-interpretations-and-time)
+
+## REL-21 Biconditional formulas
+
+**Accepted**
+
+**Question.** `iff` introduces a definition. Should the same word join
+two formulas, as `implies` does?
+
+**Decision.** Allow `P iff Q` as a formula, below `implies` in
+precedence and without chaining. The `iff` of a definition counts
+toward the chain.
+
+**Reason.** An invariant can require that a loan is closed exactly when
+it has a return date. Without `iff` the author must state both
+implications or compare Boolean values. The word means the same thing
+in both places. A chain has two common readings that disagree, so the
+author must write the intended grouping.
+
+**Consequence.** Only a definition selects what to compute. An invariant
+with `iff` constrains it. Neither operand of a biconditional can rely on
+the other for a classification, since each needs a truth value in both
+cases.
+
+[Grammar](../relational-extension.md#55-core-grammar) · [Boundaries](../relational-extension.md#53-postfix-and-infix--and-) · [Refinement](../relational-extension.md#825-refinement-through-implication) · [REL-01](#rel-01-what-a-definition-commits-the-ontology-to)
+
+## REL-22 Unique, disjoint and acyclic
+
+**Accepted**
+
+**Question.** The constraints that answer common
+[anti-patterns](../editor-and-tooling.md) can be hard to read as
+formulas. Which of them deserve a declaration?
+
+**Decision.** Add `unique a, b` over the ends and attributes of a
+classifier, and `disjoint a, b` and `acyclic e` over its ends. Define
+each as an abbreviation of an invariant. Leave the other constraints
+as formulas.
+
+**Reason.** With [`one`](#rel-19-exactly-one), uniqueness can be written
+as a formula, but the author must bind a second appointment and repeat
+each member. The formula also has a trap. Without a guard, two providers
+who both lack a license number count as having the same one. `unique
+licenseNumber` names the intent and leaves out absent values.
+
+`no (staff & patient)` and `not (self in supervisor+)` are
+standard statements about ends that make the reader decode set algebra
+or closure. The first also fills a gap beside `disjoint genset`, which
+would say that no care provider is ever a patient. By contrast, a
+condition that staff be appointed at the hospital of the case depends
+on a path specific to the domain. A keyword would add nothing.
+
+**Consequence.** `unique` compares the instances of one state, so an
+appointment can follow another with the same provider and hospital.
+Members are compared as sets. The anti-pattern checks can recognize these answers by
+their form. Omitting parentheses keeps the constraints distinct from
+definition heads. Symmetry, transitivity and similar properties get no
+keywords. `supervisor != self` is already short. A way to record that a
+reported situation is intended remains open.
+
+[Constraints on ends and attributes](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Closure](../relational-extension.md#4-relational-closure-operators) · [REL-19](#rel-19-exactly-one)
+
+## REL-23 Defining a relation through an end
+
+**Accepted** · Extends [REL-02](#rel-02-a-relation-definition-binds-both-participants).
+
+**Question.** A runner in a relay is whoever ran one of its legs. Must
+the author bind both participants to say so?
+
+**Decision.** Allow `context Relay { runners = legs.runner }`. The
+equation gives the value of an end that the class owns and defines the
+whole association. Keep `R(x, y) iff …` for conditions on the pair.
+
+**Reason.** Most predicates in our examples only restate a path from one
+participant to the other. REL-02 rejected navigation from one end because
+two independent tests can join the wrong person to the wrong bicycle.
+A single path cannot do that, since each value it yields comes with its
+own witness. The equation also reads like the one for an attribute.
+
+The left side is unambiguous. A class has at most one member of each
+name, whether an attribute, a relation or an end, wherever the relation
+is written. An ontology that adds an end to an imported class is held to
+the same rule.
+
+**Consequence.** One association still has one definition. An equation
+for each end, or an equation and a predicate, is a duplicate. Only the
+class that owns the end can define it, so a subclass that inherits
+`members` cannot redefine it by accident. Ownership of the definition
+follows the association, which lets an ontology define an end it adds to
+an imported class. The value must already have the type at the end. A
+predicate would drop other pairs silently.
+
+[Ends](../relational-extension.md#261-defining-an-association-through-an-end) · [Association identity](../relational-extension.md#26-association-identity-and-navigation) · [REL-18](#rel-18-standalone-attribute-equations-require-a-context)
+
+## REL-24 Spacing separates closure from union
+
+**Accepted** · Extends [REL-09](#rel-09-compact-bindings-and-repeated-navigation).
+
+**Question.** Axioms have no terminator. When a line ends in `parent+`,
+how does a reader know that the next line is not its right operand?
+
+**Decision.** `+` or `*` attached to the name of a step, with no operand
+attached to it, is a closure. Any other `+` or `*` is infix.
+
+**Reason.** We first decided by looking ahead and ignored spacing. The
+rule needed an exception for each kind of declaration that could follow,
+and every new one added to the list. It still joined `ancestorCount =
+#parent+` to an equation on the next line, so the author had to write
+`#(parent+)`. The examples already wrote closures attached and infix
+operators spaced. Tonto names can contain `-` and `/`, so `a-b` and
+`a - b` already differ by spacing alone. We also considered semicolons.
+They would burden every axiom to settle a few.
+
+**Consequence.** An axiom can end in a closure whatever follows it.
+`a+ b` becomes an error with a repair. Unspaced `a+b` remains infix, and
+the formatter adds the spaces. The evaluator preview applies the same
+rule to the closures it supports.
+
+[Operators](../relational-extension.md#53-postfix-and-infix--and-) · [Closure](../relational-extension.md#4-relational-closure-operators)
+
+## REL-25 A type definition has no parameter
+
+**Accepted** · Amends [REL-02](#rel-02-a-relation-definition-binds-both-participants).
+
+**Question.** A role written with its declaration reads
+`role Worker specializes Person iff some employments`. The standalone
+form was `Worker(p) iff some p.employments`. Should they differ?
+
+**Decision.** Write `Worker iff some employments`. The candidate is
+`self` in both forms. Drop the form with a parameter.
+
+**Reason.** An author who moves a definition out of the model should not
+have to rewrite it. A type definition concerns one entity at a time,
+like a context, so a bare name can only belong to that entity. A
+relation has two participants and neither has a claim to `self`.
+Parentheses in a head now always mean a relation. We kept the definition
+outside `context Worker`, because a context ranges over the workers and
+the definition says who they are.
+
+**Consequence.** Both forms have the same static type for the candidate
+and give the same diagnostics. A participant in a relation head cannot
+take the name of a classifier or an individual. `worksFor(Ana, Acme) iff
+…` would otherwise look like a fact and define every pair. The evaluator
+preview accepts the new form and also the retired one.
+
+[Standalone forms](../relational-extension.md#252-standalone-forms) · [Candidate domain](../relational-extension.md#21-necessary-and-sufficient-conditions-for-instantiation) · [REL-18](#rel-18-standalone-attribute-equations-require-a-context)
+
+## REL-26 A header names the ontology
+
+**Accepted** · Extends [REL-03](#rel-03-full-tonto-semantics-in-every-host).
+
+**Question.** A file of axioms did not say which ontology it was about.
+Only the host knew. Should the document say it?
+
+**Decision.** Allow `axioms lending of bikeloans` as the first line. It
+applies to the whole document and takes no braces. It is optional where
+a host supplies the ontology.
+
+**Reason.** A reader who opens the file, or a tool that finds it in a
+folder, needs to know the vocabulary. `state S1 of fleet` already
+answers this for states in the same words. A state is a block of facts,
+whereas a file of axioms is one document, so braces would only
+indent it. We considered `use` for each package. A definition belongs to
+the ontology rather than to a package, and the names of all its packages
+are what its axioms are about.
+
+**Consequence.** A header that disagrees with the host is an error. The
+document's name adds no vocabulary. How a host finds these files, their
+extension and imports of their own remain open. The evaluator preview
+reads the header and checks the ontology.
+
+[Standalone forms](../relational-extension.md#252-standalone-forms) · [Host model](../relational-extension.md#14-the-host-model) · [Open questions](../relational-extension.md#13-open-questions)
+
+## REL-27 Several variables and fewer parentheses
+
+**Accepted** · Extends [REL-20](#rel-20-binding-over-a-path).
+
+**Question.** Comparing two members of a staff took two nested
+quantifiers. A quantifier after `and` needed parentheses. Are both
+necessary?
+
+**Decision.** Let a quantifier bind several variables, as in
+`all a, b in staff | F` and `some s: Surgeon, c: SurgicalCase | F`.
+Allow a quantifier or local `let` as the last operand of a connective
+and after `not`. Its body extends as far right as possible.
+
+**Reason.** The nested forms repeat the quantifier and the domain. For
+`one`, nesting also gives the wrong answer, since it counts one variable
+at a time. `one s: Surgeon, c: SurgicalCase | F` counts combinations,
+which is what the words suggest. The parentheses marked no choice,
+because nothing followed them.
+
+**Consequence.** Variables may denote the same entity, as in logic.
+Alloy has `disj` to exclude that. We leave the author to write
+`a != b`, which keeps the condition visible. `A and some x: T | B or C`
+puts `C` inside the body, so an operand that belongs outside still needs
+parentheses around the quantifier. Comprehensions bind one variable
+because an expression denotes a set of values, not of pairs.
+
+[Quantification](../relational-extension.md#6-typed-comprehension-and-quantification) · [Precedence](../relational-extension.md#52-operators-and-precedence) · [REL-19](#rel-19-exactly-one)
+
+## REL-28 A bare name in a context is a member first
+
+**Accepted** · Extends [REL-04](#rel-04-a-dot-can-name-a-declaration-or-navigate-from-a-type).
+
+**Question.** In `context Loan`, `bike` can name an end of the loan. If
+the ontology also declares an individual `bike`, which one does the
+expression mean?
+
+**Decision.** The end. Resolve bound variables first, then namespaces,
+then members of `self`, then classifiers and individuals.
+
+**Reason.** Contexts exist so that authors can leave out `self`. We
+first put classifiers and individuals ahead of members. Declaring an
+individual elsewhere in the ontology could then change an axiom that
+nobody touched. An author who adds an end to a class is at least
+editing the class that the axiom is about. Namespaces stay ahead of
+members, since a namespace alone is not a value and qualified names must
+keep their meaning.
+
+**Consequence.** A warning reports each hidden reading. `self.bike`
+confirms the member, and a package qualifies the other. A relation
+predicate has no `self`, so its bare names always refer to declarations.
+The evaluator preview already resolved names in this order.
+
+[Resolving the first segment](../relational-extension.md#resolving-the-first-segment) · [Predicates](../relational-extension.md#35-resolving-a-predicate)

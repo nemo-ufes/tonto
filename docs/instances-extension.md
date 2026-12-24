@@ -994,7 +994,7 @@ pairs unchanged.
 - **Selective completeness.** Partial descriptions remain meaningful
   as ontology assertions. Closing particular extensions or portions
   of a domain in an otherwise incomplete state requires a later design.
-- **Concrete syntax and tooling.** Settle document headers, discovery,
+- **Concrete syntax and tooling.** Settle discovery,
   how to associate several documents with a state, and the syntax for
   executable expectations separately. The queried results in §1 are
   examples of evaluation, independent of a future `expect` construct.

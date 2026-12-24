@@ -191,6 +191,29 @@ describe('navigation through higher-order types in relational §8.2', () => {
         expect(result.diagnostics).toMatchObject([{ code: 'expression-type-mismatch' }]);
     });
 
+    test('spacing tells a closure from a union', async () => {
+        expect(await answers(model, cars, 'c.types+ + CarModel = c.types+', 'c.types+CarModel = c.types + CarModel',
+            'c.types +{CarModel} = c.types+{CarModel}', '#c.types+ // every level', 'c.types+ - CarModel = c.types'))
+            .toEqual(['true', 'true', 'true', '3', 'true']);
+        for (const [query, code] of [['c.types+ CarModel', 'syntax-error'], ['c.types +', 'syntax-error'],
+            ['c.vin+', 'unsupported-expression'], ['c.vin* = {}', 'unsupported-expression']]) {
+            const result = await evaluateState({ ontology: model, state: cars, queries: [query] });
+            expect(result.diagnostics, query).toMatchObject([{ code }]);
+        }
+    });
+
+    // The operand used to be looked for past the end of the axiom, so the
+    // name beginning the next one was read as the right side of a union.
+    test('an axiom may end in a closure, whatever the next one begins with', async () => {
+        const next = ['invariant other: some CarModel.instances', 'context CarModel { invariant some_: some instances }'];
+        for (const axiom of next) {
+            const result = await evaluateState({
+                ontology: model, state: cars, axioms: 'invariant reached: some CarModel.instances+\n' + axiom
+            });
+            expect(result.diagnostics, axiom).toEqual([]);
+        }
+    });
+
     test('one warning per ungrounded type even without queries', async () => {
         const result = await evaluateState({ ontology: model + '\ntype CarFinish\ncategory CatalogEntry of types', state: empty });
         expect(result.warnings?.map(d => d.line)).toEqual([3, 4]);

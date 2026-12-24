@@ -516,7 +516,8 @@ bikes and subtracts them.
 
 Write a formula with `p` bound to a person. Predict its truth value for
 Ana, Bo and Cy. Only borrowers have a `loans` end, so start from the
-loans and test who borrowed each bike.
+loans and test who borrowed each bike. Then ask the same of a borrower,
+starting from their own loans.
 
 <details>
 <summary>Check the empty case</summary>
@@ -530,8 +531,17 @@ loan that lacks a due date. To ask whether someone has at least one loan
 *and* all their loans have due dates, write
 
 ```tonto
-Borrower(p) and (all l: Loan | l.borrower = p implies some l.dueOn)
+Borrower(p) and all l: Loan | l.borrower = p implies some l.dueOn
 ```
+
+With `p` bound to a borrower, you can range over their loans directly.
+
+```tonto
+all l in p.loans | some l.dueOn
+```
+
+This is true for Ana and false for Bo. Write `l: Loan` to consider every
+loan and `l in p.loans` to consider only the ones a path reaches.
 
 </details>
 
@@ -545,10 +555,11 @@ of that style is on loan. What happens when Bo returns bike 41?
 
 ```tonto
 role StyleOnLoan specializes BikeStyle
-    iff some b: Bicycle | b in self.instances and some b.loan
+    iff some b in instances | some b.loan
 ```
 
-Here `self` is a style, such as `RoadBike`, and `b` is a bicycle. At
+Here `instances` means `self.instances`, where `self` is a style such as
+`RoadBike`, and `b` is one of its bicycles. At
 first both styles qualify. After Bo returns bike 41, only `MountainBike`
 does. `RoadBike` is still a style, and bikes 41 and 58 are still its
 instances. It has merely stopped playing this role.
@@ -634,7 +645,7 @@ disjoint complete genset styles where MountainBike, RoadBike specializes Bicycle
 @instantiation relation Bicycle [*] -- hasStyle -- [1] (style) BikeStyle
 
 role StyleOnLoan specializes BikeStyle
-    iff some b: Bicycle | b in self.instances and some b.loan
+    iff some b in instances | some b.loan
 
 relation Borrower [*] -- sharesStyleWith -- [*] (peers) Borrower
 sharesStyleWith(p, q) iff
@@ -654,11 +665,13 @@ only the invariant, the `iff` definitions and the equations into a
 separate document. The editor supplies the rest of the model.
 
 ```tonto
+axioms lending of bikeloans
+
 context Loan {
     invariant builtByLoanDate: bike.builtOn <= startedOn
 }
 
-MultiBikeBorrower(p) iff #p.loans > 1
+MultiBikeBorrower iff #loans > 1
 
 let stylesOf(p: Borrower) = p.bikes.style
 
@@ -671,13 +684,17 @@ context BikeStyle {
     fleetSize = #instances
 }
 
-StyleOnLoan(s) iff
-    some b: Bicycle | b in s.instances and some b.loan
+StyleOnLoan iff
+    some b in instances | some b.loan
 
 sharesStyleWith(p, q) iff
     let common = stylesOf(p) & stylesOf(q) |
         p != q and some common
 ```
+
+The first line names this document `lending` and says which ontology it
+belongs to. The editor can also supply the ontology itself, and then you
+can leave the line out.
 
 Define each element in one place only, either in the model or in the
 separate document.
@@ -693,11 +710,13 @@ It depends on how the axiom begins.
 
 - **In a context**, `self` is still there. Inside `context Loan`, it
   denotes each loan in turn.
-- **In a definition with a head**, you choose the name. `MultiBikeBorrower(p)`
-  calls the candidate `p`, and `StyleOnLoan(s)` calls it `s`. The
-  right-hand side has no `self`.
-- **For a relation**, nothing changes. Both participants already had
-  names.
+- **In the definition of a type**, `self` is the candidate, as it was
+  after the type's header. `MultiBikeBorrower iff #loans > 1` counts
+  `self.loans`.
+- **For a relation**, there is no `self`. You name both participants, as
+  before. Choose fresh names. `sharesStyleWith(Ana, Bo) iff …` is an
+  error in an ontology that declares Ana, because a definition covers
+  every pair.
 
 Write each standalone attribute equation in the context of the type
 that declares the attribute, even when there is only one equation.
