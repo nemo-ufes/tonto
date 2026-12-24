@@ -267,6 +267,9 @@ category Agent of functional-complexes specializes SocialEntity
     iff Person(self) or Organization(self)
 ```
 
+The predicate alone decides membership in `C`. An instance needs no
+declared type below both `C` and its other types.
+
 Outside the domain, nothing instantiates `C` and the predicate need
 not be evaluated. Ultimate sortals cannot take an `iff` clause (§8.7).
 

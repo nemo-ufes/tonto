@@ -3,9 +3,13 @@ import { link, type Vocabulary } from './link.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
+import { Analysis, Change } from './analysis.js';
+import { Checks } from './checks.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
+import { possibleNaturesOf } from '../utils/nature-reasoning.js';
+import { isRigid } from '../validation/stereotype-model.js';
 import { Notices, type Notify } from './notices.js';
 import { navigation, Schema, type Founding, type Slot } from './schema.js';
 import { emptyInput, fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
@@ -67,7 +71,6 @@ interface Context {
     bindings?: ReadonlyMap<string, Values>;
     sites?: ReadonlyMap<string, Location>;
     helpers?: Helpers;
-    rigid?: boolean;
 }
 
 type Inspect = (at: Location, context: Omit<Context, 'bindings'>, subject?: Values) => void;
@@ -93,9 +96,15 @@ export function expressionScope(model: Vocabulary, input: Input, cursor: Locatio
         const quiet = () => {};
         const schema = new Schema(model, emptyInput(), emptyInput(), [{ ...input, definitions }], quiet);
         const population = new Population(schema, input.facts);
+        // The definition of a rigid type may read nothing that can change,
+        // so do not propose what would be refused there.
+        const analysis = new Analysis(schema);
+        const [defined] = [...schema.definitions].find(([, d]) => contains(d.body)) ?? [];
+        const rigid = !!defined && isRigid(schema.classes.get(defined)!.stereotype);
+        const readable = (change: Change) => !rigid || change === Change.Fixed;
         const inspect: Inspect = (at, context, subject) => {
             if (result || !here(at)) return;
-            const { self, sites, helpers, rigid } = context;
+            const { self, sites, helpers } = context;
             const locals = new Map(sites);
             for (const helper of [...helpers?.document ?? [], ...helpers?.block?.auxiliaries ?? []]) locals.set(helper.name, helper.at);
             const receiver = subject ?? self;
@@ -105,12 +114,12 @@ export function expressionScope(model: Vocabulary, input: Input, cursor: Locatio
                 // Every alternative must select the very same declaration.
                 const types = receiver.alternatives.map(r => r.types);
                 for (const slot of schema.slots) {
-                    if (!slot.name || (rigid && !slot.constant) || !types.every(t => t.has(slot.owner))) continue;
+                    if (!slot.name || !types.every(t => t.has(slot.owner)) || !readable(analysis.changeOf(slot).change)) continue;
                     if (schema.slots.some(other => other !== slot && other.name === slot.name && types.some(t => t.has(other.owner)))) continue;
                     members.push(slot);
                 }
                 const classifier = receiver.alternatives.every(r => r.bases);
-                steps.push(...navigation.filter(step => (step === 'types' || classifier) && (!rigid || step === 'supertypes')));
+                steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives))));
             }
             result = { locals, members, steps };
         };
@@ -148,8 +157,22 @@ class Evaluator {
 
     private candidates(owner: string): string[] {
         const parents = getDirectGeneralizations(this.schema.classes.get(owner)!);
+        if (!parents.length) return this.ofNature(owner);
         const domains = parents.map(parent => new Set(this.instances(this.schema.vocabulary.key(parent))));
         return [...domains[0]].filter(x => domains.every(domain => domain.has(x)));
+    }
+
+    // A category without a supertype can take any entity of its natures.
+    private ofNature(owner: string): string[] {
+        const { classes } = this.schema;
+        const natures = possibleNaturesOf(classes.get(owner)!);
+        return [...this.population.types].filter(([entity, types]) => {
+            if (this.population.history && !this.population.history.active(entity)) return false;
+            if (!natures) return true;
+            if (classes.has(entity)) return natures.has('types');
+            const own = [...types].map(t => possibleNaturesOf(classes.get(t)!)).filter(n => !!n);
+            return own.length > 0 && [...natures].some(n => own.every(o => o.has(n)));
+        }).map(([entity]) => entity);
     }
 
     /** Whether some event supplies what the ground of a historical role asks for. */
@@ -183,8 +206,7 @@ class Evaluator {
                 if (entity && this.isFounded(entity, grounds)) this.population.types.get(entity)!.add(owner);
                 continue;
             }
-            const rigid = !slot && this.schema.classes.get(owner)!.stereotype === 'subkind';
-            const value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self, rigid }, report, slot?.kind);
+            const value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self }, report, slot?.kind);
             if (slot) {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
                     ? values('boolean', [String(value)], [], true) : collection(def.at, value);
@@ -315,23 +337,12 @@ class Evaluator {
         return paths;
     }
 
-    // Where a complete generalization set redefines an end for each of its
-    // specifics, every instance of the general has one of those ends, and so
-    // at least the smallest of their minimums. `Slot.cover` does not serve
-    // here: it also lists branches that cover the opposite end.
-    private least(slot: Slot): number {
-        const redefining = [...slot.forward.specifics].map(b => slot === slot.forward ? b : b.inverse!).filter(b => b.redefines === slot);
-        const covers = this.schema.groups.filter(g => g.complete && g.general === slot.owner).map(g => Math.min(...g.specifics.map(
-            t => Math.max(0, ...redefining.filter(b => b.owner === t).map(b => this.least(b))))));
-        return Math.max(slot.bounds.lower, ...covers);
-    }
-
     // Matched by name. An instance of two types with unrelated members of the
     // same name is the one case where the name could mean the other member.
     private implied(type: string): Set<string> {
         const lineage = this.schema.lineage.get(type) ?? new Set<string>();
         return new Set([...[...lineage].flatMap(t => [...this.condition(t)]),
-            ...this.schema.slots.filter(s => s.name && lineage.has(s.owner) && this.least(s) > 0).map(s => 'self.' + s.name)]);
+            ...this.schema.slots.filter(s => s.name && lineage.has(s.owner) && this.schema.least(s) > 0).map(s => 'self.' + s.name)]);
     }
 
     // What the type of a variable already guarantees about paths from it.
@@ -345,7 +356,7 @@ class Evaluator {
         if (subject.lack && !subject.lack.contingent) return subject.lack;
         const tested = subject.alternatives.every(r => [...r.types].some(t => t !== subject.candidate && this.condition(t).has('self.' + name)));
         if (tested) return subject.lack;
-        if (!this.least(slot)) return { reason: `${slot.owner}.${name} is ${slot.label}` };
+        if (!this.schema.least(slot)) return { reason: `${slot.owner}.${name} is ${slot.label}` };
         return slot.owner === subject.candidate
             ? { reason: `a candidate for ${slot.owner} need not have ${name} yet` } : subject.lack;
     }
@@ -358,13 +369,10 @@ class Evaluator {
         return getDirectGeneralizations(this.schema.classes.get(classifier)!).every(p => this.possibleReceiver(type, this.schema.vocabulary.key(p)));
     }
 
-    private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*', rigid = false): Values {
+    private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values {
         if (subject.kind !== 'entity') mismatch(at, `${name} requires an entity.`);
-        if (rigid && ['types', 'instances', 'subtypes'].includes(name)) {
-            fail(at, 'rigid-definition-reads-mutable', `${name} can change after the event completes.`);
-        }
         if (closure) {
-            const result = this.navigate(at, subject, name, undefined, rigid);
+            const result = this.navigate(at, subject, name);
             if (!navigation.includes(name)) this.repeat(at, subject, name, closure, result);
             result.single = false;
             // Specialization is already transitive. For instantiation,
@@ -426,9 +434,6 @@ class Evaluator {
         const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
         const [slot] = members;
         if (members.size !== 1) fail(at, 'navigation-end-unresolved', `Expected one declaration of ${name} across receiver alternatives.`);
-        if (rigid && !slot.constant) {
-            fail(at, 'rigid-definition-reads-mutable', `${slot.owner}.${name} can change after the event completes.`);
-        }
         if (slot.equation) this.compute(slot.equation, slot.owner, slot);
         if (slot.relation) this.computeRelation(slot);
         const items = receivers.flatMap(x => [...slot.read(x)]);
@@ -470,6 +475,10 @@ class Evaluator {
         const [left, right] = args.map(a => [...a.items][0]);
         if (args.length === 1) {
             this.schema.classifier(at, name, 'predicate-unresolved');
+            const { candidate } = args[0];
+            // Without a supertype, candidates of every level are tried.
+            if (left && candidate && this.schema.lineage.get(candidate)!.size === 1 &&
+                !this.schema.acceptsLevel(name, this.schema.classes.has(left))) return false;
             this.checkLevel(at, name, args[0], this.schema.lineage.get(name)!);
             const def = this.schema.definitions.get(name);
             if (def) this.compute(def, name);
@@ -496,7 +505,7 @@ class Evaluator {
         return { ...values('entity', [name], [receiver], true), path: name };
     }
 
-    private scope({ self, sites, helpers, rigid, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {
+    private scope({ self, sites, helpers, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {
         const implicit = (name: string) => !!self && !bindings.has(name) && name !== 'self' &&
             this.isMember(self.alternatives[0].types, name);
         // A block adds its own auxiliaries to those of the document. They read
@@ -504,18 +513,18 @@ class Evaluator {
         const reusable = (name: string): Auxiliary & Helper | undefined => {
             const block = helpers?.block?.auxiliaries.find(a => a.name === name);
             const auxiliary = block ?? helpers?.document.find(a => a.name === name);
-            return auxiliary && { ...auxiliary, scope: this.scope(block ? { self, helpers, rigid } : { helpers: { document: helpers!.document }, rigid }) };
+            return auxiliary && { ...auxiliary, scope: this.scope(block ? { self, helpers } : { helpers: { document: helpers!.document } }) };
         };
         const extend = (at: Location, name: string, value: Values | Deferred | Helper) => {
             if (bindings.has(name) || name === 'self' || reusable(name)) {
                 fail(at, 'binding-name-conflict', `${name} is already bound here. Choose another name.`);
             }
             const innerSites = this.inspect && new Map(sites).set(name, at);
-            return this.scope({ self, helpers, rigid, sites: innerSites, bindings: new Map([...bindings, [name, value]]) });
+            return this.scope({ self, helpers, sites: innerSites, bindings: new Map([...bindings, [name, value]]) });
         };
         const inspect = this.inspect;
         const scope: Scope = {
-            inspect: inspect && ((at, subject) => inspect(at, { self, sites, helpers, rigid }, subject)),
+            inspect: inspect && ((at, subject) => inspect(at, { self, sites, helpers }, subject)),
             implied: type => this.implied(type),
             lineage: type => this.schema.lineage.get(type) ?? [],
             path: name => {
@@ -547,7 +556,7 @@ class Evaluator {
                 if (this.schema.isDatatype(type)) fail(at, 'binding-over-datatype',
                     `${type} is a datatype, whose values cannot be listed. Name the values, as in "x in ages".`);
                 this.schema.classifier(at, type);
-                return this.navigate(at, this.named(at, type), 'instances', undefined, rigid);
+                return this.navigate(at, this.named(at, type), 'instances');
             },
             guaranteed: value => this.guaranteed(value),
             bind: (at, name, value) => {
@@ -596,14 +605,14 @@ class Evaluator {
                     const hidden = this.schema.declared(at, name);
                     if (hidden) this.notify('warning', at, 'member-hides-declaration',
                         `${name} is a member of ${[...self.alternatives[0].types][0]} here and not ${hidden}. Write self.${name} to confirm the member.`);
-                    if (!namespace) return { ...this.navigate(at, self, name, undefined, rigid), path: `self.${name}` };
+                    if (!namespace) return { ...this.navigate(at, self, name), path: `self.${name}` };
                 }
                 if (namespace) fail(at, 'navigation-end-unresolved', `${name} names a package or an imported ontology, which has no value.`);
                 const literal = this.schema.literal(expected, name);
                 if (literal) return { ...values(expected!, [literal], [], true), constant: true };
                 return this.named(at, name);
             },
-            navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure, rigid),
+            navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure),
             checkLevel: (at, name, argument, types) => this.checkLevel(at, name, argument, types),
             predicate: (at, name, args) => this.predicate(at, name, args)
         };
@@ -710,7 +719,8 @@ class Evaluator {
             for (const [a, bs] of witnesses ? data : []) for (const b of bs) {
                 const witnessed = witnesses!.some(({ ground, left, right }) =>
                     this.instances(ground).some(w => left.read(w).has(a) && right.read(w).has(b)));
-                if (!witnessed) yield [predicate!.at, `${relation!.name ?? predicate!.name}(${a}, ${b}) has no ${witnesses![0].ground} that relates the two.`];
+                if (!witnessed) yield [predicate?.at ?? this.schema.vocabulary.location(relation!),
+                    `${relation!.name ?? predicate?.name ?? relation!.targetMeta?.name ?? 'The relation'}(${a}, ${b}) has no ${witnesses![0].ground} that relates the two.`];
             }
         }
     }
@@ -806,7 +816,7 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
     const finish = (diagnostics: StateDiagnostic[], answers: StateResult['answers'] = []): StateResult => {
         const result: StateResult = { diagnostics: diagnostics.map(report), answers };
         instant = undefined;
-        const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s).map(report));
+        const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s, diagnostics).map(report));
         if (warnings.length + doubts.length) result.warnings = [...warnings, ...doubts];
         if (information.length) result.information = information;
         if (hints.length) result.hints = hints;
@@ -843,6 +853,8 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         schema.checkBases();
         for (const w of unusedParticipants(schema)) notices.add('warning', w, w.code, w.message);
         const plans = endpointPlans(schema);
+        const { errors } = new Checks(schema, new Analysis(schema), notices.add);
+        if (errors.length) return finish(errors);
         const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history) : undefined;
         const facts = [...ontology.facts, ...axioms.flatMap(a => a.facts), ...state.facts];
         const last = 'position' in request ? request.position : 0;

@@ -17,7 +17,10 @@ export class Notices {
         if (!this.found.has(key)) this.found.set(key, { severity, source, line, column, code, message });
     };
 
-    of(severity: Severity): StateDiagnostic[] {
-        return [...this.found.values()].filter(n => n.severity === severity).map(({ severity: _, ...notice }) => notice);
+    /** An error says what is wrong with a declaration, so a hint about the same one adds nothing. */
+    of(severity: Severity, errors: StateDiagnostic[] = []): StateDiagnostic[] {
+        const reported = (n: StateDiagnostic) => severity === 'hint' &&
+            errors.some(e => e.source === n.source && e.line === n.line && e.column === n.column);
+        return [...this.found.values()].filter(n => n.severity === severity && !reported(n)).map(({ severity: _, ...notice }) => notice);
     }
 }

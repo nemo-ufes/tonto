@@ -5,11 +5,11 @@ import { ownerOf } from '../publication/workspace.js';
 import type { Vocabulary } from './link.js';
 import { getRelationSource } from '../utils/relations.js';
 import { collectAncestors, directSupertypes } from '../utils/generalizations.js';
+import { isAntiRigid, isSemiRigid, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { mediationsInDocumentOrder } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
-import { isAntiRigid, isSemiRigid } from '../validation/stereotype-model.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type Name } from './syntax.js';
 import { enumerationOf, kindOf, mismatch, type Kind, type Receiver } from './expressions.js';
@@ -17,8 +17,9 @@ import { isTemporal, readTemporal } from './temporal.js';
 import type { Notify } from './notices.js';
 
 export const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
+const definableRelations = ['material', 'comparative', 'mediation', 'participation'];
 
-/** One relator of the ground reaches a pair through these two mediations. */
+/** One relator or extrinsic mode of the ground reaches a pair through these two links. */
 export interface MaterialPath { ground: string; left: Slot; right: Slot }
 export interface Founding { slot: Slot; event: string }
 
@@ -32,7 +33,8 @@ export class Slot {
     predicate?: Definition;
     cover?: Slot[];
     material?: MaterialPath;
-    // What an explicit predicate beside a ground has to respect.
+    // How the ground could relate a pair, where it does not say which way is
+    // meant. Whatever supplies the pairs then has to respect one of them.
     witnesses?: MaterialPath[];
     // The specific end and the general end must be read from the same
     // receiver, even when their associations run in opposite directions.
@@ -44,7 +46,7 @@ export class Slot {
 
     get defined(): boolean {
         return !!(this.equation || this.forward.predicate || this.forward.cover ||
-            this.relation?.stereotype === 'material' || this.relation?.stereotype === 'instantiation');
+            this.forward.material || this.relation?.stereotype === 'instantiation');
     }
 
     constructor(readonly owner: string, public name: string | undefined,
@@ -197,11 +199,13 @@ export class Schema {
             if (def.kind === 'type') {
                 const type = this.classifier(at, name, 'definition-target-unresolved');
                 this.requireOwnership(type, at);
-                if (!['role', 'phase', 'historicalRole'].includes(type.stereotype) &&
-                    !(type.stereotype === 'subkind' && classifiesOnly(type, 'events'))) {
-                    fail(at, 'unsupported-definition', 'The preview supports iff on roles, historical roles, phases and event subkinds.');
+                if (isUltimateSortal(type.stereotype)) {
+                    fail(at, 'ultimate-sortal-with-definition',
+                        `${name} is a ${type.stereotype}, which gives its instances their identity, so no condition can select them. Define a type that specializes it.`);
                 }
-                if (this.lineage.get(name)!.size === 1) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
+                if (this.lineage.get(name)!.size === 1 && isSortal(type.stereotype)) {
+                    fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
+                }
                 const previous = this.definitions.get(name), grounds = previous && this.historical.get(previous);
                 if (previous && !grounds) fail(at, 'definition-duplicate', `Two definitions of ${name}.`, previous.at);
                 if (grounds) this.founded.set(def, grounds);
@@ -233,6 +237,9 @@ export class Schema {
             }
         }
         this.checkCategorizers();
+        for (const slot of this.relations) {
+            if (slot.relation!.stereotype === 'material' && slot.relation!.derivedFrom.length) this.materialPaths(slot);
+        }
         this.resolveSpecializations();
         for (const source of documents.flatMap(d => d.constraints)) {
             this.constraints.push({ source, slots: this.constrained(source) });
@@ -246,9 +253,6 @@ export class Schema {
                 if (restriction === 'const') end.constant = true;
                 if (restriction === 'addOnly' && !end.constant) end.addOnly = true;
             }
-        }
-        for (const slot of this.relations) {
-            if (slot.relation!.stereotype === 'material') this.materialPaths(slot);
         }
     }
 
@@ -354,29 +358,43 @@ export class Schema {
         if (slot.relation!.stereotype === 'instantiation') {
             fail(at, 'relation-definition-not-allowed', `@instantiation relates each ${slot.forward.target} to its instances, so it takes no definition.`);
         }
+        for (const [{ stereotype, name }, orientation] of this.orientations) {
+            if (orientation.forward !== slot.forward || !stereotype || definableRelations.includes(stereotype)) continue;
+            fail(at, 'relation-definition-not-allowed', `${name ?? slot.name} is a @${stereotype}, whose pairs are facts of their own. ` +
+                `Only a relation without a stereotype or one of ${definableRelations.map(s => '@' + s).join(', ')} takes a definition.`);
+        }
     }
 
     private materialPaths(slot: Slot): void {
-        const ground = this.vocabulary.key(slot.relation!.derivedFrom[0].ref!);
-        const candidates = this.relations.filter(s => s.relation!.stereotype === 'mediation'
-            && this.lineage.get(ground)!.has(s.owner));
-        const paths = (type: string) => candidates.filter(s => this.lineage.get(type)!.has(s.target));
-        const left = paths(slot.owner), right = paths(slot.target);
-        const pairs = left.flatMap(a => right.filter(b => b !== a).map(b => ({ ground, left: a, right: b })));
+        const ground = this.vocabulary.key(slot.relation!.derivedFrom[0].ref!), at = this.locations.get(ground)!;
+        const reaching = (stereotype: string, type: string) => this.relations.filter(s => s.relation!.stereotype === stereotype
+            && this.lineage.get(ground)!.has(s.owner) && this.lineage.get(type)!.has(s.target));
+        const join = (left: Slot[], right: Slot[]) => left.flatMap(a => right.filter(b => b !== a).map(b => ({ ground, left: a, right: b })));
+        const left = reaching('mediation', slot.owner), right = reaching('mediation', slot.target);
+        // An extrinsic mode inheres in either end and depends on the other.
+        const pairs = classifiesOnly(this.classes.get(ground)!, 'extrinsic-modes')
+            ? [...join(reaching('characterization', slot.owner), reaching('externalDependence', slot.target)),
+                ...join(reaching('externalDependence', slot.owner), reaching('characterization', slot.target))]
+            : join(left, right);
+        // One mediation of several participants, such as the spouses of a
+        // marriage, can supply both ends. Nothing then assigns the roles.
+        const paths = pairs.length ? pairs : left.filter(a => right.includes(a)).map(a => ({ ground, left: a, right: a }));
+        if (!paths.length) fail(at, 'unsupported-ground', `No path through ${ground} relates ${slot.owner} to ${slot.target}.`);
         if (slot.predicate) {
-            // The predicate selects the roles. A mediation of several
-            // participants, such as the spouses of a marriage, can supply both.
-            slot.witnesses = pairs.length ? pairs : left.filter(a => right.includes(a)).map(a => ({ ground, left: a, right: a }));
-            if (slot.witnesses.length) return;
-        }
-        if (slot.owner === slot.target && left.length === 2) {
-            const ordered = mediationsInDocumentOrder(left.map(s => s.relation!))!;
-            slot.material = { ground, left: this.orientations.get(ordered[0])!, right: this.orientations.get(ordered[1])! };
+            slot.witnesses = paths;
             return;
         }
-        if (pairs.length !== 1) fail(this.locations.get(ground)!, 'unsupported-ground',
-            `Expected one pair of distinct mediations from ${ground} to ${slot.owner} and ${slot.target}.`);
-        slot.material = pairs[0];
+        const ordered = slot.owner === slot.target && left.length === 2 ? mediationsInDocumentOrder(left.map(s => s.relation!)) : undefined;
+        if (ordered) slot.material = { ground, left: this.orientations.get(ordered[0])!, right: this.orientations.get(ordered[1])! };
+        else if (pairs.length === 1) slot.material = pairs[0];
+        else {
+            slot.witnesses = paths;
+            if (!pairs.length) return;
+            const step = ({ relation, target, name }: Slot) => relation!.name ?? name ?? target;
+            this.notify('warning', this.vocabulary.location(slot.relation!), 'material-cardinality-ambiguous',
+                `${ground} can relate ${slot.owner} to ${slot.target} in ${pairs.length} ways: ${pairs.map(p => `${step(p.left)} and ${step(p.right)}`).join(', or ')}. ` +
+                'None is chosen, so the pairs are taken from the facts. A definition with "iff" says which is meant.');
+        }
     }
 
     private historicalRoles(): void {
@@ -495,6 +513,17 @@ export class Schema {
         const [parameter, second] = slot === slot.forward ? ['self', value] : [value, 'self'];
         return { ...def, kind: 'relation', name: slot.relation!.name ?? `${slot.owner}.${slot.name}`, parameter, second, end: body,
             body: { at, op: 'in', args: [{ at, op: 'atom', name: value, args: [] }, body] } };
+    }
+
+    // Where a complete generalization set redefines an end for each of its
+    // specifics, every instance of the general has one of those ends, and so
+    // at least the smallest of their minimums. `Slot.cover` does not serve
+    // here: it also lists branches that cover the opposite end.
+    least(slot: Slot): number {
+        const redefining = [...slot.forward.specifics].map(b => slot === slot.forward ? b : b.inverse!).filter(b => b.redefines === slot);
+        const covers = this.groups.filter(g => g.complete && g.general === slot.owner).map(g => Math.min(...g.specifics.map(
+            t => Math.max(0, ...redefining.filter(b => b.owner === t).map(b => this.least(b))))));
+        return Math.max(slot.bounds.lower, ...covers);
     }
 
     private *contributors(end: Slot): Generator<Slot> {
@@ -627,11 +656,10 @@ export class Schema {
             `${r.name} has the datatype ${nameOf(value!)} at one end, so a predicate could relate an entity to infinitely many values. Declare an attribute and give it an equation.`);
         const processConstitution = r.stereotype === 'constitution' && isClassDeclaration(source) && isClassDeclaration(target) &&
             classifiesOnly(source, 'processes') && classifiesOnly(target, 'events');
-        if ((r.stereotype && !processConstitution && !['instantiation', 'mediation', 'material', 'participation', 'characterization', 'externalDependence',
+        if ((r.stereotype && !processConstitution && !['instantiation', 'mediation', 'material', 'comparative', 'participation', 'characterization', 'externalDependence',
             'structural', 'temporal', 'participational', 'creation', 'termination', 'change', 'manifestation',
             'historicalDependence'].includes(r.stereotype)) ||
-            !isClassDeclaration(source) || !isClassDeclaration(target) ||
-            (r.stereotype === 'material' && r.derivedFrom.length !== 1)) {
+            !isClassDeclaration(source) || !isClassDeclaration(target)) {
             fail(at, 'unsupported-relation', `Unsupported relation between ${left} and ${right}.`);
         }
         const forward = new Slot(left, r.targetMeta?.name, right, 'entity', r.targetCardinality, r);

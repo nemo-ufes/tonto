@@ -93,7 +93,8 @@ describe('defining an association through an end (relational-extension §2.6.1)'
 context EconomicAgreement { agreementPartners = pairs.pairPartners }`;
         const predicate = await evaluateState({ ontology: model, state: sale, queries: ask });
         expect(predicate.diagnostics).toEqual([]);
-        expect(await evaluateState({ ontology: equations, state: sale, axioms, queries: ask })).toEqual(predicate);
+        const equation = await evaluateState({ ontology: equations, state: sale, axioms, queries: ask });
+        expect({ ...equation, hints: equation.hints?.map(h => h.message) }).toEqual({ ...predicate, hints: predicate.hints?.map(h => h.message) });
         const cyclic = axioms.replace('pairs.pairPartners', 'pairs.partners');
         expect(await code({ ontology: equations, state: sale, axioms: cyclic })).toBe('definition-cycle');
     });

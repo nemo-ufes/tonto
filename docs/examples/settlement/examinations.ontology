@@ -2,7 +2,7 @@ ontology examinations
 
 event Examination
 type ExaminationFormat { approved: boolean }
-role ApprovedExaminationFormat specializes ExaminationFormat
+phase ApprovedExaminationFormat specializes ExaminationFormat
     iff approved = true
 
 @instantiation relation Examination (exams) [*] -- hasFormat -- [1] (const format) ExaminationFormat

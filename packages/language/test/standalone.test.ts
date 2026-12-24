@@ -179,6 +179,21 @@ type CarModel
         expect(names('some CarModel.instances+.')).not.toContain('instances');
     });
 
+    test('the definition of a rigid type is offered only what cannot change', async () => {
+        const ws = await workspace({ 'fleet.tonto': `ontology fleet
+kind Bicycle { powertrain: const string color: string }
+subkind ElectricBicycle specializes Bicycle
+phase RedBicycle specializes Bicycle` });
+        const names = (body: string) => {
+            const text = 'axioms a of fleet\n' + body;
+            return standaloneSymbols(ws, { document: { source, text }, offset: text.length }).map(s => s.label);
+        };
+        expect(names('ElectricBicycle iff some self.')).toEqual(['powertrain']);
+        expect(names('ElectricBicycle iff some Bicycle.')).toEqual(['supertypes']);
+        expect(names('RedBicycle iff some self.').sort()).toEqual(['color', 'powertrain', 'types']);
+        expect(names('invariant: all b: ElectricBicycle | some b.').sort()).toEqual(['color', 'powertrain', 'types']);
+    });
+
     test('an incomplete buffer never throws during completion', async () => {
         const symbols = await editor();
         const sample = 'context Employee { let jobs = employers invariant: all co in jobs | some co.staff.name }';

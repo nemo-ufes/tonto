@@ -51,12 +51,11 @@ describe('historical dependence', () => {
         expect(await rejected(family, h, 'late-settled-link')).toContain('position 4');
     });
 
-    test('defined dependencies use the same earlier evidence and then stay fixed', async () => {
+    test('a dependence is a fact and takes no definition (relational-extension §8.7)', async () => {
         const model = family + `
 @historicalDependence relation Person (addOnly descendants) [*] -- dependsOn -- [*] (const predecessors) Person
 dependsOn(x, y) iff hasFather(x, y)`;
-        const h = history('family');
-        expect(await answers(model, h, 4, ['dependsOn(Ana, Paul)', 'Paul.descendants'])).toEqual(['true', '{Ana}']);
+        await rejected(model, history('family'), 'relation-definition-not-allowed');
     });
 
     test('an event dependent acquires its link at completion', async () => {
@@ -97,11 +96,18 @@ describe('change and manifestation', () => {
         await rejected(glass, { states }, 'missing-endpoint-evidence');
     });
 
-    test('a computed event relation retains its participants after their loss', async () => {
+    test('a computed participation retains its participants after their loss', async () => {
+        const model = glass + `
+@participation relation Glass (const affected) [1] -- affectedIn -- [*] (addOnly incidents) Shattering
+affectedIn(x, s) iff shatteredIn(x, s)`;
+        expect(await answers(model, history('glass'), 4, ['s.affected', 'g.incidents'])).toEqual(['{g}', '{s}']);
+    });
+
+    test('a change takes no definition (relational-extension §8.7)', async () => {
         const model = glass + `
 @change relation Glass (const affected) [1] -- affectedIn -- [*] (addOnly incidents) Shattering
 affectedIn(x, s) iff shatteredIn(x, s)`;
-        expect(await answers(model, history('glass'), 4, ['s.affected', 'g.incidents'])).toEqual(['{g}', '{s}']);
+        await rejected(model, history('glass'), 'relation-definition-not-allowed');
     });
 });
 

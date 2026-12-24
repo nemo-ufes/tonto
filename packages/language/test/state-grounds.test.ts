@@ -100,7 +100,7 @@ relator Supervision {
 
 describe('a predicate beside the ground of a historical role (relational-extension §2.7.3)', () => {
     const ontology = `ontology study
-kind Person { awards: number }
+kind Person { awards: const number }
 event Graduation { honors: boolean }
 @participation relation Person (const graduate) [1] -- graduatedIn -- [*] (addOnly graduations) Graduation
 historicalRole Alumnus specializes Person derivedFrom Person.graduatedIn

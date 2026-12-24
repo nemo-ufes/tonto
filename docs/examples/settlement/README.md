@@ -76,7 +76,7 @@ at 3. At 4 the university withdraws approval. The example uses a
 Boolean attribute on the format to express this university's decision.
 
 ```tonto
-role ApprovedExaminationFormat specializes ExaminationFormat
+phase ApprovedExaminationFormat specializes ExaminationFormat
     iff approved = true
 ```
 
@@ -100,7 +100,7 @@ done
 Both associations restrict the same instantiation relation.
 The mandatory `format` end still counts one. The optional
 `approvedFormat` end counts zero because its target requires current
-approval. A former role lets the evaluator resolve a named end like
+approval. A former classification lets the evaluator resolve a named end like
 `FormatX.approvedExams` when no current type declares that name.
 It contributes no current membership.
 

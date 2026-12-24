@@ -1,13 +1,10 @@
+import { atom, Expander, named } from './expand.js';
 import type { Schema, Slot } from './schema.js';
-import { fail, type Auxiliary, type Definition, type Expression, type Location } from './syntax.js';
+import { fail, type Definition, type Expression, type Location } from './syntax.js';
 
 // Compile the independent witness test of §8.3.1 to ordinary expressions.
 // No unguarded tuple enters a relation table. The original definitions
 // still run, including the endpoint tests that this proof can set aside.
-function atom(at: Location, name: string): Expression {
-    return { at, op: 'atom', name, args: [] };
-}
-
 function combine(op: string, terms: Expression[]): Expression {
     return terms.reduce((left, right) => ({ at: left.at, op, args: [left, right] }));
 }
@@ -15,8 +12,6 @@ function combine(op: string, terms: Expression[]): Expression {
 function split(expr: Expression, op: string): Expression[] {
     return expr.op === op ? expr.args.flatMap(e => split(e, op)) : [expr];
 }
-
-const named = (e: Expression, name: string) => e.op === 'atom' && e.name === name;
 
 // Compare the same test on the candidate, independent of local binder
 // spellings. The expansion has already resolved parameters and implicit self.
@@ -31,92 +26,18 @@ function shape(expr: Expression, bound = new Map<string, number>()): unknown {
     return [op, op === '.' ? name : bound.get(name!) ?? name, closure, ranges, args.map(a => shape(a, names))];
 }
 
-interface Environment {
-    variables: Map<string, Expression>;
-    helpers: Map<string, { auxiliary: Auxiliary; environment: Environment }>;
-    receiver?: { type: string; value: Expression };
-}
-
 export interface EndpointPlan {
     test: Expression;
     expanded: string[];
 }
 
-class Proof {
-    private counter = 0;
+class Proof extends Expander {
     private readonly candidate: Expression;
     private alternative?: Expression;
-    private readonly helpers = new Set<string>();
 
-    constructor(private readonly schema: Schema, private readonly role: Definition) {
+    constructor(schema: Schema, private readonly role: Definition) {
+        super(schema);
         this.candidate = atom(role.at, role.parameter ?? 'self');
-    }
-
-    // Generated names cannot be captured by a user binding. In particular
-    // the relation parameters may have the same spelling as a helper's.
-    private fresh(): string { return ' endpoint ' + this.counter++; }
-
-    private body(def: Definition, variables: Map<string, Expression>): Expression {
-        const document: Environment = { variables: new Map(), helpers: new Map() };
-        for (const auxiliary of def.helpers?.document ?? []) {
-            document.helpers.set(auxiliary.name, { auxiliary, environment: document });
-        }
-        const owner = def.kind === 'type' ? def.name : def.owner;
-        const self = variables.get('self');
-        const block: Environment = { variables: new Map(), helpers: new Map(document.helpers),
-            receiver: owner && self ? { type: owner, value: self } : undefined };
-        for (const auxiliary of def.helpers?.block?.auxiliaries ?? []) {
-            block.helpers.set(auxiliary.name, { auxiliary, environment: block });
-        }
-        return this.expand(def.body, { ...block, variables }, []);
-    }
-
-    private expand(expr: Expression, env: Environment, stack: Auxiliary[]): Expression {
-        const { at, op, name, args, domains, parameters } = expr;
-        if (op === 'let' || op === 'let iff') {
-            const auxiliary = { at, name: name!, parameters, formula: op === 'let iff', body: args[0] };
-            const helpers = new Map(env.helpers).set(name!, { auxiliary, environment: env });
-            return this.expand(args[1], { ...env, helpers }, stack);
-        }
-        const variables = new Map(env.variables);
-        const ranges = domains?.map(d => {
-            const values = d.values && this.expand(d.values, { ...env, variables }, stack);
-            const names = d.names.map(n => {
-                const text = this.fresh();
-                variables.set(n.text, atom(n, text));
-                return { ...n, text };
-            });
-            return { ...d, names, values };
-        });
-        const parts = args.map(a => this.expand(a, { ...env, variables }, stack));
-        const binding = variables.get(name!);
-        if (op === 'atom' && binding) return binding;
-        const helper = name && env.helpers.get(name);
-        if (helper && (op === 'atom' || op === 'predicate')) {
-            const { auxiliary, environment } = helper;
-            if (stack.includes(auxiliary)) fail(at, 'definition-cycle', `Circular "let" through ${name}.`);
-            this.helpers.add(auxiliary.name);
-            const params = auxiliary.parameters ?? [];
-            if (params.length !== parts.length) fail(at, 'auxiliary-arity-mismatch', `Expected ${params.length} arguments for ${name}.`);
-            const bindings = new Map(environment.variables);
-            params.forEach((p, i) => bindings.set(p.name.text, parts[i]));
-            return this.expand(auxiliary.body, { ...environment, variables: bindings }, [...stack, auxiliary]);
-        }
-        if (op === 'atom' && env.receiver) {
-            const { value, type } = env.receiver;
-            if (name === 'self') return value;
-            const lineage = this.schema.lineage.get(type)!;
-            if (this.schema.slots.some(s => s.name === name && lineage.has(s.owner))) {
-                return { at, op: '.', name, args: [value] };
-            }
-        }
-        if (op === 'filter' && helper) {
-            const text = this.fresh(), element = atom(at, text);
-            const test = this.expand({ at, op: 'predicate', name, args: [element] }, env, stack);
-            return { at, op: 'comprehension', domains: [{ at, names: [{ ...at, text }], values: parts[0] }], args: [test] };
-        }
-        const target = binding && (op === 'predicate' || op === 'filter') && binding.op === 'atom' ? binding.name : name;
-        return { ...expr, name: target, domains: ranges, args: parts };
     }
 
     // Recognize either navigation from the candidate or an application

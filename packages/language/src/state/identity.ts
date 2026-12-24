@@ -128,6 +128,9 @@ export class Identity {
         for (const [i, a] of known.entries()) {
             for (const b of known.slice(i + 1)) {
                 if (this.sharesAncestor(a, b)) continue;
+                // A condition decides membership by itself. Whatever satisfies
+                // that of a category is in it without a type below both.
+                if ([a, b].some(t => this.schema.definitions.has(t))) continue;
                 if (!known.some(t => this.schema.lineage.get(t)!.has(a) && this.schema.lineage.get(t)!.has(b))) {
                     yield [a, b];
                 }
