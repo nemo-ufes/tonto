@@ -5,9 +5,10 @@ import type { Axiomatization, Query, StateDescription } from '../generated-axiom
 import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-messages.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { Converter } from './convert.js';
-import { fail, identifier, type Expression, type Input, type Location } from './syntax.js';
+import { declaredIn, statements, suspects, type Statement } from './recovery.js';
+import { attempt, comparisons, connectives, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Observer, type Token } from './syntax.js';
 
-export interface Token extends Location { text: string; offset: number }
+export type { Token };
 
 let services: ReturnType<typeof createAxiomServices> | undefined;
 const languages = () => services ??= createAxiomServices();
@@ -15,8 +16,25 @@ const languages = () => services ??= createAxiomServices();
 /** The tokens of a document of axioms or a state, without comments, and an empty one at its end. */
 export function tokenize(source: string, text: string): Token[] {
     const tokens = languages().axioms.parser.Lexer.tokenize(text).tokens
-        .map((t): Token => ({ source, text: t.image, offset: t.startOffset, line: t.startLine!, column: t.startColumn! }));
+        .map((t): Token => ({ source, text: t.image, offset: t.startOffset, line: t.startLine!, column: t.startColumn!,
+            closure: t.tokenType.name === 'CLOSURE' }));
     return [...tokens, { source, text: '', offset: text.length, ...end(text) }];
+}
+
+/** The comments of a document, which no token includes. */
+export function comments(text: string): Token[] {
+    return languages().axioms.parser.Lexer.tokenize(text).hidden
+        .map((t): Token => ({ source: '', text: t.image, offset: t.startOffset, line: t.startLine!, column: t.startColumn! }));
+}
+
+/** Where the statements within a document begin and which of them have a block, or nothing if it has a syntax error. */
+export function outline(format: 'axioms' | 'state', text: string): Array<{ offset: number; end: number; hasBlock: boolean }> | undefined {
+    const { value, error } = parse<StateDescription | Axiomatization>(format, text);
+    if (error) return undefined;
+    const nested = 'items' in value ? value.items : value.statements;
+    const within = nested.flatMap((node): AstNode[] => node.$type === 'Context' ? [node, ...node.items] : node.$type === 'Individual' ? [node, ...node.facts] : [node]);
+    return within.map(({ $type, $cstNode }) => ({ offset: $cstNode!.offset, end: $cstNode!.end,
+        hasBlock: ['Context', 'Individual'].includes($type) && $cstNode!.text.endsWith('}') }));
 }
 
 function end(text: string): { line: number; column: number } {
@@ -26,12 +44,6 @@ function end(text: string): { line: number; column: number } {
 
 type Format = 'axioms' | 'state' | 'query';
 interface Advice { at: number; message: string }
-
-const comparisons = ['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets'];
-const operators = [...comparisons, '+', '-', '&', '*', '/'];
-const connectives = ['and', 'or', 'implies', 'iff', 'not', 'else'];
-const quantifiers = ['all', 'some', 'no', 'one'];
-const isName = (word = '') => identifier.test(word) && ![...operators, ...connectives, ...quantifiers].includes(word);
 
 /** What a declaration of the ontology would begin with here, if one does. */
 function structural(tokens: IToken[], i: number): string | undefined {
@@ -126,6 +138,22 @@ function spacing(tokens: IToken[], i: number): Advice | undefined {
         `If it should join two operands, put a space on each side of it.` };
 }
 
+/** A name after that of an individual or a type, where a word has to say what it is. */
+function withoutKeyword(format: Format, tokens: IToken[], i: number): Advice | undefined {
+    for (let at = i; at > 1; at--) {
+        const [keyword, name, other] = tokens.slice(at - 2, at + 1);
+        const isType = format === 'state' && Object.hasOwn(STEREOTYPES, keyword.image);
+        if (!isType && keyword.image !== 'individual' || !isName(name.image) || tokens[at - 3]?.image === '.') continue;
+        // Another statement can follow, even on the same line.
+        if (!isName(other?.image) || other.startLine !== name.startLine || Object.hasOwn(STEREOTYPES, other.image) ||
+            ['instanceOf', 'specializes', 'of', 'individual', 'context', 'invariant', 'let'].includes(other.image) ||
+            ['.', '=', '(', 'in', 'iff'].includes(tokens[at + 1]?.image)) continue;
+        return { at, message: isType ? `Write "${keyword.image} ${name.image} specializes ${other.image}" to give the supertype.`
+            : `Write "individual ${name.image} instanceOf ${other.image}" to give the type.` };
+    }
+    return undefined;
+}
+
 /** Within an expression of any of the formats, or a value of a fact. */
 function inExpression(format: Format, tokens: IToken[], bracket: number | undefined, i: number): Advice | undefined {
     const word = tokens[i]?.image ?? '';
@@ -158,6 +186,8 @@ function advice(format: Format, tokens: IToken[], i: number): Advice | undefined
     const word = tokens[i]?.image ?? '', previous = tokens[i - 1]?.image, brackets = open(tokens, i), bracket = brackets.at(-1);
     // The items of a state are already within its braces.
     const top = brackets.length === (format === 'state' ? 1 : 0);
+    const unclassified = format === 'query' ? undefined : withoutKeyword(format, tokens, i);
+    if (unclassified) return unclassified;
     if (format === 'state' && (word === 'iff' || top && ['invariant', 'context', 'let'].includes(previous!))) {
         return { at: word === 'iff' ? i : i - 1, message: factsOnly };
     }
@@ -169,8 +199,19 @@ function advice(format: Format, tokens: IToken[], i: number): Advice | undefined
     return { at: i - 1, message: `Only a fact begins with a value, as in "${previous} in …". Otherwise an operator is missing before it.` };
 }
 
-/** Parse, or fail at the first syntax error. */
-function parse<T extends AstNode>(format: Format, text: string, source: string): T {
+const limit = 50;
+
+interface SyntaxError {
+    offset: number;
+    line: number;
+    column: number;
+    message: string;
+    /** The statements that may have caused it, the likeliest one first. */
+    suspects: Statement[];
+}
+
+/** Parse, and say what is wrong at the first syntax error. */
+function parse<T extends AstNode>(format: Format, text: string): { value: T; error?: SyntaxError } {
     const { parser } = languages()[format];
     const { value, lexerErrors, parserErrors } = parser.LangiumParser.parse<T>(text);
     const [lexical] = lexerErrors;
@@ -181,26 +222,75 @@ function parse<T extends AstNode>(format: Format, text: string, source: string):
         return { offset: Number.isNaN(startOffset) ? text.length : startOffset,
             message: format === 'query' ? message.replace('the end of the file', 'the end of the query') : message };
     });
+    if (!lexical && !first) return { value };
+    const tokens = parser.Lexer.tokenize(text).tokens, { found } = format === 'query' ? { found: [] } : statements(format, tokenize('', text).slice(0, -1));
+    const upTo = (offset: number) => tokens.filter(t => t.startOffset <= offset).length - 1;
     if (lexical && (!first || lexical.offset <= first.offset)) {
-        fail({ source, line: lexical.line!, column: lexical.column! }, 'syntax-error', unexpected(format, text, lexical.offset));
+        const { offset, line, column } = lexical;
+        return { value, error: { offset, line: line!, column: column!, message: unexpected(format, text, offset), suspects: suspects(found, upTo(offset)).slice(-1) } };
     }
-    if (first) {
-        const tokens = parser.Lexer.tokenize(text).tokens;
-        const i = tokens.findIndex(t => t.startOffset >= first.offset);
-        const known = advice(format, tokens, i < 0 ? tokens.length : i);
-        const at = known ? tokens[known.at] : tokens[i];
-        fail({ source, ...at ? { line: at.startLine!, column: at.startColumn! } : end(text) }, 'syntax-error', known?.message ?? first.message);
-    }
+    const i = first.offset < text.length ? upTo(first.offset) : tokens.length;
+    const cut = found.find(({ cut }) => cut && cut.at < i && (!cut.next || i <= cut.next.to)), known = cut ? undefined : advice(format, tokens, i);
+    const at = tokens[cut ? cut.cut!.at : known?.at ?? i], blamed = cut ? [cut] : suspects(found, known?.at ?? i).slice(known ? -1 : 0);
+    return { value, error: { offset: at?.startOffset ?? text.length, ...at ? { line: at.startLine!, column: at.startColumn! } : end(text),
+        message: cut ? ['(', '{', '['].includes(at.image) ? `This "${at.image}" is not closed.` : `Something is missing after "${at.image}".`
+            : known?.message ?? first.message, suspects: blamed } };
+}
+
+/** Fail at the first syntax error. */
+function parseStrictly<T extends AstNode>(format: Format, text: string, source: string): T {
+    const { value, error } = parse<T>(format, text);
+    if (error) fail({ source, ...error }, 'syntax-error', error.message);
     return value;
 }
 
-export function parseInput(source: 'state' | 'axioms', text: string, label: string = source, names?: ReadonlyMap<string, string>): Input {
-    const converter = new Converter(label, names);
-    return source === 'state' ? converter.state(parse<StateDescription>(source, text, label))
-        : converter.axioms(parse<Axiomatization>(source, text, label));
+/**
+ * Report every syntax error, and parse what the statements with an error
+ * leave. They become blanks, so that everything else keeps its place.
+ */
+function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, source: string, observer: Observer): { value?: T; lost: string[] } {
+    let { value, error } = parse<T>(format, text);
+    if (!error) return { value, lost: [] };
+    const tokens = tokenize(source, text).slice(0, -1), { unclosed } = statements(format, tokens);
+    const reported = new Set<number>(), left = new Set(tokens);
+    let rest = text, closed = false;
+    while (error) {
+        const { offset, message, suspects } = error, place = { source, line: error.line, column: error.column };
+        if (!reported.has(offset)) attempt(observer, () => fail(place, 'syntax-error', message));
+        reported.add(offset);
+        if (offset >= text.length && unclosed && !closed) {
+            // An unfinished document can still be read as far as it goes.
+            rest += '}'.repeat(unclosed);
+            closed = true;
+        } else {
+            const current = tokenize(source, rest).slice(0, -1);
+            const [{ from, end } = { from: 0, end: 0 }] = suspects;
+            // Nothing else can be read without its header, and nobody reads that many errors at once.
+            if (from === end || !from && tokens[0].text === format || reported.size === limit) return { lost: declaredIn(format, tokens) };
+            const [first, last] = [current[from], current[end - 1]], after = last.offset + last.text.length;
+            for (const t of tokens) if (t.offset >= first.offset && t.offset < after) left.delete(t);
+            rest = rest.slice(0, first.offset) + rest.slice(first.offset, after).replace(/[^\r\n]/g, ' ') + rest.slice(after);
+        }
+        ({ value, error } = parse<T>(format, rest));
+    }
+    return { value, lost: declaredIn(format, tokens.filter(t => !left.has(t))) };
+}
+
+/** Without an observer, the first error ends the reading. */
+export function parseInput(source: 'state' | 'axioms', text: string, label: string = source, names?: ReadonlyMap<string, string>, observer?: Observer): Input {
+    const converter = new Converter(label, names, observer);
+    if (!observer?.tolerate) {
+        return source === 'state' ? converter.state(parseStrictly<StateDescription>(source, text, label))
+            : converter.axioms(parseStrictly<Axiomatization>(source, text, label));
+    }
+    const { value, lost } = recover<StateDescription | Axiomatization>(source, text, label, observer);
+    if (!value) return { ...emptyInput(), lost };
+    const input = source === 'state' ? converter.state(value as StateDescription) : converter.axioms(value as Axiomatization);
+    input.lost.push(...lost);
+    return input;
 }
 
 export function parseQuery(text: string, index: number, names?: ReadonlyMap<string, string>): Expression {
     const source = `query ${index + 1}`;
-    return new Converter(source, names).expression(parse<Query>('query', text, source).expression);
+    return new Converter(source, names).expression(parseStrictly<Query>('query', text, source).expression);
 }

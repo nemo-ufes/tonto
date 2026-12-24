@@ -39,7 +39,7 @@ const message = async (axioms: string) => {
 describe('which types take a definition (relational-extension §8.7)', () => {
     test.each(['kind Animal', 'relator Contract', 'event Concert', 'type Style'])('%s gives identity and takes none', async type => {
         const relator = type.includes('relator') ? '\n{ @mediation [*] -- a -- [2] (const parties) Person }' : '';
-        expect(await said(`${type}${relator}\n${type.split(' ')[1]} iff true`)).toEqual(['diagnostics ultimate-sortal-with-definition']);
+        expect(await said(`${type}${relator}\n${type.split(' ')[1]} iff true`)).toContain('diagnostics ultimate-sortal-with-definition');
     });
 
     test('rigid types read nothing that can change', async () => {
@@ -49,9 +49,12 @@ describe('which types take a definition (relational-extension §8.7)', () => {
         expect(await said('subkind Honored specializes Graduation\nHonored iff honors')).toEqual([]);
         expect(await said('category Agent of functional-complexes\nAgent iff Person(self) or Organization(self)')).toEqual([]);
         for (const condition of ['some employments', 'ageInYears > 18', 'Employee(self)', 'some graduations', 'self in Employee.instances',
-            'some p: Person | p = self', 'let old = ageInYears > 60 | old', 'Employee in self.types']) {
+            'some p: Person | p = self', 'let old iff ageInYears > 60 | old']) {
             expect(await said(`subkind Special specializes Person\nSpecial iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
         }
+        // The types of an instance include the one being defined.
+        expect(await said('subkind Special specializes Person\nSpecial iff Employee in self.types')).toEqual(
+            ['diagnostics definition-cycle', 'diagnostics rigid-definition-reads-mutable']);
         expect(await message('subkind Special specializes Person\nSpecial iff ageInYears > 18 and some employments')).toBe(
             'Special is a subkind, so its instances never leave it. Its definition reads Person.ageInYears, Person.employments, which can change.');
     });

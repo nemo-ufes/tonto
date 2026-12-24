@@ -6,6 +6,7 @@ import { publicationWorkspace } from './publication/workspace.js';
 import { DocumentState, URI } from 'langium';
 import { authoredOntologies, newPackageEdit } from './lsp/ontology-actions.js';
 import { standaloneSymbols, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
+import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
 
 const connection = createConnection(ProposedFeatures.all);
 
@@ -59,6 +60,14 @@ connection.onRequest('tonto/standalone', (request: StandaloneRequest) =>
     shared.workspace.WorkspaceLock.read(() => validateStandalone(publicationWorkspace(shared), request)));
 connection.onRequest('tonto/standaloneSymbols', (request: StandaloneRequest & { offset: number }) =>
     shared.workspace.WorkspaceLock.read(() => standaloneSymbols(publicationWorkspace(shared), request)));
+connection.onRequest('tonto/standaloneMeaning', (request: StandaloneName) =>
+    shared.workspace.WorkspaceLock.read(() => standaloneMeaning(shared, request)));
+connection.onRequest('tonto/standaloneReferences', (request: StandaloneName & { includeDeclaration?: boolean }) =>
+    shared.workspace.WorkspaceLock.read(() => standaloneReferences(shared, request)));
+connection.onRequest('tonto/standaloneRenameRange', (request: StandaloneName) =>
+    shared.workspace.WorkspaceLock.read(() => standaloneRenameRange(shared, request)));
+connection.onRequest('tonto/standaloneRename', (request: StandaloneName & { newName: string }) =>
+    shared.workspace.WorkspaceLock.read(() => standaloneRename(shared, request)));
 shared.workspace.DocumentBuilder.onBuildPhase(DocumentState.Validated, () => {
     void connection.sendNotification('tonto/structureChanged');
 });

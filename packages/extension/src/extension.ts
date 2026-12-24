@@ -8,7 +8,7 @@ import { registerLanguageModelTools } from './language-model-tools.js';
 import { registerNewPackage } from './new-package.js';
 import { registerOnboarding } from './onboarding.js';
 import { registerPatternInsertion } from './pattern-insertion.js';
-import { registerStandalone } from './standalone.js';
+import { registerStandalone, renameWithStandalone } from './standalone.js';
 import { registerPublication } from './publication.js';
 
 let client: LanguageClient | undefined;
@@ -46,6 +46,11 @@ function startLanguageClient(context: ExtensionContext): LanguageClient {
         documentSelector: [{ scheme: 'file', language: 'tonto' }],
         synchronize: {
             fileEvents: vscode.workspace.createFileSystemWatcher('**/*.tonto')
+        },
+        // The server's index holds no axioms and states, which use the names of the ontology.
+        middleware: {
+            provideRenameEdits: (document, position, newName, token, next) =>
+                renameWithStandalone(client, document, position, newName, token, async () => next(document, position, newName, token))
         }
     };
 

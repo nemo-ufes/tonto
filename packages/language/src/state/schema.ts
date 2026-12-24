@@ -12,7 +12,7 @@ import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { inDocumentOrder, readsBackwards } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
-import { fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type Name } from './syntax.js';
+import { attempt, fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type Name, type Observer } from './syntax.js';
 import { enumerationOf, kindOf, mismatch, type Kind, type Receiver } from './expressions.js';
 import { isTemporal, readTemporal } from './temporal.js';
 import type { Notify } from './notices.js';
@@ -41,6 +41,8 @@ export class Slot {
     // receiver, even when their associations run in opposite directions.
     readonly specifics = new Set<Slot>();
     redefines?: Slot;
+    /** Where it gets its name. Inverse declarations of one association can both name an end. */
+    readonly declarations: AstNode[] = [];
     constant = false;
     addOnly = false;
     ordered = false;
@@ -121,8 +123,10 @@ export class Schema {
     readonly enumerations = new Map<string, readonly string[]>();
     /** The kind of value in each datatype, if its values can be written. */
     private readonly datatypes = new Map<string, Kind | undefined>([...BUILTIN_DATATYPE_NAMES].map(name => [name, name as Kind]));
+    /** The declarations of the datatypes, the enumerations and their literals. */
+    private readonly values = new Map<string, AstNode>();
 
-    constructor(readonly vocabulary: Vocabulary, state: Input, axioms: Input[], private readonly notify: Notify) {
+    constructor(readonly vocabulary: Vocabulary, state: Input, axioms: Input[], private readonly notify: Notify, readonly observer?: Observer) {
         this.helpers = axioms.flatMap(d => d.helpers);
         const named = [...axioms, state];
         const declarations = vocabulary.packages.flatMap(p => p.declarations);
@@ -134,17 +138,23 @@ export class Schema {
         }
         for (const input of named) {
             for (const token of [...input.classifiers, ...input.individuals]) {
-                if (this.locations.has(token.text)) fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`, this.locations.get(token.text));
-                if (['true', 'false'].includes(token.text)) fail(token, 'reserved-name', `${token.text} is a literal.`);
-                this.locations.set(token.text, token);
+                attempt(observer, () => {
+                    if (this.locations.has(token.text)) fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`, this.locations.get(token.text));
+                    if (['true', 'false'].includes(token.text)) fail(token, 'reserved-name', `${token.text} is a literal.`);
+                    this.locations.set(token.text, token);
+                    observer?.resolved?.(token, token.text, [token]);
+                });
             }
         }
         for (const type of declarations) {
             if (!isDatatype(type) && !isEnumeration(type)) continue;
             const name = vocabulary.key(type);
             if (this.locations.has(name)) fail(this.locations.get(name)!, 'duplicate-name', `Duplicate declaration of ${name}.`);
-            if (isEnumeration(type)) this.enumerations.set(name, type.literals.map(l => l.name));
-            else this.datatypes.set(name, this.valuesOf(type));
+            this.values.set(name, type);
+            if (isEnumeration(type)) {
+                this.enumerations.set(name, type.literals.map(l => l.name));
+                for (const literal of type.literals) this.values.set(`${name}.${literal.name}`, literal);
+            } else this.datatypes.set(name, this.valuesOf(type));
         }
         const relations: Relation[] = [];
         for (const type of declarations.filter(isClassDeclaration)) {
@@ -161,6 +171,7 @@ export class Schema {
                 slot.constant = attr.isConst;
                 slot.addOnly = attr.isAddOnly;
                 slot.ordered = attr.isOrdered;
+                slot.declarations.push(attr);
                 this.slots.push(slot);
             }
             relations.push(...type.relations);
@@ -188,10 +199,16 @@ export class Schema {
         }
         this.completeHierarchy();
         this.historicalRoles();
+        for (const type of axioms.flatMap(d => d.contexts)) attempt(observer, () => { this.classifier(type, type.text); });
+        for (const type of named.flatMap(d => [...d.supertypes, ...d.entries.flat()])) {
+            const location = this.locations.get(type.text);
+            if (location) observer?.resolved?.(type, type.text, [location]);
+        }
         const invariants = new Map<string, Location>();
-        for (const def of axioms.flatMap(d => d.definitions)) {
+        for (const def of axioms.flatMap(d => d.definitions)) attempt(observer, () => {
             const { at, owner, name } = def;
-            if (owner) this.classifier(at, owner);
+            // The context has already been refused.
+            if (owner && !this.classes.has(owner)) return;
             // `worksFor(Ana, Acme) iff …` binds variables of those names and
             // defines every pair, however much it reads like a fact.
             for (const parameter of [def.parameter, def.second]) {
@@ -235,24 +252,26 @@ export class Schema {
                     `An equation for ${name} supplies a set. Supply its ordered values directly.`);
                 if (slot.equation) fail(at, 'definition-duplicate', `Two equations for ${name}.`, slot.equation.at);
                 slot.equation = def;
+                this.refer(at, slot);
             } else {
                 if (!def.unnamed) {
                     const key = owner ? owner + '.' + name : name;
                     if (invariants.has(key)) fail(at, 'invariant-name-duplicate', `Two invariants named ${key}.`, invariants.get(key));
                     invariants.set(key, at);
+                    observer?.resolved?.(at, name, [at]);
                 }
                 this.invariants.push(def);
             }
-        }
+        });
         this.checkCategorizers();
         this.linkSpecializations();
         for (const slot of this.relations) {
-            if (slot.relation!.stereotype === 'material' && slot.relation!.derivedFrom.length) this.materialPaths(slot);
+            if (slot.relation!.stereotype === 'material' && slot.relation!.derivedFrom.length) attempt(observer, () => this.materialPaths(slot));
         }
         this.resolveCovers();
-        for (const source of axioms.flatMap(d => d.constraints)) {
-            this.constraints.push({ source, slots: this.constrained(source) });
-        }
+        for (const source of axioms.flatMap(d => d.constraints)) attempt(observer, () => {
+            if (this.classes.has(source.owner)) this.constraints.push({ source, slots: this.constrained(source) });
+        });
         for (const slot of this.relations) {
             if (slot.defined) continue;
             // A rigid definition can read the theorems of a completed
@@ -266,9 +285,9 @@ export class Schema {
     }
 
     private checkCategorizers(): void {
-        for (const group of this.groups) {
+        for (const group of this.groups) attempt(this.observer, () => {
             const { at, name, general, specifics, categorizer, complete, disjoint } = group;
-            if (!categorizer) continue;
+            if (!categorizer) return;
             const { stereotype } = this.classes.get(categorizer)!;
             if (isAntiRigid(stereotype)) fail(at, 'categorizer-anti-rigid',
                 `${name} requires each listed type to instantiate ${categorizer} throughout its existence. A ${stereotype} is anti-rigid.`);
@@ -289,7 +308,7 @@ export class Schema {
             }
             if ((group.enumerated || closure) && isSemiRigid(stereotype)) fail(closure?.at ?? at, 'categorizer-not-rigid',
                 `Every possible member of ${categorizer} would be an essential member listed in ${name}. A ${stereotype} needs contingent members too.`);
-        }
+        });
     }
 
     private checkEntries(entries: Name[]): void {
@@ -329,6 +348,12 @@ export class Schema {
 
     /** The one spelling of a value that a fact gives to a member. */
     value(at: Location, subject: string, slot: Slot, value: string): string {
+        const found = this.valueOf(at, subject, slot, value);
+        if (slot.kind.startsWith('enum ')) this.referToValue(at, found);
+        return found;
+    }
+
+    private valueOf(at: Location, subject: string, slot: Slot, value: string): string {
         // A simulator writes dates and literals as strings.
         const text = at.source.startsWith('history[') && value.startsWith('"') ? JSON.parse(value) as string : undefined;
         if (slot.kind.startsWith('enum ')) {
@@ -468,8 +493,7 @@ export class Schema {
         return this.visible(at, name) ? `the declaration ${name}` : undefined;
     }
 
-    private constrained({ at, owner, form, members }: Constraint): Slot[] {
-        this.classifier(at, owner);
+    private constrained({ owner, form, members }: Constraint): Slot[] {
         const slots = members.map((member, i) => {
             if (members.findIndex(m => m.text === member.text) < i) {
                 fail(member, 'constraint-member-repeated', `${form} names ${member.text} twice.`);
@@ -513,7 +537,10 @@ export class Schema {
     private ownedEnd(at: Location, owner: string, name: string): Slot {
         const named = this.slots.filter(s => s.name === name);
         const slot = named.find(s => s.owner === owner);
-        if (slot) return slot;
+        if (slot) {
+            this.refer(at, slot);
+            return slot;
+        }
         // The end is often looked for in the class at the other side, where
         // the association is written, or in one that only inherits it.
         const other = named.find(s => this.lineage.get(owner)!.has(s.owner)) ?? named.find(s => s.target === owner);
@@ -695,8 +722,10 @@ export class Schema {
             const component = new Set([r]);
             for (const current of component) {
                 const slot = this.orientations.get(current)!;
-                slot.name ??= current.targetMeta?.name;
-                slot.inverse!.name ??= current.sourceMeta?.name;
+                for (const [end, meta] of [[slot, current.targetMeta], [slot.inverse!, current.sourceMeta]] as const) {
+                    end.name ??= meta?.name;
+                    if (meta?.name && meta.name === end.name) end.declarations.push(meta);
+                }
                 for (const other of adjacent.get(current)!) {
                     if (this.orientations.has(other) && this.orientations.get(other) !== slot.inverse) {
                         fail(this.locations.get(slot.owner)!, 'inverse-cycle', 'An odd cycle of inverses would require a symmetric relation.');
@@ -747,11 +776,27 @@ export class Schema {
 
     entity(at: Location, name: string, code = 'unresolved-reference'): Location {
         const location = this.visible(at, name);
-        if (location) return location;
+        if (location) {
+            this.observer?.resolved?.(at, name, [location]);
+            return location;
+        }
         if (this.enumerations.has(name)) mismatch(at, `${name} is an enumeration and no value. Name one of its literals, as in ${name}.${this.enumerations.get(name)![0]}.`);
         if (this.datatypes.has(name)) mismatch(at, `${name} is a datatype and no value.`);
         const literals = this.literals(name);
-        fail(at, code, `Unknown entity ${name}.` + (literals.length ? ` For the literal, write ${literals.join(' or ')}.` : ''));
+        fail(at, code, `Unknown entity ${name}.` + (literals.length ? ` For the literal, write ${literals.join(' or ')}.` : ''), undefined, this.observer?.lost?.has(name));
+    }
+
+    /** Tell an editor which attribute or end is named here. */
+    private refer(at: Location, slot: Slot): void {
+        this.observer?.resolved?.(at, slot.name!, slot.declarations.map(d => this.vocabulary.location(d)));
+    }
+
+    /** Tell an editor which datatype, enumeration or literal is named here. */
+    referToValue(at: Location, name: string): void {
+        if (!this.observer?.resolved) return;
+        const place = (name: string) => this.values.has(name) ? this.vocabulary.location(this.values.get(name)!) : undefined;
+        const target = place(name), owner = name.slice(0, Math.max(0, name.lastIndexOf('.')));
+        this.observer.resolved(at, name, target ? [target] : [], place(owner));
     }
 
     /** Declarations that a member of the same name keeps a path from starting with. */
@@ -764,8 +809,10 @@ export class Schema {
     qualified(at: Location, type: string, name: string): string | undefined {
         const literals = this.enumerations.get(type);
         if (!literals) return undefined;
-        return this.literal(enumerationOf(type), name) ??
+        const literal = this.literal(enumerationOf(type), name) ??
             fail(at, 'navigation-end-unresolved', `${type} has no literal ${name}. It has ${literals.join(', ')}.`);
+        this.referToValue(at, literal);
+        return literal;
     }
 
     classifier(at: Location, name: string, code?: string): ClassDeclaration {
@@ -789,9 +836,11 @@ export class Schema {
         if (matches.length !== 1) {
             fail(at, `${kind}-${matches.length ? 'ambiguous' : 'unresolved'}`, matches.length
                 ? `Several relations are named ${name}. Write ${matches.map(([r, slot]) => `${slot.owner}.${r.name}`).join(' or ')}.`
-                : `No relation is named ${name}.`);
+                : `No relation is named ${name}.`, undefined, this.observer?.lost?.has(name));
         }
-        return matches[0][1];
+        const [[relation, slot]] = matches;
+        this.observer?.resolved?.(at, relation.name!, [this.vocabulary.location(relation)], this.locations.get(slot.owner));
+        return slot;
     }
 
     /** The results of a repeatable step can receive the same step again. */
@@ -823,6 +872,7 @@ export class Schema {
         if (matches.length > 1) fail(at, 'short-reference-ambiguous',
             `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}. Restrict the path to instances of one of them, as in "…[${matches[0].owner}].${name}".`);
         if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.`);
+        this.refer(at, matches[0]);
         return matches[0];
     }
 }

@@ -49,7 +49,7 @@ cat draft.tonto | tonto check - --json --workspace=.
 | `tonto new ontology <name> [folder]` | Write `<name>.tonto`, a one-file ontology. |
 | `tonto new package <name> [folder] [--in=<ontology>]` | Write a package file and its `bundles` entry, splitting a one-file ontology first. |
 | `tonto split <ontology-file>` | Split a one-file ontology into its ontology file and a package file. |
-| `tonto format [path]` | Lay a model out canonically; standard input with no path. |
+| `tonto format [path]` | Lay a model, or an `.axioms` or `.state` file, out canonically; standard input with no path. |
 | `tonto init [folder]` | Set a folder up for Codex and Claude Code. See [Agents](/tools/agents/). |
 
 ## Inspecting

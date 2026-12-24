@@ -7,7 +7,7 @@
  */
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { existsSync, readFileSync, unlinkSync, writeFileSync } = require('node:fs');
+const { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 
@@ -176,6 +176,90 @@ describe('the tonto extension in VS Code', () => {
         const result = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, at);
         assert.ok(result.items.some(item => item.label === 'types'));
         assert.ok(!result.items.some(item => item.label === 'instances'));
+    });
+
+    describe('names that the ontology shares with axioms and states', () => {
+        const files = {
+            'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider\nrelation Rider -- rides -- [*] (bicycles) Bicycle\n',
+            'inventory.axioms': 'axioms inventory of fleet\ncontext Bicycle { unique serial }\ninvariant named: all bike in Bicycle.instances | some bike.serial\n',
+            'Monday.state': 'state Monday of fleet {\n    individual Blue instanceOf Bicycle { serial = "A37" }\n}\n'
+        };
+        const uriOf = name => vscode.Uri.file(path.join(workspace, name));
+        const at = (name, word) => {
+            const lines = files[name].split('\n'), line = lines.findIndex(l => l.includes(word));
+            return [uriOf(name), new vscode.Position(line, lines[line].indexOf(word) + 1)];
+        };
+        const places = found => found.map(({ uri, range }) => `${path.basename(uri.fsPath)}:${range.start.line}:${range.start.character}`).sort();
+        const editsOf = edit => Object.fromEntries(edit.entries().map(([uri, edits]) => [path.basename(uri.fsPath), edits.length]).sort());
+        const usesOfSerial = ['Monday.state:1:41', 'inventory.axioms:1:25', 'inventory.axioms:2:59'];
+
+        before(async () => {
+            for (const [name, text] of Object.entries(files)) writeFileSync(uriOf(name).fsPath, text);
+            // The other files stay closed, so that they are read from the disk.
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uriOf('fleet.tonto')), { preview: false });
+            await eventually(async () => (await vscode.commands.executeCommand('vscode.executeReferenceProvider', ...at('fleet.tonto', 'serial'))).length >= 3,
+                15000, 'the references to the attribute');
+        });
+
+        after(async () => {
+            for (const name of Object.keys(files)) {
+                await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uriOf(name)));
+                await vscode.commands.executeCommand('workbench.action.files.revert');
+                rmSync(uriOf(name).fsPath);
+            }
+        });
+
+        it('finds the references from each of the formats', async () => {
+            for (const [name, word] of [['fleet.tonto', 'serial'], ['inventory.axioms', 'serial'], ['Monday.state', 'serial']]) {
+                const found = places(await vscode.commands.executeCommand('vscode.executeReferenceProvider', ...at(name, word)));
+                assert.deepEqual(found.filter(p => !p.startsWith('fleet')), usesOfSerial, name);
+                assert.equal(new Set(found).size, found.length, name);
+            }
+        });
+
+        it('renames a declaration and its uses together', async () => {
+            const expected = { 'Monday.state': 1, 'fleet.tonto': 1, 'inventory.axioms': 2 };
+            for (const name of Object.keys(files)) {
+                // The ontology comes first, while the others are closed. This command itself needs an open file.
+                await vscode.workspace.openTextDocument(uriOf(name));
+                assert.deepEqual(editsOf(await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', ...at(name, 'serial'), 'frameNumber')), expected, name);
+            }
+            // Nothing in the axioms and states names the association.
+            assert.deepEqual(editsOf(await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', ...at('fleet.tonto', 'rides'), 'uses')), { 'fleet.tonto': 1 });
+            assert.deepEqual(editsOf(await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', ...at('inventory.axioms', 'bike '), 'b')), { 'inventory.axioms': 2 });
+        });
+
+        it('applies a rename to every file', async () => {
+            const edit = await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', ...at('fleet.tonto', 'Bicycle'), 'Bike');
+            assert.equal(await vscode.workspace.applyEdit(edit), true);
+            for (const [name, text] of Object.entries(files)) {
+                assert.equal((await vscode.workspace.openTextDocument(uriOf(name))).getText(), text.replaceAll('Bicycle', 'Bike'), name);
+            }
+            await eventually(() => ['inventory.axioms', 'Monday.state'].every(n => !vscode.languages.getDiagnostics(uriOf(n)).length), 15000, 'no error after the rename');
+        });
+
+        it('refuses a rename that would change a meaning, and says why', async () => {
+            await assert.rejects(vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', ...at('inventory.axioms', 'instances'), 'x'), /built in/);
+            await assert.rejects(vscode.commands.executeCommand('vscode.prepareRename', ...at('inventory.axioms', 'instances')));
+        });
+
+        it('formats axioms and states, and leaves a syntax error alone', async () => {
+            const uri = uriOf('layout.axioms');
+            writeFileSync(uri.fsPath, 'axioms layout of fleet\ncontext Bicycle{\n  unique serial }\n');
+            const doc = await vscode.workspace.openTextDocument(uri);
+            const edits = await vscode.commands.executeCommand('vscode.executeFormatDocumentProvider', uri, { tabSize: 4, insertSpaces: true });
+            const edit = new vscode.WorkspaceEdit();
+            edit.set(uri, edits);
+            await vscode.workspace.applyEdit(edit);
+            assert.equal(doc.getText(), 'axioms layout of fleet\ncontext Bicycle {\n    unique serial }\n');
+            const damage = new vscode.WorkspaceEdit();
+            damage.insert(uri, new vscode.Position(0, 0), '  } ');
+            await vscode.workspace.applyEdit(damage);
+            assert.ok(!(await vscode.commands.executeCommand('vscode.executeFormatDocumentProvider', uri, { tabSize: 4, insertSpaces: true }))?.length);
+            await vscode.window.showTextDocument(doc);
+            await vscode.commands.executeCommand('workbench.action.files.revert');
+            rmSync(uri.fsPath);
+        });
     });
 
     describe('setting up Codex and Claude', () => {

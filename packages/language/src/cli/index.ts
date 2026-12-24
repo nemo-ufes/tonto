@@ -3,6 +3,9 @@ import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { collectFiles, workspaceRootOf, TontoSession } from '../api.js';
 import { writeBeside, writeInto, writeSingleExport } from '../exports.js';
 import type { GufoDiagnostic, GufoResult } from '../gufo.js';
+import { formatStandalone } from '../state/format.js';
+import { parseInput } from '../state/parse.js';
+import { StateError } from '../state/syntax.js';
 import { article } from '../validation/wording.js';
 import { fetchSummary, parseLocations } from '../publication/workspace.js';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -252,11 +255,28 @@ function writeGufoDiagnostics(diagnostics: readonly GufoDiagnostic[]): void {
     }
 }
 
-/** Lays a model out canonically. Reads a file or stdin, writes stdout. */
+/** Lays a model, a document of axioms or a state out canonically. Reads a file or stdin, writes stdout. */
 export async function format(paths: string[]): Promise<number> {
     const source = paths[0] === undefined || paths[0] === '-'
         ? await readStdin()
         : readFileSync(paths[0], 'utf8');
+    const kind = /\.(axioms|state)$/.exec(paths[0] ?? '')?.[1] as 'axioms' | 'state' | undefined;
+    if (kind) {
+        const formatted = formatStandalone(kind, source);
+        if (formatted !== undefined) {
+            process.stdout.write(formatted);
+            return 0;
+        }
+        try {
+            // Only a syntax error leaves the layout undecided, and reading the document again says where it is.
+            parseInput(kind, source, paths[0]);
+        } catch (error) {
+            if (!(error instanceof StateError)) throw error;
+            const { line, column } = error.diagnostic;
+            process.stderr.write(`${paths[0]}:${line}:${column}  ${error.message}\n`);
+        }
+        return 1;
+    }
     process.stdout.write(await new TontoSession().formatText(source));
     return 0;
 }

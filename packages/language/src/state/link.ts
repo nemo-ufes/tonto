@@ -6,7 +6,7 @@ import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isOn
 import { closureOf, ownerOf, publicationWorkspace, type OntologyUnit, type PublicationWorkspace } from '../publication/workspace.js';
 import { createTontoServices } from '../tonto-module.js';
 import { canonicalPath } from '../utils/paths.js';
-import { fail, type Input, type Location } from './syntax.js';
+import { fail, StateError, type Input, type Location } from './syntax.js';
 
 function sourceOf(doc: LangiumDocument): string {
     return doc.uri.scheme === 'file' ? doc.uri.fsPath : doc.uri.toString();
@@ -17,6 +17,8 @@ function sourceOf(doc: LangiumDocument): string {
 export class Vocabulary {
     readonly namespaces = new Set<string>();
     readonly qualifications = new Map<string, string>();
+    /** Where each qualifier is declared, which is a package or the alias of an import. */
+    readonly qualifiers = new Map<string, Location>();
     readonly packages: Package[];
     private readonly prefixes = new Map<OntologyUnit, string>();
 
@@ -30,12 +32,14 @@ export class Vocabulary {
             const target = publication.imported.get(imp);
             if (!target || !imp.alias) continue;
             this.namespaces.add(imp.alias);
+            this.qualifiers.set(imp.alias, this.location(imp, 'alias'));
             if (!this.prefixes.has(target)) this.prefixes.set(target, imp.alias + '.');
             for (const pkg of target.packages) this.expose(pkg, imp.alias);
         }
         for (const pkg of root.packages) {
             if (!pkg.name || pkg.name === statePackage) continue;
             this.namespaces.add(pkg.name.split('.')[0]);
+            this.qualifiers.set(pkg.name, this.location(pkg));
             this.expose(pkg, pkg.name);
         }
         // Indirect dependencies still contribute their hierarchy, links and
@@ -58,9 +62,9 @@ export class Vocabulary {
         return this.prefixes.get(ownerOf(node)!)! + node.name!;
     }
 
-    location(node: AstNode): Location {
+    location(node: AstNode, property = 'name'): Location {
         const doc = AstUtils.getDocument(node);
-        const start = (GrammarUtils.findNodeForProperty(node.$cstNode, 'name') ?? node.$cstNode!).range.start;
+        const start = (GrammarUtils.findNodeForProperty(node.$cstNode, property) ?? node.$cstNode!).range.start;
         return { source: doc === this.root.root ? 'ontology' : sourceOf(doc), line: start.line + 1, column: start.character + 1 };
     }
 
@@ -74,17 +78,25 @@ export class Vocabulary {
     }
 }
 
-export async function link(ontology: string, path?: string, extension?: { base: Vocabulary; state: Input }): Promise<Vocabulary> {
+interface Extension {
+    base: Vocabulary;
+    state?: Input;
+    /** What to read in place of some of its files, by their URIs. */
+    texts?: ReadonlyMap<string, string>;
+}
+
+/** Link an ontology apart from every other, or an extension of a linked one. */
+export async function link(ontology: string, path?: string, extension?: Extension): Promise<Vocabulary> {
     const { shared } = createTontoServices(path ? NodeFileSystem : EmptyFileSystem);
     const { workspace } = shared;
     await workspace.WorkspaceManager.initializeWorkspace([]);
     const publication = publicationWorkspace(shared);
     if (path) publication.configure([workspaceRootOf(dirname(path))]);
     const uri = path ? URI.file(canonicalPath(path)) : URI.parse('memory:///model.tonto');
-    const header = extension?.base.stateHeader();
+    const state = extension?.state, header = state && extension.base.stateHeader();
     const prefix = ontology + '\n' + (header?.text ?? '');
-    const text = extension ? prefix + extension.state.structure : ontology;
-    const stateLine = extension ? prefix.split(/\r\n?|\n/).length - 1 : Infinity;
+    const text = state ? prefix + state.structure : ontology;
+    const stateLine = state ? prefix.split(/\r\n?|\n/).length - 1 : Infinity;
     const doc = workspace.LangiumDocumentFactory.fromString<Model>(text, uri);
     workspace.LangiumDocuments.addDocument(doc);
     // State-local types need a private link, but its dependencies must be
@@ -95,7 +107,7 @@ export async function link(ontology: string, path?: string, extension?: { base: 
         for (const unit of closureOf(extension.base.root)) if (unit.root) dependencies.add(unit.root);
         for (const dep of dependencies) {
             if (dep === extension.base.root.root || dep.uri.scheme !== 'file') continue;
-            const copy = workspace.LangiumDocumentFactory.fromString<Model>(dep.textDocument.getText(), dep.uri);
+            const copy = workspace.LangiumDocumentFactory.fromString<Model>(extension.texts?.get(dep.uri.toString()) ?? dep.textDocument.getText(), dep.uri);
             workspace.LangiumDocuments.addDocument(copy);
             inputs.push(copy);
         }
@@ -110,15 +122,17 @@ export function linkedVocabulary(publication: PublicationWorkspace, doc: Langium
         // The structural checker asks for an explicit edge between power
         // types. Schema.completeHierarchy entails it and checks for cycles
         // even when it was omitted (relational §§3.2, 11.5).
-        const error = current.diagnostics?.find(d => d.severity === 1 && d.code !== 'powertype-hierarchy-mismatch');
-        if (!error) continue;
-        const { line, character } = error.range.start;
-        const state = current === doc && line >= stateLine;
-        const source = current !== doc ? sourceOf(current) : state ? 'state' : 'ontology';
-        const message = typeof error.message === 'string' ? error.message : error.message.value;
-        fail({ source, line: line + 1 - (state ? stateLine : 0), column: character + 1 },
-            String(error.code ?? 'structural-error'), doc.uri.scheme === 'memory' && error.code === 'publication-location'
-                ? 'Supply ontologyPath to resolve bundles and imports.' : message);
+        const errors = (current.diagnostics ?? []).filter(d => d.severity === 1 && d.code !== 'powertype-hierarchy-mismatch').map(error => {
+            const { line, character } = error.range.start;
+            const state = current === doc && line >= stateLine;
+            const source = current !== doc ? sourceOf(current) : state ? 'state' : 'ontology';
+            const message = typeof error.message === 'string' ? error.message : error.message.value;
+            return { source, line: line + 1 - (state ? stateLine : 0), column: character + 1, code: String(error.code ?? 'structural-error'),
+                message: doc.uri.scheme === 'memory' && error.code === 'publication-location' ? 'Supply ontologyPath to resolve bundles and imports.' : message };
+        });
+        // The structural editor reports the errors of an ontology. Only here are those of a state seen.
+        const [first, ...others] = errors;
+        if (first) throw new StateError(first, first.source === 'state' ? others : []);
     }
     const root = [...units].find(unit => unit.root === doc && unit.declaration);
     if (!root) fail({ source: 'ontology', line: 1, column: 1 }, 'wrong-ontology', 'Expected an ontology file.');

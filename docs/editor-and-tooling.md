@@ -107,14 +107,28 @@ file can omit its header. If present, the header must agree with the
 selection. The ontology name must identify one authored ontology in the
 workspace. Packages and imports follow that ontology's declarations.
 
+Rename `serial` in any of the three files. The new name goes into every
+axiom and state of the workspace that uses it, open or not, and
+**Find All References** lists the same places. A rename that would give
+some name another meaning is refused with the place where it would. So is
+one that starts in an axiom or a state while an error elsewhere hides what
+the old name means. If it starts in the ontology, it goes ahead and names
+the places it left. A selection in `tonto.axioms` keeps the old name of a
+renamed ontology.
+
+**Format Document** normalizes the spacing and the indentation. It keeps
+your line breaks, and a line that continues a statement keeps its distance
+from the beginning. A document with a syntax error stays as it is.
+
 Editing checks the syntax, references and types in open documents and
-their selected axioms. Run **Evaluate State** to check completeness,
+their selected axioms. It lists every error it can tell apart, at most one
+syntax error for each statement. Run **Evaluate State** to check completeness,
 multiplicities and the truth of invariants against one population.
 Reevaluate after edits. State-local classifiers are private to that
 state. Structural `.tonto` files keep their existing grammar.
 
-The language server handles these buffers through `tonto/standalone`
-and `tonto/standaloneSymbols`. Hosts using the language package can call
+The language server handles these buffers through `tonto/standalone` and
+the requests beside it in `packages/language/src/main.ts`. Hosts using the language package can call
 `checkAxioms({ ontology, axioms })` without supplying a state. The same
 [preview limits](examples/fleet/README.md#scope-of-the-preview) apply.
 
@@ -158,7 +172,8 @@ npx tonto new package sales --in=shop
 code, position, message, and available repairs with edits. With `--fix`, it
 applies repairs forced by their rule; `--fix=<code>` selects specific rules,
 including a repair that needs a deliberate choice. Standard input (`-`)
-supports an unsaved draft. `rules` explains each diagnostic with a minimal
+supports an unsaved draft. `format` prints the layout of a `.tonto`,
+`.axioms` or `.state` file. `rules` explains each diagnostic with a minimal
 example; `patterns` shows validated models to write instead; `explain` asks
 whether a stereotype or relation-end combination is admissible.
 

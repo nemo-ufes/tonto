@@ -1,0 +1,314 @@
+import { AstUtils, CstUtils, GrammarUtils, TextDocument, URI, type AstNode, type LangiumDocument } from 'langium';
+import type { LangiumServices, LangiumSharedServices } from 'langium/lsp';
+import type { Location, Position, Range, TextEdit, WorkspaceEdit } from 'vscode-languageserver';
+import { isImport } from '../generated/ast.js';
+import { closureOf, publicationWorkspace } from '../publication/workspace.js';
+import { checkStandalone, type AxiomDocument } from '../state/evaluate.js';
+import { link, linkedVocabulary, type Vocabulary } from '../state/link.js';
+import type { NamedPlace, Place } from '../state/names.js';
+import { tokenize, type Token } from '../state/parse.js';
+import { statements } from '../state/recovery.js';
+import { identifier, StateError, type StateDiagnostic } from '../state/syntax.js';
+import { STEREOTYPES } from '../validation/stereotype-model.js';
+import { ontologyNamed, standaloneHeader, standaloneSymbols, structuralSymbol, type StandaloneSymbol } from './standalone.js';
+import type { TontoRenameProvider } from './tonto-rename-provider.js';
+
+/** Every document of axioms and every state, as the editor holds them. */
+export interface StandaloneFiles {
+    documents: AxiomDocument[];
+    /** The documents of axioms that are checked together, for each ontology that they are selected for. */
+    selected: Record<string, string[]>;
+}
+
+export interface StandaloneName extends StandaloneFiles { uri: string; position: Position }
+
+export interface StandaloneRename {
+    edit?: WorkspaceEdit;
+    /** Why nothing can be renamed. */
+    problem?: string;
+    /** Places that keep the old name, since an error leaves open what it means there. */
+    left?: string[];
+}
+
+/** Documents that are checked together. The names of a state are also those of its axioms, which are read once. */
+interface Group { ontology: string; axioms: AxiomDocument[]; state?: AxiomDocument }
+interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[] }
+
+const key = ({ source, line, column }: Place) => [line, column, source].join(' ');
+const range = ({ line, column }: Place, length: number): Range =>
+    ({ start: { line: line - 1, character: column - 1 }, end: { line: line - 1, character: column - 1 + length } });
+const isState = (source: string) => source.endsWith('.state');
+const shown = ({ source, line }: Place) => `${decodeURIComponent(source.slice(source.lastIndexOf('/') + 1))}:${line}`;
+
+function groups({ documents, selected }: StandaloneFiles): Group[] {
+    const together = new Map(Object.entries(selected).map(([ontology, sources]) => [ontology, documents.filter(d => sources.includes(d.source))]));
+    const ontologyOf = (document: AxiomDocument) => standaloneHeader(tokenize('', document.text))?.text;
+    const chosen = new Set([...together.values()].flat());
+    const alone = documents.filter(d => !chosen.has(d)).flatMap((document): Group[] => {
+        const ontology = ontologyOf(document);
+        return !ontology ? [] : isState(document.source) ? [{ ontology, axioms: together.get(ontology) ?? [], state: document }]
+            : [{ ontology, axioms: [document] }];
+    });
+    return [...[...together].map(([ontology, axioms]) => ({ ontology, axioms })), ...alone];
+}
+
+const own = ({ axioms, state }: Group) => state ? [state] : axioms;
+
+function declarationOf(document: LangiumDocument, node: AstNode): Place {
+    const name = GrammarUtils.findNodeForProperty(node.$cstNode, isImport(node) ? 'alias' : 'name') ?? node.$cstNode!;
+    return { source: document.uri.toString(), line: name.range.start.line + 1, column: name.range.start.character + 1 };
+}
+
+/** What the names of a group refer to. A static check says so, in whatever it can read. */
+async function read(model: Vocabulary, group: Group): Promise<Reading> {
+    const root = model.root.root!, names: NamedPlace[] = [];
+    const { diagnostics } = await checkStandalone(model, group.axioms, group.state?.text, false, names);
+    const uri = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? group.state!.source
+        : /^\w+:\/\//.test(source) ? source : URI.file(source).toString();
+    const located = <T extends Place>(place: T): T => ({ ...place, source: uri(place.source) });
+    const documents = own(group), sources = new Set(documents.map(d => d.source));
+    const headers = documents.flatMap(({ source, text }) => {
+        const tokens = tokenize(source, text), header = standaloneHeader(tokens);
+        return header ? [{ ...tokens[1], targets: [tokens[1]] }, { ...header, targets: [declarationOf(root, model.root.declaration!)] }] : [];
+    });
+    return { ...group, model, diagnostics: diagnostics.map(located), names: [...headers, ...names]
+        .map(name => located({ ...name, targets: name.targets.map(located) })).filter(name => sources.has(name.source)) };
+}
+
+/** The readings of every document, or of those that are read together with one. */
+async function readings(shared: LangiumSharedServices, files: StandaloneFiles, uri?: string): Promise<Reading[]> {
+    const workspace = publicationWorkspace(shared), models = new Map<string, Vocabulary | undefined>(), result: Reading[] = [];
+    for (const group of groups(files)) {
+        if (uri && !own(group).some(d => d.source === uri)) continue;
+        if (!models.has(group.ontology)) {
+            const { unit } = ontologyNamed(workspace, group.ontology);
+            try {
+                models.set(group.ontology, unit && linkedVocabulary(workspace, unit.root!));
+            } catch (error) {
+                // The structural editor reports what is wrong with the ontology.
+                if (!(error instanceof StateError)) throw error;
+                models.set(group.ontology, undefined);
+            }
+        }
+        const model = models.get(group.ontology);
+        if (model) result.push(await read(model, group));
+    }
+    return result;
+}
+
+function nameAt(found: Reading[], uri: string, { line, character }: Position): NamedPlace | undefined {
+    return found.flatMap(r => r.names).find(n => n.source === uri && n.line === line + 1 &&
+        n.column - 1 <= character && character <= n.column - 1 + n.text.length);
+}
+
+class Declarations {
+    private readonly services: LangiumServices;
+
+    constructor(private readonly shared: LangiumSharedServices) {
+        this.services = shared.ServiceRegistry.getServices(URI.parse('memory:///model.tonto')) as LangiumServices;
+    }
+
+    private document(uri: string): LangiumDocument | undefined {
+        return this.shared.workspace.LangiumDocuments.getDocument(URI.parse(uri));
+    }
+
+    /** What a structural document refers to or declares at a position. */
+    nodeAt(uri: string, position: Position): AstNode | undefined {
+        const document = this.document(uri), root = document?.parseResult.value.$cstNode;
+        const leaf = root && CstUtils.findDeclarationNodeAtOffset(root, document.textDocument.offsetAt(position), this.services.parser.GrammarConfig.nameRegexp);
+        return leaf && (this.services.references.References.findDeclarations(leaf)[0] ?? (isImport(leaf.astNode) ? leaf.astNode : undefined));
+    }
+
+    placeAt(uri: string, position: Position): Place | undefined {
+        const node = this.nodeAt(uri, position);
+        return node && declarationOf(AstUtils.getDocument(node), node);
+    }
+
+    node({ source, line, column }: Place): AstNode | undefined {
+        return this.nodeAt(source, { line: line - 1, character: column - 1 });
+    }
+
+    async references({ source, line, column }: Place, includeDeclaration: boolean): Promise<Location[]> {
+        const document = this.document(source);
+        const found = document && await this.services.lsp.ReferencesProvider?.findReferences(document, {
+            textDocument: { uri: source }, position: { line: line - 1, character: column - 1 }, context: { includeDeclaration }
+        });
+        return found ?? [];
+    }
+
+    rename(place: Place, newName: string): WorkspaceEdit | undefined {
+        const node = this.node(place);
+        return node && (this.services.lsp.RenameProvider as TontoRenameProvider).renameTarget(node, newName)?.edit;
+    }
+}
+
+const isStructural = ({ source }: Place) => !/\.(axioms|state)$/.test(source);
+
+/** Inverse declarations of one association can both name an end, which then has two places. */
+function together(found: Reading[], targets: Place[]): Map<string, Place> {
+    const result = new Map(targets.map(t => [key(t), t]));
+    for (const name of found.flatMap(r => r.names)) {
+        if (name.targets.some(t => result.has(key(t)))) for (const t of name.targets) result.set(key(t), t);
+    }
+    return result;
+}
+
+export async function standaloneReferences(shared: LangiumSharedServices, request: StandaloneName & { includeDeclaration?: boolean }): Promise<Location[]> {
+    const { uri, position, includeDeclaration = false } = request, declarations = new Declarations(shared);
+    const structural = isStructural({ source: uri, line: 0, column: 0 });
+    const place = structural ? declarations.placeAt(uri, position) : undefined;
+    if (structural && !place) return [];
+    const found = await readings(shared, request), name = structural ? undefined : nameAt(found, uri, position);
+    const targets = together(found, place ? [place] : name?.targets ?? []);
+    const uses = found.flatMap(r => r.names).filter(n => n.targets.some(t => targets.has(key(t))) && (includeDeclaration || !targets.has(key(n))));
+    // The editor asks for the references in the structural documents itself when the search begins there.
+    const others = structural ? [] : await Promise.all([...targets.values()].filter(isStructural).map(t => declarations.references(t, includeDeclaration)));
+    return [...others.flat(), ...uses.map(n => ({ uri: n.source, range: range(n, n.text.length) }))];
+}
+
+/** What the name at a position means. Several places can declare it. */
+export async function standaloneMeaning(shared: LangiumSharedServices, request: StandaloneName): Promise<StandaloneSymbol[]> {
+    const found = await readings(shared, request, request.uri), name = nameAt(found, request.uri, request.position);
+    const declarations = new Declarations(shared);
+    if (!name) return namesakes(shared, request);
+    return name.targets.flatMap(target => {
+        const location = { uri: target.source, line: target.line - 1, character: target.column - 1 };
+        if (!isStructural(target)) {
+            const document = request.documents.find(d => d.source === target.source);
+            return document ? [{ label: name.text, detail: `${kindOf(document, target)} ${name.text}`, location }] : [];
+        }
+        const node = declarations.node(target), model = found[0].model;
+        const symbol = node && structuralSymbol(model, node);
+        return symbol ? [{ ...symbol, location }] : [];
+    });
+}
+
+/** Whatever has this name, for a statement or an ontology with an error. */
+function namesakes(shared: LangiumSharedServices, request: StandaloneName): StandaloneSymbol[] {
+    const group = groups(request).find(g => own(g).some(d => d.source === request.uri)), document = request.documents.find(d => d.source === request.uri);
+    const { line, character } = request.position;
+    const word = document && tokenize('', document.text).find(t => t.line === line + 1 && t.column - 1 <= character && character <= t.column - 1 + t.text.length);
+    if (!group || !word || !identifier.test(word.text)) return [];
+    return standaloneSymbols(publicationWorkspace(shared), { ...group, document, offset: word.offset }).filter(s => s.label === word.text && s.location);
+}
+
+function tokenAt({ source, text }: AxiomDocument, place: Place): { tokens: Token[]; index: number } {
+    const tokens = tokenize(source, text);
+    return { tokens, index: tokens.findIndex(t => t.line === place.line && t.column === place.column) };
+}
+
+/** What a name is that a document of axioms or a state declares. */
+function kindOf(document: AxiomDocument, place: Place): string {
+    const { tokens, index } = tokenAt(document, place), before = tokens[index - 1]?.text ?? '';
+    return ['let', 'individual', 'invariant', 'axioms', 'state'].includes(before) || Object.hasOwn(STEREOTYPES, before) ? before : 'variable';
+}
+
+/** The name that would be renamed, or why it cannot be. */
+export async function standaloneRenameRange(shared: LangiumSharedServices, request: StandaloneName): Promise<{ range: Range; placeholder: string } | { problem: string }> {
+    const found = await readings(shared, request, request.uri), name = nameAt(found, request.uri, request.position);
+    if (!name) return { problem: 'Nothing that can be renamed was found here. An error in this statement can be the reason.' };
+    const problem = refusal(name);
+    return problem ? { problem } : { range: range(name, name.text.length), placeholder: name.text };
+}
+
+const refusal = ({ text, targets }: NamedPlace) => targets.length ? text === 'self' ? '"self" stands for the instance and has no other name.' : undefined
+    : `"${text}" is built in and cannot be renamed.`;
+
+/**
+ * Rename a declaration with every use of its name in axioms and states. The
+ * result is checked before it is offered: each name must still refer to what
+ * it did before.
+ */
+export async function standaloneRename(shared: LangiumSharedServices, request: StandaloneName & { newName: string }): Promise<StandaloneRename> {
+    const { uri, position, newName } = request, declarations = new Declarations(shared);
+    const structural = isStructural({ source: uri, line: 0, column: 0 });
+    const place = structural ? declarations.placeAt(uri, position) : undefined;
+    if (structural && !place) return {};
+    const found = await readings(shared, request), name = structural ? undefined : nameAt(found, uri, position);
+    if (!structural && !name) return { problem: 'Nothing that can be renamed was found here. An error in this statement can be the reason.' };
+    const refused = name && refusal(name);
+    if (refused) return { problem: refused };
+    const targets = together(found, place ? [place] : name!.targets), changes: Record<string, TextEdit[]> = {};
+    const uses = found.flatMap(r => r.names).filter(n => n.targets.some(t => targets.has(key(t))));
+    if (structural && !uses.length) return {};
+    if (!identifier.test(newName)) return { problem: `"${newName}" is no name. A name has letters, digits and underscores, and begins with a letter or an underscore.` };
+    const add = (source: string, edit: TextEdit) => {
+        const edits = changes[source] ??= [];
+        if (!edits.some(e => JSON.stringify(e.range) === JSON.stringify(edit.range))) edits.push(edit);
+    };
+    for (const target of targets.values()) {
+        if (!isStructural(target)) continue;
+        const edit = declarations.rename(target, newName);
+        if (!edit) return { problem: `The declaration in ${shown(target)} cannot be renamed.` };
+        for (const [source, edits] of Object.entries(edit.changes ?? {})) for (const e of edits) add(source, e);
+    }
+    for (const use of uses) add(use.source, { range: range(use, use.text.length), newText: newName });
+    const left = unreadable(found, request.documents, uses[0]?.text ?? name!.text, [...targets.values()]);
+    if (left.length && !structural) {
+        return { problem: `An error leaves open what "${uses[0].text}" means in ${left.join(', ')}. Repair it first.` };
+    }
+    const problem = await changed(found, request.documents, changes, newName);
+    return problem ? { problem } : { edit: { changes }, ...left.length ? { left } : {} };
+}
+
+/** Where the name is written without a known meaning, which only an error can cause. */
+function unreadable(found: Reading[], documents: AxiomDocument[], text: string, targets: Place[]): string[] {
+    const [local] = targets.filter(t => !isStructural(t)), document = local && documents.find(d => d.source === local.source);
+    // A variable is visible only within the statement that binds it.
+    const isBound = document && ['variable', 'invariant', 'axioms', 'state'].includes(kindOf(document, local));
+    const places = found.filter(r => r.diagnostics.length && targets.some(t => covers(r, t))).flatMap(reading => {
+        const known = new Set(reading.names.map(key));
+        return own(reading).flatMap(d => {
+            const tokens = tokenize(d.source, d.text).slice(0, -1);
+            const scope = !isBound ? undefined : d !== document ? { from: 0, to: 0 }
+                : statements(isState(d.source) ? 'state' : 'axioms', tokens).found.find(s => s.from <= tokenAt(d, local).index && tokenAt(d, local).index < s.to);
+            return tokens.filter((t, i) => t.text === text && !known.has(key(t)) && (!scope || scope.from <= i && i < scope.to));
+        });
+    });
+    return [...new Set(places.map(shown))];
+}
+
+/** Whether a document could name something. */
+function covers({ model, axioms, state }: Reading, { source }: Place): boolean {
+    const structure = [...closureOf(model.root)].flatMap(u => [...u.root ? [u.root] : [], ...u.packages.map(p => AstUtils.getDocument(p))]);
+    return axioms.some(a => a.source === source) || state?.source === source || structure.some(d => d.uri.toString() === source);
+}
+
+/** The first thing that some edits would change besides the name. */
+async function changed(found: Reading[], documents: AxiomDocument[], changes: Record<string, TextEdit[]>, newName: string): Promise<string | undefined> {
+    const moved = <T extends Place>(place: T): T => {
+        const before = (changes[place.source] ?? []).filter(e => e.range.start.line === place.line - 1 && e.range.start.character < place.column - 1);
+        const shift = before.reduce((sum, e) => sum + e.newText.length - (e.range.end.character - e.range.start.character), 0);
+        return { ...place, column: place.column + shift };
+    };
+    const apply = (source: string, text: string) => TextDocument.applyEdits(TextDocument.create(source, '', 0, text), changes[source] ?? []);
+    const renamed = (document: AxiomDocument): AxiomDocument => ({ ...document, text: apply(document.source, document.text) });
+    const models = new Map<Vocabulary, Vocabulary>();
+    const relinked = async (model: Vocabulary): Promise<Vocabulary> => {
+        const units = [...closureOf(model.root)].flatMap(u => [...u.root ? [u.root] : [], ...u.packages.map(p => AstUtils.getDocument(p))]);
+        const texts = new Map(units.filter(d => changes[d.uri.toString()]).map(d => [d.uri.toString(), apply(d.uri.toString(), d.textDocument.getText())]));
+        if (!texts.size) return model;
+        const root = model.root.root!;
+        return link(texts.get(root.uri.toString()) ?? root.textDocument.getText(), root.uri.fsPath, { base: model, texts });
+    };
+    for (const reading of found) {
+        try {
+            if (!models.has(reading.model)) models.set(reading.model, await relinked(reading.model));
+        } catch (error) {
+            if (!(error instanceof StateError)) throw error;
+            return `The name ${newName} causes an error in the ontology. ${error.message}`;
+        }
+        const model = models.get(reading.model)!;
+        const edited = documents.filter(d => changes[d.source] && [...reading.axioms, reading.state].includes(d));
+        if (model === reading.model && !edited.length) continue;
+        const after = await read(model, { ontology: reading.ontology, axioms: reading.axioms.map(renamed), state: reading.state && renamed(reading.state) });
+        const known = new Set(reading.diagnostics.map(d => d.code + ' ' + key(moved(d))));
+        const error = after.diagnostics.find(d => !known.has(d.code + ' ' + key(d)));
+        if (error) return `With the name ${newName}, there is an error in ${shown(error)}. ${error.message}`;
+        const names = new Map(after.names.map(n => [key(n), n]));
+        const meaning = (targets: Place[]) => targets.map(key).sort().join();
+        const other = reading.names.find(n => meaning(names.get(key(moved(n)))?.targets ?? []) !== meaning(n.targets.map(moved)));
+        if (other) return `With the name ${newName}, "${other.text}" in ${shown(other)} refers to something else. Choose another name.`;
+    }
+    return undefined;
+}

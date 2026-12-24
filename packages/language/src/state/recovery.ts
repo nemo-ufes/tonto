@@ -1,0 +1,143 @@
+import { STEREOTYPES } from '../validation/stereotype-model.js';
+import { isName, type Token } from './syntax.js';
+
+export type Format = 'axioms' | 'state';
+
+/**
+ * The tokens of one statement, by their indices. The items of a context or of
+ * an individual are statements of their own, and `end` is where its block ends.
+ */
+export interface Statement {
+    from: number;
+    to: number;
+    end: number;
+    /** How many of its first tokens show that a statement begins here. */
+    head: number;
+    cut?: Cut;
+}
+
+/** The token after which something is missing. Unless it certainly is, only the next statement shows it. */
+export interface Cut { at: number; next?: Statement }
+
+/** After one of these tokens an expression or a fact can be complete. */
+const endsOperand = ({ text, closure }: Token) => closure || /^["')\]}\d]/.test(text) || isName(text) || ['true', 'false', 'self'].includes(text);
+
+const beginsStatement = ({ text }: Token) => isName(text) || /^["'\d]/.test(text) || ['no', 'true', 'false', 'self'].includes(text);
+
+/**
+ * Tells the statements of a document apart without parsing it, for a document
+ * that does not parse. It relies on the words that begin a statement, and
+ * otherwise on the layout: a statement begins on a line of its own that is
+ * indented no further than the one before it.
+ */
+export function statements(format: Format, tokens: readonly Token[]): { found: Statement[]; unclosed: number } {
+    const word = (i: number) => tokens[i]?.text ?? '';
+    const opensLine = (i: number) => !tokens[i - 1] || tokens[i - 1].line < tokens[i].line;
+    const named = (i: number) => isName(word(i + 1)) && tokens[i].line === tokens[i + 1].line;
+    /** Two words that nothing but the start of a statement can combine. */
+    const keyword = (i: number): number => {
+        if (word(i - 1) === '.') return 0;
+        if (word(i) === 'individual') return named(i) ? 2 : 0;
+        if (format === 'state') return Object.hasOwn(STEREOTYPES, word(i)) && named(i) ? 2 : 0;
+        return word(i) === 'context' && named(i) ? 2 : word(i) === 'invariant' && word(i + 2) === ':' && named(i) ? 3 : 0;
+    };
+    const head = (i: number): number => {
+        const known = keyword(i);
+        if (known) return known;
+        if (format === 'axioms' && word(i) === 'invariant' && word(i + 1) === ':') return 2;
+        if (format === 'axioms' && ['let', 'unique', 'disjoint', 'acyclic'].includes(word(i)) && named(i)) return 2;
+        if (!isName(word(i))) return 0;
+        let last = i;
+        while (word(last + 1) === '.') last += 2;
+        return ['iff', '=', '('].includes(word(last + 1)) ? last + 2 - i : 0;
+    };
+
+    const found: Statement[] = [], blocks: Statement[] = [];
+    let current: Statement = { from: 0, to: 0, end: 0, head: head(0) }, brackets: number[] = [];
+    const close = (to: number) => {
+        current.to = current.end = to;
+        if (current.to > current.from) found.push(current);
+    };
+    const begin = (from: number) => {
+        current = { from, to: from, end: from, head: tokens[from] ? head(from) : 0 };
+        brackets = [];
+    };
+    /** Whether a statement can end after a token. A header goes on after the words that introduce its types. */
+    const ends = (i: number) => endsOperand(tokens[i]) &&
+        !(['instanceOf', 'specializes', 'of'].includes(word(i)) && i > current.from + 1 && word(i - 1) !== '.' && word(current.from) !== 'context' && keyword(current.from));
+    /** The current statement cannot end before this token if a bracket is open or an operand is missing. */
+    const cut = (i: number) => {
+        const at = brackets.at(-1) ?? (i > current.from && !ends(i - 1) ? i - 1 : undefined);
+        if (at !== undefined) current.cut = { at };
+    };
+    const isHeader = ['axioms', 'state'].includes(word(0)) && isName(word(1)) && word(2) === 'of';
+    // The items of a state are within its braces, where nothing else is a block of their level.
+    const outermost = format === 'state' ? 1 : 0;
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i], { text } = token;
+        if (isHeader && i < 4) continue;
+        if (isHeader && format === 'axioms' && i === 4 && !current.from) {
+            close(i);
+            begin(i);
+        } else if (i > current.from) {
+            const isKeyword = keyword(i) > 0, outdented = opensLine(i) && token.column <= tokens[current.from].column;
+            if (isKeyword || outdented && (head(i) > 0 || ends(i - 1) && beginsStatement(token))) {
+                const before = current;
+                cut(i);
+                close(i);
+                begin(i);
+                if (before.cut && !isKeyword) before.cut.next = current;
+            }
+        }
+        // No block nests in another, so the one before this lacks its closing brace.
+        const block = blocks.at(-1);
+        if (block && blocks.length > outermost && current.from === i && opensLine(i) && head(i) &&
+            (['context', 'individual'].includes(text) && keyword(i) || token.column <= tokens[block.from].column && opensLine(block.from))) {
+            block.end = i;
+            block.cut = { at: block.to - 1 };
+            blocks.pop();
+        }
+        if (['(', '['].includes(text)) brackets.push(i);
+        if ([')', ']'].includes(text)) brackets.pop();
+        if (text === '{') {
+            const opens = !brackets.length && (isHeader && format === 'state' && i === 4 || current.head === 2 && ['context', 'individual'].includes(word(current.from)));
+            if (opens) {
+                cut(i);
+                blocks.push(current);
+                close(i + 1);
+                begin(i + 1);
+            } else brackets.push(i);
+        }
+        if (text === '}') {
+            const block = blocks.at(-1);
+            // A brace on a line of its own closes the block, even after a statement that leaves one open.
+            if (block && (!brackets.length || opensLine(i) && token.column <= tokens[block.from].column)) {
+                cut(i);
+                close(i);
+                block.end = i + 1;
+                blocks.pop();
+                begin(i + 1);
+            } else brackets.pop();
+        }
+    }
+    cut(tokens.length);
+    close(tokens.length);
+    for (const block of blocks) block.end = tokens.length;
+    return { found, unclosed: blocks.length };
+}
+
+/** What a damaged statement declares, so that nobody is told that it does not exist. */
+export function declaredIn(format: Format, tokens: readonly Token[]): string[] {
+    return tokens.filter(({ text }, i) => {
+        const before = tokens[i - 1]?.text;
+        return isName(text) && (before === 'individual' || (format === 'axioms' ? before === 'let' : Object.hasOwn(STEREOTYPES, before ?? '')));
+    }).map(t => t.text);
+}
+
+/** The statements to leave out for an error at a token, the likeliest one first. */
+export function suspects(found: readonly Statement[], at: number): Statement[] {
+    const [previous, statement] = [undefined, ...found.filter(s => s.from <= at)].slice(-2);
+    if (!statement) return [];
+    // The parser notices that a statement is unfinished only once the next one has begun.
+    return statement.head && at === statement.from && previous?.end === at ? [previous, statement] : [statement];
+}

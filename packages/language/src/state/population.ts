@@ -1,6 +1,6 @@
 import { findCycle } from '../utils/relation-graph.js';
 import { checkOrders, Identity } from './identity.js';
-import { fail, type Fact, type Location, type StateDiagnostic } from './syntax.js';
+import { attempt, fail, type Fact, type Location, type StateDiagnostic } from './syntax.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
 
@@ -42,12 +42,18 @@ export class Population {
                 this.include(schema.locations.get(specific)!, specific, group.categorizer);
             }
         }
+        const { observer } = schema;
+        // What is said of an entity whose type is unknown cannot be judged.
+        const unclassified = new Set<string>();
         for (const fact of facts) {
-            if (fact.kind === 'membership') this.classify(fact.at, fact.entity, fact.type);
-            if (fact.kind === 'pair') {
-                const slot = schema.association(fact.at, fact.name);
-                this.supply(fact.at, slot, fact.left, [fact.right], false);
-            }
+            const known = attempt(observer, () => {
+                if (fact.kind === 'membership') this.classify(fact.at, fact.entity, fact.type, undefined, fact.terms);
+                if (fact.kind === 'pair') {
+                    const slot = schema.association(fact.at, fact.name);
+                    this.supply(fact.at, slot, fact.left, [fact.right], false, fact.terms);
+                }
+            });
+            if (!known && fact.kind === 'membership') unclassified.add(fact.entity);
         }
         // Simulator classifications are supplied separately. A settled
         // link must never classify a departed endpoint in the present.
@@ -62,15 +68,16 @@ export class Population {
         let pending = facts.filter(f => f.kind === 'slot');
         this.inferClassifications();
         while (pending.length) {
-            const next = pending.filter(f => {
-                schema.entity(f.at, f.entity);
+            const settle = (f: typeof pending[number]): boolean => {
+                const [entity, member, ...terms] = f.terms ?? [];
+                schema.entity(entity ?? f.at, f.entity);
                 // An asserted or required classification can resolve a
                 // member, but still has to pass its own definition check.
                 const types = new Set(this.types.get(f.entity)!);
                 for (const claim of this.memberships) if (claim.entity === f.entity) types.add(claim.type);
-                if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return true;
-                const slot = schema.member(f.at, types, f.member);
-                const values = f.values.map(v => schema.value(f.at, f.entity, slot, v));
+                if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return false;
+                const slot = schema.member(member ?? f.at, types, f.member);
+                const values = f.values.map((v, i) => schema.value(terms[i] ?? f.at, f.entity, slot, v));
                 if (history && (slot.relation || (f.at.source.startsWith('axioms') && !slot.constant))) {
                     fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
                 }
@@ -78,12 +85,17 @@ export class Population {
                     if (!this.sequences.has(slot)) this.sequences.set(slot, new Map());
                     this.sequences.get(slot)!.set(f.entity, values);
                 }
-                this.supply(f.at, slot, f.entity, values, f.exact);
-                return false;
+                this.supply(f.at, slot, f.entity, values, f.exact, f.terms && [f.terms[0], ...terms]);
+                return true;
+            };
+            const next = pending.filter(f => {
+                let settled = false;
+                return attempt(observer, () => { settled = settle(f); }) && !settled;
             });
             if (next.length === pending.length) {
-                const { at, entity, member } = next[0];
-                fail(at, 'navigation-end-unresolved', `No member ${member} on ${entity}.`);
+                for (const { at, entity, member, terms } of next) attempt(observer, () =>
+                    fail(terms?.[1] ?? at, 'navigation-end-unresolved', `No member ${member} on ${entity}.`, undefined, unclassified.has(entity)));
+                break;
             }
             pending = next;
             this.inferClassifications();
@@ -98,9 +110,9 @@ export class Population {
         return [...this.types.keys()].filter(e => this.has(e, type));
     }
 
-    private classify(at: Location, entity: string, type: string, endpoint?: string): void {
-        this.schema.entity(at, entity);
-        this.schema.classifier(at, type);
+    private classify(at: Location, entity: string, type: string, endpoint?: string, terms: Location[] = []): void {
+        this.schema.entity(terms[0] ?? at, entity);
+        this.schema.classifier(terms[1] ?? at, type);
         this.include(at, entity, type, endpoint);
     }
 
@@ -151,13 +163,13 @@ export class Population {
         return { ...claims.find(c => !c.endpoint) ?? claims[0], types: lowest };
     }
 
-    private supply(at: Location, slot: Slot, subject: string, values: string[], exact: boolean): void {
-        this.schema.entity(at, subject);
+    private supply(at: Location, slot: Slot, subject: string, values: string[], exact: boolean, terms: Location[] = []): void {
+        this.schema.entity(terms[0] ?? at, subject);
         const stereotype = slot.relation?.stereotype;
         const computed = slot.defined;
-        for (const value of values) {
+        for (const [i, value] of values.entries()) {
             if (slot.relation) {
-                this.schema.entity(at, value);
+                this.schema.entity(terms[i + 1] ?? at, value);
                 const endpoint = `${subject}.${slot.name ?? slot.relation.name ?? slot.target} = ${value}`;
                 this.include(at, subject, slot.owner, endpoint);
                 this.include(at, value, slot.target, endpoint);

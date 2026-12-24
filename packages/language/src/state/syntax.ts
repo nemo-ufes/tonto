@@ -1,15 +1,56 @@
 import { TontoTerminals } from '../generated/ast.js';
 
-export interface Location { source: string; line: number; column: number }
-export interface StateDiagnostic extends Location { code: string; message: string }
+export interface Location {
+    source: string;
+    line: number;
+    column: number;
+    /** The names written here, unless it is a single one that begins here. */
+    written?: Written;
+}
+
+/** `core.Company.worksFor` has the qualifier `core` and two parts, each of which names something. */
+export interface Written { qualifier: Name[]; parts: Name[] }
+
+export interface StateDiagnostic { source: string; line: number; column: number; code: string; message: string }
 
 export class StateError extends Error {
+    /** It follows from an error reported elsewhere, such as the syntax error of a declaration. */
+    consequent = false;
+
     constructor(readonly diagnostic: StateDiagnostic, readonly related: StateDiagnostic[] = []) { super(diagnostic.message); }
 }
 
-export function fail(at: Location, code: string, message: string, previous?: Location): never {
+export function fail(at: Location, code: string, message: string, previous?: Location, consequent = false): never {
     const diagnostic = ({ source, line, column }: Location) => ({ source, line, column, code, message });
-    throw new StateError(diagnostic(at), previous ? [diagnostic(previous)] : []);
+    const error = new StateError(diagnostic(at), previous ? [diagnostic(previous)] : []);
+    error.consequent = consequent;
+    throw error;
+}
+
+/** What an editor asks of a check beyond its first error. */
+export interface Observer {
+    /** Takes an error, after which the check goes on with the next statement. */
+    tolerate?(error: StateError): void;
+    /** Names whose declarations cannot be read, so not finding them is no further error. */
+    readonly lost?: ReadonlySet<string>;
+    /**
+     * Each name with the places that declare it, none if it is built in, and
+     * the place that declares the part before it. Generated expressions also
+     * arrive here, with names that are not written at their place.
+     */
+    resolved?(at: Location, name: string, targets: Location[], owner?: Location): void;
+}
+
+/** Whether an action ended without an error. A check without an observer stops at the first one. */
+export function attempt(observer: Observer | undefined, action: () => void): boolean {
+    try {
+        action();
+        return true;
+    } catch (error) {
+        if (!(error instanceof StateError) || !observer?.tolerate) throw error;
+        if (!error.consequent) observer.tolerate(error);
+        return false;
+    }
 }
 
 export interface Expression {
@@ -26,7 +67,7 @@ export interface Expression {
 }
 
 export type Name = Location & { text: string };
-export interface Parameter { name: Name; type: string }
+export interface Parameter { name: Name; type: string; typeAt: Location }
 
 /** A `let`, which names a value or a formula within its scope. */
 export interface Auxiliary {
@@ -48,6 +89,8 @@ export interface Domain {
     at: Location;
     names: Name[];
     type?: string;
+    /** Where the type is written, unless the domain is a generated one. */
+    typeAt?: Location;
     values?: Expression;
 }
 
@@ -74,7 +117,8 @@ export interface Constraint {
     members: Name[];
 }
 
-export type Fact = { at: Location } & (
+/** Its terms are an entity and a type, the ends of a pair, or an entity, its member and the values. */
+export type Fact = { at: Location; terms?: Location[] } & (
     | { kind: 'membership'; entity: string; type: string }
     | { kind: 'pair'; name: string; left: string; right: string }
     | { kind: 'slot'; entity: string; member: string; values: string[]; exact: boolean; sequence?: boolean }
@@ -91,13 +135,33 @@ export interface Input {
     definitions: Definition[];
     constraints: Constraint[];
     helpers: Helpers[];
+    /** The types whose contexts are opened. */
+    contexts: Name[];
     facts: Fact[];
     /** The types that one `instanceOf` lists. */
     entries: Name[][];
+    /** The supertypes of the types that a state introduces, which Tonto's own parser resolves. */
+    supertypes: Name[];
+    /** What is declared in statements that cannot be read. */
+    lost: string[];
 }
 
 export const identifier = new RegExp('^' + TontoTerminals.ID.source + '$');
 
+export interface Token extends Location {
+    text: string;
+    offset: number;
+    /** A `+` or `*` that repeats the step before it. */
+    closure?: boolean;
+}
+
+export const comparisons = ['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets'];
+export const operators = [...comparisons, '+', '-', '&', '*', '/'];
+export const connectives = ['and', 'or', 'implies', 'iff', 'not', 'else'];
+export const quantifiers = ['all', 'some', 'no', 'one'];
+export const isName = (word = '') => identifier.test(word) && ![...operators, ...connectives, ...quantifiers].includes(word);
+
 export function emptyInput(): Input {
-    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: [], entries: [] };
+    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], contexts: [],
+        facts: [], entries: [], supertypes: [], lost: [] };
 }

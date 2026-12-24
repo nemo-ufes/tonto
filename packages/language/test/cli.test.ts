@@ -65,7 +65,7 @@ describe('the command-line interface', () => {
         writeFileSync(state, 'state S of people {\n Person(nobody)\n}');
         const invalid = await tonto(...args, '--query=Person.instances');
         expect(invalid.code).toBe(1);
-        expect(invalid.err).toContain(state + ':2:2 [unresolved-reference]');
+        expect(invalid.err).toContain(state + ':2:9 [unresolved-reference]');
         expect(invalid.out).toBe('');
     });
 
@@ -433,6 +433,16 @@ describe('the command-line interface', () => {
             expect(code).toBe(0);
             expect(out).toContain('tonto check [paths...]');
         }
+    });
+
+    test('format reads axioms and states by their extension, and says where a syntax error is', async () => {
+        const directory = project('ontology hiring\nkind Person');
+        writeFileSync(join(directory, 'rules.axioms'), 'invariant :some  Person.instances');
+        writeFileSync(join(directory, 'Today.state'), 'state Today of hiring{a.b=}');
+        expect(await tonto('format', join(directory, 'rules.axioms'))).toMatchObject({ code: 0, out: 'invariant: some Person.instances\n' });
+        const { code, out, err } = await tonto('format', join(directory, 'Today.state'));
+        expect([code, out]).toEqual([1, '']);
+        expect(err).toContain('Today.state:1:26  Something is missing after "=".');
     });
 
     test('format lays a model out canonically', async () => {

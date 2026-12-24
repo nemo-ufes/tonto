@@ -3,6 +3,8 @@ export { TontoLanguageMetaData } from './generated/module.js';
 export * from './tonto-module.js';
 export { standaloneOntology } from './lsp/standalone.js';
 export type { StandaloneSymbol, StandaloneRequest } from './lsp/standalone.js';
+export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
+export { formatStandalone } from './state/format.js';
 export { checkAxioms, evaluateHistory, evaluateState } from './state/evaluate.js';
 export type { AxiomDocument, AxiomRequest, HistoryRequest, StateRequest, StateResult } from './state/evaluate.js';
 export type { SimulationHistory } from './state/simulator.js';

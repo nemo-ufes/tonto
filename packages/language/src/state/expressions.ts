@@ -172,6 +172,8 @@ export interface Helper extends Deferred, Pick<Auxiliary, 'parameters' | 'formul
 export interface Scope {
     /** Optional inspection during a static check at an editor position. */
     inspect?(at: Location, subject?: Values): void;
+    /** Tell an editor which variable or `let` is named here. */
+    refer?(at: Location, name: string): void;
     /** The path that a name stands for, such as `self.loans` for `loans`. */
     path(name: string): string;
     /** The paths from `self` that every instance of a type has. */
@@ -188,8 +190,8 @@ export interface Scope {
     atom(at: Location, name: string, expected?: Kind): Values;
     /** What a qualified name denotes, which no variable or member can hide. */
     declared(at: Location, name: string): Values;
-    /** The value of an enumeration that `Powertrain.electric` names. */
-    literal(at: Location, type: string, name: string): Values | undefined;
+    /** The value of an enumeration that `Powertrain.electric` names, with the place of each part. */
+    literal(at: Location, type: string, name: string, typeAt: Location): Values | undefined;
     /** Warn that a member is read here and not the literal of the same name. */
     hides(at: Location, name: string, expected: Kind): string | undefined;
     /** Warn that a path starts with this namespace and not with the member of that name. */
@@ -360,9 +362,9 @@ interface Assignment { scope: Scope; facts: Facts; element: Values; exists: bool
 function* assignments(domains: Domain[], scope: Scope, facts: Facts, report: Report, exists = true, element = values('empty', [])): Generator<Assignment> {
     const [domain, ...rest] = domains;
     if (!domain) return yield { scope, facts, element, exists };
-    const { at, names, type } = domain;
+    const { at, names, type, typeAt = at } = domain;
     // The variables of a domain are not visible in it, so read it once.
-    const range = type ? scope.extension(at, type) : collection(at, evaluate(domain.values!, scope, facts, report));
+    const range = type ? scope.extension(typeAt, type) : collection(at, evaluate(domain.values!, scope, facts, report));
     const within = new Set([...facts, ...prefixes(range.path)]);
     const items = [...range.items];
     const bind = function* (index: number, scope: Scope, facts: Facts, exists: boolean, element: Values): Generator<Assignment> {
@@ -571,12 +573,13 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     if (op === 'atom' || op === 'predicate') {
         scope.inspect?.(at);
         const local = abbreviated(expr, scope);
+        if (isHelper(local) || op === 'atom' && !expr.namespace && (local || scope.isBound(name!))) scope.refer?.(at, name!);
         if (isHelper(local)) checkArguments(expr, local, scope, present, report);
         const expansion = op === 'atom' ? local : call(expr, scope);
         if (expansion) return evaluate(expansion.body, expansion.scope, present, only('warning', report));
     }
     const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0] : undefined;
-    const literal = head && isFree(head, scope) ? scope.literal(at, head.name!, name!) : undefined;
+    const literal = head && isFree(head, scope) ? scope.literal(at, head.name!, name!, head.at) : undefined;
     if (literal) return literal;
     const args = ['=', '!=', 'in'].includes(op) ? operands(expr.args, scope, present, report)
         : expr.args.map(arg => evaluate(arg, scope, present, op === 'not' || op === 'no' ? negated(report) : report, uniform.includes(op) ? expected : undefined));

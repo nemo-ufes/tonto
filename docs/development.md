@@ -50,10 +50,22 @@ ask whether to delete it, and a build waits for the answer.
   a rule, and then report a mistake in it at its start.
 - `src/parser/axiom-token-builder.ts` tells a closure such as `parent+`
   from a union by its spacing.
-- `src/state/parse.ts` turns the first syntax error into advice.
+- `src/state/parse.ts` turns a syntax error into advice. For a list of all
+  of them it blanks the statement at fault and parses the rest again.
+  `src/state/recovery.ts` tells the statements apart by their first words
+  and their layout.
 - `src/state/convert.ts` turns the AST into what the evaluator reads. It
   also refuses what the grammar admits so that a message can explain it,
   such as a chain of `iff`.
+- `src/state/evaluate.ts` stops at the first error. It then checks the
+  documents once more without evaluating them, and goes on after each
+  error. An `Observer` (`src/state/syntax.ts`) receives these errors. It
+  also hears what each name refers to, which `src/state/names.ts` collects.
+- `src/lsp/standalone-names.ts` answers for hover, definitions, references
+  and rename from those names. Before it offers a rename it checks the
+  changed documents, and each name must still refer to what it did.
+- `src/state/format.ts` lays out axioms and states. It declines when its
+  result would read as other tokens.
 
 ## Grammar and AST
 

@@ -1,6 +1,6 @@
 import { atom, Expander, named } from './expand.js';
 import type { Schema, Slot } from './schema.js';
-import { fail, type Definition, type Expression, type Location } from './syntax.js';
+import { fail, StateError, type Definition, type Expression, type Location } from './syntax.js';
 
 // Compile the independent witness test of §8.3.1 to ordinary expressions.
 // No unguarded tuple enters a relation table. The original definitions
@@ -172,12 +172,18 @@ class Proof extends Expander {
     }
 }
 
-export function endpointPlans(schema: Schema): Map<Definition, EndpointPlan> {
+/** With a map for them, the definitions without a plan are kept and the others get theirs. */
+export function endpointPlans(schema: Schema, refused?: Map<Definition, StateError>): Map<Definition, EndpointPlan> {
     const plans = new Map<Definition, EndpointPlan>();
     for (const role of schema.definitions.values()) {
         if (!schema.relations.some(s => (s.predicate || s.cover || s.material) && (s.owner === role.name || s.target === role.name))) continue;
-        const plan = new Proof(schema, role).plan();
-        if (plan) plans.set(role, plan);
+        try {
+            const plan = new Proof(schema, role).plan();
+            if (plan) plans.set(role, plan);
+        } catch (error) {
+            if (!(error instanceof StateError) || !refused) throw error;
+            refused.set(role, error);
+        }
     }
     return plans;
 }

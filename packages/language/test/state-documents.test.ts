@@ -76,7 +76,8 @@ describe('permanent individuals and facts (relational-extension §2.5)', () => {
             expect(diagnostics).toEqual([]);
             expect(answers.map(a => a.result)).toEqual(['{Ana}', '"Oslo"', '{Acme}']);
         }
-        expect(await said({ axioms: axioms.slice(0, 1) })).toEqual([['unresolved-reference', 'state', 3]]);
+        expect(await said({ axioms: axioms.slice(0, 1) })).toEqual([['unresolved-reference', 'state', 3],
+            ['navigation-end-unresolved', 'rules.axioms', 1], ['navigation-end-unresolved', 'rules.axioms', 2]]);
     });
 
     test('can be written apart from the individual', async () => {

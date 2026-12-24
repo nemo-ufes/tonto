@@ -318,7 +318,7 @@ describe('axioms checked without a state', () => {
         };
         expect(await check('axioms A of clinic context Case { invariant: all a, b in staff | knows(a, b) }')).toEqual(['quantifier-includes-diagonal']);
         expect(await check('axioms A of clinic context Account { invariant: currency != "EUR" invariant other: some subtotal }'))
-            .toEqual(['operand-may-be-absent']);
+            .toEqual(['operand-may-be-absent', 'presence-test-redundant']);
         expect(await check('axioms A of clinic context Account { invariant: some currency and currency != "EUR" invariant other: some subtotal }'))
             .toEqual(['presence-test-redundant']);
         expect(await check('axioms A of clinic context Case { invariant: #staff > 3 }')).toEqual([]);

@@ -10,11 +10,12 @@ import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { isRigid } from '../validation/stereotype-model.js';
+import { Names, type NamedPlace } from './names.js';
 import { Notices, type Notify } from './notices.js';
 import { Partitions } from './partitions.js';
 import { navigation, Schema, type Founding, type Slot } from './schema.js';
 import { parseInput, parseQuery } from './parse.js';
-import { emptyInput, fail, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
+import { attempt, emptyInput, fail, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;
@@ -92,12 +93,10 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
         const here = (at: Location) => at.line === cursor.line && at.column === cursor.column;
         const contains = (expr: Expression): boolean => here(expr.at) || expr.args.some(contains) ||
             !!expr.domains?.some(d => d.values && contains(d.values));
-        // Other invariants cannot supply a type. A typo in one must not
-        // prevent inspection of another. Retain all definitions and facts.
-        const definitions = input.definitions.filter(d => d.kind !== 'invariant' || contains(d.body));
         const quiet = () => {};
         const named = others.map(({ individuals, facts }) => ({ ...emptyInput(), individuals, facts }));
-        const schema = new Schema(model, emptyInput(), [{ ...input, definitions }, ...named], quiet);
+        // A typo elsewhere must not prevent the inspection of this expression.
+        const schema = new Schema(model, emptyInput(), [input, ...named], quiet, { tolerate: quiet });
         const population = new Population(schema, [input, ...others].flatMap(d => d.facts));
         // The definition of a rigid type may read nothing that can change,
         // so do not propose what would be refused there.
@@ -126,7 +125,8 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
             }
             result = { locals, members, steps };
         };
-        new Evaluator(schema, population, endpointPlans(schema), quiet, true, inspect).check();
+        const refused = new Map<Definition, StateError>();
+        new Evaluator(schema, population, endpointPlans(schema, refused), refused, quiet, true, inspect).check();
     } catch (error) {
         if (!(error instanceof StateError)) throw error;
     }
@@ -143,12 +143,20 @@ class Evaluator {
     private readonly identities = new WeakMap<object, number>();
     private identified = 0;
     private readonly axiom: Report;
+    private readonly observer?: Observer;
+    // What a check that goes on after an error has to know about it.
+    private readonly failed = new Set<Definition>();
+    private readonly circular = new Set<Auxiliary>();
 
     constructor(private readonly schema: Schema, private readonly population: Population,
-        private readonly plans: Map<Definition, EndpointPlan>, private readonly notify: Notify, private readonly staticOnly = false,
-        private readonly inspect?: Inspect) {
+        private readonly plans: Map<Definition, EndpointPlan>, private readonly refused: Map<Definition, StateError>,
+        private readonly notify: Notify, private readonly staticOnly = false, private readonly inspect?: Inspect) {
+        this.observer = schema.observer;
         this.axiom = this.reporting();
     }
+
+    /** Whether to keep where each variable is bound. */
+    private get isObserved(): boolean { return !!(this.inspect || this.observer?.resolved); }
 
     private reporting(defines?: string, problem: Report = strict): Report {
         return Object.assign(((...args) => problem(...args)) satisfies Report, { notify: this.notify, defines });
@@ -157,6 +165,8 @@ class Evaluator {
     private enter(node: Definition | Slot, at: Location, label: string): void {
         if (this.active.has(node)) {
             const start = [...this.active.keys()].indexOf(node);
+            // A definition without a plan for its endpoints says more about its cycle.
+            for (const n of [...this.active.keys()].slice(start)) if ('body' in n && this.refused.has(n)) throw this.refused.get(n)!;
             const cycle = [...this.active.values()].slice(start);
             const expanded = [...this.active.keys()].slice(start).flatMap(n => 'body' in n ? this.plans.get(n)?.expanded ?? [] : []);
             const note = expanded.length ? ' Expanded helpers: ' + enumerate(expanded) + '.' : '';
@@ -200,6 +210,12 @@ class Evaluator {
     private compute(def: Definition, owner: string, slot?: Slot): void {
         if (this.done.has(def)) return;
         this.enter(def, def.at, slot ? owner + '.' + def.name : def.name);
+        if (!attempt(this.observer, () => this.computeMembers(def, owner, slot))) this.failed.add(def);
+        this.active.delete(def);
+        this.done.add(def);
+    }
+
+    private computeMembers(def: Definition, owner: string, slot?: Slot): void {
         const candidates = slot ? this.instances(owner) : this.candidates(owner);
         const plan = this.plans.get(def);
         const grounds = this.schema.historical.get(def);
@@ -219,7 +235,15 @@ class Evaluator {
                 if (entity && this.isFounded(entity, grounds)) this.population.types.get(entity)!.add(owner);
                 continue;
             }
-            const value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self }, report, slot?.kind);
+            let value: Result;
+            try {
+                value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self }, report, slot?.kind);
+            } catch (error) {
+                // The original condition is checked later, in the names of its author.
+                if (!plan || !this.observer?.tolerate || !(error instanceof StateError)) throw error;
+                this.refused.set(def, error);
+                return;
+            }
             if (slot) {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
                     ? values('boolean', [String(value)], [], true) : collection(def.at, value);
@@ -230,8 +254,6 @@ class Evaluator {
                 this.population.types.get(entity)!.add(owner);
             }
         }
-        this.active.delete(def);
-        this.done.add(def);
     }
 
     private instances(name: string): string[] {
@@ -254,14 +276,21 @@ class Evaluator {
         if (this.built.has(slot)) return;
         this.enter(slot, slot.predicate?.at ?? this.schema.locations.get(slot.owner)!,
             slot.predicate?.name ?? slot.relation!.name ?? slot.name ?? slot.target);
+        attempt(this.observer, () => this.computeLinks(slot));
+        this.active.delete(slot);
+        this.built.add(slot);
+    }
+
+    private computeLinks(slot: Slot): void {
         if (slot.predicate) {
             const def = slot.predicate;
+            for (const p of def.participants ?? []) this.observer?.resolved?.(p, p.text, [p]);
             if (def.end) this.checkEnd(def, def.parameter === 'self' ? slot : slot.inverse!);
             // Check the expression once even if the product is empty.
             const test = (a?: string, b?: string) => {
                 const bindings = new Map([[def.parameter!, this.self(slot.owner, a, variable(def.parameter))],
                     [def.second!, this.self(slot.target, b, variable(def.second))]]);
-                const sites = this.inspect && new Map(def.participants?.map(p => [p.text, p]));
+                const sites = this.isObserved ? new Map(def.participants?.map(p => [p.text, p])) : undefined;
                 const context = { self: bindings.get('self'), bindings, sites, helpers: def.helpers };
                 const holds = formula(def.at, this.run(def.body, context, this.reporting(def.name)));
                 if (holds && a && b) slot.link(a, b);
@@ -309,8 +338,6 @@ class Evaluator {
                 for (const [x, ys] of branch.data) for (const y of ys) slot.link(x, y);
             }
         }
-        this.active.delete(slot);
-        this.built.add(slot);
     }
 
     // A predicate drops the pairs that the endpoint types exclude. An equation
@@ -409,6 +436,7 @@ class Evaluator {
             return result;
         }
         const receivers = [...subject.items];
+        if (navigation.includes(name)) this.observer?.resolved?.(at, name, []);
         if (name === 'types') {
             // The types of an unrelated individual cannot depend on the
             // role being computed. Use static alternatives even on empty paths.
@@ -539,18 +567,24 @@ class Evaluator {
         const reusable = (name: string): Auxiliary & Helper | undefined => {
             const block = helpers?.block?.auxiliaries.find(a => a.name === name);
             const auxiliary = block ?? helpers?.document.find(a => a.name === name);
+            if (auxiliary && this.circular.has(auxiliary)) fail(auxiliary.at, 'definition-cycle', `Circular "let" through ${name}.`, undefined, true);
             return auxiliary && { ...auxiliary, scope: this.scope(block ? { self, helpers } : { helpers: { document: helpers!.document } }) };
         };
         const extend = (at: Location, name: string, value: Values | Deferred | Helper) => {
             if (bindings.has(name) || name === 'self' || reusable(name)) {
                 fail(at, 'binding-name-conflict', `${name} is already bound here. Choose another name.`);
             }
-            const innerSites = this.inspect && new Map(sites).set(name, at);
+            const innerSites = this.isObserved ? new Map(sites).set(name, at) : undefined;
+            this.observer?.resolved?.(at, name, [at]);
             return this.scope({ self, helpers, sites: innerSites, bindings: new Map([...bindings, [name, value]]) });
         };
-        const inspect = this.inspect;
+        const { inspect, observer } = this;
         const scope: Scope = {
             inspect: inspect && ((at, subject) => inspect(at, { self, sites, helpers }, subject)),
+            refer: observer?.resolved && ((at, name) => {
+                const site = bindings.has(name) ? sites?.get(name) : reusable(name)?.at;
+                if (site) observer.resolved!(at, name, [site]);
+            }),
             implied: type => this.implied(type),
             lineage: type => this.schema.lineage.get(type) ?? [],
             path: name => {
@@ -578,6 +612,7 @@ class Evaluator {
             },
             extension: (at, type) => {
                 const literals = this.schema.enumerations.get(type);
+                if (literals) this.schema.referToValue(at, type);
                 if (literals) return { ...values(this.schema.scalar(type)!, literals.map(l => `${type}.${l}`)), constant: true };
                 if (this.schema.isDatatype(type)) fail(at, 'binding-over-datatype',
                     `${type} is a datatype, whose values cannot be listed. Name the values, as in "x in ages".`);
@@ -592,12 +627,13 @@ class Evaluator {
                 }
                 return extend(at, name, value);
             },
-            typical: ({ name, type }) => {
+            typical: ({ name, type, typeAt }) => {
                 const path = `?${name.text}@${name.line}-${name.column}`;
                 const kind = this.schema.scalar(type);
+                if (kind) this.schema.referToValue(typeAt, type);
                 if (kind) return { ...values(kind, [], [], true), path, assumed: true };
-                if (this.schema.isDatatype(type)) fail(name, 'unsupported-datatype', `Values of ${type} cannot be written, so nothing can be passed for ${name.text}.`);
-                this.schema.classifier(name, type);
+                if (this.schema.isDatatype(type)) fail(typeAt, 'unsupported-datatype', `Values of ${type} cannot be written, so nothing can be passed for ${name.text}.`);
+                this.schema.classifier(typeAt, type);
                 return { ...this.self(type, undefined, path), assumed: true };
             },
             define: auxiliary => {
@@ -608,8 +644,9 @@ class Evaluator {
                 this.identities.set(helper, this.identified++);
                 return extend(auxiliary.at, auxiliary.name, helper);
             },
-            literal: (at, type, name) => {
+            literal: (at, type, name, typeAt) => {
                 const value = this.schema.qualified(at, type, name);
+                if (value !== undefined) this.schema.referToValue(typeAt, type);
                 return value === undefined ? undefined : { ...values(this.schema.scalar(type)!, [value], [], true), constant: true };
             },
             hides: (at, name, expected) => {
@@ -636,6 +673,7 @@ class Evaluator {
                 }
                 if (namespace) fail(at, 'navigation-end-unresolved', `${name} names a package or an imported ontology, which has no value.`);
                 const literal = this.schema.literal(expected, name);
+                if (literal) this.schema.referToValue(at, literal);
                 if (literal) return { ...values(expected!, [literal], [], true), constant: true };
                 return this.named(at, name);
             },
@@ -663,25 +701,28 @@ class Evaluator {
         const own = block?.auxiliaries ?? document;
         if (!own.length) return;
         const visible = [...document, ...block?.auxiliaries ?? []];
-        if (block) this.schema.classifier(own[0].at, block.owner);
+        if (block && !this.schema.classes.has(block.owner)) return;
         const members = block && this.schema.lineage.get(block.owner);
-        for (const auxiliary of own) {
+        const distinct = own.filter(auxiliary => attempt(this.observer, () => {
             this.distinct(auxiliary, members);
             if (visible.find(a => a.name === auxiliary.name) !== auxiliary) {
                 fail(auxiliary.at, 'binding-name-conflict', `${auxiliary.name} already names another "let" in scope.`);
             }
-        }
-        const visit = (auxiliary: Auxiliary, path: string[]): void => {
-            if (path.includes(auxiliary.name)) {
-                fail(auxiliary.at, 'definition-cycle', `Circular "let" through ${[...path, auxiliary.name].join(' → ')}.`);
+            this.observer?.resolved?.(auxiliary.at, auxiliary.name, [auxiliary.at]);
+        }));
+        const visit = (auxiliary: Auxiliary, path: Auxiliary[]): void => {
+            if (this.circular.has(auxiliary)) return;
+            if (path.includes(auxiliary)) {
+                for (const each of path.slice(path.indexOf(auxiliary))) this.circular.add(each);
+                fail(auxiliary.at, 'definition-cycle', `Circular "let" through ${[...path, auxiliary].map(a => a.name).join(' → ')}.`);
             }
             const names = mentioned(auxiliary.body);
-            for (const other of visible) if (names.has(other.name)) visit(other, [...path, auxiliary.name]);
+            for (const other of visible) if (names.has(other.name)) visit(other, [...path, auxiliary]);
         };
-        for (const auxiliary of own) visit(auxiliary, []);
+        for (const auxiliary of own) attempt(this.observer, () => visit(auxiliary, []));
         const self = block && this.self(block.owner);
-        const scope = this.scope({ self, helpers });
-        for (const auxiliary of own) checkAuxiliary(auxiliary, scope, new Set(self && this.guaranteed(self)), this.axiom);
+        for (const auxiliary of distinct) attempt(this.observer, () =>
+            checkAuxiliary(auxiliary, this.scope({ self, helpers }), new Set(self && this.guaranteed(self)), this.axiom));
     }
 
     check(): StateDiagnostic[] {
@@ -691,13 +732,18 @@ class Evaluator {
         // Recheck the original predicate over the final, guarded links.
         for (const def of this.plans.keys()) {
             const candidates = this.candidates(def.name);
-            for (const x of candidates.length ? candidates : [undefined]) {
-                const holds = formula(def.at, this.run(def.body, { helpers: def.helpers, self: this.self(def.name, x, 'self', true) }, this.reporting(def.name)));
-                if (x && holds !== this.population.has(x, def.name)) {
-                    fail(def.at, 'membership-contradicts-definition', `${def.name}(${x}) disagrees with its computed links.`);
+            const isSound = attempt(this.observer, () => {
+                for (const x of candidates.length ? candidates : [undefined]) {
+                    const holds = formula(def.at, this.run(def.body, { helpers: def.helpers, self: this.self(def.name, x, 'self', true) }, this.reporting(def.name)));
+                    if (x && holds !== this.population.has(x, def.name)) {
+                        fail(def.at, 'membership-contradicts-definition', `${def.name}(${x}) disagrees with its computed links.`);
+                    }
                 }
-            }
+            });
+            if (!isSound) this.failed.add(def);
         }
+        // Nothing else explains why these have no plan.
+        for (const [def, error] of this.refused) if (!this.failed.has(def)) attempt(this.observer, () => { throw error; });
         for (const slot of this.schema.slots) if (slot.equation) this.compute(slot.equation, slot.owner, slot);
         const issues: StateDiagnostic[] = [];
         if (!this.staticOnly) {
@@ -717,7 +763,7 @@ class Evaluator {
             if (claim) this.notify('information', claim.at, 'domain-rests-on-claim',
                 `${type}(${entity}) holds, but only ${claim.endpoint ? `the link ${claim.endpoint}` : `the claim ${claim.type}(${entity})`} makes ${entity} an instance of ${enumerate(claim.types)}. State that independently.`);
         }
-        for (const { owner, body, name, at, helpers } of this.schema.invariants) {
+        for (const { owner, body, name, at, helpers } of this.schema.invariants) attempt(this.observer, () => {
             const domain = owner ? this.instances(owner) : [];
             for (const entity of domain.length ? domain : [undefined]) {
                 const context = { self: owner ? this.self(owner, entity) : undefined, helpers };
@@ -729,7 +775,7 @@ class Evaluator {
                         message: `${name} fails${entity ? ' for ' + entity : ''}.${detail}` });
                 }
             }
-        }
+        });
         if (this.staticOnly) return issues;
         for (const { source, slots } of this.schema.constraints) {
             const { at: { source: file, line, column }, form, members } = source;
@@ -879,20 +925,40 @@ export function checkAxioms(request: AxiomRequest): Promise<StateResult> {
 }
 
 /** Reuse the server's linked structural documents under its workspace lock. */
-export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string, evaluate = false): Promise<StateResult> {
+export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string, evaluate = false, names?: NamedPlace[]): Promise<StateResult> {
     const file = model.root.root!;
     return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms,
-        ...state === undefined ? {} : { state } }, !evaluate || state === undefined, model);
+        ...state === undefined ? {} : { state } }, !evaluate || state === undefined, model, names);
 }
 
-async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary): Promise<StateResult> {
+/** An evaluation ends at its first error, so a static check then looks for all of them. */
+async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary, names?: NamedPlace[]): Promise<StateResult> {
+    const result = await evaluateOnce(request, staticOnly, linked, names);
+    if (staticOnly || !result.stopped || 'history' in request) return result.found;
+    const { found } = await evaluateOnce(request, true, result.model);
+    return found.diagnostics.length ? found : result.found;
+}
+
+interface Evaluation { found: StateResult; model?: Vocabulary; stopped?: boolean }
+
+/**
+ * The errors of each document from its beginning to its end. They are found in
+ * the order of the checks. Another place of the same error stays next to it.
+ */
+function inOrder(diagnostics: StateDiagnostic[], leading: ReadonlyMap<StateDiagnostic, StateDiagnostic>): StateDiagnostic[] {
+    const sources = [...new Set(diagnostics.map(d => d.source))];
+    const place = (d: StateDiagnostic) => { const { source, line, column } = leading.get(d) ?? d; return [sources.indexOf(source), line, column]; };
+    return [...diagnostics].sort((a, b) => { const [x, y] = [place(a), place(b)]; return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+}
+
+async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, linked?: Vocabulary, names?: NamedPlace[]): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
     let instant: number | undefined;
     const files = new Map<string, string>();
     const report = (d: StateDiagnostic) => ({ ...d, source: files.get(d.source) ?? d.source,
         message: instant === undefined ? d.message : `At position ${instant}: ${d.message}` });
     const finish = (diagnostics: StateDiagnostic[], answers: StateResult['answers'] = []): StateResult => {
-        const result: StateResult = { diagnostics: diagnostics.map(report), answers };
+        const result: StateResult = { diagnostics: (staticOnly ? inOrder(diagnostics, leading) : diagnostics).map(report), answers };
         instant = undefined;
         const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s, diagnostics).map(report));
         if (warnings.length + doubts.length) result.warnings = [...warnings, ...doubts];
@@ -900,37 +966,58 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         if (hints.length) result.hints = hints;
         return result;
     };
+    const errors: StateDiagnostic[] = [], leading = new Map<StateDiagnostic, StateDiagnostic>(), lost = new Set<string>();
+    let index: Names | undefined, model = linked;
+    const tolerate = ({ diagnostic, related }: StateError) => {
+        const text = (d: StateDiagnostic) => [d.source, d.line, d.column, d.code, d.message].join(' ');
+        for (const d of [diagnostic, ...related]) {
+            if (errors.some(e => text(e) === text(d))) continue;
+            errors.push(d);
+            leading.set(d, diagnostic);
+        }
+    };
+    const observer: Observer | undefined = staticOnly ? { lost, tolerate, resolved: names && ((...found) => index!.add(...found)) } : undefined;
     try {
         const { ontology, ontologyPath: path } = request;
         // Link before adding state headers. A local type cannot repair the ontology.
-        let vocabulary = linked ?? await link(ontology, path);
+        let vocabulary = model ??= await link(ontology, path);
         const { qualifications, root: { name } } = vocabulary;
         const documents = typeof request.axioms === 'string' ? [{ source: 'axioms', text: request.axioms }] : request.axioms ?? [];
         const axioms = documents.map(({ source, text }, i) => {
             // A file named "state" must not get the state's visibility.
             const label = `axioms ${i + 1}`;
             files.set(label, source);
-            const input = parseInput('axioms', text, label, qualifications);
+            const input = parseInput('axioms', text, label, qualifications, observer);
             if (input.header && input.ontology !== name) {
                 fail(input.header, 'wrong-ontology', `Expected axioms of ${name}, found axioms of ${input.ontology}.`);
             }
             return input;
         });
-        const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications)
+        const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications, observer)
             : 'history' in request ? historyDeclarations(vocabulary, request.history, request.position) : emptyInput();
-        if ('state' in request && state.ontology !== name) {
+        // A state whose header cannot be read names no ontology either.
+        if ('state' in request && state.ontology !== name && !errors.some(e => e.source === 'state')) {
             fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${name}.`);
         }
+        for (const input of [...axioms, state]) for (const declared of input.lost) lost.add(declared);
         if (state.classifiers.length) {
-            vocabulary = await link(ontology, path, { base: vocabulary, state });
+            try {
+                vocabulary = await link(ontology, path, { base: vocabulary, state });
+            } catch (error) {
+                if (!observer || !(error instanceof StateError)) throw error;
+                tolerate(error);
+                for (const { text } of state.classifiers.splice(0)) lost.add(text);
+            }
         }
-        const schema = new Schema(vocabulary, state, axioms, notices.add);
+        const texts = documents.map(({ text }, i) => [`axioms ${i + 1}`, text] as const);
+        index = names && new Names('state' in request ? [...texts, ['state', request.state]] : texts, vocabulary.qualifiers);
+        const schema = new Schema(vocabulary, state, axioms, notices.add, observer);
         schema.checkBases();
         for (const w of unusedParticipants(schema)) notices.add('warning', w, w.code, w.message);
-        const plans = endpointPlans(schema);
+        const refused = new Map<Definition, StateError>(), plans = endpointPlans(schema, observer && refused);
         const analysis = new Analysis(schema);
-        const errors = [Checks, Partitions].flatMap(Check => new Check(schema, analysis, notices.add).errors);
-        if (errors.length) return finish(errors);
+        for (const Check of [Checks, Partitions]) attempt(observer, () => { errors.push(...new Check(schema, analysis, notices.add).errors); });
+        if (errors.length && !observer) return { found: finish(errors), model, stopped: true };
         const history = 'history' in request ? new Timeline(schema, name, request.history) : undefined;
         const facts = [...axioms, state].flatMap(d => d.facts);
         const last = 'position' in request ? request.position : 0;
@@ -938,10 +1025,12 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         for (let i = 0; i <= last; i++) {
             if (history) instant = i;
             const population = new Population(schema, history?.begin(i, facts) ?? facts, history);
-            evaluator = new Evaluator(schema, population, plans, notices.add, staticOnly);
+            evaluator = new Evaluator(schema, population, plans, refused, notices.add, staticOnly);
             const issues = evaluator.check();
             history?.finish(population);
-            if (issues.length) return finish(issues);
+            names?.push(...index!.all.map(found => ({ ...found, source: files.get(found.source) ?? found.source,
+                targets: found.targets.map(t => ({ ...t, source: files.get(t.source) ?? t.source })) })));
+            if (errors.length + issues.length) return { found: finish([...errors, ...issues]) };
         }
         instant = undefined;
         // The author of a query sees its answer, so a value that may be absent
@@ -955,12 +1044,13 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
             // Asking whether there is a value is a question and not a test.
             notify: ((severity, at, code, message) => { if (code !== 'presence-test-redundant') notices.add(severity, at, code, message); }) satisfies Notify
         });
-        const answers = ('queries' in request ? request.queries ?? [] : []).map((query, index) => ({
+        const answers = ('queries' in request && !staticOnly ? request.queries ?? [] : []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index, qualifications), {}, doubt))
         }));
-        return finish([], answers);
+        return { found: finish([], answers) };
     } catch (error) {
-        if (error instanceof StateError) return finish([error.diagnostic, ...error.related]);
-        throw error;
+        if (!(error instanceof StateError)) throw error;
+        tolerate(error);
+        return { found: finish(errors), model, stopped: true };
     }
 }

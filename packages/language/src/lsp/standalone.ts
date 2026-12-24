@@ -1,6 +1,7 @@
 import { AstUtils, GrammarUtils, URI, type AstNode } from 'langium';
 import { docLinesAbove, parseDocLines } from '../documentation/doc-comment.js';
-import { isClassDeclaration, isExternalRelation, type ClassDeclaration, type Relation } from '../generated/ast.js';
+import { isAttribute, isClassDeclaration, isDatatype, isEnumeration, isEnumLiteral, isExternalRelation, isImport, isOntology, isPackage, isRelation,
+    isRelationEndMetaAttributes, type ClassDeclaration, type Relation } from '../generated/ast.js';
 import type { PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, expressionScope, type AxiomDocument, type ExpressionScope, type StateResult } from '../state/evaluate.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
@@ -25,6 +26,12 @@ export interface StandaloneSymbol {
     location?: { uri: string; line: number; character: number };
 }
 
+/** The one ontology of a name that the workspace declares. */
+export function ontologyNamed(workspace: PublicationWorkspace, name: string) {
+    const roots = authoredOntologies(workspace).filter(o => o.name === name);
+    return { count: roots.length, unit: roots.length === 1 ? workspace.units.find(u => u.root?.uri.toString() === roots[0].uri) : undefined };
+}
+
 function target(workspace: PublicationWorkspace, { document, ontology }: StandaloneRequest) {
     const state = document.source.endsWith('.state');
     const tokens = tokenize(document.source, document.text);
@@ -35,14 +42,13 @@ function target(workspace: PublicationWorkspace, { document, ontology }: Standal
         fail(tokens[0], 'axioms-without-ontology', 'Name the ontology with "axioms … of …" or select this file for an ontology.');
     }
     const name = ontology ?? header!.text;
-    const roots = authoredOntologies(workspace).filter(o => o.name === name);
-    if (roots.length !== 1) fail(header ?? tokens[0], roots.length ? 'ambiguous-ontology' : 'unknown-ontology',
-        roots.length ? 'Several ontology files declare ' + name + '. Open a workspace with one declaration.'
+    const { count, unit } = ontologyNamed(workspace, name);
+    return unit ?? fail(header ?? tokens[0], count ? 'ambiguous-ontology' : 'unknown-ontology',
+        count ? 'Several ontology files declare ' + name + '. Open a workspace with one declaration.'
             : 'No ontology file declares ' + name + ' in this workspace.');
-    return workspace.units.find(u => u.root?.uri.toString() === roots[0].uri)!;
 }
 
-function standaloneHeader(tokens: Token[]) {
+export function standaloneHeader(tokens: Token[]) {
     return tokens.length >= 4 && ['state', 'axioms'].includes(tokens[0].text) && identifier.test(tokens[1].text) &&
         tokens[2].text === 'of' && identifier.test(tokens[3].text) ? tokens[3] : undefined;
 }
@@ -81,9 +87,31 @@ export async function validateStandalone(workspace: PublicationWorkspace, reques
 }
 
 function named(node: AstNode, label: string, detail: string): StandaloneSymbol {
-    const name = GrammarUtils.findNodeForProperty(node.$cstNode, 'name') ?? node.$cstNode;
+    const name = GrammarUtils.findNodeForProperty(node.$cstNode, isImport(node) ? 'alias' : 'name') ?? node.$cstNode;
     const location = name && { uri: AstUtils.getDocument(node).uri.toString(), ...name.range.start };
     return { label, detail, location, documentation: parseDocLines(docLinesAbove(node)).text };
+}
+
+/** A declaration as axioms name it, with what it is. */
+export function structuralSymbol(model: Vocabulary, node: AstNode): StandaloneSymbol | undefined {
+    if (isClassDeclaration(node)) return named(node, model.key(node), node.stereotype + ' ' + model.key(node));
+    if (isDatatype(node)) return named(node, model.key(node), 'datatype ' + model.key(node));
+    if (isEnumeration(node)) return named(node, model.key(node), 'enum ' + model.key(node));
+    if (isEnumLiteral(node)) return named(node, node.name, model.key(node.$container) + '.' + node.name);
+    if (isAttribute(node) && isClassDeclaration(node.$container)) {
+        return named(node, node.name, model.key(node.$container) + '.' + node.name + ': ' + node.type.$refText);
+    }
+    if (isRelation(node)) {
+        const source = getRelationSource(node);
+        return node.name && source ? named(node, model.key(node), 'relation ' + model.key(source) + '.' + node.name) : undefined;
+    }
+    if (isRelationEndMetaAttributes(node) && node.name) {
+        const owner = getEndOwner(node), target = getEndType(node);
+        return owner && target ? named(node, node.name, model.key(owner) + '.' + node.name + ' → ' + model.key(target)) : undefined;
+    }
+    if (isOntology(node) || isPackage(node) && node.name) return named(node, node.name!, node.$type.toLowerCase() + ' ' + node.name);
+    if (isImport(node) && node.alias) return named(node, node.alias, 'import ' + node.alias);
+    return undefined;
 }
 
 const steps = ['instances', 'types', 'subtypes', 'supertypes'];
@@ -152,14 +180,11 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     const classes = new Map<string, ClassDeclaration>();
     const members: { owner: string; target: string; symbol: StandaloneSymbol }[] = [];
     const relation = (rel: Relation) => {
-        const source = getRelationSource(rel);
-        if (rel.name && source) {
-            symbols.push(named(rel, model.key(rel), 'relation ' + model.key(source) + '.' + rel.name));
-        }
-        for (const { node, name } of getNamedEnds(rel)) {
-            const owner = getEndOwner(node), target = getEndType(node);
-            if (owner && target) members.push({ owner: model.key(owner), target: model.key(target),
-                symbol: named(node, name, model.key(owner) + '.' + name + ' → ' + model.key(target)) });
+        const symbol = structuralSymbol(model, rel);
+        if (symbol) symbols.push(symbol);
+        for (const { node } of getNamedEnds(rel)) {
+            const owner = getEndOwner(node), target = getEndType(node), symbol = structuralSymbol(model, node);
+            if (symbol) members.push({ owner: model.key(owner!), target: model.key(target!), symbol });
         }
     };
     for (const pkg of model.packages) for (const d of pkg.declarations) {
@@ -167,9 +192,8 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
             const key = model.key(d);
             if (key.includes('::')) continue;
             classes.set(key, d);
-            symbols.push(named(d, key, d.stereotype + ' ' + key));
-            for (const attr of d.attributes) members.push({ owner: key, target: attr.type.$refText,
-                symbol: named(attr, attr.name, key + '.' + attr.name + ': ' + attr.type.$refText) });
+            symbols.push(structuralSymbol(model, d)!);
+            for (const attr of d.attributes) members.push({ owner: key, target: attr.type.$refText, symbol: structuralSymbol(model, attr)! });
             d.relations.forEach(relation);
         } else if (isExternalRelation(d) && !model.key(d).includes('::')) relation(d);
     }
