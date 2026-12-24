@@ -7,7 +7,7 @@ import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { Schema, type Founding, type Slot } from './schema.js';
-import { emptyInput, fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Location, type StateDiagnostic } from './syntax.js';
+import { emptyInput, fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;
@@ -64,8 +64,59 @@ type Bindings = ReadonlyMap<string, Values | Deferred | Helper>;
 interface Context {
     self?: Values;
     bindings?: ReadonlyMap<string, Values>;
+    sites?: ReadonlyMap<string, Location>;
     helpers?: Helpers;
     rigid?: boolean;
+}
+
+type Inspect = (at: Location, context: Omit<Context, 'bindings'>, subject?: Values) => void;
+
+export interface ExpressionScope {
+    locals: Map<string, Location>;
+    members: Slot[];
+    steps: string[];
+}
+
+/** Ask the static checker about an expression before it resolves the word
+ * at the cursor. A missing word or a type error later in the file must
+ * not discard the receiver and bindings already established here. */
+export function expressionScope(model: Vocabulary, input: Input, cursor: Location): ExpressionScope | undefined {
+    let result: ExpressionScope | undefined;
+    try {
+        const here = (at: Location) => at.line === cursor.line && at.column === cursor.column;
+        const contains = (expr: Expression): boolean => here(expr.at) || expr.args.some(contains) ||
+            !!expr.domains?.some(d => d.values && contains(d.values));
+        // Other invariants cannot supply a type. A typo in one must not
+        // prevent inspection of another. Retain all definitions and facts.
+        const definitions = input.definitions.filter(d => d.kind !== 'invariant' || contains(d.body));
+        const schema = new Schema(model, emptyInput(), emptyInput(), [{ ...input, definitions }]);
+        const population = new Population(schema, input.facts);
+        const inspect: Inspect = (at, context, subject) => {
+            if (result || !here(at)) return;
+            const { self, sites, helpers, rigid } = context;
+            const locals = new Map(sites);
+            for (const helper of [...helpers?.document ?? [], ...helpers?.block?.auxiliaries ?? []]) locals.set(helper.name, helper.at);
+            const receiver = subject ?? self;
+            const members: Slot[] = [];
+            const steps: string[] = [];
+            if (receiver?.kind === 'entity' && receiver.alternatives.length) {
+                // Every alternative must select the very same declaration.
+                const types = receiver.alternatives.map(r => r.types);
+                for (const slot of schema.slots) {
+                    if (!slot.name || (rigid && !slot.constant) || !types.every(t => t.has(slot.owner))) continue;
+                    if (schema.slots.some(other => other !== slot && other.name === slot.name && types.some(t => t.has(other.owner)))) continue;
+                    members.push(slot);
+                }
+                const classifier = receiver.alternatives.every(r => r.bases);
+                steps.push(...navigation.filter(step => (step === 'types' || classifier) && (!rigid || step === 'supertypes')));
+            }
+            result = { locals, members, steps };
+        };
+        new Evaluator(schema, population, endpointPlans(schema), true, inspect).check();
+    } catch (error) {
+        if (!(error instanceof StateError)) throw error;
+    }
+    return result;
 }
 
 class Evaluator {
@@ -79,7 +130,8 @@ class Evaluator {
     private identified = 0;
 
     constructor(private readonly schema: Schema, private readonly population: Population,
-        private readonly plans: Map<Definition, EndpointPlan>, private readonly staticOnly = false) {}
+        private readonly plans: Map<Definition, EndpointPlan>, private readonly staticOnly = false,
+        private readonly inspect?: Inspect) {}
 
     private enter(node: Definition | Slot, at: Location, label: string): void {
         if (this.active.has(node)) {
@@ -172,7 +224,8 @@ class Evaluator {
             const test = (a?: string, b?: string) => {
                 const bindings = new Map([[def.parameter!, this.self(slot.owner, a, variable(def.parameter))],
                     [def.second!, this.self(slot.target, b, variable(def.second))]]);
-                const holds = formula(def.at, this.run(def.body, { self: bindings.get('self'), bindings, helpers: def.helpers }));
+                const sites = this.inspect && new Map(def.participants?.map(p => [p.text, p]));
+                const holds = formula(def.at, this.run(def.body, { self: bindings.get('self'), bindings, sites, helpers: def.helpers }));
                 if (holds && a && b) slot.link(a, b);
             };
             let tested = false;
@@ -436,7 +489,7 @@ class Evaluator {
         return { ...values('entity', [name], [receiver], true), path: name };
     }
 
-    private scope({ self, helpers, rigid, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {
+    private scope({ self, sites, helpers, rigid, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {
         const implicit = (name: string) => !!self && !bindings.has(name) && name !== 'self' &&
             this.isMember(self.alternatives[0].types, name);
         // A block adds its own auxiliaries to those of the document. They read
@@ -450,9 +503,12 @@ class Evaluator {
             if (bindings.has(name) || name === 'self' || reusable(name)) {
                 fail(at, 'binding-name-conflict', `${name} is already bound here. Choose another name.`);
             }
-            return this.scope({ self, helpers, rigid, bindings: new Map([...bindings, [name, value]]) });
+            const innerSites = this.inspect && new Map(sites).set(name, at);
+            return this.scope({ self, helpers, rigid, sites: innerSites, bindings: new Map([...bindings, [name, value]]) });
         };
+        const inspect = this.inspect;
         const scope: Scope = {
+            inspect: inspect && ((at, subject) => inspect(at, { self, sites, helpers, rigid }, subject)),
             implied: type => this.implied(type),
             lineage: type => this.schema.lineage.get(type) ?? [],
             path: name => {

@@ -59,6 +59,7 @@ export interface Definition {
     unnamed?: boolean;
     parameter?: string;
     second?: string;
+    participants?: Name[];
     /** The value that an equation gives to an end of the owner. */
     end?: Expression;
     body: Expression;
@@ -472,8 +473,10 @@ class Reader {
         if (!local && (this.peek(1) === '(' || this.qualifiedCall())) {
             const name = this.qualifiedName();
             this.expect('(');
+            const participants = [this.at];
             const left = this.name();
-            const right = this.take(',') ? this.name() : undefined;
+            if (this.take(',')) participants.push(this.at);
+            const right = participants.length === 2 ? this.name() : undefined;
             this.expect(')');
             if (owner || this.peek() === 'iff' || this.peek() === '=') {
                 if (at.source === 'state') this.error('a ground fact');
@@ -486,7 +489,7 @@ class Reader {
                 }
                 this.expect('iff');
                 if (right === left) fail(at, 'relation-participant-repeated', 'Use distinct names for the two participants.');
-                this.define({ at, kind: 'relation', owner, name, parameter: left, second: right, body: this.condition() });
+                this.define({ at, kind: 'relation', owner, name, parameter: left, second: right, participants, body: this.condition() });
             } else {
                 this.input.facts.push(right ? { at, kind: 'pair', name, left, right }
                     : { at, kind: 'membership', type: name, entity: left });

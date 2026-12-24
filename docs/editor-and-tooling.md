@@ -56,6 +56,20 @@ The editor can check this file on its own. Try changing `serial` to
 declared. Restore `serial` and use **Go to Definition** to find its
 declaration. Completion and hover also use the workspace model.
 
+Try this invariant in the same file.
+
+```tonto
+invariant nonemptySerial: all bike in Bicycle.instances | bike.serial != ""
+```
+
+After `Bicycle.` the editor offers `instances`. After `bike.` it offers
+`serial`. The domain of the quantifier tells the checker that `bike`
+stands for an individual bicycle. **Go to Definition** on the second
+`bike` takes you to its binding. On `serial` it takes you to the attribute
+in `fleet.tonto`. The same scope rules apply to parameters and local
+`let` bindings. A membership test can make further members available
+within a [guarded expression](relational-extension.md#824-refinement-within-a-conjunction).
+
 Now open `Monday.state`.
 
 ```tonto

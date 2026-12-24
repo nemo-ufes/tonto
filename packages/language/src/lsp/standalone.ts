@@ -2,7 +2,7 @@ import { AstUtils, GrammarUtils, URI, type AstNode } from 'langium';
 import { docLinesAbove, parseDocLines } from '../documentation/doc-comment.js';
 import { isClassDeclaration, isExternalRelation, type ClassDeclaration, type Relation } from '../generated/ast.js';
 import type { PublicationWorkspace } from '../publication/workspace.js';
-import { checkStandalone, type AxiomDocument, type StateResult } from '../state/evaluate.js';
+import { checkStandalone, expressionScope, type AxiomDocument, type ExpressionScope, type StateResult } from '../state/evaluate.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
 import { fail, identifier, parseInput, StateError, tokenize, type Token } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
@@ -88,8 +88,33 @@ function named(node: AstNode, label: string, detail: string): StandaloneSymbol {
 const steps = ['instances', 'types', 'subtypes', 'supertypes'];
 const words = (names: string[], detail: string) => names.map(label => ({ label, detail }));
 
-/** Complete even a half-written body. Only tokens before the requested
- * word determine the receiver, so the rest of the file need not parse. */
+/** Prefer the whole formula. In particular, a guard on the right of
+ * an implication can narrow a variable in the antecedent. While typing,
+ * complete just the missing name and any unmatched delimiters. */
+function scopeAtCursor(model: Vocabulary, document: AxiomDocument, before: Token[], offset: number): ExpressionScope | undefined {
+    const { source, text } = document;
+    const prefix = text.slice(0, offset);
+    const cursor = tokenize(source, prefix).at(-1)!;
+    const closers: string[] = [];
+    for (const t of before) {
+        if (t.text === '(') closers.push(')');
+        else if (t.text === '{') closers.push('}');
+        else if (t.text === '[') closers.push(']');
+        else if (t.text === closers.at(-1)) closers.pop();
+    }
+    const probe = prefix + '_cursor';
+    for (const input of new Set([text, probe + text.slice(offset), probe + closers.reverse().join('')])) {
+        try {
+            const parsed = parseInput('axioms', input, source, model.qualifications);
+            const scope = expressionScope(model, parsed, cursor);
+            if (scope) return scope;
+        } catch (error) {
+            if (!(error instanceof StateError)) throw error;
+        }
+    }
+    return undefined;
+}
+
 export function standaloneSymbols(workspace: PublicationWorkspace, request: StandaloneRequest & { offset: number }): StandaloneSymbol[] {
     const { document, offset } = request;
     const state = document.source.endsWith('.state');
@@ -103,20 +128,27 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         : ['axioms', 'of', 'context', 'invariant', 'let', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
             'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets'], 'Tonto keyword');
     let model: Vocabulary;
+    let scope: ExpressionScope | undefined;
     try {
-        model = new Vocabulary(target(workspace, request), workspace);
+        const root = target(workspace, request);
+        // A broken structural document can still offer its declarations.
+        try {
+            model = linkedVocabulary(workspace, root.root!);
+            if (!state) scope = scopeAtCursor(model, document, before, offset);
+        } catch (error) {
+            if (!(error instanceof StateError)) throw error;
+            model = new Vocabulary(root, workspace);
+        }
     } catch (error) {
         if (error instanceof StateError) return symbols;
         throw error;
     }
     const classes = new Map<string, ClassDeclaration>();
-    const verbs = new Map<string, { left: string; right: string }>();
     const members: { owner: string; target: string; symbol: StandaloneSymbol }[] = [];
     const relation = (rel: Relation) => {
         const source = getRelationSource(rel);
         if (rel.name && source) {
             symbols.push(named(rel, model.key(rel), 'relation ' + model.key(source) + '.' + rel.name));
-            if (rel.target?.ref) verbs.set(model.key(rel), { left: model.key(source), right: model.key(rel.target.ref) });
         }
         for (const { node, name } of getNamedEnds(rel)) {
             const owner = getEndOwner(node), target = getEndType(node);
@@ -135,6 +167,24 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
             d.relations.forEach(relation);
         } else if (isExternalRelation(d) && !model.key(d).includes('::')) relation(d);
     }
+    if (scope) {
+        const available = members.filter(m => scope.members.some(slot => slot.owner === m.owner && slot.name === m.symbol.label));
+        const candidates = [...words(scope.steps, 'Built-in navigation'), ...available.map(m => m.symbol)];
+        if (before.at(-1)?.text === '.') return candidates;
+        const locals: StandaloneSymbol[] = [];
+        for (const [name, site] of scope.locals) {
+            const index = tokens.findIndex(t => t.line === site.line && t.column === site.column);
+            if (index < 0) continue;
+            const helper = tokens[index].text === 'let' && tokens[index + 1]?.text === name;
+            const at = tokens[helper ? index + 1 : index];
+            locals.push({ label: name, detail: (helper ? 'let ' : 'variable ') + name,
+                location: { uri: document.source, line: at.line - 1, character: at.column - 1 } });
+        }
+        const visible = [...symbols, ...words([...model.namespaces], 'Qualifier'), ...candidates];
+        return [...locals, ...visible.filter(s => !scope.locals.has(s.label))];
+    }
+
+    // State declarations and unfinished headers have no expression scope.
     const bindings = new Map<string, string>();
     const blocks: (string | undefined)[] = [];
     const qualifiedAt = (i: number) => {
@@ -148,7 +198,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     let candidate: string | undefined;
     for (let i = 0; i < tokens.length - 1; i++) {
         const t = tokens[i], next = tokens[i + 1];
-        if (['individual', 'let', 'subkind'].includes(t.text) && identifier.test(next.text)) {
+        if (state && ['individual', 'subkind'].includes(t.text) && identifier.test(next.text)) {
             local(next, t.text + ' ' + next.text);
         }
         if (t.text === 'individual' && tokens[i + 2]?.text === 'instanceOf') bindings.set(next.text, qualifiedAt(i + 3));
@@ -159,25 +209,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
             blockOwner = undefined;
         }
         if (t.text === '}') blocks.pop();
-        if (!state && (['context', 'invariant', 'let', '}'].includes(t.text) || next.text === 'iff')) {
-            bindings.clear();
-            candidate = next.text === 'iff' && classes.has(t.text) ? t.text : undefined;
-        }
-        if (t.text === ':' && tokens[i - 1] && classes.has(qualifiedAt(i + 1))) {
-            const variable = tokens[i - 1];
-            bindings.set(variable.text, qualifiedAt(i + 1));
-            local(variable, variable.text + ': ' + qualifiedAt(i + 1));
-        }
-        if (t.text === 'iff' && i >= 6) {
-            const [verb, open, left, comma, right, close] = tokens.slice(i - 6, i);
-            const ends = verbs.get(verb.text);
-            if (ends && open.text === '(' && comma.text === ',' && close.text === ')') {
-                bindings.set(left.text, ends.left);
-                bindings.set(right.text, ends.right);
-                local(left, left.text + ': ' + ends.left);
-                local(right, right.text + ': ' + ends.right);
-            }
-        }
+        if (!state && next.text === 'iff') candidate = classes.has(t.text) ? t.text : undefined;
     }
     const context = blocks.at(-1) ?? candidate;
     const of = (type: string) => {

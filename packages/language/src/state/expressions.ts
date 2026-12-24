@@ -128,6 +128,8 @@ export interface Deferred { body: Expression; scope: Scope }
 export interface Helper extends Deferred, Pick<Auxiliary, 'parameters' | 'formula'> {}
 
 export interface Scope {
+    /** Optional inspection during a static check at an editor position. */
+    inspect?(at: Location, subject?: Values): void;
     /** The path that a name stands for, such as `self.loans` for `loans`. */
     path(name: string): string;
     /** The paths from `self` that every instance of a type has. */
@@ -443,6 +445,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         return evaluate(use, inner, present, report);
     }
     if (op === 'atom' || op === 'predicate') {
+        scope.inspect?.(at);
         const local = scope.local(name!);
         if (isHelper(local)) checkArguments(expr, local, scope, present);
         const expansion = op === 'atom' ? local : call(expr, scope);
@@ -454,6 +457,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     const sets = args.map(arg => collection(at, arg));
     const [left, right] = sets;
     if (op === '.') {
+        scope.inspect?.(at, left);
         const result = scope.navigate(at, left, name!, expr.closure);
         return known({ ...result, path: left.path && `${left.path}.${name}${expr.closure ?? ''}` });
     }

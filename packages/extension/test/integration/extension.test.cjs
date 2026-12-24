@@ -163,6 +163,21 @@ describe('the tonto extension in VS Code', () => {
         await vscode.commands.executeCommand('workbench.action.files.revert');
     });
 
+    it('resolves a path-bound variable inside an axiom and offers the steps for an individual', async () => {
+        const uri = vscode.Uri.file(path.join(workspace, 'members.axioms'));
+        const body = 'invariant: all person in Person.instances | Person in person.types';
+        writeFileSync(uri.fsPath, 'axioms members of hiring\n' + body + '\n');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+        const use = new vscode.Position(1, body.lastIndexOf('person') + 1);
+        const declaration = new vscode.Position(1, body.indexOf('person'));
+        const targets = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', uri, use);
+        assert.ok(targets.some(d => d.uri.toString() === uri.toString() && d.range.start.isEqual(declaration)));
+        const at = new vscode.Position(1, body.lastIndexOf('types'));
+        const result = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, at);
+        assert.ok(result.items.some(item => item.label === 'types'));
+        assert.ok(!result.items.some(item => item.label === 'instances'));
+    });
+
     describe('setting up Codex and Claude', () => {
         before(async () => {
             await vscode.commands.executeCommand('tonto.addAgentInstructions');

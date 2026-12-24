@@ -98,3 +98,90 @@ describe('standalone language server requests', () => {
         expect(complete(body).find(s => s.label === 'Person')?.documentation).toContain('payroll');
     });
 });
+
+describe('expression scope at the cursor', () => {
+    async function editor() {
+        const ws = await workspace({ 'hiring.tonto': ontology.replace('specializes Person', 'specializes Person { badge: string }') });
+        return (body: string) => {
+            const text = 'axioms a of hiring\n' + body;
+            return standaloneSymbols(ws, { document: { source, text: text.replace('§', '') }, offset: text.indexOf('§') });
+        };
+    }
+
+    test('an individual and its classifier have different navigation steps', async () => {
+        const symbols = await editor();
+        const labels = (path: string) => symbols('invariant: some ' + path + '.§').map(s => s.label);
+        expect(labels('Person').sort()).toEqual(['instances', 'subtypes', 'supertypes', 'types']);
+        expect(labels('Person.instances').sort()).toEqual(['employers', 'name', 'types']);
+        expect(labels('Person.instances.name')).toEqual([]);
+        expect(labels('(Person.instances + Company.instances)')).toEqual(['types']);
+        expect(labels('Person.instances[Employee]')).toContain('badge');
+    });
+
+    test('a path, a comma binding, a comprehension and a helper parameter all supply receivers', async () => {
+        const symbols = await editor();
+        for (const fragment of [
+            'invariant: all p in Person.instances | some p.§',
+            'invariant: some Missing.instances\ninvariant: all p in Person.instances | some p.§',
+            'invariant: all p, q: Person | p.§',
+            'invariant: some { p in Person.instances | some p.§',
+            'let works(p: Person) iff some p.§',
+            'invariant: let p = Person.instances | some p.§',
+            'let workers = Employee.instances\ninvariant: some workers.§',
+            'context Person { invariant: all company in employers | some company.staff.§'
+        ]) {
+            const names = symbols(fragment).map(s => s.label);
+            expect(names, fragment).toContain('name');
+            expect(names, fragment).not.toContain('registration');
+        }
+    });
+
+    test('guards refine the receiver on either side, including during hover', async () => {
+        const symbols = await editor();
+        const badges = (body: string) => symbols('invariant: all p: Person | ' + body).filter(s => s.label === 'badge');
+        expect(badges('Employee(p) implies some p.§')).toHaveLength(1);
+        expect(badges('some p.§badge and Employee(p)')[0].location?.line).toBe(3);
+        expect(badges('Employee(p) or some p.§')).toHaveLength(0);
+    });
+
+    test('variables, block helpers and document helpers navigate only within their scopes', async () => {
+        const symbols = await editor();
+        const body = `let workers = Employee.instances
+context Employee {
+    let workplace = employers
+    invariant: all c in workplace | some §c.registration
+}
+context Company { invariant: some workers }`;
+        const names = (s: string) => new Map(symbols(s).map(item => [item.label, item.location]));
+        const inside = names(body);
+        expect(inside.get('workers')).toMatchObject({ line: 1, character: 4 });
+        expect(inside.get('workplace')).toMatchObject({ line: 3, character: 8 });
+        expect(inside.get('c')).toMatchObject({ line: 4, character: 19 });
+        const outside = names(body.replace('§', '').replace('some workers', 'some §workers'));
+        expect(outside.has('workers')).toBe(true);
+        expect(outside.has('workplace')).toBe(false);
+        expect(outside.has('c')).toBe(false);
+    });
+
+    test('an instantiation base determines the steps after the second instances', async () => {
+        const ws = await workspace({ 'fleet.tonto': `ontology fleet
+kind Car { vin: string }
+type CarModel
+@instantiation relation Car [*] -- hasModel -- [*] CarModel` });
+        const names = (body: string) => {
+            const text = 'axioms a of fleet\ninvariant: ' + body;
+            return standaloneSymbols(ws, { document: { source, text }, offset: text.length }).map(s => s.label);
+        };
+        expect(names('some CarModel.instances.')).toContain('instances');
+        expect(names('some CarModel.instances.')).not.toContain('vin');
+        expect(names('some CarModel.instances.instances.')).toContain('vin');
+        expect(names('all m: CarModel | some m.instances.')).toContain('vin');
+        expect(names('some CarModel.instances+.')).not.toContain('instances');
+    });
+
+    test('an incomplete buffer never throws during completion', async () => {
+        const symbols = await editor();
+        const sample = 'context Employee { let jobs = employers invariant: all co in jobs | some co.staff.name }';
+        for (let i = 0; i <= sample.length; i++) expect(() => symbols(sample.slice(0, i) + '§')).not.toThrow();
+    });
+});
