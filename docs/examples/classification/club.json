@@ -1,0 +1,38 @@
+{
+  "states": [
+    {
+      "individuals": {
+        "C": {"id":"C","name":"C","classes":["club::MathematicsClub"],"nature":"endurant","status":"mutable","values":{}},
+        "T": {"id":"T","name":"T","classes":["club::Theorem"],"nature":"abstract","status":"timeless","values":{}},
+        "U": {"id":"U","name":"U","classes":["club::Theorem"],"nature":"abstract","status":"timeless","values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:club::MathematicsClub->club::Theorem::studies","source":"C","target":"T","status":"present"},
+        {"relation":"rel:club::MathematicsClub->club::Theorem::studies","source":"C","target":"U","status":"present"},
+        {"relation":"rel:club::MathematicsClub->club::Theorem::features","source":"C","target":"T","status":"present"}
+      ]
+    },
+    {
+      "individuals": {
+        "C": {"id":"C","name":"C","classes":["club::MathematicsClub"],"nature":"endurant","status":"mutable","values":{}},
+        "T": {"id":"T","name":"T","classes":["club::Theorem"],"nature":"abstract","status":"timeless","values":{}},
+        "U": {"id":"U","name":"U","classes":["club::Theorem"],"nature":"abstract","status":"timeless","values":{}}
+      },
+      "types": {},
+      "links": [
+        {"relation":"rel:club::MathematicsClub->club::Theorem::studies","source":"C","target":"T","status":"present"},
+        {"relation":"rel:club::MathematicsClub->club::Theorem::studies","source":"C","target":"U","status":"present"},
+        {"relation":"rel:club::MathematicsClub->club::Theorem::features","source":"C","target":"U","status":"present"}
+      ]
+    },
+    {
+      "individuals": {
+        "T": {"id":"T","name":"T","classes":["club::Theorem"],"nature":"abstract","status":"timeless","values":{}},
+        "U": {"id":"U","name":"U","classes":["club::Theorem"],"nature":"abstract","status":"timeless","values":{}}
+      },
+      "types": {},
+      "links": []
+    }
+  ]
+}

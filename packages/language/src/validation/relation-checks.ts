@@ -6,7 +6,6 @@ import type {
 import { isClassDeclaration, isDatatype, isEnumeration, isRelation } from '../generated/ast.js';
 import { isParthood } from '../utils/relations.js';
 import { naturesFitStereotype } from './relation-end-natures.js';
-import { hasImmutableInstances, holdsAccumulatingHistory, isSituationParthood } from './relation-nature-checks.js';
 import { isSameOrSpecializes } from '../utils/generalizations.js';
 import { fromUnrelatedBranches, membersInScopeOf } from '../utils/inherited-members.js';
 import type { ReverseLookup } from './incoming-relations.js';
@@ -803,32 +802,13 @@ export function qualifiedRelationName(relation: Relation): string | undefined {
 
 
 
-/**
- * A read-only (`const`) end cannot become writable further down the
- * hierarchy: code holding the supertype is entitled to assume the value never
- * changes, and a subtype that relaxes it breaks that expectation.
- *
- * Reported as a warning rather than an error because UML's own
- * `Property::isConsistentWith` constrains only type and multiplicity -- this
- * follows from substitutability rather than from an explicit rule.
- */
+// Redefinition gives equality for each applicable receiver. A subset
+// can change even when the larger set is fixed (a rotating chair).
 export function checkReadOnlyNotRelaxed(end: RelationEndMetaAttributes, accept: ValidationAcceptor): void {
-    for (const property of ['subsets', 'redefines'] as const) {
-        const general = end[property]?.ref;
-        const specific = end;
-        if (!general || general === specific) {
-            continue;
-        }
-        const generalIsConst = general.isConst;
-        const specificIsConst = specific.isConst;
-        if (generalIsConst && !specificIsConst) {
-            const verb = property === 'subsets' ? 'subsets' : 'redefines';
-            accept(
-                'warning',
-                `The end this ${verb} is "const", so this end should be "const" too -- otherwise a subtype makes a read-only value writable.`,
-                { node: end, property, code: 'const-not-propagated' }
-            );
-        }
+    const general = end.redefines?.ref;
+    if (general && general !== end && general.isConst && !end.isConst) {
+        accept('warning', 'A redefinition has the same values as the "const" end it redefines. Mark this end "const" too.',
+            { node: end, property: 'redefines', code: 'const-not-propagated' });
     }
 }
 
@@ -856,58 +836,11 @@ export function checkAddOnlyEnd(end: RelationEndMetaAttributes, accept: Validati
     }
 }
 
-/**
- * `addOnly` where nothing changes at all.
- *
- * An end is a property of the classifier at the *opposite* end, so an end
- * belonging to an event or an abstract individual cannot change -- and a
- * collection that cannot change is not one that grows. `const` is the word.
- */
-export function checkAddOnlyOnImmutableEnd(relation: Relation, accept: ValidationAcceptor): void {
-    const source = getRelationSource(relation);
-    const target = relation.target?.ref;
-    for (const side of ['source', 'target'] as const) {
-        const owner = side === 'target' ? source : target;
-        const end = side === 'target' ? relation.targetMeta : relation.sourceMeta;
-        if (!end?.isAddOnly || !owner || !isClassDeclaration(owner) || !hasImmutableInstances(owner)
-            || end?.isConst
-            // Parts and outward histories may accumulate around an otherwise
-            // settled individual without changing that individual.
-            || isSituationParthood(relation)
-            || holdsAccumulatingHistory(relation, side)) {
-            continue;
-        }
-        accept('warning',
-            `This end is a property of "${owner.name}", whose instances cannot change, so nothing is added to it either. Write "const" instead.`,
-            { node: end, property: 'isAddOnly', code: 'add-only-on-immutable', data: { side } });
-    }
-}
-
-/**
- * A redefinition may strengthen what it redefines, never weaken it.
- *
- * `const` to `addOnly` is caught by `checkReadOnlyNotRelaxed`, which sees an
- * end that is not `const`. This is the other step down: an end that only grows,
- * redefined by one that may shrink.
- */
 export function checkAddOnlyNotRelaxed(end: RelationEndMetaAttributes, accept: ValidationAcceptor): void {
-    for (const property of ['subsets', 'redefines'] as const) {
-        const general = end[property]?.ref;
-        const specific = end;
-        if (!general || general === specific) {
-            continue;
-        }
-        const growsOnly = (end: typeof general): boolean =>
-            (end.isAddOnly || end.isConst);
-        // A `const` general is `checkReadOnlyNotRelaxed`'s to report; saying it
-        // twice about one end produced two repairs writing into one decorator.
-        const generalIsConst = general.isConst;
-        if (!generalIsConst && growsOnly(general) && !growsOnly(specific)) {
-            const verb = property === 'subsets' ? 'subsets' : 'redefines';
-            accept('warning',
-                `The end this ${verb} is "addOnly", so this end should be "addOnly" or "const" too -- otherwise a subtype takes back what the supertype said stays.`,
-                { node: end, property, code: 'add-only-not-propagated' });
-        }
+    const general = end.redefines?.ref;
+    if (general && general !== end && general.isAddOnly && !end.isConst && !end.isAddOnly) {
+        accept('warning', 'A redefinition has the same values as the "addOnly" end it redefines. This end should be "addOnly" or "const" too.',
+            { node: end, property: 'redefines', code: 'add-only-not-propagated' });
     }
 }
 

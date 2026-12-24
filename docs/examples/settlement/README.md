@@ -106,5 +106,5 @@ It contributes no current membership.
 
 Try making `approvedFormat` mandatory. The history then fails at 4.
 To ask whether FormatX was approved when E1 finished, query position 3.
-For the current structural warning on this example, see
+For the difference between fixed and current ends, see
 [approval and event ends](../../language-design.md#approval-and-event-ends).

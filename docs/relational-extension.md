@@ -952,6 +952,13 @@ evidence for a definition or filters its result.
 
 ### 2.11 Flags and subsetting on defined members
 
+For ordinary associations apply the [default for two intrinsically
+immutable individuals](temporal-integration.md#ordinary-associations-between-intrinsically-immutable-individuals)
+after resolving definitions, including separate axioms and covering
+redefinitions. A definition can supply an external ground. To infer
+a flag for the entire end from the default, establish that it covers
+all possible pairs and account for changes in endpoint eligibility.
+
 Analyze each direction independently. For a relation, consider the set
 of partners satisfying its predicate with the given participant fixed.
 Use path rules only where the predicate is equivalent to path membership
@@ -997,6 +1004,12 @@ attribute equation still determines the value for every subtype instance.
 | `R specializes S` | Every ordered pair of `R` belongs to `S`. |
 | `x subsets y` | For each receiver of `x`, its `x` values are included in its `y` values. |
 | `x redefines y` | For each receiver of `x`, its `x` and `y` values are equal. |
+
+In a history, inclusion holds at each instant. Neither `subsets` nor
+`specializes` alone propagates `const` or `addOnly`. A committee can
+rotate its chair among fixed members. Equality under `redefines`
+preserves the restriction for the same receiver while the redefinition
+applies continuously. See [TIME-14](design-decisions/temporal-semantics.md#time-14-subsetting-and-persistence).
 
 For example, if `ResearchTeam.researchers` redefines `Team.members`,
 both navigations yield the same people on a research team. Other teams
@@ -3811,7 +3824,7 @@ sections apply until these questions are resolved.
 
 | Area | Decision needed |
 |---|---|
-| Inferring change constraints | Which structural rules establish `const` or `addOnly` for the actual projection (§§2.11, 8.7)? Account for [withdrawal of approval and rotating chairs](cambridge-properties.md) before propagating flags through restrictions or subsets. |
+| Inferring change constraints | Which further proofs of `const` or `addOnly` can a checker recognize for filtered paths and changing candidate domains (§§2.11, 8.7)? Consider [withdrawal of approval](cambridge-properties.md). |
 | Standalone documents | How should a host persist the association with a structural model? Document headers, file extensions and discovery are deferred. The host supplies the association directly in the meantime. |
 | **Multi-level modeling — priority follow-up** | Review §11.5 for cases where natures and specialization alone leave a navigation or application undecided. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |

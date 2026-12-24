@@ -116,6 +116,80 @@ describe('the changing fleet', () => {
     });
 });
 
+describe('ordinary associations between intrinsically immutable individuals', () => {
+    const talks = `ontology talks
+        abstractum Theorem
+        event Conference
+        relation Theorem (theorems) [*] -- wasPresentedAt -- [*] (conferences) Conference`;
+    const theorem = { id: 'T', nature: 'abstract', status: 'timeless', classes: ['talks::Theorem'], values: {} };
+    const conference = (id: string) => ({ id, nature: 'event', status: 'settled', classes: ['talks::Conference'], values: {} });
+    function meeting(ids: string[], presentations: string[]) {
+        return {
+            individuals: { T: theorem, ...Object.fromEntries(ids.map(id => [id, conference(id)])) },
+            types: {},
+            links: presentations.map(target => ({
+                relation: 'rel:talks::Theorem->talks::Conference::wasPresentedAt', source: 'T', target, status: 'present'
+            }))
+        };
+    }
+
+    test('a later conference can join the history and a rigid subtype can read the fixed inverse', async () => {
+        const history = { states: [meeting(['A'], ['A']), meeting(['A', 'B'], ['A', 'B'])] };
+        const result = await check(history, talks + '\nsubkind WithTheorems specializes Conference iff some theorems',
+            1, ['T.conferences', 'A.theorems', 'WithTheorems.instances']);
+        expect(result.diagnostics).toEqual([]);
+        expect(result.answers.map(a => a.result)).toEqual(['{A, B}', '{T}', '{A, B}']);
+    });
+
+    test('a qualified pair cannot disappear or appear late', async () => {
+        const absent = meeting(['A'], []), present = meeting(['A'], ['A']);
+        for (const states of [[present, absent], [absent, present]]) {
+            expect(await invalid('immutable-pair-changed', { states }, talks)).toContain('wasPresentedAt(T, A)');
+        }
+    });
+
+    test('even two growing ends cannot add a link between two previously completed events', async () => {
+        const ontology = `ontology talks
+            event Conference
+            relation Conference (addOnly earlier) [*] -- preceded -- [*] (addOnly later) Conference`;
+        const first = { individuals: { A: conference('A'), B: conference('B') }, types: {}, links: [] };
+        const pair = { relation: 'rel:talks::Conference->talks::Conference::preceded', source: 'A', target: 'B', status: 'present' };
+        await invalid('immutable-pair-changed', { states: [first, { ...first, links: [pair] }] }, ontology);
+    });
+
+    test('a mixed endpoint is checked for the actual partners', async () => {
+        const ontology = `ontology talks
+            category Topic of abstract-individuals, functional-complexes
+            abstractum Theorem specializes Topic
+            kind Person specializes Topic
+            relation Topic [*] -- relatedTo -- [*] Topic`;
+        const individuals = { T: theorem, U: { ...theorem, id: 'U' },
+            P: { id: 'P', nature: 'endurant', status: 'mutable', classes: ['talks::Person'], values: {} } };
+        const first = { individuals, types: {}, links: [] };
+        const history = (target: string) => ({ states: [first, { ...first, links: [
+            { relation: 'rel:talks::Topic->talks::Topic::relatedTo', source: 'T', target, status: 'present' }
+        ] }] });
+        expect((await check(history('P'), ontology)).diagnostics).toEqual([]);
+        await invalid('immutable-pair-changed', history('U'), ontology);
+    });
+
+    test('a common club is an external ground in either definition location', async () => {
+        const history: SimulationHistory = JSON.parse(read('../classification/club.json'));
+        const ontology = read('../classification/club.ontology') + '\nrelation Theorem [*] -- sharesSyllabusWith -- [*] Theorem';
+        const predicate = 'sharesSyllabusWith(first, second) iff some (first.studiedBy & second.studiedBy)';
+        for (const separate of [true, false]) {
+            const request = { history, ontology: separate ? ontology : ontology + '\n' + predicate,
+                axioms: separate ? predicate : undefined, queries: ['sharesSyllabusWith(T, U)'] };
+            for (const position of [0, 1, 2]) {
+                const result = await evaluateHistory({ ...request, position });
+                expect(result.diagnostics).toEqual([]);
+                expect(result.answers[0].result).toBe(position === 2 ? 'false' : 'true');
+            }
+        }
+        await invalid('const-changed', history, ontology.replace('[*] Theorem', '[*] (const) Theorem') + '\n' + predicate);
+    });
+});
+
 function catalog(...editions: string[][]): SimulationHistory {
     return { states: editions.map(titles => ({
         individuals: { book: { id: 'book', status: 'mutable', nature: 'endurant', classes: ['books::Book'], values: { titles } } },

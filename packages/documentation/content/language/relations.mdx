@@ -82,12 +82,30 @@ collective Team {
   `implied-relation-specialization` asks for that to be said, as
   `specializes hasMember` does here.
 
-`const` says the links do not change; `addOnly` that they can only grow --
-an optional single link may go from absent to present once, and is never
-removed or replaced. Some ends must be `const`: what a `@characterization`,
-`@mediation` or `@externalDependence` depends on, since an aspect does not
-survive losing it, and every end belonging to an event or an abstract
-individual, since those do not change.
+`const` fixes the partners. `addOnly` allows additions and forbids
+removal or replacement. An optional single link marked `addOnly` may
+go from absent to present once.
+
+Read each end separately. A concert keeps its performers from completion
+onward. Its current reviewer can change. Both ends belong to the concert,
+but only the performance is part of what happened. A situation can also
+acquire a new investigator, and a theorem a new admirer.
+
+When both individuals are intrinsically immutable, an ordinary association
+fixes each pair while both qualify unless an external ground is supplied.
+A conference keeps the theorems presented there. Each theorem can still
+be presented at another conference. A club can change which theorem it
+features without the theorem playing a `role`.
+
+A committee can rotate its chair among fixed members. `subsets` alone
+passes on neither `const` nor `addOnly`. With `redefines` the two ends
+give the same set for each applicable receiver, so the restriction holds
+while the redefinition applies.
+
+`@characterization`, `@mediation` and `@externalDependence` provide a
+different reason for retention. An aspect cannot lose what it depends
+on. For example, a duty to investigate an outage keeps its subject.
+The outage can acquire and lose duties as they arise and are discharged.
 
 <Warning>
 Legacy tonto wrote end modifiers in braces: `({const} father)`. Write

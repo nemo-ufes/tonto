@@ -402,13 +402,21 @@ preserves membership; it does not say the earlier sequence is a *prefix* of
 the later one. That stronger claim is what the process axiom makes, and tonto
 has no end modifier for it. \`ordered\` and \`derived\` are attribute flags.
 
-Two things require \`const\`. An end is a property of the classifier at the
-*opposite* end, so an end belonging to an event or an abstract individual
-cannot change, because they cannot. And
-\`@characterization\`, \`@mediation\` and \`@externalDependence\` are existential
-dependence: an aspect does not survive losing what it depends on, so it cannot
-be re-pointed at something else. \`@historicalDependence\` is fixed for another
-reason -- what it names has already happened.
+An end belongs to the classifier at the *opposite* end. A concert keeps
+its performers when it ends. Its current reviewer can change. Use
+\`const\` when the relation fixes the partners, as event participation
+does at completion. An event, situation or abstract individual can
+gain or lose other associations without changing intrinsically.
+
+For an ordinary association between two intrinsically immutable
+individuals, each pair is fixed while both qualify unless an external
+ground is supplied. A completed conference keeps its theorems. A theorem
+can be presented at further conferences. A subset can change within a
+fixed set, as a committee's chair rotates among its members.
+
+\`@characterization\`, \`@mediation\` and \`@externalDependence\` express
+existential dependence. An aspect cannot lose what it depends on.
+\`@historicalDependence\` fixes what the dependent owes to its past.
 
 ## Attributes, and when an individual began
 

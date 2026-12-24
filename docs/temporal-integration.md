@@ -312,6 +312,35 @@ including through a declared inverse. New dependents can accrue to the
 same dependee. A correction of the original evidence revises the history.
 See [TIME-10](design-decisions/temporal-semantics.md#time-10-which-links-settle).
 
+### Ordinary associations between intrinsically immutable individuals
+
+Was theorem T presented at conference C? Once C completes, the answer
+is fixed. The theorem can still be presented at a later conference.
+
+```tonto
+relation Theorem (theorems) [*] -- wasPresentedAt -- [*] (conferences) Conference
+```
+
+For an ordinary association, presume the truth value for a pair is
+fixed if both individuals are intrinsically immutable and no external
+ground is supplied. This covers abstract individuals, completed events
+and situations in any combination. During continuous qualification at
+both ends, a true pair cannot disappear and a false pair cannot appear.
+An occurrence before completion supplies no initial false value.
+
+Check the set of eligible partners separately in each direction.
+All theorems already exist when C completes, so `C.theorems` is fixed.
+New conferences can complete, so `T.conferences` can grow. A restriction
+to a classification that can lapse may also remove a partner from a
+navigation. Ordinary associations still require current endpoint
+qualification.
+
+When a definition supplies an external ground, evaluate that ground.
+Two theorems can [share a syllabus](examples/classification/README.md#what-can-change-between-two-theorems)
+until the last club studying both dissolves. An explicit `const` or
+`addOnly` still constrains the result. Associations with a stereotype
+retain their own rules. See [TIME-15](design-decisions/temporal-semantics.md#time-15-ordinary-associations-between-intrinsically-immutable-individuals).
+
 ### Event definitions and invariants
 
 Consider a [relay](relational-extension.md#78-who-ran-in-a-relay)
@@ -492,9 +521,11 @@ currently requires. Let T be the Pythagorean theorem.
 
 The classifier must exist while T instantiates it. T is timeless even
 though the classifier has a beginning. Withdrawing the last requirement
-leaves the classifier in existence with an empty extension. The
-[choice of Tonto stereotypes and structural checks](language-design.md#extrinsic-classifications-of-abstract-individuals)
-remains open. See [TIME-07](design-decisions/temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification)
+leaves the classifier in existence with an empty extension.
+[TIME-16](design-decisions/temporal-semantics.md#time-16-abstract-individuals-do-not-play-roles)
+excludes `role` and `roleMixin` for abstract individuals. Use the
+[association](language-design.md#extrinsic-classifications-of-abstract-individuals)
+to ask whether T is currently required. See [TIME-07](design-decisions/temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification)
 and [TIME-12](design-decisions/temporal-semantics.md#time-12-timeless-classifiers).
 
 ### Acceptance cases for histories
@@ -513,6 +544,8 @@ Assume four different people run one leg each.
 | Relay completes with four legs | All four whole links settle. `fourLegs` holds. `FourRunnerRelay(r)` is true and `runnerCount` starts at four. With only three legs, report the invariant and bound violations at completion. |
 | First runner dies after running, before or after the relay finishes | From completion onward the relay retains all four runners and the count stays four. After death the runner is outside `Person.instances`. |
 | First instant of the theorem example | Theorem exists and classifies T. A later introduction of the curriculum classifier affects neither fact. |
+| T is presented at a second conference that now completes | T can gain the second conference. Adding or removing T at the already completed first conference violates the default. |
+| The last club studying T and U dissolves | The defined `sharesSyllabusWith(T, U)` becomes false. Both remain theorems. |
 
 ## 5. How a formula could cross instants
 

@@ -60,10 +60,9 @@ with positive and negative tests.
 
 | Question | Case a proposed answer must explain |
 |---|---|
-| When does a relation end stay fixed? | A completed exam keeps its format while approval can lapse. The [review of Cambridge properties](../cambridge-properties.md) also asks when a subset can change within a fixed set. |
 | How should temporal MLT relate possible instantiation, current extensions and classifier lifetimes? | An unused car model can exist. A third mutually exclusive style under an exhaustive partition can never have an instance. See [MLT-04](multi-level-modeling.md#mlt-04-empty-now-versus-impossible-to-instantiate) and [TIME-09](temporal-semantics.md#time-09-types-are-created-and-persist). |
 | Which structural and modal commitments admit useful complete checks? | A zero lower bound permits one value, yet a matching complete generalization set can make the declaration invalid. Explore how [MLT-07](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive) interacts with [open-ended classification](verification.md#ver-02-general-proofs-of-necessary-coverage). |
-| Which stereotypes and grounds support extrinsic classifications of timeless individuals? | A theorem enters and leaves a curriculum without acquiring intrinsic phases. See [TIME-07](temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification). |
+| Should the language offer a separate way to name an extrinsic classification of abstract individuals? | A curriculum can drop a theorem. [TIME-16](temporal-semantics.md#time-16-abstract-individuals-do-not-play-roles) excludes `role` and `roleMixin`. The [association](../examples/classification/README.md#what-makes-a-theorem-featured) already answers the current question. |
 | Does a second spell in a role reset a `const` end? | The end is fixed within each [continuous spell](../temporal-integration.md#multiplicity-and-a-deadline). Should a returning role holder be compared with the last values in the earlier spell? See [relational §13](../relational-extension.md#13-open-questions). |
 | Can T14 be recovered for rigid partitioners? | The [dynamic counterexample](multi-level-modeling.md#mlt-14-categorizer-rigidity-and-t14) leaves open which rigidity and existence assumptions suffice. See [MLT-15](multi-level-modeling.md#mlt-15-rigid-partitioners). |
 | When can a reverse minimum justify a structural check? | A [positive minimum of cars per model](../solver-studies.md#the-bound-at-the-other-end) on the broader partitioner excludes an empty model while both partitions apply. Can the checker establish that the constraints apply throughout coexistence? |
@@ -169,6 +168,10 @@ are local to each topic and imply no chronology.
 | TIME-10 | [Which links settle](temporal-semantics.md#time-10-which-links-settle) | Accepted |
 | TIME-11 | [When an event enters its types](temporal-semantics.md#time-11-when-an-event-enters-its-types) | Accepted |
 | TIME-12 | [Timeless classifiers](temporal-semantics.md#time-12-timeless-classifiers) | Accepted |
+| TIME-13 | [When an association end is fixed](temporal-semantics.md#time-13-when-an-association-end-is-fixed) | Accepted |
+| TIME-14 | [Subsetting and persistence](temporal-semantics.md#time-14-subsetting-and-persistence) | Accepted |
+| TIME-15 | [Ordinary associations between intrinsically immutable individuals](temporal-semantics.md#time-15-ordinary-associations-between-intrinsically-immutable-individuals) | Accepted |
+| TIME-16 | [Abstract individuals do not play roles](temporal-semantics.md#time-16-abstract-individuals-do-not-play-roles) | Accepted |
 
 ### Verification
 

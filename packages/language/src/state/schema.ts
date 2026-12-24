@@ -6,6 +6,7 @@ import { collectAncestors } from '../utils/generalizations.js';
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
+import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { fail, type Definition, type Input, type Location, type StateDiagnostic } from './syntax.js';
 import type { Kind, Receiver } from './expressions.js';
 
@@ -132,6 +133,16 @@ export class Schema {
             } else this.invariants.push(def);
         }
         this.resolveSpecializations();
+        for (const slot of this.relations) {
+            if (slot.defined) continue;
+            // A rigid definition can read the theorems of a completed
+            // conference, even if the author omitted the implied flag.
+            for (const end of [slot, slot.inverse!]) {
+                const restriction = ordinaryEndRestriction(slot.relation!, end === slot ? 'target' : 'source');
+                if (restriction === 'const') end.constant = true;
+                if (restriction === 'addOnly' && !end.constant) end.addOnly = true;
+            }
+        }
         // Material derivation still requires ordinary endpoint domains.
         for (const slot of this.relations) {
             const r = slot.relation!;

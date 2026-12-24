@@ -20,15 +20,12 @@ import { derivationsOf, foundedAbove, foundingOf, foundingRelations } from './ut
 import {
     getEndOwner, getEndSide, getEndType, getRelationSource, isParthood, wholeEndOf
 } from './utils/relations.js';
-import { IMMUTABLE_NATURES } from './validation/natures.js';
 import { ownsOnlyImmutableAttributes } from './validation/attribute-checks.js';
 import { closureOf, ownerOf } from './publication/workspace.js';
 import { packageLabel } from './validation/package-checks.js';
 import type { OntologyUnit } from './publication/workspace.js';
 import { isRigid, isUltimateSortal } from './validation/stereotype-model.js';
-import {
-    hasImmutableInstances, holdsAccumulatingHistory, isSituationParthood
-} from './validation/relation-nature-checks.js';
+import { isSituationParthood, ordinaryEndRestriction, settlingEventSide } from './validation/relation-nature-checks.js';
 
 const GUFO = 'http://purl.org/nemo/gufo#';
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
@@ -2941,10 +2938,8 @@ function note(
 
 function isLifetimeWide(classifier: Classifier): boolean {
     if (isDatatype(classifier) || isEnumeration(classifier)) return true;
-    if (!isClassDeclaration(classifier)) return false;
-    if (isRigid(classifier.stereotype)) return true;
-    const natures = possibleNaturesOf(classifier);
-    return !!natures && natures.size > 0 && [...natures].every(nature => IMMUTABLE_NATURES.has(nature));
+    // A bare class can qualify a theorem only while a club features it.
+    return isClassDeclaration(classifier) && isRigid(classifier.stereotype);
 }
 
 function membershipNeverLapses(classifier: Classifier): boolean {
@@ -2963,34 +2958,18 @@ function isEffectivelyImmutableEnd(relation: Relation, side: 'source' | 'target'
     if (end?.isConst || end?.isAddOnly) return true;
     if (end && !seen.has(end)) {
         seen.add(end);
-        for (const general of [end.subsets?.ref, end.redefines?.ref]) {
-            if (general && (general.isConst || general.isAddOnly
-                || isEffectivelyImmutableEnd(general.$container, getEndSide(general) ?? 'target', seen))) return true;
-        }
+        const general = end.redefines?.ref;
+        if (general && isEffectivelyImmutableEnd(general.$container, getEndSide(general) ?? 'target', seen)) return true;
     }
+    if (ordinaryEndRestriction(relation, side)) return true;
     if (side === 'target' && (['characterization', 'mediation', 'externalDependence', 'historicalDependence', 'creation']
         .includes(relation.stereotype ?? ''))) return true;
-    // A completed event and its historical links cannot be undone. Both
-    // navigations therefore accumulate links, even when the
-    // model does not spell out addOnly on either end. A plain association to
-    // an event makes no such claim, and a process may still be unfolding.
-    const historicalEventLink = ['historicalDependence', 'participation', 'creation', 'change', 'termination', 'manifestation']
-        .includes(relation.stereotype ?? '')
-        && !!relation.target?.ref && isClassDeclaration(relation.target.ref)
-        && classifiesOnly(relation.target.ref, 'events');
-    if (historicalEventLink) return true;
-    const owner = side === 'target' ? getRelationSource(relation) : relation.target?.ref;
-    // An immutable event can still acquire and lose an ordinary association
-    // to a changing endurant, such as who admires a past concert.
-    if (!relation.stereotype && owner && isClassDeclaration(owner)
-        && classifiesOnly(owner, 'events')) return false;
-    if (owner && isClassDeclaration(owner) && hasImmutableInstances(owner)
-        && !isSituationParthood(relation) && !holdsAccumulatingHistory(relation, side)) return true;
-    if (relation.stereotype === 'historicalDependence' && side === 'source') return true;
+    // Retention in both directions suffices for a lifetime maximum. The
+    // owner being an event, situation or abstract individual alone does not.
+    if (settlingEventSide(relation) || relation.stereotype === 'historicalDependence') return true;
     const source = getRelationSource(relation);
     const target = relation.target?.ref;
     if (side === 'target' && source && target && isClassDeclaration(source) && isClassDeclaration(target)) {
-        if (relation.stereotype === 'constitution' && classifiesOnly(source, 'processes') && classifiesOnly(target, 'events')) return true;
         if (isParthood(relation) && wholeEndOf(relation) === 'source'
             && ((classifiesOnly(source, 'processes') && classifiesOnly(target, 'processes'))
                 || isSituationParthood(relation))) return true;

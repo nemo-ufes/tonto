@@ -320,7 +320,7 @@ footer { margin-top:64px; padding-top:20px; border-top:1px solid var(--rule); fo
     <div><dt>relator</dt><dd>The relationship made into a thing, such as an <code>Enrollment</code>. It is what founds a role, and where properties such as a start date belong.</dd></div>
     <div><dt>@mediation</dt><dd>The link from a relator to what it binds. The relator cannot exist without them.</dd></div>
     <div><dt>@material</dt><dd>A relation people name, such as <code>studiesAt</code>, true because a relator holds. <code>derivedFrom</code> says which relator.</dd></div>
-    <div><dt>event</dt><dd>Something that happened, such as a <code>Graduation</code>. Once over, nothing about it changes.</dd></div>
+    <div><dt>event</dt><dd>Something that happened, such as a <code>Graduation</code>. Once over, its participants are fixed.</dd></div>
     <div><dt>historical role</dt><dd>A role that holds forever once it holds, because of an event: a <code>Graduate</code> never stops being one. <code>derivedFrom</code> names the participation, creation or termination it is derived from.</dd></div>
     <div><dt>@participation</dt><dd>The link from something that takes part in an event to the event.</dd></div>
     <div><dt>[1..*] (const) (addOnly)</dt><dd>Multiplicity says how many are linked at each end. <code>const</code> says the link cannot change; <code>addOnly</code> says links may be added and never removed.</dd></div>

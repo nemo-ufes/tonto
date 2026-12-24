@@ -1029,13 +1029,26 @@ describe('classifier body ordering', () => {
         expect(diagnostics.some(d => /already declared/.test(d.message)), messages(diagnostics)).toBe(false);
     });
 
-    test('warns when subsetting makes a const end writable', async () => {
-        await expectWarning(`
-            package p
+    test('a subset can change independently of a fixed or growing set', async () => {
+        const { diagnostics } = await validate(`
+            ontology staff
             kind Person
-            kind Staff { <>-- [1..*] (const members) Person }
-            role Senior specializes Staff { <>-- [1..2] (m subsets Staff.members) Person }
-        `, /should be "const" too/);
+            kind Committee {
+                [*] -- hasMember -- [2..*] (const members) Person
+                [*] -- hasChair -- [1] (chair subsets members) Person specializes hasMember
+                [*] -- hadChair -- [*] (addOnly pastChairs subsets members) Person specializes hasMember
+                [*] -- lastChairedBy -- [0..1] (lastChair subsets pastChairs) Person specializes hadChair
+            }
+        `);
+        expect(diagnostics, messages(diagnostics)).toEqual([]);
+    });
+
+    test.each([
+        ['role RequiredTheorem specializes Theorem', 'stereotype-nature-unreachable'],
+        ['roleMixin RequiredTopic of abstract-individuals', 'stereotype-nature-mismatch']
+    ])('abstract individuals cannot play roles: %s', async (declaration, code) => {
+        const { diagnostics } = await validate('ontology curriculum\nabstractum Theorem\n' + declaration);
+        expect(diagnostics.map(d => d.code)).toContain(code);
     });
 
     test('accepts a subsetting end that keeps const', async () => {
@@ -2135,9 +2148,7 @@ describe('UFO 2021: dependence and mereology axioms', () => {
 
     describe('where an individual began is settled', () => {
         test('the event end of a "@creation" is asked for "(const)"', async () => {
-            // Not reached by `immutable-end-not-const`: that reads the nature
-            // of the classifier the end belongs to, and the end at the event
-            // side belongs to the endurant, which changes freely.
+            // The origin is fixed independently of the participants of the birth.
             const { diagnostics } = await validate(
                 'package p\nevent Birth\nkind Person {\n@creation (const) [1] -- [1] Birth\n}');
             expect(diagnostics.map(d => d.code)).toEqual(['creation-end-not-const']);
@@ -2769,30 +2780,40 @@ describe('the rules for events, and their consequences', () => {
 });
 
 describe('read-only ends', () => {
-    test('a property of something immutable cannot change', async () => {
-        // The end is a property of the classifier at the *other* end, so this
-        // one belongs to the wedding -- which is over.
-        await expectWarning('package p\nkind Place\nevent Wedding {\n-- [1] (venue) Place\n}',
-            /whose instances cannot change/);
-        await expectNoErrors('package p\nkind Place\nevent Wedding {\n-- [1] (const venue) Place\n}');
+    test('ordinary partners can change for events, situations, abstract individuals and mixed categories', async () => {
+        for (const type of ['event', 'situation', 'abstractum', 'category']) {
+            const declaration = type === 'category' ? 'category Subject of events, abstract-individuals' : type + ' Subject';
+            const { diagnostics } = await validate('package p\nkind Person\n' + declaration +
+                '\nrelation Person (reviewer) [0..1] -- reviews -- [*] Subject' +
+                '\nrelation Subject [*] -- citedBy -- [*] (addOnly citations) Paper\nkind Paper');
+            expect(diagnostics.filter(d => unparsedOrUnlinked(d) || d.code === 'immutable-end-not-const' ||
+                d.code === 'add-only-on-immutable'), messages(diagnostics)).toEqual([]);
+        }
     });
 
-    test('and neither can a property of an abstract individual', async () => {
-        await expectWarning('package p\nkind Person\nabstractum Color {\n-- [1] (namedBy) Person\n}',
-            /whose instances cannot change/);
+    test('a duty depends on a situation, which can gain and lose duties', async () => {
+        const { diagnostics } = await validate([
+            'package p', 'kind Person', 'situation Outage', 'extrinsicMode Duty {',
+            '@characterization [*] -- [1] (const bearer) Person',
+            '@externalDependence (duties) [*] -- [1] (const subject) Outage', '}'
+        ].join('\n'));
+        expect(diagnostics, messages(diagnostics)).toEqual([]);
+    });
+
+    test('the whole event fixes its parts in either orientation', async () => {
+        for (const [ends, side] of [['Relay [1] <>-- [2..*] Leg', 'target'], ['Leg [2..*] --<> [1] Relay', 'source']]) {
+            const { diagnostics } = await validate('package p\nevent Relay\nevent Leg\n@structural relation ' + ends);
+            expect(diagnostics.filter(d => d.code === 'immutable-end-not-const')).toMatchObject([{ data: { side } }]);
+        }
     });
 
     test('but a process is not immutable: gaining parts is what it does', async () => {
         await expectNoErrors('package p\nkind Person\nprocess Baking {\n-- [1] (cook) Person\n}');
     });
 
-    test('so an event fixes the end that belongs to it, and only that one', async () => {
-        // Not a rule of its own: an end is a property of the classifier at the
-        // *other* end. A process constituted by an event shows the asymmetry --
-        // the end naming the process belongs to the event, which is over, while
-        // the end naming the event belongs to the process, which is still going.
+    test('a completed event keeps its attribution to a process', async () => {
         await expectWarning('package p\nprocess Baking\nevent Fold\n@constitution relation Baking [1] -- [1] Fold',
-            /property of "Fold", whose instances cannot change/);
+            /Completion of the event fixes this end of "@constitution"/);
         await expectNoErrors('package p\nprocess Baking\nevent Fold\n@constitution relation Baking (const) [1] -- [1] Fold');
     });
 
@@ -3375,17 +3396,15 @@ describe('an inverse is the same association read backwards', () => {
 });
 
 describe('what is settled, and what is still going on', () => {
-    test('an event is over, so its properties and links are const', async () => {
+    test('an event keeps its intrinsic attributes', async () => {
         await expectWarning('package p\ndatatype date\nevent Wedding {\nheldAt: date\n}',
-            /Nothing about an instance of "Wedding" changes/);
+            /intrinsic attribute of "Wedding" is fixed/);
         await expectNoWarnings('package p\ndatatype date\nevent Wedding {\nheldAt: const date\n}', /changes/);
     });
 
     test('and so is a situation, which obtains or does not', async () => {
         await expectWarning('package p\ndatatype date\nsituation Ready {\nsince: date\n}',
-            /Nothing about an instance of "Ready" changes/);
-        await expectWarning('package p\nkind Person\nsituation Ready {\n-- [1] (who) Person\n}',
-            /whose instances cannot change/);
+            /intrinsic attribute of "Ready" is fixed/);
     });
 
     test('and so is a value, which is what its components are', async () => {
@@ -3449,10 +3468,7 @@ describe('a repair leaves something that parses', () => {
     // fixer in `test/repairs.test.ts`; these are the three that did not, and
     // the reasons they did not.
 
-    test('two repairs do not write into one decorator at once', async () => {
-        // Two flags written into one decorator at once produced text that
-        // did not parse, back when they went inside braces. One repair per
-        // line per round, and the loop takes the next one after.
+    test('making the implied specialization explicit leaves the head free to change', async () => {
         const session = new TontoSession();
         const source = inOntology([
             'package p', 'kind Person', 'kind Department {',
@@ -3460,7 +3476,7 @@ describe('a repair leaves something that parses', () => {
             '-- head -- [1] (subsets Department.staff) Person', '}'
         ].join('\n'));
         const fixed = await session.fixText(source);
-        expect(fixed.text).toContain('(const subsets Department.staff)');
+        expect(fixed.text).toContain('(subsets Department.staff) Person specializes');
         expect(fixed.left.filter(d => d.severity === 'error')).toEqual([]);
     });
 
@@ -3623,20 +3639,12 @@ describe('addOnly: a collection that only grows', () => {
         }
     });
 
-    test('a collection that cannot change is not one that grows', async () => {
-        // The end belongs to the classifier at the other end, and an event is
-        // over: `const` is the word there.
-        await expectWarning('package p\nkind Place\nevent Wedding {\n-- [2..*] (addOnly venues) Place\n}',
-            /whose instances cannot change, so nothing is added to it either/);
+    test('an event keeps the participants it had at completion', async () => {
+        await expectWarning('package p\nkind Person\nevent Concert\n@participation relation Person (addOnly performers) [1..*] -- performedIn -- [*] (addOnly) Concert',
+            /Completion of the event fixes this end of "@participation"/);
     });
 
-    test('but what has come to depend on something past does grow', async () => {
-        // The two rules met here and asked for opposite words: the dependent
-        // end of a historical dependence is a property of the past thing, so
-        // "a property of something immutable cannot change" reached it and
-        // said `(const)` while `accumulating-end-not-add-only` said
-        // `(addOnly)`. The past thing does not change when something new
-        // comes to depend on it -- the world around it does.
+    test('what has come to depend on something past can grow', async () => {
         const attended = [
             'package p', 'kind Person', 'event Ceremony', 'event Wedding {',
             '@historicalDependence (addOnly) [*] -- [1] (const) Ceremony', '}',
@@ -3656,7 +3664,7 @@ describe('addOnly: a collection that only grows', () => {
         // And the far end, which is the past itself, is fixed as ever.
         await expectWarning(
             'package p\nevent Ceremony\nevent Wedding {\n@historicalDependence (addOnly) [*] -- [1] (addOnly) Ceremony\n}',
-            /whose instances cannot change, so nothing is added to it either/);
+            /is dependence, so what depends cannot lose or replace/);
     });
 
     test('an end that can go from none to one still gains', async () => {

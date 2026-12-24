@@ -29,6 +29,7 @@ export interface Frame {
     facts: Fact[];
     links: Pair[];
     present: Set<string>;
+    immutable: Set<string>;
     occurring: Set<string>;
     settled: Set<string>;
     completed: Set<string>;
@@ -111,7 +112,7 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
         if (!record(state?.individuals) || !record(state.types) || !Array.isArray(state.links)) {
             fail(at, 'invalid-history', 'Expected individuals, types and links from a simulator state.');
         }
-        const frame: Frame = { facts: [], links: [], present: new Set(), occurring: new Set(), settled: new Set(), completed: new Set(),
+        const frame: Frame = { facts: [], links: [], present: new Set(), immutable: new Set(), occurring: new Set(), settled: new Set(), completed: new Set(),
             pending: new Map(), created: new Map() };
         if (i && history.transitions !== undefined) {
             const transition = history.transitions?.[i - 1];
@@ -164,6 +165,7 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
             }
             if (entry.status === 'occurring') frame.occurring.add(id);
             if (event && entry.status === 'settled') frame.settled.add(id);
+            if (entry.status === 'settled' || entry.status === 'timeless') frame.immutable.add(id);
             add(id, entry, entry.nature);
         }
         for (const [id, entry] of Object.entries(state.types)) {

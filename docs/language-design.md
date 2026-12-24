@@ -76,6 +76,13 @@ must hold [whenever the bound applies](temporal-integration.md#when-multipliciti
 With a fixed multiplicity, nothing can be added and `const` is the
 meaningful flag.
 
+For an ordinary association between two intrinsically immutable
+individuals, the pair is [fixed by default](temporal-integration.md#ordinary-associations-between-intrinsically-immutable-individuals)
+unless the model supplies an external ground. A completed conference
+keeps the theorems presented there. Each theorem can still be presented
+at further conferences. The [preview](cambridge-properties.md#two-intrinsically-immutable-relata)
+checks both directions even when the flags are omitted.
+
 For an ordered attribute, `addOnly` preserves membership but does not require
 new values to be appended or the earlier sequence to remain a prefix. It
 therefore does not express the stronger prefix condition in the process
@@ -91,15 +98,15 @@ ongoing process may use the present.
 
 ### Approval and event ends
 
-**Open structural issue.** In the [examination example](examples/settlement/README.md#withdrawal-of-approval),
+In the [examination example](examples/settlement/README.md#withdrawal-of-approval),
 E1 keeps FormatX as its format. Withdrawal of approval removes the
 pair from a second `@instantiation` association restricted to
-ApprovedExaminationFormat. The structural checker currently suggests
-`const` on this second end (`immutable-end-not-const`) because its
-owner is an event. Applying the suggestion would reject withdrawal.
+ApprovedExaminationFormat. [TIME-13](design-decisions/temporal-semantics.md#time-13-when-an-association-end-is-fixed)
+requires grounds for fixing each end. Completion fixes the candidates
+who took the exam. It leaves later decisions about approval open.
 
 The [review of Cambridge properties](cambridge-properties.md) traces
-the same assumption through ordinary associations, dependence,
+the consequences for ordinary associations, dependence,
 definitions, automatic repairs and the two OWL exports. For this
 association check all three memberships in the restriction. An explicit
 `const` remains a constraint on its result. See
@@ -359,21 +366,13 @@ require a theorem in its curriculum and later drop that requirement.
 Being required by the curriculum is a Cambridge property of the theorem.
 The theorem undergoes no intrinsic change.
 
-**Open structural question.** How should Tonto express and validate
-such a classification? The current [stereotype rules](../packages/language/src/validation/stereotype-model.ts)
-exclude `role` beneath `abstractum` and `roleMixin` over
-`abstract-individuals`. The [relation end check](../packages/language/src/validation/relation-nature-checks.ts)
-also warns when an ordinary end owned by the theorem, such as the set
-of curricula requiring it, lacks `const` (`immutable-end-not-const`).
-
-Decide which stereotypes may express this dependence, what grounds
-the classification and how to recognize a varying inverse end. Preserve
-the restrictions on intrinsic change. Simply marking abstract individuals
-as changeable would also admit intrinsic phases. The
-[temporal example](temporal-integration.md#extrinsic-classification-of-abstract-individuals)
-gives the behavior a structural solution must support. The
-[curator example](cambridge-properties.md#what-the-tools-do-today)
-shows the effect of that choice on exported upper bounds.
+**Structural decision.** [TIME-16](design-decisions/temporal-semantics.md#time-16-abstract-individuals-do-not-play-roles)
+keeps `role` and `roleMixin` unavailable for abstract individuals.
+Use the relation to the curriculum. For the [featured theorem](examples/classification/README.md#what-makes-a-theorem-featured),
+`some T.featuredBy` asks whether any club currently features T.
+Whether to introduce another way to name the classification remains
+open. The [curator example](cambridge-properties.md#what-the-tools-do-today)
+shows the effect of changing links on exported upper bounds.
 
 ## Proposed structural extension for orderless types
 

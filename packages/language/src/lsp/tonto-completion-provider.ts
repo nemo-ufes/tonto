@@ -34,7 +34,6 @@ import {
 } from '../validation/stereotype-model.js';
 import { isDatatype, isEnumeration } from '../generated/ast.js';
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
-import { IMMUTABLE_NATURES } from '../validation/relation-nature-checks.js';
 import { docLinesAbove, parseDocLines } from '../documentation/doc-comment.js';
 import { RELATION_STEREOTYPES } from '../validation/relation-stereotypes.js';
 import { PART_WHOLE_STEREOTYPES, signatureOf } from '../validation/relation-nature-table.js';
@@ -1222,33 +1221,7 @@ export class TontoCompletionProvider extends DefaultCompletionProvider {
                 body: '@constitution (const) [${1:1}] -- [${2:1..*}] (addOnly) ${3:Event}'
             };
         }
-        return snippet.stereotype ? this.fixedIn(snippet, classDeclaration) : snippet;
-    }
-
-    /**
-     * An end written inside a class whose instances cannot change is `const`
-     * before it is anything else.
-     *
-     * The far end of a relation is a property of the class it is written in --
-     * `event Wedding { -- [1] Place }` gives `Wedding::place` -- so in an
-     * event, a situation or an abstractum it cannot vary, and
-     * `immutable-end-not-const` says so the moment the snippet lands. The ones
-     * written for those classes already carry it; this is for the ones derived
-     * from the table, which cannot know where they are being written.
-     */
-    private fixedIn(snippet: Snippet, classDeclaration: ClassDeclaration): Snippet {
-        const natures = possibleNaturesOf(classDeclaration);
-        const immutable = !!natures && natures.size > 0
-            && [...natures].every(nature => IMMUTABLE_NATURES.has(nature));
-        if (!immutable) {
-            return snippet;
-        }
-        // The last end written, which is the one the class owns. Left alone
-        // where the snippet already decorates it.
-        const body = /\]\s*\(/.test(snippet.body.slice(snippet.body.lastIndexOf(']')))
-            ? snippet.body
-            : snippet.body.replace(/(\]\s*)(\$\{\d+:[A-Za-z]+\})$/, '$1(const) $2');
-        return { ...snippet, body };
+        return snippet;
     }
 
     /** Whether this class may open the relation, or hold the instant. */

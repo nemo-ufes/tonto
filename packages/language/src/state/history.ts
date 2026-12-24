@@ -1,5 +1,5 @@
 import { classifiesOnly } from '../utils/nature-reasoning.js';
-import { wholeEndOf } from '../utils/relations.js';
+import { ordinaryPairDefault, settlingEventSide } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import type { Population } from './population.js';
 import type { Receiver } from './expressions.js';
@@ -9,18 +9,11 @@ import { location, readFrames, type Frame, type Pair, type SimulationHistory } f
 
 // Orient each fixed relation from the entity whose origin or completion
 // establishes the tuple. A participation in a running process stays current.
-function settlement(slot: Slot, schema: Schema): Slot | undefined {
+function settlement(slot: Slot): Slot | undefined {
     const r = slot.relation!;
-    switch (r.stereotype) {
-        case 'structural': case 'temporal': case 'participational':
-            return wholeEndOf(r) === 'source' ? slot : slot.inverse;
-        case 'historicalDependence':
-            return slot;
-        case 'constitution':
-            return slot.inverse;
-        case 'participation': case 'creation': case 'termination': case 'change': case 'manifestation':
-            return classifiesOnly(schema.classes.get(slot.target)!, 'events') ? slot.inverse : undefined;
-    }
+    if (r.stereotype === 'historicalDependence') return slot;
+    const side = settlingEventSide(r);
+    if (side) return side === 'source' ? slot : slot.inverse;
 }
 
 export class Timeline {
@@ -32,11 +25,12 @@ export class Timeline {
     private readonly observed = new Map<string, Set<string>>();
     private readonly retained = new Map<Slot, Map<string, Set<string>>>();
     private readonly previousValues = new Map<Slot, Map<string, readonly string[]>>();
+    private readonly previousPairs = new Map<Slot, Map<string, Set<string>>>();
     private position = 0;
 
     constructor(private readonly schema: Schema, ontology: string, history: SimulationHistory) {
         for (const slot of schema.relations) {
-            const end = settlement(slot, schema);
+            const end = settlement(slot);
             if (end) this.ends.set(slot, end);
         }
         this.frames = readFrames(schema, ontology, history, this.ends, this.known);
@@ -235,6 +229,31 @@ export class Timeline {
         }
     }
 
+    // Two growing ends still allow a new link between old partners.
+    // Compare only changed pairs, including those under mixed classifiers.
+    private checkOrdinaryPairs(slot: Slot, population: Population, at: Location): void {
+        const before = this.previousPairs.get(slot);
+        const prior = this.past[this.position - 1];
+        if (before && prior) {
+            const eligible = (id: string, type: string) => this.current.immutable.has(id)
+                && this.frames[this.position - 1].immutable.has(id)
+                && prior.get(id)?.has(type) && population.has(id, type);
+            for (const [from, to] of [[before, slot.data], [slot.data, before]]) {
+                for (const [x, partners] of from) {
+                    if (!eligible(x, slot.owner)) continue;
+                    for (const y of partners) {
+                        if (to.get(x)?.has(y) || !eligible(y, slot.target)) continue;
+                        const name = slot.relation!.name ?? slot.name ?? slot.owner + ' to ' + slot.target;
+                        fail(at, 'immutable-pair-changed', `${name}(${x}, ${y}) changed while both individuals qualified. ` +
+                            'Both are intrinsically immutable. Define the relation through its external ground if it can change.');
+                    }
+                }
+            }
+        }
+        // begin() clears the map. Each new population builds fresh partner sets.
+        this.previousPairs.set(slot, new Map(slot.data));
+    }
+
     // Compare the final extensions, including computed values and both
     // directions of a relation. Only adjacent applicable instants are
     // comparable. A later spell in a role is a separate open question.
@@ -254,6 +273,9 @@ export class Timeline {
             }
         }
         for (const slot of this.schema.slots) {
+            if (slot.relation && slot === slot.forward && !slot.defined && ordinaryPairDefault(slot.relation)) {
+                this.checkOrdinaryPairs(slot, population, at);
+            }
             if (!slot.constant && !slot.addOnly) continue;
             const previous = this.previousValues.get(slot);
             const next = new Map<string, readonly string[]>();

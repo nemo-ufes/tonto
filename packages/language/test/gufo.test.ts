@@ -43,6 +43,81 @@ describe.each(['gufo', 'plain-owl'] as const)('property categories and snapshot 
         }));
     });
 
+    test('current associations keep per-state bounds regardless of the owner nature', async () => {
+        const result = await gufoOf(base + `kind Person
+            event Concert
+            situation Outage
+            abstractum Theorem
+            relation Person (reviewer) [0..1] -- reviews -- [*] Concert
+            relation Person (investigator) [0..1] -- investigates -- [*] Outage
+            relation Person (curator) [0..1] -- curates -- [*] Theorem
+            relation Person (const author) [1] -- proved -- [*] Theorem
+            @participation relation Person [1] -- performedIn -- [*] Concert`, { alignment, snapshot: true });
+        const lifetime = flat(result.files[0]!.content);
+        const shapes = flat(result.files.find(file => file.shapes)!.content);
+        for (const name of ['reviews', 'investigates', 'curates']) {
+            const property = 'demo:Person.' + name;
+            expect(lifetime).toContain(property + ' a owl:ObjectProperty ;');
+            expect(lifetime).not.toContain('owl:inverseOf ' + property + ' ] ; owl:onClass');
+            expect(shapes).toContain('sh:inversePath ' + property);
+        }
+        for (const name of ['proved', 'performedIn']) {
+            expect(lifetime).toContain('demo:Person.' + name + ' a owl:ObjectProperty, owl:InverseFunctionalProperty');
+        }
+    });
+
+    test('a tighter subset bound stays current while redefinition preserves retention', async () => {
+        const result = await gufoOf(base + `kind Person
+            kind Committee {
+                [*] -- hasMember -- [2..*] (const members) Person
+                [*] -- hasChair -- [1] (chair subsets members) Person
+                [*] -- hadChair -- [*] (addOnly pastChairs) Person
+                [*] -- lastChairedBy -- [0..1] (lastChair subsets pastChairs) Person
+            }
+            subkind Jury specializes Committee {
+                [*] -- chairedBy -- [1] (foreperson redefines chair) Person
+                [*] -- hasJuror -- [12] (jurors redefines members) Person
+            }`, { alignment, snapshot: true });
+        const lifetime = flat(result.files[0]!.content);
+        const shapes = flat(result.files.find(file => file.shapes)!.content);
+        for (const name of ['Committee.hasChair', 'Committee.lastChairedBy', 'Jury.chairedBy']) {
+            expect(lifetime).toContain('demo:' + name + ' a owl:ObjectProperty ;');
+            expect(shapes).toContain('demo:' + name);
+        }
+        expect(shapes).toMatch(/sh:path demo:Committee\.lastChairedBy ; [^\]]*sh:maxCount 1/);
+        expect(lifetime).toMatch(/owl:onProperty demo:Jury\.hasJuror ; [^\]]*Cardinality "12"/);
+        expect(lifetime).toContain('rdfs:subPropertyOf demo:Committee.hasMember');
+    });
+
+    test('fixed pairs justify a lifetime bound only while both memberships persist', async () => {
+        const result = await gufoOf(base + `abstractum Theorem
+            event Conference
+            class FeaturedTheorem specializes Theorem
+            class UnfeaturedTheorem specializes Theorem
+            disjoint complete genset Exposure {
+                general Theorem
+                specifics FeaturedTheorem, UnfeaturedTheorem
+            }
+            relation Theorem [*] -- firstPresentedAt -- [0..1] Conference
+            relation Conference [*] -- featured -- [0..1] FeaturedTheorem`, { alignment, snapshot: true });
+        const lifetime = flat(result.files[0]!.content);
+        expect(lifetime).toContain('demo:Theorem.firstPresentedAt a owl:ObjectProperty, owl:FunctionalProperty');
+        expect(lifetime).toContain('demo:Conference.featured a owl:ObjectProperty ;');
+        expect(lifetime).not.toContain('owl:members ( demo:FeaturedTheorem demo:UnfeaturedTheorem )');
+    });
+
+    test('approval has a current upper bound while the underlying format stays fixed', async () => {
+        const exam = readFileSync(new URL('../../../docs/examples/settlement/examinations.ontology', import.meta.url), 'utf8')
+            .replace(/^\s+iff approved = true/m, '');
+        const result = await gufoOf(exam, { alignment, snapshot: true });
+        const lifetime = flat(result.files[0]!.content);
+        expect(lifetime).toContain('examinations:Examination.hasFormat a owl:ObjectProperty, owl:FunctionalProperty');
+        expect(lifetime).toContain('examinations:Examination.hasApprovedFormat a owl:ObjectProperty ;');
+        expect(lifetime).not.toContain('owl:onProperty examinations:Examination.hasApprovedFormat');
+        const shapes = flat(result.files.find(file => file.shapes)!.content);
+        expect(shapes).toMatch(/sh:path examinations:Examination\.hasApprovedFormat ; [^\]]*sh:maxCount 1/);
+    });
+
     test('an inverse and its subproperties count in both directions', async () => {
         const result = await gufoOf(base + 'kind Person\nkind Organization\n'
             + 'relation Person -- worksFor -- Organization\nrelation Organization -- employs -- Person inverseOf Person.worksFor\n'

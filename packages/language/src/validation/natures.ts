@@ -39,9 +39,8 @@ export interface NatureDescription {
      */
     endures: boolean;
     /**
-     * Whether an individual of this nature can have a property now and lack it
-     * later. This, not endurance, is what anti-rigidity needs: a `role` or a
-     * `phase` holds of an instance for part of its life and not the rest.
+     * Whether an individual of this nature can change intrinsically.
+     * A `role` or `phase` requires this capacity for intrinsic change.
      * Endurants qualify, and so do processes, whose constitution varies in
      * time exactly as a statue's matter does. An event does not stop being
      * that event, and an abstract individual has no life to divide.
@@ -103,7 +102,7 @@ function every(predicate: (description: NatureDescription) => boolean): readonly
 
 export const ENDURANT_NATURES: readonly string[] = every(nature => nature.endures);
 export const CHANGEABLE_INSTANCE_NATURES: readonly string[] = every(nature => nature.instancesCanChange);
-/** The complement: nothing about an instance of these changes. */
+/** Intrinsic properties are fixed. Association ends have their own rules. */
 export const IMMUTABLE_NATURES: ReadonlySet<string> = new Set(
     ATOMIC_NATURES.filter(nature => !NATURE_ATOMS[nature].instancesCanChange));
 

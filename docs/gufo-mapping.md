@@ -491,11 +491,10 @@ IRI from being forced to act as both a data range and a class.
   except this axiom. The earlier pipeline did not emit this disjointness axiom
   (section 14).
 - **`disjoint`** is considered pairwise. Define a class as *lifetime-wide*
-  when it has a rigid stereotype (`isRigid` -- rigid only; `mixin` is
-  semi-rigid and not lifetime-wide) or all its possible natures are in
-  `IMMUTABLE_NATURES` (events, situations and abstract individuals -- not
-  processes, and not `types`, which can change). A `type` class is still
-  lifetime-wide by its rigid stereotype. A class is *never-lapsing* when it
+  when it has a rigid stereotype (`isRigid`) or is a datatype or enumeration.
+  A bare `class` makes no rigidity commitment, even when its instances
+  are [abstract individuals](examples/classification/README.md#a-second-export-test).
+  A class is *never-lapsing* when it
   is lifetime-wide or is a `historicalRole`/`historicalRoleMixin`. A pair
   is sound in the accumulated reading when either member is lifetime-wide, or
   both are never-lapsing: if both ever hold, their memberships must overlap.
@@ -978,8 +977,8 @@ and redefinition.
 
   Under the reading of section 3 this holds only if every link `y` ever
   gives an instance of `O'` is held at a time it is an `O'`. So it is
-  written when `O'` is lifetime-wide (section 10's rigid stereotypes and
-  immutable natures), or when membership in `O'` and in `y`'s owner never
+  written when `O'` is lifetime-wide (section 6), or when membership
+  in `O'` and in `y`'s owner never
   lapses and `y` is effectively immutable -- the conditions of an upper
   bound, applied to the redefined end. Otherwise it is withheld, and the
   note says so: a `phase` may have had other links through `y` in an earlier
@@ -1024,22 +1023,28 @@ property expression `PE` -- `P` for a target end or an attribute,
     rules do not refuse the model, so a model that validates may still omit
     the word, and the export must not depend on it. An *error* that would
     force the word -- `quantity-part-not-essential` -- is not implied here:
-    a model that exports already has `const` written. A relation expressing
-    a historical link to a completed event also has effectively `addOnly`
-    links at both ends, without requiring the word: `@participation`,
-    `@creation`, `@change`, `@termination`, `@manifestation` and
-    `@historicalDependence` with an event target. A completed event and who
-    took part in it, was created or terminated in it, or historically depends
-    on it do not change. If a growing set never exceeds `u` at one time, its
-    accumulated set never exceeds `u` either. This does not follow merely
-    from the target being an event: a plain association to a past event may
-    lapse. Nor does it apply to a process, which may still be unfolding.
-  - *Owner membership never lapses* for a rigid stereotype (`isRigid`), a
-    `historicalRole`/`historicalRoleMixin`, or a classifier all of whose
-    possible natures are in `IMMUTABLE_NATURES` (events, situations and
-    abstract individuals, including structured datatypes and enumerations).
-    A bare `class` over a changeable nature is not assumed rigid merely
-    because it has no explicit anti-rigid stereotype. Under a reversible
+    a model that exports already has `const` written.
+
+    The [settling event](temporal-integration.md#settled-participation)
+    fixes its set of partners for participation, creation, change,
+    termination, manifestation and event parthood. An event constituting
+    a process keeps its attribution. Historical dependence is fixed at
+    the dependent's origin or completion. In each case pairs persist in
+    both directions, so even the growing inverse keeps its upper bound
+    over time when owner membership never lapses.
+
+    [Redefinition](design-decisions/temporal-semantics.md#time-14-subsetting-and-persistence)
+    preserves a restriction for the applicable receiver. Stop tracing
+    inherited flags at `subsets`. A committee with fixed members can
+    rotate its chair.
+
+    For an ordinary association in the structural input, apply the
+    [default for two intrinsically immutable individuals](temporal-integration.md#ordinary-associations-between-intrinsically-immutable-individuals)
+    when both endpoint types admit only those natures and partner
+    membership is rigid. A concert's current reviewer can change.
+    The structural exporter does not read separate relational axioms.
+  - *Owner membership never lapses* for a lifetime-wide classifier
+    (section 6) or a `historicalRole`/`historicalRoleMixin`. Under a reversible
     `role`, `phase`, anti-rigid mixin or semi-rigid `mixin`, `const` means
     fixed only while the individual is in it -- the guide says so of parts,
     and it holds of any end -- so a later spell may bring a different link

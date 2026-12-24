@@ -528,14 +528,25 @@ describe('the command-line interface', () => {
     });
 
     test('--fix takes codes, so one repair does not drag the others in', async () => {
-        const directory = project('package p\nkind Person {\nlabel { @en "Person" }\n}\nkind Place\nevent Wedding {\n-- [1] Place\n}\n');
+        const directory = project('package p\nkind Person {\nlabel { @en "Person" }\n}\nevent Concert\n'
+            + '@participation relation Person [1] -- performedIn -- [*] (addOnly) Concert\n');
         const { out } = await tonto('check', join(directory, 'model.tonto'), '--fix=legacy-text-block');
         expect(out).toContain('1 repaired');
         const written = readFileSync(join(directory, 'model.tonto'), 'utf8');
         expect(written).toContain('/// @label:en Person');
-        // The immutable end is still unmarked: it was not asked for.
-        expect(written).toContain('-- [1] Place');
-        expect(written).not.toContain('{const}');
+        expect(written).toContain('relation Person [1] -- performedIn');
+    });
+
+    test('batch repair preserves approval withdrawal and an accumulating citation history', async () => {
+        const exam = readFileSync(new URL('../../../docs/examples/settlement/examinations.ontology', import.meta.url), 'utf8')
+            .replace(/^\s+iff approved = true/m, '');
+        const directory = project(exam + '\nkind Paper\nabstractum Theorem\n'
+            + 'relation Paper (addOnly citations) [*] -- cites -- [*] Theorem\n');
+        const file = join(directory, 'model.tonto');
+        const before = readFileSync(file, 'utf8');
+        const { code, out } = await tonto('check', file, '--fix', '--isolated');
+        expect(code, out).toBe(0);
+        expect(readFileSync(file, 'utf8')).toBe(before);
     });
 
     test('a file is checked as part of the model it belongs to', async () => {

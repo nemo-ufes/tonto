@@ -11,7 +11,7 @@ import { cannotShareInstances } from '../utils/disjointness.js';
 import { formatBounds, getBounds } from './cardinality-checks.js';
 import type { ReverseLookup } from './incoming-relations.js';
 import { IMMUTABLE_NATURES } from './natures.js';
-import { isAntiRigid, isSemiRigid } from './stereotype-model.js';
+import { isAntiRigid, isRigid, isSemiRigid } from './stereotype-model.js';
 import {
     naturesFor, PART_WHOLE_STEREOTYPES, PARTHOOD_NATURE_PAIRS, signatureOf, TABLE_NATURE_NAMES
 } from './relation-nature-table.js';
@@ -425,61 +425,34 @@ function admitsParthood(wholes: string[], parts: string[]): boolean {
     return wholes.some(whole => parts.some(part => PARTHOOD_NATURE_PAIRS.has(`${whole}:${part}`)));
 }
 
-/**
- * The natures whose instances cannot change: an event is over, a situation is
- * fact-like -- its constituents and their properties are what it is, so
- * altering them would be a different situation, and what we call a situation
- * changing is a later one obtaining in place of an earlier -- and an abstract
- * individual is outside time.
- *
- * A situation has a mereological exception: it may accumulate parts. An
- * immutable individual may also acquire an outward history without itself
- * changing -- what later stands in a situation, what a situation triggers,
- * or what an event brings about belongs to the changing world around it.
- */
-// The natures whose instances cannot change, which is the complement of what
-// anti-rigidity needs -- so it is read off the nature table rather than
-// written out again beside it.
-export { IMMUTABLE_NATURES };
-
-/** Whether nothing about this class's instances can change, ever. */
+/** Intrinsic change is distinct from acquiring or losing an association. */
 export function hasImmutableInstances(classDeclaration: ClassDeclaration): boolean {
     const natures = possibleNaturesOf(classDeclaration);
     return !!natures && natures.size > 0 && [...natures].every(nature => IMMUTABLE_NATURES.has(nature));
 }
 
+// TIME-15. A definition can supply a third ground, even in a separate
+// document. Resolve it before using the default for ordinary associations.
+export function ordinaryPairDefault(relation: Relation): boolean {
+    return relation.isAssociation && !relation.stereotype && !relation.derivedFrom.length;
+}
+
+// The partner type must keep its members. A completed conference has
+// all its theorems already, but another conference can still complete.
+export function ordinaryEndRestriction(relation: Relation, side: 'source' | 'target'): 'const' | 'addOnly' | undefined {
+    if (!ordinaryPairDefault(relation)) return;
+    const source = getRelationSource(relation), target = relation.target?.ref;
+    if (!source || !target) return;
+    if (isClassDeclaration(source) && !hasImmutableInstances(source)) return;
+    if (isClassDeclaration(target) && !hasImmutableInstances(target)) return;
+    const partner = side === 'source' ? source : target;
+    if (!isClassDeclaration(partner)) return 'const';
+    if (!isRigid(partner.stereotype)) return;
+    return classifiesOnly(partner, 'abstract-individuals') ? 'const' : 'addOnly';
+}
+
 function isConst(end: RelationEndMetaAttributes | undefined): boolean {
     return !!end?.isConst;
-}
-
-/**
- * The end of a historical dependence that holds the dependents.
- *
- * What it points at is over -- that is what makes the dependence historical --
- * so the immutability rules would have this end `(const)` like any other
- * property of an event. They are wrong about this one: the past thing does
- * not change when something new comes to depend on it, the world around it
- * does, and the set of former students of a graduation or of bakings in an
- * oven goes on growing for as long as there are more of them. `(addOnly)` is
- * the word, and `checkAccumulates` asks for it.
- */
-export function holdsDependents(relation: Relation, side: 'source' | 'target'): boolean {
-    return side === 'source' && relation.stereotype === 'historicalDependence';
-}
-
-/**
- * A history may grow without the individual whose history it is changing.
- *
- * Besides historical dependents, an entity may stand in further situations,
- * a situation may eventually trigger an event, and an event or process may
- * eventually bring a situation about. These ends describe what accrued
- * around an otherwise settled individual, so `addOnly` is a legitimate
- * alternative to closing the history with `const`.
- */
-export function holdsAccumulatingHistory(relation: Relation, side: 'source' | 'target'): boolean {
-    return holdsDependents(relation, side)
-        || (side === 'source' && relation.stereotype === 'presence')
-        || (side === 'target' && (relation.stereotype === 'triggering' || relation.stereotype === 'bringingAbout'));
 }
 
 /**
@@ -511,74 +484,44 @@ export function checkHistoricalEventSourceCanLapse(relation: Relation, accept: V
 }
 
 /**
- * A property of something immutable cannot vary.
- *
- * An end is a property of the classifier at the *opposite* end, so in
- * `event Wedding { -- [1] (venue) Place }` the end `Wedding::venue` belongs to
- * the wedding. A wedding is over: nothing about it changes afterward, that
- * link included. The same holds of an abstract individual, which is outside
- * time altogether. A situation is fact-like while it obtains, which is why an
- * end of one is `(const)` too -- what varies about a situation is whether it
- * obtains, not what it is. Histories accumulated around it are the exception,
- * as are its parts. Processes are the ones that are not immutable: gaining
- * parts is what they do.
- *
- * Reported as a warning: the model is not contradictory, it has left something
- * unsaid that its own natures already settle.
+ * The event whose completion establishes the pairs in both directions.
+ * Only its own set of partners closes then. A participant can take part in
+ * further events, and a finished part can await the completion of its whole.
  */
-export function checkImmutableEndIsConst(relation: Relation, accept: ValidationAcceptor): void {
-    const source = getRelationSource(relation);
+export function settlingEventSide(relation: Relation): 'source' | 'target' | undefined {
     const target = relation.target?.ref;
-    for (const side of ['source', 'target'] as const) {
-        // The end at one side is owned by the classifier at the other.
-        const owner = side === 'target' ? source : target;
-        const end = side === 'target' ? relation.targetMeta : relation.sourceMeta;
-        // An `addOnly` end here is answered by `checkAddOnlyOnImmutableEnd`,
-        // which says the same thing about the word actually written -- except
-        // between situations, where accumulating parts is exactly what may
-        // happen and `checkAccumulates` asks for `(addOnly)` instead.
-        if (!owner || !isClassDeclaration(owner) || !hasImmutableInstances(owner) || isConst(end)
-            || end?.isAddOnly
-            || isSituationParthood(relation)
-            // Nor about what has come to depend on something past, which
-            // accumulates however settled the past is.
-            || holdsAccumulatingHistory(relation, side)
-            // A characterization of an event or a situation is answered in
-            // full by `checkCharacterizationIsReified`; a second word about
-            // the end's mutability is noise on a relation that should not be
-            // written at all.
-            || characterizedPerdurant(relation)) {
-            continue;
+    switch (relation.stereotype) {
+        case 'structural': case 'temporal': case 'participational':
+            return wholeEndOf(relation);
+        case 'participation': case 'creation': case 'termination': case 'change': case 'manifestation':
+            return isClassDeclaration(target) && classifiesOnly(target, 'events') ? 'target' : undefined;
+        case 'constitution': {
+            const source = getRelationSource(relation);
+            if (isClassDeclaration(source) && classifiesOnly(source, 'processes')
+                && isClassDeclaration(target) && classifiesOnly(target, 'events')) return 'target';
+            break;
         }
-        accept(
-            'warning',
-            `This end is a property of "${owner.name}", whose instances cannot change, so it cannot change either. Mark it "(const)".`,
-            { node: relation, code: 'immutable-end-not-const', data: { side } }
-        );
     }
 }
 
-/**
- * What an individual came into existence in is settled the moment it exists.
- *
- * A `@creation` runs from an endurant to the event it began in, and there is
- * exactly one of those: an individual cannot later have come into existence in
- * a different event, since the event it did come into existence in is over and
- * events do not change. So the end at the event side cannot vary, and it is
- * `(const)` for the whole of the individual's life.
- *
- * The end at the *other* side is asked for by `immutable-end-not-const`: it is
- * a property of the event, and an event is over. That is why this one was
- * missed -- the endurant that owns the event end is perfectly mutable, and
- * every rule about `(const)` was reading the owner's nature. This one is not
- * about the owner but about the relation: however much the individual changes,
- * where it began does not.
- *
- * `@termination` is not the same shape. Its event end is `[0..1]` -- an
- * individual that still exists has no termination event yet -- so the link is
- * made once and never broken, which is `(addOnly)`, the word
- * `add-only-with-nothing-to-add` reserves for exactly this.
- */
+export function checkImmutableEndIsConst(relation: Relation, accept: ValidationAcceptor): void {
+    const event = settlingEventSide(relation);
+    if (!event) return;
+    // The end written opposite the event is the property it owns.
+    const side = event === 'target' ? 'source' : 'target';
+    const end = side === 'source' ? relation.sourceMeta : relation.targetMeta;
+    if (end?.isConst) return;
+    const reason = `Completion of the event fixes this end of "@${relation.stereotype}".`;
+    if (end?.isAddOnly) {
+        accept('warning', `${reason} Write "const" instead of "addOnly".`,
+            { node: end, property: 'isAddOnly', code: 'add-only-on-immutable', data: { side } });
+    } else {
+        accept('warning', `${reason} Mark it "(const)".`,
+            { node: relation, code: 'immutable-end-not-const', data: { side } });
+    }
+}
+
+/** The individual has one origin even though its other properties can change. */
 export function checkCreationEndIsConst(relation: Relation, accept: ValidationAcceptor): void {
     if (relation.stereotype !== 'creation' || isConst(relation.targetMeta)) {
         return;

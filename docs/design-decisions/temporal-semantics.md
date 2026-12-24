@@ -184,6 +184,8 @@ when revisiting the structural language.
 
 **Follow-up.** [TIME-12](#time-12-timeless-classifiers) distinguishes
 Theorem from the classifier introduced by the curriculum.
+[TIME-16](#time-16-abstract-individuals-do-not-play-roles) excludes
+two candidate stereotypes.
 
 ## TIME-08 A retained classification can outlive its association target
 
@@ -319,3 +321,93 @@ the theorems it requires. Provisionally treat datatypes, enumerations
 and their value domains as timeless pending the datatype design.
 
 [TIME-07](#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification) · [TIME-09](#time-09-types-are-created-and-persist) · [Classifier lifetimes](../temporal-integration.md#classifier-lifetimes) · [Theorem example](../temporal-integration.md#extrinsic-classification-of-abstract-individuals)
+
+## TIME-13 When an association end is fixed
+
+**Accepted**
+
+**Question.** If a concert cannot change intrinsically, must every
+association end it owns be `const`?
+
+**Decision.** Require independent grounds for inferring `const` or
+`addOnly` on each end. An explicit flag constrains the result. The
+nature of the owner alone supplies neither flag.
+
+**Reason.** Completion fixes who performed in the concert. A reviewer
+may be assigned later and replaced. Similarly, a university can withdraw
+approval for a format while an exam keeps the format it had.
+
+**Consequence.** Check the settling event and the direction of the
+association before suggesting a repair. A settled pair persists in
+both directions even when one partner can acquire further links.
+For lifetime upper bounds, check retention and continuing owner
+membership separately. Keep current bounds in the snapshot layer.
+The treatment of subsets and the stereotypes for extrinsic
+classifications remain open.
+
+[TIME-10](#time-10-which-links-settle) · [Approval](../language-design.md#approval-and-event-ends) · [Cambridge properties](../cambridge-properties.md)
+
+## TIME-14 Subsetting and persistence
+
+**Accepted** · Resolves the subsetting question in [TIME-13](#time-13-when-an-association-end-is-fixed).
+
+**Question.** Does a subset inherit `const` or `addOnly` from the
+larger end, or does inclusion apply separately at each instant?
+
+**Decision.** Check inclusion at each instant. Neither `subsets` nor
+relation specialization alone propagates either flag. Retain explicit
+flags and any independent grounds for persistence.
+
+**Reason.** A committee can rotate its chair among fixed members.
+Its list of former chairs grows even as its most recent former chair
+is replaced.
+
+**Consequence.** Subsetting alone warrants no repair and cannot
+justify exporting the subset's tighter maximum over a lifetime.
+The larger end's lifetime ceiling still bounds the subset. Equality
+under `redefines` preserves a restriction for the same receiver
+throughout continuous applicability. Separate spells remain open.
+
+[End semantics](../relational-extension.md#212-specialization-inheritance-and-redefinition) · [Committee](../cambridge-properties.md#a-separate-problem-with-subsets) · [Finite check](../examples/classification/README.md#two-instants-and-three-possible-partners)
+
+## TIME-15 Ordinary associations between intrinsically immutable individuals
+
+**Accepted** · Refines [TIME-13](#time-13-when-an-association-end-is-fixed).
+
+**Question.** Must the author explicitly fix an ordinary relation
+between two intrinsically immutable individuals?
+
+**Decision.** Presume the truth of the relation for that pair is fixed
+unless the model supplies an external ground. Apply the default while
+both individuals qualify. With an external ground, analyze what can
+change in the ground and how it affects the result.
+
+**Reason.** A theorem and a completed conference cannot change whether
+the theorem was presented there. Two timeless theorems can cease to
+share a syllabus because the club studying them dissolves.
+
+**Consequence.** Test both natures. A fixed pair does not close the
+set of partners. A later conference can join the theorem's history.
+Analyze each direction separately and preserve explicit constraints.
+
+[History rule](../temporal-integration.md#ordinary-associations-between-intrinsically-immutable-individuals) · [Shared syllabus](../examples/classification/README.md#what-can-change-between-two-theorems) · [End flags](../relational-extension.md#211-flags-and-subsetting-on-defined-members)
+
+## TIME-16 Abstract individuals do not play roles
+
+**Accepted** · Narrows the structural question in [TIME-07](#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification).
+
+**Question.** Should a theorem required by a curriculum instantiate
+a `role` or a `roleMixin` on that account?
+
+**Decision.** Neither stereotype admits abstract individuals. Keep
+the existing restrictions on their natures and specializations.
+
+**Reason.** The curriculum changes its requirements. The theorem
+has no lifetime to divide into spells of playing a role.
+
+**Consequence.** Ask which curricula require the theorem through the
+association. A positive reverse minimum can establish an equivalence
+without making a proposed stereotype admissible. Whether to offer
+another way to name this classification remains open.
+
+[Structural rule](../language-design.md#extrinsic-classifications-of-abstract-individuals) · [Featured theorem](../examples/classification/README.md#what-makes-a-theorem-featured)

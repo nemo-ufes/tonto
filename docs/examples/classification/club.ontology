@@ -1,0 +1,6 @@
+ontology club
+abstractum Theorem
+kind MathematicsClub {
+    (studiedBy) [*] -- studies -- [2] (const syllabus) Theorem
+    (featuredBy) [*] -- features -- [1] (featured subsets syllabus) Theorem specializes MathematicsClub.studies
+}

@@ -8,8 +8,7 @@ import { CodeActionKind, CompletionItemKind, DiagnosticSeverity } from 'vscode-l
 import type { Diagnostic } from 'vscode-languageserver';
 import { createTontoServices } from '../src/tonto-module.js';
 import { TontoSession } from '../src/api.js';
-import { RELATION_NATURE_TABLE, TONTO_NATURE_NAMES } from '../src/validation/relation-nature-table.js';
-import { IMMUTABLE_NATURES as IMMUTABLE } from '../src/validation/relation-nature-checks.js';
+import { RELATION_NATURE_TABLE } from '../src/validation/relation-nature-table.js';
 import type { Model } from '../src/generated/ast.js';
 import { isRelation } from '../src/generated/ast.js';
 import { defaultStereotypeFor } from '../src/validation/default-stereotype.js';
@@ -3173,29 +3172,18 @@ describe('an end reference written without its owner', () => {
 });
 
 describe('marking an end read-only', () => {
-    test('into a decorator that is not there yet', async () => {
-        const document = await parse('package p\nkind Place\nevent Wedding {\n-- [1] Place\n}');
+    test.each(['', ' (parts)'])('the whole event fixes the part end%s', async decorator => {
+        const source = 'package p\nevent Leg\nevent Relay {\n@structural [1] <>-- [2..*]' + decorator + ' Leg\n}';
+        const document = await parse(source);
         const actions = await fixesFor(document, 'immutable-end-not-const');
         expect(actions.map(a => a.title)).toEqual(['Mark the end "const"']);
-        expect(applyFirst(document, actions)).toContain('-- [1] (const) Place');
-    });
-
-    test('beside a name that is', async () => {
-        const document = await parse('package p\nkind Place\nevent Wedding {\n-- [1] (venue) Place\n}');
-        expect(applyFirst(document, await fixesFor(document, 'immutable-end-not-const')))
-            .toContain('(const venue)');
-    });
-
-    test('and beside the name an end already carries', async () => {
-        const document = await parse('package p\nkind Place\nevent Wedding {\n-- [1..*] (venue) Place\n}');
-        expect(applyFirst(document, await fixesFor(document, 'immutable-end-not-const')))
-            .toContain('(const venue)');
+        expect(applyFirst(document, actions)).toContain('[2..*] ' + (decorator ? '(const parts)' : '(const)') + ' Leg');
     });
 
     test('at the source end it goes before the multiplicity, where the grammar takes it', async () => {
-        const document = await parse('package p\nkind Place\nevent W\nrelation Place [1] -- [1] W');
+        const document = await parse('package p\nkind Person\nevent Concert\n@participation relation Person [1] -- performedIn -- [*] (addOnly) Concert');
         const applied = await parse(applyFirst(document, await fixesFor(document, 'immutable-end-not-const')));
-        expect(applied.textDocument.getText()).toContain('relation Place (const) [1] -- [1] W');
+        expect(applied.textDocument.getText()).toContain('relation Person (const) [1] -- performedIn');
         expect(applied.parseResult.parserErrors).toEqual([]);
     });
 
@@ -3330,11 +3318,11 @@ describe('repairs for "addOnly"', () => {
             .toMatch(/name: string ?\n/);
     });
 
-    test('one on an immutable owner becomes "const"', async () => {
-        const document = await parse('package p\nkind Place\nevent Wedding {\n    -- [2..*] (addOnly venues) Place\n}');
+    test('a settled participant end becomes "const"', async () => {
+        const document = await parse('package p\nkind Person\nevent Concert\n@participation relation Person (addOnly performers) [1..*] -- performedIn -- [*] (addOnly) Concert');
         const actions = await fixesFor(document, 'add-only-on-immutable');
         expect(actions.map(a => a.title)).toEqual(['Write "const" instead']);
-        expect(applyFirst(document, actions)).toContain('(const venues)');
+        expect(applyFirst(document, actions)).toContain('(const performers)');
     });
 
     test('one relaxing a const end is replaced rather than combined with it', async () => {
@@ -4594,6 +4582,12 @@ describe('what completion proposes, and where', () => {
             .toBe('@bringingAbout (const) [${1:1}] -- [${2:0..1}] (addOnly) ${3:Situation}');
     });
 
+    test('an event can have a changing restriction on its instantiation', async () => {
+        const event = await itemsAt('package p\nevent Examination {\n\n}\n', 2);
+        expect(event.find(item => item.label === '@instantiation (with ends)')?.insertText)
+            .toBe('@instantiation [${1:*}] -- [${2:1..*}] ${3:Type}');
+    });
+
     test('and every snippet lands in a model that says nothing about its ends', async () => {
         // Reported case: `@subQuantity` offered `[*]` at the whole end, which
         // `sub-quantity-shared` rejects the moment it is written. The check is
@@ -4622,11 +4616,7 @@ describe('what completion proposes, and where', () => {
         for (const stereotype of Object.keys(RELATION_NATURE_TABLE)) {
             for (const pair of RELATION_NATURE_TABLE[stereotype] ?? []) {
                 const [from, to] = pair.split(':');
-                // The far class is one the snippet cannot see, so a rule about
-                // *its* end is not the snippet's to answer.
-                // The table spells a nature one way and the immutability set
-                // another, so the names are translated before they are asked.
-                if (!forNature[from] || !forNature[to] || IMMUTABLE.has(TONTO_NATURE_NAMES[to])) {
+                if (!forNature[from] || !forNature[to]) {
                     continue;
                 }
                 const document = await parse(`package p\n${forNature[from]} Source {\n\n}\n`);

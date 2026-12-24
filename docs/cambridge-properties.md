@@ -1,6 +1,7 @@
 # Cambridge properties and change in Tonto
 
-**Open design review.** A university withdraws approval for FormatX.
+**[Decision on association ends](design-decisions/temporal-semantics.md#time-13-when-an-association-end-is-fixed).**
+A university withdraws approval for FormatX.
 The [examination](examples/settlement/README.md#withdrawal-of-approval)
 still has the format it had when it finished.
 
@@ -14,10 +15,10 @@ This is a **Cambridge property** of E1. The same distinction explains
 why Ana can forget a [theorem](design-decisions/temporal-semantics.md#time-04-multiplicities-count-the-navigable-relation)
 without changing anything intrinsic to the theorem.
 
-The structural checker recommends `const` on `approvedFormat`. Applying
-`check --fix` to a copy of the structural declarations and supplying the
-same approval definition separately produces `const-changed` at position
-4. An explicit `const` rules out withdrawal while E1 keeps FormatX.
+An explicit `const` on `approvedFormat` rules out withdrawal while E1
+keeps FormatX. Earlier versions of `check --fix` added that constraint
+solely because E1 is an event. The checker now leaves this choice to
+the author.
 
 For an `@instantiation` association from B to H, the pair (x, t)
 requires `I(x,B)`, `I(t,H)` and `I(x,t)`. Here only the middle
@@ -46,6 +47,29 @@ A completed graduation keeps its graduates. A graduate can acquire
 further graduations. Both directions use the same retained pairs.
 The set is closed at completion only on the graduation side.
 
+## Two intrinsically immutable relata
+
+[TIME-15](design-decisions/temporal-semantics.md#time-15-ordinary-associations-between-intrinsically-immutable-individuals)
+fixes the answer for a pair by default. Compare a [shared syllabus](examples/classification/README.md#what-can-change-between-two-theorems),
+which has an external ground, with [presentation at a conference](temporal-integration.md#ordinary-associations-between-intrinsically-immutable-individuals).
+The following flags make the consequences for each end explicit.
+
+```tonto
+ontology talks
+abstractum Theorem
+event Conference
+relation Theorem (const theorems) [*] -- wasPresentedAt -- [*] (addOnly conferences) Conference
+```
+
+| Change when C2 completes | With the flags | Without flags |
+|---|---|---|
+| T gains C2 and keeps C1 | Accepted | Accepted |
+| T gains C2 and loses C1 | `immutable-pair-changed` | `immutable-pair-changed` |
+| T gains C2 and is newly attributed to the already completed C1 | `immutable-pair-changed` | `immutable-pair-changed` |
+
+The preview compares the pair itself. Two `addOnly` ends alone would
+still allow a late link between two already eligible partners.
+
 ## What the tools do today
 
 Suppose one person at a time can be assigned to review a concert,
@@ -67,37 +91,34 @@ In a two-state history Ana hands all three assignments to Bo. Ana
 remains the performer. The preview accepts the handover. Each named end
 on the left belongs to the classifier on the right.
 
-| End | `check --fix` on a copy | Lifetime upper bound of one in both exports before repair |
-|---|---|---|
-| `Concert.reviewer` | Adds `const` | Omitted |
-| `Outage.investigator` | Adds `const` | Emitted |
-| `Theorem.curator` | Adds `const` | Emitted |
+| End | `check --fix` | Maximum of one in each state | Lifetime maximum of one |
+|---|---|---|---|
+| `Concert.reviewer` | Unchanged | Yes | No |
+| `Outage.investigator` | Unchanged | Yes | No |
+| `Theorem.curator` | Unchanged | Yes | No |
 
-All three trigger `immutable-end-not-const`. After repair the preview
-rejects the handover and both exports emit `owl:InverseFunctionalProperty`
-for all three relations. Over a history this would identify Ana and Bo
-if both assignments were asserted, contradicting their distinctness
-if declared. Each individual state satisfies `[0..1]`.
+In both gUFO and plain OWL, the [shared exporter](../packages/language/src/gufo.ts)
+keeps the maxima in the snapshot layer. A lifetime
+`owl:InverseFunctionalProperty` would identify Ana and Bo given both
+assignments. If they are declared distinct, the result is inconsistent.
 
-The [shared exporter](../packages/language/src/gufo.ts) exempts plain
-associations owned solely by events. That exception misses situations,
-abstract individuals, mixed immutable natures and stereotyped relations.
-It emits `owl:FunctionalProperty` for `hasApprovedFormat` too. Withdrawal
-alone is compatible with that axiom. A lifetime maximum forbids two
-distinct targets across time, whereas `const` also forbids losing the
-only target. In this example the unique fixed underlying format can
-independently justify the maximum.
+The exam illustrates a finer distinction. A lifetime maximum would
+forbid two distinct approved formats across time. Withdrawal alone
+is compatible with that axiom. Here the unique fixed underlying format
+could justify the maximum independently. The exporter does not attempt
+that proof. It retains the lifetime maximum for `hasFormat` and the
+per-state maximum for `hasApprovedFormat`.
 
 Two further checks expose the difference between growth and replacement.
 
 - Add `kind Paper` and
   `relation Paper (addOnly citations) [*] -- cites -- [*] Theorem`.
-  A new paper can cite an old theorem. `add-only-on-immutable` replaces
-  the author's `addOnly` with `const` under batch repair.
+  A new paper can cite an old theorem. Batch repair preserves the
+  author's `addOnly`.
 - Give an extrinsic mode DutyToInvestigate a Person as bearer and
   `@externalDependence (duties) [*] -- concerns -- [1] (const subject) Outage`.
   Each duty keeps its subject. Duties can arise and end while the outage
-  stays the same. Batch repair adds `const` to `Outage.duties` too.
+  stays the same. Only the subject end is fixed by dependence.
 
 ## Association inventory
 
@@ -110,7 +131,7 @@ some of these relations.
 
 | Association | What to check in each direction |
 |---|---|
-| Ordinary association | A wedding's actual venue can be fixed. Its current reviewer can change. The declarations alone may leave the difference unstated. Check unnamed ends too. |
+| Ordinary association | Apply the [default](#two-intrinsically-immutable-relata) when both individuals are intrinsically immutable and no external ground is supplied. A wedding's current reviewer can change. Check unnamed ends too. |
 | `@instantiation` | Test all [three memberships](relational-extension.md#312-instantiation-associations). The event keeps its format, the format loses approval, and the pair leaves both restricted navigations. New exams can also join the inverse of the fixed format end. |
 | `@characterization`, `@mediation`, `@externalDependence` | A dependent retains what it depends on. Check whether it can gain further dependencies. A bearer, mediated individual or subject can gain and lose dependents. The subject can be a situation. |
 | `@material` | Check each endpoint and the grounds. The last qualifying employment can end. Losing one of two grounds for the same pair need not remove it. |
@@ -124,10 +145,11 @@ some of these relations.
 | `@presence` | Distinguish what constitutes the situation from further situations in which an entity figures. |
 | `@triggering`, `@bringingAbout` | Distinguish the trigger or cause of a result from the results accruing to a situation, event or process. Check when a result qualifies and whether it is retained. |
 
-The [existing exceptions](../packages/language/src/validation/relation-nature-checks.ts)
-already distinguish situation parthood, historical dependents, situations
-involving an entity, triggered occurrences and situations brought about.
-Suppressing a warning does not establish retention.
+The [settlement rule](../packages/language/src/validation/relation-nature-checks.ts)
+identifies which event fixes a set of partners. The checker still uses
+`immutable-end-not-const` and `add-only-on-immutable` for that end.
+The inverse history can grow. Other rules independently cover
+dependence, creation, essential quantity parts and accumulation.
 
 ## A separate problem with subsets
 
@@ -151,10 +173,11 @@ kind Committee {
 | `pastChairs` | Bo | Bo, Ana |
 | `lastChair` | Bo | Ana |
 
-The preview accepts this history. `const-not-propagated` would freeze
-the chair. `add-only-not-propagated` would prevent replacing the last
-chair. Both repairs run automatically. The exporter treats both relations
-as functional over the lifetime even before repair.
+The preview accepts this history. Under
+[TIME-14](design-decisions/temporal-semantics.md#time-14-subsetting-and-persistence)
+the checker preserves both choices and the exports keep the maxima
+per state. Earlier versions froze the chair, prevented replacing the
+last chair and treated both relations as functional over the lifetime.
 
 [Inclusion](relational-extension.md#212-specialization-inheritance-and-redefinition)
 holds at both instants. Neither inclusion by `subsets` nor relation
@@ -166,13 +189,18 @@ branches can change as the receiver changes roles. Each applicable
 branch still owes the full set for that receiver.
 An `inverseOf` declaration swaps the directions of the same relation.
 
+The [club example](examples/classification/README.md#what-follows-from-subsetting)
+compares two spellings of inclusion, checks both automatic repairs
+and counts the possible changes over two instants. A sponsorship that
+ends shows [why the receiver matters](examples/classification/README.md#what-equality-buys).
+
 ## Classifications and expressions
 
 - **Classification.** A theorem can become required by a curriculum
   [under TIME-07](design-decisions/temporal-semantics.md#time-07-a-timeless-entity-can-acquire-an-extrinsic-classification).
   The checker rejects `role RequiredTheorem specializes Theorem`.
-  The [choice of stereotype and ground](language-design.md#extrinsic-classifications-of-abstract-individuals)
-  remains open. Investigate analogous classifications of completed
+  The [structural decision](language-design.md#extrinsic-classifications-of-abstract-individuals)
+  also excludes `roleMixin`. Investigate analogous classifications of completed
   events and situations separately. A changing reviewer already makes
   sense without reclassifying the concert.
 - **Intrinsic change.** The [nature table](../packages/language/src/validation/natures.ts)
@@ -203,27 +231,14 @@ An `inverseOf` declaration swaps the directions of the same relation.
   a role during each continuous spell. Comparison across spells remains
   [open](relational-extension.md#13-open-questions).
 
-## Recommended order of work
+## Remaining questions
 
-1. **Protect model edits.** Keep explicit flags binding. Where the only
-   evidence is the owner's nature or inclusion in another end, withhold
-   automatic strengthening. Any remaining modeling choice should be
-   `batchSafe: false`. Review the [repair list](../packages/language/src/lsp/tonto-code-action-provider.ts)
-   used by fix-all, the CLI and agent tools, and the
-   [completion snippets](../packages/language/src/lsp/tonto-completion-provider.ts)
-   that insert `const`. Check `immutable-attribute-not-const` when
-   equations are supplied separately. Align the guide and rule examples.
-2. **Check exports independently.** Require a reason for each
-   [lifetime bound](gufo-mapping.md#10-multiplicities) in gUFO and plain
-   OWL. Test the three assignments and rotating chair before and after
-   repair. Preserve per-state bounds in the snapshot layer. If extrinsic
-   classifications become expressible, revisit lifetime disjointness,
-   redefinitions and generalization sets as well.
-3. **Share the reasoning.** Distinguish fixed, growing and unrestricted
-   projections from cases still unknown. Track the reason and starting
-   instant for each direction. Use that evidence in structural advice,
-   definition analysis and history checks. Keep acceptance of explicit
-   restrictions separate from proving that the model already entails them.
+1. How should a structural checker recognize an attribute equation
+   supplied separately? Check `immutable-attribute-not-const` when the
+   value depends on a changing relation.
+2. Should the language offer a separate way to name an extrinsic
+   classification? See [the featured theorem](examples/classification/README.md#what-makes-a-theorem-featured)
+   and the [disjointness test](examples/classification/README.md#a-second-export-test).
 
 For regression tests, keep the [withdrawal history](examples/settlement/examinations.json)
 and the two handovers above. Include a new citation, a discharged duty

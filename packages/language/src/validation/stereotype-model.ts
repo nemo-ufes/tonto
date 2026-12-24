@@ -60,9 +60,8 @@ export function isEndurantNature(nature: string): boolean {
 }
 
 /**
- * Whether an individual of this nature can change: can have a property now and
- * lack it later. Anti-rigidity is available over exactly these, and so is
- * everything else that turns on something being able to stop being the case.
+ * Whether an individual of this nature can change intrinsically.
+ * An external relation can change even for a timeless individual.
  *
  * Named for the instances, not the nature: it is a person that changes, not
  * `functional-complexes` -- and not "individuals" either, since a high-order
@@ -246,10 +245,8 @@ export const STEREOTYPES: Record<ClassStereotype, StereotypeFacts> = {
         sortality: 'ultimate-sortal', rigidity: 'rigid',
         natures: ['types']
     },
-    // An abstract individual is outside time: it neither endures nor happens,
-    // so nothing about it can lapse. Only a `subkind` sits beneath one -- the
-    // anti-rigid sortals are confined to what can change, and share no nature
-    // with it, which is what refuses them.
+    // A curriculum can cease to require a theorem. That change in its
+    // relations gives the theorem no lifetime in which to play a role.
     abstractum: {
         sortality: 'ultimate-sortal', rigidity: 'rigid',
         natures: ['abstract-individuals']

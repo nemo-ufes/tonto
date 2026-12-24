@@ -1,5 +1,6 @@
 import { PARTHOOD_NATURE_PAIRS, PART_WHOLE_STEREOTYPES, RELATION_NATURE_TABLE, TABLE_NATURE_NAMES } from '../validation/relation-nature-table.js';
-import { DEPENDENCE_ENDS, IMMUTABLE_NATURES } from '../validation/relation-nature-checks.js';
+import { DEPENDENCE_ENDS } from '../validation/relation-nature-checks.js';
+import { IMMUTABLE_NATURES } from '../validation/natures.js';
 import { RELATION_STEREOTYPES, RENAMED_STEREOTYPES, RETIRED_STEREOTYPES } from '../validation/relation-stereotypes.js';
 import { TIME_POINT_STEREOTYPES } from '../validation/attribute-checks.js';
 import { allowedSupertypeStereotypes, CLASS_STEREOTYPES_BY_FAMILIARITY, STEREOTYPES } from '../validation/stereotype-model.js';

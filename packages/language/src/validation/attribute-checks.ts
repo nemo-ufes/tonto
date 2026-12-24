@@ -151,8 +151,7 @@ export function checkTimePointIsConst(attribute: Attribute, accept: ValidationAc
 }
 
 /**
- * Whether nothing about an instance of this owner changes, so that every
- * attribute it declares is immutable whether or not it says so.
+ * Whether the owner has fixed intrinsic attributes.
  *
  * An event is over, a situation is fact-like, and an abstract individual was
  * never in time. A datatype or an enumeration classifies values, which are
@@ -169,16 +168,8 @@ export function ownsOnlyImmutableAttributes(owner: Classifier): boolean {
 }
 
 /**
- * Everything about an event, a situation or a value is settled, so its
- * properties are too.
- *
- * An event is over, and a situation, insofar as it obtains, is fact-like: its
- * constituents and their properties are what it is, and altering them would
- * make it a different situation. A value is what its components are, so
- * altering one makes it a different value. So an attribute of any of these
- * holds the same value for as long as there is anything to hold it. The same
- * reasoning as `checkImmutableEndIsConst`, about the other half of what a
- * classifier declares.
+ * A derived attribute can read a changing relation, such as the set
+ * of reviewers of a past concert.
  */
 export function checkImmutableAttributeIsConst(attribute: Attribute, accept: ValidationAcceptor): void {
     const owner = attribute.$container;
@@ -186,7 +177,7 @@ export function checkImmutableAttributeIsConst(attribute: Attribute, accept: Val
         return;
     }
     const message = isClassDeclaration(owner)
-        ? `Nothing about an instance of "${owner.name}" changes, so neither does this. Mark it "const".`
+        ? `This intrinsic attribute of "${owner.name}" is fixed. Mark it "const".`
         : `"${owner.name}" classifies values, and a value with a different "${attribute.name}" is a different value, so this cannot change. Mark it "const".`;
     accept('warning', message, { node: attribute, property: 'name', code: 'immutable-attribute-not-const' });
 }

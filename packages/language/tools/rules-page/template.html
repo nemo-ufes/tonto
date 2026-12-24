@@ -372,17 +372,15 @@ with it.</p>
 
 <h3 class="tsub">What cannot change</h3>
 <p class="tlead">An association end is a property of the classifier at the <em>opposite</em> end, so in
-<code>event Wedding { -- [1] (venue) Place }</code> the property is <code>Wedding::venue</code>. Two things then fix a
-link, and both are read off what the model already says rather than declared separately. Neither is enforced as an
-error: the model is not contradictory, it has left <code>{const}</code> unwritten where its own natures settle the
-matter.</p>
+<code>event Concert { -- [0..1] (reviewer) Person }</code> the property is <code>Concert.reviewer</code>.
+Whether its value can change depends on what the association means.</p>
 
 <div class="cards">
 <div class="card">
-<h4>Immutable natures<span class="axis">any end that belongs to one</span></h4>
-<p class="const-why"><code>event</code>, <code>situation</code>, <code>abstract</code> &mdash; an event is over, and an abstract individual is outside time. Nothing about
-either changes afterward, the links they own included. A <b>process</b> is not among them: gaining parts over time is
-what a process does, so only the ends belonging to the events it has gained are fixed.</p>
+<h4>Event completion<span class="axis">the settling event</span></h4>
+<p class="const-why">A concert keeps its performers and a relay keeps its legs.
+Use <code>const</code> for these ends. A concert can change reviewers and a performer
+can take part in further concerts.</p>
 </div>
 <div class="card">
 <h4>Dependence<span class="axis">the target end</span></h4>
