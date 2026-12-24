@@ -327,6 +327,8 @@ subkind Adult specializes Person { limit: number }
     const adult = (formula: string) => ({ axioms: `context Adult { limit = 3 invariant claim: ${formula} }` });
 
     test.each(['age < 5', 'age < 5 and age > 3', 'some shoeSize and age < 5', '(age else shoeSize) < 5', 'active', 'not active',
+        'active = true', 'active = false', 'age = 3', 'age != 3', 'not (age = 3)',
+        '(no age and no shoeSize) or age = shoeSize', '(some age or some shoeSize) and age = shoeSize', 'some age and age = shoeSize',
         'age = shoeSize', 'age != shoeSize', '{age} = {shoeSize}', 'pet in Dog.instances', 'Dog(pet)', 'not Dog(pet)', 'owns(self, pet)',
         'idol.name in emails', 'pet.vet.name in emails', 'some idol or idol.name in emails', 'not (no age and age < 5)',
         // An application does not show that its argument is present.
@@ -337,8 +339,9 @@ subkind Adult specializes Person { limit: number }
     });
 
     test.each(['some age and age < 5', 'age < 5 and some age', 'no age or age < 5', 'not some age or age < 5', 'not (some age and age < 5)',
-        '(age else 0) < 5', '(age else shoeSize else 0) < 5', 'active else false', 'active = true', 'age = 3', 'age = {}',
-        '(no age and no shoeSize) or age = shoeSize', '(some age or some shoeSize) and age = shoeSize', 'some age and age = shoeSize',
+        '(age else 0) < 5', '(age else shoeSize else 0) < 5', 'active else false', 'some active and active = true', 'some age and age = 3',
+        'no age or age = 3', '3 in age', 'age = {}', 'age != {}',
+        'some age and some shoeSize and age = shoeSize',
         'some pet and Dog(pet)', 'pet subsets Dog.instances', 'no pet or owns(self, pet)', 'some idol.age and idol.name in emails',
         // Being a fan guarantees an idol, by the condition of Fan.
         'not Fan(self) or idol.name in emails', 'self in Fan.instances and idol.name in emails',
@@ -376,12 +379,14 @@ relator Membership {
 
     test('a default is a whole expression or in parentheses', async () => {
         for (const query of ['Bo.age else 3 < 5', '3 < Bo.age else 5', 'some Bo.age else 3', 'Bo.emails + Ana.emails else "none"',
+            '-Bo.age else 3', '#Bo.emails else 0', 'Bo.age else -3',
             // Either could be read as a condition with two cases.
             'Dog(Ana) implies Ana.active else true', 'Dog(Ana) iff Ana.active else true', 'Dog(Ana) implies Ana.active else true iff Dog(Bo)',
             'Ana.active else true implies Dog(Ana)', 'Ana.active else true iff Dog(Ana)']) {
             const { diagnostics } = await run({ queries: [query] });
             expect(diagnostics, query).toMatchObject([{ code: 'syntax-error', message: expect.stringContaining('in parentheses') }]);
         }
+        expect((await run({ queries: ['(-Bo.age) else 3', 'Ana.age else (-3)'] })).answers.map(a => a.result)).toEqual(['-4', '-3']);
         for (const formula of ['some age implies active else true', 'some age iff active else true']) {
             expect(await code(adult(formula)), formula).toBe('syntax-error');
         }

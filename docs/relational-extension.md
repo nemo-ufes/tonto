@@ -1154,7 +1154,7 @@ context CareProvider {
 
 | Form | Equivalent invariant |
 |---|---|
-| `unique a, b` in the context of `T` | `some a and some b implies one x: T \| x.a = a and x.b = b` |
+| `unique a, b` in the context of `T` | `some a and some b implies one x: T \| some x.a and x.a = a and some x.b and x.b = b` |
 | `disjoint a, b, c` | `no (a & b) and no (a & c) and no (b & c)` |
 | `acyclic e` | `not (self in e+)` |
 
@@ -1824,32 +1824,38 @@ The numeric domain and precision remain open (§13).
 
 **Boolean context.** A `boolean` value expression with upper bound at
 most one satisfies a formula precisely when its result contains `true`.
-An absent value therefore fails this test, but also fails equality with
-`false`. Where `closed` is optional, write `closed else false` or
-`closed = true`. A formula used to define a Boolean attribute supplies its truth
-value. A direct value expression preserves absence. For example,
+An absent value therefore fails this test, and also fails equality with
+`false` in a query. Where `closed` is optional, write `closed else false`,
+`some closed and closed = true`, or `true in closed`. A formula used to
+define a Boolean attribute supplies its truth value. A direct value
+expression preserves absence. For example,
 `late: boolean = some d in dueDate | d < returnedOn` yields false when
 `dueDate` is absent. Copying an absent optional Boolean attribute
 directly yields the empty set.
 
-**Absence.** Suppose `a` and `b` are optional numbers and both are absent.
+**Absence.** Suppose `a` and `b` are optional numbers (`[0..1]`) and
+`closed` is an optional Boolean, all absent. Evaluation yields the
+results below; in axioms, the checker enforces presence as in §8.4.3.
 
-| Expression | Result | Reason |
+| Expression | Value when absent | In axioms (§8.4.3) |
 |---|---|---|
-| `a = b` | True | Both sets are empty |
-| `a in b` | False | There is no value to be an element |
-| `a subsets b` | True | The empty set is a subset of every set |
-| `a < b` or `a >= b` | False for each | Ordering requires two values |
-| `not (a < b)` | True | Negation applies to the comparison result |
-| `a + b` | Empty set | Addition requires two numbers |
-| `#a` | Singleton containing zero | The set has no elements |
-| `one a` | False | The set has no elements |
-| `a else 0` | 0 | The default applies |
+| `a = 3`, `closed = true`, `closed = false` | False | Error (`operand-may-be-absent`) |
+| `a != 0`, `not (closed = true)` | True | Error (`operand-may-be-absent`) |
+| `a = b` (both absent) | True | Error (`operand-may-be-absent`) |
+| `a != b` (both absent) | False | Error (`operand-may-be-absent`) |
+| `a = {}` / `a != {}` | True / False | Allowed (explicit set test) |
+| `a < b` / `not (a < b)` | False / True | Error (`operand-may-be-absent`) |
+| `a in F` | False | Error (`operand-may-be-absent`) |
+| `a subsets F` | True | Allowed in invariants; warns in definitions (`inclusion-holds-when-empty`) |
+| `closed` (Boolean context) | False | Error (`operand-may-be-absent`) |
+| `a + b` | Empty set | Error (`operand-may-be-absent`) |
+| `#a` | Singleton `0` | Allowed |
+| `one a` | False | Allowed |
+| `a else 0` | `0` | Allowed |
 
-When only one side is absent, `a != 0` is true: the empty set differs from
-`{0}`. An axiom keeps that result and warns (§8.4.3). Both sides absent is
-the row above for `=`, so `a != b` is false, and the axiom is rejected
-because neither side is known to be present.
+Queries warn with `operand-may-be-absent` where an axiom errors and
+still evaluate using the table above. See
+[REL-40](design-decisions/relational-language.md#rel-40-symmetric-presence-for-equality-strict-else-and-empty-inclusion).
 
 **Membership and inclusion.** `in` asks whether one entity or value belongs to a
 set. `subsets` compares two sets.
@@ -2146,12 +2152,14 @@ and equality determines what the author asserts.
 
 The grammar below parses expressions before checking their result kinds.
 Use `expression` for `formula` and `setExpr` in §2.5, then enforce the
-expected kind. This lets parentheses group either a set or a predicate.
+expected kind. `condition` admits `defaulted` only for optional Boolean
+value expressions in Boolean context (such as `closed else false`), not
+for formulas. This lets parentheses group either a set or a predicate.
 
 ```ebnf
 expression    ::= biconditional | defaulted
 condition     ::= implication | defaulted
-defaulted     ::= prefix ("else" prefix)+
+defaulted     ::= path ("else" path)+
 localLet      ::= auxiliary "|" expression
 quantified    ::= ("all" | "some" | "no" | "one") domain ("," domain)* "|" expression
 domain        ::= name ("," name)* (":" qualifiedName | "in" sum)
@@ -3534,45 +3542,30 @@ raise the declared one, for example through a covering redefinition (§8.4.2).
 | A Boolean value used as a formula | It is present |
 | `x in F`, `x not in F` | `x` is present |
 | `C(x)`, `R(x, y)` | Every argument is present |
-| `E = F` and `E != F`, where both have a maximum of one | At least one of them is present |
+| `E = F` and `E != F`, where both have a maximum of one and neither is `{}` | Every operand is present |
 
-Sets need nothing. `staff subsets hospital.employees`, `#loans` and `some
-loans` are meaningful for an empty set, and so is an equality between
-sets that can have several values. An equality with one present side has a clear answer. For instance,
-`currency = "EUR"` is false without a currency.
+Sets need nothing. `staff subsets hospital.employees`, `#loans`, `some
+loans` and `dueOn = {}` are meaningful for an empty set, and so is an
+equality between sets that can have several values (such as
+`emails != {"a@b.com"}`).
 
-**Inequality and absence.** `currency != "EUR"` is accepted on the same
-rule, and so is `not (currency = "EUR")`. Without a currency both hold,
-because `{}` and `{"EUR"}` differ. The words suggest a comparison of
-values. Absence is not a value, and it satisfies the inequality. An
-invariant then holds for every loan that states no currency. A definition
-classifies those loans.
-
-Warn with `inequality-holds-when-absent`. Keep the result: the formula
-already means the weak reading. Requiring both sides would reject
-`currency = "EUR"` as well, which has one clear answer. Offer both
-readings below and apply neither. Each chooses whether absence is allowed.
+**Symmetric equality and inequality.** Under
+[REL-40](design-decisions/relational-language.md#rel-40-symmetric-presence-for-equality-strict-else-and-empty-inclusion),
+`currency = "EUR"`, `currency != "EUR"`, `not (currency = "EUR")`,
+`closed = false`, `closed = true` and `a.badgeNumber = b.badgeNumber`
+all follow the same rule: when both sides are single-valued (`max <= 1`)
+and neither is `{}`, both sides must be present in an axiom. Report
+`operand-may-be-absent` otherwise. In a query, warn and evaluate with
+the set semantics in §5.1.
 
 | Reading | Formula |
 |---|---|
-| There is a currency, and it is not EUR | `some currency and currency != "EUR"` |
-| If there is a currency, it is not EUR | `no currency or currency != "EUR"` |
+| There is a currency, and it is EUR / not EUR | `some currency and currency = "EUR"`, `some currency and currency != "EUR"` |
+| If there is a currency, it is not EUR | `no currency or currency != "EUR"` (or `some currency implies currency != "EUR"`) |
+| Single membership test (false when absent) | `"EUR" in currency` |
+| Explicit default | `(currency else "NONE") = "EUR"` |
 
-`some currency implies currency != "EUR"` is the second reading. Write
-the same two shapes for any other optional side, not only for a literal.
-Parenthesize the original comparison when it is not a single comparison.
-
-Do not warn when the presence analysis already establishes the optional
-side, including through another conjunct or through another disjunct
-being false. Either repair would otherwise warn about itself. Do not
-warn when both sides may be absent: that is `operand-may-be-absent`.
-The hole is one side known present, the other with minimum zero and
-maximum one. A multi-valued inequality such as `emails != {"a@b.com"}`
-compares sets and needs no warning. In a query, warn and still evaluate.
-In a definition, say that absence adds candidates to the extension. See
-[REL-38](design-decisions/relational-language.md#rel-38-absence-satisfies-an-inequality).
-
-**Membership.** Suppose a person has at most one `pet`. Neither
+**Membership and inclusion.** Suppose a person has at most one `pet`. Neither
 `Dog(pet)` nor `pet in Dog.instances` says whether the person must have a
 pet. An invariant with either would fail for a person without one, while
 `not Dog(pet)` would hold. The checker rejects both. To require a dog,
@@ -3581,10 +3574,14 @@ only an existing pet, write `pet subsets Dog.instances` or
 `all p in pet | Dog(p)`.
 
 Inclusion always holds for an empty set. For an end `pets` with several values,
-`pets subsets Dog.instances` holds for a person without pets. Write
-`some pets and pets subsets Dog.instances` to require at least one. This
-matters most in a definition. `role DogOwner specializes Person iff pets
-subsets Dog.instances` would include everyone who has no pets.
+`pets subsets Dog.instances` holds for a person without pets. In an
+invariant this is the standard universal reading ("every pet, if any, is a
+dog") and needs no warning. In a type or relation `iff` definition,
+however, `role DogOwner specializes Person iff pets subsets Dog.instances`
+silently classifies everyone who has no pets. Warn with
+`inclusion-holds-when-empty` when `E subsets F` inside a definition has
+an unguarded left side that may be empty (`min = 0`), and offer
+`some E and …` and `no E or …` (`batchSafe: false`).
 
 **What shows that a value is present.** A path from a given entity is
 present if every step has a positive minimum, or if a test establishes it.
@@ -3676,7 +3673,7 @@ in a history a path can reach an entity that has left the type that
 declares the attribute (§9.6). Evaluation then follows §5.1 and also
 reports any bound that applies. See
 [REL-29](design-decisions/relational-language.md#rel-29-an-operand-must-be-present) and
-[REL-38](design-decisions/relational-language.md#rel-38-absence-satisfies-an-inequality).
+[REL-40](design-decisions/relational-language.md#rel-40-symmetric-presence-for-equality-strict-else-and-empty-inclusion).
 
 ### 8.5 Closure validation
 
@@ -3725,7 +3722,7 @@ mandatory.
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
 | `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. |
 | `operand-may-be-absent` | error, or warning in a query | An operation on single values has an operand that may be absent, or a division whose divisor may be zero (§8.4.3) | Identify the optional step and what the result would be without a value. Offer `all x in E`, `some x in E`, a test and `else`. If the attribute is declared in the same ontology, also offer `[1]`. Mark all of them `batchSafe: false`. |
-| `inequality-holds-when-absent` | warning | `!=`, or `not` applied to `=`, where both sides have a maximum of one, exactly one may be absent, and no guard establishes it (§8.4.3) | Name the optional side. Say absence satisfies the inequality. In a definition, say absence adds candidates. Offer the conjunctive and the disjunctive readings, `batchSafe: false`. The same warning in a query; still evaluate. |
+| `inclusion-holds-when-empty` | warning | `E subsets F` inside a type or relation `iff` definition where `E` may be empty (`min = 0`) and no guard establishes it (§8.4.3) | Name the left side. Say an empty set satisfies inclusion and adds candidates to the definition. Offer `some E and …` and `no E or …`, `batchSafe: false`. |
 | `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else`, an optional attribute and, within the same ontology, a mandatory step. Mark all of them `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
 | `multiplicity-on-next-line` | warning | The multiplicity of an attribute begins the next line and relation notation follows it (§5.3) | Show both readings. Offer `[1]` on the attribute, which leaves the bracket to the association, and moving the bracket up. Mark both `batchSafe: false`. |
@@ -4611,13 +4608,14 @@ models separately from the proposed syntax.
 | `runners = legs.runner` with `runners` declared `[1..*]` and `legs` `[*]` | `definition-multiplicity-narrower`. An association keeps the hint |
 | An optional general end that a covering redefinition makes effectively `[1]` | Counts as present |
 | `a.badgeNumber = b.badgeNumber`, both optional | `operand-may-be-absent`. Accept either form in §8.4.3 |
-| `currency = "EUR"` and `currency != "EUR"` with an optional currency | Accepted. False and true without a currency. `!=` also warns with `inequality-holds-when-absent` |
-| `not (currency = "EUR")` with an optional currency | The same warning. True without a currency |
-| `some currency and currency != "EUR"`, `no currency or currency != "EUR"` | Accepted. No warning. False and true without a currency |
-| `currency != "EUR" or no currency` | No warning. The disjunct establishes presence |
+| `currency = "EUR"`, `currency != "EUR"`, `not (currency = "EUR")` and `closed = false` with optional attributes | `operand-may-be-absent` in axioms. In queries, warning and false, true, true, false respectively |
+| `some currency and currency != "EUR"`, `no currency or currency != "EUR"`, `some currency and currency = "EUR"`, `"EUR" in currency` | Accepted. No warning |
+| `currency != "EUR" or no currency` | Accepted. No warning. The disjunct establishes presence |
 | `emails != {"a@b.com"}` with `emails` `[*]` | Accepted. No warning |
-| `currency != "EUR"` in a query | The warning, and true without a currency |
-| `role NonEuro specializes Account iff currency != "EUR"` | The warning says absence adds candidates |
+| `currency = {}` and `currency != {}` with an optional currency | Accepted. Explicit set tests |
+| `role DogOwner specializes Person iff pets subsets Dog.instances` with `pets` `[*]` | `inclusion-holds-when-empty` warning. Silent with `some pets and` or `no pets or`, and silent in an invariant |
+| `-shippingCost else 0`, `#items else 0`, `a else -b` | Syntax error. Offer parentheses around the unary expression |
+| `(-shippingCost) else 0`, `a else (-1)` | Accepted |
 | `builtOn <= loan.startedOn` in `BorrowedBike` (§2.5.1) | Accepted from the condition `some loan`. In `context Bicycle`, `operand-may-be-absent` |
 | A role with a mandatory end `employment` and the condition `employment.salary > 1000` | `operand-may-be-absent`. A candidate need not have an employment |
 | `cost / units > 3`, both mandatory | `operand-may-be-absent`, since `units` may be zero. Prefixing `units > 0 implies` is accepted |

@@ -75,7 +75,7 @@ describe('a value paired with itself (relational-extension §6)', () => {
         for (const formula of ['a != b', 'a != b and a.badge = b.badge and some a.badge and some b.badge', 'not (a = b) and (knows(a, b) and knows(b, a))']) {
             expect(await inCase(`one a, b in staff | ${formula}`), formula).toEqual(['one-counts-ordered-pairs']);
         }
-        for (const formula of ['a != b and a.reportsTo = b', 'a != b and knows(a, b)']) {
+        for (const formula of ['a != b and some a.reportsTo and a.reportsTo = b', 'a != b and knows(a, b)']) {
             expect(await inCase(`one a, b in staff | ${formula}`), formula).toEqual([]);
         }
     });
@@ -97,41 +97,55 @@ test('an inequality with a third value tells the two apart', async () => {
     expect(await inCase('one a, b in staff | a != b and a.licenseNumber != b.licenseNumber')).toContain('one-counts-ordered-pairs');
 });
 
-describe('absence and inequality (relational-extension §8.4.3)', () => {
-    const warning = ['inequality-holds-when-absent'];
+describe('symmetric equality, inequality, and empty inclusion (relational-extension §8.4.3)', () => {
+    const absent = ['operand-may-be-absent'];
+    const inclusion = ['inclusion-holds-when-empty'];
 
-    test.each(['currency != "EUR"', 'not (currency = "EUR")', '"EUR" != currency', 'closed != opened',
-        'currency != "EUR" or currency = "USD"', 'let c = currency | c != "EUR"'])('%s', async formula => {
-        expect(await inAccount(formula)).toEqual(warning);
+    test.each(['currency = "EUR"', 'currency != "EUR"', 'not (currency = "EUR")', '"EUR" != currency', 'closed != opened',
+        'currency != "EUR" or currency = "USD"', 'let c = currency | c != "EUR"'])('requires presence for %s', async formula => {
+        const { diagnostics } = await evaluateState({ ontology: model + `context Account { invariant: ${formula} }`, state: 'state S of clinic {}' });
+        expect(diagnostics.map(d => d.code)).toEqual(absent);
     });
 
-    test.each(['currency = "EUR" or no currency', 'some currency and currency != "EUR"', 'no currency or currency != "EUR"', 'currency != "EUR" or no currency',
-        'some currency implies currency != "EUR"', 'all c in currency | c != "EUR"', 'subtotal != 3', 'some closed and closed != opened'])('nothing for %s', async formula => {
+    test.each(['currency = "EUR" or no currency', 'some currency and currency != "EUR"', 'some currency and currency = "EUR"',
+        'no currency or currency != "EUR"', 'currency != "EUR" or no currency', 'some currency implies currency != "EUR"',
+        'all c in currency | c != "EUR"', 'subtotal != 3', 'some closed and closed != opened', 'currency = {}', 'currency != {}',
+        '"EUR" in currency'])('nothing for %s', async formula => {
         expect(await inAccount(formula)).toEqual([]);
     });
 
-    test('sets, and one side that is known where the other is not', async () => {
+    test('sets remain allowed, while single-valued equality needs both sides', async () => {
         expect(await codes('context Person { invariant: emails != {"a@b.com"} }')).toEqual([]);
         const either = 'some a.badge or some b.badge';
-        expect(await codes(`invariant: all a: Person | all b: Person | (${either}) implies a.badge != b.badge`)).toEqual([]);
+        const result = await evaluateState({ ontology: model + `invariant: all a: Person | all b: Person | (${either}) implies a.badge != b.badge`,
+            state: 'state S of clinic {}' });
+        expect(result.diagnostics.map(d => d.code)).toEqual(absent);
     });
 
-    test('a definition gains candidates, and a query still gets its answer', async () => {
-        const { found } = await evaluate('phase NonEuro specializes Account iff currency != "EUR"');
-        expect(found).toMatchObject([{ code: 'inequality-holds-when-absent',
-            message: 'currency may be absent, because Account.currency is [0..1]. The inequality holds then, which adds whatever has no value to NonEuro. ' +
-                'Write "some currency and …" to require a value, or "no currency or …" to say that there need not be one.' }]);
+    test('a query warns and still evaluates with set semantics', async () => {
         const account = ' individual a instanceOf Account { subtotal = 1 opened = date "2020-01-01" } ';
         const asked = await evaluate('', ['a.currency != "EUR"', 'a.currency = "EUR"'], account);
         expect(asked.answers).toEqual(['true', 'false']);
-        expect(asked.found.map(d => d.code)).toEqual(warning);
+        expect(asked.found.map(d => d.code)).toEqual(['operand-may-be-absent', 'operand-may-be-absent']);
     });
 
     test('a "let" depends on where it is used', async () => {
         const foreign = 'let foreign(a: Account) iff a.currency != "EUR"\n';
         expect(await codes(foreign)).toEqual([]);
-        expect(await codes(foreign + 'context Account { invariant: foreign(self) }')).toEqual(warning);
+        const used = await evaluateState({ ontology: model + foreign + 'context Account { invariant: foreign(self) }', state: 'state S of clinic {}' });
+        expect(used.diagnostics.map(d => d.code)).toEqual(absent);
         expect(await codes(foreign + 'context Account { invariant: some currency implies foreign(self) }')).toEqual([]);
+    });
+
+    test('inclusion on an empty-possible left side warns in definitions only', async () => {
+        expect(await codes('context Person { invariant: emails subsets {"a@b.com"} }')).toEqual([]);
+        const { found } = await evaluate('role Tagged specializes Person iff emails subsets {"a@b.com"}');
+        expect(found).toMatchObject([{ code: 'inclusion-holds-when-empty',
+            message: 'emails may be empty, because Person.emails is [*]. The inclusion holds then, which adds whatever has no value to Tagged. ' +
+                'Write "some emails and …" to require a value, or "no emails or …" to say that there need not be one.' }]);
+        expect(await codes('role Tagged specializes Person iff some emails and emails subsets {"a@b.com"}')).toEqual([]);
+        expect(await codes('role Tagged specializes Person iff no emails or emails subsets {"a@b.com"}')).toEqual([]);
+        expect(found.map(d => d.code)).toEqual(inclusion);
     });
 });
 
@@ -251,7 +265,9 @@ describe('axioms checked without a state', () => {
         };
         expect(await check('axioms A of clinic context Case { invariant: all a, b in staff | knows(a, b) }')).toEqual(['quantifier-includes-diagonal']);
         expect(await check('axioms A of clinic context Account { invariant: currency != "EUR" invariant other: some subtotal }'))
-            .toEqual(['inequality-holds-when-absent', 'presence-test-redundant']);
+            .toEqual(['operand-may-be-absent']);
+        expect(await check('axioms A of clinic context Account { invariant: some currency and currency != "EUR" invariant other: some subtotal }'))
+            .toEqual(['presence-test-redundant']);
         expect(await check('axioms A of clinic context Case { invariant: #staff > 3 }')).toEqual([]);
         const phases = model + 'phase Low specializes Account phase High specializes Account disjoint genset Level { general Account specifics Low, High }';
         expect((await checkAxioms({ ontology: phases, axioms: 'axioms A of clinic Low iff subtotal < 5 High iff subtotal > 3' })).diagnostics.map(d => d.code))

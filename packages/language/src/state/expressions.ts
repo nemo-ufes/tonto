@@ -134,16 +134,11 @@ export interface Guarantees { whenTrue: Set<string>; whenFalse: Set<string> }
 const classified = (path: string, type: string) => `${path}: ${type}`;
 const isVariable = (path: string) => !/[.[]/.test(path) && (path === 'self' || path.startsWith('?'));
 
-const either = (a: string, b: string) => [a, b].sort().join(' | ');
 const union = (a: Set<string>, b: Set<string>) => new Set([...a, ...b]);
 
-// One of two formulas holds. What both guarantee is certain, and a pair of
-// separate guarantees leaves at least one of the two values present.
+// One of two formulas holds. Keep only guarantees established by both.
 function alternatives(a: Set<string>, b: Set<string>): Set<string> {
-    const result = new Set([...a].filter(x => b.has(x)));
-    const one = (x: string) => !/[|:]/.test(x);
-    for (const x of a) for (const y of b) if (x !== y && one(x) && one(y)) result.add(either(x, y));
-    return result;
+    return new Set([...a].filter(x => b.has(x)));
 }
 
 /** An expression to be read in the scope where it was written. */
@@ -508,13 +503,13 @@ function checkPresence({ at, op, args: [tested] }: Expression, value: Values, sc
         `${value.given ? `, because ${value.given}` : ''}. ${op === 'else' ? 'The default never applies.' : `The test with "${op}" is always ${op === 'some'}.`}`);
 }
 
-/** Absence is not a value, and it satisfies an inequality (relational-extension.md, 8.4.3). */
-function checkInequality(at: Location, left: Values, right: Values, { notify, defines }: Report): void {
-    const { path, lack } = left.lack ? left : right;
-    if (!notify || !lack || left.lack && right.lack) return;
-    const optional = spoken(path) ?? 'the optional side';
-    notify('warning', at, 'inequality-holds-when-absent', `${path ? optional : 'One side'} may be absent, because ${lack.reason}. The inequality holds then` +
-        `${defines ? `, which adds whatever has no value to ${defines}` : ''}. ` +
+/** An empty set is included in every set, which adds candidates to a definition (relational-extension.md, 8.4.3). */
+function checkInclusion(at: Location, left: Values, { notify, defines }: Report): void {
+    const { path, lack } = left;
+    if (!notify || !defines || !lack || left.kind === 'empty') return;
+    const optional = spoken(path) ?? 'the left side';
+    notify('warning', at, 'inclusion-holds-when-empty', `${path ? optional : 'The left side'} may be empty, because ${lack.reason}. ` +
+        `The inclusion holds then, which adds whatever has no value to ${defines}. ` +
         `Write "some ${optional} and …" to require a value, or "no ${optional} or …" to say that there need not be one.`);
 }
 
@@ -550,7 +545,6 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const expansion = op === 'atom' ? local : call(expr, scope);
         if (expansion) return evaluate(expansion.body, expansion.scope, present, only('warning', report));
     }
-    if (op === 'not' && expr.args[0].op === '=') return evaluate({ ...expr.args[0], op: '!=', name: '=' }, scope, present, report);
     const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0] : undefined;
     const literal = head && isFree(head, scope) ? scope.literal(at, head.name!, name!) : undefined;
     if (literal) return literal;
@@ -621,13 +615,11 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const included = a.every(value => right.items.has(value));
         const equal = included && a.length === b.length;
         // `{}` is written to say that there is no value.
-        const compared = op !== 'subsets' && left.kind !== 'empty' && right.kind !== 'empty' && left.single && right.single;
-        if (compared && left.lack && right.lack && !(left.path && right.path && present.has(either(left.path, right.path)))) {
-            report(at, 'operand-may-be-absent', `Both sides of "${name ?? op}" may be absent, because ${left.lack.reason}` +
-                `${left.lack.reason === right.lack.reason ? '' : ` and ${right.lack.reason}`}. ` +
-                'Two absent values are equal. Add "some … and" to exclude that, or "(no … and no …) or" to include it.');
+        if (op !== 'subsets' && left.kind !== 'empty' && right.kind !== 'empty' && left.single && right.single) {
+            requirePresent(at, `The left side of "${op}"`, left, report);
+            requirePresent(at, `The right side of "${op}"`, right, report);
         }
-        if (compared && op === '!=') checkInequality(at, left, right, report);
+        if (op === 'subsets') checkInclusion(at, left, report);
         return op === 'subsets' ? included : op === '=' ? equal : !equal;
     }
     if (['>', '<', '>=', '<='].includes(op)) {

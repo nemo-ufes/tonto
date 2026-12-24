@@ -334,8 +334,10 @@ tools use the structural language.
   `some items implies total / #items > 1`. In the equation of a mandatory
   attribute it is accepted, and `multiplicity-violated` reports each
   division by zero. `presence-test-redundant` points out a test that always
-  has the same answer. `inequality-holds-when-absent` warns that
-  `currency != "EUR"` holds without a currency.
+  has the same answer. `inclusion-holds-when-empty` warns that
+  `pets subsets Dog.instances` in a definition holds when `pets` is empty.
+  Single-valued `=` and `!=` require both sides to be present unless
+  compared with `{}`.
 - `all a, b in staff | …` also tests each member with itself, which
   [a hint](../../relational-extension.md#6-typed-comprehension-and-quantification)
   points out for `all`, `no` and `one`.
