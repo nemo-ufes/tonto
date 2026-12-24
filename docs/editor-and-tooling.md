@@ -35,6 +35,71 @@ between its package-level and class-body forms, and split a one-file ontology
 into an ontology file and package. The two written forms of a relation keep
 the same meaning when moved.
 
+## Standalone axioms and states (preview)
+
+Open a folder containing `fleet.tonto`.
+
+```tonto
+ontology fleet
+kind Bicycle { serial: string }
+```
+
+In `inventory.axioms`, require different bicycles to have different serial numbers.
+
+```tonto
+axioms inventory of fleet
+context Bicycle { unique serial }
+```
+
+The editor can check this file on its own. Try changing `serial` to
+`serialNumber`. The reference fails even before a bicycle has been
+declared. Restore `serial` and use **Go to Definition** to find its
+declaration. Completion and hover also use the workspace model.
+
+Now open `Monday.state`.
+
+```tonto
+state Monday of fleet {
+    individual Blue instanceOf Bicycle { serial = "A37" }
+    individual Red instanceOf Bicycle { serial = "A37" }
+}
+```
+
+1. Run **Tonto: Evaluate State**. With no axioms selected, the state
+   satisfies the structural model. Both bicycles have a serial number.
+2. Run **Tonto: Select Axiom Files...** and choose `inventory.axioms`.
+   Evaluate again. In **Problems**, the violation at `unique serial`
+   names Blue, Red and the shared value.
+3. Give Red a different serial number and evaluate again. There is no
+   need to save first.
+
+The selection applies to states of `fleet` in this workspace folder.
+The command writes the following VS Code setting.
+
+```json
+{
+    "tonto.axioms": { "fleet": ["inventory.axioms"] }
+}
+```
+
+Paths are relative to the folder. Selected files are checked together,
+including duplicate definitions. Each file keeps its own `let` bindings.
+An unselected axiom file with a header is checked on its own. A selected
+file can omit its header. If present, the header must agree with the
+selection. The ontology name must identify one authored ontology in the
+workspace. Packages and imports follow that ontology's declarations.
+
+Editing checks the syntax, references and types in open documents and
+their selected axioms. Run **Evaluate State** to check completeness,
+multiplicities and the truth of invariants against one population.
+Reevaluate after edits. State-local classifiers are private to that
+state. Structural `.tonto` files keep their existing grammar.
+
+The language server handles these buffers through `tonto/standalone`
+and `tonto/standaloneSymbols`. Hosts using the language package can call
+`checkAxioms({ ontology, axioms })` without supplying a state. The same
+[preview limits](examples/fleet/README.md#scope-of-the-preview) apply.
+
 ## What validation sees
 
 Some checks need incoming relations. Whether a role has a founding relator,

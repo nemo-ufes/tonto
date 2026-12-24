@@ -39,7 +39,8 @@ Worker iff some (employments + contracts)
 The examples use proposed syntax and omit surrounding declarations
 where possible. The [fleet](examples/fleet/README.md) and
 [transport](examples/transport/README.md) examples evaluate
-a subset of the expressions with `tonto evaluate`. The ordinary Tonto
+a subset of the expressions with `tonto evaluate`. The [VS Code preview](editor-and-tooling.md#standalone-axioms-and-states-preview)
+checks standalone documents against a structural ontology. The ordinary Tonto
 parser supports `derivedFrom` and the old attribute flag.
 
 | To find | Sections |
@@ -4709,6 +4710,8 @@ models separately from the proposed syntax.
 
 **Priority for the initial implementation.** Check multi-level typing and
 evaluation together, without requiring numerical ontological orders.
+See [what can be checked without a population](examples/transport/README.md#what-can-we-check-without-a-population)
+for the distinction between applying a classifier and navigating through its base.
 Defer only the parts of these tests that require explicit orderlessness
 until the structural language supports it (§3.1).
 Use a state in which a car `c` instantiates `Corolla`, `Corolla`
@@ -4930,8 +4933,7 @@ sections apply until these questions are resolved.
 |---|---|
 | Explicit possibilities (deferred) | How should [`possibility`](ontological-commitments.md#deferred-extension) fit future history and transition axioms? [VER-10](design-decisions/verification.md#ver-10-top-level-possibility-commitments) limits the proposed form to closed formulas at the top level. |
 | Inferring change constraints | Which further proofs of `const` or `addOnly` can a checker recognize for filtered paths and changing candidate domains (§§2.11, 8.7)? Consider [withdrawal of approval](cambridge-properties.md). |
-| Standalone documents | How should a host persist the association with a structural model? A document can name its ontology in a header (§2.5.2). File extensions, discovery and imports made by the document itself are deferred. |
-| **Multi-level modeling — priority follow-up** | Review §11.5 for cases where natures and specialization alone leave a navigation or application undecided. |
+| Standalone documents | How should a host persist the association with a structural model? A document can name its ontology in a header (§2.5.2). The VS Code preview uses `.axioms` and explicit folder settings. A portable convention for discovery and any imports made by the document itself remain open. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Intended anti-pattern situations | How should an author record that a situation reported by an anti-pattern check is intended (§2.10.1)? |

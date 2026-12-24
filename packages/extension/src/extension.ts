@@ -8,6 +8,7 @@ import { registerLanguageModelTools } from './language-model-tools.js';
 import { registerNewPackage } from './new-package.js';
 import { registerOnboarding } from './onboarding.js';
 import { registerPatternInsertion } from './pattern-insertion.js';
+import { registerStandalone } from './standalone.js';
 import { registerPublication } from './publication.js';
 
 let client: LanguageClient | undefined;
@@ -20,6 +21,7 @@ export function activate(context: ExtensionContext): void {
     registerLanguageModelTools(context);
     client = startLanguageClient(context);
     registerPublication(context, client);
+    registerStandalone(context, client);
 }
 
 export async function deactivate(): Promise<void> {

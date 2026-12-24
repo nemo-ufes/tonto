@@ -110,6 +110,59 @@ describe('the tonto extension in VS Code', () => {
         assert.equal(document.isDirty, false);
     });
 
+    it('checks standalone files, navigates to the live ontology and evaluates only selected axioms', async () => {
+        const axioms = vscode.Uri.file(path.join(workspace, 'staff.axioms'));
+        const state = vscode.Uri.file(path.join(workspace, 'Today.state'));
+        writeFileSync(axioms.fsPath, 'axioms staff of hiring\ninvariant staffed: some Missing.instances\n');
+        writeFileSync(state.fsPath, 'state Today of hiring {}\n');
+        const has = code => vscode.languages.getDiagnostics(axioms).some(d => codeOf(d) === code);
+        const docs = await Promise.all([axioms, state].map(uri => vscode.workspace.openTextDocument(uri)));
+        assert.deepEqual(docs.map(d => d.languageId), ['tonto-axioms', 'tonto-state']);
+        await vscode.window.showTextDocument(docs[0], { preview: false });
+        await eventually(() => has('navigation-end-unresolved'), 15000, 'unknown class in a standalone invariant');
+        const structural = await vscode.workspace.openTextDocument(hiring);
+        const add = new vscode.WorkspaceEdit();
+        add.insert(hiring, new vscode.Position(structural.lineCount, 0), 'kind Missing\n');
+        await vscode.workspace.applyEdit(add);
+        await eventually(() => !has('navigation-end-unresolved'), 15000, 'unsaved ontology declaration');
+        await vscode.window.showTextDocument(structural);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        await eventually(() => has('navigation-end-unresolved'), 15000, 'reverted ontology declaration');
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(axioms, docs[0].getWordRangeAtPosition(new vscode.Position(1, 26)), 'Person');
+        await vscode.workspace.applyEdit(edit);
+        await eventually(() => !has('navigation-end-unresolved'), 15000, 'recheck of the unsaved axiom');
+        const pos = new vscode.Position(1, 26);
+        const defs = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', axioms, pos);
+        assert.ok(defs.some(d => d.uri.toString() === hiring.toString()));
+        const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', axioms, pos);
+        assert.ok(hovers.some(h => h.contents.some(c => c.value?.includes('kind Person'))));
+        const choices = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', axioms, pos);
+        assert.ok(choices.items.some(item => item.label === 'Person'));
+        await vscode.window.showTextDocument(docs[1]);
+        assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true);
+        const config = vscode.workspace.getConfiguration('tonto', state);
+        await config.update('axioms', { hiring: ['staff.axioms'] }, vscode.ConfigurationTarget.WorkspaceFolder);
+        assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), false);
+        await eventually(() => has('invariant-violated'), 15000, 'state violation at the selected axiom');
+        const draft = vscode.Uri.file(path.join(workspace, 'draft.axioms'));
+        writeFileSync(draft.fsPath, 'axioms draft of elsewhere\n');
+        await vscode.workspace.openTextDocument(draft);
+        await eventually(() => vscode.languages.getDiagnostics(draft).some(d => codeOf(d) === 'unknown-ontology'),
+            15000, 'recheck after opening another document');
+        assert.ok(has('invariant-violated'));
+        const person = new vscode.WorkspaceEdit();
+        person.insert(state, new vscode.Position(0, 23), ' individual Ana instanceOf Person ');
+        await vscode.workspace.applyEdit(person);
+        await eventually(() => !has('invariant-violated'), 15000, 'discard of the previous evaluation after an edit');
+        await vscode.window.showTextDocument(docs[1]);
+        assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        await config.update('axioms', undefined, vscode.ConfigurationTarget.WorkspaceFolder);
+        await vscode.window.showTextDocument(docs[0]);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+    });
+
     describe('setting up Codex and Claude', () => {
         before(async () => {
             await vscode.commands.executeCommand('tonto.addAgentInstructions');

@@ -225,8 +225,11 @@ standalone state and the axiom files you select. With `--at`, a simulator
 history supplies the population. Use structural Tonto for a modular
 ontology and its dependencies. Supply the selected ontology's axioms
 separately. The evaluator does not discover axiom files for imports.
-Only `evaluate` reads the proposed syntax. The editor, `check` and the
-publication tools still use the structural language.
+The [VS Code preview](../../editor-and-tooling.md#standalone-axioms-and-states-preview)
+checks standalone `.axioms` and `.state` files against a structural
+`.tonto` ontology. The examples with embedded syntax in `.ontology`
+files still require `evaluate`. The `check` command and the publication
+tools use the structural language.
 
 - Use local names, named individuals, state-local classifier
   headers, ordinary links and exact member facts. The preview checks

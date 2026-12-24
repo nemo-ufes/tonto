@@ -3,8 +3,9 @@ import { NodeFileSystem } from 'langium/node';
 import { createConnection, ProposedFeatures } from 'vscode-languageserver/node';
 import { createTontoServices } from './tonto-module.js';
 import { publicationWorkspace } from './publication/workspace.js';
-import { URI } from 'langium';
+import { DocumentState, URI } from 'langium';
 import { authoredOntologies, newPackageEdit } from './lsp/ontology-actions.js';
+import { standaloneSymbols, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 
 const connection = createConnection(ProposedFeatures.all);
 
@@ -51,5 +52,15 @@ connection.onRequest('tonto/newPackage', (params: { ontology: string; name: stri
         if (!document) return { problem: 'That ontology file is not loaded.' };
         return newPackageEdit(document, params.name, params.folder, publicationWorkspace(shared), uri => documents.hasDocument(uri));
     }));
+
+// The standalone grammars share the linked ontology, but have no place
+// in the structural index, even temporarily while an editor is typing.
+connection.onRequest('tonto/standalone', (request: StandaloneRequest) =>
+    shared.workspace.WorkspaceLock.read(() => validateStandalone(publicationWorkspace(shared), request)));
+connection.onRequest('tonto/standaloneSymbols', (request: StandaloneRequest & { offset: number }) =>
+    shared.workspace.WorkspaceLock.read(() => standaloneSymbols(publicationWorkspace(shared), request)));
+shared.workspace.DocumentBuilder.onBuildPhase(DocumentState.Validated, () => {
+    void connection.sendNotification('tonto/structureChanged');
+});
 
 startLanguageServer(shared);

@@ -49,10 +49,36 @@
                     "light": "./media/tonto-file.svg",
                     "dark": "./media/tonto-file.svg"
                 }
+            },
+            {
+                "id": "tonto-axioms",
+                "aliases": [
+                    "Tonto Axioms"
+                ],
+                "extensions": [
+                    ".axioms"
+                ],
+                "configuration": "./language-configuration.json"
+            },
+            {
+                "id": "tonto-state",
+                "aliases": [
+                    "Tonto State"
+                ],
+                "extensions": [
+                    ".state"
+                ],
+                "configuration": "./language-configuration.json"
             }
         ],
         "configurationDefaults": {
             "[tonto]": {
+                "editor.wordBasedSuggestions": "off"
+            },
+            "[tonto-axioms]": {
+                "editor.wordBasedSuggestions": "off"
+            },
+            "[tonto-state]": {
                 "editor.wordBasedSuggestions": "off"
             }
         },
@@ -61,6 +87,16 @@
                 "language": "tonto",
                 "scopeName": "source.tonto",
                 "path": "./syntaxes/tonto.tmLanguage.json"
+            },
+            {
+                "language": "tonto-axioms",
+                "scopeName": "source.tonto-axioms",
+                "path": "./syntaxes/tonto-axioms.tmLanguage.json"
+            },
+            {
+                "language": "tonto-state",
+                "scopeName": "source.tonto-state",
+                "path": "./syntaxes/tonto-state.tmLanguage.json"
             }
         ],
         "commands": [
@@ -122,6 +158,16 @@
             {
                 "command": "tonto.exportOwlSnapshot",
                 "title": "Export to Plain OWL with Snapshot Layer...",
+                "category": "Tonto"
+            },
+            {
+                "command": "tonto.selectAxioms",
+                "title": "Select Axiom Files...",
+                "category": "Tonto"
+            },
+            {
+                "command": "tonto.evaluateState",
+                "title": "Evaluate State",
                 "category": "Tonto"
             }
         ],
@@ -775,6 +821,14 @@
                 {
                     "command": "tonto.exportOwlSnapshot",
                     "when": "workspaceFolderCount > 0"
+                },
+                {
+                    "command": "tonto.selectAxioms",
+                    "when": "editorLangId == tonto-state || editorLangId == tonto-axioms"
+                },
+                {
+                    "command": "tonto.evaluateState",
+                    "when": "editorLangId == tonto-state"
                 }
             ],
             "editor/context": [
@@ -832,6 +886,19 @@
                     "type": "boolean",
                     "default": true,
                     "markdownDescription": "When **New Ontology...** creates an ontology in a folder that has no agent setup, also set up Codex and Claude there: the tonto block in `AGENTS.md`, `CLAUDE.md`, the tonto MCP server in `.mcp.json` and `.codex/config.toml`, and Claude Code's hook that validates each edit in `.claude/settings.json`. A folder already set up is left as it is. Turn off if you do not use coding agents."
+                },
+                "tonto.axioms": {
+                    "type": "object",
+                    "scope": "resource",
+                    "default": {},
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "uniqueItems": true
+                    },
+                    "markdownDescription": "Axiom files selected per ontology, relative to the workspace folder. Use **Tonto: Select Axiom Files...** to choose them."
                 }
             }
         }

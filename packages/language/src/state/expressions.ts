@@ -143,6 +143,7 @@ export interface Scope {
     atom(at: Location, name: string): Values;
     navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
     predicate(at: Location, name: string, args: Values[]): boolean;
+    checkLevel(at: Location, name: string, argument: Values, types: Iterable<string>): void;
     receiver(type: string, at?: Location): Receiver;
     /** The instances of a type that a variable ranges over. */
     extension(at: Location, type: string): Values;
@@ -272,11 +273,17 @@ export function guarantees(expr: Expression, names: Scope): Guarantees {
 
 type Facts = ReadonlySet<string>;
 
-function classify(value: Values, facts: Facts, scope: Scope): Values {
+function classify(value: Values, facts: Facts, scope: Scope, at?: Location): Values {
     if (!value.path || !isVariable(value.path)) return value;
     const start = classified(value.path, '');
     const types = [...facts].filter(f => f.startsWith(start)).map(f => f.slice(start.length));
-    return types.reduce((v, type) => ({ ...v, alternatives: intersection(v.alternatives, [scope.receiver(type)]) }), value);
+    // Check the branch even when a guard is false, but without reading
+    // an electric vehicle's attributes on a diesel truck (§8.2.4).
+    const refined = types.reduce((v, type) => ({ ...v, alternatives: intersection(v.alternatives, [scope.receiver(type)]) }), value);
+    if (at && value.items.size && types.some(type => !scope.predicate(at, type, [value]))) {
+        return { ...refined, items: new Set() };
+    }
+    return refined;
 }
 
 interface Assignment { scope: Scope; facts: Facts; element: Values; exists: boolean }
@@ -387,6 +394,7 @@ function select(expr: Expression, scope: Scope, facts: Facts, report: Report): V
         const { has, receivers } = classifierNamed(at, name, scope, facts, report);
         if (values.kind === 'empty') return values;
         if (values.kind !== 'entity') mismatch(at, `${name} selects entities.`);
+        for (const { types } of receivers) scope.checkLevel(at, name, values, types);
         result = { ...values, items: new Set([...values.items].filter(has)), alternatives: intersection(values.alternatives, receivers) };
     }
     const lack = { reason: result.lack && !result.lack.contingent ? result.lack.reason : `[${name}] may select nothing`, contingent: true };
@@ -396,11 +404,11 @@ function select(expr: Expression, scope: Scope, facts: Facts, report: Report): V
 /** A type, or a variable whose values are types. */
 function classifierNamed(at: Location, name: string, scope: Scope, facts: Facts, report: Report) {
     if (!scope.isBound(name)) {
-        const { types, bases } = scope.receiver(name, at);
+        const receiver = scope.receiver(name, at);
         const test = (items: string[]) => scope.predicate(at, name, [values('entity', items, [{ types: new Set() }], true)]);
         // Resolve the type even where there is nothing to select.
         test([]);
-        return { has: (x: string) => test([x]), receivers: [{ types, bases }] };
+        return { has: (x: string) => test([x]), receivers: [receiver] };
     }
     const classifier = collection(at, evaluate({ at, op: 'atom', name, args: [] }, scope, facts, report));
     if (!classifier.single) fail(at, 'operand-may-be-multivalued', `${name} must stand for a single type.`);
@@ -441,7 +449,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         if (expansion) return evaluate(expansion.body, expansion.scope, present, report);
     }
     const args = expr.args.map(arg => evaluate(arg, scope, present, report));
-    if (op === 'atom') return known(classify(scope.atom(at, name!), present, scope));
+    if (op === 'atom') return known(classify(scope.atom(at, name!), present, scope, at));
     if (op === 'not') return !formula(at, args[0], report);
     const sets = args.map(arg => collection(at, arg));
     const [left, right] = sets;
@@ -452,11 +460,12 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     if (op === 'predicate') {
         let holds: boolean;
         if (scope.isBound(name!)) {
-            const { has } = classifierNamed(at, name!, scope, present, report);
+            const { has, receivers } = classifierNamed(at, name!, scope, present, report);
             if (sets.length !== 1 || !left.single) {
                 fail(at, 'operand-may-be-multivalued', `${name} stands for a type, which takes a single argument.`);
             }
             if (left.kind !== 'entity' && left.kind !== 'empty') mismatch(at, `${name} expects an entity.`);
+            for (const { types } of receivers) scope.checkLevel(at, name!, left, types);
             holds = [...left.items].some(has);
         } else holds = scope.predicate(at, name!, sets);
         for (const arg of sets) requirePresent(at, `An argument of ${name}`, arg, report);

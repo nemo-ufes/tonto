@@ -13,7 +13,7 @@ export function fail(at: Location, code: string, message: string, previous?: Loc
     throw new StateError(diagnostic(at), previous ? [diagnostic(previous)] : []);
 }
 
-interface Token extends Location { text: string; offset: number; spelling?: string }
+export interface Token extends Location { text: string; offset: number; spelling?: string }
 export interface Expression {
     at: Location;
     op: string;
@@ -98,7 +98,7 @@ const { ID, STRING, WS, SL_COMMENT, ML_COMMENT } = TontoTerminals;
 export const identifier = new RegExp('^' + ID.source + '$');
 const decimal = /^\d+(?:\.\d+)?$/;
 
-function tokenize(source: string, input: string): Token[] {
+export function tokenize(source: string, input: string): Token[] {
     const pattern = new RegExp([WS, SL_COMMENT, ML_COMMENT, STRING, ID,
         /\d+(?:\.\d+)?/, /<>--|--<>|--|\.\.|!=|<=|>=|./].map(r => r.source).join('|'), 'gy');
     const tokens: Token[] = [];
@@ -149,15 +149,16 @@ const quantifiers = ['all', 'some', 'no', 'one'];
 const notation = ['--', '<>--', '--<>'];
 const narrowing = ['subsets', 'redefines'];
 
-// Keep structural text at its original offsets. Only the opt-in evaluator
-// consumes extension syntax. Langium still links and checks the declarations.
+export function emptyInput(): Input {
+    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: [], warnings: [] };
+}
+
+// Keep structural text at its original offsets. Langium still links and checks the declarations.
 class Reader {
     private readonly tokens: Token[];
     private readonly projection: string[];
     private index = 0;
-    private readonly input: Input = {
-        ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: [], warnings: []
-    };
+    private readonly input = emptyInput();
     private helpers: Helpers = { document: [] };
 
     constructor(source: string, text: string, names?: ReadonlyMap<string, string>) {

@@ -1,5 +1,5 @@
 import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, rebase, render, strict, values, type Deferred, type Helper, type Lack, type Report, type Result, type Scope, type Values } from './expressions.js';
-import { link } from './link.js';
+import { link, type Vocabulary } from './link.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
@@ -7,7 +7,7 @@ import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { Schema, type Founding, type Slot } from './schema.js';
-import { fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Location, type StateDiagnostic } from './syntax.js';
+import { emptyInput, fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Location, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;
@@ -23,6 +23,8 @@ export interface StateRequest {
     axioms?: string | readonly AxiomDocument[];
     queries?: readonly string[];
 }
+
+export type AxiomRequest = Omit<StateRequest, 'state' | 'queries'>;
 
 export interface HistoryRequest extends Omit<StateRequest, 'state'> {
     history: SimulationHistory;
@@ -77,7 +79,7 @@ class Evaluator {
     private identified = 0;
 
     constructor(private readonly schema: Schema, private readonly population: Population,
-        private readonly plans: Map<Definition, EndpointPlan>) {}
+        private readonly plans: Map<Definition, EndpointPlan>, private readonly staticOnly = false) {}
 
     private enter(node: Definition | Slot, at: Location, label: string): void {
         if (this.active.has(node)) {
@@ -146,7 +148,9 @@ class Evaluator {
     private instances(name: string): string[] {
         const def = this.schema.definitions.get(name);
         if (def) this.compute(def, name);
-        return this.population.instances(name);
+        // A static check visits each body once with its declared receiver.
+        // Facts can resolve names without supplying a closed population.
+        return this.staticOnly ? [] : this.population.instances(name);
     }
 
     private *pairs(slot: Slot): Iterable<[string, string]> {
@@ -379,6 +383,25 @@ class Evaluator {
         for (const x of result.items) for (const y of slot.read(x)) result.items.add(y);
     }
 
+    // A classifier with no base may still be applied. Reject only a
+    // known level conflict, including in a binding with no current values.
+    private checkLevel(at: Location, name: string, argument: Values, types: Iterable<string>): void {
+        for (const type of types) {
+            const classifiers = this.schema.acceptsLevel(type, true);
+            const individuals = this.schema.acceptsLevel(type, false);
+            if (classifiers && individuals) continue;
+            for (const receiver of argument.alternatives) {
+                if ((!classifiers && receiver.bases) ||
+                    (!individuals && [...receiver.types].some(t => !this.schema.acceptsLevel(t, true)))) {
+                    mismatch(at, `${type} classifies only ${classifiers ? 'types' : 'individuals'}. Check the argument of ${name}.`);
+                }
+            }
+            for (const item of argument.items) {
+                if (this.schema.classes.has(item) ? !classifiers : !individuals) mismatch(at, `${type} cannot classify ${item} at this level.`);
+            }
+        }
+    }
+
     private predicate(at: Location, name: string, args: Values[]): boolean {
         for (const arg of args) {
             if (arg.kind !== 'entity') mismatch(at, `${name} expects entities.`);
@@ -387,13 +410,15 @@ class Evaluator {
         const [left, right] = args.map(a => [...a.items][0]);
         if (args.length === 1) {
             this.schema.classifier(at, name, 'predicate-unresolved');
-            if (left && !this.schema.acceptsLevel(name, this.schema.classes.has(left))) {
-                mismatch(at, `${name} cannot classify ${left} at this level.`);
-            }
-            return this.instances(name).includes(left);
+            this.checkLevel(at, name, args[0], this.schema.lineage.get(name)!);
+            const def = this.schema.definitions.get(name);
+            if (def) this.compute(def, name);
+            return this.population.has(left, name);
         }
         if (args.length !== 2) mismatch(at, 'Expected one or two arguments.');
         const slot = this.schema.association(at, name);
+        this.checkLevel(at, name, args[0], this.schema.lineage.get(slot.owner)!);
+        this.checkLevel(at, name, args[1], this.schema.lineage.get(slot.target)!);
         this.computeRelation(slot);
         return slot.read(left).has(right);
     }
@@ -489,6 +514,7 @@ class Evaluator {
                 return this.named(at, name);
             },
             navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure, rigid),
+            checkLevel: (at, name, argument, types) => this.checkLevel(at, name, argument, types),
             predicate: (at, name, args) => this.predicate(at, name, args)
         };
         return scope;
@@ -541,22 +567,26 @@ class Evaluator {
             }
         }
         for (const slot of this.schema.slots) if (slot.equation) this.compute(slot.equation, slot.owner, slot);
-        const issues = this.population.check();
-        for (const [{ source, line, column }, message] of this.excesses()) {
-            issues.push({ source, line, column, code: 'definition-exceeds-ground', message });
+        const issues: StateDiagnostic[] = [];
+        if (!this.staticOnly) {
+            issues.push(...this.population.check());
+            for (const [{ source, line, column }, message] of this.excesses()) {
+                issues.push({ source, line, column, code: 'definition-exceeds-ground', message });
+            }
         }
         for (const { owner, body, name, at, helpers } of this.schema.invariants) {
             const domain = owner ? this.instances(owner) : [];
             for (const entity of domain.length ? domain : [undefined]) {
                 const context = { self: owner ? this.self(owner, entity) : undefined, helpers };
                 const holds = formula(at, this.run(body, context));
-                if (!holds && (!owner || entity)) {
+                if (!this.staticOnly && !holds && (!owner || entity)) {
                     const detail = body.op === '=' ? ` Found ${render(this.run(body.args[0], context))}, expected ${render(this.run(body.args[1], context))}.` : '';
                     issues.push({ source: at.source, line: at.line, column: at.column, code: 'invariant-violated',
                         message: `${name} fails${entity ? ' for ' + entity : ''}.${detail}` });
                 }
             }
         }
+        if (this.staticOnly) return issues;
         for (const { source, slots } of this.schema.constraints) {
             const { at: { source: file, line, column }, form, members } = source;
             const instances = this.instances(source.owner);
@@ -660,17 +690,29 @@ export function evaluateHistory(request: HistoryRequest): Promise<StateResult> {
     return evaluateInput(request);
 }
 
-async function evaluateInput(request: StateRequest | HistoryRequest): Promise<StateResult> {
+/** Check signatures, definitions and invariants without requiring a state. */
+export function checkAxioms(request: AxiomRequest): Promise<StateResult> {
+    return evaluateInput(request, true);
+}
+
+/** Reuse the server's linked structural documents under its workspace lock. */
+export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string, evaluate = false): Promise<StateResult> {
+    const file = model.root.root!;
+    return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms,
+        ...state === undefined ? {} : { state } }, !evaluate || state === undefined, model);
+}
+
+async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary): Promise<StateResult> {
     let notices: Pick<StateResult, 'warnings'> = {};
     let instant: number | undefined;
     const files = new Map<string, string>();
     const report = (d: StateDiagnostic) => ({ ...d, source: files.get(d.source) ?? d.source,
         message: instant === undefined ? d.message : `At position ${instant}: ${d.message}` });
     try {
-        const ontology = parseInput('ontology', request.ontology);
+        const ontology = linked ? { ...emptyInput(), structure: request.ontology } : parseInput('ontology', request.ontology);
         // Link before adding state headers. A local type cannot repair the ontology.
-        const path = ontology.modular ? request.ontologyPath : undefined;
-        let vocabulary = await link(ontology, path);
+        const path = linked || ontology.modular ? request.ontologyPath : undefined;
+        let vocabulary = linked ?? await link(ontology, path);
         ontology.ontology = vocabulary.root.name;
         const { qualifications } = vocabulary;
         const documents = typeof request.axioms === 'string' ? [{ source: 'axioms', text: request.axioms }] : request.axioms ?? [];
@@ -685,7 +727,7 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
             return input;
         });
         const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications)
-            : historyDeclarations(vocabulary, request.history, request.position);
+            : 'history' in request ? historyDeclarations(vocabulary, request.history, request.position) : emptyInput();
         if ('state' in request && state.ontology !== ontology.ontology) {
             fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${ontology.ontology}.`);
         }
@@ -703,7 +745,7 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
         for (let i = 0; i <= last; i++) {
             if (history) instant = i;
             const population = new Population(schema, history?.begin(i, facts) ?? facts, history);
-            evaluator = new Evaluator(schema, population, plans);
+            evaluator = new Evaluator(schema, population, plans, staticOnly);
             const issues = evaluator.check();
             history?.finish(population);
             if (issues.length) return { diagnostics: issues.map(report), answers: [], ...notices };
@@ -718,7 +760,7 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
                 doubts.push({ source, line, column, code, message });
             }
         };
-        const answers = (request.queries ?? []).map((query, index) => ({
+        const answers = ('queries' in request ? request.queries ?? [] : []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index, qualifications), {}, doubt))
         }));
         if (doubts.length) notices = { warnings: [...warnings, ...doubts] };

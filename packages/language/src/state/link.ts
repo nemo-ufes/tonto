@@ -88,20 +88,40 @@ export async function link(ontology: Input, path?: string, extension?: { base: V
     const stateLine = extension ? prefix.split(/\r\n?|\n/).length - 1 : Infinity;
     const doc = workspace.LangiumDocumentFactory.fromString<Model>(text, uri);
     workspace.LangiumDocuments.addDocument(doc);
-    await workspace.DocumentBuilder.build([doc], { validation: true });
+    // State-local types need a private link, but its dependencies must be
+    // the very versions the editor linked, including unsaved package edits.
+    const inputs: LangiumDocument[] = [doc];
+    if (extension && path) {
+        const dependencies = new Set(extension.base.packages.map(pkg => AstUtils.getDocument(pkg)));
+        for (const unit of closureOf(extension.base.root)) if (unit.root) dependencies.add(unit.root);
+        for (const dep of dependencies) {
+            if (dep === extension.base.root.root || dep.uri.scheme !== 'file') continue;
+            const copy = workspace.LangiumDocumentFactory.fromString<Model>(dep.textDocument.getText(), dep.uri);
+            workspace.LangiumDocuments.addDocument(copy);
+            inputs.push(copy);
+        }
+    }
+    await workspace.DocumentBuilder.build(inputs, { validation: true });
+    return linkedVocabulary(publication, doc, stateLine, header?.name);
+}
+
+export function linkedVocabulary(publication: PublicationWorkspace, doc: LangiumDocument, stateLine = Infinity, statePackage?: string): Vocabulary {
     const { documents, units } = publication.selected([doc]);
     for (const current of documents) {
-        const error = current.diagnostics?.find(d => d.severity === 1);
+        // The structural checker asks for an explicit edge between power
+        // types. Schema.completeHierarchy entails it and checks for cycles
+        // even when it was omitted (relational §§3.2, 11.5).
+        const error = current.diagnostics?.find(d => d.severity === 1 && d.code !== 'powertype-hierarchy-mismatch');
         if (!error) continue;
         const { line, character } = error.range.start;
         const state = current === doc && line >= stateLine;
         const source = current !== doc ? sourceOf(current) : state ? 'state' : 'ontology';
         const message = typeof error.message === 'string' ? error.message : error.message.value;
         fail({ source, line: line + 1 - (state ? stateLine : 0), column: character + 1 },
-            String(error.code ?? 'structural-error'), !path && error.code === 'publication-location'
+            String(error.code ?? 'structural-error'), doc.uri.scheme === 'memory' && error.code === 'publication-location'
                 ? 'Supply ontologyPath to resolve bundles and imports.' : message);
     }
     const root = [...units].find(unit => unit.root === doc && unit.declaration);
     if (!root) fail({ source: 'ontology', line: 1, column: 1 }, 'wrong-ontology', 'Expected an ontology file.');
-    return new Vocabulary(root, publication, header?.name);
+    return new Vocabulary(root, publication, statePackage);
 }

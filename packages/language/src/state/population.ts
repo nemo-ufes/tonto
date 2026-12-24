@@ -93,10 +93,10 @@ export class Population {
         return [...this.types.keys()].filter(e => this.has(e, type));
     }
 
-    private classify(at: Location, entity: string, type: string): void {
+    private classify(at: Location, entity: string, type: string, endpoint?: string): void {
         this.schema.entity(at, entity);
         this.schema.classifier(at, type);
-        this.include(at, entity, type);
+        this.include(at, entity, type, endpoint);
     }
 
     private inferClassifications(): void {
@@ -141,8 +141,8 @@ export class Population {
                 this.include(at, subject, slot.owner, endpoint);
                 this.include(at, value, slot.target, endpoint);
                 if (stereotype === 'instantiation') {
-                    const forward = this.schema.relations.includes(slot);
-                    this.classify(at, forward ? subject : value, forward ? value : subject);
+                    const forward = slot === slot.forward;
+                    this.classify(at, forward ? subject : value, forward ? value : subject, endpoint);
                     continue;
                 }
             }
@@ -159,7 +159,15 @@ export class Population {
         }
         for (const { at, slot, subject, expected, exact } of this.claims) {
             const actual = slot.read(subject);
-            const missing = [...expected].filter(x => !actual.has(x));
+            const missing = [...expected].filter(x => {
+                if (actual.has(x)) return false;
+                // A property assertion of I(x,t) is also a membership
+                // claim. Report a failed definition of t at that claim,
+                // even when the assertion came through the inverse end.
+                if (slot.relation?.stereotype !== 'instantiation') return true;
+                const [entity, type] = slot === slot.forward ? [subject, x] : [x, subject];
+                return !this.memberships.some(m => m.at === at && m.entity === entity && m.type === type && !this.has(entity, type));
+            });
             const unexpected = exact ? [...actual].filter(x => !expected.has(x)) : [];
             if (missing.length || unexpected.length) {
                 const name = slot.name ?? slot.relation!.name;
@@ -183,6 +191,12 @@ export class Population {
                 message: `${via}${type}(${entity}). ${missing}` });
         }
         for (const group of this.schema.groups) {
+            if (group.enumerated && group.categorizer) {
+                for (const type of this.instances(group.categorizer)) {
+                    if (!group.specifics.includes(type)) fail(this.schema.locations.get(type)!, 'categorizer-enumeration-violated',
+                        `${group.name} exhausts ${group.categorizer}. The additional type ${type} is excluded even when empty.`);
+                }
+            }
             const uncovered: string[] = [];
             for (const x of this.instances(group.general)) {
                 const matches = group.specifics.filter(t => this.has(x, t));

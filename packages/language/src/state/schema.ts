@@ -8,6 +8,7 @@ import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nat
 import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { mediationsInDocumentOrder } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
+import { isAntiRigid, isSemiRigid } from '../validation/stereotype-model.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
 import type { Kind, Receiver } from './expressions.js';
@@ -62,12 +63,35 @@ export class Slot {
     }
 }
 
+interface ClassGroup {
+    at: Location;
+    name: string;
+    general: string;
+    specifics: string[];
+    categorizer?: string;
+    disjoint: boolean;
+    complete: boolean;
+    enumerated?: boolean;
+}
+
+// Only an ontology assertion closes the list. Equality observed while
+// evaluating a query, or an inclusion of the listed specifics, cannot.
+function closesList(def: Definition, categorizer: string, specifics: string[]): boolean {
+    if (def.owner || def.body.op !== '=') return false;
+    const [a, b] = def.body.args;
+    const [extension, list] = a.op === 'set' ? [b, a] : [a, b];
+    if (extension.op !== '.' || extension.closure || extension.name !== 'instances' ||
+        extension.args[0].op !== 'atom' || extension.args[0].name !== categorizer || list.op !== 'set') return false;
+    const names = new Set(list.args.map(e => e.op === 'atom' ? e.name : undefined));
+    return names.size === specifics.length && specifics.every(t => names.has(t));
+}
+
 export class Schema {
     readonly classes = new Map<string, ClassDeclaration>();
     readonly lineage = new Map<string, Set<string>>();
     readonly bases = new Map<string, Set<string>>();
     readonly powers = new Map<string, string>();
-    readonly groups: { name: string; general: string; specifics: string[]; categorizer?: string; disjoint: boolean; complete: boolean }[] = [];
+    readonly groups: ClassGroup[] = [];
     readonly slots: Slot[] = [];
     // One forward slot per association. Each written verb selects one of
     // the two slots, including verbs used only by inverse declarations.
@@ -125,7 +149,8 @@ export class Schema {
             }
             const general = vocabulary.key(group.general.ref!);
             const categorizer = group.categorizers.length ? vocabulary.key(group.categorizers[0].ref!) : undefined;
-            this.groups.push({ name, general, disjoint, complete, categorizer, specifics: group.specifics.map(s => vocabulary.key(s.ref!)) });
+            this.groups.push({ at: vocabulary.location(group), name, general, disjoint, complete, categorizer,
+                specifics: group.specifics.map(s => vocabulary.key(s.ref!)) });
             if (categorizer) this.recordBase(categorizer, general);
         }
         this.completeHierarchy();
@@ -184,6 +209,7 @@ export class Schema {
                 this.invariants.push(def);
             }
         }
+        this.checkCategorizers();
         this.resolveSpecializations();
         for (const source of documents.flatMap(d => d.constraints)) {
             this.constraints.push({ source, slots: this.constrained(source) });
@@ -200,6 +226,32 @@ export class Schema {
         }
         for (const slot of this.relations) {
             if (slot.relation!.stereotype === 'material') this.materialPaths(slot);
+        }
+    }
+
+    private checkCategorizers(): void {
+        for (const group of this.groups) {
+            const { at, name, general, specifics, categorizer, complete, disjoint } = group;
+            if (!categorizer) continue;
+            const { stereotype } = this.classes.get(categorizer)!;
+            if (isAntiRigid(stereotype)) fail(at, 'categorizer-anti-rigid',
+                `${name} requires each listed type to instantiate ${categorizer} throughout its existence. A ${stereotype} is anti-rigid.`);
+            const closure = this.invariants.find(def => closesList(def, categorizer, specifics));
+            // The structural validator has already rejected incompatible
+            // bounds. Only matching declarations enter the enumeration
+            // table (language-design, Multiplicities and categorizers).
+            for (const slot of this.relations) {
+                if (slot.relation!.stereotype !== 'instantiation' || slot.owner !== general || slot.target !== categorizer) continue;
+                const { lower, upper } = slot.bounds;
+                if (lower === 1 && upper === 1 && complete && disjoint) group.enumerated = true;
+                const open = (lower === 1 && upper === 1 && !complete) ||
+                    (lower === 1 && upper === Infinity && (!complete || disjoint)) ||
+                    (lower === 0 && upper === Infinity && disjoint && !complete);
+                if (closure && open) fail(closure.at, 'categorizer-closure-conflict',
+                    `${name} with ${slot.label} at ${categorizer} must allow types beyond the list. The equality can hold in a state.`);
+            }
+            if ((group.enumerated || closure) && isSemiRigid(stereotype)) fail(closure?.at ?? at, 'categorizer-not-rigid',
+                `Every possible member of ${categorizer} would be an essential member listed in ${name}. A ${stereotype} needs contingent members too.`);
         }
     }
 

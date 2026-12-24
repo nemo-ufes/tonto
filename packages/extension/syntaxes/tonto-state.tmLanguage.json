@@ -1,0 +1,21 @@
+{
+  "name": "Tonto State",
+  "scopeName": "source.tonto-state",
+  "patterns": [
+    {
+      "name": "keyword.control.tonto",
+      "match": "\\b(axioms|state|context|individual|invariant|let|iff|some|no|all|one|and|or|not|implies|else|unique|acyclic|instances|subtypes|supertypes)\\b"
+    },
+    {
+      "name": "constant.language.tonto",
+      "match": "\\b(true|false)\\b"
+    },
+    {
+      "name": "constant.numeric.tonto",
+      "match": "\\b\\d+(?:\\.\\d+)?\\b"
+    },
+    {
+      "include": "source.tonto"
+    }
+  ]
+}

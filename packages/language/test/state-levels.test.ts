@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import { Slot } from '../src/state/schema.js';
 import { evaluateState } from '../src/index.js';
 
 const spec = readFileSync(new URL('../../../docs/instances-extension.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -159,6 +160,10 @@ describe('common types and identity in §3.7', () => {
     });
 });
 
+const relational = readFileSync(new URL('../../../docs/relational-extension.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const declarations = [...relational.matchAll(/```tonto\n([\s\S]*?)```/g)].find(m => m[1].includes('ratedPayloadKg: const number'))![1];
+const trucks = 'ontology trucks\n' + declarations;
+
 describe('navigation through higher-order types in relational §8.2', () => {
     const model = `ontology cars
         kind Car { vin: const string }
@@ -235,9 +240,6 @@ describe('navigation through higher-order types in relational §8.2', () => {
         }
     });
 
-    const relational = readFileSync(new URL('../../../docs/relational-extension.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-    const declarations = [...relational.matchAll(/```tonto\n([\s\S]*?)```/g)].find(m => m[1].includes('ratedPayloadKg: const number'))![1];
-    const trucks = 'ontology trucks\n' + declarations;
     const population = `state T of trucks {
         subkind ET (instanceOf TruckModel, BatteryElectricModel) specializes Truck, BatteryElectricVehicle
         individual t instanceOf ET { ratedPayloadKg = 7500 batteryCapacityKWh = 430 }
@@ -255,5 +257,150 @@ describe('navigation through higher-order types in relational §8.2', () => {
             const result = await evaluateState({ ontology: trucks, state, queries: [path] });
             expect(result.diagnostics).toMatchObject([{ code: 'navigation-end-unresolved' }]);
         }
+    });
+});
+
+describe('vehicle models and their vehicles (relational §11.5)', () => {
+    const ontology = 'ontology vehicles\n' + declarations;
+    const empty = 'state Empty of vehicles {}';
+    const fleet = `state Fleet of vehicles {
+        subkind City (instanceOf TruckModel, BatteryElectricModel) specializes Truck, BatteryElectricVehicle
+        subkind LongRange (instanceOf TruckModel, BatteryElectricModel) specializes Truck, BatteryElectricVehicle
+        individual diesel instanceOf Truck { ratedPayloadKg = 6000 }
+        individual bus instanceOf BatteryElectricVehicle { batteryCapacityKWh = 300 }
+        individual t400 instanceOf City { ratedPayloadKg = 7000 batteryCapacityKWh = 400 }
+        individual t450 instanceOf City { ratedPayloadKg = 8000 batteryCapacityKWh = 450 }
+    }`;
+    const zero = fleet.replace('KWh = 450', 'KWh = 0');
+    const payload = '.instances.ratedPayloadKg', capacity = '.instances.batteryCapacityKWh';
+    const truck = 'TruckModel.instances', electric = 'BatteryElectricModel.instances';
+    const checks = ['BatteryElectricVehicle(v)', 'v in BatteryElectricVehicle.instances', 'BatteryElectricVehicle in v.types'];
+
+    async function rejects(query: string, state = empty, model = ontology) {
+        const result = await evaluateState({ ontology: model, state, queries: [query] });
+        expect(result.diagnostics, query).toMatchObject([{ code: 'navigation-end-unresolved' }]);
+    }
+
+    test('a named intersection requires its own classification, even when every model meets both criteria', async () => {
+        const queries = ['ElectricTruckModel.instances', 'ElectricTruckModel.instances.instances',
+            'ElectricTruckModel.instances.instances subsets (Truck.instances & BatteryElectricVehicle.instances)',
+            'all m: ElectricTruckModel | some m.instances.ratedPayloadKg and some m.instances.batteryCapacityKWh'];
+        for (const state of [fleet, fleet.replace('instanceOf TruckModel, BatteryElectricModel', 'instanceOf ElectricTruckModel')]) {
+            const result = await evaluateState({ ontology, state, queries });
+            expect(result.diagnostics).toEqual([]);
+            expect(result.warnings).toBeUndefined();
+            expect(result.answers.map(a => a.result)).toEqual(state === fleet
+                ? ['{}', '{}', 'true', 'true'] : ['{City}', '{t400, t450}', 'true', 'true']);
+        }
+        await rejects('all m: ElectricTruckModel | some m.ratedPayloadKg');
+    });
+
+    test('intersection and difference in both directions, with and without a named subtype', async () => {
+        const paths = [`(${truck} & ${electric})`, `(${electric} & ${truck})`, truck + '[BatteryElectricModel]'];
+        for (const model of [ontology, ontology.replace(/subkind ElectricTruckModel[^\n]*/, '')]) {
+            for (const state of [empty, fleet]) {
+                const queries = paths.flatMap(x => [x + payload, x + capacity]);
+                expect(await answers(model, state, ...queries)).toEqual(paths.flatMap(() =>
+                    state === empty ? ['{}', '{}'] : ['{7000, 8000}', '{400, 450}']));
+            }
+            for (const [a, b, valid, invalid] of [[truck, electric, payload, capacity], [electric, truck, capacity, payload]]) {
+                expect(await answers(model, fleet, `(${a} - ${b})` + valid)).toEqual(['{}']);
+                await rejects(`(${a} - ${b})` + invalid, fleet, model);
+                await rejects(`(${a} + ${b})` + invalid, fleet, model);
+            }
+        }
+    });
+
+    test('three membership spellings refine a comprehension even when no model qualifies', async () => {
+        const conditions = ['BatteryElectricModel(m)', 'm in BatteryElectricModel.instances', 'BatteryElectricModel in m.types'];
+        const sets = conditions.flatMap(c => [c, c + ' and some m.instances', 'some m.instances and ' + c]).map(c => `{ m: TruckModel | ${c} }`);
+        const queries = sets.flatMap(x => [x, x + payload, x + capacity]);
+        expect(await answers(ontology, empty, ...queries)).toEqual(queries.map(() => '{}'));
+        expect(await answers(ontology, fleet, ...queries)).toEqual(sets.flatMap((_, i) =>
+            [i % 3 ? '{City}' : '{City, LongRange}', '{7000, 8000}', '{400, 450}']));
+        for (const c of ['not BatteryElectricModel(m)', 'BatteryElectricModel(m) or some m.instances']) {
+            const set = `{ m: TruckModel | ${c} }`;
+            expect(await answers(ontology, fleet, set + payload)).toEqual([c.startsWith('not') ? '{}' : '{7000, 8000}']);
+            await rejects(set + capacity, fleet);
+        }
+    });
+
+    test('refinement is local to a variable and does not narrow the domain of all', async () => {
+        const high = 'v.batteryCapacityKWh > 400';
+        const bodies = checks.flatMap(c => [`${c} and ${high}`, `${high} and ${c}`]);
+        const queries = bodies.flatMap(body => [`{ v: Truck | ${body} }`, `all v: Truck | ${body}`]);
+        expect(await answers(ontology, fleet, ...queries)).toEqual(bodies.flatMap(() => ['{t450}', 'false']));
+        const justDieselAnd450 = fleet.replace(/individual t400.*\n/, '');
+        expect(await answers(ontology, justDieselAnd450, ...queries)).toEqual(bodies.flatMap(() => ['{t450}', 'false']));
+        const onlyElectric = fleet.replace(/individual diesel.*\n/, '');
+        await rejects(`all v: Truck | ${high}`, onlyElectric);
+        await rejects(`all v, w: Truck | BatteryElectricVehicle(w) and ${high}`, onlyElectric);
+    });
+
+    test('implication, its contrapositive and either disjunct order guard the same read', async () => {
+        const positive = 'v.batteryCapacityKWh > 0';
+        const bodies = checks.flatMap(c => [`${c} implies ${positive}`, `not (${positive}) implies not ${c}`,
+            `not ${c} or ${positive}`, `${positive} or not ${c}`]);
+        const queries = bodies.map(body => 'all v: Truck | ' + body);
+        for (const state of [empty, fleet, zero]) {
+            expect(await answers(ontology, state, ...queries)).toEqual(queries.map(() => String(state !== zero)));
+        }
+        for (const body of bodies.slice(0, 4)) {
+            const set = `{ v: Truck | ${body} }`;
+            expect(await answers(ontology, fleet, 'diesel in ' + set)).toEqual(['true']);
+            await rejects(set + '.batteryCapacityKWh');
+        }
+        for (const body of [`${positive} implies ${checks[0]}`, `${checks[0]} iff ${positive}`, `${positive} or ${checks[0]}`,
+            `${checks[0]} or ${positive}`, `not BatteryElectricVehicle(w) or ${positive}`]) {
+            await rejects('all v, w: Truck | ' + body);
+        }
+    });
+
+    test('a guarded read never consults the battery capacity of the diesel truck', async () => {
+        const original = Slot.prototype.read;
+        const seen = new Set<string>();
+        const spy = vi.spyOn(Slot.prototype, 'read').mockImplementation(function (this: Slot, entity: string) {
+            if (this.name === 'batteryCapacityKWh') seen.add(entity);
+            return original.call(this, entity);
+        });
+        try {
+            await answers(ontology, fleet,
+                '{ v: Truck | v.batteryCapacityKWh > 400 and BatteryElectricVehicle(v) }',
+                'all v: Truck | not (v.batteryCapacityKWh > 0) implies not BatteryElectricVehicle(v)',
+                'all v: Truck | v.batteryCapacityKWh > 0 or not BatteryElectricVehicle(v)');
+            expect(seen.has('diesel')).toBe(false);
+            expect(seen.has('t450')).toBe(true);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    test('two independent guards, including all six disjunct orders', async () => {
+        const a = 'Truck(v)', b = checks[0], ratings = '(v.ratedPayloadKg > 0 and v.batteryCapacityKWh > 0)';
+        const bodies = [`not (${a} and ${b}) or ${ratings}`];
+        for (const [x, y] of [[a, b], [b, a]]) {
+            bodies.push(`${x} and ${y} implies ${ratings}`, `not ${x} or not ${y} or ${ratings}`,
+                `not ${x} or ${ratings} or not ${y}`, `${ratings} or not ${x} or not ${y}`);
+            await rejects(`all v: Vehicle | ${x} implies ${ratings}`);
+        }
+        for (const state of [fleet, zero, fleet.replace('Kg = 7000', 'Kg = 0')]) {
+            expect(await answers(ontology, state, ...bodies.map(b => 'all v: Vehicle | ' + b))).toEqual(bodies.map(() => String(state === fleet)));
+        }
+    });
+
+    test('a shared supertype and composed guarantees survive only for the same variable', async () => {
+        const model = ontology.replace('kind Vehicle', 'category Asset of functional-complexes\nkind Vehicle specializes Asset { vin: string }\nsubkind Car specializes Vehicle');
+        for (const c of ['Car(v) or Truck(v)', 'not (not Car(v) and not Truck(v))']) {
+            const set = `{ v: Asset | ${c} }`;
+            expect(await answers(model, empty, set + '.vin')).toEqual(['{}']);
+            await rejects(set + '.ratedPayloadKg', empty, model);
+        }
+        await rejects('all w: Asset | some { v: Asset | Car(v) or Truck(w) }.vin', empty, model);
+        for (const c of ['not (Truck(v) implies not BatteryElectricVehicle(v))', 'not (not Truck(v) or not BatteryElectricVehicle(v))']) {
+            const set = `{ v: Vehicle | ${c} }`;
+            expect(await answers(ontology, fleet, set + '.ratedPayloadKg', set + '.batteryCapacityKWh')).toEqual(['{7000, 8000}', '{400, 450}']);
+        }
+        const set = '{ v: Vehicle | not BatteryElectricVehicle(v) implies BatteryElectricVehicle(v) }';
+        expect(await answers(ontology, fleet, set + '.batteryCapacityKWh')).toEqual(['{300, 400, 450}']);
     });
 });

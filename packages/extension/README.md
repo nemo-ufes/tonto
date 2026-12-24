@@ -62,6 +62,19 @@ The pattern catalog includes roles and their founding relators, phase partitions
 
 tonto checks a model as part of its workspace because relations in other files can establish whether a class is well formed. The optional `tonto.antiPatterns` setting adds advisory OntoUML anti-pattern diagnostics when reviewing a model.
 
+## Standalone axioms and states (preview)
+
+Write standalone axioms in a `.axioms` file beginning with
+`axioms staffing of people`. A `.state` file such as
+`state Today of people { individual Ana instanceOf Person }` supplies
+a population. Both refer to the workspace ontology named `people`.
+
+The editor checks names and types as you work. In the state editor, run
+**Tonto: Select Axiom Files...** to choose the axioms for that ontology,
+then **Tonto: Evaluate State** to check the population. Violations appear
+in **Problems**. The selection is saved in the folder's `tonto.axioms`
+setting. Unselected axiom files remain independent drafts.
+
 ## Grow and share an ontology
 
 Start with one file. When the ontology grows, **Tonto: New Package...** creates a package file and updates the ontology file; the *Split into an ontology file and package* refactoring on the `ontology` header performs the initial split. Package files start with `package <name> in <ontology>`. Use `use` to refer to another package of the same ontology, and `import` to refer to an external ontology by the location of its ontology file. The `.tonto` ontology can be shared and imported in its own form.
