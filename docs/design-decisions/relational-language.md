@@ -558,6 +558,8 @@ reported situation is intended remains open.
 ## REL-23 Defining a relation through an end
 
 **Accepted** · Extends [REL-02](#rel-02-a-relation-definition-binds-both-participants).
+See [REL-32](#rel-32-standalone-relation-predicates-go-at-the-top-level)
+for placement in a standalone document.
 
 **Question.** A runner in a relay is whoever ran one of its legs. Must
 the author bind both participants to say so?
@@ -839,3 +841,30 @@ both operators. It rejects several values on the left of `in` and
 requires a value there and in the arguments of `C(x)` and `R(x, y)`.
 
 [Values and sets](../relational-extension.md#51-values-and-sets) · [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [REL-29](#rel-29-an-operand-must-be-present)
+
+## REL-32 Standalone relation predicates go at the top level
+
+**Accepted**
+
+**Question.** Should `context EconomicAgreement` also admit
+`mediatesInAgreement(agreement, partner) iff …`?
+
+**Decision.** Write the predicate at the top level. To define the
+association inside a context, use an equation for a named end.
+
+```tonto
+context EconomicAgreement {
+    agreementPartners = pairs.pairPartners
+}
+```
+
+**Reason.** The equation reads from `self`, the current agreement.
+The predicate names both participants and has no implicit receiver.
+Source qualification already resolves a shared relation name.
+
+**Consequence.** Each form determines the whole relation, including
+its inverse navigation. Choose one explicit definition per association.
+The placement rule concerns definitions. A formula inside a context
+can still apply a relation predicate.
+
+[REL-23](#rel-23-defining-a-relation-through-an-end) · [Standalone forms](../relational-extension.md#252-standalone-forms) · [Contexts](../relational-extension.md#253-contexts)

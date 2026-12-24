@@ -96,6 +96,7 @@ the mediations themselves require workers at their ends.
 |---|---|---|
 | Type with `iff` | The candidate, named explicitly or bound to `self`, is statically typed as the type being defined | Exactly the candidates satisfying the predicate instantiate the type |
 | Relation with `iff` | A named source and target, no implicit `self` | Exactly the pairs satisfying the predicate stand in the relation |
+| Association end with `=` | `self` ranges over instances of the end's owner | The expression gives exactly the partners of each receiver, determining the whole association |
 | Attribute with `=` | `self` ranges over instances of the declaring classifier | The expression gives exactly its values |
 | Class invariant | `self` ranges over instances, including instances of subtypes | Every instance satisfies the condition |
 | Package or standalone top-level invariant | No implicit receiver | The condition holds in the interpretation |
@@ -284,8 +285,10 @@ members of `CarModel` enter this candidate domain (§3.1).
 ### 2.3 Defining when a relation holds
 
 A relation definition gives necessary and sufficient conditions for
-two participants to stand in the relation. Name the relation and bind
-its participants in source-to-target order.
+two participants to stand in the relation. A predicate names the relation
+and binds its participants in source-to-target order. An
+[end equation](#261-defining-an-association-through-an-end) gives the
+same information by specifying all the partners of each receiver.
 
 ```tonto
 @material relation Employee (employees) [*] -- worksFor -- [1..*] (employers) Organization
@@ -375,7 +378,7 @@ modeling claim. Other modifiers retain their order, as in
 
 A definition supplies a condition or a value for an existing declaration.
 The declaration supplies **all** parameter and result types. The head
-of a relation definition binds fresh names for the two participants. A type annotation
+of a relation predicate binds fresh names for the two participants. A type annotation
 in such a head is a syntax error. Bindings in quantifiers and comprehensions, and
 auxiliary parameters, supply their own types (§6).
 
@@ -421,8 +424,9 @@ through any `derivedFrom` clause. An attached definition immediately
 follows it at the same level and repeats its delimited verb name. Resolve
 against that declaration even when another class uses the same verb.
 Moving the relation between those two placements moves the attached
-definition with it. An unnamed association needs a name for an explicit
-definition. An elaboration can refer directly to the declaration.
+definition with it. An explicit predicate needs a relation name.
+An end equation needs only the end's name (§2.6.1). An elaboration
+can refer directly to the declaration.
 
 An `endEquation` in a class body defines an association through an end
 that the class owns (§2.6.1). An attribute takes its equation in its own
@@ -437,7 +441,7 @@ definition     ::= target "iff" condition
                  | target "(" name "," name ")" "iff" condition
 target         ::= head ("." member)*
 contextDecl    ::= "context" qualifiedName "{" contextItem* "}"
-contextItem    ::= name "=" setExpr | relationDefinition | invariantDecl | memberConstraint | auxiliary
+contextItem    ::= name "=" setExpr | invariantDecl | memberConstraint | auxiliary
 ```
 
 The standalone entry accepts only axioms over the supplied vocabulary
@@ -475,8 +479,10 @@ abbreviates `self.subtotal`. The equation defines the total for every
 order. In a formula, `o.total = 11` compares the total of one order
 with 11.
 
-Only a relation has parameters, since neither participant is the
-receiver. They have distinct variable names even for a
+Write a standalone relation predicate at the top level. If the
+relation name is ambiguous, qualify it by its source, as in
+`Employee.worksFor(e, o) iff …` (§3.4). Neither participant is the
+implicit receiver. They have distinct variable names even for a
 self relation. They may denote the same entity unless the predicate
 or another axiom excludes it. `worksFor(e, o) iff …` binds names.
 `worksFor(e, o)` in a formula tests a pair (§5.6). See
@@ -538,11 +544,12 @@ context Loan {
 - An invariant applies to every instance of `T`, including subtype
   instances. It is equivalent to an invariant inside that class.
   The same holds for a [constraint on ends and attributes](#2101-constraints-on-ends-and-attributes).
-- In both cases, `self` denotes the current instance. For `context
+- In each case, `self` denotes the current instance. For `context
   BikeStyle`, that instance can itself be a classifier such as `MountainBike`.
-- A relation head in the block selects a relation declared by `T` as
-  source. Both participants remain explicit. Its body has no implicit
-  receiver, exactly as for an internal relation.
+- To define an association here, write an equation for a named end.
+  Keep [two-parameter definitions](design-decisions/relational-language.md#rel-32-standalone-relation-predicates-go-at-the-top-level)
+  outside the block. An invariant inside the block may still test a pair
+  with `R(self, other)` when `other` is in scope.
 - A context can have its own auxiliary bindings (§6.4). A type's
   membership condition is written outside the context as `T iff …`,
   since its candidates may include entities outside `T.instances`.
@@ -1030,7 +1037,7 @@ relator Supervision {
 }
 ```
 
-Like a relation definition, a package invariant has no `self`. Bind every variable and give every
+Like a relation predicate, a package invariant has no `self`. Bind every variable and give every
 member an explicit receiver. Report `navigation-end-unresolved` for a
 bare member. The same condition can be written at package level.
 
@@ -2329,8 +2336,9 @@ context Borrower {
 }
 ```
 
-Here `borrowedStyles` depends on `self`. A relation predicate inside the block
-has no such receiver. Pass the participant to `stylesOf(p)` instead.
+Here `borrowedStyles` depends on `self` and is local to the block.
+An end equation in that block can use it. A top-level relation
+predicate can pass a participant to the document's `stylesOf(p)` instead.
 Taking a binding into a different expression must never capture a
 same-named variable or change which entity `self` denotes.
 
@@ -2640,7 +2648,7 @@ paths, §3.5 to predicate names and §6.1 to lexical scope.
 Use the attached declaration, named standalone target or context member
 to infer the complete signature (§2.5). Check the named candidate of a
 standalone classifier definition just as the implicit `self` of its
-embedded form. For a relation, resolve both endpoint types before
+embedded form. For a relation predicate, resolve both endpoint types before
 checking the predicate as a formula. A set such as
 `e.employments.employer` alone is ill-typed
 here. `o in e.employments.employer` is a formula about the pair.
@@ -3421,7 +3429,7 @@ mandatory.
 | `auxiliary-arity-mismatch` | error | A visible auxiliary is used with the wrong number of arguments | Show its parameters and the call. |
 | `relation-participant-repeated` | error | Both participant bindings use the same name | Identify both bindings. The author chooses a fresh name. |
 | `parameter-names-declaration` | error | A participant in a relation head has the name of a visible classifier or named individual (§2.5.2) | Identify the declaration. Explain that a definition covers every pair. The author chooses a fresh name. |
-| `relation-participant-unused` | warning | The condition of a relation definition never uses one of its participants (§2.5.2) | Name the participant. Explain that the relation then holds with every entity at that end, or with none. |
+| `relation-participant-unused` | warning | A relation predicate never uses one of its named participants (§2.5.2) | Name the participant. Explain that the relation then holds with every entity at that end, or with none. |
 | `wrong-ontology` | error | The header of a standalone document names a different ontology from the one supplied by the host (§2.5.2) | Show both names. |
 | `axioms-without-ontology` | error | A standalone document has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. |
 | `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse | Expected and actual type, with the expression path. |
@@ -4443,7 +4451,9 @@ axioms. Allow the source locations to differ.
 | `runners = runners` | `definition-cycle` |
 | `invariant sameRunners: runners = legs.runner` beside a definition of `ranIn` | Accepted. The invariant defines nothing |
 | `context BikeStyle { fleetSize = #instances }` with an existing numeric attribute | Count the bicycles of each style separately |
-| `context Employee { worksFor(e, o) iff … }` | The context selects the source. Both variables are bound. Reject `self` in the predicate |
+| `context Employee { worksFor(e, o) iff … }` | Syntax error. Offer to move the predicate to the top level and qualify it by `Employee` if needed |
+| `Employee.worksFor(e, o) iff o in e.employments.employer` at the top level | Resolve the relation on Employee. Bind both participants. Reject an implicit `self` in the predicate |
+| `context Employee { employers = employments.employer }` instead | Same association, including the inverse `employees`. Supplying both definitions gives `definition-duplicate` |
 | `Worker(p) iff some p.employments` | Syntax error. Offer `Worker iff some self.employments` |
 | `worksFor iff F` for a relation | `definition-target-unresolved`. Offer a head with two participants |
 | `Worker iff F` inside `context Person` or `context Worker` | Syntax error. Offer to move it out of the context |

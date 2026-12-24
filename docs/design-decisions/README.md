@@ -126,6 +126,7 @@ are local to each topic and imply no chronology.
 | REL-29 | [An operand must be present](relational-language.md#rel-29-an-operand-must-be-present) | Accepted |
 | REL-30 | [A default for an absent value](relational-language.md#rel-30-a-default-for-an-absent-value) | Accepted |
 | REL-31 | [Membership and inclusion](relational-language.md#rel-31-membership-and-inclusion) | Accepted |
+| REL-32 | [Standalone relation predicates go at the top level](relational-language.md#rel-32-standalone-relation-predicates-go-at-the-top-level) | Accepted |
 
 ### Instances and identity
 

@@ -738,8 +738,8 @@ It depends on how the axiom begins.
 - **In the definition of a type**, `self` is the candidate, as it was
   after the type's header. `MultiBikeBorrower iff #loans > 1` counts
   `self.loans`.
-- **For a relation**, there is no `self`. You name both participants, as
-  before. Choose fresh names. `sharesStyleWith(Ana, Bo) iff …` is an
+- **In a top-level relation predicate**, there is no `self`. You name
+  both participants. Choose fresh names. `sharesStyleWith(Ana, Bo) iff …` is an
   error in an ontology that declares Ana, because a definition covers
   every pair.
 
@@ -752,6 +752,26 @@ Read the results with `Ana.bikeCount` and `Ana.styleCount`.
 In `context BikeStyle`, `self` can be MountainBike. The equation
 counts `MountainBike.instances`, the bicycles of that style.
 Read the result with `MountainBike.fleetSize`.
+
+### Define an association through one end
+
+In [the loan example](#4-find-which-borrower-has-which-bike),
+`derivedFrom Loan` already determines `borrows`. If you wanted to
+spell out that definition, you could write it through `bikes`.
+
+```tonto
+context Borrower {
+    bikes = loans.bike
+}
+```
+
+For Ana, `self.loans.bike` reaches bikes 17 and 23. This one equation
+also tells you who borrows bike 17. Ana belongs to `bike17.borrower`
+because bike 17 belongs to `Ana.bikes`.
+
+Choose one explicit definition for the whole association. Use an
+equation in the context of the end's owner, or write the two-participant
+predicate at the top level. Giving both would define `borrows` twice.
 
 ### Give a calculation a name
 
