@@ -7,6 +7,14 @@ export function atom(at: Location, name: string): Expression {
 
 export const named = (e: Expression, name: string) => e.op === 'atom' && e.name === name;
 
+/** Whether a generated name occurs, which nothing else can have. */
+export const mentions = ({ name, args, domains = [] }: Expression, fresh: string): boolean =>
+    name === fresh || args.some(e => mentions(e, fresh)) || domains.some(d => d.values && mentions(d.values, fresh));
+
+const generated = ' endpoint ';
+
+export const isFresh = (name: string) => name.startsWith(generated);
+
 interface Environment {
     variables: Map<string, Expression>;
     helpers: Map<string, { auxiliary: Auxiliary; environment: Environment }>;
@@ -22,14 +30,14 @@ export class Expander {
 
     // Generated names cannot be captured by a user binding. In particular
     // the relation parameters may have the same spelling as a helper's.
-    fresh(): string { return ' endpoint ' + this.counter++; }
+    fresh(): string { return generated + this.counter++; }
 
     body(def: Definition, variables: Map<string, Expression>): Expression {
         const document: Environment = { variables: new Map(), helpers: new Map() };
         for (const auxiliary of def.helpers?.document ?? []) {
             document.helpers.set(auxiliary.name, { auxiliary, environment: document });
         }
-        const owner = def.kind === 'type' ? def.name : def.owner;
+        const owner = def.kind === 'type' ? def.name : def.kind === 'relation' ? this.participant(def) : def.owner;
         const self = variables.get('self');
         const block: Environment = { variables: new Map(), helpers: new Map(document.helpers),
             receiver: owner && self ? { type: owner, value: self } : undefined };
@@ -39,8 +47,16 @@ export class Expander {
         return this.expand(def.body, { ...block, variables }, []);
     }
 
+    /** The type at the end that `self` stands for, whichever block or none holds the definition. */
+    private participant(def: Definition): string | undefined {
+        const slot = this.schema.relations.find(s => s.predicate === def);
+        return def.parameter === 'self' ? slot?.owner : slot?.target;
+    }
+
     private expand(expr: Expression, env: Environment, stack: Auxiliary[]): Expression {
         const { at, op, name, args, domains, parameters } = expr;
+        // A qualified name denotes a declaration, whatever else has its last part.
+        if (op === 'atom' && expr.namespace) return expr;
         if (op === 'let' || op === 'let iff') {
             const auxiliary = { at, name: name!, parameters, formula: op === 'let iff', body: args[0] };
             const helpers = new Map(env.helpers).set(name!, { auxiliary, environment: env });

@@ -144,6 +144,34 @@ describe('which relations take a definition (relational-extension §8.7)', () =>
 });
 
 describe('multiplicities that follow from a definition (relational-extension §8.4.1)', () => {
+    const boss = (superiors: string) => `ontology work
+kind Person {
+    @material (reports) [*] -- bossOf -- [0..1] (boss) Person
+    @material (inferiors) [*] -- answersTo -- ${superiors} (superiors) Person
+}
+`;
+
+    test('repeating a step from nothing yields nothing', async () => {
+        expect(await said('context Person { superiors = boss.boss* }', boss('[*]'))).toEqual([]);
+        expect(await said('context Person { superiors = boss* }', boss('[*]'))).toEqual(Array(2).fill('warnings material-cardinality-weaker'));
+    });
+
+    test('a set that depends on the partner says nothing about how many there are', async () => {
+        for (const set of ['(p.boss else s)', '{s.boss, s.boss.boss} - p.reports', '{s}']) {
+            expect(await said(`answersTo(p, s) iff s in ${set}`, boss('[*]')), set).not.toContain('warnings material-cardinality-weaker');
+            expect(await said(`answersTo(p, s) iff s in ${set}`, boss('[4]')), set).not.toContain('diagnostics material-cardinality-mismatch');
+        }
+    });
+
+    test('a participant named self reads its members like any receiver', async () => {
+        const [bare, written] = await Promise.all(['reports', 'self.reports'].map(set => said(`answersTo(self, s) iff s in ${set}`, boss('[2..*]'))));
+        expect(bare).toEqual(written);
+        expect(bare).not.toContain('diagnostics material-cardinality-mismatch');
+        // At the other end it stands for the person at that end.
+        expect(await said('answersTo(s, self) iff s in boss', boss('[*]'))).toEqual(await said('answersTo(s, self) iff s in self.boss', boss('[*]')));
+        expect(await said('answersTo(self, s) iff some s.boss', boss('[*]'))).toContain('warnings relation-participant-unused');
+    });
+
     const relation = (target: string, definition: string, source = '[*]') =>
         said(`relation Person (staff) ${source} -- worksAt -- ${target} (places) Organization\nworksAt(p, o) iff ${definition}`);
 
@@ -185,6 +213,74 @@ describe('multiplicities that follow from a definition (relational-extension §8
     });
 });
 
+describe('what a condition reads', () => {
+    const levels = `ontology work
+kind Vehicle { charge: number }
+subkind Truck specializes Vehicle { capacity: number }
+subkind Van specializes Vehicle { capacity: number seats: const number }
+subkind Boxy specializes Vehicle
+type VehicleModel
+subkind TruckModel specializes VehicleModel
+role Favorite specializes VehicleModel iff some fans
+kind Fan { @material (fans) [*] -- likes -- [*] (liked) VehicleModel }
+event Race
+@participation relation Vehicle (const entrants) [1..*] -- entered -- [*] (addOnly races) Race
+type RaceFormat
+@instantiation relation Vehicle [*] -- hasModel -- [*] VehicleModel
+@instantiation relation Truck [*] -- hasTruckModel -- [*] TruckModel
+@instantiation relation Race [*] -- hasFormat -- [*] RaceFormat
+`;
+
+    test('a test says which of two members of one name is meant', async () => {
+        const mutable = ['diagnostics rigid-definition-reads-mutable'];
+        for (const condition of ['Truck(self) and self.capacity > 3', 'self.capacity > 3 and Truck(self)', 'self in Truck.instances and self.capacity > 3',
+            'not (Truck(self) implies self.capacity > 3)', 'some v in {self} | Truck(v) and v.capacity > 3', 'some { v in {self} | Truck(v) }.capacity']) {
+            expect(await said(`Boxy iff ${condition}`, levels), condition).toEqual(mutable);
+        }
+        expect(await said('Boxy iff Van(self) and self.seats > 3', levels)).toEqual([]);
+        expect(await said('subkind Loader specializes Fan iff some (VehicleModel.instances & TruckModel.instances).instances.capacity', levels)).toEqual(mutable);
+    });
+
+    test('instances of a union are as lasting as those of its least lasting part', async () => {
+        const past = (type: string) => said(`historicalRole Past specializes Fan iff some ${type}`, levels);
+        const lapses = ['diagnostics historical-definition-can-lapse'];
+        // A completed race stays one, and a vehicle can be scrapped.
+        expect(await past('RaceFormat.instances.instances')).toEqual([]);
+        for (const union of ['VehicleModel.instances', '(RaceFormat.instances + VehicleModel.instances)', '(VehicleModel.instances + RaceFormat.instances)']) {
+            expect(await past(`${union}.instances`), union).toEqual(lapses);
+        }
+        // A model can stop being a favorite, though it stays a model.
+        expect(await past('VehicleModel.instances')).toEqual([]);
+        expect(await past('Favorite.instances')).toEqual(lapses);
+    });
+
+    // The checks of a definition run before anybody has resolved its names.
+    test.each([
+        ['some e: Employmnt | e.employee = self', 'unresolved-reference'], ['some { e: Employmnt | true }', 'unresolved-reference'],
+        ['some n: number | n > 3', 'binding-over-datatype'], ['some foo()', 'expression-type-mismatch'], ['#foo() > 1', 'expression-type-mismatch']
+    ])('a mistake in "%s" is reported where it is', async (condition, code) => {
+        for (const head of ['Employee iff', 'subkind Elder specializes Person iff', 'historicalRole Past specializes Person iff']) {
+            expect((await said(`${head} ${condition}`))[0]).toBe('diagnostics ' + code);
+        }
+    });
+
+    const samples = ['Employee iff some e: Employment | e.employee = self and #employments > 1',
+        'Adult iff all g in graduations[Graduation] | g.honors implies some (employments.employer & Organization.instances)',
+        '@material relation Person [*] -- worksFor -- [*] (employers) Organization\nworksFor(p, o) iff some { e in p.employments | e.employer = o }',
+        'phase Minor specializes Person disjoint complete genset Ages { general Person specifics Minor, Adult }\nMinor iff ageInYears < 18\nAdult iff not (ageInYears < 18)'];
+    test.each(samples)('no slip in "%s" stops the checker', async sample => {
+        expect((await evaluateState({ ontology: model + sample, state: 'state Empty of work {}' })).diagnostics).toEqual([]);
+        const parts = sample.split(/(\w+)/), results: Promise<unknown>[] = [];
+        for (const [i, part] of parts.entries()) {
+            if (!/\w/.test(part)) continue;
+            for (const slip of ['', 'nobody', 'nobody()', 'number', 'types', '3']) {
+                results.push(evaluateState({ ontology: model + parts.toSpliced(i, 1, slip).join(''), state: 'state Empty of work {}' }));
+            }
+        }
+        await Promise.all(results);
+    }, 30_000);
+});
+
 describe('constraints that a multiplicity already states', () => {
     const surgery = (constraint: string) => said(`kind Patient
 relator SurgicalCase {
@@ -213,6 +309,12 @@ relator SurgicalCase {
 });
 
 describe('grounds (relational-extension §2.7)', () => {
+    test('a comparison can be derived from several aspects', async () => {
+        const build = 'quality Build { mass: number @characterization (build) [1] -- [1] (const bearer) Person }\n';
+        expect(await said(`${build}@comparative relation Person [*] -- outlasts -- [*] Person derivedFrom Build, Stamina
+outlasts(a, b) iff a.build.mass < b.build.mass and a.stamina.level > b.stamina.level`)).toEqual([]);
+    });
+
     const loyalty = `ontology market
 kind Person
 kind Brand
@@ -284,7 +386,14 @@ ${definition}`;
             expect(diagnostics).toEqual([]);
             expect(answers.map(a => a.result)).toEqual(['{Bo, Cy}', '{}']);
         }
-        for (const [definition, label] of [['tallerThan(a, b) iff a.age > b.age', 'Person.age'], ['tallerThan(a, b) iff a.height.centimeters > b.height.centimeters and older(a, b)', 'older'],
+        for (const definition of ['tallerThan(a, b) iff some h in Height.instances, k in Height.instances | h.bearer = a and k.bearer = b and h.centimeters > k.centimeters',
+            'tallerThan(a, b) iff Height in a.height.types and a.height.centimeters > b.height.centimeters']) {
+            const { diagnostics, answers } = await run(definition);
+            expect(diagnostics, definition).toEqual([]);
+            expect(answers.map(a => a.result), definition).toEqual(['{Bo, Cy}', '{}']);
+        }
+        for (const [definition, label] of [['tallerThan(a, b) iff a.types = b.types', 'types'], ['tallerThan(a, b) iff a in Person.instances and b.height.centimeters > 3', 'Person'],
+            ['tallerThan(a, b) iff some Person.instances and a.height.centimeters > b.height.centimeters', 'instances'], ['tallerThan(a, b) iff a.age > b.age', 'Person.age'], ['tallerThan(a, b) iff a.height.centimeters > b.height.centimeters and older(a, b)', 'older'],
             ['tallerThan(a, b) iff a.height.bearer.age > b.age', 'Person.age']]) {
             const { diagnostics } = await run('relation Person [*] -- older -- [*] Person\n' + definition);
             expect(diagnostics[0], definition).toMatchObject({ code: 'comparative-reads-beyond-ground', message: `tallerThan compares by Height, but its definition reads ${label}.` });

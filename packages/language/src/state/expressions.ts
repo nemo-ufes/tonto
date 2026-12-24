@@ -72,7 +72,7 @@ export function values(kind: Kind, items: Iterable<string>, alternatives: Receiv
     return { kind, items: new Set(items), alternatives, single };
 }
 
-function intersection(left: Receiver[], right: Receiver[]): Receiver[] {
+export function intersection(left: Receiver[], right: Receiver[]): Receiver[] {
     return left.flatMap(a => right.map(b => ({
         ...a,
         types: new Set([...a.types, ...b.types]),
@@ -167,6 +167,8 @@ export interface Scope {
     identity(name: string): string;
     /** A name, read as a literal if it is one of the enumeration expected here. */
     atom(at: Location, name: string, expected?: Kind): Values;
+    /** What a qualified name denotes, which no variable or member can hide. */
+    declared(at: Location, name: string): Values;
     /** The value of an enumeration that `Powertrain.electric` names. */
     literal(at: Location, type: string, name: string): Values | undefined;
     /** Warn that a member is read here and not the literal of the same name. */
@@ -209,8 +211,8 @@ export function rebase(paths: Iterable<string>, entity: string): string[] {
 function prefixes(path = ''): Set<string> {
     const result = new Set(path ? [path] : []);
     for (const p of result) {
-        const shorter = p.slice(0, Math.max(0, p.lastIndexOf('.')));
-        if (shorter) result.add(shorter);
+        // A filter can hold a dot too, as in `self.employer[registry.Company]`.
+        result.add(p.replace(/\.[^.[\]]+(\[[^\]]*\])*$/, ''));
         for (const { 0: { length }, index } of p.matchAll(/\[[^\]]*\]/g)) result.add(p.slice(0, index) + p.slice(index + length));
     }
     return result;
@@ -221,7 +223,9 @@ function selector(name: string, names: Scope): string | undefined {
     const local = names.local(name);
     if (isHelper(local)) return names.identity(name);
     const path = local ? pathOf(local.body, local.scope) : names.isBound(name) ? names.path(name) : name;
-    return path && path !== 'self' && !/[.[]/.test(path) ? path : undefined;
+    // An imported type has a dot in its name, and is no path for that.
+    const isType = !!path && [...names.lineage(path)].length > 0;
+    return path && path !== 'self' && (isType || !/[.[]/.test(path)) ? path : undefined;
 }
 
 const filtered = (path?: string, by?: string) => path && by && `${path}[${by}]`;
@@ -229,10 +233,13 @@ const filtered = (path?: string, by?: string) => path && by && `${path}[${by}]`;
 // A count is never absent, so only a test that it differs from zero uses this.
 const counted = (path?: string) => path && '#' + path;
 
+// A qualified name denotes a declaration, whatever else has its last part.
+const abbreviated = ({ name, namespace }: Expression, scope: Scope) => namespace ? undefined : scope.local(name!);
+
 function pathOf(expr: Expression, names: Scope): string | undefined {
-    const local = expr.op === 'atom' ? names.local(expr.name!) : call(expr, names);
+    const local = expr.op === 'atom' ? abbreviated(expr, names) : call(expr, names);
     if (local) return pathOf(local.body, local.scope);
-    if (expr.op === 'atom') return kindOf(expr.name!) === 'entity' ? names.path(expr.name!) : undefined;
+    if (expr.op === 'atom') return kindOf(expr.name!) !== 'entity' ? undefined : expr.namespace ? expr.name : names.path(expr.name!);
     if (expr.op === 'filter') return filtered(pathOf(expr.args[0], names), selector(expr.name!, names));
     if (expr.op === '#') return counted(pathOf(expr.args[0], names));
     if (expr.op !== '.') return undefined;
@@ -247,7 +254,7 @@ function pathOf(expr: Expression, names: Scope): string | undefined {
  */
 export function guarantees(expr: Expression, names: Scope): Guarantees {
     const { op, args } = expr;
-    const local = op === 'atom' ? names.local(expr.name!) : call(expr, names);
+    const local = op === 'atom' ? abbreviated(expr, names) : call(expr, names);
     if (local) return guarantees(local.body, local.scope);
     // `C(x)`, `x in C.instances` and `C in x.types`. None shows that `x`
     // itself is present.
@@ -303,12 +310,17 @@ export function guarantees(expr: Expression, names: Scope): Guarantees {
     return { whenTrue: new Set(), whenFalse: new Set() };
 }
 
-type Facts = ReadonlySet<string>;
+export type Facts = ReadonlySet<string>;
+
+/** The types that tests give to a variable. */
+export function classesOf(path: string, facts: Facts): string[] {
+    const start = classified(path, '');
+    return [...facts].filter(f => f.startsWith(start)).map(f => f.slice(start.length));
+}
 
 function classify(value: Values, facts: Facts, scope: Scope, at?: Location): Values {
     if (!value.path || !isVariable(value.path)) return value;
-    const start = classified(value.path, '');
-    const types = [...facts].filter(f => f.startsWith(start)).map(f => f.slice(start.length));
+    const types = classesOf(value.path, facts);
     // Check the branch even when a guard is false, but without reading
     // an electric vehicle's attributes on a diesel truck (§8.2.4).
     const refined = types.reduce((v, type) => ({ ...v, alternatives: intersection(v.alternatives, [scope.receiver(type)]) }), value);
@@ -453,19 +465,20 @@ function classifierNamed(at: Location, name: string, scope: Scope, facts: Facts,
 }
 
 /** A name that no variable, `let` or member claims, which can therefore be a literal. */
-const isFree = (name: string, scope: Scope) =>
-    kindOf(name) === 'entity' && !scope.local(name) && !scope.isBound(name) && scope.path(name) === name;
+const isFree = ({ name, namespace }: Expression, scope: Scope) => !!namespace ||
+    kindOf(name!) === 'entity' && !scope.local(name!) && !scope.isBound(name!) && scope.path(name!) === name;
 
 /** The operations whose operands hold values of the same type as the result. */
 const uniform = ['set', 'else', '+', '-', '&'];
 
-const names = (expr: Expression): Expression[] => expr.op === 'atom' ? [expr] : uniform.includes(expr.op) ? expr.args.flatMap(names) : [];
+/** The names in an operand that could be literals. A qualified one denotes a declaration. */
+const names = (expr: Expression): Expression[] => expr.op === 'atom' ? expr.namespace ? [] : [expr] : uniform.includes(expr.op) ? expr.args.flatMap(names) : [];
 
 /** Two operands of one type, of which either can say what a bare literal in the other means. */
 export function operands([a, b]: Expression[], scope: Scope, present: Facts, report: Report): [Result, Result] {
     const read = (expr: Expression, expected?: Kind) => evaluate(expr, scope, present, report, expected);
     const kind = (result: Result) => typeof result !== 'boolean' && result.kind.startsWith('enum ') ? result.kind : undefined;
-    const last = names(a).some(e => isFree(e.name!, scope)) && !names(b).some(e => isFree(e.name!, scope));
+    const last = names(a).some(e => isFree(e, scope)) && !names(b).some(e => isFree(e, scope));
     const first = last ? read(b) : read(a), expected = kind(first);
     const second = read(last ? a : b, expected);
     for (const [expr, type, own] of [[a, last ? expected : kind(second), last ? second : first],
@@ -532,20 +545,20 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     }
     if (op === 'atom' || op === 'predicate') {
         scope.inspect?.(at);
-        const local = scope.local(name!);
+        const local = abbreviated(expr, scope);
         if (isHelper(local)) checkArguments(expr, local, scope, present, report);
         const expansion = op === 'atom' ? local : call(expr, scope);
         if (expansion) return evaluate(expansion.body, expansion.scope, present, only('warning', report));
     }
     if (op === 'not' && expr.args[0].op === '=') return evaluate({ ...expr.args[0], op: '!=', name: '=' }, scope, present, report);
-    const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0].name! : undefined;
-    const literal = head && isFree(head, scope) ? scope.literal(at, head, name!) : undefined;
+    const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0] : undefined;
+    const literal = head && isFree(head, scope) ? scope.literal(at, head.name!, name!) : undefined;
     if (literal) return literal;
     const args = ['=', '!=', 'in'].includes(op) ? operands(expr.args, scope, present, report)
         : expr.args.map(arg => evaluate(arg, scope, present, report, uniform.includes(op) ? expected : undefined));
     if (op === 'atom') {
         if (expr.namespace) scope.outranks(at, expr.namespace);
-        return known(classify(scope.atom(at, name!, expected), present, scope, at));
+        return known(classify(expr.namespace ? scope.declared(at, name!) : scope.atom(at, name!, expected), present, scope, at));
     }
     if (op === 'not') return !formula(at, args[0], report);
     const sets = args.map(arg => collection(at, arg));

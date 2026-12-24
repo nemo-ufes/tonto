@@ -89,11 +89,7 @@ export class Partitions {
     private own(def: Definition, domain: Set<string>, reads: Read[] | undefined = this.analysis.condition(def)?.reads): Slot[] {
         return (reads ?? undecided()).flatMap(({ slot, relational }) => {
             if (relational || !slot || slot.relation || !domain.has(slot.owner)) return undecided();
-            if (!slot.equation) return [slot];
-            const equation = this.analysis.equation(slot);
-            // Such an equation can rule out values of what it reads.
-            if (slot.bounds.lower && !equation?.lower) undecided();
-            return this.own(slot.equation, domain, equation?.reads);
+            return slot.equation ? this.own(slot.equation, domain, this.analysis.equation(slot)?.reads) : [slot];
         });
     }
 
@@ -104,8 +100,19 @@ export class Partitions {
         const required = [...domain].flatMap(t => schema.definitions.get(t) ?? []);
         for (const def of required) for (const slot of this.own(def, domain)) slots.add(slot);
         const others = new Set(schema.invariants);
+        // An equation can yield no value or several, where its attribute
+        // takes neither. That rules out values of what it reads.
+        const doubtful = new Set(schema.slots.filter(s => s.equation && !this.isBounded(s))), bounded: Slot[] = [];
         for (let grown = true; grown;) {
             grown = false;
+            for (const slot of doubtful) {
+                if (![...this.sources(slot)].some(s => slots.has(s))) continue;
+                if (!domain.has(slot.owner)) undecided();
+                for (const source of this.own(slot.equation!, domain, analysis.equation(slot)?.reads)) slots.add(source);
+                bounded.push(slot);
+                doubtful.delete(slot);
+                grown = true;
+            }
             for (const def of others) {
                 const reads = analysis.condition(def)?.reads ?? undecided();
                 if (!reads.some(r => r.slot && [r.slot, ...this.sources(r.slot)].some(s => slots.has(s)))) continue;
@@ -124,7 +131,20 @@ export class Partitions {
             if (combinations.length * choices.length > limit) return;
             combinations = combinations.flatMap(c => choices.map(items => new Map([...c, [slot, items]])));
         }
-        for (const witness of combinations) if (required.every(def => this.holds(general, def, witness))) yield witness;
+        for (const witness of combinations) {
+            if (required.every(def => this.holds(general, def, witness)) && bounded.every(slot => this.fits(general, slot, witness))) yield witness;
+        }
+    }
+
+    /** Whether an equation alone keeps to the multiplicity of its attribute. */
+    private isBounded(slot: Slot): boolean {
+        const derived = this.analysis.equation(slot);
+        return !!derived?.known && derived.lower >= slot.bounds.lower && derived.upper <= slot.bounds.upper;
+    }
+
+    private fits(general: string, slot: Slot, witness: Witness): boolean {
+        const { size } = this.value(general, slot, witness).items;
+        return size >= slot.bounds.lower && size <= slot.bounds.upper;
     }
 
     /** The attributes behind a computed one. */
@@ -202,6 +222,7 @@ export class Partitions {
             guaranteed: () => [],
             hides: () => undefined,
             outranks: () => {},
+            declared: undecided,
             atom: (_, name, expected) => {
                 const bound = bindings.get(name), literal = schema.literal(expected, name);
                 return bound ?? (literal ? constant(expected!, literal) : kindOf(name) === 'entity' ? undecided() : constant(kindOf(name), name));

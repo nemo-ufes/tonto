@@ -2,8 +2,8 @@ import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nat
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { hasImmutableInstances } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
-import { atom, Expander, named } from './expand.js';
-import { kindOf, type Kind, type Receiver } from './expressions.js';
+import { atom, Expander, isFresh, mentions, named } from './expand.js';
+import { classesOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
 import { navigation, type Schema, type Slot } from './schema.js';
 import { StateError, type Definition, type Expression, type Location } from './syntax.js';
 
@@ -33,8 +33,10 @@ export interface Read {
     change: Change;
     /** Whether it leaves the entity whose membership is being decided. */
     relational: boolean;
-    /** The member that is read, unless a type is. */
+    /** The member that is read, unless types are. */
     slot?: Slot;
+    /** Each type whose instances or classifications are read, with its supertypes. */
+    types?: Set<string>[];
 }
 
 interface Value extends Reading, Interval {
@@ -42,9 +44,16 @@ interface Value extends Reading, Interval {
     types: Receiver[];
     /** The entity itself, or a quality or intrinsic mode of it. */
     own: boolean;
+    /** The type or individual that a name denotes. */
+    named?: string;
 }
 
-interface Context { variables: Map<string, Value>; reads: Read[] }
+interface Context {
+    variables: Map<string, Value>;
+    reads: Read[];
+    /** The types that the enclosing tests give to variables. */
+    facts?: Facts;
+}
 
 export interface Partners extends Reading, Interval {}
 
@@ -67,16 +76,36 @@ const times = (a: number, b: number) => a && b ? a * b : 0;
 
 type Hop = { slot: Slot; closure?: '+' | '*' } | { type: string };
 interface Edge { from: string; to: string; hops: Hop[]; test: () => Reading }
-interface Graph { edges: Edge[]; types: Map<string, string>; tests: (() => Reading)[]; variables: Map<string, Value> }
+interface Graph { edges: Edge[]; types: Map<string, string>; tests: (() => Reading)[]; variables: Map<string, Value>; facts?: Facts }
 
 export class Analysis {
     private readonly expander: Expander;
     private readonly bodies = new Map<Definition, { body: Expression; names: Expression[] }>();
     private readonly changes = new Map<Slot | string, Reading>();
     private readonly equations = new Map<Slot, (Value & { reads: Read[] }) | undefined>();
+    private readonly names: Scope;
 
     constructor(private readonly schema: Schema) {
         this.expander = new Expander(schema);
+        // An expanded body has no auxiliaries, and its variables have names
+        // of their own. No more is needed to say what a test guarantees.
+        const unknown = (): never => { throw new Unknown(); };
+        this.names = {
+            path: name => isFresh(name) ? '?' + name : name, isBound: isFresh, local: () => undefined,
+            lineage: type => schema.lineage.get(type) ?? [], implied: () => [],
+            identity: unknown, atom: unknown, declared: unknown, literal: unknown, hides: unknown, outranks: unknown, navigate: unknown, predicate: unknown,
+            checkLevel: unknown, receiver: unknown, extension: unknown, guaranteed: unknown, typical: unknown, bind: unknown, define: unknown
+        };
+    }
+
+    /** The context with what further tests guarantee. */
+    private given<C extends { facts?: Facts }>(context: C, ...further: Iterable<string>[]): C {
+        return { ...context, facts: new Set([...context.facts ?? [], ...further.flatMap(f => [...f])]) };
+    }
+
+    private refined(name: string, value: Value, facts: Facts = new Set()): Value {
+        const tested = classesOf(this.names.path(name), facts).map(t => this.schema.receiver(this.schema.lineage.get(t)!));
+        return { ...value, types: tested.reduce((types, t) => intersection(types, [t]), value.types) };
     }
 
     /** What the condition of a type or an invariant reads, and whether it can lapse. Nothing if it cannot be typed. */
@@ -204,8 +233,9 @@ export class Analysis {
         return ['and', 'or', 'not', 'implies', 'iff', 'some', 'no', 'one', 'quantifier', 'predicate', '=', '!=', '<', '>', '<=', '>=', 'in', 'subsets'].includes(op);
     }
 
-    // A test can make the member of a narrower type available, and the
-    // evaluator checks that it does. Here only the member itself matters.
+    // A path other than a variable keeps its type whatever is tested, though
+    // a narrower type can still be the only one with the member. Whether the
+    // read is allowed there is for the evaluator to say.
     private member({ types }: Value, name: string): Slot {
         if (name.startsWith(' end ')) return this.schema.slots[Number(name.slice(5))];
         const named = this.schema.slots.filter(s => s.name === name);
@@ -221,11 +251,11 @@ export class Analysis {
         const datum = (kind: Kind, reading: Reading = fixed, interval: Interval = one): Value => ({ ...interval, ...reading, kind, types: [], own: false });
         if (op === 'atom') {
             const bound = context.variables.get(name!);
-            if (bound) return bound;
+            if (bound) return this.refined(name!, bound, context.facts);
             const kind = kindOf(name!);
             if (kind !== 'entity') return datum(kind);
             const types = this.schema.lineage.get(name!) ? this.schema.receiver(new Set(), name) : { types: new Set<string>() };
-            return { ...one, ...fixed, kind, types: [types], own: false };
+            return { ...one, ...fixed, kind, types: [types], own: false, named: name };
         }
         if (op === '.') {
             if (args[0].op === 'atom' && !context.variables.has(args[0].name!) && this.schema.enumerations.has(args[0].name!)) return datum('empty');
@@ -241,7 +271,8 @@ export class Analysis {
             const { element, domain } = this.bind(type, values, at, context);
             context.variables.set(variable.text, element);
             const body = this.formula(args[0], context);
-            return { ...domain, ...worst(domain, body), lower: 0 };
+            const { types } = this.refined(variable.text, element, guarantees(args[0], this.names).whenTrue);
+            return { ...domain, ...worst(domain, body), types, lower: 0 };
         }
         const values = args.map(arg => this.value(arg, context)), [left, right] = values;
         if (op === '#') return datum('number', still(left, at, 'a count of them changes'));
@@ -250,6 +281,8 @@ export class Analysis {
             return { kind, types: values.flatMap(v => v.types), own: false, ...worst(...values), known: values.every(v => v.known),
                 lower: Math.max(0, ...values.map(v => v.lower)), upper: values.reduce((sum, v) => sum + v.upper, 0) };
         }
+        // An unknown name can be applied to nothing at all.
+        if (!left) throw new Unknown();
         const types = [...left.types, ...right?.types ?? []], own = values.every(v => v.own);
         if (op === 'else') {
             return { kind: left.kind === 'empty' ? right.kind : left.kind, types, own, known: left.known && right.known,
@@ -258,7 +291,7 @@ export class Analysis {
         }
         if (op === '&') {
             const smaller = left.upper <= right.upper ? left : right;
-            return { ...left, types: left.types, ...worst(left, right), own: left.own || right.own, lower: 0, upper: smaller.upper, known: smaller.known };
+            return { ...left, types: intersection(left.types, right.types), ...worst(left, right), own: left.own || right.own, lower: 0, upper: smaller.upper, known: smaller.known };
         }
         if (['*', '/'].includes(op) || !right || values.some(v => v.kind === 'number')) {
             if (!['+', '-', '*', '/'].includes(op)) throw new Unknown();
@@ -279,8 +312,8 @@ export class Analysis {
 
     private step(at: Location, source: Value, name: string, context: Context, closure?: '+' | '*'): Value {
         if (navigation.includes(name)) {
-            const change = this.changeOfStep(name, source.types);
-            context.reads.push({ at, label: name, change, relational: true });
+            const change = this.changeOfStep(name, source.types, source.named);
+            context.reads.push({ at, label: name, change, relational: true, types: source.types.map(r => name !== 'types' && r.bases?.size ? r.bases : r.types) });
             const bases = source.types.map(r => r.bases ?? new Set<string>());
             return { ...any, ...worst(source, { change, because: { at, text: `"${name}" can change` } }), kind: 'entity', own: false,
                 types: bases.map(b => name === 'instances' ? this.schema.receiver(b) : { types: new Set(), bases: b }) };
@@ -298,11 +331,17 @@ export class Analysis {
     }
 
     /** Whether what a built-in step yields can change. A type can gain a subtype and keeps its supertypes. */
-    changeOfStep(name: string, from: readonly Receiver[]): Change {
+    changeOfStep(name: string, from: readonly Receiver[], named?: string): Change {
         if (name === 'supertypes') return Change.Fixed;
         if (name === 'subtypes') return Change.Growing;
         if (name !== 'instances') return Change.Mutable;
-        return Math.min(...from.flatMap(r => [...r.bases ?? []]).map(t => this.extension(t).change), Change.Mutable);
+        if (named && this.schema.classes.has(named)) return this.extension(named).change;
+        // Some other type with these bases can be a role, which its instances
+        // leave, unless nothing about them can change, as with events. In a
+        // union the least lasting receiver decides.
+        const lasting = (type: string) => hasImmutableInstances(this.schema.classes.get(type)!) ? this.extension(type).change : Change.Mutable;
+        const each = from.map(r => Math.min(...[...r.bases ?? []].map(lasting), Change.Mutable));
+        return each.length ? Math.max(...each) : Change.Mutable;
     }
 
     private isIntrinsic(type: string): boolean {
@@ -327,9 +366,10 @@ export class Analysis {
         const literals = type && this.schema.enumerations.get(type);
         if (literals) domain = { ...fixed, lower: literals.length, upper: literals.length, known: true, kind: this.schema.scalar(type)!, types: [], own: false };
         else if (type) {
-            const { change } = this.extension(type);
-            context.reads.push({ at, label: `${type}.instances`, change, relational: true });
-            domain = { ...this.entity(type), ...any, change, because: { at, text: `${type}.instances can change` } };
+            // The type is looked up first, as nobody has checked its name yet.
+            const instances = this.entity(type), { change } = this.extension(type);
+            context.reads.push({ at, label: `${type}.instances`, change, relational: true, types: [this.schema.lineage.get(type)!] });
+            domain = { ...instances, ...any, change, because: { at, text: `${type}.instances can change` } };
         } else domain = this.value(values!, context);
         return { domain, element: { ...domain, ...one, ...fixed, because: undefined } };
     }
@@ -343,18 +383,22 @@ export class Analysis {
         }
         const { change } = this.membership(type);
         const intrinsic = isRigid(definition.stereotype) || ['phase', 'phaseMixin'].includes(definition.stereotype);
-        context.reads.push({ at, label: type, change, relational: !subject.own || !intrinsic });
+        context.reads.push({ at, label: type, change, relational: !subject.own || !intrinsic, types: [this.schema.lineage.get(type)!] });
         return { change, because: { at, text: `membership in ${type} can lapse` } };
     }
 
     private formula(expr: Expression, context: Context): Reading {
         const { at, op, name, args } = expr;
-        const read = (e: Expression) => this.formula(e, context);
+        const read = (e: Expression, ...facts: Iterable<string>[]) => this.formula(e, facts.length ? this.given(context, ...facts) : context);
         switch (op) {
-            case 'and': case 'or': return worst(...args.map(read));
+            // Each operand matters only where the other leaves the result open.
+            case 'and': case 'or': case 'implies': {
+                const [a, b] = args, [p, q] = args.map(arg => guarantees(arg, this.names));
+                const left = read(a, op === 'and' ? q.whenTrue : q.whenFalse), right = read(b, op === 'or' ? p.whenFalse : p.whenTrue);
+                // `A implies B` is `not A or B`.
+                return worst(op === 'implies' ? still(left, at, 'the antecedent can become true') : left, right);
+            }
             case 'not': return still(read(args[0]), at, 'the negation of what becomes true lapses');
-            // `A implies B` is `not A or B`.
-            case 'implies': return worst(still(read(args[0]), at, 'the antecedent can become true'), read(args[1]));
             case 'iff': return worst(...args.map(arg => still(read(arg), at, 'one side can become true without the other')));
             case 'some': return this.value(args[0], context);
             case 'no': return still(this.value(args[0], context), at, '"no" lapses with the first value');
@@ -435,8 +479,10 @@ export class Analysis {
             const label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
             reading = worst(reading, { change, because: { at: this.schema.locations.get(slot.owner)!, text: `${label} can ${change === Change.Growing ? 'grow' : 'change'}` } });
             // A minimum applies to the instances of the type that declares it.
+            const before = lower;
             lower = lower && (types.has(slot.owner) ? this.schema.least(slot) : 0);
-            if (closure === '*') lower = Math.max(1, lower);
+            // The start is among them, if there is one.
+            if (closure === '*') lower = Math.max(before && 1, lower);
             upper = closure ? Infinity : times(upper, slot.bounds.upper);
             types = this.schema.lineage.get(slot.target) ?? new Set();
         }
@@ -468,7 +514,8 @@ export class Analysis {
             return { ...worst(...results), known: true, lower: Math.max(...results.map(r => r.lower)), upper: results.reduce((sum, r) => sum + r.upper, 0) };
         }
         // `runners = E` gives the set itself, even where no steps lead back.
-        if (body.op !== 'in' || !named(body.args[0], to)) return undefined;
+        // A set that depends on the partner says only whether that one is in it.
+        if (body.op !== 'in' || !named(body.args[0], to) || mentions(body.args[1], to)) return undefined;
         const value = this.value(body.args[1], { variables: new Map(variables), reads: [] });
         const typed = value.types.every(r => r.types.has(end.target));
         return { change: value.change, because: value.because, known: value.known, upper: value.upper, lower: typed ? value.lower : 0 };
@@ -479,9 +526,12 @@ export class Analysis {
         if (starts.length > 16) throw new Unknown();
         const { op, args, name } = expr;
         const extend = (add: (graph: Graph) => Graph[]) => starts.flatMap(add);
-        const values = (graph: Graph): Context => ({ variables: new Map(graph.variables), reads: [] });
+        const values = ({ variables, facts }: Graph): Context => ({ variables: new Map(variables), reads: [], facts });
         const test = () => extend(g => [{ ...g, tests: [...g.tests, () => this.formula(expr, values(g))] }]);
-        if (op === 'and') return this.graphs(args[1], this.graphs(args[0], starts));
+        if (op === 'and') {
+            const facts = args.map(arg => guarantees(arg, this.names).whenTrue);
+            return this.graphs(args[1], this.graphs(args[0], starts.map(g => this.given(g, ...facts))));
+        }
         if (op === 'or') return args.flatMap(arg => this.graphs(arg, starts));
         if (op === 'quantifier' && name === 'some') {
             let next = starts;
@@ -521,7 +571,7 @@ export class Analysis {
         }
         const a = this.chain(set, graph), b = this.chain(element, graph);
         if (!a || !b) return undefined;
-        const test = () => this.formula({ at: set.at, op: 'in', args: [element, set] }, { variables: new Map(graph.variables), reads: [] });
+        const test = () => this.formula({ at: set.at, op: 'in', args: [element, set] }, { variables: new Map(graph.variables), reads: [], facts: graph.facts });
         // Where two paths meet, one of them is followed backwards.
         const back = this.invert(b.hops);
         return back && [{ ...graph, edges: [...graph.edges, { from: a.root, to: b.root, hops: [...a.hops, ...back], test }] }];
@@ -534,7 +584,7 @@ export class Analysis {
         const before = this.chain(args[0], graph);
         if (!before) return undefined;
         if (op === 'filter') return this.schema.classes.has(name!) ? { ...before, hops: [...before.hops, { type: name! }] } : undefined;
-        const slot = this.member(this.value(args[0], { variables: new Map(graph.variables), reads: [] }), name!);
+        const slot = this.member(this.value(args[0], { variables: new Map(graph.variables), reads: [], facts: graph.facts }), name!);
         return slot.relation ? { ...before, hops: [...before.hops, { slot, closure: expr.closure }] } : undefined;
     }
 

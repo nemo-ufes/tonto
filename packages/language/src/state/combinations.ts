@@ -50,7 +50,7 @@ export function checkCombinations({ at, name, domains, args: [body] }: Expressio
     }
     const bound = [...groups.values()].flat();
     if (name !== 'one' || bound.length !== 2) return;
-    const [a, b] = bound, rest = tested.filter(c => !exclusion(c));
+    const [a, b] = bound, rest = tested.filter(c => exclusion(c) !== pair(a, b));
     const read = (names?: ReadonlyMap<string, string>) => rest.map(c => canonical(c, names)).sort().join();
     if (read() === read(new Map([[a, b], [b, a]]))) notify('hint', at, 'one-counts-ordered-pairs',
         `Exchanging ${a} and ${b} gives another combination that satisfies this, so "one" never holds. It counts ordered pairs.`);

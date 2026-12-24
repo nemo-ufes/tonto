@@ -120,7 +120,7 @@ export function expressionScope(model: Vocabulary, input: Input, cursor: Locatio
                     members.push(slot);
                 }
                 const classifier = receiver.alternatives.every(r => r.bases);
-                steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives))));
+                steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives, receiver.path))));
             }
             result = { locals, members, steps };
         };
@@ -607,6 +607,7 @@ class Evaluator {
                     `${name} is a member of ${self!.alternatives[0].types.values().next().value} here and not the literal ${value}. Write self.${name} for the member, or ${value}.`);
                 return implicit(name) ? value : undefined;
             },
+            declared: (at, name) => this.named(at, name),
             outranks: (at, namespace) => { if (implicit(namespace)) this.hiddenMember(at, namespace); },
             atom: (at, name, expected) => {
                 const bound = bindings.get(name);
@@ -838,10 +839,13 @@ class Evaluator {
 
 // In `worksFor(e, o) iff some e.employments` everyone employed works everywhere.
 function unusedParticipants(schema: Schema): StateDiagnostic[] {
-    return schema.relations.flatMap(({ predicate: def }) => {
+    return schema.relations.flatMap(({ predicate: def, owner, target }) => {
         if (!def || def.end) return [];
         const { at: { source, line, column }, name } = def, names = mentioned(def.body);
-        return [def.parameter!, def.second!].filter(p => !names.has(p)).map(p => ({ source, line, column, code: 'relation-participant-unused',
+        // A bare member is read from `self`.
+        const members = schema.lineage.get(def.parameter === 'self' ? owner : target)!;
+        const implicit = [...names].some(n => navigation.includes(n) || schema.slots.some(s => s.name === n && members.has(s.owner)));
+        return [def.parameter!, def.second!].filter(p => !names.has(p) && !(p === 'self' && implicit)).map(p => ({ source, line, column, code: 'relation-participant-unused',
             message: `The definition of ${name} never uses ${p}, so the relation holds with every entity at that end or with none.` }));
     });
 }

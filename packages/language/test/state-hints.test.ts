@@ -88,6 +88,15 @@ describe('a value paired with itself (relational-extension §6)', () => {
     });
 });
 
+test('an inequality with a third value tells the two apart', async () => {
+    const facts = 'individual c instanceOf Case individual x instanceOf Person { licenseNumber = 1 debts = {d} } individual y instanceOf Person { licenseNumber = 2 debts = {e} } ' +
+        'individual d instanceOf Debt individual e instanceOf Debt has(c, x) has(c, y)';
+    const { found, answers } = await evaluate('', ['one a, b in c.staff | a != b and a != y'], facts);
+    expect(answers).toEqual(['true']);
+    expect(found).toEqual([]);
+    expect(await inCase('one a, b in staff | a != b and a.licenseNumber != b.licenseNumber')).toContain('one-counts-ordered-pairs');
+});
+
 describe('absence and inequality (relational-extension §8.4.3)', () => {
     const warning = ['inequality-holds-when-absent'];
 
@@ -212,6 +221,14 @@ disjoint complete genset byPowertrain { general CarModel specifics E, H }
         expect(await codes(association)).toEqual(['defined-specifics-incomplete']);
         expect(await codes(`${association}subkind Leaf specializes Car subkind Prius specializes Car
 disjoint complete genset models { general Car categorizer CarModel specifics Leaf, Prius }`)).not.toContain('defined-specifics-incomplete');
+    });
+
+    test('an attribute computed from what a witness has can rule it out', async () => {
+        const overlap = { A: '"a" in names', B: '"b" in names' };
+        expect((await partition('disjoint', 'names: string [1..*]', overlap))[0]).toContain('would belong to both A and B');
+        expect((await partition('disjoint', 'names: string [1..*] several: string [*] = names', overlap))[0]).toContain('would belong to both A and B');
+        expect(await partition('disjoint', 'names: string [1..*] first: string = names', overlap)).toEqual([]);
+        expect(await partition('disjoint', 'names: string [1..*] first: string = names - {"c"}', overlap)).toEqual([]);
     });
 
     test('what else is said about a person can rule a witness out', async () => {

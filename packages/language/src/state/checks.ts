@@ -120,15 +120,16 @@ export class Checks {
         if (!slot.predicate || !grounds.length || seen.has(slot)) return;
         seen.add(slot);
         const { lineage } = this.schema;
-        const isGround = (type: string) => grounds.some(g => lineage.get(g)!.has(type) || lineage.get(type)!.has(g));
+        // An aspect, something more specific, or a supertype of one.
+        const isGround = (types: Set<string>) => grounds.some(g => types.has(g) || types.size && [...types].every(t => lineage.get(g)!.has(t)));
         for (const read of this.analysis.predicate(slot)?.reads ?? []) {
-            const { slot: member } = read;
+            const { slot: member, types = [] } = read;
             if (member?.relation?.stereotype === 'comparative' && member.forward.predicate) {
                 this.checkComparison(member.forward, grounds, at, seen);
                 continue;
             }
-            const allowed = member?.relation ? member.relation.stereotype === 'characterization' && isGround(member.forward.owner)
-                : member ? isGround(member.owner) : isGround(read.label.replace(/\.instances$/, ''));
+            const allowed = member?.relation ? member.relation.stereotype === 'characterization' && isGround(lineage.get(member.forward.owner)!)
+                : member ? isGround(lineage.get(member.owner)!) : types.length && types.every(isGround);
             if (!allowed) this.error(seen.size > 1 ? at! : read.at, 'comparative-reads-beyond-ground',
                 `${slot.relation!.name ?? slot.name} compares by ${list(grounds)}, but its definition reads ${read.label}.`);
         }

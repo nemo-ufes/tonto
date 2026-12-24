@@ -641,7 +641,7 @@ class Reader {
         this.name();
         if (this.take('specializes')) this.qualifiedName();
         if (this.take('inverseOf')) this.qualifiedName();
-        if (this.take('derivedFrom')) this.name();
+        if (this.take('derivedFrom')) do { this.qualifiedName(); } while (this.take(','));
         this.previous = { verb };
     }
 

@@ -159,3 +159,39 @@ test('an in-memory request needs an explicit path to load dependencies', async (
     const result = await evaluateState({ ontology: company.ontology, state });
     expect(result.diagnostics).toMatchObject([{ code: 'publication-location', message: expect.stringContaining('ontologyPath') }]);
 });
+
+test('a filter by an imported type is evidence like any other', async () => {
+    const input = project(`ontology work
+import people from <registry.tonto>
+kind Desk
+relation Desk [*] -- seats -- [0..1] (occupant) people.Person`, { 'registry.tonto': registry + '\nsubkind Adult specializes Person' });
+    const run = (axioms: string) => evaluateState({ ...input, state: 'state S of work {}', axioms });
+    expect((await run('context Desk { invariant: some occupant[people.Adult] implies occupant[people.Adult].age > 17 }')).diagnostics).toEqual([]);
+    expect((await run('context Desk { invariant: some occupant[people.Adult] implies occupant.age > 17 }')).diagnostics).toEqual([]);
+    expect((await run('context Desk { invariant: some occupant implies occupant[people.Adult].age > 17 }')).diagnostics[0]?.code).toBe('operand-may-be-absent');
+});
+
+test('a qualified name denotes the declaration where a member has the same name', async () => {
+    const input = project('ontology shop bundles core from <core.tonto>', {
+        'core.tonto': `package core in shop
+enum status { open, closed }
+kind address { size: number }
+kind Person
+kind Order { status: status }
+relation Person [*] -- livesAt -- [*] (address) address`
+    });
+    const state = `state S of shop {
+    individual Home instanceOf address { size = 3 }
+    individual Office instanceOf address { size = 4 }
+    individual Ana instanceOf Person { address = Home }
+    individual O instanceOf Order { status = closed }
+}`;
+    const run = (axioms: string, queries: string[] = []) => evaluateState({ ...input, state, axioms, queries });
+    const helper = await run(`context core.Person { let every = #core.address.instances let own = #address
+        invariant: every = 2 and own = 1 and address subsets core.address.instances }`);
+    expect(helper.diagnostics).toEqual([]);
+    const bare = await run('context core.Order { invariant: status = core.status.closed }');
+    expect(bare.diagnostics).toEqual([]);
+    expect(bare.warnings?.map(w => w.code)).toEqual(['member-hides-declaration']);
+    expect((await run('context core.Order { invariant: self.status = core.status.open }')).diagnostics[0]?.code).toBe('invariant-violated');
+});
