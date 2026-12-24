@@ -89,6 +89,7 @@ export interface Input {
     constraints: Constraint[];
     helpers: Helpers[];
     facts: Fact[];
+    warnings: StateDiagnostic[];
 }
 
 const { ID, STRING, WS, SL_COMMENT, ML_COMMENT } = TontoTerminals;
@@ -120,6 +121,8 @@ const precedence = new Map([
 ]);
 const condition = 2, comparison = 5, sum = 6, prefix = 9;
 const quantifiers = ['all', 'some', 'no', 'one'];
+const notation = ['--', '<>--', '--<>'];
+const narrowing = ['subsets', 'redefines'];
 
 // Keep structural text at its original offsets. Only the opt-in evaluator
 // consumes extension syntax. Langium still links and checks the declarations.
@@ -128,7 +131,7 @@ class Reader {
     private readonly projection: string[];
     private index = 0;
     private readonly input: Input = {
-        ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: []
+        ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: [], warnings: []
     };
     private helpers: Helpers = { document: [] };
 
@@ -225,7 +228,26 @@ class Reader {
         return false;
     }
 
-    expression(min = 0): Expression {
+    /**
+     * `(peers) [*] -- knows` begins the next association, after an expression
+     * that is complete. No end is named `self`, so `ready(self)` never does.
+     */
+    private decorator(): boolean {
+        if (this.peek() !== '(') return false;
+        let i = 1;
+        if (['const', 'addOnly'].includes(this.peek(i)) && this.peek(i + 1) !== ')') i++;
+        if (identifier.test(this.peek(i)) && this.peek(i) !== 'self' && !narrowing.includes(this.peek(i))) i++;
+        while (narrowing.includes(this.peek(i))) {
+            for (i++; this.peek(i + 1) === '.'; i += 2);
+            i++;
+        }
+        if (this.peek(i++) !== ')') return false;
+        if (this.peek(i) === '[') while (this.peek(i) && this.peek(i++) !== ']');
+        return notation.includes(this.peek(i));
+    }
+
+    /** A bare default can only be the whole of what is read here. */
+    expression(min = 0, whole = !min): Expression {
         const at = this.at, op = this.peek();
         let left: Expression, formula = false;
         if (this.take('(')) {
@@ -257,7 +279,7 @@ class Reader {
             const closure = identifier.test(name) ? this.closure() : undefined;
             // Only a step can be repeated, so `parent+` is `self.parent+`.
             if (closure) left = { at, op: '.', name, closure, args: [{ at, op: 'atom', name: 'self', args: [] }] };
-            else left = identifier.test(name) && this.take('(')
+            else left = identifier.test(name) && !this.decorator() && this.take('(')
                 ? { at, op: 'predicate', name, args: this.list(')', () => this.expression()) }
                 : { at, op: 'atom', name, args: [] };
         }
@@ -276,15 +298,14 @@ class Reader {
         // A default has no precedence relative to other operators: it is a whole
         // expression or it is in parentheses, so nobody has to remember whether
         // `a + b else 0` completes the term or the sum.
-        if (min <= condition && this.peek() === 'else' && !formula) {
+        // `late implies waived else onTime` would look like two cases.
+        if (whole && this.peek() === 'else' && !formula) {
             while (this.peek() === 'else') {
                 const operator = this.at;
                 this.index++;
                 left = { at: operator, op: 'else', args: [left, this.expression(prefix)] };
             }
-            // `A implies b else c iff D` ends the consequent after its default.
-            const ends = min === condition && this.peek() === 'iff';
-            if (precedence.has(this.peek()) && !ends) this.misplacedDefault();
+            if (precedence.has(this.peek())) this.misplacedDefault();
             return left;
         }
         for (;;) {
@@ -297,7 +318,7 @@ class Reader {
                 fail(operator, 'syntax-error', `"${op}" gives a formula, which "${found}" cannot take. Put its operand in parentheses.`);
             }
             this.index += negated ? 2 : 1;
-            const right = this.expression(Math.max(condition, operator.text === 'implies' ? level : level + 1));
+            const right = this.expression(operator.text === 'implies' ? level : level + 1, false);
             left = { at: operator, op: negated ? 'in' : operator.text, args: [left, right] };
             if (negated) left = { at: operator, op: 'not', args: [left] };
             formula = false;
@@ -309,7 +330,7 @@ class Reader {
 
     /** The condition of a definition, whose own `iff` is the first of any chain. */
     private condition(): Expression {
-        const result = this.expression(condition);
+        const result = this.expression(condition, true);
         this.unchained();
         return result;
     }
@@ -428,18 +449,16 @@ class Reader {
             this.expect(')');
             if (owner || this.peek() === 'iff' || this.peek() === '=') {
                 if (at.source === 'state') this.error('a ground fact');
-                if (owner && !right) this.error('two relation parameters');
-                if (right) {
-                    this.expect('iff');
-                    if (right === left) fail(at, 'duplicate-parameter', 'Use distinct names for the two participants.');
-                    this.define({ at, kind: 'relation', owner, name, parameter: left, second: right,
-                        body: this.condition() });
-                    return;
+                if (!right) {
+                    if (owner) this.error('two relation parameters');
+                    const self = left === 'self' ? '' : `, with "self" in place of ${left}`;
+                    fail(at, 'syntax-error', this.peek() === 'iff'
+                        ? `A type definition has no parameter. Write "${name} iff …"${self}.`
+                        : `An attribute equation needs the context of the class that declares it. Write "context … { ${name} = … }"${self}.`);
                 }
-                const kind = this.take('iff') ? 'type' : 'attribute';
-                if (kind === 'attribute') this.expect('=');
-                this.define({ at, kind, name, parameter: left,
-                    body: kind === 'type' ? this.condition() : this.expression() });
+                this.expect('iff');
+                if (right === left) fail(at, 'relation-participant-repeated', 'Use distinct names for the two participants.');
+                this.define({ at, kind: 'relation', owner, name, parameter: left, second: right, body: this.condition() });
             } else {
                 this.input.facts.push(right ? { at, kind: 'pair', name, left, right }
                     : { at, kind: 'membership', type: name, entity: left });
@@ -518,6 +537,34 @@ class Reader {
         }
     }
 
+    /**
+     * Langium reads past an axiom that is left out, and would give the
+     * multiplicity of an association to the attribute before that axiom
+     * (relational-extension.md, 5.3). Writing the default `[1]` where the
+     * axiom was leaves every other declaration at its place.
+     */
+    private separate(from: Token): void {
+        const room = [];
+        for (let i = from.offset; i < this.at.offset; i++) if (!/[\r\n]/.test(this.projection[i])) room.push(i);
+        // Only an equation such as `=3` is shorter.
+        for (const [i, text] of (room.length < 3 ? ['[1]'] : [...'[1]']).entries()) this.projection[room[i]] = text;
+    }
+
+    /** The multiplicity of an attribute, or the token after one that has none. */
+    private multiplicity(attribute: string): Token | undefined {
+        const at = this.at;
+        if (at.text !== '[') return at;
+        const wrapped = at.line > this.tokens[this.index - 1].line;
+        this.bracket('[', ']');
+        if (wrapped && notation.includes(this.peek())) {
+            const { source, line, column } = at;
+            this.input.warnings.push({ source, line, column, code: 'multiplicity-on-next-line',
+                message: `This multiplicity belongs to ${attribute}, and the association after it has [1]. ` +
+                    `Write [1] after the type of ${attribute} to give the bracket to the association, or move the bracket up to keep this reading.` });
+        }
+        return undefined;
+    }
+
     private relation(external: boolean): void {
         if (this.take('@')) this.name();
         if (external) {
@@ -593,6 +640,7 @@ class Reader {
             this.omit(head);
         }
         if (!this.take('{')) return;
+        let bare: Token | undefined;
         this.block(owner, () => {
             if (this.peek() === 'invariant') this.invariant(owner);
             else if (this.peek(1) === ':') {
@@ -601,7 +649,7 @@ class Reader {
                 this.take('ordered');
                 if (!this.take('const')) this.take('addOnly');
                 this.name();
-                this.bracket('[', ']');
+                bare = this.multiplicity(name);
                 if (this.peek() === '=') this.equation(owner, name);
             }
             else if (this.peek(1) === '=') {
@@ -612,7 +660,11 @@ class Reader {
                 const at = this.at;
                 this.fact(undefined, owner);
                 this.omit(at);
-            } else this.relation(false);
+            } else {
+                if (bare && this.peek() === '[') this.separate(bare);
+                bare = undefined;
+                this.relation(false);
+            }
         });
     }
 

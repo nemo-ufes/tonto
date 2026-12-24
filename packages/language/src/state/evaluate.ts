@@ -1,11 +1,11 @@
-import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, rebase, render, values, type Deferred, type Helper, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, rebase, render, strict, values, type Deferred, type Helper, type Lack, type Report, type Result, type Scope, type Values } from './expressions.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
-import { schemaFor, type Schema, type Slot } from './schema.js';
+import { schemaFor, type Founding, type Schema, type Slot } from './schema.js';
 import { fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Location, type StateDiagnostic } from './syntax.js';
 
 export interface StateRequest {
@@ -35,6 +35,13 @@ function mentioned({ op, name, args, domains = [] }: Expression, names = new Set
     return names;
 }
 
+/** The arithmetic whose missing operands leave a whole equation without a value. */
+function* arithmetic(expr: Expression): Generator<Location> {
+    if (!['+', '-', '*', '/'].includes(expr.op)) return;
+    yield expr.at;
+    for (const arg of expr.args) yield* arithmetic(arg);
+}
+
 const enumerate = (items: string[]) => items.length < 2 ? items.join() : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
 // A variable may have the name of an individual, so mark its paths.
@@ -45,7 +52,6 @@ type Bindings = ReadonlyMap<string, Values | Deferred | Helper>;
 
 interface Context {
     self?: Values;
-    parameter?: string;
     bindings?: ReadonlyMap<string, Values>;
     helpers?: Helpers;
     rigid?: boolean;
@@ -81,34 +87,44 @@ class Evaluator {
         return [...domains[0]].filter(x => domains.every(domain => domain.has(x)));
     }
 
+    /** Whether some event supplies what the ground of a historical role asks for. */
+    private isFounded(entity: string, grounds: Founding[]): boolean {
+        return grounds.some(g => [...g.slot.read(entity)].some(event => this.population.has(event, g.event)));
+    }
+
+    private readGrounds(grounds: Founding[]): void {
+        for (const { slot, event } of grounds) {
+            this.computeRelation(slot);
+            this.instances(event);
+        }
+    }
+
     private compute(def: Definition, owner: string, slot?: Slot): void {
         if (this.done.has(def)) return;
         this.enter(def, def.at, slot ? owner + '.' + def.name : def.name);
         const candidates = slot ? this.instances(owner) : this.candidates(owner);
         const plan = this.plans.get(def);
         const grounds = this.schema.historical.get(def);
-        for (const ground of grounds ?? []) {
-            this.computeRelation(ground.slot);
-            this.instances(ground.event);
-        }
+        if (grounds) this.readGrounds(grounds);
+        const absent = ({ reason }: Lack) => fail(def.at, 'mandatory-value-may-be-absent',
+            `${slot!.owner}.${slot!.name} is ${slot!.label}, but its value may be absent, because ${reason}. ` +
+            `Give a default with "else", or make ${slot!.name} optional.`);
+        const whole = new Set(slot?.bounds.lower ? arithmetic(def.body) : []);
+        const report: Report = (at, code, message, lack) => lack && !lack.contingent && whole.has(at) ? absent(lack) : fail(at, code, message);
         // Resolve names and check the body even for an empty candidate domain.
         for (const entity of candidates.length ? candidates : [undefined]) {
-            const self = this.self(owner, entity, variable(def.parameter), !slot);
+            const self = this.self(owner, entity, 'self', !slot);
             if (grounds) {
-                if (entity && grounds.some(g => [...g.slot.read(entity)].some(event =>
-                    this.population.has(event, g.event)))) this.population.types.get(entity)!.add(owner);
+                if (entity && this.isFounded(entity, grounds)) this.population.types.get(entity)!.add(owner);
                 continue;
             }
             const rigid = !slot && this.schema.classes.get(owner)!.stereotype === 'subkind';
-            const value = this.run(plan?.test ?? def.body, { ...def, self, rigid });
+            const value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self, rigid }, report);
             if (slot) {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
                     ? values('boolean', [String(value)], [], true) : collection(def.at, value);
                 if (set.kind !== 'empty' && set.kind !== slot.kind) mismatch(def.at, `${slot.name} requires ${slot.target}.`);
-                if (slot.bounds.lower && set.lack && !set.lack.selection) {
-                    fail(def.at, 'mandatory-value-may-be-absent', `${slot.owner}.${slot.name} is ${slot.label}, but its value may be absent, ` +
-                        `because ${set.lack.reason}. Give a default with "else", or make ${slot.name} optional.`);
-                }
+                if (slot.bounds.lower && set.lack && !set.lack.contingent) absent(set.lack);
                 if (entity) slot.data.set(entity, set.items);
             } else if (formula(def.at, value) && entity) {
                 this.population.types.get(entity)!.add(owner);
@@ -220,7 +236,7 @@ class Evaluator {
             // Conditions that test each other's types are reported as a cycle
             // elsewhere. Here they only must not recur forever.
             this.conditions.set(type, new Set());
-            paths = def ? guarantees(def.body, this.scope({ ...def, self: this.self(type) })).whenTrue : new Set();
+            paths = def ? guarantees(def.body, this.scope({ helpers: def.helpers, self: this.self(type) })).whenTrue : new Set();
             // A test of `self.loans` passes through `self`. Keeping that would
             // make `Borrower(x)` evidence that `x` is present, and two such
             // applications would vouch for each other.
@@ -258,7 +274,7 @@ class Evaluator {
     }
 
     private lackOf(subject: Values, slot: Slot, name: string): Values['lack'] {
-        if (subject.lack && !subject.lack.selection) return subject.lack;
+        if (subject.lack && !subject.lack.contingent) return subject.lack;
         const tested = subject.alternatives.every(r => [...r.types].some(t => t !== subject.candidate && this.condition(t).has('self.' + name)));
         if (tested) return subject.lack;
         if (!this.least(slot)) return { reason: `${slot.owner}.${name} is ${slot.label}` };
@@ -336,7 +352,7 @@ class Evaluator {
         }
         const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
         const [slot] = members;
-        if (members.size !== 1) fail(at, 'unresolved-member', `Expected one declaration of ${name} across receiver alternatives.`);
+        if (members.size !== 1) fail(at, 'navigation-end-unresolved', `Expected one declaration of ${name} across receiver alternatives.`);
         if (rigid && !slot.constant) {
             fail(at, 'rigid-definition-reads-mutable', `${slot.owner}.${name} can change after the event completes.`);
         }
@@ -361,7 +377,7 @@ class Evaluator {
         }
         const [left, right] = args.map(a => [...a.items][0]);
         if (args.length === 1) {
-            this.schema.classifier(at, name);
+            this.schema.classifier(at, name, 'predicate-unresolved');
             if (left && !this.schema.acceptsLevel(name, this.schema.classes.has(left))) {
                 mismatch(at, `${name} cannot classify ${left} at this level.`);
             }
@@ -373,21 +389,21 @@ class Evaluator {
         return slot.read(left).has(right);
     }
 
-    run(expr: Expression, context: Context = {}, report: Report = fail): Result {
+    run(expr: Expression, context: Context = {}, report: Report = strict): Result {
         const { self, bindings } = context;
         const present = new Set([...self ? [self] : [], ...bindings?.values() ?? []].flatMap(value => this.guaranteed(value)));
         return evaluate(expr, this.scope(context), present, report);
     }
 
     private named(at: Location, name: string): Values {
-        this.schema.entity(at, name);
+        this.schema.entity(at, name, 'navigation-end-unresolved');
         const current = this.population.types.get(name)!;
         const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
         return { ...values('entity', [name], [receiver], true), path: name };
     }
 
-    private scope({ self, parameter, helpers, rigid, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {
-        const implicit = (name: string) => !!self && !parameter && !bindings.has(name) && name !== 'self' &&
+    private scope({ self, helpers, rigid, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {
+        const implicit = (name: string) => !!self && !bindings.has(name) && name !== 'self' &&
             this.isMember(self.alternatives[0].types, name);
         // A block adds its own auxiliaries to those of the document. They read
         // the `self` of the block and none of the variables bound where used.
@@ -397,16 +413,16 @@ class Evaluator {
             return auxiliary && { ...auxiliary, scope: this.scope(block ? { self, helpers, rigid } : { helpers: { document: helpers!.document }, rigid }) };
         };
         const extend = (at: Location, name: string, value: Values | Deferred | Helper) => {
-            if (bindings.has(name) || name === 'self' || name === parameter || reusable(name)) {
+            if (bindings.has(name) || name === 'self' || reusable(name)) {
                 fail(at, 'binding-name-conflict', `${name} is already bound here. Choose another name.`);
             }
-            return this.scope({ self, parameter, helpers, rigid, bindings: new Map([...bindings, [name, value]]) });
+            return this.scope({ self, helpers, rigid, bindings: new Map([...bindings, [name, value]]) });
         };
         const scope: Scope = {
             implied: type => this.implied(type),
             lineage: type => this.schema.lineage.get(type) ?? [],
             path: name => {
-                const bound = bindings.get(name) ?? (name === (parameter ?? 'self') ? self : undefined);
+                const bound = bindings.get(name) ?? (name === 'self' ? self : undefined);
                 return bound && 'path' in bound && bound.path ? bound.path : implicit(name) ? `self.${name}` : name;
             },
             local: name => {
@@ -418,14 +434,14 @@ class Evaluator {
             },
             isBound: name => {
                 const bound = bindings.get(name);
-                return bound ? !('formula' in bound) : !!self && name === (parameter ?? 'self');
+                return bound ? !('formula' in bound) : !!self && name === 'self';
             },
             identity: name => {
                 const { at } = bindings.has(name) ? { at: undefined } : reusable(name)!;
                 return at ? `let ${name}@${at.source}-${at.line}-${at.column}` : `let ${name}#${this.identities.get(bindings.get(name)!)}`;
             },
             receiver: (type, at) => {
-                if (at) this.schema.classifier(at, type);
+                if (at) this.schema.classifier(at, type, 'predicate-unresolved');
                 return this.schema.receiver(this.schema.lineage.get(type)!);
             },
             extension: (at, type) => {
@@ -433,7 +449,12 @@ class Evaluator {
                 return this.navigate(at, this.named(at, type), 'instances', undefined, rigid);
             },
             guaranteed: value => this.guaranteed(value),
-            bind: extend,
+            bind: (at, name, value) => {
+                if (this.schema.namesClassifier(at, name)) {
+                    fail(at, 'parameter-names-declaration', `The variable ${name} has the name of a type, so ${name}(x) could mean either. Choose another name.`);
+                }
+                return extend(at, name, value);
+            },
             typical: ({ name, type }) => {
                 const path = `?${name.text}@${name.line}-${name.column}`;
                 if (type === 'number' || type === 'string' || type === 'boolean') return { ...values(type, [], [], true), path };
@@ -441,7 +462,7 @@ class Evaluator {
                 return this.self(type, undefined, path);
             },
             define: auxiliary => {
-                this.distinct(auxiliary, self && !parameter ? self.alternatives[0].types : undefined);
+                this.distinct(auxiliary, self?.alternatives[0].types);
                 // The same declaration is another predicate wherever the
                 // names it reads have other values.
                 const helper = { ...auxiliary, scope };
@@ -453,7 +474,7 @@ class Evaluator {
                 if (bound && 'items' in bound) return bound;
                 const kind = kindOf(name);
                 if (kind !== 'entity') return { ...values(kind, [name], [], true), constant: true };
-                if (self && name === (parameter ?? 'self')) return self;
+                if (self && name === 'self') return self;
                 if (self && implicit(name)) return { ...this.navigate(at, self, name, undefined, rigid), path: `self.${name}` };
                 return this.named(at, name);
             },
@@ -502,7 +523,7 @@ class Evaluator {
         for (const def of this.plans.keys()) {
             const candidates = this.candidates(def.name);
             for (const x of candidates.length ? candidates : [undefined]) {
-                const holds = formula(def.at, this.run(def.body, { ...def, self: this.self(def.name, x, variable(def.parameter), true) }));
+                const holds = formula(def.at, this.run(def.body, { helpers: def.helpers, self: this.self(def.name, x, 'self', true) }));
                 if (x && holds !== this.population.has(x, def.name)) {
                     fail(def.at, 'membership-contradicts-definition', `${def.name}(${x}) disagrees with its computed links.`);
                 }
@@ -510,6 +531,9 @@ class Evaluator {
         }
         for (const slot of this.schema.slots) if (slot.equation) this.compute(slot.equation, slot.owner, slot);
         const issues = this.population.check();
+        for (const [{ source, line, column }, message] of this.excesses()) {
+            issues.push({ source, line, column, code: 'definition-exceeds-ground', message });
+        }
         for (const { owner, body, name, at, helpers } of this.schema.invariants) {
             const domain = owner ? this.instances(owner) : [];
             for (const entity of domain.length ? domain : [undefined]) {
@@ -533,6 +557,26 @@ class Evaluator {
             }
         }
         return issues;
+    }
+
+    // An explicit definition replaces what its ground would supply, but the
+    // ground still states a necessary condition (§2.7).
+    private *excesses(): Generator<[Location, string]> {
+        for (const [def, grounds] of this.schema.founded) {
+            this.readGrounds(grounds);
+            const events = [...new Set(grounds.map(g => g.event))].join(' or ');
+            for (const x of this.instances(def.name)) {
+                if (!this.isFounded(x, grounds)) yield [def.at, `${def.name}(${x}) has no founding ${events}.`];
+            }
+        }
+        for (const { predicate, relation, witnesses, data } of this.schema.relations) {
+            for (const { left, right } of witnesses ?? []) for (const slot of [left, right]) this.computeRelation(slot);
+            for (const [a, bs] of witnesses ? data : []) for (const b of bs) {
+                const witnessed = witnesses!.some(({ ground, left, right }) =>
+                    this.instances(ground).some(w => left.read(w).has(a) && right.read(w).has(b)));
+                if (!witnessed) yield [predicate!.at, `${relation!.name ?? predicate!.name}(${a}, ${b}) has no ${witnesses![0].ground} that relates the two.`];
+            }
+        }
     }
 
     // Each group of instances with the same values is one failure. An
@@ -585,6 +629,16 @@ class Evaluator {
     }
 }
 
+// In `worksFor(e, o) iff some e.employments` everyone employed works everywhere.
+function unusedParticipants(schema: Schema): StateDiagnostic[] {
+    return schema.relations.flatMap(({ predicate: def }) => {
+        if (!def || def.end) return [];
+        const { at: { source, line, column }, name } = def, names = mentioned(def.body);
+        return [def.parameter!, def.second!].filter(p => !names.has(p)).map(p => ({ source, line, column, code: 'relation-participant-unused',
+            message: `The definition of ${name} never uses ${p}, so the relation holds with every entity at that end or with none.` }));
+    });
+}
+
 /** Evaluate one complete standalone state in a fresh, isolated workspace. */
 export function evaluateState(request: StateRequest): Promise<StateResult> {
     return evaluateInput(request);
@@ -611,7 +665,7 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
             fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${ontology.ontology}.`);
         }
         const schema = await schemaFor(ontology, state, axioms);
-        const warnings = schema.warnings();
+        const warnings = [...ontology.warnings, ...schema.warnings(), ...unusedParticipants(schema)];
         if (warnings.length) notices = { warnings };
         const plans = endpointPlans(schema);
         const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history) : undefined;

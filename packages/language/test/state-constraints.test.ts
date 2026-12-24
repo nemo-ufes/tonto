@@ -76,7 +76,7 @@ context Provider {
         }
         // A closure can give several values, whatever the bound of one step.
         expect(await code({ queries: ['Dee.supervisor+ in Provider.instances'] })).toBe('operand-may-be-multivalued');
-        expect(await code({ queries: ['supervisor+'] })).toBe('unresolved-reference');
+        expect(await code({ queries: ['supervisor+'] })).toBe('navigation-end-unresolved');
         for (const query of ['Dee.supervisor+ Ana', 'Dee.supervisor +']) expect(await code({ queries: [query] }), query).toBe('syntax-error');
     });
 
@@ -183,7 +183,7 @@ subkind Emergency specializes Case
         for (const [constraint, code] of [['Case { unique patient, patient }', 'constraint-member-repeated'], ['Case { disjoint staff, staff }', 'constraint-member-repeated'],
             ['Case { disjoint staff, lead }', 'disjoint-ends-related'], ['Case { disjoint lead, patient, staff }', 'disjoint-ends-related'],
             ['Case { disjoint staff }', 'syntax-error'], ['Provider { disjoint supervisor, badges }', 'expression-type-mismatch'],
-            ['Case { unique missing }', 'unresolved-member'], ['Case { acyclic staff }', 'closure-not-repeatable'],
+            ['Case { unique missing }', 'navigation-end-unresolved'], ['Case { acyclic staff }', 'closure-not-repeatable'],
             ['Provider { acyclic badges }', 'closure-not-repeatable']]) {
             expect(await rejected(constraint), constraint).toBe(code);
         }

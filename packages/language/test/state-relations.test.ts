@@ -28,9 +28,9 @@ test.each(['employs(c, p) iff p in c.staff', 'worksFor(p, c) iff p in c.staff', 
     });
 
 test.each([
-    ['employs(c, p) iff true worksFor(p, c) iff true', 'duplicate-definition'],
+    ['employs(c, p) iff true worksFor(p, c) iff true', 'definition-duplicate'],
     ['worksFor(p, c) iff employs(c, p)', 'definition-cycle'],
-    ['context Company { employees = Person.instances } context Person { employers = Company.instances }', 'duplicate-definition']
+    ['context Company { employees = Person.instances } context Person { employers = Company.instances }', 'definition-duplicate']
 ])('duplicates and cycles through inverses: %s', async (axioms, code) => {
     const result = await evaluateState({ ontology: model, state: 'state S of work {}', axioms });
     expect(result.diagnostics[0]?.code).toBe(code);
@@ -75,7 +75,7 @@ test('an incomplete overlapping set permits gaps and overlap in a state', async 
 test('computed specifics cannot supply missing ordinary evidence through a relation set', async () => {
     const axioms = 'employsFullTime(c, p) iff true';
     const result = await evaluateState({ ontology: grouped, state: state(), axioms });
-    expect(result.diagnostics[0]?.code).toBe('specialization-violated');
+    expect(result.diagnostics[0]?.code).toBe('subsets-violated');
     expect((await evaluateState({ ontology: grouped, state: state('worksFor(Ana, Co)'), axioms })).diagnostics).toEqual([]);
 });
 

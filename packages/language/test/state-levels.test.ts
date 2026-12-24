@@ -178,7 +178,7 @@ describe('navigation through higher-order types in relational §8.2', () => {
             expect(result.warnings).toMatchObject([{ code: 'higher-order-type-without-base', line: 3, column: 14 }]);
             expect(result.answers[0].result).toBe(state === empty ? '{}' : '{c}');
             const invalidPath = await evaluateState({ ontology: model, state, queries: ['CarModel.instances.instances.vin'] });
-            expect(invalidPath.diagnostics).toMatchObject([{ code: 'unresolved-member' }]);
+            expect(invalidPath.diagnostics).toMatchObject([{ code: 'navigation-end-unresolved' }]);
             expect(invalidPath.warnings).toEqual(result.warnings);
         }
     });
@@ -228,7 +228,7 @@ describe('navigation through higher-order types in relational §8.2', () => {
             const query = 'CarModel.instances.instances.vin';
             expect(await answers(ontology, cars, query, 'CarModel.instances.modelName')).toEqual(['{"ABC"}', '{"Corolla"}']);
             expect(await answers(ontology, empty, query)).toEqual(['{}']);
-            for (const [path, code] of [['CarModel.instances.vin', 'unresolved-member'], ['Car.instances.instances', 'expression-type-mismatch']]) {
+            for (const [path, code] of [['CarModel.instances.vin', 'navigation-end-unresolved'], ['Car.instances.instances', 'expression-type-mismatch']]) {
                 const result = await evaluateState({ ontology, state: empty, queries: [path] });
                 expect(result.diagnostics).toMatchObject([{ code }]);
             }
@@ -253,7 +253,7 @@ describe('navigation through higher-order types in relational §8.2', () => {
             .toEqual([state === population ? '{7500}' : '{}', state === population ? '{430}' : '{}', '{}', '{}', '{}']);
         for (const path of [union + payload, union + capacity, difference + capacity]) {
             const result = await evaluateState({ ontology: trucks, state, queries: [path] });
-            expect(result.diagnostics).toMatchObject([{ code: 'unresolved-member' }]);
+            expect(result.diagnostics).toMatchObject([{ code: 'navigation-end-unresolved' }]);
         }
     });
 });

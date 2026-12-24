@@ -37,9 +37,16 @@ describe('defining an association through an end (relational-extension §2.6.1)'
     test('one association has one definition', async () => {
         const bikes = 'context Person { bikes = loans.bike }';
         for (const other of [bikes, 'context Bicycle { borrower = loan.borrower }', 'borrows(p, b) iff b in p.loans.bike']) {
-            expect(await code({ ontology, state, axioms: bikes + '\n' + other })).toBe('duplicate-definition');
+            expect(await code({ ontology, state, axioms: bikes + '\n' + other })).toBe('definition-duplicate');
         }
-        expect(await code({ ontology: fleet, state, axioms: bikes })).toBe('duplicate-definition');
+    });
+
+    test('a definition replaces what the ground would supply', async () => {
+        for (const axioms of ['context Person { bikes = loans.bike }', 'borrows(p, b) iff b in p.loans.bike']) {
+            const { answers, diagnostics } = await evaluateState({ ontology: fleet, state, axioms, queries });
+            expect(diagnostics).toEqual([]);
+            expect(answers.map(a => a.result)).toEqual(expected);
+        }
     });
 
     test('the class that owns the end defines it', async () => {

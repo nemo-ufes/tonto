@@ -93,7 +93,7 @@ describe('"not in" (relational-extension §5.1)', () => {
         // Its negation is a membership, with what that guarantees.
         expect(await invariant('c.lead.supervisor not in Surgeon.instances or c.lead.supervisor.operations > 1')).toBe('operand-may-be-absent');
         expect(await code(claim('all p: Provider | p not in Surgeon.instances or p.operations > 1'))).toBeUndefined();
-        expect(await code(claim('all p: Provider | p in Surgeon.instances or p.operations > 1'))).toBe('unresolved-member');
+        expect(await code(claim('all p: Provider | p in Surgeon.instances or p.operations > 1'))).toBe('navigation-end-unresolved');
     });
 
     test.each([['c1.staff not in c2.staff', 'operand-may-be-multivalued'], ['{Ana} not in c1.staff', 'expression-type-mismatch'],
@@ -164,7 +164,7 @@ describe('quantifiers and comprehensions (relational-extension §6)', () => {
             ['{ p: Person | p in Surgeon.instances }.operations', '{9, 2}'],
             ['{ p: Person | Surgeon in p.types and some p.supervisor }.operations', '{2}']
         ]);
-        expect(await code({ queries: ['{ p: Person | Surgeon(p) or Nurse(p) }.operations'] })).toBe('unresolved-member');
+        expect(await code({ queries: ['{ p: Person | Surgeon(p) or Nurse(p) }.operations'] })).toBe('navigation-end-unresolved');
         // Both alternatives are providers.
         expect(await answers('{ p: Person | Surgeon(p) or Nurse(p) }.licenseNumber')).toEqual(['{1, 3}']);
     });
@@ -175,7 +175,7 @@ describe('quantifiers and comprehensions (relational-extension §6)', () => {
         }
         for (const query of ['all x in x.staff | x = x', 'some y in x.staff, x: Case | y = y', '(some x: Case | x = c1) and x = c1',
             'some a, b in a.staff | a = b']) {
-            expect(await code({ queries: [query] }), query).toBe('unresolved-reference');
+            expect(await code({ queries: [query] }), query).toBe('navigation-end-unresolved');
         }
         for (const query of ['some x in (Ana = Bo) | x = x', 'some x: Person | x', 'some x: Person | x < 3', 'some x: Ana | x = x']) {
             expect(['expression-type-mismatch', 'expected-classifier'], query).toContain(await code({ queries: [query] }));
@@ -188,7 +188,7 @@ describe('quantifiers and comprehensions (relational-extension §6)', () => {
     });
 
     test('names and types are checked over an empty domain', async () => {
-        expect(await code(claim('all c: Case | all s in c.staff | some s.missing'))).toBe('unresolved-member');
+        expect(await code(claim('all c: Case | all s in c.staff | some s.missing'))).toBe('navigation-end-unresolved');
         expect(await code(claim('no c: Case | c.dueOn < 3'))).toBe('operand-may-be-absent');
         expect(await code(claim('some c: Case | #c.staff < c.lead'))).toBe('expression-type-mismatch');
     });
@@ -215,10 +215,10 @@ describe('guarantees across connectives (relational-extension §§8.2.4–8.2.7,
         expect(await code(claim(formula))).toBeUndefined();
     });
 
-    test.each([['all p: Person | p.operations > 0 implies Surgeon(p)', 'unresolved-member'],
-        ['all p: Person | Surgeon(p) iff p.operations > 0', 'unresolved-member'],
-        ['all p: Person | Surgeon(p) or p.operations > 0', 'unresolved-member'],
-        ['all p, q: Person | Surgeon(q) implies p.operations > 0', 'unresolved-member'],
+    test.each([['all p: Person | p.operations > 0 implies Surgeon(p)', 'navigation-end-unresolved'],
+        ['all p: Person | Surgeon(p) iff p.operations > 0', 'navigation-end-unresolved'],
+        ['all p: Person | Surgeon(p) or p.operations > 0', 'navigation-end-unresolved'],
+        ['all p, q: Person | Surgeon(q) implies p.operations > 0', 'navigation-end-unresolved'],
         ['all c: Case | c.closed iff some c.dueOn', 'operand-may-be-absent'],
         ['all c: Case | some c.dueOn iff c.startedOn <= c.dueOn', 'operand-may-be-absent'],
         ['all c: Case | c.startedOn <= c.dueOn implies some c.dueOn', 'operand-may-be-absent'],
@@ -249,10 +249,10 @@ describe('local auxiliaries (relational-extension §6.4)', () => {
     });
 
     test('a let is checked where it is written, even if unused', async () => {
-        expect(await code({ queries: ['let x = Ana.missing | Person(Ana)'] })).toBe('unresolved-member');
+        expect(await code({ queries: ['let x = Ana.missing | Person(Ana)'] })).toBe('navigation-end-unresolved');
         expect(await code({ queries: ['let x iff Ana | Person(Ana)'] })).toBe('expression-type-mismatch');
         expect(await code({ queries: ['let x = Person(Ana) | Person(Ana)'] })).toBe('expression-type-mismatch');
-        expect(await code({ queries: ['let x = x | Person(Ana)'] })).toBe('unresolved-reference');
+        expect(await code({ queries: ['let x = x | Person(Ana)'] })).toBe('navigation-end-unresolved');
         expect(await code({ queries: ['let Bo = Ana | Person(Bo)'] })).toBe('binding-name-conflict');
         expect(await code({ axioms: 'context Case { invariant a: let staff = lead | some staff }' })).toBe('binding-name-conflict');
     });

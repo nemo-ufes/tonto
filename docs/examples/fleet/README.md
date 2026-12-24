@@ -203,13 +203,20 @@ publication tools still use the structural language.
   base lets the evaluator check paths like `CarModel.instances.instances.vin`
   even when there are no cars. For each `type` without a declared or
   inherited base, `evaluate` emits a warning on stderr or in the JSON
-  `warnings` array. Other structural warnings remain outside the preview.
-- Define roles or phases over declared supertypes with `iff`. Use
-  attribute equations, contexts, and invariants with or without a name.
+  `warnings` array. It also warns about a participant that a predicate never
+  uses, and about a multiplicity that begins the line after an attribute but
+  looks like that of the next association. Other structural warnings remain
+  outside the preview.
+- Define roles, historical roles or phases over declared supertypes with
+  `iff`. Use attribute equations, contexts, and invariants with or without
+  a name.
   The fleet uses one instantiation association and a material relation
   grounded in one relator with a distinct mediation to each endpoint.
   A material relation can restrict a mediation to a defined participant
   type. Two mediations to the same type follow declaration order.
+  A predicate beside `derivedFrom` replaces what the ground would supply.
+  `definition-exceeds-ground` reports a pair without a common relator, or
+  someone in a historical role without a founding event.
 - Qualify an ambiguous verb with its source, as in
   `Company.employs(Co, Ana)`. Read an association through either verb of an `inverseOf` pair.
   Both declarations share facts, navigation and a single definition.
@@ -262,9 +269,13 @@ publication tools still use the structural language.
   and `acyclic`. Try [the surgery example](../surgery/README.md).
 - An operation on single values needs [operands that are present](../../relational-extension.md#843-operands-that-may-be-absent).
   `operand-may-be-absent` is an error in axioms and a warning in queries.
-  `mandatory-value-may-be-absent` reports an attribute equation that may
-  give no value where the attribute requires one. The preview does not
-  report a redundant test.
+  `mandatory-value-may-be-absent` reports an attribute equation that reads
+  an optional step where the attribute requires a value. A divisor that may
+  be zero needs a test within a formula, as in
+  `some items implies total / #items > 1`. In the equation of a mandatory
+  attribute it is accepted, and `multiplicity-violated` reports each
+  division by zero. The preview gives no hints, for instance about a
+  redundant test.
 
 The preview covers the [fleet scenario](../../instances-extension.md#1-a-fleet-and-one-of-its-states)
 and selected multi-level cases. It can infer a unique eligible common

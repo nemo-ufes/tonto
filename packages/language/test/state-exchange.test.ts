@@ -112,7 +112,7 @@ test('a general predicate takes precedence over a cover and every redefinition i
     const model = ontology + '\nmediates(x, y) iff y in Person.instances';
     expect(await answers(model, sale)).toEqual(expected);
     const wrong = model.replace('y in Person.instances', 'y != y');
-    await issues(wrong, sale, 'specialization-violated');
+    await issues(wrong, sale, 'subsets-violated');
 });
 
 test.each([
@@ -120,7 +120,7 @@ test.each([
     ontology.replace('pairPartners redefines', 'pairPartners subsets'),
     ontology.replace('pairPartners redefines partners', 'pairPartners')
 ])('ordinary general relations require their own evidence without a covering equality %#', async model => {
-    await issues(model, sale, 'specialization-violated');
+    await issues(model, sale, 'subsets-violated');
     const supplied = add('goods.partners = {Ana, Bo} price.partners = {Ana, Bo} sale.partners = {Ana, Bo}');
     expect(await answers(model, supplied)).toEqual(expected);
 });

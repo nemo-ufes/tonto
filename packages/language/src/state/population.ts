@@ -78,7 +78,7 @@ export class Population {
             });
             if (next.length === pending.length) {
                 const { at, entity, member } = next[0];
-                fail(at, 'unresolved-member', `No member ${member} on ${entity}.`);
+                fail(at, 'navigation-end-unresolved', `No member ${member} on ${entity}.`);
             }
             pending = next;
             this.inferClassifications();
@@ -220,7 +220,7 @@ export class Population {
             for (const specific of general.specifics) {
                 for (const [x, ys] of specific.data) {
                     for (const y of ys) if (!general.read(x).has(y)) {
-                        fail(this.schema.locations.get(x)!, 'specialization-violated',
+                        fail(this.schema.locations.get(x)!, 'subsets-violated',
                             `${general.relation!.name ?? general.name} must include (${x}, ${y}).`);
                     }
                 }

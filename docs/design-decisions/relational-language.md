@@ -147,8 +147,8 @@ parthood alone cannot say that everyone participating in a relay ran a leg.
 explicit definition can select participant roles but cannot dispense
 with a required common witness. Nor can a historical role admit someone
 without a founding event. `definition-exceeds-ground` reports either case
-on a state. The evaluator preview rejects a predicate beside a ground that
-already supplies a definition. How to establish dependence on aspect
+on a state. The evaluator preview checks both, for a material relation
+only when its ground is a relator. How to establish dependence on aspect
 values alone remains open.
 
 [Grounding](../relational-extension.md#27-grounding-and-elaboration-with-derivedfrom) · [Comparatives](../relational-extension.md#274-comparative-relation) · [Relay](../relational-extension.md#78-who-ran-in-a-relay)
@@ -439,8 +439,8 @@ that cannot be used to read the value.
 **Consequence.** Keep named parameters for relation predicates and typed
 parameters for `let` helpers. [REL-25](#rel-25-a-type-definition-has-no-parameter)
 later removed them from type definitions. A fact about a
-single owner still uses navigation. The evaluator preview currently
-also accepts the retired form.
+single owner still uses navigation. The evaluator preview rejects the
+retired form and shows the equation to write in a context.
 
 [REL-04](#rel-04-a-dot-can-name-a-declaration-or-navigate-from-a-type) · [Grammar](../relational-extension.md#252-standalone-forms) · [Tutorial](../relational-tutorial.md#the-same-axioms-standalone)
 
@@ -644,7 +644,7 @@ the definition says who they are.
 and give the same diagnostics. A participant in a relation head cannot
 take the name of a classifier or an individual. `worksFor(Ana, Acme) iff
 …` would otherwise look like a fact and define every pair. The evaluator
-preview accepts the new form and also the retired one.
+preview rejects the retired form and shows the new one.
 
 [Standalone forms](../relational-extension.md#252-standalone-forms) · [Candidate domain](../relational-extension.md#21-necessary-and-sufficient-conditions-for-instantiation) · [REL-18](#rel-18-standalone-attribute-equations-require-a-context)
 
@@ -800,9 +800,8 @@ Equality needs only one side to be present. `currency != "EUR"` is
 therefore accepted and holds without a currency. Requiring both sides would
 be simpler to state and would reject it. We kept the weaker rule because
 `=` compares whole sets everywhere else. The evaluator preview performs
-this check, but does not give the hint `presence-test-redundant`. It still
-reports an error for an equation whose divisor may be zero, and does not
-recognize a count as nonzero.
+this check, but gives neither the hint `presence-test-redundant` nor
+`definition-multiplicity-narrower` for a divisor that may be zero.
 
 [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [Composing guarantees](../relational-extension.md#827-composing-typing-guarantees) · [REL-12](#rel-12-order-independent-refinement-in-conjunctions)
 
@@ -832,8 +831,7 @@ reading requires `onTime`, while the formula simply holds.
 **Consequence.** `else` works for entities as well as numbers. Its result
 can change when a value is added, so it cannot define a historical role.
 We added no `if … then … else`, for lack of an example that needs one. The
-evaluator preview supports `else`. It still accepts a bare default after
-`implies` and `iff`.
+evaluator preview supports `else` and asks for the parentheses.
 
 [Values and sets](../relational-extension.md#51-values-and-sets) · [Grammar](../relational-extension.md#55-core-grammar)
 
@@ -1002,8 +1000,7 @@ from the shared name.
 **Consequence.** `parameter-names-declaration` covers every binding. Only a
 participant in a relation head is also kept apart from named individuals,
 because `worksFor(Ana, Acme) iff …` looks like a fact. Elsewhere a variable
-simply hides an individual. The evaluator preview makes this check on
-participants alone and lets other variables win.
+simply hides an individual. The evaluator preview applies this rule.
 
 [Typing of bindings](../relational-extension.md#62-typing) · [Predicates](../relational-extension.md#35-resolving-a-predicate) · [REL-28](#rel-28-a-bare-name-in-a-context-is-a-member-first)
 
@@ -1025,8 +1022,7 @@ line break decide would change what existing models mean.
 **Consequence.** `age: number [1]` gives the bracket to the association.
 Moving the bracket up confirms the other reading. The author chooses,
 since either may be meant. An equation or an invariant between the two
-members already separates them. The validator does not give the warning yet.
-The evaluator preview ignores an intervening invariant and gives the
-bracket to the attribute.
+members already separates them. The evaluator preview gives the warning.
+The validator does not give it yet.
 
 [Boundaries](../relational-extension.md#53-postfix-and-infix--and-) · [Filters](#rel-33-filters-in-brackets)

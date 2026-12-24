@@ -11,6 +11,10 @@ import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js'
 import { fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
 import type { Kind, Receiver } from './expressions.js';
 
+/** One relator of the ground reaches a pair through these two mediations. */
+export interface MaterialPath { ground: string; left: Slot; right: Slot }
+export interface Founding { slot: Slot; event: string }
+
 export class Slot {
     readonly data = new Map<string, Set<string>>();
     readonly bounds;
@@ -20,7 +24,9 @@ export class Slot {
     forward: Slot = this;
     predicate?: Definition;
     cover?: Slot[];
-    material?: { ground: string; left: Slot; right: Slot };
+    material?: MaterialPath;
+    // What an explicit predicate beside a ground has to respect.
+    witnesses?: MaterialPath[];
     // The specific end and the general end must be read from the same
     // receiver, even when their associations run in opposite directions.
     readonly specifics = new Set<Slot>();
@@ -69,7 +75,9 @@ export class Schema {
     readonly relationGroups: { name: string; general: Slot; specifics: Slot[]; disjoint: boolean; complete: boolean }[] = [];
     readonly locations = new Map<string, Location>();
     readonly definitions = new Map<string, Definition>();
-    readonly historical = new Map<Definition, { slot: Slot; event: string }[]>();
+    readonly historical = new Map<Definition, Founding[]>();
+    // The grounds of the historical roles that have a predicate of their own.
+    readonly founded = new Map<Definition, Founding[]>();
     readonly invariants: Definition[] = [];
     readonly helpers: Helpers[];
     readonly constraints: { source: Constraint; slots: Slot[] }[] = [];
@@ -119,8 +127,8 @@ export class Schema {
         for (const def of [...ontology.definitions, ...axioms.definitions]) {
             const { at, owner, name } = def;
             if (owner) this.classifier(at, owner);
-            // `fleetSize(MountainBike) = 7` binds a variable of that name and
-            // gives every style seven bicycles, however much it reads like a fact.
+            // `worksFor(Ana, Acme) iff …` binds variables of those names and
+            // defines every pair, however much it reads like a fact.
             for (const parameter of [def.parameter, def.second]) {
                 if (parameter && def.helpers?.document.some(a => a.name === parameter)) {
                     fail(at, 'binding-name-conflict', `${parameter} is the name of a "let". Choose another name for the participant.`);
@@ -131,29 +139,32 @@ export class Schema {
                 }
             }
             if (def.kind === 'type') {
-                const type = this.classifier(at, name);
-                if (!['role', 'phase'].includes(type.stereotype) &&
+                const type = this.classifier(at, name, 'definition-target-unresolved');
+                if (!['role', 'phase', 'historicalRole'].includes(type.stereotype) &&
                     !(type.stereotype === 'subkind' && classifiesOnly(type, 'events'))) {
-                    fail(at, 'unsupported-definition', 'The preview supports iff on roles, phases and event subkinds.');
+                    fail(at, 'unsupported-definition', 'The preview supports iff on roles, historical roles, phases and event subkinds.');
                 }
                 if (this.lineage.get(type.name)!.size === 1) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
-                if (this.definitions.has(name)) fail(at, 'duplicate-definition', `Two definitions of ${name}.`);
+                const previous = this.definitions.get(name), grounds = previous && this.historical.get(previous);
+                if (previous && !grounds) fail(at, 'definition-duplicate', `Two definitions of ${name}.`);
+                if (grounds) this.founded.set(def, grounds);
                 this.definitions.set(name, def);
             } else if (def.kind === 'relation') {
-                const slot = this.association(at, name, owner);
-                if (slot.defined) fail(at, 'duplicate-definition', `${name} already has a definition.`);
+                const slot = this.association(at, name, owner, 'definition-target');
+                this.definable(slot, at);
+                if (slot.forward.predicate) fail(at, 'definition-duplicate', `${name} already has a definition.`);
                 slot.forward.predicate = slot === slot.forward ? def : { ...def, parameter: def.second, second: def.parameter };
-            } else if (def.kind === 'attribute' && owner && !this.slots.some(s => !s.relation && s.name === name && s.owner === owner)) {
-                const slot = this.ownedEnd(at, owner, name);
-                if (slot.defined) fail(at, 'duplicate-definition', `The association of ${owner}.${name} already has a definition.`);
+            } else if (def.kind === 'attribute' && !this.slots.some(s => !s.relation && s.name === name && s.owner === owner)) {
+                const slot = this.ownedEnd(at, owner!, name);
+                this.definable(slot, at);
+                if (slot.forward.predicate) fail(at, 'definition-duplicate', `The association of ${owner}.${name} already has a definition.`);
                 slot.forward.predicate = this.endPredicate(def, slot);
             } else if (def.kind === 'attribute') {
-                const slots = this.slots.filter(s => !s.relation && s.name === name && (!owner || s.owner === owner));
-                if (slots.length !== 1) fail(at, 'unresolved-attribute', `Expected one attribute named ${name}.`);
-                if (slots[0].ordered) fail(at, 'ordered-attribute-definition',
+                const slot = this.slots.find(s => !s.relation && s.name === name && s.owner === owner)!;
+                if (slot.ordered) fail(at, 'ordered-attribute-definition',
                     `An equation for ${name} supplies a set. Supply its ordered values directly.`);
-                if (slots[0].equation) fail(at, 'duplicate-definition', `Two equations for ${name}.`);
-                slots[0].equation = def;
+                if (slot.equation) fail(at, 'definition-duplicate', `Two equations for ${name}.`);
+                slot.equation = def;
             } else this.invariants.push(def);
         }
         this.resolveSpecializations();
@@ -175,18 +186,32 @@ export class Schema {
         }
     }
 
+    // An explicit predicate takes precedence over what a ground supplies, but
+    // the pairs of an instantiation are exactly those of the memberships.
+    private definable(slot: Slot, at: Location): void {
+        if (slot.relation!.stereotype === 'instantiation') {
+            fail(at, 'relation-definition-not-allowed', `@instantiation relates each ${slot.forward.target} to its instances, so it takes no definition.`);
+        }
+    }
+
     private materialPaths(slot: Slot): void {
         const ground = slot.relation!.derivedFrom[0].ref!.name;
         const candidates = this.relations.filter(s => s.relation!.stereotype === 'mediation'
             && this.lineage.get(ground)!.has(s.owner));
         const paths = (type: string) => candidates.filter(s => this.lineage.get(type)!.has(s.target));
         const left = paths(slot.owner), right = paths(slot.target);
+        const pairs = left.flatMap(a => right.filter(b => b !== a).map(b => ({ ground, left: a, right: b })));
+        if (slot.predicate) {
+            // The predicate selects the roles. A mediation of several
+            // participants, such as the spouses of a marriage, can supply both.
+            slot.witnesses = pairs.length ? pairs : left.filter(a => right.includes(a)).map(a => ({ ground, left: a, right: a }));
+            if (slot.witnesses.length) return;
+        }
         if (slot.owner === slot.target && left.length === 2) {
             const ordered = mediationsInDocumentOrder(left.map(s => s.relation!))!;
             slot.material = { ground, left: this.orientations.get(ordered[0])!, right: this.orientations.get(ordered[1])! };
             return;
         }
-        const pairs = left.flatMap(a => right.filter(b => b !== a).map(b => ({ ground, left: a, right: b })));
         if (pairs.length !== 1) fail(this.locations.get(ground)!, 'unsupported-ground',
             `Expected one pair of distinct mediations from ${ground} to ${slot.owner} and ${slot.target}.`);
         slot.material = pairs[0];
@@ -465,19 +490,28 @@ export class Schema {
         return location?.source === 'state' && ['ontology', 'axioms'].includes(at.source) ? undefined : location;
     }
 
-    entity(at: Location, name: string): Location {
-        return this.visible(at, name) ?? fail(at, 'unresolved-reference', `Unknown entity ${name}.`);
+    entity(at: Location, name: string, code = 'unresolved-reference'): Location {
+        return this.visible(at, name) ?? fail(at, code, `Unknown entity ${name}.`);
     }
 
-    classifier(at: Location, name: string): ClassDeclaration {
-        this.entity(at, name);
-        return this.classes.get(name) ?? fail(at, 'expected-classifier', `${name} is not a classifier.`);
+    classifier(at: Location, name: string, code?: string): ClassDeclaration {
+        this.entity(at, name, code);
+        return this.classes.get(name) ?? fail(at, code ?? 'expected-classifier', `${name} is not a classifier.`);
     }
 
-    association(at: Location, name: string, owner?: string): Slot {
+    /** Whether a name at this place could be read as that of a type. */
+    namesClassifier(at: Location, name: string): boolean {
+        return this.classes.has(name) && !!this.visible(at, name);
+    }
+
+    association(at: Location, name: string, owner?: string, kind = 'predicate'): Slot {
         const matches = [...this.orientations].filter(([r, slot]) => r.name && (!owner || slot.owner === owner) &&
             (r.name === name || slot.owner + '.' + r.name === name));
-        if (matches.length !== 1) fail(at, 'unresolved-relation', `Expected one relation named ${name}.`);
+        if (matches.length !== 1) {
+            fail(at, `${kind}-${matches.length ? 'ambiguous' : 'unresolved'}`, matches.length
+                ? `Several relations are named ${name}. Write ${matches.map(([r, slot]) => `${slot.owner}.${r.name}`).join(' or ')}.`
+                : `No relation is named ${name}.`);
+        }
         return matches[0][1];
     }
 
@@ -504,7 +538,7 @@ export class Schema {
         if (name.startsWith(' end ')) return this.slots[Number(name.slice(5))];
         const matches = this.slots.filter(s => s.name === name && types.has(s.owner));
         if (!matches.length && former && former !== types) return this.member(at, former, name);
-        if (matches.length !== 1) fail(at, 'unresolved-member', `Expected one member ${name} on {${[...types].join(', ')}}.`);
+        if (matches.length !== 1) fail(at, 'navigation-end-unresolved', `Expected one member ${name} on {${[...types].join(', ')}}.`);
         return matches[0];
     }
 }

@@ -89,7 +89,7 @@ describe('filters (relational-extension §5.7)', () => {
     });
 
     test.each([
-        ['Ana.bikes[Missing]', 'unresolved-reference'], ['Ana.bikes[Ana]', 'expected-classifier'], ['Ana.name[Person]', 'expression-type-mismatch'],
+        ['Ana.bikes[Missing]', 'predicate-unresolved'], ['Ana.bikes[Ana]', 'predicate-unresolved'], ['Ana.name[Person]', 'expression-type-mismatch'],
         ['Ana.bikes[RoadBike]+', 'syntax-error'], ['Ana.bikes[no price]', 'syntax-error'], ['Ana.bikes[RoadBike', 'syntax-error'],
         ['some p: Person | some Ana.bikes[p]', 'expression-type-mismatch'],
         ['let on(p: Person, b: Bicycle) iff b in p.bikes | Ana.bikes[on]', 'auxiliary-arity-mismatch'],
@@ -101,7 +101,7 @@ describe('filters (relational-extension §5.7)', () => {
     });
 
     test('names are resolved where there is nothing to select', async () => {
-        expect(await code({ queries: ['{}[Missing]'] })).toBe('unresolved-reference');
-        expect(await code({ axioms: 'Rider(p) iff some p.mentees[Rider]' })).toBe('definition-cycle');
+        expect(await code({ queries: ['{}[Missing]'] })).toBe('predicate-unresolved');
+        expect(await code({ axioms: 'Rider iff some mentees[Rider]' })).toBe('definition-cycle');
     });
 });

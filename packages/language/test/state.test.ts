@@ -37,8 +37,9 @@ describe('the fleet in instances-extension §1', () => {
 
     test('standalone definitions and contexts have the same meaning', async () => {
         const structural = ontology.replace('iff some loans', '').replace(' = #instances', '');
-        for (const equation of ['fleetSize(s) = #s.instances', 'context BikeStyle { fleetSize = #instances }']) {
-            expect(await results({ ontology: structural, axioms: 'Borrower(p) iff some p.loans\n' + equation })).toEqual(expected);
+        const equation = 'context BikeStyle { fleetSize = #instances }';
+        for (const definition of ['Borrower iff some loans', 'Borrower iff some self.loans']) {
+            expect(await results({ ontology: structural, axioms: definition + '\n' + equation })).toEqual(expected);
         }
     });
 
@@ -82,15 +83,24 @@ describe('the fleet in instances-extension §1', () => {
             [axioms + '\naxioms rentals of fleet', 'syntax-error'],
             ['axioms of fleet\n' + axioms, 'syntax-error'],
             ['context Person { Borrower iff some loans }', 'syntax-error'],
-            ['borrows iff some loans', 'unresolved-reference'],
-            [axioms + '\nBorrower iff no loans', 'duplicate-definition'],
+            ['borrows iff some loans', 'definition-target-unresolved'],
+            ['lends(p, b) iff b in p.bikes', 'definition-target-unresolved'],
+            ['borrows(p, p) iff p in p.bikes', 'relation-participant-repeated'],
+            [axioms + '\nBorrower iff no loans', 'definition-duplicate'],
             // Each of these reads like a fact about one entity and would define every one.
-            ['fleetSize(Bicycle) = 7', 'parameter-names-declaration'],
             ['borrows(Person, b) iff b in Person.bikes', 'parameter-names-declaration'],
             ['borrows(p, Bicycle) iff Bicycle in p.bikes', 'parameter-names-declaration']
         ])('rejects %s', async (axioms, code) => {
             await invalid({ ontology: structural, axioms }, code);
         });
+    });
+
+    test('neither a type definition nor an attribute equation has a parameter', async () => {
+        const structural = ontology.replace('iff some loans', '').replace(' = #instances', '');
+        const type = await invalid({ ontology: structural, axioms: 'Borrower(p) iff some p.loans' }, 'syntax-error');
+        expect(type.message).toContain('"Borrower iff …", with "self" in place of p');
+        const attribute = await invalid({ ontology: structural, axioms: 'fleetSize(s) = #s.instances' }, 'syntax-error');
+        expect(attribute.message).toContain('"context … { fleetSize = … }"');
     });
 
     test.each([
@@ -145,7 +155,7 @@ describe('the fleet in instances-extension §1', () => {
         [withFact('MountainBike.fleetSize = 2'), 'tuple-contradicts-definition'],
         [withFact('Ana.loans = {}'), 'exact-set-mismatch'],
         [withFact('no Ana.bikes'), 'exact-set-mismatch'],
-        [unclassified, 'unresolved-member'],
+        [unclassified, 'navigation-end-unresolved'],
         [unclassified.replace('RoadBike.terrain = "roads"', ''), 'invalid-ultimate-sortal'],
         [withFact('kind Company'), 'invalid-ultimate-sortal'],
         [withFact('individual Ana instanceOf Person'), 'duplicate-name'],
@@ -184,9 +194,9 @@ describe('the fleet in instances-extension §1', () => {
     });
 
     test('unresolved references and ill-typed expressions fail even over empty domains', async () => {
-        await invalid({ axioms: 'invariant hidden: some Bo.bikes' }, 'unresolved-reference');
-        await invalid({ state: withoutLoan, queries: ['Borrower.instances.typo'] }, 'unresolved-member');
-        await invalid({ state: withoutLoan, axioms: 'context Loan { invariant bad: some missing }' }, 'unresolved-reference');
+        await invalid({ axioms: 'invariant hidden: some Bo.bikes' }, 'navigation-end-unresolved');
+        await invalid({ state: withoutLoan, queries: ['Borrower.instances.typo'] }, 'navigation-end-unresolved');
+        await invalid({ state: withoutLoan, axioms: 'context Loan { invariant bad: some missing }' }, 'navigation-end-unresolved');
         await invalid({ queries: ['Person.instances = 3'] }, 'expression-type-mismatch');
         await invalid({ queries: ['BikeStyle(bike17)'] }, 'expression-type-mismatch');
         await invalid({ queries: ['Bo.bikes unexpected'] }, 'syntax-error');
@@ -306,10 +316,23 @@ relator Membership {
     });
 
     test('a default is a whole expression or in parentheses', async () => {
-        for (const query of ['Bo.age else 3 < 5', '3 < Bo.age else 5', 'some Bo.age else 3', 'Bo.emails + Ana.emails else "none"']) {
+        for (const query of ['Bo.age else 3 < 5', '3 < Bo.age else 5', 'some Bo.age else 3', 'Bo.emails + Ana.emails else "none"',
+            // Either could be read as a condition with two cases.
+            'Dog(Ana) implies Ana.active else true', 'Dog(Ana) iff Ana.active else true', 'Dog(Ana) implies Ana.active else true iff Dog(Bo)',
+            'Ana.active else true implies Dog(Ana)', 'Ana.active else true iff Dog(Ana)']) {
             const { diagnostics } = await run({ queries: [query] });
             expect(diagnostics, query).toMatchObject([{ code: 'syntax-error', message: expect.stringContaining('in parentheses') }]);
         }
+        for (const formula of ['some age implies active else true', 'some age iff active else true']) {
+            expect(await code(adult(formula)), formula).toBe('syntax-error');
+        }
+        expect((await run({ queries: ['some Ana.age implies (Ana.active else false)', 'some Bo.age implies (Bo.active else false)',
+            'some Ana.age iff (Ana.active else false)', 'all p: Person | p.active else true'] })).answers.map(a => a.result))
+            .toEqual(['true', 'false', 'true', 'true']);
+        // The condition of a definition is a whole expression.
+        const cheerful = (condition: string) => code({ axioms: `Fan iff ${condition}` , ontology: library.replace(/(role Fan specializes Person)\s+iff [^\n{]*/, '$1 ') });
+        expect(await cheerful('active else false')).toBeUndefined();
+        expect(await cheerful('some age implies active else false')).toBe('syntax-error');
         expect(await code({ queries: ['Bo.age else "unknown"'] })).toBe('expression-type-mismatch');
         // The bound of a default is the larger of the two.
         expect(await code({ queries: ['(Bo.name else Bo.emails) in Ana.emails'] })).toBe('operand-may-be-multivalued');

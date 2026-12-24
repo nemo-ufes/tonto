@@ -16,9 +16,10 @@ export interface Receiver {
 /** Why an expression may have no value, whatever the state at hand contains. */
 export interface Lack {
     reason: string;
-    // A selection may leave nothing, but only the population can tell. That is
-    // weaker than a step whose multiplicity says it can have no value.
-    selection?: boolean;
+    // A selection may leave nothing and a divisor may be zero, but only the
+    // population can tell. That is weaker than a step whose multiplicity says
+    // it can have no value.
+    contingent?: boolean;
 }
 
 export interface Values {
@@ -29,6 +30,8 @@ export interface Values {
     lack?: Lack;
     // Value known independently of the population (for constant divisors).
     constant?: boolean;
+    // A count of a path that is present, which can therefore be a divisor.
+    nonzero?: boolean;
     // The steps from a variable or a name, for matching a test to a read.
     path?: string;
     // The type whose definition is being checked against this entity. Its own
@@ -36,7 +39,10 @@ export interface Values {
     candidate?: string;
 }
 
-export type Report = (at: Location, code: string, message: string) => void;
+export type Report = (at: Location, code: string, message: string, lack?: Lack) => void;
+
+/** In an axiom the first problem ends the evaluation. */
+export const strict: Report = (at, code, message) => fail(at, code, message);
 
 export type Result = Values | boolean;
 
@@ -70,7 +76,7 @@ export function mismatch(at: Location, message: string): never {
     fail(at, 'expression-type-mismatch', message);
 }
 
-export function formula(at: Location, result: Result, report: Report = fail): boolean {
+export function formula(at: Location, result: Result, report: Report = strict): boolean {
     if (typeof result === 'boolean') return result;
     if (result.kind === 'boolean' && result.single) {
         requirePresent(at, 'This Boolean value', result, report);
@@ -94,7 +100,7 @@ function combine(at: Location, left: Values, right: Values): Kind {
 function requirePresent(at: Location, operand: string, value: Values, report: Report): void {
     if (value.lack) {
         report(at, 'operand-may-be-absent', `${operand} may be absent, because ${value.lack.reason}. ` +
-            'Test it with "some … and" or "some … implies", or give a default with "(… else …)".');
+            'Test it with "some … and" or "some … implies", or give a default with "(… else …)".', value.lack);
     }
 }
 
@@ -161,9 +167,9 @@ function call(expr: Expression, scope: Scope): Deferred | undefined {
         ? { body: local.body, scope: substitute(local, expr.args, scope) } : undefined;
 }
 
-/** Read paths from `self` as paths from another entity. */
+/** Read paths from `self`, and counts of them, as paths from another entity. */
 export function rebase(paths: Iterable<string>, entity: string): string[] {
-    return [...paths].map(p => p.split(' | ').map(x => entity + x.slice('self'.length)).sort().join(' | '));
+    return [...paths].map(p => p.split(' | ').map(x => x.replace(/^(#?)self(?=[.[:]|$)/, (_, count) => count + entity)).sort().join(' | '));
 }
 
 /** The paths that have a value wherever this one has: shorter ones, and those with fewer filters. */
@@ -187,11 +193,15 @@ function selector(name: string, names: Scope): string | undefined {
 
 const filtered = (path?: string, by?: string) => path && by && `${path}[${by}]`;
 
+// A count is never absent, so only a test that it differs from zero uses this.
+const counted = (path?: string) => path && '#' + path;
+
 function pathOf(expr: Expression, names: Scope): string | undefined {
     const local = expr.op === 'atom' ? names.local(expr.name!) : call(expr, names);
     if (local) return pathOf(local.body, local.scope);
     if (expr.op === 'atom') return kindOf(expr.name!) === 'entity' ? names.path(expr.name!) : undefined;
     if (expr.op === 'filter') return filtered(pathOf(expr.args[0], names), selector(expr.name!, names));
+    if (expr.op === '#') return counted(pathOf(expr.args[0], names));
     if (expr.op !== '.') return undefined;
     const receiver = pathOf(expr.args[0], names);
     return receiver && `${receiver}.${expr.name}${expr.closure ?? ''}`;
@@ -322,7 +332,7 @@ function comprehend({ at, domains, args: [body] }: Expression, scope: Scope, fac
         const holds = formula(body.at, evaluate(body, context.scope, context.facts, report), report);
         // The filter holds for every value that remains, and so do its guarantees.
         const { alternatives } = classify(element, guarantees(body, context.scope).whenTrue, scope);
-        result ??= { ...values(element.kind, [], alternatives, source?.single), lack: { reason: 'the selection may be empty', selection: true } };
+        result ??= { ...values(element.kind, [], alternatives, source?.single), lack: { reason: 'the selection may be empty', contingent: true } };
         if (exists && holds) for (const item of element.items) result.items.add(item);
     }
     return result!;
@@ -379,7 +389,7 @@ function select(expr: Expression, scope: Scope, facts: Facts, report: Report): V
         if (values.kind !== 'entity') mismatch(at, `${name} selects entities.`);
         result = { ...values, items: new Set([...values.items].filter(has)), alternatives: intersection(values.alternatives, receivers) };
     }
-    const lack = { reason: result.lack && !result.lack.selection ? result.lack.reason : `[${name}] may select nothing`, selection: true };
+    const lack = { reason: result.lack && !result.lack.contingent ? result.lack.reason : `[${name}] may select nothing`, contingent: true };
     return { ...result, lack, path: pathOf(expr, scope) };
 }
 
@@ -464,7 +474,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         return result;
     }
     if (op === '-' && !right) return arithmetic(at, op, { ...values('number', ['0'], [], true), constant: true }, left, present, report);
-    if (op === '#') return values('number', [String(left.items.size)], [], true);
+    if (op === '#') return { ...values('number', [String(left.items.size)], [], true), path: counted(left.path), nonzero: !left.lack };
     if (op === 'some') return left.items.size > 0;
     if (op === 'no') return left.items.size === 0;
     if (op === 'one') return left.items.size === 1;
@@ -507,7 +517,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const order = compareNumbers(a[0], b[0]);
         return op === '>' ? order > 0 : op === '<' ? order < 0 : op === '>=' ? order >= 0 : order <= 0;
     }
-    const selection = { reason: left.lack?.reason ?? 'the selection may be empty', selection: true };
+    const selection = { reason: left.lack?.reason ?? 'the selection may be empty', contingent: true };
     if (op === '&') {
         return { ...values(kind, a.filter(x => right.items.has(x)), intersection(left.alternatives, right.alternatives), left.single || right.single),
             lack: selection };
@@ -525,7 +535,9 @@ function arithmetic(at: Location, op: string, left: Values, right: Values, prese
     }
     const [a] = left.items, [b] = right.items;
     const answer = a && b ? calculate(op, a, b) : undefined;
-    const mayDivideByZero = op === '/' && !(right.constant && b && b !== '0') && !(right.path && present.has(right.path + ':nonzero'));
-    const lack = left.lack ?? right.lack ?? (mayDivideByZero ? { reason: 'the divisor may be zero' } : undefined);
+    const mayDivideByZero = op === '/' && !right.nonzero && !(right.constant && b && b !== '0') && !(right.path && present.has(right.path + ':nonzero'));
+    // Report a step that may be absent before a divisor that may be zero.
+    const lack = [left.lack, right.lack].find(l => l && !l.contingent) ?? left.lack ?? right.lack ??
+        (mayDivideByZero ? { reason: 'the divisor may be zero', contingent: true } : undefined);
     return { ...values('number', answer === undefined ? [] : [answer], [], true), lack, constant: left.constant && right.constant };
 }
