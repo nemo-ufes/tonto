@@ -29,7 +29,7 @@ const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 
 /** The names in an expression that a `let` could define. */
 function mentioned({ op, name, args, domains = [] }: Expression, names = new Set<string>()): Set<string> {
-    if (name && (op === 'atom' || op === 'predicate')) names.add(name);
+    if (name && ['atom', 'predicate', 'filter'].includes(op)) names.add(name);
     for (const expr of [...args, ...domains.flatMap(d => d.values ?? [])]) mentioned(expr, names);
     return names;
 }
@@ -56,6 +56,8 @@ class Evaluator {
     private readonly building = new Set<Slot>();
     private readonly built = new Set<Slot>();
     private readonly conditions = new Map<string, Set<string>>();
+    private readonly identities = new WeakMap<object, number>();
+    private identified = 0;
 
     constructor(private readonly schema: Schema, private readonly population: Population,
         private readonly plans: Map<Definition, EndpointPlan>) {}
@@ -181,7 +183,7 @@ class Evaluator {
         const value = collection(def.at, this.run(def.end!, { self: this.self(end.owner), helpers: def.helpers }));
         const typed = value.kind === 'entity' && value.alternatives.every(r => r.types.has(end.target));
         if (value.kind !== 'empty' && !typed) {
-            mismatch(def.at, `${end.owner}.${end.name} requires ${end.target}. Restrict its value, as in "… & ${end.target}.instances".`);
+            mismatch(def.at, `${end.owner}.${end.name} requires ${end.target}. Restrict its value, as in "…[${end.target}]".`);
         }
     }
 
@@ -378,7 +380,14 @@ class Evaluator {
                 const bound = bindings.get(name);
                 return bound ? !('formula' in bound) : !!self && name === (parameter ?? 'self');
             },
-            receiver: type => this.schema.receiver(this.schema.lineage.get(type)!),
+            identity: name => {
+                const { at } = bindings.has(name) ? { at: undefined } : reusable(name)!;
+                return at ? `let ${name}@${at.source}-${at.line}-${at.column}` : `let ${name}#${this.identities.get(bindings.get(name)!)}`;
+            },
+            receiver: (type, at) => {
+                if (at) this.schema.classifier(at, type);
+                return this.schema.receiver(this.schema.lineage.get(type)!);
+            },
             extension: (at, type) => {
                 this.schema.classifier(at, type);
                 return this.navigate(at, this.named(at, type), 'instances', undefined, rigid);
@@ -393,7 +402,11 @@ class Evaluator {
             },
             define: auxiliary => {
                 this.distinct(auxiliary, self && !parameter ? self.alternatives[0].types : undefined);
-                return extend(auxiliary.at, auxiliary.name, { ...auxiliary, scope });
+                // The same declaration is another predicate wherever the
+                // names it reads have other values.
+                const helper = { ...auxiliary, scope };
+                this.identities.set(helper, this.identified++);
+                return extend(auxiliary.at, auxiliary.name, helper);
             },
             atom: (at, name) => {
                 const bound = bindings.get(name);

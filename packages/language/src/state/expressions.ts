@@ -107,7 +107,7 @@ export interface Guarantees { whenTrue: Set<string>; whenFalse: Set<string> }
 
 /** A classification of a variable is kept beside the paths, as `?v: Truck`. */
 const classified = (path: string, type: string) => `${path}: ${type}`;
-const isVariable = (path: string) => !path.includes('.') && (path === 'self' || path.startsWith('?'));
+const isVariable = (path: string) => !/[.[]/.test(path) && (path === 'self' || path.startsWith('?'));
 
 const either = (a: string, b: string) => [a, b].sort().join(' | ');
 const union = (a: Set<string>, b: Set<string>) => new Set([...a, ...b]);
@@ -136,10 +136,12 @@ export interface Scope {
     local(name: string): Deferred | Helper | undefined;
     /** Whether a name stands for a value rather than for a declaration. */
     isBound(name: string): boolean;
+    /** What identifies a `let`, whatever else has its name. */
+    identity(name: string): string;
     atom(at: Location, name: string): Values;
     navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
     predicate(at: Location, name: string, args: Values[]): boolean;
-    receiver(type: string): Receiver;
+    receiver(type: string, at?: Location): Receiver;
     /** The instances of a type that a variable ranges over. */
     extension(at: Location, type: string): Values;
     /** What the types of a variable guarantee about paths from it. */
@@ -168,16 +170,32 @@ export function rebase(paths: Iterable<string>, entity: string): string[] {
     return [...paths].map(p => p.split(' | ').map(x => entity + x.slice('self'.length)).sort().join(' | '));
 }
 
-function prefixes(path = ''): string[] {
-    const result: string[] = [];
-    for (let p = path; p; p = p.slice(0, Math.max(0, p.lastIndexOf('.')))) result.push(p);
+/** The paths that have a value wherever this one has: shorter ones, and those with fewer filters. */
+function prefixes(path = ''): Set<string> {
+    const result = new Set(path ? [path] : []);
+    for (const p of result) {
+        const shorter = p.slice(0, Math.max(0, p.lastIndexOf('.')));
+        if (shorter) result.add(shorter);
+        for (const { 0: { length }, index } of p.matchAll(/\[[^\]]*\]/g)) result.add(p.slice(0, index) + p.slice(index + length));
+    }
     return result;
 }
+
+/** The predicate of a filter as part of a path, if it means the same wherever that path is read. */
+function selector(name: string, names: Scope): string | undefined {
+    const local = names.local(name);
+    if (isHelper(local)) return names.identity(name);
+    const path = local ? pathOf(local.body, local.scope) : names.isBound(name) ? names.path(name) : name;
+    return path && path !== 'self' && !/[.[]/.test(path) ? path : undefined;
+}
+
+const filtered = (path?: string, by?: string) => path && by && `${path}[${by}]`;
 
 function pathOf(expr: Expression, names: Scope): string | undefined {
     const local = expr.op === 'atom' ? names.local(expr.name!) : call(expr, names);
     if (local) return pathOf(local.body, local.scope);
     if (expr.op === 'atom') return kindOf(expr.name!) === 'entity' ? names.path(expr.name!) : undefined;
+    if (expr.op === 'filter') return filtered(pathOf(expr.args[0], names), selector(expr.name!, names));
     if (expr.op !== '.') return undefined;
     const receiver = pathOf(expr.args[0], names);
     return receiver && `${receiver}.${expr.name}${expr.closure ?? ''}`;
@@ -206,7 +224,14 @@ export function guarantees(expr: Expression, names: Scope): Guarantees {
         return { whenTrue: new Set(entity ? [...rebase(names.implied(type), entity), ...types] : []), whenFalse: new Set() };
     }
     if (op === 'some' || op === 'one' || op === 'no') {
-        const present = new Set(prefixes(pathOf(args[0], names)));
+        const present = prefixes(pathOf(args[0], names));
+        // A value that a filter selects satisfies its predicate.
+        for (let e = args[0]; e.op === '.' || e.op === 'filter'; e = e.args[0]) {
+            if (e.op !== 'filter') continue;
+            for (const path of guarantees({ ...e, op: 'predicate', args: [e] }, names).whenTrue) {
+                if (!/[|:]/.test(path)) for (const p of prefixes(path)) present.add(p);
+            }
+        }
         return op !== 'no' ? { whenTrue: present, whenFalse: new Set() } : { whenTrue: new Set(), whenFalse: present };
     }
     if (op === 'not') {
@@ -332,6 +357,43 @@ function conform(at: Location, value: Values, typical: Values, message: string):
     if (value.kind !== typical.kind || !value.alternatives.every(r => required.every(t => r.types.has(t)))) mismatch(at, message);
 }
 
+/** `E[P]` selects the values of E that satisfy P, like `{ x in E | P(x) }`. */
+function select(expr: Expression, scope: Scope, facts: Facts, report: Report): Values {
+    const { at, args: [source] } = expr, name = expr.name!;
+    let result: Values;
+    if (isHelper(scope.local(name))) {
+        // Nobody can write this name, so it hides nothing.
+        const element = { ...at, text: ' element' };
+        const condition = { at, op: 'predicate', name, args: [{ at, op: 'atom', name: element.text, args: [] }] };
+        result = comprehend({ at, op: 'comprehension', domains: [{ at, names: [element], values: source }], args: [condition] }, scope, facts, report);
+    } else {
+        const values = collection(at, evaluate(source, scope, facts, report));
+        const { has, receivers } = classifierNamed(at, name, scope, facts, report);
+        if (values.kind === 'empty') return values;
+        if (values.kind !== 'entity') mismatch(at, `${name} selects entities.`);
+        result = { ...values, items: new Set([...values.items].filter(has)), alternatives: intersection(values.alternatives, receivers) };
+    }
+    const lack = { reason: result.lack && !result.lack.selection ? result.lack.reason : `[${name}] may select nothing`, selection: true };
+    return { ...result, lack, path: pathOf(expr, scope) };
+}
+
+/** A type, or a variable whose values are types. */
+function classifierNamed(at: Location, name: string, scope: Scope, facts: Facts, report: Report) {
+    if (!scope.isBound(name)) {
+        const { types, bases } = scope.receiver(name, at);
+        const test = (items: string[]) => scope.predicate(at, name, [values('entity', items, [{ types: new Set() }], true)]);
+        // Resolve the type even where there is nothing to select.
+        test([]);
+        return { has: (x: string) => test([x]), receivers: [{ types, bases }] };
+    }
+    const classifier = collection(at, evaluate({ at, op: 'atom', name, args: [] }, scope, facts, report));
+    if (!classifier.single) fail(at, 'operand-may-be-multivalued', `${name} must stand for a single type.`);
+    if (!classifier.alternatives.every(r => r.bases)) mismatch(at, `The value of ${name} need not be a type, so it cannot classify anything.`);
+    requirePresent(at, `The type ${name}`, classifier, report);
+    const { items, alternatives } = scope.navigate(at, classifier, 'instances');
+    return { has: (x: string) => items.has(x), receivers: alternatives };
+}
+
 /** `present` holds the paths that the enclosing formula or type guarantees. */
 export function evaluate(expr: Expression, scope: Scope, present: Facts, report: Report): Result {
     const { at, op, name } = expr;
@@ -348,6 +410,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     }
     if (op === 'quantifier') return quantify(expr, scope, present, report);
     if (op === 'comprehension') return comprehend(expr, scope, present, report);
+    if (op === 'filter') return known(select(expr, scope, present, report));
     if (op === 'let' || op === 'let iff') {
         const [body, use] = expr.args;
         const auxiliary = { at, name: name!, parameters: expr.parameters, formula: op === 'let iff', body };
@@ -373,15 +436,12 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     if (op === 'predicate') {
         let holds: boolean;
         if (scope.isBound(name!)) {
-            const classifier = collection(at, evaluate({ at, op: 'atom', name, args: [] }, scope, present, report));
-            if (sets.length !== 1 || !left.single || !classifier.single) {
-                fail(at, 'operand-may-be-multivalued', `${name} stands for a classifier, which takes a single argument.`);
+            const { has } = classifierNamed(at, name!, scope, present, report);
+            if (sets.length !== 1 || !left.single) {
+                fail(at, 'operand-may-be-multivalued', `${name} stands for a type, which takes a single argument.`);
             }
             if (left.kind !== 'entity' && left.kind !== 'empty') mismatch(at, `${name} expects an entity.`);
-            if (!classifier.alternatives.every(r => r.bases)) mismatch(at, `The value of ${name} need not be a type, so it cannot classify anything.`);
-            requirePresent(at, `The classifier ${name}`, classifier, report);
-            const instances = scope.navigate(at, classifier, 'instances').items;
-            holds = [...left.items].some(x => instances.has(x));
+            holds = [...left.items].some(has);
         } else holds = scope.predicate(at, name!, sets);
         for (const arg of sets) requirePresent(at, `An argument of ${name}`, arg, report);
         return holds;
@@ -414,7 +474,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         if (expr.args[0].op === 'set') mismatch(at, 'Expected a single value before "in". Compare two sets with "subsets".');
         if (!left.single) {
             fail(at, 'operand-may-be-multivalued',
-                'Expected a single value before "in". Use "subsets" for all of them, or "some (… & …)" for at least one.');
+                'Expected a single value before "in". Use "subsets" for all of them, "some (… & …)" for at least one, or "no (… & …)" for none.');
         }
         requirePresent(at, 'The value before "in"', left, report);
         return a.length === 1 && right.items.has(a[0]);

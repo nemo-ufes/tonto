@@ -243,11 +243,17 @@ class Reader {
                 ? { at, op: 'predicate', name, args: this.list(')', () => this.expression()) }
                 : { at, op: 'atom', name, args: [] };
         }
-        while (this.take('.')) {
+        while (this.peek() === '.' || (this.peek() === '[' && identifier.test(this.peek(1)))) {
+            const filter = this.peek() === '[';
+            this.index++;
             const step = this.at;
+            if (filter) this.filter();
             const name = this.name();
-            left = { at: step, op: '.', name, args: [left] };
-            left.closure = this.closure();
+            left = { at: step, op: filter ? 'filter' : '.', name, args: [left] };
+            if (!filter) left.closure = this.closure();
+            else if (this.take(']') && this.closure()) {
+                fail(step, 'syntax-error', 'Only a step can be repeated, and a filter is not one. Put "+" or "*" after the name of the end.');
+            }
         }
         // A default has no precedence relative to other operators: it is a whole
         // expression or it is in parentheses, so nobody has to remember whether
@@ -263,14 +269,19 @@ class Reader {
             if (precedence.has(this.peek()) && !ends) this.misplacedDefault();
             return left;
         }
-        while ((precedence.get(this.peek()) ?? -1) >= min) {
-            const operator = this.at, level = precedence.get(operator.text)!;
+        for (;;) {
+            // `x not in E` is `not (x in E)`.
+            const operator = this.at, negated = operator.text === 'not' && this.peek(1) === 'in';
+            const level = negated ? comparison : precedence.get(operator.text) ?? -1;
+            if (level < min) break;
             if (formula && level >= comparison) {
-                fail(operator, 'syntax-error', `"${op}" gives a formula, which "${operator.text}" cannot take. Put its operand in parentheses.`);
+                const found = negated ? 'not in' : operator.text;
+                fail(operator, 'syntax-error', `"${op}" gives a formula, which "${found}" cannot take. Put its operand in parentheses.`);
             }
-            this.index++;
+            this.index += negated ? 2 : 1;
             const right = this.expression(Math.max(condition, operator.text === 'implies' ? level : level + 1));
-            left = { at: operator, op: operator.text, args: [left, right] };
+            left = { at: operator, op: negated ? 'in' : operator.text, args: [left, right] };
+            if (negated) left = { at: operator, op: 'not', args: [left] };
             formula = false;
             if (operator.text === 'iff') this.unchained();
         }
@@ -321,6 +332,15 @@ class Reader {
     private body(): Expression {
         if (!this.take('|')) this.error('"|" and a formula about the variable');
         return this.expression();
+    }
+
+    // A multiplicity never begins with a name, so `iff some loans` can be
+    // followed by a member that begins with `[*]`.
+    private filter(): void {
+        if (this.peek(1) !== ']') {
+            fail(this.at, 'syntax-error', 'Brackets take the name of one type or of a "let" with one parameter. ' +
+                'Write another condition as in "{ x in loans | no x.dueOn }".');
+        }
     }
 
     private auxiliary(): Expression {
@@ -438,10 +458,19 @@ class Reader {
     private invariant(owner?: string): void {
         const at = this.at;
         this.expect('invariant');
-        const name = this.name();
+        const name = this.peek() === ':' ? undefined : this.name();
         this.expect(':');
-        this.define({ at, kind: 'invariant', owner, name, body: this.expression() });
+        const start = this.index, body = this.expression();
+        this.define({ at, kind: 'invariant', owner, name: name ?? `Invariant "${this.written(start)}"`, body });
         this.omit(at);
+    }
+
+    /** The source from a token to the last one read, on one line and without comments. */
+    private written(start: number): string {
+        return this.tokens.slice(start, this.index).map(({ text, offset }, i, tokens) => {
+            const previous = tokens[i - 1];
+            return (previous && previous.offset + previous.text.length < offset ? ' ' : '') + text;
+        }).join('');
     }
 
     // `acyclic: boolean` declares an attribute and `acyclic = …` defines one.
@@ -544,7 +573,8 @@ class Reader {
         }
         if (!this.take('{')) return;
         this.block(owner, () => {
-            if (this.peek(1) === ':') {
+            if (this.peek() === 'invariant') this.invariant(owner);
+            else if (this.peek(1) === ':') {
                 const name = this.name();
                 this.expect(':');
                 this.take('ordered');
@@ -552,7 +582,7 @@ class Reader {
                 this.name();
                 this.bracket('[', ']');
                 if (this.peek() === '=') this.equation(owner, name);
-            } else if (this.peek() === 'invariant') this.invariant(owner);
+            }
             else if (this.peek(1) === '=') {
                 const at = this.at;
                 this.equation(owner, this.name());

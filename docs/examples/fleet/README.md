@@ -166,9 +166,9 @@ publication tools still use the structural language.
   inherited base, `evaluate` emits a warning on stderr or in the JSON
   `warnings` array. Other structural warnings remain outside the preview.
 - Define roles or phases over declared supertypes with `iff`. Use
-  attribute equations, named invariants, and contexts. The fleet uses
-  one instantiation association and a material relation grounded in
-  one relator with a distinct mediation to each endpoint.
+  attribute equations, contexts, and invariants with or without a name.
+  The fleet uses one instantiation association and a material relation
+  grounded in one relator with a distinct mediation to each endpoint.
 - Try [the economic agreement](../exchange/README.md) for binary
   relation definitions, specialization and covering redefinitions.
   An equation in the context of the class that owns an end defines the
@@ -206,6 +206,9 @@ publication tools still use the structural language.
   `let ridesInStyle(p: Person, s: BikeStyle) iff s in p.bikes.style`.
   A variable that ranges over types can be applied like a type, as in
   `s: BikeStyle | some b in Ana.bikes | s(b)`.
+- Select with a type or with a `let` of one parameter in brackets, as in
+  `Ana.bikes[MountainBike]`. It stands for
+  `{ b in Ana.bikes | MountainBike(b) }`.
 - Repeat a step with `+` or `*`, as in `supervisor+`. The step can be an
   ordinary or computed end that leads back to the class it starts from.
 - Constrain the ends and attributes of a class with `unique`, `disjoint`

@@ -75,6 +75,55 @@ describe('connectives (relational-extension §5.5)', () => {
     });
 });
 
+describe('"not in" (relational-extension §5.1)', () => {
+    test('it negates the membership', async () => {
+        await agree([
+            ['Ana not in c1.staff', 'false'], ['Bo not in c1.staff', 'true'], ['not Bo not in c1.staff', 'false'],
+            ['Bo not in c1.staff and Ana in c1.staff', 'true'], ['Bo not in c1.staff + c2.staff', 'false'],
+            ['Bo not in c1.staff iff Bo in c2.staff', 'true'], ['#{ p: Provider | p not in c1.staff } = 1', 'true'],
+            ['all p: Provider | p not in p.supervisor+', 'true']
+        ]);
+    });
+
+    test('its first operand must be present', async () => {
+        const invariant = (formula: string) => code(claim(`all c: Case | ${formula}`));
+        expect(await invariant('c.lead not in c.staff')).toBe('operand-may-be-absent');
+        expect(await invariant('some c.lead implies c.lead not in c.staff')).toBeUndefined();
+        expect(await invariant('no c.lead or c.lead not in c.staff')).toBeUndefined();
+        // Its negation is a membership, with what that guarantees.
+        expect(await invariant('c.lead.supervisor not in Surgeon.instances or c.lead.supervisor.operations > 1')).toBe('operand-may-be-absent');
+        expect(await code(claim('all p: Provider | p not in Surgeon.instances or p.operations > 1'))).toBeUndefined();
+        expect(await code(claim('all p: Provider | p in Surgeon.instances or p.operations > 1'))).toBe('unresolved-member');
+    });
+
+    test.each([['c1.staff not in c2.staff', 'operand-may-be-multivalued'], ['{Ana} not in c1.staff', 'expression-type-mismatch'],
+        ['some c1.staff not in c2.staff', 'syntax-error'], ['Ana not c1.staff', 'syntax-error'], ['c1.staff not subsets c2.staff', 'syntax-error']])('%s: %s', async (query, expected) => {
+        expect(await code({ queries: [query] })).toBe(expected);
+    });
+});
+
+describe('invariants without a name (relational-extension §2.10)', () => {
+    const messages = async (change: Partial<StateRequest>) => (await run(change)).diagnostics.map(d => d.message);
+
+    test('the message quotes the formula', async () => {
+        expect(await messages({ axioms: `context Case {
+            invariant: #staff
+                > 1 // enough hands
+            invariant: #staff = 2
+            invariant led: some lead
+        }
+        invariant: no { p: Person | p.name = "Bo" }` })).toEqual([
+            'Invariant "#staff > 1" fails for c3.', 'Invariant "#staff = 2" fails for c3. Found 0, expected 2.',
+            'led fails for c2.', 'led fails for c3.', 'Invariant "no { p: Person | p.name = "Bo" }" fails.'
+        ]);
+    });
+
+    test('in the body of a type', async () => {
+        const embedded = ontology.replace('kind Case {', 'kind Case { invariant: startedOn < 3 invariant late: startedOn < 9 ');
+        expect(await messages({ ontology: embedded })).toEqual(['Invariant "startedOn < 3" fails for c3.']);
+    });
+});
+
 describe('quantifiers and comprehensions (relational-extension §6)', () => {
     test('an empty domain', async () => {
         for (const domain of ['x: Nurse', 'x in c3.staff']) {

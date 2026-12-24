@@ -194,7 +194,9 @@ export class Population {
             if (this.has(entity, type)) continue;
             const via = endpoint ? `${endpoint} requires ` : '';
             const def = this.schema.definitions.get(type)!;
-            const path = def.body.op === 'some' ? def.body.args[0].name : undefined;
+            let read = def.body.op === 'some' ? def.body.args[0] : undefined;
+            while (read?.op === 'filter') read = read.args[0];
+            const path = read?.name;
             const missing = path ? `No path through ${path} reaches ${entity}.` : 'No independent witness was found.';
             issues.push({ source: at.source, line: at.line, column: at.column, code: 'membership-contradicts-definition',
                 message: `${via}${type}(${entity}). ${missing}` });
