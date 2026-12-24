@@ -233,7 +233,7 @@ describe('navigation through higher-order types in relational §8.2', () => {
             const query = 'CarModel.instances.instances.vin';
             expect(await answers(ontology, cars, query, 'CarModel.instances.modelName')).toEqual(['{"ABC"}', '{"Corolla"}']);
             expect(await answers(ontology, empty, query)).toEqual(['{}']);
-            for (const [path, code] of [['CarModel.instances.vin', 'navigation-end-unresolved'], ['Car.instances.instances', 'expression-type-mismatch']]) {
+            for (const [path, code] of [['CarModel.instances.vin', 'member-navigated-from-classifier'], ['Car.instances.instances', 'expression-type-mismatch']]) {
                 const result = await evaluateState({ ontology, state: empty, queries: [path] });
                 expect(result.diagnostics).toMatchObject([{ code }]);
             }
@@ -276,9 +276,9 @@ describe('vehicle models and their vehicles (relational §11.5)', () => {
     const truck = 'TruckModel.instances', electric = 'BatteryElectricModel.instances';
     const checks = ['BatteryElectricVehicle(v)', 'v in BatteryElectricVehicle.instances', 'BatteryElectricVehicle in v.types'];
 
-    async function rejects(query: string, state = empty, model = ontology) {
+    async function rejects(query: string, state = empty, model = ontology, code = 'navigation-end-unresolved') {
         const result = await evaluateState({ ontology: model, state, queries: [query] });
-        expect(result.diagnostics, query).toMatchObject([{ code: 'navigation-end-unresolved' }]);
+        expect(result.diagnostics, query).toMatchObject([{ code }]);
     }
 
     test('a named intersection requires its own classification, even when every model meets both criteria', async () => {
@@ -292,7 +292,7 @@ describe('vehicle models and their vehicles (relational §11.5)', () => {
             expect(result.answers.map(a => a.result)).toEqual(state === fleet
                 ? ['{}', '{}', 'true', 'true'] : ['{City}', '{t400, t450}', 'true', 'true']);
         }
-        await rejects('all m: ElectricTruckModel | some m.ratedPayloadKg');
+        await rejects('all m: ElectricTruckModel | some m.ratedPayloadKg', empty, ontology, 'member-navigated-from-classifier');
     });
 
     test('intersection and difference in both directions, with and without a named subtype', async () => {

@@ -795,9 +795,10 @@ async function evaluateCommand(args: string[]): Promise<number> {
         : await evaluateState({ ...request, state: input });
     if (json) process.stdout.write(JSON.stringify(result, undefined, 2) + '\n');
     else {
-        for (const d of [...result.warnings ?? [], ...result.diagnostics]) {
+        const { warnings = [], information = [], hints = [] } = result;
+        for (const d of [...hints, ...information, ...warnings, ...result.diagnostics]) {
             const file = d.source === 'ontology' ? files[0] : d.source === 'state' ? files[1] : d.source;
-            const prefix = result.warnings?.includes(d) ? 'warning ' : '';
+            const prefix = warnings.includes(d) ? 'warning ' : information.includes(d) ? 'information ' : hints.includes(d) ? 'hint ' : '';
             process.stderr.write(`${file}:${d.line}:${d.column} ${prefix}[${d.code}] ${d.message}\n`);
         }
         for (const answer of result.answers) process.stdout.write(`${answer.query} = ${answer.result}\n`);

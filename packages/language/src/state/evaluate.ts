@@ -1,4 +1,4 @@
-import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, rebase, render, strict, values, type Deferred, type Helper, type Lack, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, type Kind, rebase, render, strict, values, type Deferred, type Helper, type Lack, type Report, type Result, type Scope, type Values } from './expressions.js';
 import { link, type Vocabulary } from './link.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
@@ -6,7 +6,8 @@ import { historyDeclarations, type SimulationHistory } from './simulator.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
-import { Schema, type Founding, type Slot } from './schema.js';
+import { Notices, type Notify } from './notices.js';
+import { navigation, Schema, type Founding, type Slot } from './schema.js';
 import { emptyInput, fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
@@ -34,10 +35,10 @@ export interface HistoryRequest extends Omit<StateRequest, 'state'> {
 export interface StateResult {
     diagnostics: StateDiagnostic[];
     warnings?: StateDiagnostic[];
+    information?: StateDiagnostic[];
+    hints?: StateDiagnostic[];
     answers: { query: string; result: string }[];
 }
-
-const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 
 /** The names in an expression that a `let` could define. */
 function mentioned({ op, name, args, domains = [] }: Expression, names = new Set<string>()): Set<string> {
@@ -89,7 +90,8 @@ export function expressionScope(model: Vocabulary, input: Input, cursor: Locatio
         // Other invariants cannot supply a type. A typo in one must not
         // prevent inspection of another. Retain all definitions and facts.
         const definitions = input.definitions.filter(d => d.kind !== 'invariant' || contains(d.body));
-        const schema = new Schema(model, emptyInput(), emptyInput(), [{ ...input, definitions }]);
+        const quiet = () => {};
+        const schema = new Schema(model, emptyInput(), emptyInput(), [{ ...input, definitions }], quiet);
         const population = new Population(schema, input.facts);
         const inspect: Inspect = (at, context, subject) => {
             if (result || !here(at)) return;
@@ -112,7 +114,7 @@ export function expressionScope(model: Vocabulary, input: Input, cursor: Locatio
             }
             result = { locals, members, steps };
         };
-        new Evaluator(schema, population, endpointPlans(schema), true, inspect).check();
+        new Evaluator(schema, population, endpointPlans(schema), quiet, true, inspect).check();
     } catch (error) {
         if (!(error instanceof StateError)) throw error;
     }
@@ -130,7 +132,7 @@ class Evaluator {
     private identified = 0;
 
     constructor(private readonly schema: Schema, private readonly population: Population,
-        private readonly plans: Map<Definition, EndpointPlan>, private readonly staticOnly = false,
+        private readonly plans: Map<Definition, EndpointPlan>, private readonly notify: Notify, private readonly staticOnly = false,
         private readonly inspect?: Inspect) {}
 
     private enter(node: Definition | Slot, at: Location, label: string): void {
@@ -182,7 +184,7 @@ class Evaluator {
                 continue;
             }
             const rigid = !slot && this.schema.classes.get(owner)!.stereotype === 'subkind';
-            const value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self, rigid }, report);
+            const value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self, rigid }, report, slot?.kind);
             if (slot) {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
                     ? values('boolean', [String(value)], [], true) : collection(def.at, value);
@@ -416,6 +418,11 @@ class Evaluator {
                 (name === 'supertypes' ? this.schema.lineage.get(x)!.has(y) : this.schema.lineage.get(y)!.has(x)))),
                 bases.map(b => ({ types: new Set(), bases: name === 'subtypes' ? b : new Set() }))), lack };
         }
+        for (const { types, bases = [], former = [] } of subject.alternatives) {
+            const general = [...bases].find(b => this.isMember(this.schema.lineage.get(b)!, name));
+            if (general && !this.isMember(new Set([...types, ...former]), name)) fail(at, 'member-navigated-from-classifier',
+                `${name} belongs to the instances of ${general} and not to the type itself. Write ${subject.path ?? '…'}.instances.${name}.`);
+        }
         const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
         const [slot] = members;
         if (members.size !== 1) fail(at, 'navigation-end-unresolved', `Expected one declaration of ${name} across receiver alternatives.`);
@@ -476,10 +483,10 @@ class Evaluator {
         return slot.read(left).has(right);
     }
 
-    run(expr: Expression, context: Context = {}, report: Report = strict): Result {
+    run(expr: Expression, context: Context = {}, report: Report = strict, expected?: Kind): Result {
         const { self, bindings } = context;
         const present = new Set([...self ? [self] : [], ...bindings?.values() ?? []].flatMap(value => this.guaranteed(value)));
-        return evaluate(expr, this.scope(context), present, report);
+        return evaluate(expr, this.scope(context), present, report, expected);
     }
 
     private named(at: Location, name: string): Values {
@@ -535,6 +542,10 @@ class Evaluator {
                 return this.schema.receiver(this.schema.lineage.get(type)!);
             },
             extension: (at, type) => {
+                const literals = this.schema.enumerations.get(type);
+                if (literals) return { ...values(this.schema.scalar(type)!, literals.map(l => `${type}.${l}`)), constant: true };
+                if (this.schema.isDatatype(type)) fail(at, 'binding-over-datatype',
+                    `${type} is a datatype, whose values cannot be listed. Name the values, as in "x in ages".`);
                 this.schema.classifier(at, type);
                 return this.navigate(at, this.named(at, type), 'instances', undefined, rigid);
             },
@@ -548,7 +559,9 @@ class Evaluator {
             },
             typical: ({ name, type }) => {
                 const path = `?${name.text}@${name.line}-${name.column}`;
-                if (type === 'number' || type === 'string' || type === 'boolean') return { ...values(type, [], [], true), path };
+                const kind = this.schema.scalar(type);
+                if (kind) return { ...values(kind, [], [], true), path };
+                if (this.schema.isDatatype(type)) fail(name, 'unsupported-datatype', `Values of ${type} cannot be written, so nothing can be passed for ${name.text}.`);
                 this.schema.classifier(name, type);
                 return this.self(type, undefined, path);
             },
@@ -560,13 +573,34 @@ class Evaluator {
                 this.identities.set(helper, this.identified++);
                 return extend(auxiliary.at, auxiliary.name, helper);
             },
-            atom: (at, name) => {
+            literal: (at, type, name) => {
+                const value = this.schema.qualified(at, type, name);
+                return value === undefined ? undefined : { ...values(this.schema.scalar(type)!, [value], [], true), constant: true };
+            },
+            hides: (at, name, expected) => {
+                const value = this.schema.literal(expected, name);
+                if (value && implicit(name)) this.notify('warning', at, 'member-hides-declaration',
+                    `${name} is a member of ${self!.alternatives[0].types.values().next().value} here and not the literal ${value}. Write self.${name} for the member, or ${value}.`);
+                return implicit(name) ? value : undefined;
+            },
+            outranks: (at, namespace) => { if (implicit(namespace)) this.hiddenMember(at, namespace); },
+            atom: (at, name, expected) => {
                 const bound = bindings.get(name);
                 if (bound && 'items' in bound) return bound;
                 const kind = kindOf(name);
                 if (kind !== 'entity') return { ...values(kind, [name], [], true), constant: true };
                 if (self && name === 'self') return self;
-                if (self && implicit(name)) return { ...this.navigate(at, self, name, undefined, rigid), path: `self.${name}` };
+                const namespace = this.schema.vocabulary.namespaces.has(name);
+                if (self && implicit(name)) {
+                    if (namespace) this.hiddenMember(at, name);
+                    const hidden = this.schema.declared(at, name);
+                    if (hidden) this.notify('warning', at, 'member-hides-declaration',
+                        `${name} is a member of ${[...self.alternatives[0].types][0]} here and not ${hidden}. Write self.${name} to confirm the member.`);
+                    if (!namespace) return { ...this.navigate(at, self, name, undefined, rigid), path: `self.${name}` };
+                }
+                if (namespace) fail(at, 'navigation-end-unresolved', `${name} names a package or an imported ontology, which has no value.`);
+                const literal = this.schema.literal(expected, name);
+                if (literal) return { ...values(expected!, [literal], [], true), constant: true };
                 return this.named(at, name);
             },
             navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure, rigid),
@@ -574,6 +608,11 @@ class Evaluator {
             predicate: (at, name, args) => this.predicate(at, name, args)
         };
         return scope;
+    }
+
+    private hiddenMember(at: Location, name: string): void {
+        this.notify('warning', at, 'path-head-hides-member',
+            `${name} names a package or an imported ontology here, and not the member of the same name. Write self.${name} for the member.`);
     }
 
     // Nobody could tell which of the two a later read means.
@@ -759,11 +798,20 @@ export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocumen
 }
 
 async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary): Promise<StateResult> {
-    let notices: Pick<StateResult, 'warnings'> = {};
+    const notices = new Notices(), doubts: StateDiagnostic[] = [];
     let instant: number | undefined;
     const files = new Map<string, string>();
     const report = (d: StateDiagnostic) => ({ ...d, source: files.get(d.source) ?? d.source,
         message: instant === undefined ? d.message : `At position ${instant}: ${d.message}` });
+    const finish = (diagnostics: StateDiagnostic[], answers: StateResult['answers'] = []): StateResult => {
+        const result: StateResult = { diagnostics: diagnostics.map(report), answers };
+        instant = undefined;
+        const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s).map(report));
+        if (warnings.length + doubts.length) result.warnings = [...warnings, ...doubts];
+        if (information.length) result.information = information;
+        if (hints.length) result.hints = hints;
+        return result;
+    };
     try {
         const ontology = linked ? { ...emptyInput(), structure: request.ontology } : parseInput('ontology', request.ontology);
         // Link before adding state headers. A local type cannot repair the ontology.
@@ -790,9 +838,10 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         if (state.classifiers.length) {
             vocabulary = await link(ontology, path, { base: vocabulary, state });
         }
-        const schema = new Schema(vocabulary, ontology, state, axioms);
-        const warnings = [...ontology.warnings, ...schema.warnings(), ...unusedParticipants(schema)].map(report);
-        if (warnings.length) notices = { warnings };
+        for (const w of ontology.warnings) notices.add('warning', w, w.code, w.message);
+        const schema = new Schema(vocabulary, ontology, state, axioms, notices.add);
+        schema.checkBases();
+        for (const w of unusedParticipants(schema)) notices.add('warning', w, w.code, w.message);
         const plans = endpointPlans(schema);
         const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history) : undefined;
         const facts = [...ontology.facts, ...axioms.flatMap(a => a.facts), ...state.facts];
@@ -801,15 +850,14 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         for (let i = 0; i <= last; i++) {
             if (history) instant = i;
             const population = new Population(schema, history?.begin(i, facts) ?? facts, history);
-            evaluator = new Evaluator(schema, population, plans, staticOnly);
+            evaluator = new Evaluator(schema, population, plans, notices.add, staticOnly);
             const issues = evaluator.check();
             history?.finish(population);
-            if (issues.length) return { diagnostics: issues.map(report), answers: [], ...notices };
+            if (issues.length) return finish(issues);
         }
         instant = undefined;
         // The author of a query sees its answer, so a value that may be absent
         // is worth a warning there and is evaluated all the same.
-        const doubts: StateDiagnostic[] = [];
         const doubt: Report = ({ source, line, column }, code, message) => {
             // The body of a quantifier is evaluated once for each value.
             if (!doubts.some(d => d.source === source && d.line === line && d.column === column && d.message === message)) {
@@ -819,10 +867,9 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         const answers = ('queries' in request ? request.queries ?? [] : []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index, qualifications), {}, doubt))
         }));
-        if (doubts.length) notices = { warnings: [...warnings, ...doubts] };
-        return { diagnostics: [], answers, ...notices };
+        return finish([], answers);
     } catch (error) {
-        if (error instanceof StateError) return { diagnostics: [error.diagnostic, ...error.related].map(report), answers: [], ...notices };
+        if (error instanceof StateError) return finish([error.diagnostic, ...error.related]);
         throw error;
     }
 }

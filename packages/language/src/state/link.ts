@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 import { AstUtils, EmptyFileSystem, GrammarUtils, URI, type AstNode, type LangiumDocument } from 'langium';
 import { NodeFileSystem } from 'langium/node';
 import { workspaceRootOf } from '../api.js';
-import { isClassDeclaration, isExternalRelation, isOntologyBody, type Model, type Package } from '../generated/ast.js';
+import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isOntologyBody, type Model, type Package } from '../generated/ast.js';
 import { closureOf, ownerOf, publicationWorkspace, type OntologyUnit, type PublicationWorkspace } from '../publication/workspace.js';
 import { createTontoServices } from '../tonto-module.js';
 import { canonicalPath } from '../utils/paths.js';
@@ -50,7 +50,7 @@ export class Vocabulary {
             if (isClassDeclaration(d)) {
                 this.qualifications.set(qualifier + '.' + d.name, this.key(d));
                 for (const r of d.relations) if (r.name) this.qualifications.set(qualifier + '.' + r.name, this.key(r));
-            } else if (isExternalRelation(d) && d.name) this.qualifications.set(qualifier + '.' + d.name, this.key(d));
+            } else if ((isExternalRelation(d) || isDatatype(d) || isEnumeration(d)) && d.name) this.qualifications.set(qualifier + '.' + d.name, this.key(d));
         }
     }
 

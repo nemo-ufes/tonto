@@ -1,7 +1,10 @@
 import { calculate, compareNumbers } from './numbers.js';
+import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
 import { fail, type Auxiliary, type Domain, type Expression, type Location, type Parameter } from './syntax.js';
 
-export type Kind = 'entity' | 'string' | 'number' | 'empty' | 'boolean';
+export type Kind = 'entity' | 'string' | 'number' | 'empty' | 'boolean' | Temporal | `enum ${string}`;
+
+export const enumerationOf = (name: string): Kind => `enum ${name}`;
 // A union preserves alternatives. An intersection combines the guarantees
 // on each alternative. Neither depends on which receivers happen to exist.
 export interface Receiver {
@@ -60,6 +63,7 @@ function intersection(left: Receiver[], right: Receiver[]): Receiver[] {
 
 export function kindOf(value: string): Kind {
     if (value.startsWith('"')) return 'string';
+    if (value.endsWith('"')) return value.slice(0, value.indexOf(' ')) as Temporal;
     if (/^[-\d]/.test(value)) return 'number';
     if (value === 'true' || value === 'false') return 'boolean';
     return 'entity';
@@ -142,7 +146,14 @@ export interface Scope {
     isBound(name: string): boolean;
     /** What identifies a `let`, whatever else has its name. */
     identity(name: string): string;
-    atom(at: Location, name: string): Values;
+    /** A name, read as a literal if it is one of the enumeration expected here. */
+    atom(at: Location, name: string, expected?: Kind): Values;
+    /** The value of an enumeration that `Powertrain.electric` names. */
+    literal(at: Location, type: string, name: string): Values | undefined;
+    /** Warn that a member is read here and not the literal of the same name. */
+    hides(at: Location, name: string, expected: Kind): string | undefined;
+    /** Warn that a path starts with this namespace and not with the member of that name. */
+    outranks(at: Location, namespace: string): void;
     navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
     predicate(at: Location, name: string, args: Values[]): boolean;
     checkLevel(at: Location, name: string, argument: Values, types: Iterable<string>): void;
@@ -420,8 +431,32 @@ function classifierNamed(at: Location, name: string, scope: Scope, facts: Facts,
     return { has: (x: string) => items.has(x), receivers: alternatives };
 }
 
+/** A name that no variable, `let` or member claims, which can therefore be a literal. */
+const isFree = (name: string, scope: Scope) =>
+    kindOf(name) === 'entity' && !scope.local(name) && !scope.isBound(name) && scope.path(name) === name;
+
+/** The operations whose operands hold values of the same type as the result. */
+const uniform = ['set', 'else', '+', '-', '&'];
+
+const names = (expr: Expression): Expression[] => expr.op === 'atom' ? [expr] : uniform.includes(expr.op) ? expr.args.flatMap(names) : [];
+
+/** Two operands of one type, of which either can say what a bare literal in the other means. */
+function operands([a, b]: Expression[], scope: Scope, present: Facts, report: Report): [Result, Result] {
+    const read = (expr: Expression, expected?: Kind) => evaluate(expr, scope, present, report, expected);
+    const kind = (result: Result) => typeof result !== 'boolean' && result.kind.startsWith('enum ') ? result.kind : undefined;
+    const last = names(a).some(e => isFree(e.name!, scope)) && !names(b).some(e => isFree(e.name!, scope));
+    const first = last ? read(b) : read(a), expected = kind(first);
+    const second = read(last ? a : b, expected);
+    for (const [expr, type, own] of [[a, last ? expected : kind(second), last ? second : first],
+        [b, last ? kind(second) : expected, last ? first : second]] as const) {
+        const hidden = type && names(expr).map(e => scope.hides(e.at, e.name!, type)).find(Boolean);
+        if (hidden && kind(own) !== type) mismatch(expr.at, `This is no ${type!.slice(5)}. For the literal, write ${hidden}.`);
+    }
+    return last ? [second, first] : [first, second];
+}
+
 /** `present` holds the paths that the enclosing formula or type guarantees. */
-export function evaluate(expr: Expression, scope: Scope, present: Facts, report: Report): Result {
+export function evaluate(expr: Expression, scope: Scope, present: Facts, report: Report, expected?: Kind): Result {
     const { at, op, name } = expr;
     const known = (value: Values): Values => value.path && present.has(value.path) ? { ...value, lack: undefined } : value;
     if (op === 'and' || op === 'or' || op === 'implies' || op === 'iff') {
@@ -451,8 +486,15 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const expansion = op === 'atom' ? local : call(expr, scope);
         if (expansion) return evaluate(expansion.body, expansion.scope, present, report);
     }
-    const args = expr.args.map(arg => evaluate(arg, scope, present, report));
-    if (op === 'atom') return known(classify(scope.atom(at, name!), present, scope, at));
+    const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0].name! : undefined;
+    const literal = head && isFree(head, scope) ? scope.literal(at, head, name!) : undefined;
+    if (literal) return literal;
+    const args = ['=', '!=', 'in'].includes(op) ? operands(expr.args, scope, present, report)
+        : expr.args.map(arg => evaluate(arg, scope, present, report, uniform.includes(op) ? expected : undefined));
+    if (op === 'atom') {
+        if (expr.namespace) scope.outranks(at, expr.namespace);
+        return known(classify(scope.atom(at, name!, expected), present, scope, at));
+    }
     if (op === 'not') return !formula(at, args[0], report);
     const sets = args.map(arg => collection(at, arg));
     const [left, right] = sets;
@@ -522,12 +564,15 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         return op === 'subsets' ? included : op === '=' ? equal : !equal;
     }
     if (['>', '<', '>=', '<='].includes(op)) {
-        if (kind !== 'number') mismatch(at, 'Ordering requires numbers.');
-        if (!left.single || !right.single) fail(at, 'operand-may-be-multivalued', 'Expected single numbers.');
+        if (kind !== 'number' && !isTemporal(kind)) mismatch(at, 'Ordering requires numbers, dates, times or datetimes.');
+        if (!left.single || !right.single) fail(at, 'operand-may-be-multivalued', 'Expected single values to order.');
         requirePresent(at, `The left side of "${op}"`, left, report);
         requirePresent(at, `The right side of "${op}"`, right, report);
         if (!a.length || !b.length) return false;
-        const order = compareNumbers(a[0], b[0]);
+        if (kind !== 'number' && incomparable(a[0], b[0])) {
+            mismatch(at, `Only one of ${a[0]} and ${b[0]} gives its offset from UTC, so neither is known to come first.`);
+        }
+        const order = (kind === 'number' ? compareNumbers : compareTemporal)(a[0], b[0]);
         return op === '>' ? order > 0 : op === '<' ? order < 0 : op === '>=' ? order >= 0 : order <= 0;
     }
     const selection = { reason: left.lack?.reason ?? 'the selection may be empty', contingent: true };

@@ -223,7 +223,7 @@ describe('the fleet in instances-extension §1', () => {
         [withFact('BikeStyle(Bicycle)'), 'instance-is-its-own-base'],
         [withFact('BikeStyle(Person)'), 'instance-not-specializing-base'],
         [withFact('individual X instanceOf Unknown'), 'unresolved-reference'],
-        [withFact('Ana.loans = Bo.loans'), 'syntax-error'],
+        [withFact('Ana.loans = Bo.loans'), 'unresolved-reference'],
         [state.replace('specializes Bicycle', 'specializes Bicycle iff some loans'), 'syntax-error'],
         [state.replace('of fleet', 'of store'), 'wrong-ontology'],
         [state.replace('"roads"', '3'), 'expression-type-mismatch']

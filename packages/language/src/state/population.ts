@@ -1,7 +1,6 @@
 import { findCycle } from '../utils/relation-graph.js';
 import { checkOrders, Identity } from './identity.js';
 import { fail, type Fact, type Location, type StateDiagnostic } from './syntax.js';
-import { kindOf, mismatch } from './expressions.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
 
@@ -66,14 +65,15 @@ export class Population {
                 for (const claim of this.memberships) if (claim.entity === f.entity) types.add(claim.type);
                 if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return true;
                 const slot = schema.member(f.at, types, f.member);
+                const values = f.values.map(v => schema.value(f.at, f.entity, slot, v));
                 if (history && (slot.relation || (f.at.source === 'ontology' && !slot.constant))) {
                     fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
                 }
                 if (slot.ordered && f.sequence) {
                     if (!this.sequences.has(slot)) this.sequences.set(slot, new Map());
-                    this.sequences.get(slot)!.set(f.entity, f.values);
+                    this.sequences.get(slot)!.set(f.entity, values);
                 }
-                this.supply(f.at, slot, f.entity, f.values, f.exact);
+                this.supply(f.at, slot, f.entity, values, f.exact);
                 return false;
             });
             if (next.length === pending.length) {
@@ -134,7 +134,6 @@ export class Population {
         const stereotype = slot.relation?.stereotype;
         const computed = slot.defined;
         for (const value of values) {
-            if (kindOf(value) !== slot.kind) mismatch(at, `Expected ${slot.target} for ${subject}.${slot.name}.`);
             if (slot.relation) {
                 this.schema.entity(at, value);
                 const endpoint = `${subject}.${slot.name ?? slot.relation.name ?? slot.target} = ${value}`;

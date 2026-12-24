@@ -1,5 +1,6 @@
 import { TontoTerminals } from '../generated/ast.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
+import { isTemporal, readTemporal } from './temporal.js';
 
 export interface Location { source: string; line: number; column: number }
 export interface StateDiagnostic extends Location { code: string; message: string }
@@ -20,6 +21,8 @@ export interface Expression {
     name?: string;
     closure?: '+' | '*';
     args: Expression[];
+    /** The namespace that qualified the name. */
+    namespace?: string;
     /** What a quantifier or a comprehension ranges over. */
     domains?: Domain[];
     parameters?: Parameter[];
@@ -62,6 +65,8 @@ export interface Definition {
     participants?: Name[];
     /** The value that an equation gives to an end of the owner. */
     end?: Expression;
+    /** The association that a relation predicate directly follows. */
+    after?: { verb?: string };
     body: Expression;
     helpers?: Helpers;
 }
@@ -92,8 +97,13 @@ export interface Input {
     constraints: Constraint[];
     helpers: Helpers[];
     facts: Fact[];
+    /** The types that one `instanceOf` lists. */
+    entries: Name[][];
     warnings: StateDiagnostic[];
 }
+
+const examples = { date: 'a date such as "2026-02-28"', time: 'a time such as "14:30:00"',
+    datetime: 'a date and time such as "2026-02-28T14:30:00Z"' };
 
 const { ID, STRING, WS, SL_COMMENT, ML_COMMENT } = TontoTerminals;
 export const identifier = new RegExp('^' + ID.source + '$');
@@ -151,7 +161,7 @@ const notation = ['--', '<>--', '--<>'];
 const narrowing = ['subsets', 'redefines'];
 
 export function emptyInput(): Input {
-    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: [], warnings: [] };
+    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: [], entries: [], warnings: [] };
 }
 
 // Keep structural text at its original offsets. Langium still links and checks the declarations.
@@ -161,6 +171,8 @@ class Reader {
     private index = 0;
     private readonly input = emptyInput();
     private helpers: Helpers = { document: [] };
+    // The association just read, which a definition right after it is about.
+    private previous?: { verb?: string };
 
     constructor(source: string, text: string, names?: ReadonlyMap<string, string>) {
         const tokens = tokenize(source, text);
@@ -231,6 +243,12 @@ class Reader {
             this.index++;
             return JSON.stringify(token.slice(1, -1));
         }
+        if (isTemporal(token) && /^["']/.test(this.peek(1))) {
+            const at = this.at, text = this.peek(1);
+            this.index += 2;
+            return readTemporal(token, text.slice(1, -1)) ??
+                fail(at, 'invalid-temporal-literal', `${text} is no ${token}. Write ${examples[token]}.`);
+        }
         const negative = this.take('-');
         if (!decimal.test(this.peek())) {
             if (negative) this.error('a number');
@@ -240,6 +258,12 @@ class Reader {
         const digits = fraction.replace(/0+$/, '');
         const value = integer.replace(/^0+(?=\d)/, '') + (digits ? '.' + digits : '');
         return negative && value !== '0' ? '-' + value : value;
+    }
+
+    /** A value in a fact, where the name of an enumeration can qualify a literal. */
+    private value(): string {
+        const value = this.ground();
+        return this.take('.') ? `${value}.${this.name()}` : value;
     }
 
     // A source-qualified binary verb can also be followed by a class
@@ -310,7 +334,7 @@ class Reader {
             if (closure) left = { at, op: '.', name, closure, args: [{ at, op: 'atom', name: 'self', args: [] }] };
             else left = reference && !this.decorator() && this.take('(')
                 ? { at, op: 'predicate', name, args: this.list(')', () => this.expression()) }
-                : { at, op: 'atom', name, args: [] };
+                : { at, op: 'atom', name, args: [], namespace: at.spelling?.split('.')[0].trim() };
         }
         while (this.peek() === '.' || (this.peek() === '[' && (this.tokens[this.index + 1].spelling || identifier.test(this.peek(1))))) {
             const filter = this.peek() === '[';
@@ -449,7 +473,10 @@ class Reader {
         const outer = this.helpers;
         this.helpers = { document: outer.document, block: { owner, auxiliaries: [] } };
         this.input.helpers.push(this.helpers);
-        while (!this.take('}')) if (!this.reusable() && !this.constraint(owner)) read();
+        while (!this.take('}')) {
+            if (this.reusable() || this.constraint(owner)) this.previous = undefined;
+            else read();
+        }
         this.helpers = outer;
     }
 
@@ -489,7 +516,7 @@ class Reader {
                 }
                 this.expect('iff');
                 if (right === left) fail(at, 'relation-participant-repeated', 'Use distinct names for the two participants.');
-                this.define({ at, kind: 'relation', owner, name, parameter: left, second: right, participants, body: this.condition() });
+                this.define({ at, kind: 'relation', owner, name, parameter: left, second: right, participants, after: this.previous, body: this.condition() });
             } else {
                 this.input.facts.push(right ? { at, kind: 'pair', name, left, right }
                     : { at, kind: 'membership', type: name, entity: left });
@@ -497,16 +524,17 @@ class Reader {
             return;
         }
         const empty = this.peek(1) !== '=' && this.take('no');
-        const inclusion = !empty && (this.peek(1) === 'in' || this.peek() === '-');
-        const values = inclusion ? [this.ground()] : [];
+        const inclusion = !empty && (this.peek(1) === 'in' || this.peek() === '-' || this.peek(1) === '.' && this.peek(3) === 'in' ||
+            isTemporal(this.peek()) && this.peek(2) === 'in');
+        const values = inclusion ? [this.value()] : [];
         if (inclusion) this.expect('in');
         const entity = local ?? this.name();
         if (!local) this.expect('.');
         const member = this.name();
         if (!empty && !inclusion) {
             this.expect('=');
-            if (this.take('{')) values.push(...this.list('}', () => this.ground()));
-            else values.push(this.ground());
+            if (this.take('{')) values.push(...this.list('}', () => this.value()));
+            else values.push(this.value());
         }
         this.input.facts.push({ at, kind: 'slot', entity, member, values, exact: !inclusion });
     }
@@ -517,9 +545,9 @@ class Reader {
         const entity = this.name();
         this.input.individuals.push(at);
         if (this.take('instanceOf')) {
-            do {
-                this.input.facts.push({ at: this.at, kind: 'membership', entity, type: this.name() });
-            } while (this.take(','));
+            const types = this.names();
+            this.input.entries.push(types);
+            for (const at of types) this.input.facts.push({ at, kind: 'membership', entity, type: at.text });
         }
         if (this.take('{')) while (!this.take('}')) this.fact(entity);
     }
@@ -599,6 +627,7 @@ class Reader {
 
     private relation(external: boolean): void {
         if (this.take('@')) this.name();
+        let verb: string | undefined;
         if (external) {
             this.expect('relation');
             this.name();
@@ -606,13 +635,14 @@ class Reader {
         this.bracket('(', ')');
         this.bracket('[', ']');
         if (!this.take('<>--') && !this.take('--<>')) this.expect('--');
-        if (this.peek(1) === '--' || this.peek(1) === '--<>') { this.name(); this.index++; }
+        if (this.peek(1) === '--' || this.peek(1) === '--<>') { verb = this.name(); this.index++; }
         this.bracket('[', ']');
         this.bracket('(', ')');
         this.name();
         if (this.take('specializes')) this.qualifiedName();
         if (this.take('inverseOf')) this.qualifiedName();
         if (this.take('derivedFrom')) this.name();
+        this.previous = { verb };
     }
 
     private qualifiedName(): string {
@@ -640,6 +670,15 @@ class Reader {
         }
     }
 
+    /** A datatype or an enumeration, which has no axioms of its own. */
+    private datatype(): void {
+        this.index++;
+        this.name();
+        if (this.take('of')) do { this.name(); } while (this.take(','));
+        if (this.take('specializes')) do { this.name(); } while (this.take(','));
+        this.bracket('{', '}');
+    }
+
     private classifier(state: boolean): void {
         this.index++;
         this.input.classifiers.push(this.at);
@@ -648,13 +687,13 @@ class Reader {
         if (!state) this.take('isPowerType');
         if (this.take('(')) {
             this.expect('instanceOf');
+            const first = this.at;
             this.name();
             // Langium accepts one inline reference. Further entries have
             // the same semantics as separate membership assertions.
-            const extra = this.at;
-            while (this.take(',')) {
-                this.input.facts.push({ at: this.at, kind: 'membership', entity: owner, type: this.name() });
-            }
+            const extra = this.at, others = this.take(',') ? this.names() : [];
+            this.input.entries.push([first, ...others]);
+            for (const at of others) this.input.facts.push({ at, kind: 'membership', entity: owner, type: at.text });
             this.omit(extra);
             this.expect(')');
         }
@@ -674,12 +713,16 @@ class Reader {
         if (!this.take('{')) return;
         let bare: Token | undefined;
         this.block(owner, () => {
+            let decorators = 0;
+            while (this.peek(decorators) === '@') decorators += 2;
             if (this.peek() === 'invariant') this.invariant(owner);
-            else if (this.peek(1) === ':') {
+            else if (this.peek(decorators + 1) === ':') {
+                this.index += decorators;
                 const name = this.name();
                 this.expect(':');
                 this.take('ordered');
                 if (!this.take('const')) this.take('addOnly');
+                this.take('derived');
                 this.name();
                 bare = this.multiplicity(name);
                 if (this.peek() === '=') this.equation(owner, name);
@@ -696,7 +739,9 @@ class Reader {
                 if (bare && this.peek() === '[') this.separate(bare);
                 bare = undefined;
                 this.relation(false);
+                return;
             }
+            this.previous = undefined;
         });
     }
 
@@ -734,6 +779,9 @@ class Reader {
                 this.classifier(state);
             } else if (source === 'ontology' && ['@', 'relation'].includes(this.peek())) {
                 this.relation(true);
+                continue;
+            } else if (source === 'ontology' && ['datatype', 'enum'].includes(this.peek()) && identifier.test(this.peek(1))) {
+                this.datatype();
             } else if (source === 'ontology' && ['disjoint', 'complete', 'genset'].includes(this.peek())) {
                 this.generalizationSet();
             } else {
@@ -749,6 +797,7 @@ class Reader {
                 } else if (state || !this.reusable()) this.fact();
                 this.omit(at);
             }
+            this.previous = undefined;
         }
         if (state) {
             const end = this.at;
