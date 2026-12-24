@@ -149,7 +149,10 @@ the bike to get its date. The right side stays on the loan.
 | L2 with the impossible start | May 20 | May 19 | False |
 
 The invariant rules out the last combination. It does not say which of
-the two dates is the mistake.
+the two dates is the mistake. The name `builtByLoanDate` appears in the
+message when a state violates the invariant. You can leave it out and
+write `invariant: bike.builtOn <= startedOn`. The message then quotes the
+formula.
 
 We can say the same thing outside the class with a **quantifier**.
 
@@ -430,22 +433,29 @@ start with the mountain bikes she has borrowed.
 { b: Bicycle | borrows(p, b) and MountainBike(b) }
 ```
 
-This gives {17, 23}, which has more than one member. We want to ask the
-same about every style. Replace `MountainBike` with a variable `s` and
-keep the styles for which the count exceeds one.
+This gives {17, 23}. You can also start from Ana's bikes and put the type
+you want in brackets. This is a **filter**.
 
 ```tonto
-{ s: BikeStyle | #{ b: Bicycle | borrows(p, b) and s(b) } > 1 }
+p.bikes[MountainBike]
 ```
 
-| Try this `s` | `s(b)` means | Inner set | Keep `s`? |
+It gives the same two bikes. To ask about every style, replace
+`MountainBike` with a variable `s` and keep the styles for which there is
+more than one bike.
+
+```tonto
+{ s: BikeStyle | #p.bikes[s] > 1 }
+```
+
+| Try this `s` | `p.bikes[s]` means | Selected bikes | Keep `s`? |
 |---|---|---|---|
-| `MountainBike` | `MountainBike(b)` | {17, 23} | Yes |
-| `RoadBike` | `RoadBike(b)` | ∅ | No |
+| `MountainBike` | `p.bikes[MountainBike]` | {17, 23} | Yes |
+| `RoadBike` | `p.bikes[RoadBike]` | ∅ | No |
 
 The result is **{MountainBike}**. The variable `s` plays both parts from
-step 5. It is one of the things we collect, and it is also a type that we
-test each bicycle against.
+step 5. It is one of the things we collect, and it is also a type that
+selects among the bicycles.
 
 **Change the state.** Ana returns bike 23 and borrows bike 58, a road
 bike. Which of her two counts changes? What does the first comprehension
@@ -474,7 +484,8 @@ has borrowed. Then `b.borrower` is the empty set. Applied to a set,
 
 The last row is easy to miss. `subsets` compares two **sets**, and an empty
 set is included in every other. Use `in` to ask about **one** element, as
-in `Ana in Borrower.instances`. The proposed checker rejects
+in `Ana in Borrower.instances`, or `not in`, as in
+`Cy not in Borrower.instances`. The proposed checker rejects
 `b.borrower in Borrower.instances`, and also `Borrower(b.borrower)`, in an
 axiom. It knows from the multiplicity `[0..1]` that there may be nobody
 to ask about. To require that a person is there, write
@@ -511,6 +522,16 @@ This gives {L1, L2}. L3 would also be left out of the loans due *after* June
 2. To find open-ended loans, write `no l.dueOn`. To treat a missing value
 as some other value, use `else`. For example, `l.dueOn else l.startedOn`
 gives the start date of a loan that has no due date.
+
+To follow the path from such loans, name the condition with `let` and use
+the name as a filter.
+
+```tonto
+let openEnded(l: Loan) iff no l.dueOn | Loan.instances[openEnded].borrower
+```
+
+This gives {Bo}. The part after the bar starts with every loan, keeps L3
+and steps to its borrower.
 
 ## Try it yourself
 

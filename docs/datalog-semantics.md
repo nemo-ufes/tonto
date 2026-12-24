@@ -123,7 +123,7 @@ compare it with another empty expression.
 | Name, literal, bound variable, `self` | Produce the corresponding singleton. A classifier name yields its identity. |
 | `e.end` | Join each value of `e` with the oriented association or attribute. Project away the intermediate receiver. |
 | Set union, intersection, difference | Two rules with the same head, a join on the same value, or a positive row filtered by absence in the other result. |
-| `x in f` | Join the value of `x` with the values of `f`. An absent `x` produces no successful binding. |
+| `x in f` | Join the value of `x` with the values of `f`. An absent `x` produces no successful binding. `x not in f` is its complement. |
 | `e subsets f`, `e = f`, `e != f` | Look for a left-only value, a difference in either direction, or its presence, respectively. Inclusion and equality succeed when their counterexamples are absent. |
 | `some e`, `no e`, `#e` | Project to bindings, subtract that projection from the environment, or count the distinct projected values for each binding. |
 | `e else f` | The rows of `e`, and the rows of `f` for bindings with no row in `e`. |
@@ -132,6 +132,7 @@ compare it with another empty expression.
 | `and`, `or`, `not`, `implies` | Intersection, union, complement relative to the environment, or absence of a true antecedent with a false consequent. |
 | `P iff Q` | Union of the bindings where both hold and the environment less those where either holds. |
 | Comprehension | Extend the environment by the classifier's instances or enumeration literals for `x: T`, or join it with the values of `e` for `x in e`. Keep successful rows and project the bound value. |
+| `e[P]` | Join the values of `e` with the extension of the classifier `P`, or with the predicate that an auxiliary `P` names. |
 | `some`, `no`, `all`, `one` with a binding | Project successes, exclude successes, exclude counterexamples, or require a single distinct success. Universal quantification over an empty domain succeeds. |
 | `unique a, b` | Report two different receivers with values for every listed member and no difference between their values for any of them. |
 | `disjoint a, b`, `acyclic e` | Report a shared value for a receiver, or a receiver in its own closure under `e`. |

@@ -47,7 +47,7 @@ parser supports `derivedFrom` and the old attribute flag.
 | How to supply an axiomatization | [Host model](#14-the-host-model) · [Embedded and standalone syntax](#25-declaration-syntax) · [Contexts](#253-contexts) · [Auxiliary definitions](#64-auxiliary-definitions-with-let) |
 | What a declaration means | [Principles](#1-axioms-and-definitions) · [Definitions and invariants](#2-definitions-and-invariants) · [Constraints on ends and attributes](#2101-constraints-on-ends-and-attributes) · [Relations through an end](#261-defining-an-association-through-an-end) · [Grounding](#27-grounding-and-elaboration-with-derivedfrom) |
 | How types relate | [Candidate domains](#21-necessary-and-sufficient-conditions-for-instantiation) · [Inheritance](#212-specialization-inheritance-and-redefinition) · [Covering redefinitions](#213-definitions-from-covering-redefinitions) · [Instantiation associations](#312-instantiation-associations) · [Multi-level tests](#115-multi-level-modeling) |
-| How to write a formula | [Navigation](#3-built-in-ontological-navigation) · [Closure](#4-relational-closure-operators) · [Expressions](#5-expression-language) · [Set literals](#541-set-literals) · [Absent values](#843-operands-that-may-be-absent) · [Predicate application](#56-predicate-application) · [Bindings](#6-typed-comprehension-and-quantification) · [Examples](#7-examples) |
+| How to write a formula | [Navigation](#3-built-in-ontological-navigation) · [Closure](#4-relational-closure-operators) · [Expressions](#5-expression-language) · [Set literals](#541-set-literals) · [Absent values](#843-operands-that-may-be-absent) · [Predicate application](#56-predicate-application) · [Filters](#57-filters) · [Bindings](#6-typed-comprehension-and-quantification) · [Examples](#7-examples) |
 | How to check a model | [Static analysis](#8-static-analysis) · [Endpoint dependencies](#831-resolving-an-endpoint-dependency) · [Diagnostics](#86-diagnostics) · [Evaluation](#9-evaluating-a-state) · [Reasoning](#10-satisfiability-and-entailment) |
 | How to implement the proposal | [Conformance tests](#11-conformance-tests) · [Roadmap](#12-implementation-roadmap) · [Open questions](#13-open-questions) |
 
@@ -391,7 +391,7 @@ endEquation            ::= name "=" setExpr
 associationDeclaration ::= associationDecl relationDefinition?
 relationDefinition     ::= relationName "(" name "," name ")" "iff" condition
 attributeDeclaration   ::= attributeDecl ("=" setExpr)?
-invariantDecl          ::= "invariant" name ":" formula
+invariantDecl          ::= "invariant" name? ":" formula
 memberConstraint       ::= "unique" name ("," name)* | "disjoint" name ("," name)+
                          | "acyclic" name
 ```
@@ -672,11 +672,12 @@ superclass, name that class and offer its context.
 **Values.** The type of `E` must guarantee the type at the end. Otherwise
 report `expression-type-mismatch`. In §2.7.1 an ownership reaches any
 vehicle. To define `ownsRegisteredCar` through an end `registeredCars`,
-state the restriction to cars in the equation.
+state the restriction to cars in the equation, here with
+[filters](#57-filters).
 
 ```tonto
 context Person {
-    registeredCars = (ownerships & RegisteredOwnership.instances).vehicle & Car.instances
+    registeredCars = ownerships[RegisteredOwnership].vehicle[Car]
 }
 ```
 
@@ -1045,10 +1046,22 @@ bare member. The same condition can be written at package level.
 invariant notSelfSupervision: all s: Supervision | s.supervisor != s.supervisee
 ```
 
-**Names.** Within the contributing ontology, check invariant names per
+**Names.** The name is optional. Give one to an invariant that people
+will discuss, and leave it out where the formula says enough. A message
+about an unnamed invariant quotes its formula.
+
+```tonto
+context Tricycle {
+    invariant: #wheels = 3
+}
+```
+
+Within the contributing ontology, check invariant names per
 classifier across class bodies and matching contexts, and separately
 across package and standalone top-level invariants. Report duplicates
-as `invariant-name-duplicate`.
+as `invariant-name-duplicate`. Several invariants of one classifier can
+do without a name. See
+[REL-35](design-decisions/relational-language.md#rel-35-an-invariant-needs-no-name).
 
 If a state violates an invariant, report `invariant-violated` with the
 instance and the values that made it false. The gUFO snapshot layer
@@ -1602,6 +1615,9 @@ Only classifier names and classifier-valued bound variables can act
 as unary type predicates. A navigation such as `b.model` cannot serve
 as the predicate in `b.model(x)`. Bind a classifier instead.
 
+Resolve the name in the brackets of a [filter](#57-filters) in the same
+way, as that of a predicate with one argument.
+
 Keep the operator rules of §3.3. For example,
 `some (employments + contracts)` tests for a nonempty set. Qualify a
 relation whose bare name would be read as an operator, as in
@@ -1632,9 +1648,11 @@ then collect the organizations of all reached entities. In
 themselves and all descendants along `children`. `parent+` abbreviates
 `self.parent+` where `self` is available.
 
-Closure applies only to the immediately preceding step. To repeat a
-composed path, define a relation for the path and apply closure to its
-named end. Prefix `^` is absent from the proposal.
+Closure applies only to the immediately preceding step. A
+[filter](#57-filters) is not a step. `parent+[Retired]` follows every
+parent and then keeps the retired ones, while `parent[Retired]+` is a
+syntax error. To repeat a composed or filtered path, define a relation
+for the path and apply closure to its named end. Prefix `^` is absent from the proposal.
 
 ### 4.2 Ordinary ends
 
@@ -1782,10 +1800,25 @@ end, such as `(leadSurgeon subsets staff)`.
 The left side of `in` must be a single value (§8.4.3). If it can have
 several, report `operand-may-be-multivalued`. `pets in Dog.instances` could
 mean that all pets are dogs or that some pet is. Write
-`pets subsets Dog.instances` or `some (pets & Dog.instances)`. A set
+`pets subsets Dog.instances` or `some pets[Dog]` (§5.7). A set
 literal on the left, as in `{Corolla} in CarModel.instances`, is an
 `expression-type-mismatch`. See
 [REL-31](design-decisions/relational-language.md#rel-31-membership-and-inclusion).
+
+`x not in E` means `not (x in E)`. It has the same requirements on its
+operands and gives the same guarantees with true and false exchanged
+(§8.2.7).
+
+```tonto
+context CareProvider {
+    invariant: self not in supervisor+
+}
+```
+
+There is no `not subsets`. A reader could take it to say that the sets
+have nothing in common. Write `no (a & b)` for that, and
+`not (a subsets b)` when some element of `a` is missing from `b`. See
+[REL-34](design-decisions/relational-language.md#rel-34-not-in).
 
 **Comparing absent values.** Read `<=` as a comparison of two values. When both are absent, `a = b`
 holds and `a <= b` does not. When only `a` is absent, `a != 5` and
@@ -1836,12 +1869,12 @@ The table runs from highest to lowest precedence.
 | Level | Operators | Associativity |
 |---|---|---|
 | 1 | Primary expressions including scalar and set literals, `self`, names, predicate and auxiliary calls, `( … )` and comprehensions `{ x: T \| … }` | |
-| 2 | Navigation `.`, postfix closure `+` `*` | left |
+| 2 | Navigation `.`, postfix closure `+` `*`, filter `[P]` | left |
 | 3 | `#`, unary `-` | prefix, right to left |
 | 4 | `*`, `/` (arithmetic) | left |
 | 5 | `&` | left |
 | 6 | `+`, `-` (arithmetic, or union and difference) | left |
-| 7 | `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `subsets` | none |
+| 7 | `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `subsets` | none |
 | 8 | `not`, `some E`, `no E`, `one E` | prefix |
 | 9 | `and` | left |
 | 10 | `or` | left |
@@ -1915,7 +1948,7 @@ for the operations. At a token boundary `//` starts a comment. Keep
 
 **Where an axiom ends.** With the operators settled, an axiom ends where
 the next token cannot continue its expression. No separator is needed.
-Two delimiters can either continue an expression or begin something else.
+Three delimiters can either continue an expression or begin something else.
 
 - **Braces.** In an operand position, an opening binding and `|` mark a
   comprehension. Other braces there enclose a set literal. After a
@@ -1930,6 +1963,10 @@ Two delimiters can either continue an expression or begin something else.
   `invariant enabled: active`, the next member `(peers) [*] -- knows --
   [*] Person` retains its end name. Use parentheses around the whole
   application to force that reading at an ambiguous boundary.
+- **Brackets.** A filter begins with a name and a multiplicity with a
+  number or `*`. After `invariant enabled: some peers`, `[Expert]`
+  continues the expression and `[*] -- knows -- [*] Person` begins the
+  next association.
 
 Closure applies only to a relation step. Report `units+` on an attribute
 as `closure-not-repeatable`. If an operand follows after a space, as in
@@ -2029,12 +2066,13 @@ conjunction   ::= negation ("and" negation)*
 negation      ::= "not" negation | localLet | quantified
                 | ("some" | "no" | "one") sum | comparison
 comparison    ::= sum (compOp sum)?
-compOp        ::= "=" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "subsets"
+compOp        ::= "=" | "!=" | "<" | "<=" | ">" | ">=" | "not"? "in" | "subsets"
 sum           ::= intersection (("+" | "-") intersection)*
 intersection  ::= product ("&" product)*
 product       ::= prefix (("*" | "/") prefix)*
 prefix        ::= ("#" | "-") prefix | path
-path          ::= (primary | head closure?) ("." member closure?)*
+path          ::= (primary | head closure?) ("." member closure? | filter)*
+filter        ::= "[" predicateName "]"
 closure       ::= "+" | "*"
 primary       ::= literal | "self" | "(" expression ")" | comprehension | setLiteral | application
 application   ::= predicateName "(" expression ("," expression)* ")"
@@ -2129,6 +2167,54 @@ requires every graduation of the enclosing person to have been in Brazil
 and holds even if the person never graduated. Writing
 `GraduationInBrazil(graduations)` would leave that choice implicit and
 is an error.
+
+### 5.7 Filters
+
+`E[P]` selects the values of `E` that satisfy `P`. It means
+`{ x in E | P(x) }` (§6).
+
+```tonto
+pets[Dog]
+ownerships[RegisteredOwnership].vehicle[Car]
+```
+
+The first expression gives the dogs among someone's pets. The second
+follows the registered ownerships and keeps the cars they reach. Read a
+path with filters from left to right, one step or selection at a time.
+
+The brackets hold the name of a predicate with one argument.
+
+| Name | Example | What is selected |
+|---|---|---|
+| A classifier | `pets[Dog]` | The instances of `Dog`, as in `pets & Dog.instances` |
+| A variable or parameter that denotes a classifier | `bikes[s]` in `some s: BikeStyle \| #bikes[s] > 1` | The instances of that classifier |
+| An auxiliary with one parameter and `iff` (§6.4) | `loans[openEnded]` | The values for which `openEnded` holds |
+
+For example, an auxiliary can select the loans without a due date.
+
+```tonto
+let openEnded(l: Loan) iff no l.dueOn
+
+OpenEndedBorrower iff some loans[openEnded]
+```
+
+Each value of `E` must be a legal argument of `P`. Apply the checks of
+§5.6 and, for an auxiliary, of §6.4. A name that takes another number of
+arguments gives `auxiliary-arity-mismatch` or `predicate-unresolved`.
+Filters can follow one another, as in `pets[Dog][Vaccinated]`.
+
+**What is known about the result.** Every selected value satisfies `P`.
+A later step can use the members of the classifier in the brackets, or
+whatever an auxiliary's condition guarantees (§8.2.3). The result keeps
+the maximum of `E` and has a minimum of zero (§8.4.1).
+`some pet[Dog]` says that there is a pet and that it is a dog, so it
+also shows that `pet` is present (§8.4.3).
+
+**Other conditions.** Brackets take a name, so `loans[no dueOn]` is a
+syntax error. A bare name in a formula belongs to `self`, and here a
+reader would expect it to belong to the loan. Write
+`{ l in loans | no l.dueOn }`, or name the condition with `let`. See
+[REL-33](design-decisions/relational-language.md#rel-33-filters-in-brackets).
 
 ## 6. Typed comprehension and quantification
 
@@ -2773,6 +2859,7 @@ checking operand compatibility (§5.1).
 | `A + B` | It can come from either operand | Check the step for every alternative |
 | `A & B` | It belongs to both operands | Combine the guarantees of both sides. A member supplied by either is available, subject to the ordinary ambiguity rules |
 | `A - B` | It comes from A | Keep A's guarantees. Removing elements supplies no additional member |
+| `A[P]` | It comes from A and satisfies P | As for `{ x in A \| P(x) }` (§8.2.3). For a classifier `C`, as for `A & C.instances` |
 | `A else B` | It can come from either operand | As for `A + B` |
 
 Carry the result through subsequent steps, including `instances`.
@@ -2794,6 +2881,7 @@ The query in §8.2.2 can also be written as a comprehension.
 { m: TruckModel | BatteryElectricModel(m) }.instances.batteryCapacityKWh
 ```
 
+`TruckModel.instances[BatteryElectricModel]` selects the same models (§5.7).
 Every selected model instantiates both TruckModel and BatteryElectricModel.
 The same two classifications hold if we also require the model to
 have at least one vehicle.
@@ -2916,8 +3004,8 @@ case v is a battery-electric vehicle and has a battery capacity.
 
 Check each disjunct with the guarantees that follow when all the
 other disjuncts are false (§8.2.7), regardless of the order or grouping
-of `or`. For example, the falsity of `not C(x)`, `not (x in C.instances)`
-or `not (C in x.types)` establishes C for the same variable x (§8.2.3).
+of `or`. For example, the falsity of `not C(x)`, `x not in C.instances`
+or `C not in x.types` establishes C for the same variable x (§8.2.3).
 
 A positive disjunct `C(x)` cannot justify a member of C in another
 disjunct. It is precisely when x falls outside C that the other
@@ -3025,7 +3113,7 @@ equation through inheritance adds no new node.
 |---|---|
 | Select candidates, both participant domains or attribute owners | Definitions needed for each domain, including every required supertype. Nature tests use the entity's nature independently of the definition under evaluation |
 | Read a defined attribute or navigate either end of a defined association | The member's definition |
-| Apply `C(x)` | Definitions contributing to membership in `C`, including possible classifiers when `C` is a bound variable |
+| Apply `C(x)` or select with `E[C]` | Definitions contributing to membership in `C`, including possible classifiers when `C` is a bound variable |
 | Apply `R(x, y)` | The definition of `R`, if any, just as for navigation of either end |
 | Use an `@instantiation` relation | Its implicit definition reads both endpoint domains and membership in each possible target classifier (§3.1.2) |
 | Read a path through an inherited ground | Membership in the named ground and the narrowed endpoints, as well as the steps read |
@@ -3213,7 +3301,7 @@ yield between one and two distinct employers.
 | Default `E else F` | Minimum of `E` if positive, otherwise the smaller of 1 and the minimum of `F` | Greater maximum |
 | `r+` from one receiver | Minimum of one step | Unbounded |
 | `r*` from one receiver | Greater of 1 and the one-step minimum | Unbounded |
-| Comprehension `{ x in E \| F }` | 0 | Maximum of `E` |
+| Comprehension `{ x in E \| F }` or filter `E[P]` | 0 | Maximum of `E` |
 | Other comprehension or built-in step without more information | 0 | Unbounded |
 
 These are conservative bounds. A zero factor gives a zero upper bound
@@ -3295,7 +3383,7 @@ raise the declared one, for example through a covering redefinition (§8.4.2).
 | `<`, `<=`, `>`, `>=`, arithmetic and prefix `-` | Every operand is present |
 | `E / F` as an operand of any of these operations | Both are present and `F` is known to differ from zero |
 | A Boolean value used as a formula | It is present |
-| `x in F` | `x` is present |
+| `x in F`, `x not in F` | `x` is present |
 | `C(x)`, `R(x, y)` | Every argument is present |
 | `E = F` and `E != F`, where both have a maximum of one | At least one of them is present |
 
@@ -3308,7 +3396,7 @@ sets that can have several values. An equality with one present side has a clear
 `Dog(pet)` nor `pet in Dog.instances` says whether the person must have a
 pet. An invariant with either would fail for a person without one, while
 `not Dog(pet)` would hold. The checker rejects both. To require a dog,
-write `some pet and Dog(pet)` or `some p in pet | Dog(p)`. To constrain
+write `some pet[Dog]` or `some pet and Dog(pet)`. To constrain
 only an existing pet, write `pet subsets Dog.instances` or
 `all p in pet | Dog(p)`.
 
@@ -3324,13 +3412,18 @@ present if every step has a positive minimum, or if a test establishes it.
 | Formula | Guaranteed when true | Guaranteed when false |
 |---|---|---|
 | `some P`, `one P` | P is present, and so is every path that P extends | None |
+| `some P[C]`, `one P[C]` | P[C] and P are present, and so is whatever `C(x)` guarantees for them | None |
 | `no P` | None | The same |
 | `C(x)` or either equivalent test in §8.2.3 | The minimums declared by C and its supertypes, and whatever their conditions guarantee | None |
 | `P != 0`, `P > 0`, `P < 0` | P differs from zero, if it is present | None |
 | `P = 0` | None | The same |
 | Any other atomic formula, including every comparison | None | None |
 
-Here P is a path. Combine these guarantees as in §8.2.7, and use them in
+Here P is a path, which can contain filters. Removing a filter from a
+path only adds values, so `some pet[Dog].tag` also shows that `pet.tag` is
+present. The converse fails. `some pet` leaves open whether
+`pet[Dog]` is present. An auxiliary in the brackets guarantees what its
+condition does. Combine these guarantees as in §8.2.7, and use them in
 the contexts of §§8.2.4–8.2.6. When one alternative guarantees P and the other
 guarantees Q, retain that at least one of them is present, which is
 enough for an equality. The body of a binding over `E` can rely on the
@@ -3373,7 +3466,7 @@ mandatory `dueOn`. The author chooses.
 A filter also has a minimum of zero, but only because the analysis cannot
 tell what remains. The equation `mainEmail: string = { e in emails |
 e in verifiedEmails }` may well give one address for every person. Keep the
-hint of §8.4.1 for a minimum of zero that comes from an intersection, a difference or a
+hint of §8.4.1 for a minimum of zero that comes from an intersection, a difference, a filter or a
 comprehension, and check the bound on populations. Keep it for the ends
 of associations as well. There a minimum can state an additional constraint
 on the links, such as that every relay has a runner.
@@ -3702,7 +3795,7 @@ cycle reach its starting entity.
 
 Enumerate the binding domain from §6, retaining each member for which
 the predicate holds. For `x in E`, evaluate `E` once for each enclosing
-binding. Indexes and query rewrites may avoid a full scan.
+binding. Evaluate `E[P]` as the comprehension it stands for. Indexes and query rewrites may avoid a full scan.
 They must preserve distinct results, empty domains and the enclosing
 receiver.
 
@@ -4179,7 +4272,16 @@ models separately from the proposed syntax.
 | `worksFor(e)` with only the binary relation in scope | `predicate-unresolved` |
 | `Person(42)` or `CarModel(c)` for an individual car `c` | `expression-type-mismatch` |
 | `C(x)` or `R(x, y)` with an argument that may be absent | `operand-may-be-absent` in an axiom. In a query a warning, then false. Negating the application yields true |
-| `Dog(pet)` with an optional `pet` | `operand-may-be-absent`. Accept `some pet and Dog(pet)` and `no pet or Dog(pet)` |
+| `Dog(pet)` with an optional `pet` | `operand-may-be-absent`. Accept `some pet[Dog]`, `some pet and Dog(pet)` and `no pet or Dog(pet)` |
+| `pets[Dog]`, `pets & Dog.instances` and `{ p in pets \| Dog(p) }` | Same set, type, bounds and dependencies |
+| `ownerships[RegisteredOwnership].vehicle[Car]` in §2.6.1 | The cars reached by registered ownerships only |
+| `{ s: BikeStyle \| #bikes[s] > 1 }` | The styles of which there are several bikes |
+| `loans[openEnded]` in §5.7 | The loans without a due date. The same as `{ l in loans \| no l.dueOn }` |
+| `some pet[Dog] and pet[Dog].licenseNumber > 0`, with a mandatory `licenseNumber` on `Dog` | Accepted. With `some pet` instead, `operand-may-be-absent` |
+| `parent+[Retired]` and `parent[Retired]+` | The first selects among all ancestors. The second is a syntax error |
+| `loans[no dueOn]` | Syntax error. Offer `{ l in loans \| no l.dueOn }` |
+| `pets[Missing]`, `pets[worksFor]` and `pets[ownedBy]` where `ownedBy` is an auxiliary with two parameters | `predicate-unresolved` for the first two and `auxiliary-arity-mismatch` |
+| `iff some loans` followed by `[*] -- hasX -- …` in a class body | The multiplicity begins the next member |
 | `Dog(pet) and Friendly(pet)` | `operand-may-be-absent` for both. Neither application shows that the pet exists |
 | `GraduationInBrazil(graduations)` with `graduations` of multiplicity `[*]` | `operand-may-be-multivalued` even with one observed event |
 | The two quantified formulas in §5.6 with no graduations | False for `some`, true for `all` |
@@ -4253,7 +4355,9 @@ models separately from the proposed syntax.
 | `leadSurgeon in staff` with an optional lead surgeon | `operand-may-be-absent`. Accept `leadSurgeon subsets staff`, which holds without a lead surgeon |
 | `staff subsets hospital.employees` | Accepted, and true without staff |
 | `pet in Dog.instances` with an optional `pet` | `operand-may-be-absent`. Offer `some p in pet \| Dog(p)` and `pet subsets Dog.instances`. Without a pet they are false and true |
-| `pets in Dog.instances` for `pets` of multiplicity `[*]` | `operand-may-be-multivalued`. Offer `pets subsets Dog.instances` and `some (pets & Dog.instances)`. Without pets they are true and false |
+| `pets in Dog.instances` for `pets` of multiplicity `[*]` | `operand-may-be-multivalued`. Offer `pets subsets Dog.instances` and `some pets[Dog]`. Without pets they are true and false |
+| `x not in E` | Same result, checks and guarantees as `not (x in E)` |
+| `a not subsets b` | Syntax error. Offer `not (a subsets b)` and `no (a & b)` |
 | `{Corolla} in CarModel.instances` | `expression-type-mismatch`. Offer `Corolla in CarModel.instances` |
 | `Corolla in Car.instances`, where Corolla specializes Car | `expression-type-mismatch`. Corolla is a classifier. Offer `Corolla.instances subsets Car.instances` |
 | `E subsets F` for an empty `E`, `E = F` and `E` with a value outside `F` | True, true, false |
@@ -4310,6 +4414,7 @@ models separately from the proposed syntax.
 | Invariant in a class body | Holds for every instance, including subtypes' instances |
 | Package-level invariant using an unqualified member name | `navigation-end-unresolved` |
 | Two invariants of one class with one name | `invariant-name-duplicate` |
+| Two invariants of one class without a name, as in `invariant: #wheels = 3` | Accepted. A violation quotes the formula |
 | `subkind Corolla (instanceOf ElectricCarModel) specializes Car` in §2.9 | Accepted. Entails `CarModel(Corolla)` and an electric powertrain |
 
 ### 11.4 Population checks and stereotypes
@@ -4448,7 +4553,7 @@ axioms. Allow the source locations to differ.
 | `Team` only inherits `members` from `Group` | `definition-target-unresolved` in `context Team`. Offer `context Group` |
 | `crm` relates `shop.Customer` to its own `Agent` by an end `contacts` | `crm` can define it in `context shop.Customer`. An equation there for an end that `shop` declares gives `definition-not-owned` |
 | An equation for an end that an `inverseOf` pair names twice | One definition of one association |
-| `registeredCars` in §2.6.1 without `& Car.instances` | `expression-type-mismatch`. Offer the intersection |
+| `registeredCars` in §2.6.1 without `[Car]` | `expression-type-mismatch`. Offer the filter |
 | `runners = runners` | `definition-cycle` |
 | `invariant sameRunners: runners = legs.runner` beside a definition of `ranIn` | Accepted. The invariant defines nothing |
 | `context BikeStyle { fleetSize = #instances }` with an existing numeric attribute | Count the bicycles of each style separately |
@@ -4543,7 +4648,7 @@ whether the author works in a text editor or a graphical modeler.
    document headers, untyped relation heads, typed auxiliary parameters, argument lists,
    lexical scope, context blocks, participant scope,
    keyword positions, adjacent declarations, `iff` before a body,
-   grouping, closure, bindings over a path and of several variables,
+   grouping, closure, filters beside multiplicities, bindings over a path and of several variables,
    quantifiers as last operands, defaults, biconditionals, constraints on
    ends and attributes, unary minus, set and temporal literals, migration and
    `instanceOf` lists.

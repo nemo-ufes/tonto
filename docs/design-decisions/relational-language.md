@@ -871,3 +871,84 @@ The placement rule concerns definitions. A formula inside a context
 can still apply a relation predicate.
 
 [REL-23](#rel-23-defining-a-relation-through-an-end) · [Standalone forms](../relational-extension.md#252-standalone-forms) · [Contexts](../relational-extension.md#253-contexts)
+
+## REL-33 Filters in brackets
+
+**Accepted**
+
+**Question.** To follow only registered ownerships and keep only cars,
+an author wrote `(ownerships & RegisteredOwnership.instances).vehicle &
+Car.instances`. Can the path say this in the order in which it is read?
+
+**Decision.** `E[P]` selects the values of `E` that satisfy `P`, as in
+`ownerships[RegisteredOwnership].vehicle[Car]`. `P` names a classifier, a
+variable that denotes one, or an auxiliary with one parameter.
+
+**Reason.** The intersection names a set of instances when the author is
+thinking of a type, and needs parentheses in the middle of a path. OCL added
+`selectByKind` for the same purpose, FHIRPath has `ofType`, CodeQL writes
+`x.(Foo)` and Gel `Media[is Movie]`. All of them put the type after the
+path. XPath writes conditions in brackets.
+
+We considered these alternatives.
+
+- `pets[is Dog]` needs an operator that Tonto does not have, and
+  `instanceOf` would only repeat what the name already says.
+- `pets & Dog` is ambiguous, because a type is also an individual that can
+  belong to a set.
+- `pets{Dog}` could begin a class body.
+- `loans[no dueOn]` would make a bare name belong to the loan. Everywhere
+  else it belongs to `self`
+  ([REL-28](#rel-28-a-bare-name-in-a-context-is-a-member-first)).
+
+`P` is anything that can be applied to one argument, so a single rule
+covers all three kinds of name.
+
+**Consequence.** A multiplicity begins with a number or `*`, so brackets
+after a complete formula remain unambiguous. A filter guarantees
+what the comprehension does. `some pet[Dog]` also shows that `pet`
+is present. A condition used only once is still written as a
+comprehension. Computing a new value for each element, as OCL's `collect`
+does, is left for later, together with sums over a set. The
+evaluator preview supports filters.
+
+[Filters](../relational-extension.md#57-filters) · [REL-05](#rel-05-helpers-have-lexical-scope) · [REL-10](#rel-10-typing-set-expressions)
+
+## REL-34 Not in
+
+**Accepted** · Extends [REL-31](#rel-31-membership-and-inclusion).
+
+**Question.** Must an author write `not (self in supervisor+)`?
+
+**Decision.** Add `x not in E` with the same meaning.
+
+**Reason.** The word order follows English, as in Python and SQL. In
+`not self in supervisor+` a reader has to recall which operator
+binds first. We did not add `not subsets`. For two sets it could mean that
+one is not included in the other or that they have nothing in common.
+
+**Consequence.** It needs a value on the left, like `in`. Whatever `x in E`
+guarantees when true, `x not in E` guarantees when false.
+
+[Values and sets](../relational-extension.md#51-values-and-sets)
+
+## REL-35 An invariant needs no name
+
+**Accepted**
+
+**Question.** In `invariant threeWheels: #wheels = 3` the name repeats the
+formula. Is it needed?
+
+**Decision.** Make the name optional, as in `invariant: #wheels = 3`.
+Keep the colon.
+
+**Reason.** A name helps when it says something that the formula does
+not, such as the reason for a rule. Authors who must always supply one
+write names that only paraphrase. Without the colon, `invariant closed`
+could be a formula or an unfinished declaration. The constraints of
+[REL-22](#rel-22-unique-disjoint-and-acyclic) already do without a name.
+
+**Consequence.** Messages quote the formula of an unnamed invariant.
+Names must still be distinct where they are given.
+
+[Invariants](../relational-extension.md#210-invariants)

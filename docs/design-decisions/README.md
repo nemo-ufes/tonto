@@ -127,6 +127,9 @@ are local to each topic and imply no chronology.
 | REL-30 | [A default for an absent value](relational-language.md#rel-30-a-default-for-an-absent-value) | Accepted |
 | REL-31 | [Membership and inclusion](relational-language.md#rel-31-membership-and-inclusion) | Accepted |
 | REL-32 | [Standalone relation predicates go at the top level](relational-language.md#rel-32-standalone-relation-predicates-go-at-the-top-level) | Accepted |
+| REL-33 | [Filters in brackets](relational-language.md#rel-33-filters-in-brackets) | Accepted |
+| REL-34 | [Not in](relational-language.md#rel-34-not-in) | Accepted |
+| REL-35 | [An invariant needs no name](relational-language.md#rel-35-an-invariant-needs-no-name) | Accepted |
 
 ### Instances and identity
 
