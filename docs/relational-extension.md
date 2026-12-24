@@ -94,7 +94,7 @@ the mediations themselves require workers at their ends.
 
 | Declaration | Variables in scope | What the axiom states |
 |---|---|---|
-| Type with `iff` | The candidate, named explicitly or bound to `self`, is statically typed as the type being defined | Exactly the candidates satisfying the predicate instantiate the type |
+| Type with `iff` | `self` is the candidate, statically typed as the type being defined | Exactly the candidates satisfying the predicate instantiate the type |
 | Relation with `iff` | A named source and target, no implicit `self` | Exactly the pairs satisfying the predicate stand in the relation |
 | Association end with `=` | `self` ranges over instances of the end's owner | The expression gives exactly the partners of each receiver, determining the whole association |
 | Attribute with `=` | `self` ranges over instances of the declaring classifier | The expression gives exactly its values |
@@ -282,16 +282,19 @@ circular definition.
 ```tonto
 enum Powertrain { combustion, hybrid, electric }
 
+kind Car
 type CarModel {
     powertrain: const Powertrain
 }
+@instantiation relation Car [*] -- hasModel -- [1] (model) CarModel
 
 subkind ElectricCarModel specializes CarModel
     iff powertrain = electric
 ```
 
 The same rule applies. The candidates are `CarModel.instances`, which
-are classifiers. The predicate reads each candidate's own powertrain.
+are classifiers. The association says that they classify cars (§3.1.2).
+The predicate reads each candidate's own powertrain.
 It never enumerates the cars of that model. The population includes
 classifiers from the ontology, its imports and the state (§9.6). Only interpreted
 members of `CarModel` enter this candidate domain (§3.1).
@@ -720,11 +723,15 @@ existing checks on historical founding relations too.
 Use the following order to select **one** definition per element, after
 resolving ownership, inverse orientation and duplicates (§§2.5–2.6).
 
-1. An explicit `iff` takes precedence. It must respect the named ground.
+1. An explicit `iff` takes precedence. It must respect the named ground,
+   which then gives a necessary condition.
    For a material relation, each related pair must have a common witness
    of the named type in the selected roles. A predicate can select the
-   roles even when declaration order would select another pair. Analyze
-   the actual predicate when inferring bounds (§8.4.1).
+   roles even when declaration order would select another pair.
+   For a historical role, each holder must satisfy the condition that
+   the ground would supply without the predicate (§2.7.3).
+   Report `definition-exceeds-ground` for a pair or holder that lacks
+   this witness. Analyze the actual predicate when inferring bounds (§8.4.1).
 2. Otherwise, use the complete elaboration from the ground if
    available. Attribute diagnostics to the `derivedFrom` clause.
 3. Otherwise, for an eligible association, use the union supplied by
@@ -907,6 +914,18 @@ The [gUFO mapping of relational conditions](gufo-mapping.md#101-relational-condi
 `Graduate ≡ Person ⊓ ∃graduatedIn.Graduation`. Section 9.7 distinguishes
 this equivalence from a one-way property chain.
 
+**With an explicit definition**, the predicate can select among those
+who have a founding event. For example, not every graduate has honors.
+
+```tonto
+historicalRole HonorsGraduate specializes Person derivedFrom Person.graduatedIn
+    iff some g in graduations | g.withHonors
+```
+
+The ground still requires a graduation of everyone in the role. It no
+longer gives the equivalence above. A predicate such as `iff some awards`
+would admit a person who never graduated, contrary to the ground.
+
 #### 2.7.4 Comparative relation
 
 `Height` could ground `tallerThan`, `sameHeightAs` or `muchTallerThan`.
@@ -967,7 +986,9 @@ whose employee is Ana.
 Filtering the mediation by `Worker.instances` before evaluation would
 erase the evidence. Conversely, an employee outside `Person.instances`
 cannot enter the candidate domain through this link. Retain the tuple
-and report its endpoint violation.
+and report `membership-contradicts-definition` with the link that
+requires the membership. If the type at the end has no definition,
+report `endpoint-type-violated`.
 
 Read asserted links directly. Read a defined relation only after computing
 its definition. Enumerating `Worker.instances` also requires the computed
@@ -1582,23 +1603,47 @@ Resolve a path head in this order.
 1. `self`, a lexically bound variable or a visible auxiliary value (§6.4).
 2. A namespace in scope.
 3. An attribute, ordinary end or built-in end on the implicit `self`.
-4. A classifier, a named individual supplied by the instances extension,
+4. A literal of the enumeration expected at that position (§5.4).
+5. A classifier, a named individual supplied by the instances extension,
    or an enumeration qualifier.
 
 A bare name in a context therefore means the member whenever there is
 one. Otherwise, adding an individual named `bike` to the ontology would
 change what `bike.builtOn` means in `context Loan`. Warn with
-`member-hides-declaration` when a member hides a classifier, individual
-or enumeration. Offer `self.` to confirm the member and, where a package
-qualifies the declaration, its qualified name. The order concerns
-only the first name of a path. Predicate names (§3.5) and the types of
-bindings always refer to declarations.
+`member-hides-declaration` when a member hides a classifier, individual,
+enumeration or expected literal. Offer `self.` to confirm the member and,
+where a package or enumeration qualifies the declaration, its qualified
+name. The order concerns only the first name of a path. The type of a
+binding always refers to a declaration. A predicate name refers to a
+declaration, an auxiliary or a variable that denotes a classifier (§3.5).
+
+For example, suppose a loan has a Boolean attribute `closed` and a
+`status` whose enumeration `LoanStatus` has a literal `closed`. In
+`context Loan`, `status = closed` compares the status with the Boolean.
+Report `expression-type-mismatch` and offer `LoanStatus.closed`. A literal
+comes before a classifier or an individual, since neither could be
+a value of the enumeration.
 
 A namespace comes before a member because it has no value of its own.
 `core.Person` would otherwise change meaning with an end named `core`.
 When a namespace hides a member, warn with `path-head-hides-member` and
 offer the explicit `self.` form. See
 [REL-28](design-decisions/relational-language.md#rel-28-a-bare-name-in-a-context-is-a-member-first).
+
+**Members of a narrower type.** Look up a bare name on the declared type
+of `self`. A membership test in the formula leaves the meaning of the name
+unchanged. To use a member that the test makes available (§8.2.7), write
+`self.` before it, as in this example with the vehicles of §8.2.1.
+
+```tonto
+context Vehicle {
+    invariant: BatteryElectricVehicle(self) implies self.batteryCapacityKWh > 0
+}
+```
+
+A bare `batteryCapacityKWh` gives `navigation-end-unresolved` here.
+Offer the form with `self.`. If the test counted, adding it to one
+operand could change what a name in the other operand denotes.
 
 For later steps, look up the member on the receiver's static type.
 Report `short-reference-ambiguous` for unrelated inherited ends with
@@ -1616,6 +1661,8 @@ selects the kind of declaration.
 - With one argument, resolve a classifier name such as `Person` or
   `shop.Customer`. A bound variable can also occupy this position
   when its static type guarantees that its value is a classifier.
+  A variable never has the name of a visible classifier (§6.2), so the
+  name has one reading.
 - With two arguments, resolve a named relation using the same visibility
   and source-class qualification as a relation reference in `derivedFrom`.
   If several relations named `worksFor` are visible, write
@@ -1855,6 +1902,13 @@ shippingCost else 0`, a reader could take 0 as the default of the sum.
 A chain `a else b else c` takes the first that has a value. Both operands
 are value expressions. A formula is never absent.
 
+The right side of `implies` or `iff` is an operand too. Without
+parentheses, `late implies waived else onTime` is a syntax error. A reader
+could take `onTime` as the condition for a loan that is not late. Write
+`late implies (waived else onTime)` if `waived` is optional and `onTime`
+is its default. For the two cases, write
+`(late implies waived) and (not late implies onTime)`.
+
 A default is a claim about the domain. It is right for a shipping cost
 if no cost means that shipping was free. It is wrong if the cost
 is still to be determined. See
@@ -1982,6 +2036,26 @@ Three delimiters can either continue an expression or begin something else.
   continues the expression and `[*] -- knows -- [*] Person` begins the
   next association.
 
+**A bracket after an attribute.** An attribute without an equation has no
+expression that could end. A bracket after its type is its multiplicity,
+even on the next line.
+
+```tonto
+kind Person {
+    age: number
+    [*] -- knows -- [*] Person
+}
+```
+
+This gives a person any number of ages and leaves `knows` with the default
+`[1]` at its source. Existing models are read in the same way. Warn with
+`multiplicity-on-next-line` when the bracket begins a line and relation
+notation follows it. Offer `age: number [1]`, which leaves the bracket to
+the association, or moving the bracket up to the attribute. After an
+attribute with an equation, or with an invariant in between, the bracket
+belongs to the association. See
+[REL-37](design-decisions/relational-language.md#rel-37-a-multiplicity-on-the-next-line).
+
 Closure applies only to a relation step. Report `units+` on an attribute
 as `closure-not-repeatable`. If an operand follows after a space, as in
 `units+ 2`, offer the infix spacing instead.
@@ -2073,8 +2147,8 @@ localLet      ::= auxiliary "|" expression
 quantified    ::= ("all" | "some" | "no" | "one") domain ("," domain)* "|" expression
 domain        ::= name ("," name)* (":" qualifiedName | "in" sum)
 binding       ::= name ":" qualifiedName
-biconditional ::= implication ("iff" condition)?
-implication   ::= disjunction ("implies" condition)?
+biconditional ::= implication ("iff" implication)?
+implication   ::= disjunction ("implies" implication)?
 disjunction   ::= conjunction ("or" conjunction)*
 conjunction   ::= negation ("and" negation)*
 negation      ::= "not" negation | localLet | quantified
@@ -2344,19 +2418,27 @@ Relation participants follow the same rules for variable names and
 scope. Their domains come from the association ends (§2.5). Both are
 in scope throughout the predicate, including nested quantifiers.
 
-The variable is fresh within the enclosing bindings and cannot reuse
-a namespace in scope. Its scope is the body of the comprehension or
-quantifier. Its declared type is `T`. For `x in E` it has the type and
-all classifications known for the elements of `E` (§8.2.2), and upper
-bound one. Report `expression-type-mismatch` if `E` is a formula. Check
-the body as a formula. Report
-ambiguous references with the competing declarations. The result of
-a comprehension can carry [additional classifications](#823-typing-comprehension-results).
-Within a conjunction, [positive membership tests](#824-refinement-within-a-conjunction)
-can also justify navigation in other conjuncts. An implication can
+The variable is fresh within the enclosing bindings. It cannot reuse a
+namespace in scope or the name of a visible classifier. In
+`some Truck: Vehicle | Truck(t)`, `Truck` could be the variable or the
+type. Report `parameter-names-declaration`. The same holds for the
+parameters of an auxiliary (§6.4). See
+[REL-36](design-decisions/relational-language.md#rel-36-a-variable-cannot-take-the-name-of-a-type).
+The scope of a variable is the body of the comprehension or quantifier.
+Its declared type is `T`. For `x in E` it has the type and all
+classifications known for the elements of `E` (§8.2.2), and upper bound
+one. Report `expression-type-mismatch` if `E` is a formula. Check the body
+as a formula. Report ambiguous references with the competing declarations.
+The result of a comprehension can carry
+[additional classifications](#823-typing-comprehension-results). Within a
+conjunction,
+[positive membership tests](#824-refinement-within-a-conjunction) can also
+justify navigation in other conjuncts. An implication can
 [refine either operand](#825-refinement-through-implication). A negated
-membership test can [refine other disjuncts](#826-refinement-within-a-disjunction).
-For compound formulas, use the [guarantees of each truth value](#827-composing-typing-guarantees).
+membership test can
+[refine other disjuncts](#826-refinement-within-a-disjunction). For
+compound formulas, use the
+[guarantees of each truth value](#827-composing-typing-guarantees).
 
 ### 6.3 Higher-order comprehension
 
@@ -2423,12 +2505,12 @@ Resolve references lexically, irrespective of declaration order.
 | Parameters | The auxiliary's defining expression only |
 
 For embedded Tonto, the document is the containing source file. Each
-binding has a distinct name in its scope. No parameter, local variable
-or auxiliary may shadow an enclosing binding. Keep namespace names
-available (§6.2). Reject an auxiliary that would hide a visible
-structural name in the same lookup position. Reusing `p` in two
-independent definitions is legal. A second context for the same
-classifier cannot see auxiliaries in the first.
+binding has a distinct name in its scope. No parameter, local variable or
+auxiliary may shadow an enclosing binding. Keep the names of namespaces
+and classifiers available (§6.2). Reject an auxiliary that would hide a
+visible structural name in the same lookup position. Reusing `p` in two
+independent definitions is legal. A second context for the same classifier
+cannot see auxiliaries in the first.
 
 ```tonto
 context Borrower {
@@ -2514,11 +2596,11 @@ a singleton where `self.parent+` gives the empty set.
 ```tonto
 enum Powertrain { combustion, hybrid, electric }
 
+kind Car
 type CarModel {
     powertrain: const Powertrain
 }
-
-kind Car
+@instantiation relation Car [*] -- hasModel -- [1] (model) CarModel
 subkind Corolla (instanceOf CarModel) specializes Car
 
 subkind ElectricCarModel specializes CarModel
@@ -2537,7 +2619,9 @@ includes `Person` too, but a predicate can still see only its candidates.
 ### 7.5 Higher-order membership based on instances
 
 ```tonto
+kind Car
 type CarModel
+@instantiation relation Car [*] -- hasModel -- [1] (model) CarModel
 
 role PopulatedCarModel specializes CarModel
     iff some instances
@@ -2747,9 +2831,9 @@ paths, §3.5 to predicate names and §6.1 to lexical scope.
 ### 8.2 Type checking
 
 Use the attached declaration, named standalone target or context member
-to infer the complete signature (§2.5). Check the named candidate of a
-standalone classifier definition just as the implicit `self` of its
-embedded form. For a relation predicate, resolve both endpoint types before
+to infer the complete signature (§2.5). Check the candidate `self` of a
+standalone classifier definition just as that of its embedded form.
+For a relation predicate, resolve both endpoint types before
 checking the predicate as a formula. A set such as
 `e.employments.employer` alone is ill-typed
 here. `o in e.employments.employer` is a formula about the pair.
@@ -3044,7 +3128,7 @@ That licenses both attribute reads in the second disjunct.
 For each formula P, compute two sets of additional classifications.
 `T(P)` lists those guaranteed when P is true and `F(P)` those
 guaranteed when P is false. Each entry
-pairs a resolved variable with a classifier. Include all semantic
+pairs a resolved variable, or `self`, with a classifier. Include all semantic
 supertypes (§3.2) of that classifier before combining sets. Union
 (`∪`) combines guarantees that hold together. Intersection (`∩`)
 keeps only guarantees common to the alternatives.
@@ -3304,7 +3388,8 @@ yield between one and two distinct employers.
 
 | Form | Lower bound | Upper bound |
 |---|---|---|
-| Singleton, including a literal or `self` | 1 | 1 |
+| Singleton, including a scalar literal or `self` | 1 | 1 |
+| Set literal | Greatest minimum of its entries, or 0 for `{}` | Sum of the maxima of its entries |
 | `#E` | 1 | 1 |
 | Arithmetic | 0 if a value may be absent or division by zero is possible, otherwise 1 | 1 |
 | Single end or attribute from one receiver | Declared minimum | Declared maximum |
@@ -3433,7 +3518,8 @@ present if every step has a positive minimum, or if a test establishes it.
 | `P = 0` | None | The same |
 | Any other atomic formula, including every comparison | None | None |
 
-Here P is a path, which can contain filters. Removing a filter from a
+Here P is a path, which can contain filters. In the two rows about zero,
+P can also be a count `#Q` of a path Q. Removing a filter from a
 path only adds values, so `some pet[Dog].tag` also shows that `pet.tag` is
 present. The converse fails. `some pet` leaves open whether
 `pet[Dog]` is present. An auxiliary in the brackets guarantees what its
@@ -3449,6 +3535,11 @@ Its invariant can compare `loan.startedOn` without a further test. When checking
 the condition of a type, use the minimums of its supertypes. Those of the
 type itself hold only for its instances, which are still to be determined.
 
+**Divisors.** A number literal other than 0 differs from zero. So does
+`#Q` when Q is present. If every order has at least one item,
+`total / #items > 1` needs no test. If an order can have none, write
+`some items implies total / #items > 1`, or test `#items > 0`.
+
 **A comparison is not evidence.** A comparison that holds has two values.
 Even so, it cannot vouch for another one. In `units < 5 and units > 3`
 each would justify the other, since conjuncts can be read in either order.
@@ -3463,8 +3554,7 @@ Otherwise write `some a.badgeNumber and a.badgeNumber = b.badgeNumber`.
 
 **Mandatory attributes.** The equation of an attribute with a positive
 minimum must supply a value. Report `mandatory-value-may-be-absent` if the
-minimum of the expression is zero because a step is optional or a divisor
-may be zero.
+minimum of the expression is zero because a step is optional.
 
 ```tonto
 relator Loan {
@@ -3484,6 +3574,14 @@ hint of §8.4.1 for a minimum of zero that comes from an intersection, a differe
 comprehension, and check the bound on populations. Keep it for the ends
 of associations as well. There a minimum can state an additional constraint
 on the links, such as that every relay has a runner.
+
+Keep the hint for a divisor that may be zero, too. The equation
+`average: number = total / units` claims that every order has an average,
+so its `units` cannot be zero. No multiplicity could say this, and a
+default would invent an average. Report `multiplicity-violated` for an
+order with zero units. If `total` or `units` is optional, the error above
+applies. A division that is itself an operand, as in `total / units > 3`,
+still needs a test or a default.
 
 **Where to check.** Report an error in axioms. In a query report a
 warning and evaluate it by §5.1, since its author sees the answer. Check
@@ -3520,11 +3618,11 @@ mandatory.
 
 | Code | Severity | Condition | Detail and repair |
 |---|---|---|---|
-| `navigation-end-unresolved` | error | Unknown end or use of `self` or implicit navigation where no receiver is in scope | Receiver type and available ends. A near name is offered as `Change to "…"`. |
+| `navigation-end-unresolved` | error | Unknown end or use of `self` or implicit navigation where no receiver is in scope | Receiver type and available ends. A near name is offered as `Change to "…"`. For a member of a type that a test establishes for `self`, offer the explicit `self.` form (§3.4). |
 | `navigation-by-relation-name` | error | A relation's verb name used as a navigation step | Offer the appropriate named end if available. |
 | `member-navigated-from-classifier` | error | A member of a classifier's instances navigated from the classifier entity (`Person.employers`) | Offer `Person.instances.employers`. |
 | `path-head-hides-member` | warning | A namespace hides a member of the implicit `self` at a path head (§3.4) | Name both readings. Offer the explicit `self.` form. |
-| `member-hides-declaration` | warning | A member of the implicit `self` hides a classifier, named individual or enumeration at a path head (§3.4) | Name both readings. Offer the explicit `self.` form and any qualified name of the declaration, `batchSafe: false`. |
+| `member-hides-declaration` | warning | A member of the implicit `self` hides a classifier, named individual, enumeration or expected enumeration literal at a path head (§3.4) | Name both readings. Offer the explicit `self.` form and any qualified name of the declaration, `batchSafe: false`. |
 | `bound-variable-names-namespace` | error | A bound variable shares its name with a namespace in scope | Name the namespace. The author chooses a new name. |
 | `builtin-navigation-name-reused` | error | An end or attribute named `instances`, `types`, `supertypes`, or `subtypes` (§3.3) | The author chooses a new name. |
 | `higher-order-type-without-base` | warning | A `type` declaration lacks an [established base](language-design.md#a-higher-order-type-without-a-base), even with no instances | Explain that the types it classifies have no guaranteed base. Suggest declaring the intended categorization. Leave the base and bounds to the author. |
@@ -3536,7 +3634,7 @@ mandatory.
 | `binding-name-conflict` | error | A binding duplicates or shadows a name under §6.4 | Identify both bindings. Keep the more specific namespace and relation participant diagnostics. |
 | `auxiliary-arity-mismatch` | error | A visible auxiliary is used with the wrong number of arguments | Show its parameters and the call. |
 | `relation-participant-repeated` | error | Both participant bindings use the same name | Identify both bindings. The author chooses a fresh name. |
-| `parameter-names-declaration` | error | A participant in a relation head has the name of a visible classifier or named individual (§2.5.2) | Identify the declaration. Explain that a definition covers every pair. The author chooses a fresh name. |
+| `parameter-names-declaration` | error | A participant in a relation head has the name of a visible classifier or named individual (§2.5.2), or another variable or an auxiliary parameter has the name of a visible classifier (§6.2) | Identify the declaration. For a participant, explain that a definition covers every pair. The author chooses a fresh name. |
 | `relation-participant-unused` | warning | A relation predicate never uses one of its named participants (§2.5.2) | Name the participant. Explain that the relation then holds with every entity at that end, or with none. |
 | `wrong-ontology` | error | The header of a standalone document names a different ontology from the one supplied by the host (§2.5.2) | Show both names. |
 | `axioms-without-ontology` | error | A standalone document has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. |
@@ -3545,8 +3643,9 @@ mandatory.
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
 | `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. |
 | `operand-may-be-absent` | error, or warning in a query | An operation on single values has an operand that may be absent, or a division whose divisor may be zero (§8.4.3) | Identify the optional step and what the result would be without a value. Offer `all x in E`, `some x in E`, a test and `else`. If the attribute is declared in the same ontology, also offer `[1]`. Mark all of them `batchSafe: false`. |
-| `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step, or divides by a value that may be zero (§8.4.3) | Identify the step and both multiplicities. Offer `else`, an optional attribute and, within the same ontology, a mandatory step. Mark all of them `batchSafe: false`. |
+| `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else`, an optional attribute and, within the same ontology, a mandatory step. Mark all of them `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
+| `multiplicity-on-next-line` | warning | The multiplicity of an attribute begins the next line and relation notation follows it (§5.3) | Show both readings. Offer `[1]` on the attribute, which leaves the bracket to the association, and moving the bracket up. Mark both `batchSafe: false`. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x in E` ranges over the values of an expression. |
 | `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. |
 | `unique-restates-multiplicity` | hint | A `unique` constraint, on the classifier that declares it, over a single end with a maximum of one (§2.10.1) | Offer a maximum of one at the opposite end in place of the constraint, `batchSafe: false`. |
@@ -3556,7 +3655,8 @@ mandatory.
 | `invariant-name-duplicate` | error | Two invariants of one classifier share a name across its class body and contexts, or two package or standalone top-level invariants of one ontology do (§2.10) | Both declarations. |
 | `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4) | Explain that the equation cannot determine the order. |
 | `invalid-temporal-literal` | error | Invalid ISO 8601 value for the stated temporal type (§5.4) | Identify the type and offending literal. |
-| `membership-contradicts-definition` | error | Concrete: an asserted membership in a defined type, or in a subtype of one, disagrees with the definition (§2.9) | The entity, the classifier, and the predicate's evaluated values. |
+| `membership-contradicts-definition` | error | Concrete: an asserted membership in a defined type or in a subtype of one, or a membership that a link requires at its end, disagrees with the definition (§§2.8, 2.9) | The entity, the classifier, any requiring link and the predicate's evaluated values. |
+| `endpoint-type-violated` | error | Concrete: a link has an entity at one end that does not instantiate the ordinary type declared there (§2.8) | The link, the end and the types of the entity. |
 | `domain-rests-on-claim` | information | Concrete: a computed membership depends on ordinary supertypes known only from a claim about the defined type or a subtype (§2.9) | The entity, the claim and the supertypes it supplies. |
 | `tuple-contradicts-definition` | error | An association tuple or attribute value disagrees with its definition (§2.9) | The tuple, its sources and the evaluated results. |
 | `definition-flag-not-implied` | hint | A `const` or `addOnly` written on a defined end or attribute that its definition does not imply (§2.11) | The reads that are not immutable or monotone. |
@@ -3570,8 +3670,10 @@ mandatory.
 | `phase-definition-not-intrinsic` | warning | A phase definition reads something relational (§8.7) | The relational reads. Offer `role` (or `roleMixin`), `batchSafe: false`. |
 | `role-definition-intrinsic` | warning | A role definition reads only intrinsic things (§8.7) | Offer `phase` (or `phaseMixin`), `batchSafe: false`. |
 | `historical-definition-can-lapse` | error | A historical role definition can become false again (§8.7) | The non-monotone reads. |
-| `defined-specifics-overlap` | error | Defined specifics of a `disjoint` set can share an instance: proven statically, or found on a population (§8.8) | The two specifics and a witness. |
-| `defined-specifics-incomplete` | error, or warning | Defined specifics of a `complete` set can leave an instance of the general uncovered: an error when proven or found, a warning when only absent values leave the gap (§8.8) | For the warning, offer `[1]` on the attribute. |
+| `defined-specifics-overlap` | error | Static: defined specifics of a `disjoint` set can share an instance (§8.8) | The two specifics and an admissible witness. |
+| `disjointness-violated` | error | Concrete: an instance belongs to several specifics of a `disjoint` set (§8.8) | The generalization set, the instance and its specifics. |
+| `defined-specifics-incomplete` | error, or warning | Static: defined specifics of a `complete` set can leave an instance of the general uncovered. A warning when only absent values leave the gap (§8.8) | For the warning, offer `[1]` on the attribute. |
+| `coverage-violated` | error | Concrete: an instance of the general belongs to no specific of a `complete` set (§8.8) | The generalization set, the instance and the available specifics. |
 | `closure-not-repeatable` | error | A closure step whose result cannot receive the same step again (§4.2) | The step, its source and target types. |
 | `legacy-derived-flag` | warning | The former attribute flag `name: derived Type` (§2.4) | Offer removing the flag, `batchSafe: false`. |
 | `definition-cycle` | error | A cycle remaining after §8.3.1, including auxiliary cycles | Show the original dependency path and, where applicable, the unproved branch or remaining recursive read. |
@@ -3579,7 +3681,8 @@ mandatory.
 | `material-cardinality-ambiguous` | warning | Several compatible paths or no common file order for two same-typed roles. Include inherited and extrinsic-mode paths (§2.7.1–2.7.2) | List the candidates. Offer each expressible candidate definition, `batchSafe: false`. |
 | `material-cardinality-mismatch`, `material-cardinality-weaker`, `material-cardinality-narrower` | error, warning, hint | Existing codes. Written vs derived multiplicity of a material relation (§8.4.1) | As today. |
 | `definition-multiplicity-mismatch`, `definition-multiplicity-weaker`, `definition-multiplicity-narrower` | error, warning, hint | The same three outcomes for every other defined association (§8.4.1) | The derived bound. A tighter bound offered for `-weaker`. |
-| `multiplicity-violated` | error | Concrete: a defined association or attribute breaks a bound | The violated bound and a witness tuple or entity. |
+| `multiplicity-violated` | error | Concrete: an association or attribute breaks a bound, whether defined or ordinary | The violated bound and a witness tuple or entity. |
+| `definition-exceeds-ground` | error | Concrete: an explicit definition admits a pair without a common witness of the named material ground, or a historical role holder without a founding event (§2.7) | The pair or holder and the ground. |
 | `comparative-reads-beyond-ground` | error | A comparative definition reads an end other than through the named aspects (§2.7.4) | The offending navigation and the aspects named. |
 | `comparative-not-supervenient` | error | Concrete: an undefined comparative relation separates two pairs with indiscernible aspects | The two pairs. |
 | `instance-of-redundant` | warning | An `instanceOf` entry is entailed by another entry through specialization (§3.1.1) | Name the entailing entry. Offer to remove the redundant one. |
@@ -3618,11 +3721,12 @@ are relational. For example, `instances` reads other entities.
 
 A set is **monotone** if it can only grow. A predicate is monotone if,
 once true, it stays true. Immutable expressions qualify. Positive paths,
-union and intersection preserve growth. Applying `some` to a growing
-set preserves truth. Negation, `no`, `one`, `iff`, `else`, universal quantification
-over a growing domain and comparisons of mutable values provide no such
-guarantee in general. For example, `one graduations` lapses at the second
-graduation. Treat reads through defined members transitively.
+union and intersection preserve growth. Applying `some` to a growing set
+preserves truth. Negation, `no`, `one`, `implies`, `iff`, `else`, set
+difference, universal quantification over a growing domain and comparisons
+of mutable values provide no such guarantee in general. For example,
+`one graduations` lapses at the second graduation. Treat reads through
+defined members transitively.
 
 After §8.3.1 analyze the equivalent membership expression `U`, including
 the candidate domain, the independent alternative and every witness
@@ -3717,9 +3821,10 @@ Compare predicates over the same candidate domain. For a mixed set,
 include the membership of ordinary specifics in the check. A static
 counterexample must identify an admissible witness, such as an age
 of 16 for overlapping limits of 18 and 21. Use `defined-specifics-overlap`
-or `defined-specifics-incomplete`. Check undecided cases on populations.
-Report an uncovered instance for a `complete` set and a multiply
-classified instance for a `disjoint` set.
+or `defined-specifics-incomplete`. Check undecided cases and ordinary
+specifics on populations. Report `coverage-violated` for an instance that
+a `complete` set leaves uncovered and `disjointness-violated` for one in
+several specifics of a `disjoint` set.
 
 ```tonto
 kind Person {
@@ -3745,7 +3850,7 @@ Written as `some a in ageInYears | a < 18` and `some a in ageInYears | a >= 18`,
 they leave out a person without an age. Warn with
 `defined-specifics-incomplete` when absence is the only potential gap.
 Offer `[1]` if a mandatory age would be appropriate. An actual uncovered
-person is an error.
+person gives `coverage-violated`.
 
 Section 2.13 uses declared completeness even for ordinary specifics.
 Check coverage and any declared disjointness independently of the
@@ -3897,7 +4002,7 @@ checks on the result.
    rules. Include bounds on computed `@instantiation` pairs. For §8.3.1
    recheck the original membership condition against the completed
    relation. For each required individual outside `U`, report the
-   original endpoint violation, identifying the requiring link and
+   original endpoint violation (§2.8), identifying the requiring link and
    the failed candidate restriction or missing qualifying path.
    A failed check cannot authorize further membership or links.
 5. Evaluate class and package invariants on the completed interpretation.
@@ -4060,15 +4165,15 @@ facts from different instants.
 
 In §7.6, each employment or contract identifies a worker at the instant
 it holds, and every worker has at least one of them. The ontology can
-therefore express the equivalence for `Worker`. For `worksFor`, the
+therefore express the equivalence for `Worker`. For `isEmployedBy`, the
 property chain cannot exclude a claimed employer without an employment.
 Check exactness when evaluating each state.
 
-Withhold definitions using negation, `no`, `one`, `all`, `else`, a nested `iff`,
-independent conjuncts,
-counts or comparisons of mutable values under this translation. For
-example, the accumulated graph may contain both a person's childhood
-and adult ages. Check the partition in §8.8 in each state.
+Withhold definitions using negation, `no`, `one`, `all`, `implies`,
+`else`, a nested `iff`, set difference, independent conjuncts, counts or
+comparisons of mutable values under this translation. For example, the
+accumulated graph may contain both a person's childhood and adult ages.
+Check the partition in §8.8 in each state.
 
 ## 10. Satisfiability and entailment
 
@@ -4206,6 +4311,8 @@ models separately from the proposed syntax.
 | A closure ending an axiom, followed by a definition head with `iff`, an equation, a constraint, a `let`, a `context` block or an attribute `name:` | Closure ends the axiom. The next one is separate |
 | `ancestorCount = #parent+` followed by `childCount = #children` in `context OrganizationalUnit` | Two equations. The same for `#(parent+)` |
 | `invariant known: some parent+` followed by `(peers) [*] -- knows -- [*] Person` | Closure ends the invariant. The next member keeps its end name |
+| `age: number` followed on the next line by `[*] -- knows -- [*] Person` | `multiplicity-on-next-line`. The attribute has `[*]` and the source of `knows` has `[1]`. After `age: number [1]` the bracket begins the association |
+| The same two members with an invariant between them, or with an equation on the attribute | The bracket belongs to `knows`. No warning |
 | `some parent + others(u) iff F` in an invariant | One biconditional whose left side tests a union |
 | `context Order { invariant balanced: subtotal + shippingCost = total }` | One invariant over a sum |
 | Type or relation declaration followed directly by `= …` | Syntax error. An equation defines an attribute, or an association through a named end (§2.6.1) |
@@ -4230,7 +4337,7 @@ models separately from the proposed syntax.
 | Candidate outside a defined type's domain satisfies its predicate | Not classified as an instance |
 | Candidate inside the domain satisfies the `iff` predicate | Must instantiate the defined type |
 | Candidate inside the domain fails the predicate | Must not instantiate the defined type |
-| Asserted pair outside a defined relation’s endpoint types | Report the offending pair. No silent filtering |
+| Asserted pair outside a defined relation’s endpoint types | `endpoint-type-violated` with the pair, or `membership-contradicts-definition` if the type at that end is defined. No silent filtering |
 | `.types` includes specialization-entitled membership | Included in interpreted typing |
 | `.instances` includes instances inherited from a subtype | Included in interpreted extension |
 | Poodle, Dog and Animal in §3.2, with or without a redundant declaration | `Poodle.supertypes = {Dog, Animal}` and `Animal.subtypes = {Dog, Poodle}` |
@@ -4250,6 +4357,10 @@ models separately from the proposed syntax.
 | `bike.builtOn` in `context Loan`, with an individual also named `bike` | Reads the end of the loan. `member-hides-declaration` warning. In a relation predicate, which has no receiver, `bike` is the individual |
 | A classifier `Person` and an end named `Person`, in `Person(x)` or `some p: Person \| F` | The classifier in both cases |
 | Comprehension variable named like an import alias | `bound-variable-names-namespace` error |
+| `some Truck: Vehicle \| Truck(t)`, or an auxiliary parameter named `Truck` | `parameter-names-declaration` |
+| `status = closed` in `context Loan`, with a Boolean attribute `closed` and a status literal `closed` | Reads the attribute. `expression-type-mismatch`, with the qualified literal offered. Without the attribute, the literal |
+| `powertrain = electric`, with an individual also named `electric` | The literal |
+| `BatteryElectricVehicle(self) implies batteryCapacityKWh > 0` in `context Vehicle` of §8.2.1 | `navigation-end-unresolved`. Accept `self.batteryCapacityKWh` |
 
 ### 11.2 Grounding, membership and migration
 
@@ -4269,6 +4380,9 @@ models separately from the proposed syntax.
 | `@comparative … derivedFrom Height` without `iff` | No elaboration. Supervenience checked on concrete models |
 | `tallerThan(a, b) iff …` grounded in `Height` but reading an unrelated property | `comparative-reads-beyond-ground` error |
 | Explicit `iff` beside an elaborating `derivedFrom` | The explicit definition replaces the elaboration |
+| `worksFor(e, o) iff o in e.admiredOrganizations` with `derivedFrom Employment`, and a pair without an employment | `definition-exceeds-ground`. Accept the state if each such pair has an employment |
+| `HonorsGraduate` in §2.7.3 with one graduate without honors | Accepted. That person is outside the role |
+| The same role with `iff some awards` and an award holder who never graduated | `definition-exceeds-ground` |
 | Written multiplicity disjoint from the derived one | Error, as `material-cardinality-mismatch` today |
 | Derived multiplicity of `employments.employer` | Composition of the two mediations' bounds |
 | `(instanceOf CarModel, ProductType)` in §3.1.1 | `.types` contains both and CatalogType. CarModel supplies identity |
@@ -4391,7 +4505,11 @@ models separately from the proposed syntax.
 | `E subsets F` for an empty `E`, `E = F` and `E` with a value outside `F` | True, true, false |
 | `a subsets b subsets c` | Syntax error, as for `a = b = c` |
 | `deadline: date = dueOn` with an optional `dueOn` | `mandatory-value-may-be-absent`. Accept `dueOn else startedOn`, and `deadline: date [0..1] = dueOn` |
-| `average: number = total / units`, both mandatory | `mandatory-value-may-be-absent`, since `units` may be zero. Accept `total / 2` |
+| `average: number = total / units`, both mandatory | `definition-multiplicity-narrower`, since `units` may be zero. Report `multiplicity-violated` for zero units. No hint for `total / 2` |
+| The same with an optional `units` | `mandatory-value-may-be-absent` |
+| `average: number = total / #items` with `items` `[1..*]` | Accepted without a hint. With `[*]`, `definition-multiplicity-narrower` |
+| `total / #items > 1` with `items` `[*]` | `operand-may-be-absent`. Prefixing `some items implies` or `#items > 0 implies` is accepted |
+| `mails: string [1..*] = {privateMail, workMail}`, both mandatory | Accepted. The literal supplies one or two values |
 | `late: boolean = some d in dueOn \| d < returnedOn` for a mandatory `late` | Accepted. A formula always supplies a value |
 | `mainEmail: string = { e in emails \| e in verifiedEmails }` | `definition-multiplicity-narrower`. Report `multiplicity-violated` for a person with no verified address, or with two |
 | `runners = legs.runner` with `runners` declared `[1..*]` and `legs` `[*]` | `definition-multiplicity-narrower`. An association keeps the hint |
@@ -4403,6 +4521,7 @@ models separately from the proposed syntax.
 | `cost / units > 3`, both mandatory | `operand-may-be-absent`, since `units` may be zero. Prefixing `units > 0 implies` is accepted |
 | `subtotal + (shippingCost else 0)` with subtotal 10 and no shipping cost | 10 |
 | `subtotal + shippingCost else 0`, `a < b else c`, `some a else b` | Syntax error. Offer parentheses around the default |
+| `late implies waived else onTime`, `closed iff paid else false` | Syntax error. Offer parentheses around the default |
 | `a else b else c` with only `c` present | The value of `c` |
 | `subtotal else 0` with a mandatory subtotal | `presence-test-redundant` |
 | `(a < b) else c` | `expression-type-mismatch` |
@@ -4482,7 +4601,7 @@ models separately from the proposed syntax.
 | `role PopulatedCarModel … iff some instances`, nothing mediates it | Accepted. `role-without-relator` does not apply |
 | `Child iff ageInYears < 18`, `Adult iff ageInYears >= 18`, `disjoint complete`, age mandatory | Proven disjoint and complete |
 | The same with `ageInYears: number [0..1]` | `operand-may-be-absent` for each. With `some a in ageInYears \| …` in both, `defined-specifics-incomplete` (warning). `[1]` offered in both cases |
-| A general with two subkinds in a `disjoint` set without `complete` and an instance of neither subkind | No coverage violation. Adding `complete` requires the instance to belong to a listed subkind |
+| A general with two subkinds in a `disjoint` set without `complete` and an instance of neither subkind | Accepted. Adding `complete` gives `coverage-violated` for that instance |
 | `Child iff ageInYears < 18`, `Minor iff ageInYears < 21`, `disjoint` | `defined-specifics-overlap` |
 | `iff some instances` over `CarModel` with a defined type among its instances | Dependency on that classifier |
 | `late: boolean = some d in dueDate \| d < returnedOn`, optional `dueDate` absent | Singleton containing false |
@@ -4635,7 +4754,7 @@ axioms. Allow the source locations to differ.
 | One specific has only an ordinary redefining relation | No union from that set. The general relation remains ordinary absent another definition |
 | A complete set permits overlap and two applicable ends both yield Ana | One pair for that receiver and Ana |
 | The overlapping ends yield Ana and Bo respectively | `redefinition-violated` even if the union meets the general bound |
-| A receiver falls outside every specific in a declared complete set | Coverage violation even if the general lower bound is zero |
+| A receiver falls outside every specific in a declared complete set | `coverage-violated` even if the general lower bound is zero |
 | A contributing association is defined on its inverse | Reverse pairs before union. Both navigations agree |
 | Two covers qualify in the same round | One union independent of declaration order. Deduplicate pairs and check every redefinition |
 | A contributing relation itself needs a covering union | Select the inner union first. Compute it before the outer union |
@@ -4661,7 +4780,7 @@ independently. Require the same static decision with an empty state.
 | Replace `some mediatedBy` with `no mediatedBy` or `#mediatedBy > 0` | `definition-cycle`. Neither form qualifies for the syntactic rule |
 | Use the general `partners` in the agreement predicate | The association cycle survives factoring out the endpoint. Report `definition-cycle` |
 | An independent disjunct `B` occurs as a filter on the final individual in an otherwise unproved branch | Accept that branch. Test all the others separately |
-| A required individual is outside one declared supertype of the candidate | Report the raw endpoint violation. Preserve the evidence even though the guarded pair is absent |
+| A required individual is outside one declared supertype of the candidate | `membership-contradicts-definition` with the requiring link. Preserve the evidence even though the guarded pair is absent |
 | Only the guard excludes a noncandidate reached by a branch justified by `B` | No tuple for that individual in either navigation, native results or snapshot triples |
 | A membership or mediation claim offers the only support for an unproved branch | The claim cannot discharge the proof. Report `definition-cycle` |
 

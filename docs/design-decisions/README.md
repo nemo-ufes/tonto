@@ -131,6 +131,8 @@ are local to each topic and imply no chronology.
 | REL-33 | [Filters in brackets](relational-language.md#rel-33-filters-in-brackets) | Accepted |
 | REL-34 | [Not in](relational-language.md#rel-34-not-in) | Accepted |
 | REL-35 | [An invariant needs no name](relational-language.md#rel-35-an-invariant-needs-no-name) | Accepted |
+| REL-36 | [A variable cannot take the name of a type](relational-language.md#rel-36-a-variable-cannot-take-the-name-of-a-type) | Accepted |
+| REL-37 | [A multiplicity on the next line](relational-language.md#rel-37-a-multiplicity-on-the-next-line) | Accepted |
 
 ### Instances and identity
 

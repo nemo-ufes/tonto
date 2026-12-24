@@ -145,7 +145,10 @@ parthood alone cannot say that everyone participating in a relay ran a leg.
 
 **Consequence.** Check elaborated and written definitions alike. An
 explicit definition can select participant roles but cannot dispense
-with a required common witness. How to establish dependence on aspect
+with a required common witness. Nor can a historical role admit someone
+without a founding event. `definition-exceeds-ground` reports either case
+on a state. The evaluator preview rejects a predicate beside a ground that
+already supplies a definition. How to establish dependence on aspect
 values alone remains open.
 
 [Grounding](../relational-extension.md#27-grounding-and-elaboration-with-derivedfrom) · [Comparatives](../relational-extension.md#274-comparative-relation) · [Relay](../relational-extension.md#78-who-ran-in-a-relay)
@@ -723,6 +726,18 @@ confirms the member, and a package qualifies the other. A relation
 predicate has no `self`, so its bare names always refer to declarations.
 The evaluator preview already resolved names in this order.
 
+Two later cases follow the same reasoning.
+
+- **Enumeration literals.** In `status = closed`, a Boolean attribute
+  `closed` still wins, and the message offers `LoanStatus.closed`. A
+  literal comes before classifiers and individuals. An individual named
+  `electric` would otherwise break `powertrain = electric`. The preview
+  has no enumerations yet.
+- **Members of a narrower type.** `Truck(self) implies payload > 0` does
+  not find the payload of a truck. The author writes `self.payload`. If the
+  test changed which names are visible, adding it could silently change
+  what another name means. The preview applies this rule.
+
 [Resolving the first segment](../relational-extension.md#resolving-the-first-segment) · [Predicates](../relational-extension.md#35-resolving-a-predicate)
 
 ## REL-29 An operand must be present
@@ -769,6 +784,13 @@ lack, so it is an error. A filter that might leave nothing still gets only
 a hint. Its minimum of zero says that the analysis does not know, and an
 error would leave no way to write an equation that the author knows to be right.
 
+We first made a divisor that may be zero an error in an equation. The same
+objection applies. In `average: number = total / units` no multiplicity can
+say that `units` differs from zero, so only an invented default remained.
+It now gets the hint, and a state with zero units violates the bound. We
+also let `#items` count as nonzero when there are items. An average over
+the items of an order could not be written before.
+
 Inclusion between sets needs no value. A constraint such as
 `staff subsets hospital.employees` is common and correct for a case
 without staff. [REL-31](#rel-31-membership-and-inclusion) separates it
@@ -778,7 +800,9 @@ Equality needs only one side to be present. `currency != "EUR"` is
 therefore accepted and holds without a currency. Requiring both sides would
 be simpler to state and would reject it. We kept the weaker rule because
 `=` compares whole sets everywhere else. The evaluator preview performs
-this check, but does not give the hint `presence-test-redundant`.
+this check, but does not give the hint `presence-test-redundant`. It still
+reports an error for an equation whose divisor may be zero, and does not
+recognize a count as nonzero.
 
 [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [Composing guarantees](../relational-extension.md#827-composing-typing-guarantees) · [REL-12](#rel-12-order-independent-refinement-in-conjunctions)
 
@@ -800,10 +824,16 @@ bare sum, authors need a direct repair. Other languages write `??` or
 They also give the operator a precedence, which readers must remember to
 tell the default of a term from the default of the sum.
 
+The right side of `implies` and `iff` needs the parentheses as well. We
+first allowed a bare default there. `late implies waived else onTime` then
+looked like a condition with two cases. If the loan is not late, that
+reading requires `onTime`, while the formula simply holds.
+
 **Consequence.** `else` works for entities as well as numbers. Its result
 can change when a value is added, so it cannot define a historical role.
 We added no `if … then … else`, for lack of an example that needs one. The
-evaluator preview supports `else`.
+evaluator preview supports `else`. It still accepts a bare default after
+`implies` and `iff`.
 
 [Values and sets](../relational-extension.md#51-values-and-sets) · [Grammar](../relational-extension.md#55-core-grammar)
 
@@ -952,3 +982,51 @@ could be a formula or an unfinished declaration. The constraints of
 Names must still be distinct where they are given.
 
 [Invariants](../relational-extension.md#210-invariants)
+
+## REL-36 A variable cannot take the name of a type
+
+**Accepted** · Extends [REL-25](#rel-25-a-type-definition-has-no-parameter).
+
+**Question.** A variable that denotes a type can be applied like one, as in
+`some s: BikeStyle | s(b)`. What does `Truck(t)` mean in
+`some Truck: Vehicle | Truck(t)`?
+
+**Decision.** Reject the variable. No participant, quantified variable or
+auxiliary parameter can have the name of a visible classifier.
+
+**Reason.** Both readings are legal somewhere. If the variable won, a type
+test copied into the formula would change its meaning. If the type won, a
+name in scope would be ignored. Neither author nor reader gains anything
+from the shared name.
+
+**Consequence.** `parameter-names-declaration` covers every binding. Only a
+participant in a relation head is also kept apart from named individuals,
+because `worksFor(Ana, Acme) iff …` looks like a fact. Elsewhere a variable
+simply hides an individual. The evaluator preview makes this check on
+participants alone and lets other variables win.
+
+[Typing of bindings](../relational-extension.md#62-typing) · [Predicates](../relational-extension.md#35-resolving-a-predicate) · [REL-28](#rel-28-a-bare-name-in-a-context-is-a-member-first)
+
+## REL-37 A multiplicity on the next line
+
+**Accepted**
+
+**Question.** An attribute `age: number` is followed on the next line by
+`[*] -- knows -- [*] Person`. Whose multiplicity is `[*]`?
+
+**Decision.** The attribute's, as in Tonto today. Warn when the bracket
+begins a line and relation notation follows it.
+
+**Reason.** The layout says that the bracket belongs to `knows`, and the
+parser gives it to `age`. The model then allows several ages and exactly
+one person at the source of `knows`. Nothing reported this. Letting the
+line break decide would change what existing models mean.
+
+**Consequence.** `age: number [1]` gives the bracket to the association.
+Moving the bracket up confirms the other reading. The author chooses,
+since either may be meant. An equation or an invariant between the two
+members already separates them. The validator does not give the warning yet.
+The evaluator preview ignores an intervening invariant and gives the
+bracket to the attribute.
+
+[Boundaries](../relational-extension.md#53-postfix-and-infix--and-) · [Filters](#rel-33-filters-in-brackets)
