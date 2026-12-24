@@ -7,7 +7,7 @@ import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nat
 import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
-import { fail, type Definition, type Input, type Location, type StateDiagnostic } from './syntax.js';
+import { fail, type Constraint, type Definition, type Input, type Location, type StateDiagnostic } from './syntax.js';
 import type { Kind, Receiver } from './expressions.js';
 
 export class Slot {
@@ -65,6 +65,7 @@ export class Schema {
     readonly definitions = new Map<string, Definition>();
     readonly historical = new Map<Definition, { slot: Slot; event: string }[]>();
     readonly invariants: Definition[] = [];
+    readonly constraints: { source: Constraint; slots: Slot[] }[] = [];
 
     constructor(model: Model, ontology: Input, state: Input, axioms: Input) {
         for (const input of [ontology, state]) {
@@ -145,6 +146,9 @@ export class Schema {
             } else this.invariants.push(def);
         }
         this.resolveSpecializations();
+        for (const source of [...ontology.constraints, ...axioms.constraints]) {
+            this.constraints.push({ source, slots: this.constrained(source) });
+        }
         for (const slot of this.relations) {
             if (slot.defined) continue;
             // A rigid definition can read the theorems of a completed
@@ -210,6 +214,43 @@ export class Schema {
             if (!next.size) break;
             for (const [general, branches] of next) general.cover = [...branches];
         }
+    }
+
+    private constrained({ at, owner, form, members }: Constraint): Slot[] {
+        this.classifier(at, owner);
+        const slots = members.map((member, i) => {
+            if (members.findIndex(m => m.text === member.text) < i) {
+                fail(member, 'constraint-member-repeated', `${form} names ${member.text} twice.`);
+            }
+            return this.member(member, this.lineage.get(owner)!, member.text);
+        });
+        if (form === 'disjoint') {
+            for (const [i, slot] of slots.entries()) {
+                if (!slot.relation) fail(members[i], 'expression-type-mismatch', `disjoint takes ends. ${slot.owner}.${slot.name} is an attribute.`);
+                const general = slots.find(other => other !== slot && this.narrows(slot, other));
+                if (general) {
+                    fail(members[i], 'disjoint-ends-related',
+                        `Every value of ${slot.name} is one of ${general.name}, so the constraint would leave ${slot.name} empty.`);
+                }
+            }
+        }
+        if (form === 'acyclic') {
+            const [slot] = slots;
+            this.requireRepeatable(members[0], slot);
+            // A subtype can exclude the cycles through its instances even if
+            // the end is required, since the others may still form one.
+            const required = [slot, slot.inverse!].find(s => s.bounds.lower && this.repeatable(s));
+            if (required && slot.owner === owner) {
+                fail(members[0], 'acyclic-end-required', `${required.name ?? `The opposite end of ${slot.name}`} is ${required.label}, ` +
+                    'so without a cycle its links would never end. Allow none, or drop the constraint.');
+            }
+        }
+        return slots;
+    }
+
+    private narrows(specific: Slot, general: Slot): boolean {
+        return [...general.forward.specifics].map(s => general === general.forward ? s : s.inverse!)
+            .some(s => s === specific || this.narrows(specific, s));
     }
 
     private ownedEnd(at: Location, owner: string, name: string): Slot {
@@ -369,9 +410,16 @@ export class Schema {
     }
 
     /** The results of a repeatable step can receive the same step again. */
-    repeatable(slot: Slot): boolean {
+    private repeatable(slot: Slot): boolean {
         const types = this.lineage.get(slot.target);
-        return !!slot.relation && types!.has(slot.owner) && this.slots.filter(s => s.name === slot.name && types!.has(s.owner)).length === 1;
+        if (!slot.relation || !types!.has(slot.owner)) return false;
+        return !slot.name || this.slots.filter(s => s.name === slot.name && types!.has(s.owner)).length === 1;
+    }
+
+    requireRepeatable(at: Location, slot: Slot, advice = ''): void {
+        if (this.repeatable(slot)) return;
+        const why = slot.relation ? `it leads from ${slot.owner} to ${slot.target}` : 'it is an attribute';
+        fail(at, 'closure-not-repeatable', `${slot.owner}.${slot.name} cannot be repeated, since ${why}.${advice}`);
     }
 
     member(at: Location, types: Set<string>, name: string, former?: Set<string>): Slot {

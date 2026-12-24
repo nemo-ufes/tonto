@@ -1,0 +1,27 @@
+ontology surgery
+
+kind Person
+kind Hospital
+
+role CareProvider specializes Person {
+    licenseNumber: number [0..1]
+}
+role Patient specializes Person
+
+relation CareProvider (supervisees) [*] -- reportsTo -- [0..1] (supervisor) CareProvider
+
+relator Supervision {
+    @mediation (supervision) [0..1] -- hasSupervisee -- [1] (const supervisee) CareProvider
+    @mediation [*] -- hasOverseer -- [1] (const overseer) CareProvider
+}
+
+relator StaffAppointment {
+    @mediation [1..*] -- [1] (const provider) CareProvider
+    @mediation [*] -- [1] (const hospital) Hospital
+}
+
+relator SurgicalCase {
+    @mediation [*] -- [1..*] (addOnly staff) CareProvider
+    @mediation [1..*] -- [1] (const patient) Patient
+    @mediation [*] -- [1] (const venue) Hospital
+}

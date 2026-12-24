@@ -203,6 +203,8 @@ publication tools still use the structural language.
   across connectives, in any order.
 - Repeat a step with `+` or `*`, as in `supervisor+`. The step can be an
   ordinary or computed end that leads back to the class it starts from.
+- Constrain the ends and attributes of a class with `unique`, `disjoint`
+  and `acyclic`. Try [the surgery example](../surgery/README.md).
 - An operation on single values needs [operands that are present](../../relational-extension.md#843-operands-that-may-be-absent).
   `operand-may-be-absent` is an error in axioms and a warning in queries.
   `mandatory-value-may-be-absent` reports an attribute equation that may
@@ -214,6 +216,5 @@ and selected multi-level cases. It can infer a unique eligible common
 subtype or ultimate sortal. It does not search for models. Imports,
 relation generalization sets, explicit inverse declarations, unresolved
 recursive definitions, arithmetic, reusable `let`
-declarations and those with parameters, the constraints `unique`,
-`disjoint` and `acyclic`, temporal operators and reasoning over
-incomplete information remain outside its scope.
+declarations and those with parameters, temporal operators and reasoning
+over incomplete information remain outside its scope.

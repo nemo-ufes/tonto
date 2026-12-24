@@ -1175,7 +1175,8 @@ the following answers by their form, without reasoning about formulas.
 | `BinOver` on a relation that could relate an individual to itself | An `acyclic` constraint on either end |
 | `RepRel` on a relator that may be repeated for the same individuals | A `unique` constraint on that relator over mediated ends with a minimum above zero, or the equivalent invariant with `one` |
 
-See [REL-22](design-decisions/relational-language.md#rel-22-unique-disjoint-and-acyclic).
+The [surgery example](examples/surgery/README.md) runs these answers on two
+states. See [REL-22](design-decisions/relational-language.md#rel-22-unique-disjoint-and-acyclic).
 
 ### 2.11 Flags and subsetting on defined members
 

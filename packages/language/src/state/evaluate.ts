@@ -27,6 +27,8 @@ export interface StateResult {
 
 const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 
+const enumerate = (items: string[]) => items.length < 2 ? items.join() : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
 // A variable may have the name of an individual, so mark its paths.
 const variable = (name?: string) => name && name !== 'self' ? '?' + name : 'self';
 
@@ -300,11 +302,7 @@ class Evaluator {
     // Add what further steps reach to the result of the first one (§9.3).
     private repeat(at: Location, subject: Values, name: string, closure: string, result: Values): void {
         const [slot] = subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former));
-        if (!this.schema.repeatable(slot)) {
-            const why = slot.relation ? `it leads from ${slot.owner} to ${slot.target}` : 'it is an attribute';
-            fail(at, 'closure-not-repeatable', `${slot.owner}.${name} cannot be repeated, since ${why}. ` +
-                `For an operation on two values, put a space before "${closure}".`);
-        }
+        this.schema.requireRepeatable(at, slot, ` For an operation on two values, put a space before "${closure}".`);
         for (const x of result.items) for (const y of slot.read(x)) result.items.add(y);
     }
 
@@ -413,7 +411,66 @@ class Evaluator {
                 }
             }
         }
+        for (const { source, slots } of this.schema.constraints) {
+            const { at: { source: file, line, column }, form, members } = source;
+            const instances = this.instances(source.owner);
+            const failures = form === 'unique' ? this.repeated(instances, slots)
+                : form === 'disjoint' ? this.shared(instances, slots) : this.cycles(instances, slots[0]);
+            for (const failure of failures) {
+                issues.push({ source: file, line, column, code: 'invariant-violated',
+                    message: `${form} ${members.map(m => m.text).join(', ')} fails. ${failure}` });
+            }
+        }
         return issues;
+    }
+
+    // Each group of instances with the same values is one failure. An
+    // instance without a value for some member has no combination to share.
+    private *repeated(instances: string[], slots: Slot[]): Generator<string> {
+        const groups = new Map<string, string[]>();
+        for (const x of instances) {
+            const combination = slots.map(slot => [...slot.read(x)].sort());
+            if (combination.some(items => !items.length)) continue;
+            const key = JSON.stringify(combination);
+            groups.set(key, [...groups.get(key) ?? [], x]);
+        }
+        for (const group of groups.values()) {
+            if (group.length < 2) continue;
+            const values = slots.map(slot => `${slot.name} ${[...slot.read(group[0])].join(', ')}`);
+            yield `${enumerate(group)} have the same ${enumerate(values)}.`;
+        }
+    }
+
+    private *shared(instances: string[], slots: Slot[]): Generator<string> {
+        for (const x of instances) {
+            for (const y of new Set(slots.flatMap(slot => [...slot.read(x)]))) {
+                const ends = slots.filter(slot => slot.read(x).has(y)).map(slot => slot.name!);
+                if (ends.length > 1) yield `In ${x}, ${y} is in ${enumerate(ends)}.`;
+            }
+        }
+    }
+
+    // Report a shortest cycle through each instance that no earlier one covers.
+    private *cycles(instances: string[], slot: Slot): Generator<string> {
+        const covered = new Set<string>();
+        for (const start of instances) {
+            if (covered.has(start)) continue;
+            const previous = new Map<string, string>();
+            const queue = [start];
+            for (const x of queue) {
+                for (const y of slot.read(x)) {
+                    if (!previous.has(y)) {
+                        previous.set(y, x);
+                        queue.push(y);
+                    }
+                }
+            }
+            if (!previous.has(start)) continue;
+            const cycle = [start];
+            for (let x = previous.get(start)!; x !== start; x = previous.get(x)!) cycle.unshift(x);
+            for (const x of cycle) covered.add(x);
+            yield `${[start, ...cycle].join(' → ')} is a cycle.`;
+        }
     }
 }
 

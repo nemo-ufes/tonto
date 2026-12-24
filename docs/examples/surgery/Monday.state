@@ -1,0 +1,19 @@
+state Monday of surgery {
+    individual Mercy instanceOf Hospital
+
+    individual Ana instanceOf Person { licenseNumber = 101 }
+    individual Bo instanceOf Person { licenseNumber = 102 }
+    individual Cy instanceOf Person
+    individual Dee instanceOf Person
+
+    individual anaAtMercy instanceOf StaffAppointment { provider = Ana hospital = Mercy }
+    individual boAtMercy instanceOf StaffAppointment { provider = Bo hospital = Mercy }
+    individual cyAtMercy instanceOf StaffAppointment { provider = Cy hospital = Mercy }
+
+    individual anaOverseesBo instanceOf Supervision { supervisee = Bo overseer = Ana }
+    individual boOverseesCy instanceOf Supervision { supervisee = Cy overseer = Bo }
+
+    individual kneeRepair instanceOf SurgicalCase { staff = {Ana, Bo} patient = Dee venue = Mercy }
+    // Bo is a member of the staff in one case and the patient in the other.
+    individual appendectomy instanceOf SurgicalCase { staff = {Ana, Cy} patient = Bo venue = Mercy }
+}

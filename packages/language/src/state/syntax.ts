@@ -44,6 +44,14 @@ export interface Definition {
     body: Expression;
 }
 
+/** `unique a, b`, `disjoint a, b` or `acyclic e` in a class or a context. */
+export interface Constraint {
+    at: Location;
+    owner: string;
+    form: string;
+    members: (Location & { text: string })[];
+}
+
 export type Fact = { at: Location } & (
     | { kind: 'membership'; entity: string; type: string }
     | { kind: 'pair'; name: string; left: string; right: string }
@@ -58,6 +66,7 @@ export interface Input {
     individuals: Token[];
     classifiers: Token[];
     definitions: Definition[];
+    constraints: Constraint[];
     facts: Fact[];
 }
 
@@ -98,7 +107,7 @@ class Reader {
     private readonly projection: string[];
     private index = 0;
     private readonly input: Input = {
-        ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], facts: []
+        ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], facts: []
     };
 
     constructor(source: string, text: string) {
@@ -270,13 +279,17 @@ class Reader {
         return items;
     }
 
-    private domain(): Domain {
-        const at = this.at;
-        const names = this.separated(() => {
+    private names(): Token[] {
+        return this.separated(() => {
             const at = this.at;
             this.name();
             return at;
         });
+    }
+
+    private domain(): Domain {
+        const at = this.at;
+        const names = this.names();
         if (this.take(':')) return { at, names, type: this.name() };
         this.expect('in');
         return { at, names, values: this.expression(sum) };
@@ -383,6 +396,19 @@ class Reader {
         this.omit(at);
     }
 
+    // `acyclic: boolean` declares an attribute and `acyclic = …` defines one.
+    private constraint(owner: string): boolean {
+        const at = this.at, form = at.text;
+        if (!['unique', 'disjoint', 'acyclic'].includes(form) || !identifier.test(this.peek(1))) return false;
+        this.index++;
+        const members = form === 'acyclic' ? [this.at] : this.names();
+        if (form === 'acyclic') this.name();
+        if (form === 'disjoint' && members.length < 2) this.error('"," and another end');
+        this.input.constraints.push({ at, owner, form, members });
+        this.omit(at);
+        return true;
+    }
+
     private equation(owner: string, name: string): void {
         const at = this.at;
         this.expect('=');
@@ -470,6 +496,7 @@ class Reader {
         }
         if (!this.take('{')) return;
         while (!this.take('}')) {
+            if (this.constraint(owner)) continue;
             if (this.peek(1) === ':') {
                 const name = this.name();
                 this.expect(':');
@@ -527,6 +554,7 @@ class Reader {
                     this.expect('{');
                     while (!this.take('}')) {
                         if (this.peek() === 'let') this.reusable();
+                        if (this.constraint(owner)) continue;
                         if (this.peek() === 'invariant') this.invariant(owner);
                         else this.equation(owner, this.name());
                     }

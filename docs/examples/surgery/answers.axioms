@@ -1,0 +1,18 @@
+axioms answers of surgery
+
+context CareProvider {
+    supervisor = supervision.overseer
+
+    unique licenseNumber
+    acyclic supervisor
+}
+
+context StaffAppointment {
+    unique provider, hospital
+}
+
+context SurgicalCase {
+    disjoint staff, patient
+    invariant appointedHere: all s in staff |
+        some a: StaffAppointment | a.provider = s and a.hospital = venue
+}

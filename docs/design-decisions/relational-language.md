@@ -551,7 +551,9 @@ Members are compared as sets. The anti-pattern checks can recognize these answer
 their form. Omitting parentheses keeps the constraints distinct from
 definition heads. Symmetry, transitivity and similar properties get no
 keywords. `supervisor != self` is already short. A way to record that a
-reported situation is intended remains open.
+reported situation is intended remains open. The evaluator preview checks
+all three on a state, as the [surgery example](../examples/surgery/README.md)
+shows. It does not give the hint `unique-restates-multiplicity`.
 
 [Constraints on ends and attributes](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Closure](../relational-extension.md#4-relational-closure-operators) · [REL-19](#rel-19-exactly-one)
 
