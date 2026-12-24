@@ -801,15 +801,11 @@ Inclusion between sets needs no value. A constraint such as
 without staff. [REL-31](#rel-31-membership-and-inclusion) separates it
 from membership, which does need one.
 
-Equality needs only one side to be present. `currency != "EUR"` is
-therefore accepted and holds without a currency. Requiring both sides would
-be simpler to state and would reject it. We kept the weaker rule because
-`=` compares whole sets everywhere else.
-[REL-38](#rel-38-absence-satisfies-an-inequality) warns, and still
-evaluates, when that result is what absence alone produces. The evaluator
-preview performs the presence check and gives these hints and warnings.
-Where each of two conjuncts makes the other redundant, it reports the
-second.
+Equality originally needed only one side to be present, and
+[REL-38](#rel-38-absence-satisfies-an-inequality) warned when absence
+satisfied an inequality. [REL-40](#rel-40-symmetric-presence-for-equality-strict-else-and-empty-inclusion)
+later amended this rule so single-valued `=` and `!=` require both sides
+to be present unless compared with `{}`.
 
 [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [Composing guarantees](../relational-extension.md#827-composing-typing-guarantees) · [REL-12](#rel-12-order-independent-refinement-in-conjunctions)
 
@@ -1037,7 +1033,7 @@ The validator does not give it yet.
 
 ## REL-38 Absence satisfies an inequality
 
-**Accepted** · Extends [REL-29](#rel-29-an-operand-must-be-present).
+**Superseded** by [REL-40](#rel-40-symmetric-presence-for-equality-strict-else-and-empty-inclusion) · Extends [REL-29](#rel-29-an-operand-must-be-present).
 
 **Question.** `currency != "EUR"` is allowed when the currency may be
 absent, because the literal is present. It is true when the currency is
@@ -1109,6 +1105,53 @@ equivalent to the exclusion. The evaluator preview gives these hints, also
 for a query.
 
 [Quantification](../relational-extension.md#6-typed-comprehension-and-quantification) · [REL-27](#rel-27-several-variables-and-fewer-parentheses)
+
+## REL-40 Symmetric presence for equality, strict `else`, and empty inclusion
+
+**Accepted** · Amends [REL-29](#rel-29-an-operand-must-be-present) and [REL-30](#rel-30-a-default-for-an-absent-value); supersedes [REL-38](#rel-38-absence-satisfies-an-inequality).
+
+**Question.** Even after REL-29 and REL-38, optional `[0..1]` values
+behaved asymmetrically across closely related formulas: `currency = "EUR"`
+and `closed = false` silently evaluated to false when absent,
+`currency != "EUR"` evaluated to true with only a warning,
+`age = shoeSize` was an error, and `pets subsets Dog.instances` inside a
+classifier definition silently admitted everyone with no pets. In
+addition, `defaulted ::= prefix ("else" prefix)+` allowed `-a else 0`
+and `#a else 0` without parentheses even though §5.1 stated that `else`
+has no precedence relative to other operators.
+
+**Decision.**
+
+1. **Single-valued `=` and `!=` require both sides to be present** in
+   axioms (`operand-may-be-absent`) whenever both operands have static
+   upper bound at most one and neither is `{}`. Comparisons with `{}`
+   (explicit set tests) and multi-valued set comparisons remain allowed.
+   Queries still warn and evaluate with set semantics.
+2. **`defaulted ::= path ("else" path)+`.** Unary `#` and `-` no longer
+   bind tighter than `else`; write `-(a else 0)` or `a else (-1)` to
+   make grouping explicit.
+3. **Warn with `inclusion-holds-when-empty`** when `E subsets F` inside
+   a type or relation `iff` definition has an unguarded left side that
+   may be empty (`min = 0`), offering `some E and …` and `no E or …`.
+   Invariants remain silent, since vacuous universal inclusion is
+   standard there. So does a definition that needs the inclusion to be
+   false, as in `iff not (E subsets F)`: an empty `E` then admits nothing.
+
+**Reason.** One rule covers `a = "EUR"`, `a != "EUR"`, `not (a = "EUR")`,
+`closed = false`, `closed = true`, and `a = b` instead of leaving silent
+holes or special-case warnings. The warning on `subsets` in definitions
+closes the remaining vacuous-inclusion trap without breaking ordinary
+invariants such as `staff subsets hospital.employees`. Tightening
+`defaulted` matches the stated no-precedence rule.
+
+**Consequence.** Formulas such as `currency = "EUR"`, `currency != "EUR"`,
+`active = true`, and `p.licenseNumber = licenseNumber` require a guard
+(`some currency and …`, `no currency or …`, `all c in currency | …`), a
+default (`currency else …`), or a membership test (`"EUR" in currency`).
+The evaluator preview implements all three parts and removes
+`inequality-holds-when-absent` and the `not (a = b)` rewrite.
+
+[Values and sets](../relational-extension.md#51-values-and-sets) · [Core grammar](../relational-extension.md#55-core-grammar) · [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent)
 
 ## REL-41 Operands with nothing in common
 

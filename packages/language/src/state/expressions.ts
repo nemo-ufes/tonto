@@ -60,13 +60,21 @@ export interface Report {
     readonly notify?: Notify;
     /** The type or relation whose extension is being computed. */
     readonly defines?: string;
+    /** Whether what satisfies the formula is kept out of that extension, as under `not`. */
+    readonly excludes?: boolean;
 }
 
 /** The same report, passing on only findings of one severity. */
 function only(severity: Severity, report: Report, problem: Report = report): Report {
-    const { notify, defines } = report;
+    const { notify, defines, excludes } = report;
     return Object.assign(((...args) => problem(...args)) satisfies Report,
-        { defines, notify: notify && ((...[found, ...rest]: Parameters<Notify>) => { if (found === severity) notify(found, ...rest); }) });
+        { defines, excludes, notify: notify && ((...[found, ...rest]: Parameters<Notify>) => { if (found === severity) notify(found, ...rest); }) });
+}
+
+/** The same report for a formula that counts when it is false. */
+function negated(report: Report): Report {
+    const { notify, defines, excludes } = report;
+    return defines ? Object.assign(((...args) => report(...args)) satisfies Report, { notify, defines, excludes: !excludes }) : report;
 }
 
 /** In an axiom the first problem ends the evaluation. */
@@ -150,16 +158,11 @@ export interface Guarantees { whenTrue: Set<string>; whenFalse: Set<string> }
 const classified = (path: string, type: string) => `${path}: ${type}`;
 const isVariable = (path: string) => !/[.[]/.test(path) && (path === 'self' || path.startsWith('?'));
 
-const either = (a: string, b: string) => [a, b].sort().join(' | ');
 const union = (a: Set<string>, b: Set<string>) => new Set([...a, ...b]);
 
-// One of two formulas holds. What both guarantee is certain, and a pair of
-// separate guarantees leaves at least one of the two values present.
+// One of two formulas holds. Keep only guarantees established by both.
 function alternatives(a: Set<string>, b: Set<string>): Set<string> {
-    const result = new Set([...a].filter(x => b.has(x)));
-    const one = (x: string) => !/[|:]/.test(x);
-    for (const x of a) for (const y of b) if (x !== y && one(x) && one(y)) result.add(either(x, y));
-    return result;
+    return new Set([...a].filter(x => b.has(x)));
 }
 
 /** An expression to be read in the scope where it was written. */
@@ -222,7 +225,7 @@ function call(expr: Expression, scope: Scope): Deferred | undefined {
 
 /** Read paths from `self`, and counts of them, as paths from another entity. */
 export function rebase(paths: Iterable<string>, entity: string): string[] {
-    return [...paths].map(p => p.split(' | ').map(x => x.replace(/^(#?)self(?=[.[:]|$)/, (_, count) => count + entity)).sort().join(' | '));
+    return [...paths].map(p => p.replace(/^(#?)self(?=[.[:]|$)/, (_, count) => count + entity));
 }
 
 /** The paths that have a value wherever this one has: shorter ones, and those with fewer filters. */
@@ -379,10 +382,11 @@ function* assignments(domains: Domain[], scope: Scope, facts: Facts, report: Rep
 
 function quantify(expr: Expression, scope: Scope, facts: Facts, report: Report): boolean {
     const { at, name, domains, args: [body] } = expr;
+    const inner = name === 'no' ? negated(report) : report;
     if (report.notify) checkCombinations(expr, e => pathOf(e, scope), report.notify);
     let met = 0, failed = 0;
     for (const { exists, ...context } of assignments(domains!, scope, facts, report)) {
-        const holds = formula(body.at, evaluate(body, context.scope, context.facts, report), report);
+        const holds = formula(body.at, evaluate(body, context.scope, context.facts, inner), report);
         if (exists && holds) met++;
         else if (exists) failed++;
     }
@@ -516,7 +520,7 @@ const adding = (facts: Facts, further: Iterable<string>): Facts =>
     new Set([...facts, ...[...further].filter(f => !facts.has(f)).flatMap(f => [f, later + f])]);
 
 /** A path as its author could write it. */
-const spoken = (path?: string) => path?.replace(/\?([^\s@]+)@\d+-\d+/g, '$1').replace(/let ([^\s@#]+)[@#][^\]]*/g, '$1').replace(/^self\./, '');
+const spoken = (path?: string) => path?.replace(/\?([^\s@.[]+)(@\d+-\d+)?/g, '$1').replace(/let ([^\s@#]+)[@#][^\]]*/g, '$1').replace(/^self\./, '');
 
 /** `some P`, `no P` or `P else F` where P has a value whatever the state (relational-extension.md, 8.4.3). */
 function checkPresence({ at, op, args: [tested] }: Expression, value: Values, scope: Scope, present: Facts, report: Report): void {
@@ -527,13 +531,15 @@ function checkPresence({ at, op, args: [tested] }: Expression, value: Values, sc
         `${value.given ? `, because ${value.given}` : ''}. ${op === 'else' ? 'The default never applies.' : `The test with "${op}" is always ${op === 'some'}.`}`);
 }
 
-/** Absence is not a value, and it satisfies an inequality (relational-extension.md, 8.4.3). */
-function checkInequality(at: Location, left: Values, right: Values, { notify, defines }: Report): void {
-    const { path, lack } = left.lack ? left : right;
-    if (!notify || !lack || left.lack && right.lack) return;
-    const optional = spoken(path) ?? 'the optional side';
-    notify('warning', at, 'inequality-holds-when-absent', `${path ? optional : 'One side'} may be absent, because ${lack.reason}. The inequality holds then` +
-        `${defines ? `, which adds whatever has no value to ${defines}` : ''}. ` +
+/**
+ * An empty set is included in every set, which adds candidates to a definition
+ * (relational-extension.md, 8.4.3). Under `not` it keeps them out instead.
+ */
+function checkInclusion(at: Location, { path, lack, kind }: Values, { notify, defines, excludes }: Report): void {
+    if (!notify || !defines || excludes || !lack || kind === 'empty') return;
+    const optional = spoken(path) ?? 'E';
+    notify('warning', at, 'inclusion-holds-when-empty', `${path ? optional : 'The left side, E,'} may be empty, because ${lack.reason}. ` +
+        `The inclusion holds then, which adds whatever has no value to ${defines}. ` +
         `Write "some ${optional} and …" to require a value, or "no ${optional} or …" to say that there need not be one.`);
 }
 
@@ -548,7 +554,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const [p, q] = expr.args.map(arg => guarantees(arg, scope));
         const left = op === 'iff' ? [] : op === 'or' ? p.whenFalse : p.whenTrue;
         const right = op === 'iff' ? [] : op === 'and' ? q.whenTrue : q.whenFalse;
-        const a = formula(at, evaluate(expr.args[0], scope, adding(present, right), report), report);
+        const a = formula(at, evaluate(expr.args[0], scope, adding(present, right), op === 'implies' ? negated(report) : report), report);
         const b = formula(at, evaluate(expr.args[1], scope, new Set([...present, ...left]), report), report);
         return op === 'and' ? a && b : op === 'or' ? a || b : op === 'implies' ? !a || b : a === b;
     }
@@ -569,19 +575,11 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const expansion = op === 'atom' ? local : call(expr, scope);
         if (expansion) return evaluate(expansion.body, expansion.scope, present, only('warning', report));
     }
-    // Take negations together. `not (currency != "EUR")` requires a value,
-    // so it is no inequality that an absent one would satisfy.
-    if (op === 'not') {
-        const [negated] = expr.args;
-        if (negated.op === 'not') return formula(at, evaluate(negated.args[0], scope, present, report), report);
-        const opposite = negated.op === '=' ? '!=' : negated.op === '!=' ? '=' : undefined;
-        if (opposite) return evaluate({ ...negated, op: opposite, name: negated.op }, scope, present, report);
-    }
     const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0] : undefined;
     const literal = head && isFree(head, scope) ? scope.literal(at, head.name!, name!) : undefined;
     if (literal) return literal;
     const args = ['=', '!=', 'in'].includes(op) ? operands(expr.args, scope, present, report)
-        : expr.args.map(arg => evaluate(arg, scope, present, report, uniform.includes(op) ? expected : undefined));
+        : expr.args.map(arg => evaluate(arg, scope, present, op === 'not' || op === 'no' ? negated(report) : report, uniform.includes(op) ? expected : undefined));
     if (op === 'atom') {
         if (expr.namespace) scope.outranks(at, expr.namespace);
         return known(classify(expr.namespace ? scope.declared(at, name!) : scope.atom(at, name!, expected), present, scope, at));
@@ -634,7 +632,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     }
     if (['=', '!=', 'in', 'subsets', '&', '-'].includes(op)) {
         const asked = op === 'in' && left.named && right.extension;
-        requireCompatible(at, `"${name ?? op}"`, left.alternatives, right.alternatives, scope, asked);
+        requireCompatible(at, `"${op}"`, left.alternatives, right.alternatives, scope, asked);
         // A type is among those of an entity if the entity instantiates it.
         if (op === 'in' && right.instances) {
             const classified = left.alternatives.map(r => ({ types: r.bases ?? new Set<string>() }));
@@ -657,13 +655,11 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const included = a.every(value => right.items.has(value));
         const equal = included && a.length === b.length;
         // `{}` is written to say that there is no value.
-        const compared = op !== 'subsets' && left.kind !== 'empty' && right.kind !== 'empty' && left.single && right.single;
-        if (compared && left.lack && right.lack && !(left.path && right.path && present.has(either(left.path, right.path)))) {
-            report(at, 'operand-may-be-absent', `Both sides of "${name ?? op}" may be absent, because ${left.lack.reason}` +
-                `${left.lack.reason === right.lack.reason ? '' : ` and ${right.lack.reason}`}. ` +
-                'Two absent values are equal. Add "some … and" to exclude that, or "(no … and no …) or" to include it.');
+        if (op !== 'subsets' && left.kind !== 'empty' && right.kind !== 'empty' && left.single && right.single) {
+            requirePresent(at, `The left side of "${op}"`, left, report);
+            requirePresent(at, `The right side of "${op}"`, right, report);
         }
-        if (compared && op === '!=') checkInequality(at, left, right, report);
+        if (op === 'subsets') checkInclusion(at, left, report);
         return op === 'subsets' ? included : op === '=' ? equal : !equal;
     }
     if (['>', '<', '>=', '<='].includes(op)) {

@@ -301,7 +301,7 @@ class Reader {
     /** A bare default can only be the whole of what is read here. */
     expression(min = 0, whole = !min): Expression {
         const at = this.at, op = this.peek();
-        let left: Expression, formula = false;
+        let left: Expression, formula = false, prefixed = false;
         if (this.take('(')) {
             left = this.expression();
             this.expect(')');
@@ -321,6 +321,7 @@ class Reader {
             formula = true;
             left = { at, op, args: [this.expression(op === 'not' ? comparison : sum)] };
         } else if (this.take('#') || this.take('-')) {
+            prefixed = true;
             left = { at, op, args: [this.expression(prefix)] };
         } else if (this.qualifiedCall()) {
             const name = this.qualifiedName();
@@ -353,9 +354,11 @@ class Reader {
         // `a + b else 0` completes the term or the sum.
         // `late implies waived else onTime` would look like two cases.
         if (whole && this.peek() === 'else' && !formula) {
+            if (prefixed) this.misplacedDefault();
             while (this.peek() === 'else') {
                 const operator = this.at;
                 this.index++;
+                if (['#', '-'].includes(this.peek())) this.misplacedDefault();
                 left = { at: operator, op: 'else', args: [left, this.expression(prefix)] };
             }
             if (precedence.has(this.peek())) this.misplacedDefault();

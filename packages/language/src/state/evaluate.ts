@@ -343,7 +343,7 @@ class Evaluator {
             // make `Borrower(x)` evidence that `x` is present, and two such
             // applications would vouch for each other.
             // Classifications of `self` are left to its declared supertypes.
-            paths = new Set([...paths].filter(p => !p.includes(': ') && !p.split(' | ').includes('self')));
+            paths = new Set([...paths].filter(p => !p.includes(': ') && p !== 'self'));
             this.conditions.set(type, paths);
         }
         return paths;

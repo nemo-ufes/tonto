@@ -181,10 +181,11 @@ describe('quantifiers and comprehensions (relational-extension §6)', () => {
             expect(['expression-type-mismatch', 'expected-classifier'], query).toContain(await code({ queries: [query] }));
         }
         // A binding never changes `self`.
-        const axioms = 'context Provider { invariant ownLicense: some licenseNumber implies one p: Provider | p.licenseNumber = licenseNumber }';
+        const axioms = 'context Provider { invariant ownLicense: some licenseNumber implies one p: Provider | some p.licenseNumber and p.licenseNumber = licenseNumber }';
         expect(await code({ axioms })).toBeUndefined();
         expect(await code({ axioms, state: state.replace('licenseNumber = 3', 'licenseNumber = 1') })).toBe('invariant-violated');
         expect(await code({ axioms: axioms.replace('some licenseNumber implies ', '') })).toBe('operand-may-be-absent');
+        expect(await code({ axioms: axioms.replace('some p.licenseNumber and ', '') })).toBe('operand-may-be-absent');
     });
 
     test('names and types are checked over an empty domain', async () => {
@@ -208,7 +209,7 @@ describe('guarantees across connectives (relational-extension §§8.2.4–8.2.7,
         'all p: Person | (Surgeon(p) or Nurse(p)) implies #p.scores > 1',
         'all c: Case | some c.dueOn implies c.startedOn <= c.dueOn', 'all c: Case | all d in c.dueOn | c.startedOn <= d',
         'all c: Case, l in c.lead | c.lead.operations = l.operations and c.lead.operations > 1', 'all c: Case | one c.lead implies c.lead.operations > 0',
-        'all c: Case | (c.closed else false) iff some c.dueOn', 'all c: Case | c.closed = true iff some c.dueOn',
+        'all c: Case | (c.closed else false) iff some c.dueOn', 'all c: Case | some c.closed and c.closed = true iff some c.dueOn',
         'all c: Case | let late = c.dueOn | some late implies late > 3', 'all c: Case | let due iff some c.dueOn | due implies c.dueOn > 3',
         'all c: Case | let boss = c.lead.supervisor | some c.lead and some boss implies boss in c.staff',
         'all c: Case | let ok iff c.startedOn <= c.dueOn | some c.dueOn implies ok'])('accepts %s', async formula => {
