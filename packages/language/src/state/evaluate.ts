@@ -111,11 +111,12 @@ class Evaluator {
         this.building.add(slot);
         if (slot.predicate) {
             const def = slot.predicate;
+            if (def.end) this.checkEnd(def, def.parameter === 'self' ? slot : slot.inverse!);
             // Check the expression once even if the product is empty.
             const test = (a?: string, b?: string) => {
                 const bindings = new Map([[def.parameter!, this.self(slot.owner, a, def.parameter)],
                     [def.second!, this.self(slot.target, b, def.second)]]);
-                const holds = formula(def.at, this.run(def.body, undefined, undefined, bindings));
+                const holds = formula(def.at, this.run(def.body, bindings.get('self'), undefined, bindings));
                 if (holds && a && b) slot.link(a, b);
             };
             let tested = false;
@@ -149,6 +150,16 @@ class Evaluator {
         }
         this.building.delete(slot);
         this.built.add(slot);
+    }
+
+    // A predicate drops the pairs that the endpoint types exclude. An equation
+    // says that two sets are equal, so its value must have the right type.
+    private checkEnd(def: Definition, end: Slot): void {
+        const value = collection(def.at, this.run(def.end!, this.self(end.owner)));
+        const typed = value.kind === 'entity' && value.alternatives.every(r => r.types.has(end.target));
+        if (value.kind !== 'empty' && !typed) {
+            mismatch(def.at, `${end.owner}.${end.name} requires ${end.target}. Restrict its value, as in "… & ${end.target}.instances".`);
+        }
     }
 
     private self(owner: string, entity?: string, path = 'self', candidate = false): Values {

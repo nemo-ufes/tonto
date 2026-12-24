@@ -131,6 +131,10 @@ export class Schema {
                 const slot = matches[0];
                 if (slot.defined) fail(at, 'duplicate-definition', `${name} already has a definition.`);
                 slot.predicate = def;
+            } else if (def.kind === 'attribute' && owner && !this.slots.some(s => !s.relation && s.name === name && s.owner === owner)) {
+                const slot = this.ownedEnd(at, owner, name);
+                if (slot.defined) fail(at, 'duplicate-definition', `The association of ${owner}.${name} already has a definition.`);
+                slot.forward.predicate = this.endPredicate(def, slot);
             } else if (def.kind === 'attribute') {
                 const slots = this.slots.filter(s => !s.relation && s.name === name && (!owner || s.owner === owner));
                 if (slots.length !== 1) fail(at, 'unresolved-attribute', `Expected one attribute named ${name}.`);
@@ -206,6 +210,27 @@ export class Schema {
             if (!next.size) break;
             for (const [general, branches] of next) general.cover = [...branches];
         }
+    }
+
+    private ownedEnd(at: Location, owner: string, name: string): Slot {
+        const named = this.slots.filter(s => s.name === name);
+        const slot = named.find(s => s.owner === owner);
+        if (slot) return slot;
+        // The end is often looked for in the class at the other side, where
+        // the association is written, or in one that only inherits it.
+        const other = named.find(s => this.lineage.get(owner)!.has(s.owner)) ?? named.find(s => s.target === owner);
+        fail(at, 'definition-target-unresolved', `${owner} declares no attribute or end named ${name}.` +
+            (other ? ` It belongs to ${other.owner}. Write the equation in "context ${other.owner}".` : ''));
+    }
+
+    // `runners = legs.runner` in Relay says what `ranIn(p, r) iff p in
+    // r.legs.runner` does. As that predicate it obeys every rule about
+    // definitions of a relation, including those on endpoint dependencies.
+    private endPredicate(def: Definition, slot: Slot): Definition {
+        const { at, body } = def, value = `a value of ${slot.name}`;
+        const [parameter, second] = slot === slot.forward ? ['self', value] : [value, 'self'];
+        return { ...def, kind: 'relation', name: slot.relation!.name ?? `${slot.owner}.${slot.name}`, parameter, second, end: body,
+            body: { at, op: 'in', args: [{ at, op: 'atom', name: value, args: [] }, body] } };
     }
 
     private *contributors(end: Slot): Generator<Slot> {

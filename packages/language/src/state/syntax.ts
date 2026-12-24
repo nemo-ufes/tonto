@@ -29,6 +29,8 @@ export interface Definition {
     name: string;
     parameter?: string;
     second?: string;
+    /** The value that an equation gives to an end of the owner. */
+    end?: Expression;
     body: Expression;
 }
 
@@ -389,7 +391,11 @@ class Reader {
                 this.bracket('[', ']');
                 if (this.peek() === '=') this.equation(owner, name);
             } else if (this.peek() === 'invariant') this.invariant(owner);
-            else if (identifier.test(this.peek()) && this.peek(1) === '(') {
+            else if (this.peek(1) === '=') {
+                const at = this.at;
+                this.equation(owner, this.name());
+                this.omit(at);
+            } else if (identifier.test(this.peek()) && this.peek(1) === '(') {
                 const at = this.at;
                 this.fact(undefined, owner);
                 this.omit(at);

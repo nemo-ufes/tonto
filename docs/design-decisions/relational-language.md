@@ -585,7 +585,8 @@ class that owns the end can define it, so a subclass that inherits
 `members` cannot redefine it by accident. Ownership of the definition
 follows the association, which lets an ontology define an end it adds to
 an imported class. The value must already have the type at the end. A
-predicate would drop other pairs silently.
+predicate would drop other pairs silently. The evaluator preview accepts
+the equation in a context and in the body of the class.
 
 [Ends](../relational-extension.md#261-defining-an-association-through-an-end) · [Association identity](../relational-extension.md#26-association-identity-and-navigation) · [REL-18](#rel-18-standalone-attribute-equations-require-a-context)
 

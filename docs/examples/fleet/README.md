@@ -171,6 +171,9 @@ publication tools still use the structural language.
   one relator with a distinct mediation to each endpoint.
 - Try [the economic agreement](../exchange/README.md) for binary
   relation definitions, specialization and covering redefinitions.
+  An equation in the context of the class that owns an end defines the
+  same relation, as in `context EconomicAgreement { agreementPartners =
+  pairs.pairPartners }`. Remove the predicate first.
   For a role defined through a computed end, the preview recognizes
   the exchange's positive paths and unions ending in ordinary links
   that require that role. Other forms of the endpoint rule, including

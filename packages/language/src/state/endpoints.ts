@@ -17,6 +17,8 @@ function pathsOf(expr: Expression): Expression[] {
 
 function memberPath(expr: Expression, root: string): string[] {
     if (expr.op === 'atom' && expr.name === root) return [];
+    // An equation for an end reads members of `self` without naming it.
+    if (expr.op === 'atom' && root === 'self') return [expr.name!];
     if (expr.op !== '.' || expr.closure) {
         fail(expr.at, 'definition-cycle', `Expected an independent path from ${root} to the guarded endpoint.`);
     }
