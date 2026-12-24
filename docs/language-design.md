@@ -272,6 +272,14 @@ interpretations. A [complete state](instances-extension.md#21-completeness)
 must respect coverage and exclusion where required. It need not exhibit
 a gap, an overlap or an instance of every type.
 
+Every refinement must [preserve these possibilities](design-decisions/verification.md#ver-09-refinements-preserve-possibility-commitments).
+A modeler's expectation that a
+particular example should be possible has a [different status](design-decisions/verification.md#ver-08-commitments-expectations-and-exploration).
+The [fleet investigation](ontological-commitments.md#what-a-new-declaration-can-change)
+compares an unbounded multiplicity, a declared role and the
+[deferred extension](design-decisions/verification.md#ver-12-explicit-possibility-declarations)
+for explicit possibilities.
+
 **Structural checks.** Reject an overlapping set if every pair of
 specifics is provably disjoint, even with no population. For example,
 two distinct kinds under a category cannot share an instance. With

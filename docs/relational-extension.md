@@ -122,11 +122,25 @@ at multiplicity one. A missing value yields the empty set.
 
 ### 1.2 Interpretation, entailment and evaluation
 
+Distinguish [three uses of a formula](design-decisions/verification.md#ver-08-commitments-expectations-and-exploration).
+An ontological commitment constrains the interpretations admitted by
+the ontology. A verification or validation specification states an
+expected result. An exploratory question asks for a result without
+prescribing it. Only the first contributes axioms. Keep a test's
+additional assumptions local to that test.
+
+Use an [`invariant`](#210-invariants) to impose a condition, with or
+without a name. A [`conjecture`](design-decisions/verification.md#ver-11-conjectures-belong-to-verification)
+states an expected consequence in the verification layer. Keep it
+outside the axiomatization (§2.5). A counterexample refutes the
+conjecture and remains admissible under the ontology.
+
 An interpretation specifies which entities exist, which
 types they instantiate, which pairs stand in each relation and which
-values each attribute has. It satisfies the ontology when all its axioms
-hold together. The stereotypes and change constraints also impose
-commitments across instants (§8.7).
+values each attribute has. Each admissible interpretation must satisfy
+the axioms that apply to it. Possibility commitments constrain the
+family of admissible interpretations (§10). The stereotypes and change
+constraints also impose commitments across instants (§8.7).
 
 Distinguish three judgments. Structural validation checks the
 declarations even without a population. A state check tests one
@@ -4130,6 +4144,20 @@ shared instance. Neither a single population nor one history must
 contain all these witnesses. Rejecting a direct structural contradiction
 requires no general proof procedure.
 
+[Every refinement must preserve each required
+possibility](design-decisions/verification.md#ver-09-refinements-preserve-possibility-commitments).
+For an import, evaluate the requirement under the combined axioms.
+The witness may change. A refinement that excludes every witness for
+even one commitment is inconsistent. A standalone state need not
+exhibit any particular witness.
+
+For example, declaring the role [MultiBikeBorrower](ontological-commitments.md#what-a-new-declaration-can-change)
+requires that it be possible to instantiate it. Limiting everyone to
+one bicycle would make this role impossible in the fleet. The unbounded
+multiplicity alone makes no such commitment. A future
+[`possibility` declaration](ontological-commitments.md#deferred-extension)
+could express the commitment directly. That extension is deferred.
+
 Distinguish a violation in a supplied population from a counterexample
 found by searching possible populations. Report the witnesses and, for
 bounded search, the scope of each domain. Finding no counterexample
@@ -4421,6 +4449,9 @@ models separately from the proposed syntax.
 
 | Test | Expected result |
 |---|---|
+| [Fleet with two bikes on loan to Ana](ontological-commitments.md#an-invariant-or-a-conjecture) and a conjectured limit of one | Valid state in the original fleet. Counterexample to the conjecture |
+| Same limit as a named or unnamed invariant | Both yield `invariant-violated` on that state |
+| Import the fleet with MultiBikeBorrower from §10 and limit everyone to one bicycle | The role becomes impossible to instantiate even though S1 still meets the bound |
 | Claimed total 12 with subtotal 8 and shipping cost 3 | Computed total 11 and `tuple-contradicts-definition` |
 | Claimed total `11.0` with subtotal 8 and shipping cost 3 | Agrees with the computed value. Exactly one total |
 | RDF values `1`, `1.0` and `"01"^^xsd:integer` for one owner's `number [1]` attribute | Cardinality one in both native and SPARQL evaluation. The bound holds. Adding `2` violates it |
@@ -4682,6 +4713,7 @@ sections apply until these questions are resolved.
 
 | Area | Decision needed |
 |---|---|
+| Explicit possibilities (deferred) | How should [`possibility`](ontological-commitments.md#deferred-extension) fit future history and transition axioms? [VER-10](design-decisions/verification.md#ver-10-top-level-possibility-commitments) limits the proposed form to closed formulas at the top level. |
 | Inferring change constraints | Which further proofs of `const` or `addOnly` can a checker recognize for filtered paths and changing candidate domains (§§2.11, 8.7)? Consider [withdrawal of approval](cambridge-properties.md). |
 | Standalone documents | How should a host persist the association with a structural model? A document can name its ontology in a header (§2.5.2). File extensions, discovery and imports made by the document itself are deferred. |
 | **Multi-level modeling — priority follow-up** | Review §11.5 for cases where natures and specialization alone leave a navigation or application undecided. |

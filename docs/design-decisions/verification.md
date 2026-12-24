@@ -189,3 +189,128 @@ extension. A single state's population cannot justify the stronger
 predicate.
 
 [gUFO mapping](../gufo-mapping.md#6-specialization-and-generalization-sets) · [Bicycle experiment](../solver-studies.md#what-the-gufo-export-asserts)
+
+## VER-08 Commitments, expectations and exploration
+
+**Accepted** · Extends [VER-01](#ver-01-separate-the-judgments-a-checker-can-make).
+
+**Question.** If an author asks whether a person can borrow two
+bicycles, does a negative answer invalidate the ontology?
+
+**Decision.** Distinguish three uses of the language.
+
+| Use | Effect |
+|---|---|
+| Ontological commitments | Declarations, definitions, facts and invariants constrain what the ontology admits. Some structural rules also require possibilities. |
+| Verification and validation specifications | State what should follow, what cases should be admitted or excluded, or what a supplied example should yield. A failed expectation calls for review. |
+| Exploratory reasoning services | Ask for consequences, examples, explanations, redundancies or differences between versions without prescribing an answer. |
+
+**Reason.** A maximum of one bicycle conflicts with a requirement
+that borrowing two must remain possible. If that possibility was
+only expected, the maximum may reveal a modeling error or an
+outdated expectation. An exploratory question need imply neither.
+
+**Consequence.** Only commitments enter the ontology. Keep the
+conclusion under test out of the premises. When checking redundancy,
+ask whether the other axioms suffice. Keep assumptions of a particular
+test local to it. Report the scope and evidence for each result.
+
+[VER-11](#ver-11-conjectures-belong-to-verification) names the declaration
+for an expected consequence. [VER-09](#ver-09-refinements-preserve-possibility-commitments)
+settles the force of a possibility.
+
+[Investigation](../ontological-commitments.md) · [Existing possibility requirements](../language-design.md#possibility-and-the-defaults) · [Satisfiability and entailment](../relational-extension.md#10-satisfiability-and-entailment)
+
+## VER-09 Refinements preserve possibility commitments
+
+**Accepted** · Extends [VER-08](#ver-08-commitments-expectations-and-exploration).
+
+**Question.** If a lending ontology requires that someone can borrow
+several bicycles at once, does a witness in the original ontology
+suffice when an importing ontology limits everyone to one?
+
+**Decision.** A possibility required by the ontology is a commitment. Every
+refinement must preserve it. An importing ontology must admit a witness
+under the combined axioms, including any further restrictions it adds.
+
+**Reason.** An unbounded maximum alone leaves room to impose a maximum
+of one. The explicit commitment rules out that refinement. A maximum
+of two can still preserve the possibility even if it excludes the
+original example of someone borrowing three.
+
+**Consequence.** Losing the last possible witness makes the refinement
+inconsistent. A particular state can still have no loans. An expectation
+about the base ontology alone belongs in a validation specification.
+[VER-10](#ver-10-top-level-possibility-commitments) settles the initial
+scope of an explicit declaration. [VER-12](#ver-12-explicit-possibility-declarations)
+defers that extension.
+
+[Refinement test](../ontological-commitments.md#the-refinement-test) · [Modal verification](../relational-extension.md#10-satisfiability-and-entailment) · [MLT-06](multi-level-modeling.md#mlt-06-multiplicity-bounds-can-be-strengthened)
+
+## VER-10 Top-level possibility commitments
+
+**Accepted** · Extends [VER-09](#ver-09-refinements-preserve-possibility-commitments).
+
+**Question.** Can an author require a possibility for each instance
+in a `context`, or only for a whole population?
+
+**Decision.** When [explicit possibilities](#ver-12-explicit-possibility-declarations)
+are introduced, initially allow only top-level declarations
+with closed formulas. Bind all variables inside the formula. Defer
+contextual possibilities.
+
+**Reason.** One alternative where everyone borrows several bikes
+answers a different question from whether each person here could
+borrow several. The latter requires identifying each current person
+in an alternative, which might differ from person to person.
+
+**Consequence.** Quantifiers range over the witness population.
+There is no implicit `self`. Revisit contexts when identity and
+existence across alternatives are settled.
+
+[Scope examples](../ontological-commitments.md#the-scope-of-a-possibility) · [Relational semantics](../relational-extension.md#10-satisfiability-and-entailment)
+
+## VER-11 Conjectures belong to verification
+
+**Accepted** · Extends [VER-08](#ver-08-commitments-expectations-and-exploration).
+
+**Question.** Does a claim that each person borrows at most one bicycle
+constrain the fleet or ask whether the fleet already entails the limit?
+
+**Decision.** Use `invariant` to impose the condition. Its name is
+optional. Use `conjecture` in the verification layer to state an
+expected consequence. Check it against the ontology without adding
+it to the premises.
+
+**Reason.** Ana borrowing two bikes refutes the conjecture in the
+original fleet. Adding the claim as an invariant would exclude that
+very counterexample.
+
+**Consequence.** A refuted conjecture leaves the ontology and its
+admissible states unchanged. A state satisfying the formula alone
+cannot establish entailment.
+
+[Invariant names](relational-language.md#rel-35-an-invariant-needs-no-name) · [Fleet example](../ontological-commitments.md#an-invariant-or-a-conjecture)
+
+## VER-12 Explicit possibility declarations
+
+**Deferred**
+
+**Question.** Should the current language include a declaration that
+requires a witness for an arbitrary closed formula?
+
+**Decision.** Defer `possibility` as an extension of the ontology
+language. Existing structural commitments to possible instantiation,
+gaps and overlaps remain in force.
+
+**Reason.** An invariant and a conjecture suffice to distinguish
+imposing a condition from testing whether it follows. Requiring a
+possible witness is a separate capability. Its syntax can await
+the design of axioms over histories and transitions.
+
+**Consequence.** Keep the refinement rule of [VER-09](#ver-09-refinements-preserve-possibility-commitments)
+and the initial scope of [VER-10](#ver-10-top-level-possibility-commitments)
+for the deferred extension. A validation expectation adds no such
+commitment.
+
+[Deferred extension](../ontological-commitments.md#deferred-extension) · [Structural commitments](../language-design.md#possibility-and-the-defaults)

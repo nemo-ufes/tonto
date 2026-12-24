@@ -60,6 +60,7 @@ with positive and negative tests.
 
 | Question | Case a proposed answer must explain |
 |---|---|
+| How would a contextual possibility identify the same individual across alternatives? | Could each current employee exist without that role? Contextual possibilities are deferred under [VER-10](verification.md#ver-10-top-level-possibility-commitments). |
 | How should temporal MLT relate possible instantiation, current extensions and classifier lifetimes? | An unused car model can exist. A third mutually exclusive style under an exhaustive partition can never have an instance. See [MLT-04](multi-level-modeling.md#mlt-04-empty-now-versus-impossible-to-instantiate) and [TIME-09](temporal-semantics.md#time-09-types-are-created-and-persist). |
 | Which structural and modal commitments admit useful complete checks? | A zero lower bound permits one value, yet a matching complete generalization set can make the declaration invalid. Explore how [MLT-07](multi-level-modeling.md#mlt-07-when-a-categorizer-is-exhaustive) interacts with [open-ended classification](verification.md#ver-02-general-proofs-of-necessary-coverage). |
 | Should the language offer a separate way to name an extrinsic classification of abstract individuals? | A curriculum can drop a theorem. [TIME-16](temporal-semantics.md#time-16-abstract-individuals-do-not-play-roles) excludes `role` and `roleMixin`. The [association](../examples/classification/README.md#what-makes-a-theorem-featured) already answers the current question. |
@@ -202,3 +203,8 @@ are local to each topic and imply no chronology.
 | VER-05 | [Preserve exactness across representations](verification.md#ver-05-preserve-exactness-across-representations) | Accepted |
 | VER-06 | [Keep history checking independent of the simulator](verification.md#ver-06-keep-history-checking-independent-of-the-simulator) | Accepted |
 | VER-07 | [When the gUFO export asserts partitioning](verification.md#ver-07-when-the-gufo-export-asserts-partitioning) | Accepted |
+| VER-08 | [Commitments, expectations and exploration](verification.md#ver-08-commitments-expectations-and-exploration) | Accepted |
+| VER-09 | [Refinements preserve possibility commitments](verification.md#ver-09-refinements-preserve-possibility-commitments) | Accepted |
+| VER-10 | [Top-level possibility commitments](verification.md#ver-10-top-level-possibility-commitments) | Accepted |
+| VER-11 | [Conjectures belong to verification](verification.md#ver-11-conjectures-belong-to-verification) | Accepted |
+| VER-12 | [Explicit possibility declarations](verification.md#ver-12-explicit-possibility-declarations) | Deferred |
