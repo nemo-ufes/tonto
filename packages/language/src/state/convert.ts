@@ -1,0 +1,367 @@
+import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
+import * as ast from '../generated-axioms/ast.js';
+import { STEREOTYPES } from '../validation/stereotype-model.js';
+import { emptyInput, fail, type Auxiliary, type Definition, type Domain, type Expression, type Fact, type Helpers, type Input,
+    type Location, type Name, type Parameter } from './syntax.js';
+import { readTemporal, type Temporal } from './temporal.js';
+
+const examples = { date: 'a date such as "2026-02-28"', time: 'a time such as "14:30:00"',
+    datetime: 'a date and time such as "2026-02-28T14:30:00Z"' };
+
+const { findNodeForKeyword, findNodeForProperty, findNodesForProperty } = GrammarUtils;
+
+/** A relation with one of these names is defined under its source. A reader would otherwise take the head for something else. */
+const beginAxioms = ['invariant', 'context', 'let', 'individual'];
+
+/** One segment of a dotted name, or the segments that name a declaration of a package or an import. */
+interface Segment { at: Location; text: string; qualified: boolean; node: CstNode }
+
+/** What is read as one operand, so that a default beside it has a single reading. */
+const isOperand = (node: ast.Expression) => ast.isGrouping(node) || ast.isNavigation(node) || ast.isFilteredPath(node) ||
+    ast.isApplication(node) || ast.isNameReference(node) || ast.isSelfReference(node) || ast.isComprehension(node) || ast.isSetExpression(node) ||
+    ast.isStringLiteral(node) || ast.isNumberLiteral(node) || ast.isBooleanLiteral(node) || ast.isTemporalLiteral(node);
+
+/**
+ * Turns the parsed document into what the evaluator reads. The grammar admits
+ * a few things that have two readings, or that belong elsewhere, so that they
+ * can be refused here in words.
+ */
+export class Converter {
+    private readonly input = emptyInput();
+    private helpers: Helpers = { document: [] };
+
+    constructor(private readonly source: string, private readonly names: ReadonlyMap<string, string> = new Map()) {
+        this.input.helpers.push(this.helpers);
+    }
+
+    private at(node: CstNode | undefined): Location {
+        const { line, character } = node!.range.start;
+        return { source: this.source, line: line + 1, column: character + 1 };
+    }
+
+    private property<N extends AstNode>(node: N, name: keyof N & string, index?: number): Location {
+        return this.at(findNodeForProperty(node.$cstNode, name, index));
+    }
+
+    private keyword(node: AstNode, word: string): Location {
+        return this.at(findNodeForKeyword(node.$cstNode, word));
+    }
+
+    private name(node: AstNode & { name?: string }): Name {
+        return { ...this.property(node, 'name'), text: node.name! };
+    }
+
+    /**
+     * Only the names of packages and imports tell a qualification from a
+     * navigation, so the longest known one is taken and every other dot stays.
+     */
+    private qualify(segments: Segment[]): Segment[] {
+        let path = segments[0].text, count = 0, name: string | undefined;
+        for (let i = 1; i < segments.length; i++) {
+            path += '.' + segments[i].text;
+            const found = this.names.get(path);
+            if (found) [name, count] = [found, i];
+        }
+        return name === undefined ? segments : [{ ...segments[0], text: name, qualified: true, node: segments[count].node }, ...segments.slice(count + 1)];
+    }
+
+    private segments(name: ast.DottedName): Segment[] {
+        const nodes = findNodesForProperty(name.$cstNode, 'segments');
+        return this.qualify(name.segments.map((text, i) => ({ at: this.at(nodes[i]), text, qualified: false, node: nodes[i] })));
+    }
+
+    /** The whole name as one. If it names nothing, whoever looks it up says so. */
+    private dotted(name: ast.DottedName): Name {
+        const segments = this.segments(name);
+        return { ...segments[0].at, text: segments.map(s => s.text).join('.') };
+    }
+
+    // Canonical spellings keep identifiers, quoted strings and numbers
+    // distinct, and make decimal equality independent of floating point.
+    private literal(node: ast.StringLiteral | ast.BooleanLiteral | ast.TemporalLiteral | ast.NumberLiteral): string {
+        if (ast.isBooleanLiteral(node)) return node.value;
+        if (ast.isStringLiteral(node)) return JSON.stringify(node.value);
+        if (ast.isTemporalLiteral(node)) {
+            const datatype = node.datatype as Temporal;
+            return readTemporal(datatype, node.value) ??
+                fail(this.at(node.$cstNode), 'invalid-temporal-literal', `"${node.value}" is no ${datatype}. Write ${examples[datatype]}.`);
+        }
+        const [integer, fraction = ''] = node.value.split('.');
+        const digits = fraction.replace(/0+$/, '');
+        const value = integer.replace(/^0+(?=\d)/, '') + (digits ? '.' + digits : '');
+        return node.negative && value !== '0' ? '-' + value : value;
+    }
+
+    private value(node: ast.GroundValue): string {
+        return ast.isDottedName(node) ? this.dotted(node).text : this.literal(node);
+    }
+
+    expression(node: ast.Expression): Expression {
+        const at = this.at(node.$cstNode);
+        if (ast.isGrouping(node)) return this.expression(node.expression);
+        if (ast.isDefaultedValue(node)) return this.defaulted(node);
+        if (ast.isBinaryExpression(node)) {
+            const { left, right, operator, negated } = node;
+            const at = this.property(node, negated ? 'negated' : 'operator');
+            const result: Expression = { at, op: operator, args: [this.expression(left), this.expression(right)] };
+            if (operator === 'iff' && ast.isBinaryExpression(left) && left.operator === 'iff') this.chained(node);
+            // `x not in E` is `not (x in E)`.
+            return negated ? { at, op: 'not', args: [result] } : result;
+        }
+        if (ast.isNegation(node)) return { at, op: 'not', args: [this.expression(node.operand)] };
+        if (ast.isSetTest(node)) return { at, op: node.quantifier, args: [this.expression(node.operand)] };
+        if (ast.isPrefixExpression(node)) return { at, op: node.operator, args: [this.expression(node.operand)] };
+        if (ast.isQuantifiedFormula(node)) {
+            return { at, op: 'quantifier', name: node.quantifier, domains: node.domains.map(d => this.domain(d)), args: [this.expression(node.body)] };
+        }
+        if (ast.isLocalAuxiliary(node)) {
+            const { name, parameters, formula, body } = this.auxiliary(node.auxiliary);
+            return { at, op: formula ? 'let iff' : 'let', name, parameters, args: [body, this.expression(node.body)] };
+        }
+        if (ast.isComprehension(node)) {
+            return { at, op: 'comprehension', domains: [this.domain(node.domain)], args: [this.expression(node.condition)] };
+        }
+        if (ast.isSetExpression(node)) return { at, op: 'set', args: node.elements.map(e => this.expression(e)) };
+        if (ast.isFilteredPath(node)) {
+            const { text, ...step } = this.dotted(node.predicate);
+            if (node.closure) {
+                fail(step, 'syntax-error', 'Only a step can be repeated, and a filter is not one. Put "+" or "*" after the name of the end.');
+            }
+            return { at: step, op: 'filter', name: text, args: [this.expression(node.receiver)] };
+        }
+        if (ast.isApplication(node)) return this.application(node);
+        if (ast.isNavigation(node) || ast.isNameReference(node)) return this.path(node);
+        if (ast.isSelfReference(node)) {
+            const self: Expression = { at, op: 'atom', name: 'self', args: [] };
+            return node.closure ? { at, op: '.', name: 'self', closure: closure(node.closure), args: [self] } : self;
+        }
+        return { at, op: 'atom', name: this.literal(node as ast.StringLiteral), args: [] };
+    }
+
+    /** The names at the start of a path, up to the first repeated step. */
+    private leading(node: ast.Expression): { segments: Segment[]; closure?: string } | undefined {
+        if (ast.isNameReference(node)) {
+            const name = findNodeForProperty(node.$cstNode, 'name')!;
+            return { segments: [{ at: this.at(name), text: node.name, qualified: false, node: name }], closure: node.closure };
+        }
+        if (!ast.isNavigation(node)) return undefined;
+        const before = this.leading(node.receiver);
+        if (!before || before.closure) return undefined;
+        const member = findNodeForProperty(node.$cstNode, 'member')!;
+        before.segments.push({ at: this.at(member), text: node.member, qualified: false, node: member });
+        return { ...before, closure: node.closure };
+    }
+
+    private path(node: ast.Navigation | ast.NameReference): Expression {
+        const names = this.leading(node);
+        if (!names) {
+            const { receiver, member, closure: repeated } = node as ast.Navigation;
+            return { at: this.property(node as ast.Navigation, 'member'), op: '.', name: member, closure: closure(repeated), args: [this.expression(receiver)] };
+        }
+        const [head, ...steps] = this.qualify(names.segments);
+        const last = closure(names.closure);
+        const { at, text: name } = head;
+        const namespace = head.qualified ? names.segments[0].text : undefined;
+        // Only a step can be repeated, so `parent+` is `self.parent+`.
+        let result: Expression = last && !steps.length ? { at, op: '.', name, closure: last, args: [{ at, op: 'atom', name: 'self', args: [] }] }
+            : { at, op: 'atom', name, args: [], namespace };
+        for (const [i, { at, text }] of steps.entries()) {
+            result = { at, op: '.', name: text, closure: i === steps.length - 1 ? last : undefined, args: [result] };
+        }
+        return result;
+    }
+
+    private application(node: ast.Application): Expression {
+        const callee = this.leading(node.callee);
+        if (!callee || callee.closure) {
+            fail(this.keyword(node, '('), 'syntax-error', 'Only the name of a type, a relation or a "let" takes arguments, as in "Person(x)".');
+        }
+        const segments = this.qualify(callee.segments);
+        return { at: segments[0].at, op: 'predicate', name: segments.map(s => s.text).join('.'), args: node.arguments.map(a => this.expression(a)) };
+    }
+
+    private domain({ variables, type, values }: ast.Domain): Domain {
+        const names = variables.map(v => this.name(v)), at = this.at(variables[0].$cstNode);
+        return type ? { at, names, type: this.dotted(type).text } : { at, names, values: this.expression(values!) };
+    }
+
+    /**
+     * A default has no precedence relative to other operators: it is a whole
+     * expression or it is in parentheses, so nobody has to remember whether
+     * `a + b else 0` completes the term or the sum.
+     */
+    private defaulted(node: ast.DefaultedValue): Expression {
+        const { left, right } = node, at = this.keyword(node, 'else');
+        const misplaced = (at: Location): never => fail(at, 'syntax-error',
+            'Put the default in parentheses, as in "(dueOn else startedOn)", to show what it applies to.');
+        if (!ast.isDefaultedValue(left) && !isOperand(left)) misplaced(at);
+        if (!isOperand(right)) misplaced(ast.isBinaryExpression(right) ? this.property(right, 'operator') : this.at(right.$cstNode));
+        return { at, op: 'else', args: [this.expression(left), this.expression(right)] };
+    }
+
+    /** The condition of a definition, whose own `iff` is the first of any chain. */
+    private condition(node: ast.Expression): Expression {
+        if (ast.isBinaryExpression(node) && node.operator === 'iff') this.chained(node);
+        return this.expression(node);
+    }
+
+    // Readers could take `A iff B iff C` to say that all three agree, though
+    // either grouping also holds when just one of them is true.
+    private chained(node: ast.BinaryExpression): never {
+        fail(this.property(node, 'operator'), 'syntax-error', 'Put one "iff" in parentheses. A chain of them has two readings.');
+    }
+
+    private auxiliary(node: ast.Auxiliary): Auxiliary {
+        const formula = node.operator === 'iff';
+        const parameters = node.parameters.map((p): Parameter => ({ name: this.name(p), type: this.dotted(p.type).text }));
+        return { at: this.at(node.$cstNode), name: node.name, parameters: parameters.length ? parameters : undefined, formula,
+            body: formula ? this.condition(node.body) : this.expression(node.body) };
+    }
+
+    private define(definition: Definition): void {
+        this.input.definitions.push({ ...definition, helpers: this.helpers });
+    }
+
+    private invariant(node: ast.Invariant, owner?: string): void {
+        // The message of an invariant without a name quotes its formula, on one line and without comments.
+        const written = () => {
+            const tokens = CstUtils.flattenCst(node.formula.$cstNode!).filter(t => !t.hidden).toArray();
+            return tokens.map(({ text, offset }, i) => (i && tokens[i - 1].end < offset ? ' ' : '') + text).join('');
+        };
+        this.define({ at: this.at(node.$cstNode), kind: 'invariant', owner, unnamed: !node.name, name: node.name ?? `Invariant "${written()}"`,
+            body: this.expression(node.formula) });
+    }
+
+    private constraint(node: ast.Constraint, owner: string): void {
+        const { form } = node, members = node.members.map(m => this.name(m)), at = this.at(node.$cstNode);
+        if (form === 'acyclic' && members.length > 1) fail(members[1], 'syntax-error', 'Write one "acyclic" for each end.');
+        if (form === 'disjoint' && members.length < 2) fail(at, 'syntax-error', `Name the ends that have nothing in common, as in "disjoint ${members[0].text}, …".`);
+        this.input.constraints.push({ at, owner, form, members });
+    }
+
+    private context(node: ast.Context): void {
+        const owner = this.dotted(node.type).text, outer = this.helpers;
+        this.helpers = { document: outer.document, block: { owner, auxiliaries: [] } };
+        this.input.helpers.push(this.helpers);
+        for (const item of node.items) {
+            if (ast.isInvariant(item)) this.invariant(item, owner);
+            else if (ast.isConstraint(item)) this.constraint(item, owner);
+            else if (ast.isAuxiliary(item)) this.helpers.block!.auxiliaries.push(this.auxiliary(item));
+            else {
+                const at = this.at(item.$cstNode);
+                if (item.member === 'invariant') {
+                    fail(at, 'syntax-error', `"invariant" begins an invariant here. Define the association by a predicate, as in "${owner}.r(x, y) iff …".`);
+                }
+                this.define({ at, kind: 'attribute', owner, name: item.member, body: this.expression(item.value) });
+            }
+        }
+        this.helpers = outer;
+    }
+
+    private relation({ head, condition }: ast.RelationDefinition): void {
+        const { text: name, ...at } = this.dotted(head.predicate);
+        if (beginAxioms.includes(name)) {
+            fail(at, 'syntax-error', `"${name}" begins an axiom here. Qualify the relation by its source, as in "Person.${name}(x, y) iff …".`);
+        }
+        const participants = head.arguments.map(a => this.dotted(a));
+        const [left, right] = participants;
+        if (!right) fail(at, 'syntax-error', `A type definition has no parameter. Write "${name} iff …"${instead(left)}.`);
+        if (left.text === right.text) fail(at, 'relation-participant-repeated', 'Use distinct names for the two participants.');
+        this.define({ at, kind: 'relation', name, parameter: left.text, second: right.text, participants, body: this.condition(condition) });
+    }
+
+    private fact(node: ast.Fact, local?: string): void {
+        const at = this.at(node.$cstNode);
+        if (ast.isClaim(node)) {
+            const name = this.dotted(node.predicate).text, [left, right] = node.arguments.map(a => this.dotted(a).text);
+            this.input.facts.push(right === undefined ? { at, kind: 'membership', type: name, entity: left } : { at, kind: 'pair', name, left, right });
+            return;
+        }
+        const slot = this.segments(node.slot), names = local ? [local] : [];
+        if (names.length + slot.length !== 2) {
+            const { text } = slot[0];
+            if (!local && ast.isValueFact(node) && ast.isAxiomatization(node.$container)) {
+                fail(at, 'syntax-error', `This equation needs the context of a type. Write "context … { ${text} = … }".`);
+            }
+            fail(slot[0].at, 'syntax-error', local ? `Write a fact about ${local} without its name, as in "${slot.at(-1)!.text} = …".`
+                : `A fact names one entity and one of its members, as in "${slot.length > 1 ? `${text}.${slot[1].text}` : `Ana.${text}`} = …".`);
+        }
+        const [entity, member] = [...names, ...slot.map(s => s.text)];
+        const values = ast.isValueFact(node) ? node.values : ast.isMemberFact(node) ? [node.value] : [];
+        const fact: Fact = { at, kind: 'slot', entity, member, values: values.map(v => this.value(v)), exact: !ast.isMemberFact(node) };
+        this.input.facts.push(fact);
+    }
+
+    private individual(node: ast.Individual): void {
+        const name = this.name(node), entity = name.text;
+        this.input.individuals.push(name);
+        this.classify(entity, node.types);
+        for (const fact of node.facts) this.fact(fact, entity);
+    }
+
+    private classify(entity: string, types: ast.DottedName[], asserted = 0): void {
+        if (!types.length) return;
+        const entry = types.map(t => this.dotted(t));
+        this.input.entries.push(entry);
+        for (const at of entry.slice(asserted)) this.input.facts.push({ at, kind: 'membership', entity, type: at.text });
+    }
+
+    axioms(node: ast.Axiomatization): Input {
+        if (node.name) {
+            this.input.header = this.at(node.$cstNode);
+            this.input.ontology = node.ontology!;
+        }
+        for (const statement of node.statements) {
+            if (ast.isTypeDefinition(statement)) {
+                const { text: name, ...at } = this.dotted(statement.target);
+                this.define({ at, kind: 'type', name, body: this.condition(statement.condition) });
+            } else if (ast.isRelationDefinition(statement)) this.relation(statement);
+            else if (ast.isParameterizedEquation(statement)) {
+                const { predicate, arguments: [argument] } = statement.head, name = this.dotted(predicate);
+                fail(name, 'syntax-error', 'An attribute equation needs the context of the class that declares it. ' +
+                    `Write "context … { ${name.text} = … }"${instead(this.dotted(argument))}.`);
+            } else if (ast.isInvariant(statement)) this.invariant(statement);
+            else if (ast.isContext(statement)) this.context(statement);
+            else if (ast.isAuxiliary(statement)) this.helpers.document.push(this.auxiliary(statement));
+            else if (ast.isConstraint(statement)) {
+                fail(this.at(statement.$cstNode), 'syntax-error', `This constraint needs the context of a type. Write "context … { ${statement.form} … }".`);
+            } else if (ast.isIndividual(statement)) this.individual(statement);
+            else this.fact(statement);
+        }
+        return this.input;
+    }
+
+    state(node: ast.StateDescription): Input {
+        this.input.ontology = node.ontology;
+        const text = node.$cstNode!.root.fullText;
+        const kept = text.replace(/[^\r\n]/g, ' ').split('');
+        for (const item of node.items) {
+            if (!ast.isStateType(item)) {
+                if (ast.isIndividual(item)) this.individual(item);
+                else this.fact(item);
+                continue;
+            }
+            if (!Object.hasOwn(STEREOTYPES, item.stereotype)) {
+                fail(this.at(item.$cstNode), 'syntax-error', `"${item.stereotype}" is no stereotype. Declare a type as in "subkind ${item.name} specializes …", ` +
+                    `or an individual as in "individual ${item.name} instanceOf …".`);
+            }
+            const name = this.name(item);
+            this.input.classifiers.push(name);
+            // Tonto takes one type here. The others have the same meaning as separate facts.
+            this.classify(name.text, item.types, 1);
+            const { offset, end } = item.$cstNode!;
+            for (let i = offset; i < end; i++) kept[i] = text[i];
+            if (item.types.length > 1) {
+                const first = item.types[0].$cstNode!.end, last = item.types.at(-1)!.$cstNode!.end;
+                for (let i = first; i < last; i++) if (!/[\r\n]/.test(kept[i])) kept[i] = ' ';
+            }
+        }
+        this.input.structure = kept.join('');
+        return this.input;
+    }
+}
+
+const closure = (text?: string) => text as '+' | '*' | undefined;
+
+/** How to rewrite the parameter of a retired form. */
+const instead = ({ text }: Name) => text === 'self' ? '' : `, with "self" in place of ${text}`;

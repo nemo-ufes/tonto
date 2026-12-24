@@ -467,9 +467,11 @@ site instead, and deploys it to GitHub Pages from `main`. The agent
 evaluations in `evals/agents` call real agents and are run by hand; their
 scoring is tested with the rest.
 
-`npm run build` runs `langium:generate` first. After editing anything under
-`packages/language/src/grammar/`, build before testing or the generated AST is
-stale.
+`npm run build` runs `langium:generate` first. After editing a `.langium`
+file under `packages/language/src/`, build before testing or the generated AST
+is stale. Tonto has one grammar, and `.axioms` and `.state` documents have
+others that share its names and comments; see
+[`docs/development.md`](docs/development.md#axioms-states-and-queries).
 
 `packages/language/package.json` is the canonical SemVer version. The
 extension, bundled MCP package, their exact `tonto-language` dependencies and

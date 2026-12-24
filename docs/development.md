@@ -9,7 +9,7 @@ and [installation guide](installation.md). The language decisions are in
 
 | Path | Responsibility |
 |---|---|
-| `packages/language/src/grammar/` | Langium grammar, divided by language concern |
+| `packages/language/src/grammar/` | Langium grammars, divided by language concern |
 | `packages/language/src/validation/` | Static and ontological checks |
 | `packages/language/src/lsp/` | Completion, hover, actions, navigation, tokens, and formatting |
 | `packages/language/src/cli/` | `tonto` commands: guide, rules, and patterns |
@@ -23,6 +23,37 @@ The entry grammar is `packages/language/src/tonto.langium`. It imports the
 grammar fragments and generates the AST under
 `packages/language/src/generated/`. After changing a `.langium` file, build
 before testing so the generated AST and parser match the source.
+
+### Axioms, states and queries
+
+Documents of axioms, states and the queries of `tonto evaluate` have
+grammars of their own beside Tonto's.
+
+| Grammar | What it reads |
+|---|---|
+| `src/axioms.langium` | An `.axioms` document |
+| `src/state.langium` | A `.state` document |
+| `src/query.langium` | One expression |
+| `src/grammar/expressions.langium` | Names, literals and expressions, for all three |
+| `src/grammar/facts.langium` | Individuals and ground facts, for axioms and states |
+| `src/grammar/lexical.langium` | Names, strings and comments, shared with Tonto |
+
+They are a Langium project apart, `langium-config.axioms.json`, generated
+into `src/generated-axioms/`. Tonto's parser and the types that
+`tonto-language` exports therefore know nothing about them.
+`npm run langium:generate` generates both projects. Keep their output
+folders side by side. If one contains the other, the generator stops to
+ask whether to delete it, and a build waits for the answer.
+
+- `src/axioms-module.ts` creates the parsers. They look three tokens
+  ahead. Unbounded lookahead would read a whole formula before choosing
+  a rule, and then report a mistake in it at its start.
+- `src/parser/axiom-token-builder.ts` tells a closure such as `parent+`
+  from a union by its spacing.
+- `src/state/parse.ts` turns the first syntax error into advice.
+- `src/state/convert.ts` turns the AST into what the evaluator reads. It
+  also refuses what the grammar admits so that a message can explain it,
+  such as a chain of `iff`.
 
 ## Grammar and AST
 

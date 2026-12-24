@@ -4,7 +4,8 @@ import { isClassDeclaration, isExternalRelation, type ClassDeclaration, type Rel
 import type { PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, expressionScope, type AxiomDocument, type ExpressionScope, type StateResult } from '../state/evaluate.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
-import { fail, identifier, parseInput, StateError, tokenize, type Token } from '../state/syntax.js';
+import { parseInput, tokenize, type Token } from '../state/parse.js';
+import { fail, identifier, StateError } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
 import { authoredOntologies } from './ontology-actions.js';

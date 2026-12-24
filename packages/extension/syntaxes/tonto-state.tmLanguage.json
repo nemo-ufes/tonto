@@ -7,6 +7,10 @@
       "match": "\\b(axioms|state|context|individual|invariant|let|iff|some|no|all|one|and|or|not|implies|else|unique|acyclic|instances|subtypes|supertypes)\\b"
     },
     {
+      "name": "support.type.tonto",
+      "match": "\\b(date|time|datetime)\\b(?=\\s*[\"'])"
+    },
+    {
       "name": "constant.language.tonto",
       "match": "\\b(true|false)\\b"
     },

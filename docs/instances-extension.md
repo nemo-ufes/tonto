@@ -776,7 +776,7 @@ also contain `individualDecl` and `fact`
 ([relational extension, §2.5.2](relational-extension.md#252-documents-of-axioms)).
 
 ```ebnf
-stateDecl      ::= "state" name "of" qualifiedName "{" stateItem* "}"
+stateDecl      ::= "state" name "of" name "{" stateItem* "}"
 stateItem      ::= individualDecl | localType | fact
 individualDecl ::= "individual" name ("instanceOf" typeList)? ("{" localFact* "}")?
 typeList       ::= qualifiedName ("," qualifiedName)*

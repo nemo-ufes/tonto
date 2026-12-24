@@ -27,6 +27,57 @@ export class TontoParserErrorMessageProvider extends LangiumParserErrorMessagePr
     }
 }
 
+/**
+ * The same for documents of axioms, states and queries, whose words do say
+ * what is missing: `of`, `iff`, `instanceOf`. Their grammars look ahead, and
+ * what does not fit may be the second or the third token of the alternatives.
+ */
+export class AxiomParserErrorMessageProvider extends LangiumParserErrorMessageProvider {
+
+    /** Several rules can fail at one token, each at a place of its own, so the message is part of the key. */
+    private readonly reached = new WeakMap<IToken, Map<string, IToken>>();
+
+    /** The token that does not fit. For a choice among alternatives, the parser reports the one where they begin. */
+    misfit(token: IToken, message: string): IToken {
+        return this.reached.get(token)?.get(message) ?? token;
+    }
+
+    override buildNoViableAltMessage({ expectedPathsPerAlt, actual }: { expectedPathsPerAlt: TokenType[][][]; actual: IToken[] }): string {
+        let paths = expectedPathsPerAlt.flat(), depth = 0;
+        for (; depth < actual.length - 1; depth++) {
+            const further = paths.filter(path => path.length > depth + 1 && path[depth] === actual[depth].tokenType);
+            if (!further.length) break;
+            paths = further;
+        }
+        const message = expectingAny(paths.map(path => path[depth]), actual[depth]);
+        const reached = this.reached.get(actual[0]) ?? new Map<string, IToken>();
+        this.reached.set(actual[0], reached.set(message, actual[depth]));
+        return message;
+    }
+
+    override buildEarlyExitMessage(options: { expectedIterationPaths: TokenType[][]; actual: IToken[] }): string {
+        return expectingAny(options.expectedIterationPaths.map(path => path[0]), options.actual[0]);
+    }
+
+    override buildMismatchTokenMessage(options: { expected: TokenType; actual: IToken }): string {
+        return expectingAny([options.expected], options.actual);
+    }
+
+    override buildNotAllInputParsedMessage(options: { firstRedundant: IToken }): string {
+        return `Unexpected ${found(options.firstRedundant)}.`;
+    }
+}
+
+function expectingAny(expected: TokenType[], actual: IToken | undefined): string {
+    const names = new Set(expected.filter(token => token).map(token => token.name));
+    names.delete('CLOSURE');
+    if (names.size === 1 && names.has('EOF')) return `Unexpected ${found(actual)}.`;
+    if (names.has('(') && names.has('{') && names.has('ID')) return `Expecting an expression but found ${found(actual)}.`;
+    // Where a name fits, the words of the language fit as names.
+    const words = names.has('ID') ? [...names].filter(name => !/^[a-z]/i.test(name) || name in TERMINALS) : [...names];
+    return oneOf(words.map(name => TERMINALS[name] ?? `'${name}'`), actual);
+}
+
 /** Equations and comparisons use a character that Tonto does not have. */
 export class TontoLexerErrorMessageProvider extends DefaultLexerErrorMessageProvider {
     override buildUnexpectedCharactersMessage(text: string, offset: number, length: number, line?: number, column?: number): string {
@@ -38,7 +89,7 @@ export class TontoLexerErrorMessageProvider extends DefaultLexerErrorMessageProv
 
 /** How a terminal is named to someone writing a model rather than a parser. */
 const TERMINALS: Record<string, string> = {
-    ID: 'a name', INT: 'a number', STRING: 'a quoted string', LOCATION: 'a location in angle brackets', EOF: 'the end of the file'
+    ID: 'a name', INT: 'a number', NUMBER: 'a number', STRING: 'a quoted string', LOCATION: 'a location in angle brackets', EOF: 'the end of the file'
 };
 
 /** At most this many alternatives are named; beyond it the message says how many more. */
@@ -60,13 +111,19 @@ function expecting(paths: TokenType[][], actual: IToken | undefined): string {
     }
     const options = [...firsts.values()];
     if (name) options.unshift('a name');
-    const found = actual && actual.image && actual.tokenType?.name !== 'EOF' ? `\`${actual.image}\`` : 'the end of the file';
+    return oneOf(options, actual);
+}
+
+const found = (actual: IToken | undefined): string =>
+    actual && actual.image && actual.tokenType?.name !== 'EOF' ? `\`${actual.image}\`` : 'the end of the file';
+
+function oneOf(options: string[], actual: IToken | undefined): string {
     if (options.length === 0) {
-        return `Unexpected ${found}.`;
+        return `Unexpected ${found(actual)}.`;
     }
     const shown = options.slice(0, NAMED);
     const rest = options.length - shown.length;
     const list = shown.length === 1 ? shown[0]
         : `${shown.slice(0, -1).join(', ')}${rest > 0 ? ', ' : ' or '}${shown.at(-1)}${rest > 0 ? ` or ${rest} more` : ''}`;
-    return `Expecting ${list} but found ${found}.`;
+    return `Expecting ${list} but found ${found(actual)}.`;
 }

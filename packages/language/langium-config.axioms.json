@@ -1,0 +1,21 @@
+{
+    "projectName": "TontoAxioms",
+    "languages": [
+        {
+            "id": "tonto-axioms",
+            "grammar": "src/axioms.langium",
+            "fileExtensions": [".axioms"]
+        },
+        {
+            "id": "tonto-state",
+            "grammar": "src/state.langium",
+            "fileExtensions": [".state"]
+        },
+        {
+            "id": "tonto-query",
+            "grammar": "src/query.langium",
+            "fileExtensions": []
+        }
+    ],
+    "out": "src/generated-axioms"
+}

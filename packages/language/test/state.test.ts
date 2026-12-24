@@ -256,7 +256,7 @@ describe('the fleet in instances-extension §1', () => {
         await invalid({ queries: ['Ana.bikes in MountainBike.instances'] }, 'operand-may-be-multivalued');
         await invalid({ queries: ['{MountainBike} in BikeStyle.instances'] }, 'expression-type-mismatch');
         await invalid({ queries: ['Ana.bikes subsets 3'] }, 'expression-type-mismatch');
-        await invalid({ queries: ['Ana.bikes subsets Bo.bikes subsets Bicycle.instances'] }, 'expression-type-mismatch');
+        await invalid({ queries: ['Ana.bikes subsets Bo.bikes subsets Bicycle.instances'] }, 'syntax-error');
     });
 
     test('unresolved references and ill-typed expressions fail even over empty domains', async () => {

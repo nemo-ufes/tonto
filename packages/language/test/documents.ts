@@ -1,8 +1,16 @@
 import { readFileSync } from 'node:fs';
 import * as language from '../src/index.js';
 import type { AxiomDocument, AxiomRequest, HistoryRequest, StateRequest } from '../src/index.js';
-import { identifier, tokenize } from '../src/state/syntax.js';
+import { identifier } from '../src/state/syntax.js';
 import { STEREOTYPES } from '../src/validation/stereotype-model.js';
+
+/** The strings below mix two formats, so the lexer of neither reads them. */
+function tokenize(text: string): { text: string; offset: number }[] {
+    const pattern = new RegExp([/\s+|\/\/[^\n\r]*|\/\*[\s\S]*?\*\/|"[^"]*"|'[^']*'/.source, identifier.source.slice(1, -1),
+        /\d+(?:\.\d+)?|<>--|--<>|--|\.\.|!=|<=|>=|./.source].join('|'), 'g');
+    return [...text.matchAll(pattern)].map(match => ({ text: match[0], offset: match.index }))
+        .filter(token => !/^\s|^\/\/|^\/\*/.test(token.text));
+}
 
 /**
  * An ontology and its axioms are two documents. Many tests vary both, so here
@@ -12,7 +20,7 @@ import { STEREOTYPES } from '../src/validation/stereotype-model.js';
  * those of the string.
  */
 export function documents(text: string): { ontology: string; axioms: string } {
-    const tokens = tokenize('test', text), word = (i: number) => tokens[i]?.text ?? '';
+    const tokens = tokenize(text), word = (i: number) => tokens[i]?.text ?? '';
     const name = (i: number) => identifier.test(word(i)) && !['iff', 'in', 'and', 'or', 'implies'].includes(word(i));
     const structural = (i: number) => word(i) === '@' || name(i + 1) && (Object.hasOwn(STEREOTYPES, word(i)) ||
         ['ontology', 'package', 'import', 'use', 'relation', 'datatype', 'enum', 'genset'].includes(word(i)) ||

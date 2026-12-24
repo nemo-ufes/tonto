@@ -2,7 +2,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
     {
-        ignores: ['out/**', 'src/generated/**']
+        ignores: ['out/**', 'src/generated/**', 'src/generated-axioms/**']
     },
     ...tseslint.configs.recommended,
     {

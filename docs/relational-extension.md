@@ -2143,7 +2143,7 @@ writes a closure against its step and puts a space on each side of an
 infix operator.
 
 Tonto identifiers already make spacing significant. An identifier can
-contain `-`, `/` and `#` after its [initial character](../packages/language/src/grammar/terminals.langium).
+contain `-`, `/` and `#` after its [initial character](../packages/language/src/grammar/lexical.langium).
 Thus `a-b` and `a/b` can each be a single name. Write `a - b` and `a / b`
 for the operations. At a token boundary `//` starts a comment. Keep
 `<…>` import locations distinct from ordering comparisons.
@@ -2219,10 +2219,12 @@ The set of numbers has cardinality two (§5.1). The last formula is
 equivalent to `no p.loans`.
 
 - Evaluate each entry as a value expression with static upper bound
-  at most one. An empty result contributes no element. Reject a formula
-  with `expression-type-mismatch` and a potentially multivalued entry
-  with `operand-may-be-multivalued`. Use set operations to combine
-  collections. There are no sets of sets.
+  at most one. An empty result contributes no element. Reject a
+  potentially multivalued entry with `operand-may-be-multivalued`. Use
+  set operations to combine collections. There are no sets of sets.
+- An entry cannot be a formula. `{a = b}` is a syntax error, since `{x in E`
+  already begins a comprehension. Report `expression-type-mismatch` for
+  `{Person(p)}` and for a formula in parentheses.
 - Retain every possible entity type as for union (§8.2). Datatype
   entries must have compatible types. Propagate an expected element
   type to the entries, including enumeration literals. Reject mixtures
@@ -2277,7 +2279,8 @@ primary       ::= literal | "self" | "(" expression ")" | comprehension | setLit
 application   ::= predicateName "(" expression ("," expression)* ")"
 predicateName ::= head ("." member)*
 comprehension ::= "{" name (":" qualifiedName | "in" sum) "|" expression "}"
-setLiteral    ::= "{" (expression ("," expression)*)? "}"
+setLiteral    ::= "{" (entry ("," entry)*)? "}"
+entry         ::= sum | defaulted
 literal       ::= number | string | "true" | "false" | temporal
 temporal      ::= ("date" | "time" | "datetime") string
 ```
@@ -4818,7 +4821,8 @@ models separately from the proposed syntax.
 | `{1, 01, 1.0, 2} = {2, 1}` | True by value equality |
 | `{p.birthDate, q.birthDate}` with optional dates | Empty if both are absent. A single date if only one is present or both have the same value |
 | `{MountainBike, RoadBike}.instances` in the tutorial | All four bicycles. The literal contains two classifiers |
-| `{1, "1"}`, `{Person(p)}` | `expression-type-mismatch` |
+| `{1, "1"}`, `{Person(p)}`, `{(a = b)}` | `expression-type-mismatch` |
+| `{a = b}`, `{some x}`, `{x in E}` | Syntax error. A set lists values |
 | `{p.loans}` with a many-valued end | `operand-may-be-multivalued`. Use `p.loans` directly |
 | `#paragraphs` on an ordered attribute | Count distinct values. An equation defining the ordered attribute gives `ordered-attribute-definition` |
 | The three comparisons in §5.4 with matching temporal types | Accepted. `date "2025-02-29"` gives `invalid-temporal-literal` |
@@ -5076,8 +5080,10 @@ An adapter supplies structural declarations to the same Tonto checks
 whether the author works in a text editor or a graphical modeler.
 
 1. Write the grammars of axioms and states, with shared fragments for
-   names, literals and expressions. Leave the
-   [grammar of Tonto](../packages/language/src/grammar/) as it is. Test
+   names, literals and expressions. Leave the grammar of Tonto as it is.
+   The preview has [both grammars](development.md#axioms-states-and-queries)
+   and reads them in its evaluator. The language server does not resolve
+   their names yet. Test
    document headers, untyped relation heads, typed auxiliary parameters, argument lists,
    lexical scope, context blocks, participant scope,
    keyword positions, adjacent axioms,

@@ -13,7 +13,8 @@ import { isRigid } from '../validation/stereotype-model.js';
 import { Notices, type Notify } from './notices.js';
 import { Partitions } from './partitions.js';
 import { navigation, Schema, type Founding, type Slot } from './schema.js';
-import { emptyInput, fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
+import { parseInput, parseQuery } from './parse.js';
+import { emptyInput, fail, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;

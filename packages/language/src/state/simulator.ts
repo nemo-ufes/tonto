@@ -4,7 +4,8 @@ import { ownerOf } from '../publication/workspace.js';
 import { fromNumber } from './numbers.js';
 import { classifiesOnly } from '../utils/nature-reasoning.js';
 import type { Schema, Slot } from './schema.js';
-import { fail, identifier, parseInput, type Fact, type Input, type Location } from './syntax.js';
+import { parseInput } from './parse.js';
+import { fail, identifier, type Fact, type Input, type Location } from './syntax.js';
 
 // The projection of a simulator play-out needed here. Step admission and
 // the reconstruction of occurrences belong to the simulator.

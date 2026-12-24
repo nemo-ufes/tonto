@@ -6,6 +6,7 @@ out/
 .DS_Store
 .tonto/
 packages/language/src/generated/
+packages/language/src/generated-axioms/
 packages/extension/syntaxes/tonto.tmLanguage.json
 packages/language/.tonto-dev-version
 .claude/
