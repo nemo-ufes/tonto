@@ -286,4 +286,19 @@ exercises the concrete paths. The [state preview](examples/exchange/README.md)
 now evaluates both definitions of AgreementPartner. Its
 [tests](../packages/language/test/state-exchange.test.ts) cover reversed
 orientation, cycles, unproved paths, and embedded and standalone predicates.
-The preview recognizes a subset of the branch proofs in §3.
+
+The [dependency tests](../packages/language/test/state-dependencies.test.ts)
+also exercise a club with a computed membership list. Compare
+`includes(c, m) iff m in c.enrolled and c.open` with the same predicate
+without the final test. If `enrolled` requires a Member, the link
+still requires membership when the club closes. A closed club can
+no longer supply a witness through that path.
+
+The preview expands helpers and checks each positive path before
+reading the state. It evaluates the resulting witness test with the
+ordinary expression evaluator, then checks the original definitions.
+An existential application over the whole opposite domain works in
+either direction. An independent alternative can justify a wider
+path when a conjunct tests that alternative on the same individual.
+An explicit test of the role being computed still creates a cycle.
+The preview makes no general attempt to solve recursive definitions.

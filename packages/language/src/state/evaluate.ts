@@ -2,7 +2,8 @@ import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mism
 import { Population } from './population.js';
 import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
-import { endpointPlans, witnesses, type EndpointPlan } from './endpoints.js';
+import { endpointPlans, type EndpointPlan } from './endpoints.js';
+import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { schemaFor, type Schema, type Slot } from './schema.js';
 import { fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Location, type StateDiagnostic } from './syntax.js';
@@ -51,9 +52,10 @@ interface Context {
 }
 
 class Evaluator {
-    private readonly active = new Set<Definition>();
+    // Classifiers, attributes and both orientations of a relation share
+    // one dependency stack, so a mixed cycle keeps every intervening read.
+    private readonly active = new Map<Definition | Slot, string>();
     private readonly done = new Set<Definition>();
-    private readonly building = new Set<Slot>();
     private readonly built = new Set<Slot>();
     private readonly conditions = new Map<string, Set<string>>();
     private readonly identities = new WeakMap<object, number>();
@@ -61,6 +63,17 @@ class Evaluator {
 
     constructor(private readonly schema: Schema, private readonly population: Population,
         private readonly plans: Map<Definition, EndpointPlan>) {}
+
+    private enter(node: Definition | Slot, at: Location, label: string): void {
+        if (this.active.has(node)) {
+            const start = [...this.active.keys()].indexOf(node);
+            const cycle = [...this.active.values()].slice(start);
+            const expanded = [...this.active.keys()].slice(start).flatMap(n => 'body' in n ? this.plans.get(n)?.expanded ?? [] : []);
+            const note = expanded.length ? ' Expanded helpers: ' + enumerate(expanded) + '.' : '';
+            fail(at, 'definition-cycle', `Circular definition through ${[...cycle, label].join(' → ')}.${note}`);
+        }
+        this.active.set(node, label);
+    }
 
     private candidates(owner: string): string[] {
         const parents = getDirectGeneralizations(this.schema.classes.get(owner)!);
@@ -70,11 +83,9 @@ class Evaluator {
 
     private compute(def: Definition, owner: string, slot?: Slot): void {
         if (this.done.has(def)) return;
-        if (this.active.has(def)) fail(def.at, 'definition-cycle', `Circular definition of ${def.name}.`);
-        this.active.add(def);
+        this.enter(def, def.at, slot ? owner + '.' + def.name : def.name);
         const candidates = slot ? this.instances(owner) : this.candidates(owner);
         const plan = this.plans.get(def);
-        const reached = plan && witnesses(plan, this.population);
         const grounds = this.schema.historical.get(def);
         for (const ground of grounds ?? []) {
             this.computeRelation(ground.slot);
@@ -88,13 +99,8 @@ class Evaluator {
                     this.population.has(event, g.event)))) this.population.types.get(entity)!.add(owner);
                 continue;
             }
-            if (plan) {
-                const alternative = plan.alternative && formula(def.at, this.run(plan.alternative, { ...def, self }));
-                if (entity && (alternative || reached!.has(entity))) this.population.types.get(entity)!.add(owner);
-                continue;
-            }
             const rigid = !slot && this.schema.classes.get(owner)!.stereotype === 'subkind';
-            const value = this.run(def.body, { ...def, self, rigid });
+            const value = this.run(plan?.test ?? def.body, { ...def, self, rigid });
             if (slot) {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
                     ? values('boolean', [String(value)], [], true) : collection(def.at, value);
@@ -128,12 +134,8 @@ class Evaluator {
     private computeRelation(end: Slot): void {
         const slot = end.forward;
         if (this.built.has(slot)) return;
-        if (this.building.has(slot)) {
-            const path = [...this.building, slot].map(s => s.relation!.name ?? s.name ?? s.target);
-            fail(slot.predicate?.at ?? this.schema.locations.get(slot.owner)!, 'definition-cycle',
-                `Circular relation definitions through ${path.join(' → ')}.`);
-        }
-        this.building.add(slot);
+        this.enter(slot, slot.predicate?.at ?? this.schema.locations.get(slot.owner)!,
+            slot.predicate?.name ?? slot.relation!.name ?? slot.name ?? slot.target);
         if (slot.predicate) {
             const def = slot.predicate;
             if (def.end) this.checkEnd(def, def.parameter === 'self' ? slot : slot.inverse!);
@@ -162,9 +164,23 @@ class Evaluator {
             for (const x of sources) {
                 for (const t of this.population.types.get(x)!) if (this.population.has(t, slot.target)) slot.link(x, t);
             }
-        } else if (slot.relation!.stereotype === 'material') {
-            this.population.derive(slot, mediation => this.computeRelation(mediation));
+        } else if (slot.material) {
+            // Join at one instance of the named ground. A mediation may
+            // reach a supertype of the participant in this declaration.
+            const { ground, left, right } = slot.material;
+            const sources = new Set(this.instances(slot.owner)), targets = new Set(this.instances(slot.target));
+            this.computeRelation(left);
+            this.computeRelation(right);
+            for (const witness of this.instances(ground)) {
+                for (const a of left.read(witness)) if (sources.has(a)) {
+                    for (const b of right.read(witness)) if (targets.has(b)) slot.link(a, b);
+                }
+            }
         } else {
+            if (slot.cover) {
+                this.instances(slot.owner);
+                this.instances(slot.target);
+            }
             // A computed specific cannot populate an ordinary general.
             // Without a cover, check those inclusions independently (§2.11).
             const branches = slot.cover ?? (slot.defined ? [] : [...slot.specifics].filter(s => !s.defined));
@@ -173,7 +189,7 @@ class Evaluator {
                 for (const [x, ys] of branch.data) for (const y of ys) slot.link(x, y);
             }
         }
-        this.building.delete(slot);
+        this.active.delete(slot);
         this.built.add(slot);
     }
 
@@ -209,7 +225,7 @@ class Evaluator {
             // make `Borrower(x)` evidence that `x` is present, and two such
             // applications would vouch for each other.
             // Classifications of `self` are left to its declared supertypes.
-            paths = new Set([...paths].filter(p => !p.includes(':') && !p.split(' | ').includes('self')));
+            paths = new Set([...paths].filter(p => !p.includes(': ') && !p.split(' | ').includes('self')));
             this.conditions.set(type, paths);
         }
         return paths;
@@ -250,6 +266,14 @@ class Evaluator {
             ? { reason: `a candidate for ${slot.owner} need not have ${name} yet` } : subject.lack;
     }
 
+    // A type can qualify for a higher-order role through its ordinary
+    // supertypes before the role's own condition has been evaluated.
+    private possibleReceiver(type: string, classifier: string): boolean {
+        if (this.population.has(type, classifier)) return true;
+        if (!this.schema.definitions.has(classifier)) return false;
+        return getDirectGeneralizations(this.schema.classes.get(classifier)!).every(p => this.possibleReceiver(type, p.name));
+    }
+
     private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*', rigid = false): Values {
         if (subject.kind !== 'entity') mismatch(at, `${name} requires an entity.`);
         if (rigid && ['types', 'instances', 'subtypes'].includes(name)) {
@@ -278,7 +302,13 @@ class Evaluator {
         }
         const receivers = [...subject.items];
         if (name === 'types') {
-            for (const def of this.schema.definitions.values()) this.compute(def, def.name);
+            // The types of an unrelated individual cannot depend on the
+            // role being computed. Use static alternatives even on empty paths.
+            for (const [type, def] of this.schema.definitions) {
+                const target = this.schema.classes.get(type)!;
+                if (subject.alternatives.some(r => [...r.types].every(t =>
+                    !cannotShareInstances(this.schema.classes.get(t)!, target)))) this.compute(def, type);
+            }
             return { ...values('entity', receivers.flatMap(x => [...this.population.types.get(x)!]), [{ types: new Set(), bases: new Set() }]),
                 lack: subject.lack };
         }
@@ -286,6 +316,16 @@ class Evaluator {
             const bases = subject.alternatives.map(r => r.bases ?? mismatch(at, `${name} requires classifiers.`));
             const lack = { reason: `${name} may be empty` };
             if (name === 'instances') {
+                // A filter or a binding may temporarily leave no actual
+                // receivers. A defined type that can be selected still
+                // contributes a dependency, including in an empty state.
+                if (this.active.size && !this.schema.classes.has(subject.path ?? '')) {
+                    for (const [type, def] of this.schema.definitions) {
+                        if (subject.alternatives.some(r => r.types.size && [...r.types].every(t => this.possibleReceiver(type, t)))) {
+                            this.compute(def, type);
+                        }
+                    }
+                }
                 return { ...values('entity', receivers.flatMap(x => this.instances(x)), bases.map(b => this.schema.receiver(b))), lack };
             }
             const visible = (x: string) => !this.population.history || this.population.history.active(x);
@@ -412,7 +452,7 @@ class Evaluator {
                 const bound = bindings.get(name);
                 if (bound && 'items' in bound) return bound;
                 const kind = kindOf(name);
-                if (kind !== 'entity') return values(kind, [name], [], true);
+                if (kind !== 'entity') return { ...values(kind, [name], [], true), constant: true };
                 if (self && name === (parameter ?? 'self')) return self;
                 if (self && implicit(name)) return { ...this.navigate(at, self, name, undefined, rigid), path: `self.${name}` };
                 return this.named(at, name);
@@ -460,9 +500,10 @@ class Evaluator {
         for (const slot of this.schema.relations) this.computeRelation(slot);
         // Recheck the original predicate over the final, guarded links.
         for (const def of this.plans.keys()) {
-            for (const x of this.candidates(def.name)) {
+            const candidates = this.candidates(def.name);
+            for (const x of candidates.length ? candidates : [undefined]) {
                 const holds = formula(def.at, this.run(def.body, { ...def, self: this.self(def.name, x, variable(def.parameter), true) }));
-                if (holds !== this.population.has(x, def.name)) {
+                if (x && holds !== this.population.has(x, def.name)) {
                     fail(def.at, 'membership-contradicts-definition', `${def.name}(${x}) disagrees with its computed links.`);
                 }
             }

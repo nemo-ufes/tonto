@@ -116,9 +116,9 @@ function tokenize(source: string, input: string): Token[] {
 
 const precedence = new Map([
     ['iff', 1], ['implies', 2], ['or', 3], ['and', 4], ['=', 5], ['!=', 5], ['in', 5], ['subsets', 5],
-    ['<', 5], ['>', 5], ['<=', 5], ['>=', 5], ['+', 6], ['-', 6], ['&', 7]
+    ['<', 5], ['>', 5], ['<=', 5], ['>=', 5], ['+', 6], ['-', 6], ['&', 7], ['*', 8], ['/', 8]
 ]);
-const condition = 2, comparison = 5, sum = 6, prefix = 8;
+const condition = 2, comparison = 5, sum = 6, prefix = 9;
 const quantifiers = ['all', 'some', 'no', 'one'];
 
 // Keep structural text at its original offsets. Only the opt-in evaluator
@@ -211,6 +211,20 @@ class Reader {
         return negative && value !== '0' ? '-' + value : value;
     }
 
+    // A source-qualified binary verb can also be followed by a class
+    // member. A single parenthesized end decorator has no comma.
+    private qualifiedCall(): boolean {
+        if (this.peek(1) !== '.' || this.peek(3) !== '(') return false;
+        let depth = 0;
+        for (let i = 4; this.peek(i); i++) {
+            const token = this.peek(i);
+            if (!depth && (token === ',' || token === ')')) return token === ',';
+            if (token === '(' || token === '{') depth++;
+            if (token === ')' || token === '}') depth--;
+        }
+        return false;
+    }
+
     expression(min = 0): Expression {
         const at = this.at, op = this.peek();
         let left: Expression, formula = false;
@@ -232,8 +246,12 @@ class Reader {
             this.index++;
             formula = true;
             left = { at, op, args: [this.expression(op === 'not' ? comparison : sum)] };
-        } else if (this.take('#')) {
+        } else if (this.take('#') || this.take('-')) {
             left = { at, op, args: [this.expression(prefix)] };
+        } else if (this.qualifiedCall()) {
+            const name = this.qualifiedName();
+            this.expect('(');
+            left = { at, op: 'predicate', name, args: this.list(')', () => this.expression()) };
         } else {
             const name = this.ground();
             const closure = identifier.test(name) ? this.closure() : undefined;
@@ -402,8 +420,8 @@ class Reader {
             this.define({ at, kind: 'type', name, body: this.condition() });
             return;
         }
-        if (!local && this.peek(1) === '(') {
-            const name = this.name();
+        if (!local && (this.peek(1) === '(' || this.qualifiedCall())) {
+            const name = this.qualifiedName();
             this.expect('(');
             const left = this.name();
             const right = this.take(',') ? this.name() : undefined;
@@ -513,11 +531,14 @@ class Reader {
         this.bracket('[', ']');
         this.bracket('(', ')');
         this.name();
-        if (this.take('specializes')) {
-            this.name();
-            if (this.take('.')) this.name();
-        }
+        if (this.take('specializes')) this.qualifiedName();
+        if (this.take('inverseOf')) this.qualifiedName();
         if (this.take('derivedFrom')) this.name();
+    }
+
+    private qualifiedName(): string {
+        const head = this.name();
+        return this.take('.') ? head + '.' + this.name() : head;
     }
 
     private generalizationSet(): void {
@@ -526,16 +547,16 @@ class Reader {
         this.expect('genset');
         this.name();
         if (this.take('where')) {
-            do { this.name(); } while (this.take(','));
+            do { this.qualifiedName(); } while (this.take(','));
             this.expect('specializes');
-            this.name();
+            this.qualifiedName();
         } else {
             this.expect('{');
             this.expect('general');
-            this.name();
-            if (this.take('categorizer')) this.name();
+            this.qualifiedName();
+            if (this.take('categorizer')) this.qualifiedName();
             this.expect('specifics');
-            do { this.name(); } while (this.take(','));
+            do { this.qualifiedName(); } while (this.take(','));
             this.expect('}');
         }
     }

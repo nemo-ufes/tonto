@@ -151,25 +151,6 @@ export class Population {
         if (exact || computed) this.claims.push({ at, slot, subject, expected: new Set(values), exact });
     }
 
-    derive(relation: Slot, compute: (end: Slot) => void): void {
-        const ground = relation.relation!.derivedFrom[0].ref!.name;
-        const at = this.schema.locations.get(ground)!;
-        const path = (type: string) => {
-            const paths = this.schema.slots.filter(slot => slot.relation?.stereotype === 'mediation'
-                && this.schema.lineage.get(ground)!.has(slot.owner) && slot.target === type);
-            if (paths.length !== 1 || relation.owner === relation.target) {
-                fail(at, 'unsupported-ground', `Expected one distinct mediation from ${ground} to ${type}.`);
-            }
-            return paths[0];
-        };
-        const left = path(relation.owner), right = path(relation.target);
-        compute(left);
-        compute(right);
-        for (const witness of this.instances(ground)) {
-            for (const a of left.read(witness)) for (const b of right.read(witness)) relation.link(a, b);
-        }
-    }
-
     check(): StateDiagnostic[] {
         for (const type of this.schema.classes.values()) {
             const cycle = findCycle(type, c => [...this.types.get(c.name)!].map(t => this.schema.classes.get(t)!));
@@ -242,6 +223,21 @@ export class Population {
                         fail(this.schema.locations.get(x)!, 'specialization-violated',
                             `${general.relation!.name ?? general.name} must include (${x}, ${y}).`);
                     }
+                }
+            }
+        }
+        // Coverage and exclusion concern ordered pairs. Two links with
+        // a common source or target alone never violate disjointness.
+        for (const group of this.schema.relationGroups) {
+            for (const [x, ys] of group.general.data) for (const y of ys) {
+                const count = group.specifics.filter(s => s.read(x).has(y)).length;
+                if (group.complete && !count) {
+                    fail(this.schema.locations.get(x)!, 'coverage-violated',
+                        `${group.name} is complete. No specific relates (${x}, ${y}).`);
+                }
+                if (group.disjoint && count > 1) {
+                    fail(this.schema.locations.get(x)!, 'disjointness-violated',
+                        `${group.name} is disjoint. ${count} specifics relate (${x}, ${y}).`);
                 }
             }
         }

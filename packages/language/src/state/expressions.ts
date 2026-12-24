@@ -1,3 +1,4 @@
+import { calculate, compareNumbers } from './numbers.js';
 import { fail, type Auxiliary, type Domain, type Expression, type Location, type Parameter } from './syntax.js';
 
 export type Kind = 'entity' | 'string' | 'number' | 'empty' | 'boolean';
@@ -26,6 +27,8 @@ export interface Values {
     alternatives: Receiver[];
     single: boolean;
     lack?: Lack;
+    // Value known independently of the population (for constant divisors).
+    constant?: boolean;
     // The steps from a variable or a name, for matching a test to a read.
     path?: string;
     // The type whose definition is being checked against this entity. Its own
@@ -86,13 +89,6 @@ function combine(at: Location, left: Values, right: Values): Kind {
         mismatch(at, `Cannot combine ${left.kind} and ${right.kind}.`);
     }
     return left.kind;
-}
-
-function compareNumbers(a: string, b: string): number {
-    const [x, f = ''] = a.split('.'), [y, g = ''] = b.split('.');
-    const width = Math.max(f.length, g.length);
-    const diff = BigInt(x + f.padEnd(width, '0')) - BigInt(y + g.padEnd(width, '0'));
-    return Math.sign(Number(diff));
 }
 
 function requirePresent(at: Location, operand: string, value: Values, report: Report): void {
@@ -222,6 +218,16 @@ export function guarantees(expr: Expression, names: Scope): Guarantees {
         const entity = pathOf(subject, names);
         const types = entity && isVariable(entity) ? [...names.lineage(type)].map(t => classified(entity, t)) : [];
         return { whenTrue: new Set(entity ? [...rebase(names.implied(type), entity), ...types] : []), whenFalse: new Set() };
+    }
+    // Nonzero is independent of presence. In particular an absent
+    // optional attribute also compares unequal to zero.
+    if (['!=', '=', '>', '<'].includes(op)) {
+        const zero = args.findIndex(a => a.op === 'atom' && a.name === '0');
+        const path = zero >= 0 && pathOf(args[1 - zero], names);
+        if (path) {
+            const nonzero = new Set([path + ':nonzero']);
+            return op === '=' ? { whenTrue: new Set(), whenFalse: nonzero } : { whenTrue: nonzero, whenFalse: new Set() };
+        }
     }
     if (op === 'some' || op === 'one' || op === 'no') {
         const present = prefixes(pathOf(args[0], names));
@@ -457,6 +463,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         }
         return result;
     }
+    if (op === '-' && !right) return arithmetic(at, op, { ...values('number', ['0'], [], true), constant: true }, left, present, report);
     if (op === '#') return values('number', [String(left.items.size)], [], true);
     if (op === 'some') return left.items.size > 0;
     if (op === 'no') return left.items.size === 0;
@@ -505,7 +512,20 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         return { ...values(kind, a.filter(x => right.items.has(x)), intersection(left.alternatives, right.alternatives), left.single || right.single),
             lack: selection };
     }
-    if (kind === 'number') fail(at, 'unsupported-expression', 'Numeric arithmetic is outside the state preview.');
+    if (kind === 'number' || op === '*' || op === '/') return arithmetic(at, op, left, right, present, report);
     if (op === '-') return { ...values(kind, a.filter(x => !right.items.has(x)), left.alternatives, left.single), lack: selection };
     return { ...values(kind, [...a, ...b], [...left.alternatives, ...right.alternatives]), lack: left.lack && right.lack };
+}
+
+function arithmetic(at: Location, op: string, left: Values, right: Values, present: Facts, report: Report): Values {
+    for (const value of [left, right]) {
+        if (value.kind !== 'number' && value.kind !== 'empty') mismatch(at, 'Arithmetic requires numbers.');
+        if (!value.single) fail(at, 'operand-may-be-multivalued', 'Arithmetic requires single numbers.');
+        requirePresent(at, 'An operand of "' + op + '"', value, report);
+    }
+    const [a] = left.items, [b] = right.items;
+    const answer = a && b ? calculate(op, a, b) : undefined;
+    const mayDivideByZero = op === '/' && !(right.constant && b && b !== '0') && !(right.path && present.has(right.path + ':nonzero'));
+    const lack = left.lack ?? right.lack ?? (mayDivideByZero ? { reason: 'the divisor may be zero' } : undefined);
+    return { ...values('number', answer === undefined ? [] : [answer], [], true), lack, constant: left.constant && right.constant };
 }

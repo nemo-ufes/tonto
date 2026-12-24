@@ -147,6 +147,45 @@ each position where RoadBike exists. A fixed set of classifiers needs
 no signatures. For a process that ends with its final event, include
 the [transitions](../wedding/README.md#evidence-for-the-final-vow) too.
 
+## Arithmetic on the fleet
+
+What fraction of the bicycles are on loan? Count distinct bicycles
+and divide by the fleet size. In S1 one of the two bicycles is on loan.
+
+```sh
+node packages/language/bin/tonto.js evaluate docs/examples/fleet/fleet.ontology docs/examples/fleet/S1.state \
+  --query='#Loan.instances.bike / #Bicycle.instances' \
+  --query='(1 / 3) * 3 = 1'
+```
+
+The results are `0.5` and `true`. A third by itself prints as `1/3`.
+Calculations use exact rational numbers. Dividing by zero gives the
+empty set. If an empty fleet should give zero, write
+`(#Loan.instances.bike / #Bicycle.instances) else 0`.
+
+## Inverse relations and generalization sets
+
+Consider this fragment from a second ontology.
+
+```tonto
+kind Person
+kind Company
+relation Person [*] -- worksFor -- [*] (employers) Company
+relation Company [*] -- employs -- [*] (employees) Person inverseOf Person.worksFor
+relation Company [*] -- employsFullTime -- [*] Person
+relation Company [*] -- employsPartTime -- [*] Person
+
+disjoint complete genset Hours where
+    employsFullTime, employsPartTime specializes Company.employs
+```
+
+Assume the company classifies each employee by their total working
+hours. Given `employsFullTime(Co, Ana)`, both `employs(Co, Ana)` and
+`worksFor(Ana, Co)` hold. The same company may employ Bo part time.
+It cannot also classify Ana as part time. Stating only
+`worksFor(Ana, Co)` leaves the pair uncovered. The evaluator reports
+the missing classification without guessing which one applies.
+
 ## Scope of the preview
 
 The command reads one self-contained ontology, one complete standalone
@@ -155,9 +194,9 @@ supplies the population. The file suffixes here are examples.
 Only `evaluate` reads the proposed syntax. The editor, `check` and the
 publication tools still use the structural language.
 
-- Use unqualified names, named individuals, state-local classifier
+- Use local names, named individuals, state-local classifier
   headers, ordinary links and exact member facts. The preview checks
-  ultimate sortals, classifier generalization sets, association and
+  ultimate sortals, classifier and relation generalization sets, association and
   attribute bounds, and claims about computed results.
 - Explore [power types and classifier identity](../transport/README.md).
   The four built-in navigation steps accept `+` and `*`. A declared
@@ -169,16 +208,22 @@ publication tools still use the structural language.
   attribute equations, contexts, and invariants with or without a name.
   The fleet uses one instantiation association and a material relation
   grounded in one relator with a distinct mediation to each endpoint.
+  A material relation can restrict a mediation to a defined participant
+  type. Two mediations to the same type follow declaration order.
+- Qualify an ambiguous verb with its source, as in
+  `Company.employs(Co, Ana)`. Read an association through either verb of an `inverseOf` pair.
+  Both declarations share facts, navigation and a single definition.
+  In a relation generalization set, `complete` checks coverage of each
+  general pair and `disjoint` excludes pairs shared by two specifics.
+  Sharing just one participant is fine.
 - Try [the economic agreement](../exchange/README.md) for binary
   relation definitions, specialization and covering redefinitions.
   An equation in the context of the class that owns an end defines the
   same relation, as in `context EconomicAgreement { agreementPartners =
   pairs.pairPartners }`. Remove the predicate first.
-  For a role defined through a computed end, the preview recognizes
-  the exchange's positive paths and unions ending in ordinary links
-  that require that role. Other forms of the endpoint rule, including
-  proofs through conjunctive filters or a `let`, remain outside this
-  subset.
+  For a role defined through a computed end, the preview follows
+  positive paths and unions through auxiliaries and independent filters.
+  Each branch must [justify the endpoint](../../endpoint-dependencies.md#3-recognizing-the-case-in-the-dependency-graph).
 - Try [the relay](../relay/README.md) for event parthood, historical
   roles, event subkinds and participation after a runner dies.
 - Compare [historical dependence, change and manifestation](../settlement/README.md)
@@ -195,7 +240,9 @@ publication tools still use the structural language.
 - Query names, literals, sets, paths, membership and relation predicates,
   counts, comparisons and defaults with `else`. Combine formulas with
   `not`, `and`, `or`, `implies` and `iff`. Attributes support `number`,
-  `string` and `boolean`. Decimal comparisons are exact.
+  `string` and `boolean`. Use `+`, `-`, `*`, `/` and unary minus on
+  single numbers. Write spaces around `-` and `/` between names.
+  Both characters can occur inside an identifier.
 - Quantify with `all`, `some`, `no` and `one`, over a type as in
   `all l: Loan | l.bike in l.borrower.bikes` or over a path as in
   `some b in Ana.bikes | MountainBike(b)`. Select with
@@ -222,6 +269,5 @@ publication tools still use the structural language.
 The preview covers the [fleet scenario](../../instances-extension.md#1-a-fleet-and-one-of-its-states)
 and selected multi-level cases. It can infer a unique eligible common
 subtype or ultimate sortal. It does not search for models. Imports,
-relation generalization sets, explicit inverse declarations, unresolved
-recursive definitions, arithmetic, temporal operators and reasoning over
+general recursive definitions, temporal operators and reasoning over
 incomplete information remain outside its scope.

@@ -1,3 +1,4 @@
+import { fromNumber } from './numbers.js';
 import { classifiesOnly } from '../utils/nature-reasoning.js';
 import type { Schema, Slot } from './schema.js';
 import { fail, identifier, parseInput, type Fact, type Input, type Location } from './syntax.js';
@@ -88,7 +89,8 @@ export function historyDeclarations(ontology: string, history: SimulationHistory
 }
 
 function literal(at: Location, value: unknown): string {
-    if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
+    if (typeof value === 'number' && Number.isFinite(value)) return fromNumber(value);
+    if (typeof value === 'string' || typeof value === 'boolean') {
         return JSON.stringify(value);
     }
     fail(at, 'unsupported-value', 'Expected a string, number or boolean.');
@@ -100,8 +102,7 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
     ends: Map<Slot, Slot>, known: Map<string, Set<string>>): Frame[] {
     const relations = new Map<string, Slot>();
     const qualify = (name: string) => `${ontology}::${name}`;
-    for (const slot of schema.relations) {
-        const r = slot.relation!;
+    for (const [r, slot] of schema.orientations) {
         const key = `rel:${qualify(slot.owner)}->${qualify(slot.target)}:${r.stereotype ?? ''}:${r.name ?? ''}`;
         if (relations.has(key)) fail(location(0), 'ambiguous-relation', `Cannot distinguish simulator links for ${key}.`);
         relations.set(key, slot);
@@ -179,10 +180,12 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
             add(name, entry);
         }
         for (const link of state.links) {
-            const slot = relations.get(link?.relation) ?? fail(at, 'unknown-relation', `Unknown relation ${link?.relation}.`);
+            const orientation = relations.get(link?.relation) ?? fail(at, 'unknown-relation', `Unknown relation ${link?.relation}.`);
             if (typeof link.source !== 'string' || typeof link.target !== 'string' ||
                 !['present', 'occurring', 'settled', 'timeless'].includes(link.status)) fail(at, 'invalid-history', 'Invalid link.');
-            const source = names.get(link.source) ?? link.source, target = names.get(link.target) ?? link.target;
+            const slot = orientation.forward;
+            const from = names.get(link.source) ?? link.source, to = names.get(link.target) ?? link.target;
+            const [source, target] = orientation === slot ? [from, to] : [to, from];
             // A simulator may retain an ordinary past link as evidence.
             // Only relations with a settlement rule keep it in the extension.
             if (link.status === 'occurring') continue;

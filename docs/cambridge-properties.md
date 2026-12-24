@@ -175,7 +175,7 @@ kind Committee {
 
 The preview accepts this history. Under
 [TIME-14](design-decisions/temporal-semantics.md#time-14-subsetting-and-persistence)
-the checker preserves both choices and the exports keep the maxima
+the checker preserves both choices and both exports keep the maxima
 per state. Earlier versions froze the chair, prevented replacing the
 last chair and treated both relations as functional over the lifetime.
 

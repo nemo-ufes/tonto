@@ -1,10 +1,11 @@
 import { EmptyFileSystem, URI } from 'langium';
-import { isClassDeclaration, isExternalRelation, isGeneralizationSet, type Cardinality, type ClassDeclaration, type Model, type Relation } from '../generated/ast.js';
+import { isClassDeclaration, isExternalRelation, isGeneralizationSet, isRelation, type Cardinality, type ClassDeclaration, type Model, type Relation } from '../generated/ast.js';
 import { createTontoServices } from '../tonto-module.js';
 import { getRelationSource } from '../utils/relations.js';
-import { collectAncestors } from '../utils/generalizations.js';
+import { collectAncestors, directSupertypes } from '../utils/generalizations.js';
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { derivationsOf, foundingOf } from '../utils/founding.js';
+import { mediationsInDocumentOrder } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
@@ -19,6 +20,7 @@ export class Slot {
     forward: Slot = this;
     predicate?: Definition;
     cover?: Slot[];
+    material?: { ground: string; left: Slot; right: Slot };
     // The specific end and the general end must be read from the same
     // receiver, even when their associations run in opposite directions.
     readonly specifics = new Set<Slot>();
@@ -32,7 +34,7 @@ export class Slot {
             this.relation?.stereotype === 'material' || this.relation?.stereotype === 'instantiation');
     }
 
-    constructor(readonly owner: string, readonly name: string | undefined,
+    constructor(readonly owner: string, public name: string | undefined,
         readonly target: string, readonly kind: Kind, cardinality?: Cardinality, readonly relation?: Relation) {
         this.bounds = cardinality ? getBounds(cardinality)! : { lower: 1, upper: 1 };
         this.label = cardinality ? formatBounds(cardinality) : '[1]';
@@ -60,7 +62,11 @@ export class Schema {
     readonly powers = new Map<string, string>();
     readonly groups: { name: string; general: string; specifics: string[]; categorizer?: string; disjoint: boolean; complete: boolean }[] = [];
     readonly slots: Slot[] = [];
+    // One forward slot per association. Each written verb selects one of
+    // the two slots, including verbs used only by inverse declarations.
     readonly relations: Slot[] = [];
+    readonly orientations = new Map<Relation, Slot>();
+    readonly relationGroups: { name: string; general: Slot; specifics: Slot[]; disjoint: boolean; complete: boolean }[] = [];
     readonly locations = new Map<string, Location>();
     readonly definitions = new Map<string, Definition>();
     readonly historical = new Map<Definition, { slot: Slot; event: string }[]>();
@@ -78,6 +84,7 @@ export class Schema {
             }
         }
         const declarations = model.packages.flatMap(p => p.declarations);
+        const relations: Relation[] = [];
         for (const type of declarations.filter(isClassDeclaration)) {
             this.classes.set(type.name, type);
             this.lineage.set(type.name, new Set([type.name, ...[...collectAncestors(type)].map(c => c.name)]));
@@ -92,16 +99,17 @@ export class Schema {
                 slot.ordered = attr.isOrdered;
                 this.slots.push(slot);
             }
-            for (const relation of type.relations) this.relation(relation);
+            relations.push(...type.relations);
         }
-        for (const relation of declarations.filter(isExternalRelation)) this.relation(relation);
+        this.associations([...relations, ...declarations.filter(isExternalRelation)]);
         for (const group of declarations.filter(isGeneralizationSet)) {
-            if (![group.general, ...group.specifics, ...group.categorizers].every(ref => isClassDeclaration(ref.ref))) {
-                const start = group.$cstNode!.range.start;
-                fail({ source: 'ontology', line: start.line + 1, column: start.character + 1 },
-                    'unsupported-genset', 'The preview supports generalization sets of classifiers.');
-            }
             const { name, disjoint, complete } = group;
+            if (isRelation(group.general.ref)) {
+                const general = this.orientations.get(group.general.ref)!;
+                const specifics = [...new Set(group.specifics.map(s => this.orientations.get(s.ref as Relation)!))];
+                this.relationGroups.push({ name, disjoint, complete, general, specifics });
+                continue;
+            }
             const general = group.general.$refText, categorizer = group.categorizers[0]?.$refText;
             this.groups.push({ name, general, disjoint, complete, categorizer, specifics: group.specifics.map(s => s.$refText) });
             if (categorizer) this.recordBase(categorizer, general);
@@ -132,11 +140,9 @@ export class Schema {
                 if (this.definitions.has(name)) fail(at, 'duplicate-definition', `Two definitions of ${name}.`);
                 this.definitions.set(name, def);
             } else if (def.kind === 'relation') {
-                const matches = this.relations.filter(s => s.relation!.name === name && (!owner || s.owner === owner));
-                if (matches.length !== 1) fail(at, 'unresolved-relation', `Expected one relation named ${name}.`);
-                const slot = matches[0];
+                const slot = this.association(at, name, owner);
                 if (slot.defined) fail(at, 'duplicate-definition', `${name} already has a definition.`);
-                slot.predicate = def;
+                slot.forward.predicate = slot === slot.forward ? def : { ...def, parameter: def.second, second: def.parameter };
             } else if (def.kind === 'attribute' && owner && !this.slots.some(s => !s.relation && s.name === name && s.owner === owner)) {
                 const slot = this.ownedEnd(at, owner, name);
                 if (slot.defined) fail(at, 'duplicate-definition', `The association of ${owner}.${name} already has a definition.`);
@@ -164,25 +170,36 @@ export class Schema {
                 if (restriction === 'addOnly' && !end.constant) end.addOnly = true;
             }
         }
-        // Material derivation still requires ordinary endpoint domains.
         for (const slot of this.relations) {
-            const r = slot.relation!;
-            if (r.stereotype !== 'material') continue;
-            for (const type of [slot.owner, slot.target, ...r.derivedFrom.map(ref => ref.$refText)]) {
-                const def = this.definitions.get(type);
-                if (def) fail(def.at, 'unsupported-dependency', `Cannot elaborate ${r.stereotype} with defined endpoint or ground ${type}.`);
-            }
+            if (slot.relation!.stereotype === 'material') this.materialPaths(slot);
         }
     }
 
+    private materialPaths(slot: Slot): void {
+        const ground = slot.relation!.derivedFrom[0].ref!.name;
+        const candidates = this.relations.filter(s => s.relation!.stereotype === 'mediation'
+            && this.lineage.get(ground)!.has(s.owner));
+        const paths = (type: string) => candidates.filter(s => this.lineage.get(type)!.has(s.target));
+        const left = paths(slot.owner), right = paths(slot.target);
+        if (slot.owner === slot.target && left.length === 2) {
+            const ordered = mediationsInDocumentOrder(left.map(s => s.relation!))!;
+            slot.material = { ground, left: this.orientations.get(ordered[0])!, right: this.orientations.get(ordered[1])! };
+            return;
+        }
+        const pairs = left.flatMap(a => right.filter(b => b !== a).map(b => ({ ground, left: a, right: b })));
+        if (pairs.length !== 1) fail(this.locations.get(ground)!, 'unsupported-ground',
+            `Expected one pair of distinct mediations from ${ground} to ${slot.owner} and ${slot.target}.`);
+        slot.material = pairs[0];
+    }
+
     private historicalRoles(): void {
-        const relations = this.relations.map(slot => slot.relation!);
+        const relations = [...this.orientations.keys()];
         for (const [name, type] of this.classes) {
             if (foundingOf(type) !== 'historical' || !type.derivedFrom.length) continue;
             const at = this.locations.get(name)!;
             if (!type.specializes.length) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
             const grounds = derivationsOf(type, () => relations).map(({ relation, event }) => ({
-                slot: this.relations.find(s => s.relation === relation)!, event: event.name
+                slot: this.orientations.get(relation)!, event: event.name
             }));
             if (!grounds.length) fail(at, 'unsupported-ground', `Expected a founding relation for ${name}.`);
             const def: Definition = { kind: 'type', at, name, body: { at, op: 'historical', args: [] } };
@@ -191,20 +208,23 @@ export class Schema {
         }
     }
 
+    private specialization(general: Slot, specific: Slot): void {
+        general.forward.specifics.add(general === general.forward ? specific : specific.inverse!);
+    }
+
     private resolveSpecializations(): void {
-        const relations = new Map(this.relations.map(slot => [slot.relation!, slot]));
-        for (const slot of this.relations) {
-            const relation = slot.relation!;
-            const parent = relation.specializes?.ref;
-            if (parent) relations.get(parent)!.specifics.add(slot);
+        for (const [relation, slot] of this.orientations) {
+            for (const parent of directSupertypes(relation)) {
+                if (isRelation(parent)) this.specialization(this.orientations.get(parent)!, slot);
+            }
             for (const end of [slot, slot.inverse!]) {
                 const meta = end === slot ? relation.targetMeta : relation.sourceMeta;
                 const ref = meta?.redefines?.ref ?? meta?.subsets?.ref;
                 if (!ref) continue;
-                const other = relations.get(ref.$container)!;
+                const other = this.orientations.get(ref.$container)!;
                 const general = ref === ref.$container.targetMeta ? other : other.inverse!;
                 if (meta?.redefines) end.redefines = general;
-                other.specifics.add(general === other ? end : end.inverse!);
+                this.specialization(general, end);
             }
         }
         // Discover all complete covers in a round before publishing any
@@ -224,7 +244,7 @@ export class Schema {
     /** The declaration that a `let` would hide, looked up as the `let` is. */
     hidden({ at, name, parameters }: Auxiliary, members?: Set<string>): string | undefined {
         if (parameters) {
-            return this.classes.has(name) ? `the type ${name}` : this.relations.some(s => s.relation!.name === name) ? `the relation ${name}` : undefined;
+            return this.classes.has(name) ? `the type ${name}` : [...this.orientations.keys()].some(r => r.name === name) ? `the relation ${name}` : undefined;
         }
         const member = members && this.slots.find(s => s.name === name && members.has(s.owner));
         if (member) return `${member.owner}.${name}`;
@@ -378,7 +398,40 @@ export class Schema {
         return warnings;
     }
 
-    private relation(r: Relation): void {
+    private associations(relations: Relation[]): void {
+        const adjacent = new Map(relations.map(r => [r, new Set<Relation>()]));
+        for (const r of relations) {
+            const other = r.inverseOf?.ref;
+            if (other) {
+                adjacent.get(r)!.add(other);
+                adjacent.get(other)!.add(r);
+            }
+        }
+        // An unstereotyped inverse can name an association whose other
+        // declaration supplies the ground or the settlement rule.
+        const priority = (r: Relation) => r.stereotype ? 2 : r.inverseOf ? 0 : 1;
+        const ordered = relations.sort((a, b) => priority(b) - priority(a) || a.$cstNode!.offset - b.$cstNode!.offset);
+        for (const r of ordered) {
+            if (this.orientations.has(r)) continue;
+            const forward = this.relation(r);
+            this.orientations.set(r, forward);
+            const component = new Set([r]);
+            for (const current of component) {
+                const slot = this.orientations.get(current)!;
+                slot.name ??= current.targetMeta?.name;
+                slot.inverse!.name ??= current.sourceMeta?.name;
+                for (const other of adjacent.get(current)!) {
+                    if (this.orientations.has(other) && this.orientations.get(other) !== slot.inverse) {
+                        fail(this.locations.get(slot.owner)!, 'inverse-cycle', 'An odd cycle of inverses would require a symmetric relation.');
+                    }
+                    this.orientations.set(other, slot.inverse!);
+                    component.add(other);
+                }
+            }
+        }
+    }
+
+    private relation(r: Relation): Slot {
         const source = getRelationSource(r)!, target = r.target!.ref!;
         const left = source.name, right = target.name;
         const start = r.$cstNode!.range.start;
@@ -403,6 +456,7 @@ export class Schema {
         backward.addOnly = !!r.sourceMeta?.isAddOnly;
         this.relations.push(forward);
         this.slots.push(forward, backward);
+        return forward;
     }
 
     /** An axiom cannot name the individuals of one state. */
@@ -420,10 +474,11 @@ export class Schema {
         return this.classes.get(name) ?? fail(at, 'expected-classifier', `${name} is not a classifier.`);
     }
 
-    association(at: Location, name: string): Slot {
-        const matches = this.relations.filter(s => s.relation!.name === name);
+    association(at: Location, name: string, owner?: string): Slot {
+        const matches = [...this.orientations].filter(([r, slot]) => r.name && (!owner || slot.owner === owner) &&
+            (r.name === name || slot.owner + '.' + r.name === name));
         if (matches.length !== 1) fail(at, 'unresolved-relation', `Expected one relation named ${name}.`);
-        return matches[0];
+        return matches[0][1];
     }
 
     /** The results of a repeatable step can receive the same step again. */
@@ -439,7 +494,14 @@ export class Schema {
         fail(at, 'closure-not-repeatable', `${slot.owner}.${slot.name} cannot be repeated, since ${why}.${advice}`);
     }
 
+    // Grounding uses declarations even where the author gave no end
+    // name. The internal spelling cannot occur in an input identifier.
+    step(slot: Slot): string {
+        return slot.name ?? ' end ' + this.slots.indexOf(slot);
+    }
+
     member(at: Location, types: Set<string>, name: string, former?: Set<string>): Slot {
+        if (name.startsWith(' end ')) return this.slots[Number(name.slice(5))];
         const matches = this.slots.filter(s => s.name === name && types.has(s.owner));
         if (!matches.length && former && former !== types) return this.member(at, former, name);
         if (matches.length !== 1) fail(at, 'unresolved-member', `Expected one member ${name} on {${[...types].join(', ')}}.`);
