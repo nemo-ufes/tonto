@@ -31,6 +31,10 @@ export class Partitions {
 
     constructor(private readonly schema: Schema, private readonly analysis: Analysis, private readonly notify: Notify) {
         for (const { at, name, general, specifics, disjoint, complete } of schema.groups) {
+            // Another set can list the types that instantiate a categorizer,
+            // and then no further one could have the values tried here.
+            const related = (type: string) => schema.lineage.get(type)!.has(general) || schema.lineage.get(general)!.has(type);
+            if (schema.groups.some(g => g.categorizer && related(g.categorizer))) continue;
             const defined = specifics.filter(t => this.isSelected(t, general));
             const error = (code: string, message: string) => this.errors.push({ source: at.source, line: at.line, column: at.column, code, message });
             const definitions = (types: string[]) => types.map(t => schema.definitions.get(t)!);

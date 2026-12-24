@@ -1,4 +1,4 @@
-import type { Schema } from './schema.js';
+import { navigation, type Schema } from './schema.js';
 import { fail, type Auxiliary, type Definition, type Expression, type Location } from './syntax.js';
 
 export function atom(at: Location, name: string): Expression {
@@ -74,7 +74,7 @@ export class Expander {
             const { value, type } = env.receiver;
             if (name === 'self') return value;
             const lineage = this.schema.lineage.get(type)!;
-            if (this.schema.slots.some(s => s.name === name && lineage.has(s.owner))) {
+            if (navigation.includes(name!) || this.schema.slots.some(s => s.name === name && lineage.has(s.owner))) {
                 return { at, op: '.', name, args: [value] };
             }
         }

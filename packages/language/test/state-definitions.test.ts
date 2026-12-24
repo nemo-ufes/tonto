@@ -55,6 +55,22 @@ describe('which types take a definition (relational-extension §8.7)', () => {
             'Special is a subkind, so its instances never leave it. Its definition reads Person.ageInYears, Person.employments, which can change.');
     });
 
+    test('built-in navigation from the type itself is a read of others', async () => {
+        const models = `\ntype Style\n@instantiation relation Organization [*] -- in -- [*] (styles) Style\n`;
+        expect(await said(models + 'role Used specializes Style iff some instances')).toEqual([]);
+        for (const condition of ['some instances', 'some self.instances', 'some subtypes']) {
+            expect(await said(models + `subkind Used specializes Style iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
+        }
+        expect(await said(models + 'subkind Special specializes Style iff some supertypes')).toEqual([]);
+    });
+
+    test('a historical role can rest on a rigid type of event', async () => {
+        const honors = 'subkind HonorsGraduation specializes Graduation iff honors\n';
+        for (const condition of ['some g in graduations | HonorsGraduation(g)', 'some graduations[HonorsGraduation]', 'some g: HonorsGraduation | g.graduate = self']) {
+            expect(await said(`${honors}historicalRole HonorsGraduate specializes Person iff ${condition}`), condition).toEqual([]);
+        }
+    });
+
     test('a phase stays within the entity and a role leaves it', async () => {
         expect(await said('phase Teen specializes Person iff ageInYears < 18')).toEqual([]);
         expect(await said('phase Fit specializes Person iff stamina.level > 5')).toEqual([]);

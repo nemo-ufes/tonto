@@ -198,6 +198,22 @@ ${more}` });
         expect((await partition('disjoint complete', 'age: number [0..1]', { Child: 'age < 18', Adult: 'age >= 18' }))[0]).toContain('operand-may-be-absent');
     });
 
+    test('a list of all the types leaves no room for another', async () => {
+        const ontology = `ontology cars
+enum Powertrain { combustion, hybrid, electric }
+kind Car
+type CarModel { powertrain: const Powertrain }
+subkind E specializes CarModel iff powertrain = electric
+subkind H specializes CarModel iff powertrain = hybrid
+disjoint complete genset byPowertrain { general CarModel specifics E, H }
+`;
+        const codes = async (more = '') => (await evaluateState({ ontology: ontology + more, state: 'state S of cars {}' })).diagnostics.map(d => d.code);
+        const association = '@instantiation relation Car [*] -- hasModel -- [1] CarModel\n';
+        expect(await codes(association)).toEqual(['defined-specifics-incomplete']);
+        expect(await codes(`${association}subkind Leaf specializes Car subkind Prius specializes Car
+disjoint complete genset models { general Car categorizer CarModel specifics Leaf, Prius }`)).not.toContain('defined-specifics-incomplete');
+    });
+
     test('what else is said about a person can rule a witness out', async () => {
         const overlap = { Child: 'age < 18', Minor: 'age < 21' }, gap = { Child: 'age < 18', Adult: 'age > 18' };
         expect(await partition('disjoint', age, overlap, 'context Person { invariant: age >= 18 }')).toEqual([]);
