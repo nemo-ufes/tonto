@@ -201,6 +201,8 @@ publication tools still use the structural language.
   `{ p: Person | #p.loans > 1 }`. Name a value or a formula within one
   expression with `let`. Membership tests refine types and presence
   across connectives, in any order.
+- Repeat a step with `+` or `*`, as in `supervisor+`. The step can be an
+  ordinary or computed end that leads back to the class it starts from.
 - An operation on single values needs [operands that are present](../../relational-extension.md#843-operands-that-may-be-absent).
   `operand-may-be-absent` is an error in axioms and a warning in queries.
   `mandatory-value-may-be-absent` reports an attribute equation that may
@@ -211,7 +213,7 @@ The preview covers the [fleet scenario](../../instances-extension.md#1-a-fleet-a
 and selected multi-level cases. It can infer a unique eligible common
 subtype or ultimate sortal. It does not search for models. Imports,
 relation generalization sets, explicit inverse declarations, unresolved
-recursive definitions, general path closure, arithmetic, reusable `let`
+recursive definitions, arithmetic, reusable `let`
 declarations and those with parameters, the constraints `unique`,
 `disjoint` and `acyclic`, temporal operators and reasoning over
 incomplete information remain outside its scope.

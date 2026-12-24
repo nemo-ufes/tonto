@@ -368,6 +368,12 @@ export class Schema {
         return matches[0];
     }
 
+    /** The results of a repeatable step can receive the same step again. */
+    repeatable(slot: Slot): boolean {
+        const types = this.lineage.get(slot.target);
+        return !!slot.relation && types!.has(slot.owner) && this.slots.filter(s => s.name === slot.name && types!.has(s.owner)).length === 1;
+    }
+
     member(at: Location, types: Set<string>, name: string, former?: Set<string>): Slot {
         const matches = this.slots.filter(s => s.name === name && types.has(s.owner));
         if (!matches.length && former && former !== types) return this.member(at, former, name);

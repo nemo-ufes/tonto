@@ -612,7 +612,7 @@ They would burden every axiom to settle a few.
 **Consequence.** An axiom can end in a closure whatever follows it.
 `a+ b` becomes an error with a repair. Unspaced `a+b` remains infix, and
 the formatter adds the spaces. The evaluator preview applies the same
-rule to the closures it supports.
+rule.
 
 [Operators](../relational-extension.md#53-postfix-and-infix--and-) · [Closure](../relational-extension.md#4-relational-closure-operators)
 

@@ -246,7 +246,9 @@ class Evaluator {
             fail(at, 'rigid-definition-reads-mutable', `${name} can change after the event completes.`);
         }
         if (closure) {
-            const result = this.navigate(at, subject, name);
+            const result = this.navigate(at, subject, name, undefined, rigid);
+            if (!navigation.includes(name)) this.repeat(at, subject, name, closure, result);
+            result.single = false;
             // Specialization is already transitive. For instantiation,
             // every new member of the set is another step to explore.
             if (name === 'instances' || name === 'types') {
@@ -293,6 +295,17 @@ class Evaluator {
         const items = receivers.flatMap(x => [...slot.read(x)]);
         const alternatives = slot.relation ? [this.schema.receiver(this.schema.lineage.get(slot.target)!)] : [];
         return { ...values(slot.kind, items, alternatives, subject.single && slot.bounds.upper === 1), lack: this.lackOf(subject, slot, name) };
+    }
+
+    // Add what further steps reach to the result of the first one (§9.3).
+    private repeat(at: Location, subject: Values, name: string, closure: string, result: Values): void {
+        const [slot] = subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former));
+        if (!this.schema.repeatable(slot)) {
+            const why = slot.relation ? `it leads from ${slot.owner} to ${slot.target}` : 'it is an attribute';
+            fail(at, 'closure-not-repeatable', `${slot.owner}.${name} cannot be repeated, since ${why}. ` +
+                `For an operation on two values, put a space before "${closure}".`);
+        }
+        for (const x of result.items) for (const y of slot.read(x)) result.items.add(y);
     }
 
     private predicate(at: Location, name: string, args: Values[]): boolean {

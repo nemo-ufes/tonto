@@ -204,7 +204,10 @@ class Reader {
             left = { at, op, args: [this.expression(prefix)] };
         } else {
             const name = this.ground();
-            left = identifier.test(name) && this.take('(')
+            const closure = identifier.test(name) ? this.closure() : undefined;
+            // Only a step can be repeated, so `parent+` is `self.parent+`.
+            if (closure) left = { at, op: '.', name, closure, args: [{ at, op: 'atom', name: 'self', args: [] }] };
+            else left = identifier.test(name) && this.take('(')
                 ? { at, op: 'predicate', name, args: this.list(')', () => this.expression()) }
                 : { at, op: 'atom', name, args: [] };
         }
@@ -212,12 +215,7 @@ class Reader {
             const step = this.at;
             const name = this.name();
             left = { at: step, op: '.', name, args: [left] };
-            const at = this.at;
             left.closure = this.closure();
-            if (left.closure && !['types', 'instances', 'supertypes', 'subtypes'].includes(name)) {
-                fail(at, 'unsupported-expression',
-                    `Closure of "${name}" is outside the state preview. For a union, put a space before "${at.text}".`);
-            }
         }
         // A default has no precedence relative to other operators: it is a whole
         // expression or it is in parentheses, so nobody has to remember whether

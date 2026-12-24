@@ -196,7 +196,7 @@ describe('navigation through higher-order types in relational §8.2', () => {
             'c.types +{CarModel} = c.types+{CarModel}', '#c.types+ // every level', 'c.types+ - CarModel = c.types'))
             .toEqual(['true', 'true', 'true', '3', 'true']);
         for (const [query, code] of [['c.types+ CarModel', 'syntax-error'], ['c.types +', 'syntax-error'],
-            ['c.vin+', 'unsupported-expression'], ['c.vin* = {}', 'unsupported-expression']]) {
+            ['c.vin+', 'closure-not-repeatable'], ['c.vin* = {}', 'closure-not-repeatable']]) {
             const result = await evaluateState({ ontology: model, state: cars, queries: [query] });
             expect(result.diagnostics, query).toMatchObject([{ code }]);
         }
