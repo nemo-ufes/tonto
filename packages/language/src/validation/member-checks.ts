@@ -2,6 +2,7 @@ import type { AstNode, ValidationAcceptor } from 'langium';
 import { AstUtils } from 'langium';
 import type { ClassDeclaration, Classifier, Datatype, Enumeration, Relation } from '../generated/ast.js';
 import { isClassDeclaration, isEnumeration } from '../generated/ast.js';
+import { ownerOf } from '../publication/workspace.js';
 import { areInverses, getEndOwner, getRelationSource } from '../utils/relations.js';
 import type { ReverseLookup } from './incoming-relations.js';
 import { classifiesTypes } from '../utils/nature-reasoning.js';
@@ -70,6 +71,29 @@ export function collectMembers(classifier: Classifier, lookup?: ReverseLookup): 
     return members;
 }
 
+/** Whether two members of one name are one thing, or are reported elsewhere. */
+function sharesNameRightly(one: Member, other: Member): boolean {
+    // An inverse is the same association read the other way, so its ends
+    // are the same ends: `Man.children` written on both is one property
+    // named twice, and `checkInverseEndsAgree` is what holds the two
+    // statements of it together.
+    if (one.relation && other.relation && areInverses(one.relation, other.relation)) {
+        return true;
+    }
+    // Both ends of one relation, which is a relation from a classifier to
+    // itself: `duplicate-end-name` says that in the words of the relation,
+    // and repeating it here as a namespace collision is one mistake
+    // reported twice.
+    return !!one.relation && one.relation === other.relation
+        && one.kind === 'relation end' && other.kind === 'relation end';
+}
+
+function collision(named: Member, other: Member, classifier: Classifier): string {
+    return named.kind === other.kind
+        ? `Duplicate ${named.kind} name "${named.name}" in "${classifier.name}"`
+        : `The ${named.kind} "${named.name}" collides with the ${other.kind} of the same name in "${classifier.name}"`;
+}
+
 export function checkDuplicateMemberNames(
     classifier: Classifier, accept: ValidationAcceptor, lookup?: ReverseLookup
 ): void {
@@ -82,29 +106,14 @@ export function checkDuplicateMemberNames(
             seen.set(member.name, member);
             continue;
         }
-        // An inverse is the same association read the other way, so its ends
-        // are the same ends: `Man.children` written on both is one property
-        // named twice, and `checkInverseEndsAgree` is what holds the two
-        // statements of it together.
-        if (previous.relation && member.relation && areInverses(previous.relation, member.relation)) {
-            continue;
-        }
-        // Both ends of one relation, which is a relation from a classifier to
-        // itself: `duplicate-end-name` says that in the words of the relation,
-        // and repeating it here as a namespace collision is one mistake
-        // reported twice.
-        if (previous.relation && previous.relation === member.relation
-            && previous.kind === 'relation end' && member.kind === 'relation end') {
+        if (sharesNameRightly(previous, member)) {
             continue;
         }
         // Reported where it can be pointed at: a collision with a relation
         // written in another file is still this classifier's collision, but
         // the diagnostic has to land on text in this document.
         const [named, other] = here(member) ? [member, previous] : [previous, member];
-        const detail = named.kind === other.kind
-            ? `Duplicate ${named.kind} name "${named.name}" in "${classifier.name}".`
-            : `The ${named.kind} "${named.name}" collides with the ${other.kind} of the same name in "${classifier.name}".`;
-        accept('error', detail, here(named)
+        accept('error', `${collision(named, other, classifier)}.`, here(named)
             ? {
                 node: named.node,
                 property: named.property,
@@ -117,6 +126,60 @@ export function checkDuplicateMemberNames(
             }
             : { node: classifier, property: 'name', code: 'duplicate-member', data: { local: false } });
     }
+}
+
+/**
+ * The names a relation puts into the namespace of an *imported* class.
+ *
+ * `checkDuplicateMemberNames` runs where the class is written, in the scope of
+ * the ontology it belongs to, and that ontology does not see the ones
+ * importing it. So an ontology could give `shop.Customer` two ends called
+ * `contacts`, or one called `orders` beside the `orders` the class already
+ * had, and `shop.Customer.orders` went on meaning the imported one in silence.
+ *
+ * Asked of the relation, the only place the importing ontology can answer for.
+ * What a third ontology adds to the class is left out: a name it wrote does
+ * not resolve here, so nothing here is ambiguous with it.
+ */
+export function checkMembersAddedToImportedClass(
+    lookup: ReverseLookup, relation: Relation, accept: ValidationAcceptor
+): void {
+    const ontology = ownerOf(relation);
+    if (!ontology) {
+        return;
+    }
+    for (const classifier of new Set([getRelationSource(relation), relation.target?.ref])) {
+        const declaring = classifier && ownerOf(classifier);
+        if (!classifier || !isClassDeclaration(classifier) || !declaring || declaring === ontology) {
+            continue;
+        }
+        const members = collectMembers(classifier, lookup);
+        for (const member of members.filter(each => each.relation === relation)) {
+            const other = members.find(each => each !== member && each.name === member.name
+                && !sharesNameRightly(each, member)
+                && (ownerOf(each.node) === declaring
+                    || ownerOf(each.node) === ontology && isWrittenBefore(each.node, member.node)));
+            if (!other) {
+                continue;
+            }
+            const inherited = ownerOf(other.node) === declaring;
+            accept('error', `${collision(member, other, classifier)}, which is imported${
+                inherited ? ` from ontology "${declaring.name}" and already has it` : ''}.`, {
+                node: member.node,
+                property: member.property,
+                code: 'duplicate-member',
+                // As above: with the other one in another file, which of the
+                // two is redundant is not this check's to say.
+                data: { local: AstUtils.getDocument(other.node) === AstUtils.getDocument(member.node) }
+            });
+        }
+    }
+}
+
+/** One order over the members of an ontology, so that a pair is reported once. */
+function isWrittenBefore(one: AstNode, other: AstNode): boolean {
+    const [a, b] = [one, other].map(node => AstUtils.getDocument(node).uri.toString());
+    return a === b ? (one.$cstNode?.offset ?? 0) < (other.$cstNode?.offset ?? 0) : a < b;
 }
 
 export function checkClassDeclarationMembers(

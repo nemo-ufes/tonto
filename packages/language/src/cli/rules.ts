@@ -295,7 +295,7 @@ const CASES: ReadonlyArray<readonly [string, string, string, RuleCase['model']]>
 ['ordered-single-valued', 'Hygiene', '"ordered" says nothing about an attribute holding at most one value. An end has no "ordered" to say it about \u2014 a sequence at an association end was a claim no rule here read.',
  'datatype string\nkind Person {\nname: ordered string\n}'],
 // --- Declarations and hygiene -------------------------------------------
-['duplicate-member', 'Hygiene', 'Two members of one classifier cannot share a name.',
+['duplicate-member', 'Hygiene', 'Two members of one classifier cannot share a name. An end belongs to the class at the opposite side, wherever the relation is written, so an ontology that relates an imported class to its own can clash with a name that class already has.',
  'kind Person {\nname: string\nname: string\n}'],
 ['relation-without-target', 'Relations', 'A relation needs something at its far end. The grammar accepts one without, so that a half-written relation still parses and every other rule still has something to say about it \u2014 a mandatory target made the parser discard the whole declaration and answer with "Expecting token of type \'EOF\'".',
  'kind Person\nkind Company\nrelation Person [1] -- worksAt -- [1] '],

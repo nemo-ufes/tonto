@@ -9,7 +9,7 @@ import type { CodeAction, CodeActionParams, Command, Diagnostic, Position, Range
 import { CodeActionKind } from 'vscode-languageserver';
 import { DocumentValidator } from 'langium';
 import { importCandidates, importEdit, importRepairIsValid } from '../publication/import-assist.js';
-import { ownerOf, publicationWorkspace } from '../publication/workspace.js';
+import { ownerOf, publicationWorkspace, validationOntology } from '../publication/workspace.js';
 import type { LinkingErrorData } from 'langium';
 import type {
     Attribute, Cardinality, ClassDeclaration, Classifier, Datatype, EnumLiteral, Enumeration, GeneralizationSet, LegacyTextBlock,
@@ -2762,7 +2762,9 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         const owns = (node: AstNode): boolean =>
             node === member || AstUtils.getContainerOfType(node, isRemovableMember) === member;
         for (const classifier of candidates) {
-            const members = collectMembers(classifier, this.reverse);
+            // In the scope of the ontology that wrote the member: the class
+            // may be imported, and its own ontology does not see this.
+            const members = validationOntology.run(ownerOf(member), () => collectMembers(classifier, this.reverse));
             const mine = members.find(entry => owns(entry.node));
             if (mine) {
                 return {

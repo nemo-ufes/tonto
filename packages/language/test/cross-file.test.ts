@@ -407,6 +407,79 @@ describe('a classifier\'s member namespace', () => {
             .toEqual(['Remove this declaration of "foo", and what it says']);
         expect(reported[0].fixes.map(fix => fix.batchSafe)).toEqual([false]);
     });
+
+    /**
+     * An imported class is checked by its own ontology, which does not see
+     * the ones importing it, so what those add to its namespace went
+     * unchecked: two ends of one name were accepted, and one named like a
+     * member the class already had left `shop.Customer.orders` meaning the
+     * imported one.
+     */
+    describe('when the class is imported', () => {
+        const shop = 'ontology shop\ndatatype string\nkind Customer {\n  email: string\n}\n'
+            + 'kind Order {\n  (orders) [*] -- placedBy -- [1] (buyer) Customer\n}\n';
+        const crm = (...relations: string[]): string =>
+            ['ontology crm', 'import shop from <shop.tonto>', 'kind Agent', ...relations, ''].join('\n');
+        const check = async (files: Record<string, string>) => {
+            const directory = canonicalPath(mkdtempSync(join(tmpdir(), 'tonto-imported-')));
+            for (const [name, text] of Object.entries({ 'shop.tonto': shop, ...files })) {
+                writeFileSync(join(directory, name), text);
+            }
+            const session = new TontoSession({ workspace: directory });
+            const reported = (await session.validateFiles(['shop.tonto', ...Object.keys(files)].map(name => join(directory, name))))
+                .filter(diagnostic => diagnostic.severity === 'error');
+            return { directory, session, reported };
+        };
+        const contacts = 'relation shop.Customer [*] -- advisedBy -- [*] (contacts) Agent';
+
+        test('two ends of one name are reported once, on the later', async () => {
+            const { reported } = await check({
+                'crm.tonto': crm(contacts, 'relation shop.Customer [*] -- calls -- [*] (contacts) Agent')
+            });
+            expect(reported.map(one => one.code)).toEqual(['duplicate-member']);
+            expect(reported[0].message).toBe('Duplicate relation end name "contacts" in "Customer", which is imported.');
+            expect(reported[0].line).toBe(5);
+            expect(reported[0].fixes.map(fix => fix.title)).toEqual(['Remove this declaration of "calls", and what it says']);
+            expect(reported[0].fixes.map(fix => fix.batchSafe)).toEqual([false]);
+        });
+
+        test('whichever side of the relation the class is on', async () => {
+            const { reported } = await check({
+                'crm.tonto': crm(contacts, 'kind Clerk {\n  (contacts) [*] -- serves -- [*] shop.Customer\n}')
+            });
+            expect(reported.map(one => one.code)).toEqual(['duplicate-member']);
+        });
+
+        test('a name the class already has is reported, with no repair', async () => {
+            const { reported, directory } = await check({
+                'crm.tonto': crm('relation shop.Customer [*] -- follows -- [*] (orders) Agent',
+                    'relation shop.Customer [*] -- writesTo -- [*] (email) Agent')
+            });
+            expect(reported.map(one => [one.code, one.file, one.message])).toEqual([
+                ['duplicate-member', join(directory, 'crm.tonto'),
+                    'Duplicate relation end name "orders" in "Customer", which is imported from ontology "shop" and already has it.'],
+                ['duplicate-member', join(directory, 'crm.tonto'),
+                    'The relation end "email" collides with the attribute of the same name in "Customer", which is imported from ontology "shop" and already has it.']
+            ]);
+            expect(reported.flatMap(one => one.fixes)).toEqual([]);
+        });
+
+        test('but not two ontologies that do not see each other', async () => {
+            const { reported } = await check({
+                'crm.tonto': crm(contacts),
+                'support.tonto': crm(contacts).replace('ontology crm', 'ontology support')
+            });
+            expect(reported).toEqual([]);
+        });
+
+        test('nor an inverse, which names the same end again', async () => {
+            const { reported } = await check({
+                'crm.tonto': crm('relation shop.Customer (clients) [*] -- advisedBy -- [*] (contacts) Agent',
+                    'relation Agent (contacts) [*] -- advises -- [*] (clients) shop.Customer inverseOf advisedBy')
+            });
+            expect(reported).toEqual([]);
+        });
+    });
 });
 
 describe('the packages of one ontology', () => {

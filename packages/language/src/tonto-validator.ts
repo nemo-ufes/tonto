@@ -98,6 +98,7 @@ import {
 import { AntiPatternSetting } from './validation/anti-pattern-setting.js';
 import {
     checkClassDeclarationMembers,
+    checkMembersAddedToImportedClass,
     checkDatatypeMembers,
     checkEnumerationMembers,
     checkInstanceOfTargetIsHigherOrder
@@ -342,6 +343,8 @@ export function registerValidationChecks(services: TontoServices): AntiPatternSe
             checkInverseEndsAgree,
             matchingInverse,
             checkRelationEndNamesDiffer,
+            (node: Relation, accept: ValidationAcceptor): void =>
+                checkMembersAddedToImportedClass(reverse, node, accept),
             antiPatterns.gate(checkBinaryRelationBetweenOverlappingTypes),
             antiPatterns.gate(checkImpreciseAbstraction),
             antiPatterns.gate(checkRelationSpecializationOpportunity),
