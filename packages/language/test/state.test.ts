@@ -56,6 +56,18 @@ describe('the fleet in instances-extension §1', () => {
             expect(await results({ ontology: structural, axioms: shown })).toEqual(expected);
         });
 
+        test('the bicycle without a borrower in the fleet README', async () => {
+            const code = async (formula: string) => (await evaluateState({ ontology, state,
+                axioms: `context Bicycle { invariant claim: ${formula} }` })).diagnostics[0]?.code;
+            const readme = read('examples/fleet/README.md');
+            for (const [formula, expected] of [['some borrower and Borrower(borrower)', 'invariant-violated'],
+                ['no borrower or Borrower(borrower)', undefined]] as const) {
+                expect(readme).toContain('`' + formula + '`');
+                expect(await code(formula)).toBe(expected);
+            }
+            expect(await code('Borrower(borrower)')).toBe('operand-may-be-absent');
+        });
+
         test('a member comes before an individual of the same name', async () => {
             const named = structural + '\nindividual loans instanceOf Person';
             expect(await results({ ontology: named, axioms, queries: ['Borrower.instances'] })).toEqual(['{Ana}']);
@@ -215,5 +227,117 @@ describe('the fleet in instances-extension §1', () => {
             invariant consistent: not individual or some loans
         }`);
         expect(await results({ ontology: model, queries: ['Ana.individual', 'Bo.state'] })).toEqual(['true', 'false']);
+    });
+});
+
+describe('operands that may be absent (relational-extension §8.4.3)', () => {
+    const library = `ontology library
+kind Person {
+    name: string
+    age: number [0..1]
+    shoeSize: number [0..1]
+    active: boolean [0..1]
+    emails: string [*]
+    verified: string [*]
+}
+kind Animal
+subkind Dog specializes Animal
+relation Person [*] -- owns -- [0..1] (pet) Animal
+relation Person [*] -- admires -- [0..1] (idol) Person
+relation Animal [*] -- treatedBy -- [1] (vet) Person
+role Fan specializes Person iff some idol
+subkind Adult specializes Person { limit: number }
+`;
+    const people = `state S of library {
+    individual Ana instanceOf Person { name = "Ana" }
+    individual Bo instanceOf Person { name = "Bo" age = 4 }
+}`;
+    const run = (change: Partial<StateRequest>) => evaluateState({ ontology: library, state: people, ...change });
+    const code = async (change: Partial<StateRequest>) => (await run(change)).diagnostics[0]?.code;
+    // Nobody is an Adult or a Fan, so nothing here depends on a population.
+    const adult = (formula: string) => ({ axioms: `context Adult { limit = 3 invariant claim: ${formula} }` });
+
+    test.each(['age < 5', 'age < 5 and age > 3', 'some shoeSize and age < 5', '(age else shoeSize) < 5', 'active', 'not active',
+        'age = shoeSize', 'age != shoeSize', '{age} = {shoeSize}', 'pet in Dog.instances', 'Dog(pet)', 'not Dog(pet)', 'owns(self, pet)',
+        'idol.name in emails', 'pet.vet.name in emails', 'some idol or idol.name in emails', 'not (no age and age < 5)',
+        // An application does not show that its argument is present.
+        'Fan(idol) and Fan(idol)', 'Fan(idol) and idol.name in emails',
+        // The admired person need not admire anyone.
+        'some idol and idol.idol.name in emails'])('requires a test in %s', async formula => {
+        expect(await code(adult(formula))).toBe('operand-may-be-absent');
+    });
+
+    test.each(['some age and age < 5', 'age < 5 and some age', 'no age or age < 5', 'not some age or age < 5', 'not (some age and age < 5)',
+        '(age else 0) < 5', '(age else shoeSize else 0) < 5', 'active else false', 'active = true', 'age = 3', 'age = {}',
+        '(no age and no shoeSize) or age = shoeSize', '(some age or some shoeSize) and age = shoeSize', 'some age and age = shoeSize',
+        'some pet and Dog(pet)', 'pet subsets Dog.instances', 'no pet or owns(self, pet)', 'some idol.age and idol.name in emails',
+        // Being a fan guarantees an idol, by the condition of Fan.
+        'not Fan(self) or idol.name in emails', 'self in Fan.instances and idol.name in emails',
+        'some idol and Fan(idol) and idol.idol.name in emails'])('accepts %s', async formula => {
+        expect((await run(adult(formula))).diagnostics).toEqual([]);
+    });
+
+    test('names the optional step and the repairs', async () => {
+        const { diagnostics } = await run(adult('idol.name in emails'));
+        expect(diagnostics[0].message).toBe('The value before "in" may be absent, because Person.idol is [0..1]. ' +
+            'Test it with "some … and" or "no … or", or give a default with "(… else …)".');
+    });
+
+    test('the condition of a type holds in its context, and its own ends do not hold in its condition', async () => {
+        const axioms = 'context Fan { invariant known: idol.name in emails }';
+        expect(await code({ axioms })).toBeUndefined();
+        expect(await code({ axioms: axioms.replace('Fan', 'Person') })).toBe('operand-may-be-absent');
+        const member = (condition: string) => library + `role Member specializes Person iff ${condition}
+relator Membership {
+    @mediation (membership) [1] -- [1] Member
+    @mediation [*] -- [1] Animal
+    fee: number
+}`;
+        expect(await code({ ontology: member('membership.fee > 3') })).toBe('operand-may-be-absent');
+        expect(await code({ ontology: member('some age and age > 5'), axioms: 'context Member { invariant paid: membership.fee > 3 and age > 3 }' }))
+            .toBeUndefined();
+    });
+
+    test('a query reports the same as a warning and is evaluated', async () => {
+        const { answers, diagnostics, warnings } = await run({ queries: ['Ana.age < 5', 'Bo.age < 5', 'not Dog(Ana.pet)', 'Ana.age else 3', 'Bo.age else 3'] });
+        expect(diagnostics).toEqual([]);
+        expect(answers.map(a => a.result)).toEqual(['false', 'true', 'true', '3', '4']);
+        expect(warnings!.map(w => [w.source, w.code])).toEqual([1, 2, 3].map(n => [`query ${n}`, 'operand-may-be-absent']));
+    });
+
+    test('a default is a whole expression or in parentheses', async () => {
+        for (const query of ['Bo.age else 3 < 5', '3 < Bo.age else 5', 'some Bo.age else 3', 'Bo.emails + Ana.emails else "none"']) {
+            const { diagnostics } = await run({ queries: [query] });
+            expect(diagnostics, query).toMatchObject([{ code: 'syntax-error', message: expect.stringContaining('in parentheses') }]);
+        }
+        expect(await code({ queries: ['Bo.age else "unknown"'] })).toBe('expression-type-mismatch');
+        // The bound of a default is the larger of the two.
+        expect(await code({ queries: ['(Bo.name else Bo.emails) in Ana.emails'] })).toBe('operand-may-be-multivalued');
+    });
+
+    test('the equation of a mandatory attribute needs a value', async () => {
+        const limit = (value: string) => code({ axioms: `context Adult { limit = ${value} }` });
+        for (const value of ['age', 'idol.age', 'age else shoeSize']) {
+            expect(await limit(value), value).toBe('mandatory-value-may-be-absent');
+        }
+        // What a filter leaves is known only from the population.
+        for (const value of ['3', 'age else 18', '#emails', '(age & shoeSize)']) expect(await limit(value), value).toBeUndefined();
+        expect(await code({ ontology: library.replace('limit: number', 'limit: number [0..1] = age') })).toBeUndefined();
+    });
+
+    test('a complete set of redefinitions raises the minimum of an end', async () => {
+        const model = (sets: string) => `ontology care
+kind Person { name: string }
+kind Animal
+subkind Dog specializes Animal
+subkind Cat specializes Animal
+${sets}
+relation Animal [*] -- treatedBy -- [0..1] (vet) Person
+relation Dog [*] -- dogTreatedBy -- [1] (dogVet redefines Animal.vet) Person
+relation Cat [*] -- catTreatedBy -- [1] (catVet redefines Animal.vet) Person`;
+        const check = (sets: string) => code({ ontology: model(sets), state: 'state S of care {}',
+            axioms: 'context Animal { invariant treated: vet.name = "Ana" or Person(vet) }' });
+        expect(await check('disjoint complete genset species { general Animal specifics Dog, Cat }')).toBeUndefined();
+        expect(await check('disjoint genset species { general Animal specifics Dog, Cat }')).toBe('operand-may-be-absent');
     });
 });

@@ -772,8 +772,8 @@ from membership, which does need one.
 Equality needs only one side to be present. `currency != "EUR"` is
 therefore accepted and holds without a currency. Requiring both sides would
 be simpler to state and would reject it. We kept the weaker rule because
-`=` compares whole sets everywhere else. The evaluator preview does not
-perform this check yet.
+`=` compares whole sets everywhere else. The evaluator preview performs
+this check, but does not give the hint `presence-test-redundant`.
 
 [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [Composing guarantees](../relational-extension.md#827-composing-typing-guarantees) · [REL-12](#rel-12-order-independent-refinement-in-conjunctions)
 
@@ -798,7 +798,7 @@ tell the default of a term from the default of the sum.
 **Consequence.** `else` works for entities as well as numbers. Its result
 can change when a value is added, so it cannot define a historical role.
 We added no `if … then … else`, for lack of an example that needs one. The
-evaluator preview does not support `else` yet.
+evaluator preview supports `else`.
 
 [Values and sets](../relational-extension.md#51-values-and-sets) · [Grammar](../relational-extension.md#55-core-grammar)
 
@@ -835,6 +835,7 @@ same surprise that led to [REL-29](#rel-29-an-operand-must-be-present) for compa
 An author with several values must choose between
 `subsets` and `some (E & F)`. An empty set is still included in every
 set, as the word leads one to expect. The evaluator preview implements
-both operators and rejects several values on the left of `in`.
+both operators. It rejects several values on the left of `in` and
+requires a value there and in the arguments of `C(x)` and `R(x, y)`.
 
 [Values and sets](../relational-extension.md#51-values-and-sets) · [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [REL-29](#rel-29-an-operand-must-be-present)

@@ -193,13 +193,30 @@ class Reader {
                     `Closure of "${name}" is outside the state preview. For a union, put a space before "${at.text}".`);
             }
         }
+        // A default has no precedence relative to other operators: it is a whole
+        // expression or it is in parentheses, so nobody has to remember whether
+        // `a + b else 0` completes the term or the sum.
+        if (min === 0 && this.peek() === 'else' && !['some', 'no', 'not'].includes(op)) {
+            while (this.peek() === 'else') {
+                const operator = this.at;
+                this.index++;
+                left = { at: operator, op: 'else', args: [left, this.expression(6)] };
+            }
+            if (precedence.has(this.peek())) this.misplacedDefault();
+            return left;
+        }
         while ((precedence.get(this.peek()) ?? -1) >= min) {
             const operator = this.at;
             this.index++;
             const right = this.expression(precedence.get(operator.text)! + 1);
             left = { at: operator, op: operator.text, args: [left, right] };
         }
+        if (min === 0 && this.peek() === 'else') this.misplacedDefault();
         return left;
+    }
+
+    private misplacedDefault(): never {
+        fail(this.at, 'syntax-error', 'Put the default in parentheses, as in "(dueOn else startedOn)", to show what it applies to.');
     }
 
     end(): void {
