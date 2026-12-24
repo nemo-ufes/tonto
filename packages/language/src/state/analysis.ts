@@ -94,7 +94,7 @@ export class Analysis {
             path: name => isFresh(name) ? '?' + name : name, isBound: isFresh, local: () => undefined,
             lineage: type => schema.lineage.get(type) ?? [], implied: () => [],
             identity: unknown, atom: unknown, declared: unknown, literal: unknown, hides: unknown, outranks: unknown, navigate: unknown, predicate: unknown,
-            checkLevel: unknown, receiver: unknown, extension: unknown, guaranteed: unknown, typical: unknown, bind: unknown, define: unknown
+            checkLevel: unknown, incompatibility: unknown, receiver: unknown, extension: unknown, guaranteed: unknown, typical: unknown, bind: unknown, define: unknown
         };
     }
 
@@ -398,7 +398,7 @@ export class Analysis {
                 // `A implies B` is `not A or B`.
                 return worst(op === 'implies' ? still(left, at, 'the antecedent can become true') : left, right);
             }
-            case 'not': return still(read(args[0]), at, 'the negation of what becomes true lapses');
+            case 'not': return args[0].op === 'not' ? read(args[0].args[0]) : still(read(args[0]), at, 'the negation of what becomes true lapses');
             case 'iff': return worst(...args.map(arg => still(read(arg), at, 'one side can become true without the other')));
             case 'some': return this.value(args[0], context);
             case 'no': return still(this.value(args[0], context), at, '"no" lapses with the first value');

@@ -1109,3 +1109,61 @@ equivalent to the exclusion. The evaluator preview gives these hints, also
 for a query.
 
 [Quantification](../relational-extension.md#6-typed-comprehension-and-quantification) · [REL-27](#rel-27-several-variables-and-fewer-parentheses)
+
+## REL-41 Operands with nothing in common
+
+**Accepted**
+
+**Question.** In an employment, `employee = employer` compares a person
+with an organization. Nothing can be both, so it is false in every state.
+Should it be evaluated, warned about or rejected?
+
+**Decision.** Reject it with `expression-type-mismatch`. Two sets of
+entities are incompatible when their types have different ultimate sortals
+or no ontological nature in common, or when one holds classifiers and the
+other individuals. Apply this to `=`, `!=`, `in`, `subsets`, `&` and
+difference, and to the membership tests that ask the same: `C(x)`,
+`R(x, y)`, `C in x.types` and `E[C]`.
+
+**Reason.** The declarations settle the answer, so the formula says nothing
+about the domain. It is a slip, usually a wrong path. Comparing a person
+with a number is already an error for this reason. A warning would leave
+`employee != employer` in force as an invariant that nothing can violate.
+A declared `disjoint` set differs. The checker cannot rely on a claim that
+an axiom may be written to test, as in
+`no (Adult.instances & Minor.instances)`.
+
+**Consequence.** A category can still be compared with each kind that
+specializes it. Set literals, unions and defaults accept entities of
+several kinds, and a comparison is rejected only if every
+pair of alternatives is incompatible. A query may ask `Person(Acme)`
+about an entity given by name, since its classification is a fact of the
+state. The evaluator preview applies the rule.
+
+[Values and sets](../relational-extension.md#51-values-and-sets) · [REL-10](#rel-10-typing-set-expressions) · [REL-31](#rel-31-membership-and-inclusion)
+
+## REL-42 Which of two inverses reads backwards
+
+**Accepted**
+
+**Question.** `supervises` and `supervisedBy` are inverse, and both are derived
+from a relator with two mediations of the same type. The order of the
+mediations gives the supervisor and the supervisee. Which of the two
+relations takes them in that order?
+
+**Decision.** The one without `inverseOf`. The declaration that says
+`inverseOf` reads the mediations in reverse, wherever it is written. If
+each says it of the other, the later one in their common file does. In
+different files that is ambiguous.
+
+**Reason.** Under the earlier rule the later of the two declarations
+was read in reverse. Swapping two declarations then exchanged supervisors
+and supervisees, and across files the order of the file names decided.
+`inverseOf` already says which declaration is read backwards.
+
+**Consequence.** Declarations can move between files and change places
+without a change of meaning. A model that writes the declaration with
+`inverseOf` first is now read the other way round. The order of the two
+mediations still matters, and still needs one file.
+
+[Material relation from a relator](../relational-extension.md#271-material-relation-from-a-relator)

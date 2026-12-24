@@ -142,15 +142,20 @@ export class Checks {
     private checkConstraints(): void {
         for (const { source: { at, form, owner }, slots: [slot, ...others] } of this.schema.constraints) {
             if (form !== 'unique' || others.length || !slot.relation || slot.owner !== owner || slot.bounds.upper > 1) continue;
+            const said = slot.inverse!.bounds.upper === 1;
             this.notify('hint', at, 'unique-restates-multiplicity',
-                `Each ${owner} has at most one ${slot.name}, so this says that ${slot.target} has at most one ${owner}. Write that as a maximum of one at the ${owner} end.`);
+                `Each ${owner} has at most one ${slot.name}, so this says that ${slot.target} has at most one ${owner}. ` +
+                (said ? `The multiplicity at the ${owner} end already does. Remove this constraint.` : `Write that as a maximum of one at the ${owner} end.`));
         }
         for (const { owner, body, at } of this.schema.invariants) {
             const [read] = body.args;
             const implicit = read?.op === 'atom' || read?.op === '.' && !read.closure && read.args[0].op === 'atom' && read.args[0].name === 'self';
             if (body.op !== 'one' || !owner || !implicit) continue;
             const slot = this.schema.slots.find(s => s.owner === owner && s.name === read.name);
-            if (slot) this.notify('hint', at, 'one-restates-multiplicity', `Give ${owner}.${slot.name} the multiplicity [1] instead of this invariant.`);
+            if (!slot) continue;
+            const said = slot.bounds.lower === 1 && slot.bounds.upper === 1;
+            this.notify('hint', at, 'one-restates-multiplicity', said ? `${owner}.${slot.name} is already [1]. Remove this invariant.`
+                : `Give ${owner}.${slot.name} the multiplicity [1] instead of this invariant.`);
         }
     }
 }

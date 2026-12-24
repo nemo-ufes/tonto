@@ -43,7 +43,7 @@ import { getRelationNotation, getRelationSource, getRelationSourceName } from '.
 import { getMediations } from '../validation/anti-patterns.js';
 import { groundingRelators, localPhasesOf, naturesBeneath, subtypesOf } from '../validation/ufo-checks.js';
 import {
-    admits, derivedMaterialCardinalities, mediationsInDocumentOrder, writeMultiplicity
+    admits, derivedMaterialCardinalities, inDocumentOrder, writeMultiplicity
 } from '../validation/derivation-checks.js';
 import { foundingCandidatesInto, foundsHistorically } from '../utils/founding.js';
 import { ultimateSortalOf } from '../utils/relation-graph.js';
@@ -820,7 +820,8 @@ export class TontoCodeActionProvider implements CodeActionProvider {
      * modeling decision. The declaration is package-level: its source is
      * one mediated type rather than the relator under the cursor. Declaration
      * order is semantic here: the earlier mediation supplies the source, the
-     * later one the target, including when both mediate the same type.
+     * later one the target, including when both mediate the same type. That
+     * is how a declaration without `inverseOf` reads them.
      */
     private createDerivedMaterialRelation(
         document: LangiumDocument, params: CodeActionParams
@@ -835,7 +836,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
 
         const found = [...new Set(this.reverse.touching(relator))].filter(relation =>
             relation.stereotype === 'mediation' && getRelationSource(relation) === relator);
-        const mediations = found.length === 2 ? mediationsInDocumentOrder(found) : undefined;
+        const mediations = found.length === 2 ? inDocumentOrder(found) : undefined;
         if (!mediations || this.reverse.referrers(relator).some(referrer =>
             isRelation(referrer) && referrer.stereotype === 'material'
             && referrer.derivedFrom.some(reference => reference.ref === relator))) {

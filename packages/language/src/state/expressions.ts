@@ -35,6 +35,12 @@ export interface Values {
     lack?: Lack;
     /** Why it has a value, where a multiplicity or a test ensures one. */
     given?: string;
+    /** The entity is given by name, so its types are facts to ask about. No declaration guarantees them. */
+    named?: boolean;
+    /** These are all instances of a type, so to be among them is to instantiate it. */
+    extension?: boolean;
+    /** What instantiates these types, where they are the types of something. */
+    instances?: Receiver[];
     /** An argument that a body can count on, though a use of it need not supply one. */
     assumed?: boolean;
     // Value known independently of the population (for constant divisors).
@@ -120,6 +126,16 @@ function combine(at: Location, left: Values, right: Values): Kind {
     return left.kind;
 }
 
+/**
+ * What two sets can have in common is asked by a comparison, an intersection,
+ * a difference and a test of membership. Where their types already exclude
+ * it, the answer says nothing about the domain (relational-extension.md, 5.1).
+ */
+function requireCompatible(at: Location, operation: string, left: Receiver[], right: Receiver[], scope: Scope, named = false): void {
+    const reason = scope.incompatibility(left, right, named);
+    if (reason) mismatch(at, `${operation} relates values that can never be the same, since ${reason}.`);
+}
+
 function requirePresent(at: Location, operand: string, value: Values, report: Report): void {
     if (value.lack) {
         report(at, 'operand-may-be-absent', `${operand} may be absent, because ${value.lack.reason}. ` +
@@ -178,6 +194,8 @@ export interface Scope {
     navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
     predicate(at: Location, name: string, args: Values[]): boolean;
     checkLevel(at: Location, name: string, argument: Values, types: Iterable<string>): void;
+    /** Why no entity can be in both of two sets, whatever a state contains, or why this named one cannot be in the second. */
+    incompatibility(left: Receiver[], right: Receiver[], named?: boolean): string | undefined;
     receiver(type: string, at?: Location): Receiver;
     /** The instances of a type that a variable ranges over. */
     extension(at: Location, type: string): Values;
@@ -441,6 +459,7 @@ function select(expr: Expression, scope: Scope, facts: Facts, report: Report): V
         if (values.kind === 'empty') return values;
         if (values.kind !== 'entity') mismatch(at, `${name} selects entities.`);
         for (const { types } of receivers) scope.checkLevel(at, name, values, types);
+        requireCompatible(at, `[${name}]`, values.alternatives, receivers, scope, values.named);
         result = { ...values, items: new Set([...values.items].filter(has)), alternatives: intersection(values.alternatives, receivers) };
     }
     const lack = { reason: result.lack && !result.lack.contingent ? result.lack.reason : `[${name}] may select nothing`, contingent: true };
@@ -550,7 +569,14 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const expansion = op === 'atom' ? local : call(expr, scope);
         if (expansion) return evaluate(expansion.body, expansion.scope, present, only('warning', report));
     }
-    if (op === 'not' && expr.args[0].op === '=') return evaluate({ ...expr.args[0], op: '!=', name: '=' }, scope, present, report);
+    // Take negations together. `not (currency != "EUR")` requires a value,
+    // so it is no inequality that an absent one would satisfy.
+    if (op === 'not') {
+        const [negated] = expr.args;
+        if (negated.op === 'not') return formula(at, evaluate(negated.args[0], scope, present, report), report);
+        const opposite = negated.op === '=' ? '!=' : negated.op === '!=' ? '=' : undefined;
+        if (opposite) return evaluate({ ...negated, op: opposite, name: negated.op }, scope, present, report);
+    }
     const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0] : undefined;
     const literal = head && isFree(head, scope) ? scope.literal(at, head.name!, name!) : undefined;
     if (literal) return literal;
@@ -570,13 +596,14 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     }
     if (op === 'predicate') {
         let holds: boolean;
-        if (scope.isBound(name!)) {
+        // With two arguments the name is that of a relation, whatever
+        // variable has it too (relational-extension.md, 3.5).
+        if (sets.length === 1 && scope.isBound(name!)) {
             const { has, receivers } = classifierNamed(at, name!, scope, present, report);
-            if (sets.length !== 1 || !left.single) {
-                fail(at, 'operand-may-be-multivalued', `${name} stands for a type, which takes a single argument.`);
-            }
+            if (!left.single) fail(at, 'operand-may-be-multivalued', `${name} stands for a type, which takes a single argument.`);
             if (left.kind !== 'entity' && left.kind !== 'empty') mismatch(at, `${name} expects an entity.`);
             for (const { types } of receivers) scope.checkLevel(at, name!, left, types);
+            requireCompatible(at, `${name}(…)`, left.alternatives, receivers, scope, left.named);
             holds = [...left.items].some(has);
         } else holds = scope.predicate(at, name!, sets);
         for (const arg of sets) requirePresent(at, `An argument of ${name}`, arg, report);
@@ -604,6 +631,15 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const result = left.items.size ? left : right;
         return { ...values(kind, result.items, [...left.alternatives, ...right.alternatives], left.single && right.single),
             lack: left.lack && right.lack };
+    }
+    if (['=', '!=', 'in', 'subsets', '&', '-'].includes(op)) {
+        const asked = op === 'in' && left.named && right.extension;
+        requireCompatible(at, `"${name ?? op}"`, left.alternatives, right.alternatives, scope, asked);
+        // A type is among those of an entity if the entity instantiates it.
+        if (op === 'in' && right.instances) {
+            const classified = left.alternatives.map(r => ({ types: r.bases ?? new Set<string>() }));
+            requireCompatible(at, '"in"', classified, right.instances, scope);
+        }
     }
     const a = [...left.items], b = [...right.items];
     if (op === 'in') {

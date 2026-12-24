@@ -99,7 +99,8 @@ export class Expander {
             const test = this.expand({ at, op: 'predicate', name, args: [element] }, env, stack);
             return { at, op: 'comprehension', domains: [{ at, names: [{ ...at, text }], values: parts[0] }], args: [test] };
         }
-        const target = binding && (op === 'predicate' || op === 'filter') && binding.op === 'atom' ? binding.name : name;
+        // With two arguments it is the name of a relation (relational-extension.md, 3.5).
+        const target = (op === 'predicate' && args.length === 1 || op === 'filter') && binding?.op === 'atom' ? binding.name : name;
         return { ...expr, name: target, domains: ranges, args: parts };
     }
 }

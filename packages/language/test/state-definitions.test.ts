@@ -93,7 +93,7 @@ describe('which types take a definition (relational-extension §8.7)', () => {
 
     test('nobody leaves a historical role', async () => {
         const role = (condition: string) => said(`historicalRole Alumnus specializes Person iff ${condition}`);
-        for (const condition of ['some graduations', 'some g in graduations | g.honors', 'some graduations and bornOn < date "2000-01-01"',
+        for (const condition of ['some graduations', 'not (not (some graduations))', 'some g in graduations | g.honors', 'some graduations and bornOn < date "2000-01-01"',
             'some graduations.graduate', 'some g: Graduation | self = g.graduate', '"Ana" in nicknames', 'bornOn < date "2000-01-01" implies some graduations']) {
             expect(await role(condition), condition).toEqual([]);
         }
@@ -294,6 +294,11 @@ relator SurgicalCase {
     test('unique over a single end with one value', async () => {
         expect(await surgery('unique patient')).toEqual(['hints unique-restates-multiplicity']);
         expect(await surgery('unique lead')).toEqual(['hints unique-restates-multiplicity']);
+        // The other end can have the maximum already, and then nothing has to change there.
+        const advice = async (end: string) => (await evaluateState({ ontology: `${model}kind Patient { ${end} -- has -- [0..1] (file) Record unique file }\nkind Record`,
+            state: 'state Empty of work {}' })).hints!.map(h => h.message);
+        expect(await advice('[*]')).toEqual([expect.stringContaining('Write that as a maximum of one at the Patient end.')]);
+        expect(await advice('[0..1]')).toEqual([expect.stringContaining('already does. Remove this constraint.')]);
         for (const other of ['unique code', 'unique staff', 'unique patient, staff']) expect(await surgery(other), other).toEqual([]);
     });
 
@@ -301,6 +306,8 @@ relator SurgicalCase {
         for (const own of ['invariant: one staff', 'invariant x: one self.staff', 'invariant: one code']) {
             expect(await surgery(own), own).toEqual(['hints one-restates-multiplicity']);
         }
+        const { hints = [] } = await evaluateState({ ontology: model + 'kind Lamp { code: number notes: number [*] invariant: one code invariant: one notes }', state: 'state Empty of work {}' });
+        expect(hints.map(h => h.message)).toEqual(['Lamp.code is already [1]. Remove this invariant.', 'Give Lamp.notes the multiplicity [1] instead of this invariant.']);
         for (const other of ['invariant: one staff.nicknames', 'invariant: one staff and one patient', 'invariant: one staff[Employee]']) {
             expect(await surgery(other), other).toEqual([]);
         }

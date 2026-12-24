@@ -122,7 +122,7 @@ describe('a variable that holds a type as a predicate (relational-extension §3.
     });
 
     test('it shows nothing about members', async () => {
-        expect(await code({ axioms: 'Fan iff some favorite\nlet f(style: BikeStyle, p: Person) iff style(p) and Rider(p.favorite)\n' +
+        expect(await code({ axioms: 'Fan iff some favorite\nlet f(style: BikeStyle, p: Person) iff style(p) and RoadBike(p.favorite)\n' +
             'invariant a: all s: BikeStyle, p: Person | f(s, p)' })).toBe('operand-may-be-absent');
     });
 
@@ -143,6 +143,17 @@ describe('a variable that holds a type as a predicate (relational-extension §3.
 
     test('only for a type', async () => {
         expect(await code({ queries: ['some p: Person | p(Ana)'] })).toBe('expression-type-mismatch');
-        expect(await code({ queries: ['some s: BikeStyle | s(Ana, Bo)'] })).toBe('operand-may-be-multivalued');
+    });
+
+    test('two arguments name a relation, even one with the name of the variable', async () => {
+        expect(await code({ queries: ['some s: BikeStyle | s(Ana, Bo)'] })).toBe('predicate-unresolved');
+        const result = await run({ queries: ['all borrows: BikeStyle | borrows(Ana, r1)', 'some borrows: BikeStyle | borrows(r1) and borrows(Ana, r1)'] });
+        expect(result.diagnostics).toEqual([]);
+        expect(result.answers.map(a => a.result)).toEqual(['true', 'true']);
+        // The analysis of what a definition reads takes it for the relation too.
+        const { diagnostics, warnings = [] } = await run({ ontology: ontology + 'phase Cyclist specializes Person',
+            axioms: 'Cyclist iff some borrows: BikeStyle, b: Bicycle | borrows(b) and borrows(self, b)' });
+        expect(diagnostics).toEqual([]);
+        expect(warnings.map(w => w.code)).toContain('phase-definition-not-intrinsic');
     });
 });

@@ -451,7 +451,9 @@ can refer directly to the declaration.
 
 An `endEquation` in a class body defines an association through an end
 that the class owns (§2.6.1). An attribute takes its equation in its own
-declaration.
+declaration. The equation begins with the bare name of the end, so an end
+named `invariant` cannot have one, here or in a context. That word begins
+an invariant. Define its association by a predicate.
 
 #### 2.5.2 Standalone forms
 
@@ -505,7 +507,10 @@ relation name is ambiguous, qualify it by its source, as in
 `Employee.worksFor(e, o) iff …` (§3.4). Neither participant is the
 implicit receiver. They have distinct variable names even for a
 self relation. They may denote the same entity unless the predicate
-or another axiom excludes it. `worksFor(e, o) iff …` binds names.
+or another axiom excludes it. Also qualify a relation named `invariant`,
+as in `Employee.invariant(x, y) iff …`. A relation can be named `self`
+(§3.3), and `self(x, y) iff …` then defines it. No receiver can stand in
+the place of a head. `worksFor(e, o) iff …` binds names.
 `worksFor(e, o)` in a formula tests a pair (§5.6). See
 [REL-25](design-decisions/relational-language.md#rel-25-a-type-definition-has-no-parameter).
 
@@ -757,7 +762,11 @@ inherited mediations, characterizations and external dependences.
 Count a declaration inherited along several branches once. A step
 can reach an endpoint of its declared type or of a subtype. Include
 all compatible paths when checking for ambiguity. A closer declaration
-alone cannot decide which role the author intended.
+alone cannot decide which role the author intended. If it `redefines`
+an inherited end, there is nothing to decide. Both declarations then reach
+the same participants from an instance of the ground (§2.12), so only the
+redefining one counts. One that `subsets` an inherited end can reach
+fewer, and both count.
 
 Bind the witness to the **named ground** and each participant to the
 **declared endpoint**. Keep these restrictions through evaluation,
@@ -769,9 +778,8 @@ multiplicity inference (§8.4.1) and export (§9.7). Retain the existing
 For distinct endpoint types, require a unique assignment of two
 distinct mediations to the two endpoints. For a self relation, select
 exactly two compatible mediations in the same file. The earlier mediation supplies
-the source and the later one the target. When two inverse declarations
-both name this ground, the later declaration reads the pair in reverse.
-Require one instance of the relator that reaches both participants.
+the source and the later one the target. A declaration that says
+`inverseOf` reads the pair in reverse. Require one instance of the relator that reaches both participants.
 For a multivalued mediation use membership, as in `e in x.employees`.
 For a single-valued end, `x.employee = e` expresses the same test.
 
@@ -799,6 +807,20 @@ relator Supervision {
     derivedFrom Supervision
 ```
 
+The inverse can be declared before `supervises` or in another file. It
+is the declaration with `inverseOf` that reads the mediations in reverse,
+even if it alone names the ground.
+
+```tonto
+@material relation Employee [*] -- supervisedBy -- [*] Employee
+    inverseOf supervises derivedFrom Supervision
+```
+
+If each of the two says `inverseOf` of the other, the later one in their
+common file reads in reverse. In different files neither comes first, and
+nothing selects a direction. See
+[REL-42](design-decisions/relational-language.md#rel-42-which-of-two-inverses-reads-backwards).
+
 The following clause makes the chosen direction explicit.
 
 ```tonto
@@ -818,7 +840,8 @@ marriedTo(a, b) iff
 ```
 
 Report `material-cardinality-ambiguous` when several compatible choices
-remain or the two same-typed mediations lack a common file order.
+remain, when the two same-typed mediations lack a common file order, or
+when two declarations in different files each name the other as inverse.
 For example, if an employment mediates a person as `worker` and another
 as `supervisor`, choosing `x.worker = p` or `x.supervisor = p` selects
 different relations to `x.employer`. Offer each expressible, valid
@@ -1211,7 +1234,8 @@ the cycles through its instances. This is the condition that
 parthood.
 
 All three forms take bare names without parentheses. `disjoint` and
-`acyclic` take ends only. For a member whose name is a hard keyword, or
+`acyclic` take ends only. Two ends of incompatible types (§5.1) have no
+value to share, so `disjoint` rejects them as `no (a & b)` does. For a member whose name is a hard keyword, or
 for a constraint on a path, write the invariant. None of the forms has a
 name. Report a violation as `invariant-violated` with the constraint and
 the instances that share a combination, the shared individuals or the
@@ -1321,9 +1345,12 @@ For an end `e` owned by `C`, require all of the following.
 1. A declared `complete` generalization set has general `C` and
    specifics `C₁, …, Cₙ`.
 2. For each `Cᵢ`, select one end `eᵢ` declared on it that directly
-   `redefines e`. Each qualifying selection constitutes a cover.
-3. Each contributing association has an explicit or elaborated
-   definition. A declaration of `specializes` or `subsets` alone cannot
+   `redefines e`. Each qualifying selection constitutes a cover. An end
+   that redefines `eᵢ` contributes to `eᵢ` instead, whose association can
+   then contribute here in a later round.
+3. Each contributing association has a definition. It can be explicit,
+   elaborated from a ground, or supplied by a cover in an earlier round.
+   A declaration of `specializes` or `subsets` alone cannot
    stand in for the equality in step 2.
 
 Orient each association from the owner of the redefining end to its
@@ -1783,17 +1810,18 @@ one value in a particular population cannot justify a static bound.
 | Operator | Operands | Meaning |
 |---|---|---|
 | `C(x)`, `R(x, y)` | One or two single-valued arguments | Instantiation or relation membership (§5.6) |
-| `=`, `!=` | Two sets of compatible type | Set equality and inequality |
-| `in` | A single value and a set of compatible type | `x in F`: x is an element of `F`. False when `x` is absent |
-| `subsets` | Two sets of compatible type | `E subsets F`: every element of `E` is in `F` |
+| `=`, `!=` | Two sets of compatible types | Set equality and inequality |
+| `in` | A single value and a set of compatible types | `x in F`: x is an element of `F`. False when `x` is absent |
+| `subsets` | Two sets of compatible types | `E subsets F`: every element of `E` is in `F` |
 | `some E`, `no E`, `one E` | Any set | `E` is non-empty, is empty, or has exactly one element |
 | `#E` | Any set | The number of distinct elements, including zero for the empty set |
 | `<`, `<=`, `>`, `>=` | Two values of the same ordered type (`number`, `date`, `time` or `datetime`), each with upper bound at most one | Ordering. False when either operand is empty |
 | Prefix `-` | One `number` with upper bound at most one | Negation. Empty for an absent value |
 | Infix `+`, `-`, `*`, `/` | `number` values, each with upper bound at most one | Arithmetic. The result is empty when either operand is empty, and when dividing by zero |
-| `+`, `-` | Two entity sets or two sets of compatible non-numeric datatype values | Union or difference |
-| `&` | Two sets of compatible values, including numbers | Intersection |
-| `E else F` | Two sets of compatible values, including numbers | `E` if it has any value, otherwise `F` |
+| `+` | Two entity sets or two sets of values of one non-numeric datatype | Union |
+| `-` | Two sets of compatible types, other than numbers | Difference |
+| `&` | Two sets of compatible types, including numbers | Intersection |
+| `E else F` | Two entity sets or two sets of values of one datatype, including numbers | `E` if it has any value, otherwise `F` |
 
 These results are defined for every operand, so a state can be evaluated
 even when it lacks a mandatory value. In an axiom, an operation on single
@@ -1821,6 +1849,45 @@ Report `expression-type-mismatch` for
 incompatible operand kinds and `operand-may-be-multivalued` for an
 arithmetic or ordering operand that may have more than one value.
 The numeric domain and precision remain open (§13).
+
+**Compatible types.** A comparison asks whether two sets have values in
+common, and so do `&` and difference. Where the declarations already
+exclude that, the question makes no sense.
+
+```tonto
+context Employment {
+    invariant: employee != employer
+}
+```
+
+No person is an organization, so this invariant would hold whatever the
+domain is like. Report `expression-type-mismatch`. Two datatypes are
+compatible if they are the same. For entities, compare the types guaranteed
+for the elements of each set (§8.2). Two types are incompatible
+
+- if they take their identity from different ultimate sortals, as `Person`
+  and `Organization` do, or
+- if they have no ontological nature in common, as with a category
+  `Agent of functional-complexes` and an event.
+
+An individual is also incompatible with a classifier, as in `p = Person`.
+The operands are incompatible if every alternative on one side is
+incompatible with every alternative on the other. A category that covers both kinds
+is compatible with each of them, `{}` is compatible with every set, and
+`p in {p, o}` is accepted for a person `p` and an organization `o`.
+
+A `disjoint` generalization set does not make its specifics incompatible.
+`no (Adult.instances & Minor.instances)` asks whether two definitions
+keep to it.
+
+A test of membership asks the same question. Apply the rule to the
+argument of `C(x)`, to `C in x.types`, to both arguments of `R(x, y)` and
+to the filter `E[C]`. An entity given by name is an exception. The query
+`Person(Acme)` is false if Acme is an organization, because what Acme
+instantiates is a fact that one can ask about. Its level remains
+an error (§5.6). Unions, defaults and set literals only collect values, so
+they accept entities of any types. See
+[REL-41](design-decisions/relational-language.md#rel-41-operands-with-nothing-in-common).
 
 **Boolean context.** A `boolean` value expression with upper bound at
 most one satisfies a formula precisely when its result contains `true`.
@@ -1905,11 +1972,13 @@ kind Order {
 }
 ```
 
-`else` has no precedence relative to other operators. Put the whole
+`#` and prefix `-` bind tighter than `else`, so `-a else 0` means
+`(-a) else 0`. Relative to all other operators `else` has no precedence. Put the whole
 expression in parentheses when it is an operand. In `subtotal +
 shippingCost else 0`, a reader could take 0 as the default of the sum.
 A chain `a else b else c` takes the first that has a value. Both operands
-are value expressions. A formula is never absent.
+are value expressions. A formula is never absent. With Boolean values
+the default can be a whole condition, as in `invariant: closed else false`.
 
 The right side of `implies` or `iff` is an operand too. Without
 parentheses, `late implies waived else onTime` is a syntax error. A reader
@@ -1957,11 +2026,15 @@ The table runs from highest to lowest precedence.
 | 10 | `or` | left |
 | 11 | `implies` | right |
 | 12 | `iff` | none |
-| 13 | `all`, `some`, `no` or `one` with bindings, as in `x: T \| F` or `x, y in E \| F`, and `let x = E \| F` | the body extends as far right as possible |
+| 13 | `all`, `some`, `no` or `one` with bindings, as in `x: T \| F` or `x, y in E \| F`, and `let` with its use, as in `let x = E \| F`, `let p iff C \| F` or `let p(y: T) iff C \| F` | the body extends as far right as possible |
 
 A name followed by `:`, `in` or `,` after `some`, `no` or `one` begins a
 binding. Otherwise the word tests a set. Thus `some x in E` without a
 bar is a syntax error. Write `some (x & E)` to test for a common element.
+
+A bar belongs to the innermost quantifier or `let` that still lacks one.
+Thus `let busy iff some l in loans | some l.dueOn | busy` first closes the
+quantifier and then the `let`.
 
 A quantifier or local `let` can be the last operand of any connective
 and can follow `not`, without parentheses.
@@ -2228,6 +2301,9 @@ entities, its truth conditions are
 |---|---|
 | `C(x)` | The entity denoted by `x` instantiates `C` |
 | `R(x, y)` | The ordered pair denoted by `x` and `y` belongs to the extension of `R` |
+
+The type of each argument must be compatible with `C`, or with the type at
+the corresponding end of `R` (§5.1).
 
 For example, `BirthInBrazil(birth)` asks whether this birth was in
 Brazil. `worksFor(e, o)` says that this employee works for this
@@ -3472,7 +3548,9 @@ order. A partial overlap can both admit extra counts and exclude others.
 | `W` is a proper subset of `I` | Hint. The declaration adds a constraint to check on populations | `material-cardinality-narrower` |
 
 Use the corresponding `definition-multiplicity-*` codes for other defined
-associations. For example, `[0..2]` written against `[1..3]` should
+associations and for equations. The outcomes are the same. The material
+codes are older and also cover a relation whose only definition is its
+ground, so they keep their names. For example, `[0..2]` written against `[1..3]` should
 offer `[1..2]`. The analysis cannot prove that every count inside the
 inferred interval is attainable. For the equation of a mandatory attribute, §8.4.3
 turns some of these hints into errors.
@@ -3530,7 +3608,7 @@ raise the declared one, for example through a covering redefinition (§8.4.2).
 | Operation | Requirement |
 |---|---|
 | `<`, `<=`, `>`, `>=`, arithmetic and prefix `-` | Every operand is present |
-| `E / F` as an operand of any of these operations | Both are present and `F` is known to differ from zero |
+| `E / F` as an operand that has to be present | Both are present and `F` is known to differ from zero |
 | A Boolean value used as a formula | It is present |
 | `x in F`, `x not in F` | `x` is present |
 | `C(x)`, `R(x, y)` | Every argument is present |
@@ -3539,7 +3617,8 @@ raise the declared one, for example through a covering redefinition (§8.4.2).
 Sets need nothing. `staff subsets hospital.employees`, `#loans` and `some
 loans` are meaningful for an empty set, and so is an equality between
 sets that can have several values. An equality with one present side has a clear answer. For instance,
-`currency = "EUR"` is false without a currency.
+`currency = "EUR"` is false without a currency. Likewise `total / units = 2`
+is false for zero units and needs no test.
 
 **Inequality and absence.** `currency != "EUR"` is accepted on the same
 rule, and so is `not (currency = "EUR")`. Without a currency both hold,
@@ -3561,6 +3640,9 @@ readings below and apply neither. Each chooses whether absence is allowed.
 `some currency implies currency != "EUR"` is the second reading. Write
 the same two shapes for any other optional side, not only for a literal.
 Parenthesize the original comparison when it is not a single comparison.
+
+Take negations together first. `not (currency != "EUR")` is an equality,
+false without a currency, and needs no warning.
 
 Do not warn when the presence analysis already establishes the optional
 side, including through another conjunct or through another disjunct
@@ -3619,7 +3701,10 @@ type itself hold only for its instances, which are still to be determined.
 **Divisors.** A number literal other than 0 differs from zero. So does
 `#Q` when Q is present. If every order has at least one item,
 `total / #items > 1` needs no test. If an order can have none, write
-`some items implies total / #items > 1`, or test `#items > 0`.
+`some items implies total / #items > 1`, or test `#items > 0`. An
+invariant such as `units > 0` does not count, even in the same class. It
+can fail in the state being evaluated, where the division would then
+have no result.
 
 **A comparison is not evidence.** A comparison that holds has two values.
 Even so, it cannot vouch for another one. In `units < 5 and units > 3`
@@ -3720,7 +3805,7 @@ mandatory.
 | `relation-participant-unused` | warning | A relation predicate never uses one of its named participants (§2.5.2) | Name the participant. Explain that the relation then holds with every entity at that end, or with none. |
 | `wrong-ontology` | error | The header of a standalone document names a different ontology from the one supplied by the host (§2.5.2) | Show both names. |
 | `axioms-without-ontology` | error | A standalone document has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. |
-| `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse | Expected and actual type, with the expression path. |
+| `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse. Also two operands, or an argument and its predicate, that can have no value in common (§5.1) | Expected and actual type, with the expression path. For two operands, name the two types and say whether their kinds or their natures differ. |
 | `predicate-unresolved` | error | No visible predicate of the requested name and arity (§3.5) | Identify the name and expected kind. If a declaration of the other kind exists, show its argument count. |
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
 | `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. |
@@ -3730,10 +3815,10 @@ mandatory.
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
 | `multiplicity-on-next-line` | warning | The multiplicity of an attribute begins the next line and relation notation follows it (§5.3) | Show both readings. Offer `[1]` on the attribute, which leaves the bracket to the association, and moving the bracket up. Mark both `batchSafe: false`. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x in E` ranges over the values of an expression. |
-| `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. |
+| `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, offer to remove the invariant. |
 | `quantifier-includes-diagonal` | hint | `all`, `no` or `one` binds two or more variables from one domain and still tests a pair of a value with itself (§6) | Name the variables. For `all`, offer `a != b implies (F)`. For `no`, offer `a != b and (F)`. Mark either `batchSafe: false`. For `one`, offer no edit and say that `(x, x)` counts. |
 | `one-counts-ordered-pairs` | hint | `one` over one domain excludes a value paired with itself, and exchanging the names leaves the remainder unchanged (§6) | Say that the exchange is a second combination, so this does not count an unordered pair. Offer no edit. |
-| `unique-restates-multiplicity` | hint | A `unique` constraint, on the classifier that declares it, over a single end with a maximum of one (§2.10.1) | Offer a maximum of one at the opposite end in place of the constraint, `batchSafe: false`. |
+| `unique-restates-multiplicity` | hint | A `unique` constraint, on the classifier that declares it, over a single end with a maximum of one (§2.10.1) | Offer a maximum of one at the opposite end in place of the constraint, `batchSafe: false`. If that end already has it, offer to remove the constraint. |
 | `constraint-member-repeated` | error | A `unique` or `disjoint` constraint names one member twice (§2.10.1) | Offer to remove the repetition where enough members remain. |
 | `disjoint-ends-related` | error | A `disjoint` constraint lists an end together with one that it subsets or redefines (§2.10.1) | The two ends and the path between them. |
 | `acyclic-end-required` | error | An `acyclic` constraint on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. The author chooses between a minimum of zero and dropping the constraint. |
@@ -3763,7 +3848,7 @@ mandatory.
 | `legacy-derived-flag` | warning | The former attribute flag `name: derived Type` (§2.4) | Offer removing the flag, `batchSafe: false`. |
 | `definition-cycle` | error | A cycle remaining after §8.3.1, including auxiliary cycles | Show the original dependency path and, where applicable, the unproved branch or remaining recursive read. |
 | `instantiation-cycle` | error | A cycle of memberships is incompatible with the order constraints, including a cycle established by a definition | Show the membership path and the source of each step. Preserve explicit orderlessness. |
-| `material-cardinality-ambiguous` | warning | Several compatible paths or no common file order for two same-typed roles. Include inherited and extrinsic-mode paths (§2.7.1–2.7.2) | List the candidates. Offer each expressible candidate definition, `batchSafe: false`. |
+| `material-cardinality-ambiguous` | warning | Several compatible paths, no common file order for two same-typed roles, or two declarations in different files that are each the `inverseOf` the other. Include inherited and extrinsic-mode paths (§2.7.1–2.7.2) | List the candidates. Offer each expressible candidate definition, `batchSafe: false`. |
 | `material-cardinality-mismatch`, `material-cardinality-weaker`, `material-cardinality-narrower` | error, warning, hint | Existing codes. Written vs derived multiplicity of a material relation (§8.4.1) | As today. |
 | `definition-multiplicity-mismatch`, `definition-multiplicity-weaker`, `definition-multiplicity-narrower` | error, warning, hint | The same three outcomes for every other defined association (§8.4.1) | The derived bound. A tighter bound offered for `-weaker`. |
 | `multiplicity-violated` | error | Concrete: an association or attribute breaks a bound, whether defined or ordinary | The violated bound and a witness tuple or entity. |
@@ -3801,7 +3886,9 @@ is. Comparisons and arithmetic inherit immutability from their operands.
 
 **Intrinsic reads** stay within the entity. These include its attributes,
 its qualities and intrinsic modes reached through `@characterization`,
-their attributes, and its own rigid or phase memberships. Other reads
+their attributes, and the rigid or phase memberships of the entity and of
+these aspects. Thus `Elevated(temperature)`, where `Elevated` is a phase
+of the quality, is intrinsic to the patient. Other reads
 are relational. For example, `instances` reads other entities.
 
 A set is **monotone** if it can only grow. A predicate is monotone if,
@@ -3905,7 +3992,11 @@ is independent of coverage. The following cases admit direct proofs.
 Compare predicates over the same candidate domain. For a mixed set,
 include the membership of ordinary specifics in the check. A static
 counterexample must identify an admissible witness, such as an age
-of 16 for overlapping limits of 18 and 21. Use `defined-specifics-overlap`
+of 16 for overlapping limits of 18 and 21. If the general is a
+categorizer whose list of types is
+[closed](instances-extension.md#36-closing-a-higher-order-extension), no further type can
+be a witness, so leave the set to populations. A list that is
+only `disjoint` leaves room for others. Use `defined-specifics-overlap`
 or `defined-specifics-incomplete`. Check undecided cases and ordinary
 specifics on populations. Report `coverage-violated` for an instance that
 a `complete` set leaves uncovered and `disjointness-violated` for one in
@@ -4436,6 +4527,7 @@ models separately from the proposed syntax.
 | Defined relation depends on its own closure | Rejected as a definition cycle |
 | `shop.Customer.instances` in an expression | Qualified classifier name, then navigation |
 | `Person.graduatedIn` in a `derivedFrom` clause | Qualified relation reference, unchanged |
+| `e.worksFor` for the association in §2.3 | `navigation-by-relation-name`, with `e.employers` offered |
 | `Person.employers` in an expression, `Person` first-order | `member-navigated-from-classifier`, with `Person.instances.employers` offered |
 | `Corolla.listPrice` where `Corolla` instantiates `ProductType`, which owns `listPrice` | Navigation from the classifier `Corolla` |
 | Path head names both a used package and a member of `self` | Resolves to the package. `path-head-hides-member` warning, `self.` form offered |
@@ -4452,8 +4544,11 @@ models separately from the proposed syntax.
 | Test | Expected result |
 |---|---|
 | `@material … derivedFrom Employment`, one exact mediation per end | One employment witnesses the pair (§2.3) |
-| Self material relation over two same-typed mediations in one file | Earlier mediation supplies the source. The inverse declaration reads it crossed |
+| Self material relation over two same-typed mediations in one file | Earlier mediation supplies the source |
 | Same, with the mediations in two files | No elaboration. `material-cardinality-ambiguous` with each candidate offered |
+| One file for the mediations, and `supervisedBy` as `inverseOf supervises`, declared after it, before it or in another file | `supervisedBy` reads the mediations crossed in every case, whichever of the two names the ground |
+| Each of the two says `inverseOf` of the other | The later one reads crossed. In different files, no elaboration and `material-cardinality-ambiguous` |
+| The named ground redefines one of its inherited mediations | One path, through the redefining mediation. With `subsets` instead, `material-cardinality-ambiguous` |
 | Self material relation over one mediation with end `(const spouses)` `[2]` | No elaboration and no ambiguity warning. An explicit `iff` supplies the definition |
 | `@material … derivedFrom BrandLoyalty` (extrinsic mode) | One loyalty has the person as bearer and the brand as dependence target (§2.7.2) |
 | `ownsRegisteredCar` in §2.7.1 with one registered car, an unregistered car and a registered truck | Only the registered car qualifies. Keep both filters in the query over the state and withhold the unrestricted OWL chain |
@@ -4469,6 +4564,8 @@ models separately from the proposed syntax.
 | `HonorsGraduate` in §2.7.3 with one graduate without honors | Accepted. That person is outside the role |
 | The same role with `iff some awards` and an award holder who never graduated | `definition-exceeds-ground` |
 | Written multiplicity disjoint from the derived one | Error, as `material-cardinality-mismatch` today |
+| `worksFor(e, o) iff o in e.employments.employer` on a relation without a stereotype, written `[3]` against an inferred `[1..2]` | `definition-multiplicity-mismatch` |
+| The same written `[0..2]` | `definition-multiplicity-weaker`, with `[1..2]` offered |
 | Derived multiplicity of `employments.employer` | Composition of the two mediations' bounds |
 | `(instanceOf CarModel, ProductType)` in §3.1.1 | `.types` contains both and CatalogType. CarModel supplies identity |
 | `instanceOf` listing a type and one of its supertypes | `instance-of-redundant` warning, removal offered |
@@ -4494,6 +4591,7 @@ models separately from the proposed syntax.
 | `Person(p)` when `p` instantiates `Employee` in §2.3 and `Employee` specializes `Person` | True by specialization |
 | `CarModel(Corolla)` and `Corolla(c)` | The former concerns the model, the latter the car |
 | `some t: CarModel \| t(c)` | Applies the classifier bound to `t` |
+| `some worksFor: Rank \| worksFor(e, o)` | Two arguments select the relation `worksFor`, not the variable |
 | `worksFor(e, o)` and `Employee.worksFor(e, o)` with a unique visible relation | Same ordered pair, even without named ends |
 | Two visible relations called `worksFor` and an unqualified application | `predicate-ambiguous`. Offer source qualification |
 | `worksFor(e)` with only the binary relation in scope | `predicate-unresolved` |
@@ -4560,6 +4658,12 @@ models separately from the proposed syntax.
 | `one s: Surgeon, c: SurgicalCase \| s in c.staff` with one surgeon on two cases | False. True with one surgeon on one case |
 | `one a, b in E \| a != b` | Always false |
 | `a iff b` for two sets of entities | `expression-type-mismatch`. Use `=` |
+| `x.employee = x.employer`, the same with `!=`, `in`, `subsets`, `&` or `-`, `Organization(x.employee)`, `Organization in x.employee.types` and `x.employee[Organization]` in §2.3 | `expression-type-mismatch`. The two are of different kinds |
+| `p = Person` for a person `p`, and an agent of a category `of functional-complexes` compared with an event | `expression-type-mismatch` |
+| `a = p` for `a: Agent` and `p: Person`, where Person specializes the category | Accepted |
+| `p in {p, o}`, `p != {}` and `no (Adult.instances & Minor.instances)` with the two in a `disjoint` set | Accepted |
+| `Agent(a) and Person(a) and a = o` for an organization `o` | `expression-type-mismatch`, from the guarantee of `Person(a)` |
+| `Person(Acme)` and `Acme in Person.instances` in a query, with Acme an organization | False. `Acme = Ana` gives `expression-type-mismatch` |
 | `closed iff some returnedOn` with `closed` optional | `operand-may-be-absent`. `(closed else false) iff some returnedOn` holds with neither value |
 | `BatteryElectricVehicle(v) iff v.batteryCapacityKWh > 0` for `v: Truck` | `navigation-end-unresolved`. Neither operand refines the other |
 | `unique provider, hospital` with two appointments of Ana at one hospital | `invariant-violated` once, naming both appointments. Accept one appointment at each of two hospitals |
@@ -4567,12 +4671,13 @@ models separately from the proposed syntax.
 | `unique licenseNumber` with two providers without a number | Accepted |
 | `unique hospital, badgeNumber` with two appointments at one hospital, one of them without a badge number | Accepted |
 | `unique patient, staff` for two cases with the same patient and overlapping, unequal staff | Accepted |
-| `unique patient` on SurgicalCase, where each case has one patient | `unique-restates-multiplicity`. No hint for an attribute or for several members |
+| `unique patient` on SurgicalCase, where each case has one patient | `unique-restates-multiplicity`. Offer a maximum of one at the other end, or removal of the constraint if it is there. No hint for an attribute or for several members |
 | `unique provider, provider` or `disjoint staff, staff` | `constraint-member-repeated` |
 | `unique: boolean` in a class body | An attribute |
 | `disjoint staff, patient` with Ana in both ends of one case | `invariant-violated` naming Ana. Accept Ana on the staff of one case and the patient of another |
 | `disjoint a, b, c` with a value shared by `b` and `c` alone | `invariant-violated` |
 | `disjoint staff, leadSurgeon` where `leadSurgeon` subsets `staff` | `disjoint-ends-related` |
+| `disjoint staff, operatingRoom`, a person and a room | `expression-type-mismatch` |
 | `acyclic supervisor` where Ana supervises Bo and Bo supervises Ana, or Ana supervises herself | `invariant-violated` with the cycle |
 | `acyclic supervisor` with `supervisor` of multiplicity `[1]` | `acyclic-end-required` |
 | `acyclic employers` | `closure-not-repeatable` |
@@ -4601,6 +4706,8 @@ models separately from the proposed syntax.
 | `E subsets F` for an empty `E`, `E = F` and `E` with a value outside `F` | True, true, false |
 | `a subsets b subsets c` | Syntax error, as for `a = b = c` |
 | `deadline: date = dueOn` with an optional `dueOn` | `mandatory-value-may-be-absent`. Accept `dueOn else startedOn`, and `deadline: date [0..1] = dueOn` |
+| `total / units = 2`, both mandatory | Accepted. False for zero units |
+| `units > 0` and `total / units > 1` as two invariants of one class | `operand-may-be-absent` for the second. Accept one invariant that joins them with `and` |
 | `average: number = total / units`, both mandatory | `definition-multiplicity-narrower`, since `units` may be zero. Report `multiplicity-violated` for zero units. No hint for `total / 2` |
 | The same with an optional `units` | `mandatory-value-may-be-absent` |
 | `average: number = total / #items` with `items` `[1..*]` | Accepted without a hint. With `[*]`, `definition-multiplicity-narrower` |
@@ -4613,6 +4720,7 @@ models separately from the proposed syntax.
 | `a.badgeNumber = b.badgeNumber`, both optional | `operand-may-be-absent`. Accept either form in §8.4.3 |
 | `currency = "EUR"` and `currency != "EUR"` with an optional currency | Accepted. False and true without a currency. `!=` also warns with `inequality-holds-when-absent` |
 | `not (currency = "EUR")` with an optional currency | The same warning. True without a currency |
+| `not (currency != "EUR")` and `not not currency = "EUR"` | Accepted. No warning. False without a currency |
 | `some currency and currency != "EUR"`, `no currency or currency != "EUR"` | Accepted. No warning. False and true without a currency |
 | `currency != "EUR" or no currency` | No warning. The disjunct establishes presence |
 | `emails != {"a@b.com"}` with `emails` `[*]` | Accepted. No warning |
@@ -4625,6 +4733,8 @@ models separately from the proposed syntax.
 | `subtotal + shippingCost else 0`, `a < b else c`, `some a else b` | Syntax error. Offer parentheses around the default |
 | `late implies waived else onTime`, `closed iff paid else false` | Syntax error. Offer parentheses around the default |
 | `a else b else c` with only `c` present | The value of `c` |
+| `-a else 0` and `#a else 0` | `(-a) else 0` and `(#a) else 0` |
+| `let busy iff some l in loans \| some l.dueOn \| busy` | The first bar closes the quantifier and the second the `let` |
 | `subtotal else 0` with a mandatory subtotal | `presence-test-redundant` |
 | `(a < b) else c` | `expression-type-mismatch` |
 | `(preferred else general).name`, two entity sets | Resolve `name` on both alternatives |
@@ -4727,7 +4837,7 @@ only models of individual cars in this state.
 |---|---|
 | `c.types` and `c.types+` | Both reach `Corolla` and `Car`. Only the closure reaches `CarModel`. |
 | `CarModel.instances` and `CarModel.instances.instances` | The first reaches `Corolla`. The second reaches `c`. |
-| [CarModel example](language-design.md#a-higher-order-type-without-a-base) without the association, with or without `subkind Corolla (instanceOf CarModel) specializes Car` | Warn once on CarModel in both cases. Two `instances` steps are legal. A subsequent `.vin` fails static lookup. |
+| [CarModel example](language-design.md#a-higher-order-type-without-a-base) without the association, with or without `subkind Corolla (instanceOf CarModel) specializes Car` | `higher-order-type-without-base` once on CarModel in both cases. Two `instances` steps are legal. A subsequent `.vin` fails static lookup. |
 | Restore the association with `[*]` at CarModel | No warning. Accept `.vin` after both steps. A car without a model need not occur in the result. |
 | Use `[1..*]` at CarModel instead | Same static type. Every car occurs in the result. |
 | The sole base comes from a generalization set naming CarModel as categorizer or from its supertype | No warning. The same `.vin` navigation is legal without a local association. |
@@ -4798,6 +4908,8 @@ axioms. Allow the source locations to differ.
 | `total(o) = o.subtotal + o.shippingCost` or `Order.total(o) = …` | Syntax error even with a unique owner. Use `context Order` |
 | `total = subtotal + shippingCost` at top level | Syntax error. An attribute equation needs a context |
 | Two classifiers declare `total` | `context Order` selects the declaration on Order |
+| Two classes each declare a relation `has`, and `has(a, b) iff …` | `definition-target-ambiguous`. Offer both qualified heads |
+| `invariant(x, y) iff …` and `invariant = …` for a relation and an end of that name | Syntax errors. Accept `Employee.invariant(x, y) iff …` |
 | `age` in an equation in `context Person` and `Person.age` in a value expression | Resolve the former on the owner and navigate the classifier entity in the latter |
 | `context Relay { runners = legs.runner }` in place of the predicate in §7.8 | Same pairs, inverse navigation, dependencies, bounds and diagnostics |
 | `runners = legs.runner` in the body of `event Relay` | Same definition as in `context Relay` |

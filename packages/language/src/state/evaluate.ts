@@ -387,6 +387,8 @@ class Evaluator {
             const result = this.navigate(at, subject, name);
             if (!navigation.includes(name)) this.repeat(at, subject, name, closure, result);
             result.single = false;
+            // Further steps reach the types of these types.
+            result.instances = undefined;
             // Specialization is already transitive. For instantiation,
             // every new member of the set is another step to explore.
             if (name === 'instances' || name === 'types') {
@@ -414,7 +416,7 @@ class Evaluator {
                     !cannotShareInstances(this.schema.classes.get(t)!, target)))) this.compute(def, type);
             }
             return { ...values('entity', receivers.flatMap(x => [...this.population.types.get(x)!]), [{ types: new Set(), bases: new Set() }]),
-                lack: subject.lack };
+                instances: subject.named ? undefined : subject.alternatives, lack: subject.lack };
         }
         if (navigation.includes(name)) {
             const bases = subject.alternatives.map(r => r.bases ?? mismatch(at, `${name} requires classifiers.`));
@@ -430,7 +432,7 @@ class Evaluator {
                         }
                     }
                 }
-                return { ...values('entity', receivers.flatMap(x => this.instances(x)), bases.map(b => this.schema.receiver(b))), lack };
+                return { ...values('entity', receivers.flatMap(x => this.instances(x)), bases.map(b => this.schema.receiver(b))), extension: true, lack };
             }
             const visible = (x: string) => !this.population.history || this.population.history.active(x);
             const classes = [...this.schema.classes.keys()].filter(visible);
@@ -480,6 +482,13 @@ class Evaluator {
         }
     }
 
+    private checkArgument(at: Location, name: string, argument: Values, type: string): void {
+        const types = this.schema.lineage.get(type)!;
+        this.checkLevel(at, name, argument, types);
+        const reason = this.schema.incompatibility(argument.alternatives, [this.schema.receiver(types)], argument.named);
+        if (reason) mismatch(at, `${name} never holds for this argument, since ${reason}.`);
+    }
+
     private predicate(at: Location, name: string, args: Values[]): boolean {
         for (const arg of args) {
             if (arg.kind !== 'entity') mismatch(at, `${name} expects entities.`);
@@ -492,15 +501,15 @@ class Evaluator {
             // Without a supertype, candidates of every level are tried.
             if (left && candidate && this.schema.lineage.get(candidate)!.size === 1 &&
                 !this.schema.acceptsLevel(name, this.schema.classes.has(left))) return false;
-            this.checkLevel(at, name, args[0], this.schema.lineage.get(name)!);
+            this.checkArgument(at, name, args[0], name);
             const def = this.schema.definitions.get(name);
             if (def) this.compute(def, name);
             return this.population.has(left, name);
         }
         if (args.length !== 2) mismatch(at, 'Expected one or two arguments.');
         const slot = this.schema.association(at, name);
-        this.checkLevel(at, name, args[0], this.schema.lineage.get(slot.owner)!);
-        this.checkLevel(at, name, args[1], this.schema.lineage.get(slot.target)!);
+        this.checkArgument(at, name, args[0], slot.owner);
+        this.checkArgument(at, name, args[1], slot.target);
         this.computeRelation(slot);
         return slot.read(left).has(right);
     }
@@ -517,7 +526,7 @@ class Evaluator {
         this.schema.entity(at, name, 'navigation-end-unresolved');
         const current = this.population.types.get(name)!;
         const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
-        return { ...values('entity', [name], [receiver], true), path: name };
+        return { ...values('entity', [name], [receiver], true), path: name, named: true };
     }
 
     private scope({ self, sites, helpers, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {
@@ -630,6 +639,7 @@ class Evaluator {
             },
             navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure),
             checkLevel: (at, name, argument, types) => this.checkLevel(at, name, argument, types),
+            incompatibility: (left, right, named) => this.schema.incompatibility(left, right, named),
             predicate: (at, name, args) => this.predicate(at, name, args)
         };
         return scope;
@@ -695,7 +705,8 @@ class Evaluator {
             }
         }
         for (const slot of this.schema.relations) {
-            const message = slot.relation!.stereotype === 'comparative' && !slot.defined ? this.discrepancy(slot) : undefined;
+            const compared = !this.staticOnly && slot.relation!.stereotype === 'comparative' && !slot.defined;
+            const message = compared ? this.discrepancy(slot) : undefined;
             const { source, line, column } = this.schema.vocabulary.location(slot.relation!);
             if (message) issues.push({ source, line, column, code: 'comparative-not-supervenient', message });
         }
@@ -781,7 +792,7 @@ class Evaluator {
             const [quality, ...others] = this.instances(aspect).filter(q => characterizations.some(s => s.read(q).has(bearer)));
             const attributes = quality && !others.length
                 ? this.schema.slots.filter(s => !s.relation && this.population.has(quality, s.owner)) : [];
-            const known = attributes.every(s => s.bounds.upper === 1 && s.read(quality).size);
+            const known = attributes.every(s => s.bounds.upper === 1 && s.read(quality).size === 1);
             return attributes.length && known ? attributes.map(s => `${s.owner}.${s.name}=${[...s.read(quality)][0]}`).join() : undefined;
         });
         return profiles.length && profiles.every(p => p !== undefined) ? JSON.stringify(profiles) : undefined;

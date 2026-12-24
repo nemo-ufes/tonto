@@ -1,7 +1,7 @@
 import type { ValidationAcceptor } from 'langium';
 import { AstUtils } from 'langium';
 import type { Cardinality, ClassDeclaration, Relation } from '../generated/ast.js';
-import { isClassDeclaration, isRelation } from '../generated/ast.js';
+import { isClassDeclaration } from '../generated/ast.js';
 import { collectAncestors, isSameOrSpecializes } from '../utils/generalizations.js';
 import { targetsOf } from '../utils/relation-graph.js';
 import { getRelationSource } from '../utils/relations.js';
@@ -239,19 +239,43 @@ export function derivedMaterialCardinalities(
 }
 
 /**
- * Mediations in the order they are written, when one file supplies that
+ * Relations in the order they are written, when one file supplies that
  * order. A cross-file set has no earlier declaration and is left unresolved.
  */
-export function mediationsInDocumentOrder(mediations: readonly Relation[]): Relation[] | undefined {
-    if (mediations.length === 0) {
+export function inDocumentOrder(relations: readonly Relation[]): Relation[] | undefined {
+    if (relations.length === 0) {
         return [];
     }
-    const document = AstUtils.getDocument(mediations[0]).uri.toString();
-    if (mediations.some(mediation =>
-        !mediation.$cstNode || AstUtils.getDocument(mediation).uri.toString() !== document)) {
+    const document = AstUtils.getDocument(relations[0]).uri.toString();
+    if (relations.some(relation =>
+        !relation.$cstNode || AstUtils.getDocument(relation).uri.toString() !== document)) {
         return undefined;
     }
-    return [...mediations].sort((left, right) => left.$cstNode!.offset - right.$cstNode!.offset);
+    return [...relations].sort((left, right) => left.$cstNode!.offset - right.$cstNode!.offset);
+}
+
+/**
+ * Whether a declaration reads its association backwards. The one that says
+ * `inverseOf` does, wherever the two are written, so moving a declaration
+ * never changes who supervises whom. Only where each says so of the other
+ * does the order in their file decide, and then the later one does. In
+ * different files nothing decides, and the answer is `undefined`.
+ */
+export function readsBackwards(relation: Relation): boolean | undefined {
+    // Each step reads the association the other way round.
+    const chain = [relation];
+    for (;;) {
+        const next: Relation | undefined = chain[chain.length - 1].inverseOf?.ref;
+        if (!next) {
+            return chain.length % 2 === 0;
+        }
+        const start = chain.indexOf(next);
+        if (start >= 0) {
+            const cycle = chain.slice(start), first = inDocumentOrder(cycle)?.[0];
+            return first && cycle.length % 2 === 0 ? chain.indexOf(first) % 2 === 1 : undefined;
+        }
+        chain.push(next);
+    }
 }
 
 /** The ground's own mediations whose mediated type is exactly `end`. */
@@ -278,8 +302,8 @@ export function selfMediations(lookup: ReverseLookup, relation: Relation): Relat
     if (!isClassDeclaration(source) || source !== relation.target?.ref || !ground || !isRelator(ground)) return undefined;
     const mediations = exactMediations(lookup, ground, source);
     if (mediations.length !== 2) return undefined;
-    const ordered = mediationsInDocumentOrder(mediations);
-    return ordered && readsBackwards(lookup, relation, ground) ? ordered.reverse() : ordered;
+    const ordered = inDocumentOrder(mediations), backwards = readsBackwards(relation);
+    return backwards === undefined ? undefined : backwards ? ordered?.reverse() : ordered;
 }
 
 /**
@@ -293,8 +317,8 @@ export function selfMediations(lookup: ReverseLookup, relation: Relation): Relat
  * calculated only from one exact mediation to each distinct end. For a self
  * relation, exactly two same-typed mediations in one file are ordered: the
  * earlier one supplies the source role and the later one the target role --
- * and of two inverse declarations both derived from the relator, the later
- * one is the same association read backwards, so it reads them crossed. A
+ * and a declaration that says `inverseOf` is the same association read
+ * backwards, so it reads them crossed. A
  * mediation inherited from a supertype establishes that the derivation is
  * grounded, but does not determine how many instances of a subtype take part.
  *
@@ -331,6 +355,7 @@ export function checkMaterialCardinalitiesAreDerived(
     }
     if (!sourceMediation || !targetMediation) {
         const selfAcrossFiles = source === target && sourceMediations.length === 2;
+        const undirected = selfAcrossFiles && readsBackwards(relation) === undefined;
         const ambiguousSource = sourceMediations.length > (source === target ? 2 : 1);
         const ambiguousTarget = source !== target && targetMediations.length > 1;
         if (!selfAcrossFiles && !ambiguousSource && !ambiguousTarget) {
@@ -344,7 +369,9 @@ export function checkMaterialCardinalitiesAreDerived(
         ].filter((name): name is string => !!name).join(' and ');
         accept(
             'warning',
-            selfAcrossFiles
+            undirected
+                ? `A self material relation that says "inverseOf" reads the mediations of "${ground.name}" backwards, but here "${relation.name ?? 'this relation'}" and "${relation.inverseOf?.ref?.name ?? 'its inverse'}" say so of each other in different files. Remove "inverseOf" from the one that reads them in order.`
+                : selfAcrossFiles
                 ? `A self material relation reads its source from the earlier mediation and its target from the later one, but "${ground.name}"'s two mediations of "${source.name}" are written in different files and have no such order.`
                 : `The cardinalities of a material relation come from one mediation to each end, but "${ground.name}" has several exact mediations to ${ambiguous}. The model does not say which mediation roles this relation reads.`,
             { node: relation, property: 'derivedFrom', index: 0, code: 'material-cardinality-ambiguous' }
@@ -392,34 +419,6 @@ export function checkMaterialCardinalitiesAreDerived(
             );
         }
     }
-}
-
-/**
- * Whether this self material relation is the later of two inverse
- * declarations derived from the same relator, and so reads its mediations
- * crossed. Where only one of the two names the relator, that one reads them
- * in order and the other is held to it by `inverse-ends-differ`.
- */
-function readsBackwards(lookup: ReverseLookup, relation: Relation, ground: ClassDeclaration): boolean {
-    const partners = new Set<Relation>([
-        ...(relation.inverseOf?.ref ? [relation.inverseOf.ref] : []),
-        ...lookup.referrers(relation).filter((referrer): referrer is Relation =>
-            isRelation(referrer) && referrer.inverseOf?.ref === relation)
-    ]);
-    return [...partners].some(partner => partner !== relation
-        && partner.stereotype === 'material'
-        && partner.derivedFrom.length === 1
-        && partner.derivedFrom[0].ref === ground
-        && writtenBefore(partner, relation));
-}
-
-/** Declaration order: by offset within a file, by URI across files. */
-function writtenBefore(first: Relation, second: Relation): boolean {
-    const one = AstUtils.getDocument(first).uri.toString();
-    const other = AstUtils.getDocument(second).uri.toString();
-    return one === other
-        ? (first.$cstNode?.offset ?? 0) < (second.$cstNode?.offset ?? 0)
-        : one < other;
 }
 
 /**

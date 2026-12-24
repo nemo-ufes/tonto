@@ -1,5 +1,9 @@
-import { expect, test } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
 import { evaluateHistory, evaluateState } from '../src/index.js';
+import { canonicalRealPath } from '../src/utils/paths.js';
 
 const model = `ontology work
 kind Person
@@ -94,21 +98,90 @@ test('qualify a verb in a definition, a fact and a predicate when another class 
     expect(result.answers.map(a => a.result)).toEqual(['true', 'true']);
 });
 
-test('two inverse material declarations use the same ordered pair of mediations', async () => {
-    const ontology = `ontology work
-        kind Person
+describe('two inverse declarations over one ordered pair of mediations (relational-extension §2.7.1)', () => {
+    const work = `kind Person
         relator Supervision {
             @mediation [*] -- involvesSupervisor -- [1] (const supervisor) Person
             @mediation [*] -- involvesSupervisee -- [1] (const supervisee) Person
-        }
-        @material relation Person [*] -- supervises -- [*] Person inverseOf supervisedBy derivedFrom Supervision
-        @material relation Person [*] -- supervisedBy -- [*] Person derivedFrom Supervision`;
+        }`;
     const state = `state S of work {
         individual A instanceOf Person
         individual B instanceOf Person
         individual R instanceOf Supervision { supervisor = A supervisee = B }
     }`;
-    const result = await evaluateState({ ontology, state, queries: ['supervises(A, B)', 'supervisedBy(B, A)', 'supervises(B, A)'] });
-    expect(result.diagnostics).toEqual([]);
-    expect(result.answers.map(a => a.result)).toEqual(['true', 'true', 'false']);
+    const declaration = (name: string, more = '') => `@material relation Person [*] -- ${name} -- [*] Person ${more}`;
+    const ground = 'derivedFrom Supervision';
+    const queries = ['supervises(A, B)', 'supervisedBy(B, A)', 'supervises(B, A)'];
+    const yes = ['true', 'true', 'false'], none = ['false', 'false', 'false'];
+
+    async function inOneFile(...declarations: string[]) {
+        const { diagnostics, answers, warnings = [] } = await evaluateState({ ontology: ['ontology work', work, ...declarations].join('\n'), state, queries });
+        expect(diagnostics).toEqual([]);
+        return { answers: answers.map(a => a.result), codes: warnings.map(w => w.code) };
+    }
+
+    async function inTwoFiles(first: string, second: string) {
+        const root = canonicalRealPath(mkdtempSync(join(tmpdir(), 'tonto-inverse-')));
+        const files = { 'work.tonto': 'ontology work\nbundles one from <one.tonto> two from <two.tonto>', 'one.tonto': `package one in work\nuse two\n${work}\n${first}`,
+            'two.tonto': `package two in work\nuse one\n${second}` };
+        for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+        const { diagnostics, answers, warnings = [] } = await evaluateState({ ontology: files['work.tonto'], ontologyPath: join(root, 'work.tonto'), state, queries });
+        expect(diagnostics).toEqual([]);
+        return { answers: answers.map(a => a.result), codes: warnings.map(w => w.code) };
+    }
+
+    const forward = declaration('supervises', ground), backward = declaration('supervisedBy', 'inverseOf supervises ' + ground);
+
+    test('the one that says inverseOf reads them backwards, wherever it is written', async () => {
+        expect((await inOneFile(forward, backward)).answers).toEqual(yes);
+        expect((await inOneFile(backward, forward)).answers).toEqual(yes);
+        expect((await inTwoFiles(forward, backward)).answers).toEqual(yes);
+    });
+
+    test('whichever of them names the ground', async () => {
+        expect((await inOneFile(declaration('supervises'), backward)).answers).toEqual(yes);
+        expect((await inOneFile(forward, declaration('supervisedBy', 'inverseOf supervises'))).answers).toEqual(yes);
+        expect((await inOneFile('relation Person [*] -- supervises -- [*] Person', backward)).answers).toEqual(yes);
+    });
+
+    test('where each names the other, the later one does, and two files give no order', async () => {
+        const both = declaration('supervises', 'inverseOf supervisedBy ' + ground);
+        expect((await inOneFile(both, backward)).answers).toEqual(yes);
+        expect((await inOneFile(backward, both)).answers).toEqual(['false', 'false', 'true']);
+        const apart = await inTwoFiles(both.replace('supervisedBy', 'two.supervisedBy'), backward);
+        expect(apart.answers).toEqual(none);
+        expect(apart.codes).toContain('material-cardinality-ambiguous');
+    });
+});
+
+describe('a mediation redefined by the named ground (relational-extension §2.7)', () => {
+    const model = (declaration: string) => `ontology shop
+        kind Person
+        relator Deal { @mediation (deals) [*] -- [2..*] (const parties) Person }
+        subkind Sale specializes Deal {
+            @mediation ${declaration}
+            @mediation (purchases) [*] -- [1] (const item) Item
+        }
+        kind Item
+        @material relation Person [*] -- trades -- [*] Item derivedFrom Sale`;
+    const state = `state S of shop {
+        individual Ana instanceOf Person individual Bo instanceOf Person individual lamp instanceOf Item
+        individual s instanceOf Sale { sellers = {Ana, Bo} parties = {Ana, Bo} item = lamp }
+    }`;
+    const run = async (declaration: string) => {
+        const { diagnostics, warnings = [], answers } = await evaluateState({ ontology: model(declaration), state, queries: ['trades(Ana, lamp)'] });
+        expect(diagnostics).toEqual([]);
+        return { codes: warnings.map(w => w.code), trades: answers[0].result };
+    };
+
+    test('leaves one path, since both reach the same participants', async () => {
+        expect(await run('(sales) [*] -- [2..*] (const sellers redefines parties) Person')).toEqual({ codes: [], trades: 'true' });
+        expect(await run('(sales redefines Person.deals) [*] -- [2..*] (const sellers) Person')).toEqual({ codes: [], trades: 'true' });
+    });
+
+    test('stays ambiguous where it only narrows', async () => {
+        const { codes, trades } = await run('(sales) [*] -- [2..*] (const sellers subsets parties) Person');
+        expect(codes).toContain('material-cardinality-ambiguous');
+        expect(trades).toBe('false');
+    });
 });

@@ -4213,18 +4213,29 @@ relator R {
             .map(d => (d.data as { replacement: string }).replacement)).toEqual(['[4..35]', '[8..27]']);
     });
 
-    test('reads the mediations crossed for the later of two inverse self relations', async () => {
-        const mentoring = `package p
+    test('reads the mediations crossed for the self relation that says inverseOf', async () => {
+        const declarations = {
+            mentors: '@material relation Person [0..*] -- mentors -- [0..1] Person derivedFrom Mentoring',
+            mentoredBy: '@material relation Person [0..1] -- mentoredBy -- [0..*] Person inverseOf mentors derivedFrom Mentoring',
+            both: '@material relation Person [0..*] -- mentors -- [0..1] Person inverseOf mentoredBy derivedFrom Mentoring'
+        };
+        const found = async (...written: string[]) => {
+            const { diagnostics } = await validate(`package p
 kind Person
 relator Mentoring {
 @mediation [0..1] -- mentor -- [1] (const) Person
 @mediation [0..*] -- mentee -- [1] (const) Person
 }
-@material relation Person [0..*] -- mentors -- [0..1] Person inverseOf mentoredBy derivedFrom Mentoring
-@material relation Person [0..1] -- mentoredBy -- [0..*] Person inverseOf mentors derivedFrom Mentoring`;
-        const { diagnostics } = await validate(mentoring);
-        expect(diagnostics.filter(d => (d.severity ?? 1) <= DiagnosticSeverity.Warning
-            || cardinalityCodes.includes(String(d.code))), messages(diagnostics)).toEqual([]);
+${written.join('\n')}`);
+            return diagnostics.filter(d => (d.severity ?? 1) <= DiagnosticSeverity.Warning
+                || cardinalityCodes.includes(String(d.code))).map(d => d.code);
+        };
+        // Neither the order nor the file changes which one it is.
+        expect(await found(declarations.mentors, declarations.mentoredBy)).toEqual([]);
+        expect(await found(declarations.mentoredBy, declarations.mentors)).toEqual([]);
+        // Where each says so of the other, the later one is read backwards.
+        expect(await found(declarations.both, declarations.mentoredBy)).toEqual([]);
+        expect(new Set(await found(declarations.mentoredBy, declarations.both))).not.toEqual(new Set());
     });
 
     test('does not guess subtype participation or a one-mediation self relation', async () => {

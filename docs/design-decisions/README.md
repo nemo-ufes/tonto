@@ -133,6 +133,10 @@ are local to each topic and imply no chronology.
 | REL-35 | [An invariant needs no name](relational-language.md#rel-35-an-invariant-needs-no-name) | Accepted |
 | REL-36 | [A variable cannot take the name of a type](relational-language.md#rel-36-a-variable-cannot-take-the-name-of-a-type) | Accepted |
 | REL-37 | [A multiplicity on the next line](relational-language.md#rel-37-a-multiplicity-on-the-next-line) | Accepted |
+| REL-38 | [Absence satisfies an inequality](relational-language.md#rel-38-absence-satisfies-an-inequality) | Accepted |
+| REL-39 | [The diagonal of a comma form](relational-language.md#rel-39-the-diagonal-of-a-comma-form) | Accepted |
+| REL-41 | [Operands with nothing in common](relational-language.md#rel-41-operands-with-nothing-in-common) | Accepted |
+| REL-42 | [Which of two inverses reads backwards](relational-language.md#rel-42-which-of-two-inverses-reads-backwards) | Accepted |
 
 ### Instances and identity
 

@@ -31,10 +31,9 @@ export class Partitions {
 
     constructor(private readonly schema: Schema, private readonly analysis: Analysis, private readonly notify: Notify) {
         for (const { at, name, general, specifics, disjoint, complete } of schema.groups) {
-            // Another set can list the types that instantiate a categorizer,
-            // and then no further one could have the values tried here.
-            const related = (type: string) => schema.lineage.get(type)!.has(general) || schema.lineage.get(general)!.has(type);
-            if (schema.groups.some(g => g.categorizer && related(g.categorizer))) continue;
+            // Where another set lists every instance of the general, no
+            // further one could have the values tried here.
+            if (this.isListed(general)) continue;
             const defined = specifics.filter(t => this.isSelected(t, general));
             const error = (code: string, message: string) => this.errors.push({ source: at.source, line: at.line, column: at.column, code, message });
             const definitions = (types: string[]) => types.map(t => schema.definitions.get(t)!);
@@ -52,6 +51,12 @@ export class Partitions {
                 `${message} If every instance has a value for ${absent.join(' and ')}, make it mandatory.`);
             else error('defined-specifics-incomplete', message);
         }
+    }
+
+    private isListed(type: string): boolean {
+        const { groups, lineage } = this.schema;
+        return groups.some(g => g.closed && lineage.get(type)!.has(g.categorizer!)) ||
+            groups.some(g => g.complete && g.general === type && g.specifics.every(s => this.isListed(s)));
     }
 
     /** Whether the condition alone decides which instances of the general belong to a specific. */
@@ -242,6 +247,7 @@ export class Partitions {
             bind: (_, name, value) => 'items' in value ? this.scope(general, witness, new Map([...bindings, [name, value]])) : undecided(),
             predicate: undecided,
             checkLevel: undecided,
+            incompatibility: (left, right, named) => schema.incompatibility(left, right, named),
             receiver: undecided,
             typical: undecided,
             define: undecided

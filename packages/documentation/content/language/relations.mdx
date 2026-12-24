@@ -166,6 +166,11 @@ relation Person [0..*] -- trusts -- [0..*] Person specializes knows
 relation Person [0..*] -- isTrustedBy -- [0..*] Person inverseOf trusts
 ```
 
+Where two inverse relations are derived from a relator that mediates one type
+twice, such as a supervisor and a supervisee, the relation without `inverseOf`
+takes the first mediation as its source. The one that says `inverseOf` takes
+them the other way round, whichever is written first.
+
 ## Relation names belong to their source
 
 `Person.worksFor` and `Company.worksFor` may coexist. Within one source class

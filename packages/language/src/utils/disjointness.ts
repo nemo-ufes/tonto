@@ -127,16 +127,18 @@ export function cannotShareInstances(a: ClassDeclaration, b: ClassDeclaration): 
         return false;
     }
     // Declared: between the two, or anywhere in the lineages that reach them.
-    if (wouldConflictWithLineage(a, b)) {
-        return true;
-    }
+    return wouldConflictWithLineage(a, b) || areOfDifferentKinds(a, b) || naturesExclude(a, b);
+}
+
+/**
+ * Whether two classes take their identity from different ultimate sortals.
+ * One that has none, such as a category, says nothing about this.
+ */
+export function areOfDifferentKinds(a: ClassDeclaration, b: ClassDeclaration): boolean {
     const identityOf = (node: ClassDeclaration): ClassDeclaration | undefined =>
         [node, ...collectAncestors(node)].find(member => isUltimateSortal(member.stereotype));
     const [first, second] = [identityOf(a), identityOf(b)];
-    if (first && second && first !== second) {
-        return true;
-    }
-    return naturesExclude(a, b);
+    return !!first && !!second && first !== second;
 }
 
 /**

@@ -101,11 +101,12 @@ describe('absence and inequality (relational-extension §8.4.3)', () => {
     const warning = ['inequality-holds-when-absent'];
 
     test.each(['currency != "EUR"', 'not (currency = "EUR")', '"EUR" != currency', 'closed != opened',
-        'currency != "EUR" or currency = "USD"', 'let c = currency | c != "EUR"'])('%s', async formula => {
+        'currency != "EUR" or currency = "USD"', 'not (not (currency != "EUR"))', 'let c = currency | c != "EUR"'])('%s', async formula => {
         expect(await inAccount(formula)).toEqual(warning);
     });
 
     test.each(['currency = "EUR" or no currency', 'some currency and currency != "EUR"', 'no currency or currency != "EUR"', 'currency != "EUR" or no currency',
+        'not (currency != "EUR")', 'not not currency = "EUR"', 'not (not (currency = "EUR"))',
         'some currency implies currency != "EUR"', 'all c in currency | c != "EUR"', 'subtotal != 3', 'some closed and closed != opened'])('nothing for %s', async formula => {
         expect(await inAccount(formula)).toEqual([]);
     });
@@ -223,6 +224,41 @@ disjoint complete genset byPowertrain { general CarModel specifics E, H }
 disjoint complete genset models { general Car categorizer CarModel specifics Leaf, Prius }`)).not.toContain('defined-specifics-incomplete');
     });
 
+    test('a list that leaves others out proves nothing about them', async () => {
+        const run = async (association: string, set: string, more = '') => (await evaluateState({ state: 'state S of cars {}', ontology: `ontology cars
+kind Car
+type CarModel { doors: const number }
+subkind Compact specializes CarModel iff doors < 4
+subkind Coupe specializes CarModel iff doors < 3
+disjoint genset bySize { general CarModel specifics Compact, Coupe }
+subkind Leaf (instanceOf CarModel) specializes Car
+subkind Prius (instanceOf CarModel) specializes Car
+@instantiation relation Car [*] -- hasModel -- ${association} CarModel
+${set} genset models { general Car categorizer CarModel specifics Leaf, Prius }
+${more}` })).diagnostics.map(d => d.code);
+        const overlap = ['defined-specifics-overlap'];
+        expect(await run('[0..1]', 'disjoint')).toEqual(overlap);
+        expect(await run('[*]', '')).toEqual(overlap);
+        // The list is closed by the association or by an axiom.
+        expect(await run('[1]', 'disjoint complete')).not.toContain(overlap[0]);
+        expect(await run('[*]', '', 'invariant: CarModel.instances = {Leaf, Prius}')).not.toContain(overlap[0]);
+    });
+
+    test('a closed list of some of the instances leaves the others open', async () => {
+        const run = async (general: string) => (await evaluateState({ state: 'state S of cars {}', ontology: `ontology cars
+kind Car
+type VehicleModel { doors: const number }
+subkind CarModel specializes VehicleModel
+subkind Compact specializes ${general} iff doors < 4
+subkind Coupe specializes ${general} iff doors < 3
+disjoint genset bySize { general ${general} specifics Compact, Coupe }
+@instantiation relation Car [*] -- hasModel -- [1] CarModel
+subkind Leaf specializes Car subkind Prius specializes Car
+disjoint complete genset models { general Car categorizer CarModel specifics Leaf, Prius }` })).diagnostics.map(d => d.code);
+        expect(await run('VehicleModel')).toContain('defined-specifics-overlap');
+        expect(await run('CarModel')).not.toContain('defined-specifics-overlap');
+    });
+
     test('an attribute computed from what a witness has can rule it out', async () => {
         const overlap = { A: '"a" in names', B: '"b" in names' };
         expect((await partition('disjoint', 'names: string [1..*]', overlap))[0]).toContain('would belong to both A and B');
@@ -301,6 +337,10 @@ ${facts} }`;
         // Whether an unknown note makes two heights differ is left open.
         expect(await check('tallerThan(Ana, Bo)', ontology)).toEqual([]);
         expect(await check('tallerThan(Ana, Bo)', ontology, 'note = "standing"')).toHaveLength(1);
+        // Two values where one is allowed is another problem, reported as that.
+        const doubled = state('tallerThan(Ana, Bo)').replaceAll('centimeters = 170', 'centimeters = {170, 171}');
+        expect(new Set((await evaluateState({ ontology: plain, state: doubled })).diagnostics.map(d => d.code))).toEqual(new Set(['multiplicity-violated']));
+        expect((await checkAxioms({ ontology: ontology })).diagnostics).toEqual([]);
     });
 
     test('a member with two unrelated declarations is ambiguous', async () => {

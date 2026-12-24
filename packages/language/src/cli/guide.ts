@@ -337,8 +337,8 @@ one admitting counts the mediations rule out is a warning; a narrower one is a
 constraint of the relation's own, and only noted.
 When both material ends have the same type, two exact mediations distinguish
 their roles: the mediation written first supplies the source, and the one
-written later supplies the target -- crossed for the later of two inverse
-declarations, which reads the same association backwards.
+written later supplies the target. A declaration that says \`inverseOf\`
+reads the same association backwards, so it takes them the other way round.
 
 A historical role is derived the same way, from what happened. Name the
 participation, creation or termination that makes one, written where it

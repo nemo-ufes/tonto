@@ -7,8 +7,9 @@ import { getRelationSource } from '../utils/relations.js';
 import { collectAncestors, directSupertypes } from '../utils/generalizations.js';
 import { isAntiRigid, isSemiRigid, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
+import { areOfDifferentKinds, naturesExclude } from '../utils/disjointness.js';
 import { derivationsOf, foundingOf } from '../utils/founding.js';
-import { mediationsInDocumentOrder } from '../validation/derivation-checks.js';
+import { inDocumentOrder, readsBackwards } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type Name } from './syntax.js';
@@ -79,6 +80,8 @@ interface ClassGroup {
     disjoint: boolean;
     complete: boolean;
     enumerated?: boolean;
+    /** No type beyond the listed ones can instantiate the categorizer. */
+    closed?: boolean;
 }
 
 // Only an ontology assertion closes the list. Equality observed while
@@ -98,6 +101,7 @@ export class Schema {
     readonly lineage = new Map<string, Set<string>>();
     readonly bases = new Map<string, Set<string>>();
     readonly powers = new Map<string, string>();
+    private readonly exclusions = new Map<string, string | undefined>();
     readonly groups: ClassGroup[] = [];
     readonly slots: Slot[] = [];
     // One forward slot per association. Each written verb selects one of
@@ -237,10 +241,11 @@ export class Schema {
             }
         }
         this.checkCategorizers();
+        this.linkSpecializations();
         for (const slot of this.relations) {
             if (slot.relation!.stereotype === 'material' && slot.relation!.derivedFrom.length) this.materialPaths(slot);
         }
-        this.resolveSpecializations();
+        this.resolveCovers();
         for (const source of documents.flatMap(d => d.constraints)) {
             this.constraints.push({ source, slots: this.constrained(source) });
         }
@@ -264,13 +269,14 @@ export class Schema {
             if (isAntiRigid(stereotype)) fail(at, 'categorizer-anti-rigid',
                 `${name} requires each listed type to instantiate ${categorizer} throughout its existence. A ${stereotype} is anti-rigid.`);
             const closure = this.invariants.find(def => closesList(def, categorizer, specifics));
+            if (closure) group.closed = true;
             // The structural validator has already rejected incompatible
             // bounds. Only matching declarations enter the enumeration
             // table (language-design, Multiplicities and categorizers).
             for (const slot of this.relations) {
                 if (slot.relation!.stereotype !== 'instantiation' || slot.owner !== general || slot.target !== categorizer) continue;
                 const { lower, upper } = slot.bounds;
-                if (lower === 1 && upper === 1 && complete && disjoint) group.enumerated = true;
+                if (lower === 1 && upper === 1 && complete && disjoint) group.enumerated = group.closed = true;
                 const open = (lower === 1 && upper === 1 && !complete) ||
                     (lower === 1 && upper === Infinity && (!complete || disjoint)) ||
                     (lower === 0 && upper === Infinity && disjoint && !complete);
@@ -367,8 +373,13 @@ export class Schema {
 
     private materialPaths(slot: Slot): void {
         const ground = this.vocabulary.key(slot.relation!.derivedFrom[0].ref!), at = this.locations.get(ground)!;
-        const reaching = (stereotype: string, type: string) => this.relations.filter(s => s.relation!.stereotype === stereotype
-            && this.lineage.get(ground)!.has(s.owner) && this.lineage.get(type)!.has(s.target));
+        const reaching = (stereotype: string, type: string) => {
+            const found = this.relations.filter(s => s.relation!.stereotype === stereotype
+                && this.lineage.get(ground)!.has(s.owner) && this.lineage.get(type)!.has(s.target));
+            // Whatever a redefining link reaches here, the redefined one
+            // reaches too and nothing else, so it is no further path.
+            return found.filter(s => !found.some(other => other.redefines === s || other.inverse!.redefines === s.inverse));
+        };
         const join = (left: Slot[], right: Slot[]) => left.flatMap(a => right.filter(b => b !== a).map(b => ({ ground, left: a, right: b })));
         const left = reaching('mediation', slot.owner), right = reaching('mediation', slot.target);
         // An extrinsic mode inheres in either end and depends on the other.
@@ -384,8 +395,12 @@ export class Schema {
             slot.witnesses = paths;
             return;
         }
-        const ordered = slot.owner === slot.target && left.length === 2 ? mediationsInDocumentOrder(left.map(s => s.relation!)) : undefined;
-        if (ordered) slot.material = { ground, left: this.orientations.get(ordered[0])!, right: this.orientations.get(ordered[1])! };
+        const ordered = slot.owner === slot.target && left.length === 2 ? inDocumentOrder(left.map(s => s.relation!)) : undefined;
+        const backwards = readsBackwards(slot.relation!);
+        if (ordered && backwards !== undefined) {
+            const [first, second] = (backwards ? ordered.reverse() : ordered).map(r => this.orientations.get(r)!);
+            slot.material = { ground, left: first, right: second };
+        }
         else if (pairs.length === 1) slot.material = pairs[0];
         else {
             slot.witnesses = paths;
@@ -417,7 +432,7 @@ export class Schema {
         general.forward.specifics.add(general === general.forward ? specific : specific.inverse!);
     }
 
-    private resolveSpecializations(): void {
+    private linkSpecializations(): void {
         for (const [relation, slot] of this.orientations) {
             for (const parent of directSupertypes(relation)) {
                 if (isRelation(parent)) this.specialization(this.orientations.get(parent)!, slot);
@@ -432,6 +447,9 @@ export class Schema {
                 this.specialization(general, end);
             }
         }
+    }
+
+    private resolveCovers(): void {
         // Discover all complete covers in a round before publishing any
         // of them. A nested cover can only contribute in the next round.
         for (;;) {
@@ -472,6 +490,11 @@ export class Schema {
                 if (general) {
                     fail(members[i], 'disjoint-ends-related',
                         `Every value of ${slot.name} is one of ${general.name}, so the constraint would leave ${slot.name} empty.`);
+                }
+                for (const other of slots.slice(0, i)) {
+                    const [a, b] = [other, slot].map(s => [this.receiver(this.lineage.get(s.target)!)]);
+                    const reason = this.incompatibility(a, b);
+                    if (reason) mismatch(members[i], `${other.name} and ${slot.name} never share a value, since ${reason}. Leave one of them out.`);
                 }
             }
         }
@@ -603,6 +626,49 @@ export class Schema {
         return { types, bases: classifier || bases.size ? bases : undefined };
     }
 
+    /**
+     * Why no entity can be in two sets, if what is known about their types
+     * already excludes it: their kinds differ, or their natures do
+     * (relational-extension.md, 5.1). A `disjoint` set is no reason. It can
+     * be what an axiom is written to check. For an entity given by name the
+     * kind is a fact to ask about, but its level is not.
+     */
+    incompatibility(left: Receiver[], right: Receiver[], named = false): string | undefined {
+        let reason: string | undefined;
+        for (const a of left) for (const b of right) {
+            const found = this.level(a, b) ?? this.level(b, a) ?? (named ? undefined : this.exclusion(a.types, b.types));
+            if (!found) return undefined;
+            reason ??= found;
+        }
+        return reason;
+    }
+
+    private level(a: Receiver, b: Receiver): string | undefined {
+        if (!a.bases) return undefined;
+        const individual = [...b.types].find(t => !this.acceptsLevel(t, true));
+        return individual && `one side is a type, and the other a ${individual}`;
+    }
+
+    private exclusion(left: Set<string>, right: Set<string>): string | undefined {
+        for (const a of left) for (const b of right) {
+            const reason = this.excludes(a, b);
+            if (reason) return `${a} and ${b} ${reason}`;
+        }
+        return undefined;
+    }
+
+    private excludes(a: string, b: string): string | undefined {
+        const key = `${a} ${b}`;
+        if (!this.exclusions.has(key)) {
+            const [t, u] = [this.classes.get(a)!, this.classes.get(b)!];
+            // A power type can specialize another without a declaration.
+            const related = this.lineage.get(a)!.has(b) || this.lineage.get(b)!.has(a);
+            this.exclusions.set(key, related ? undefined : areOfDifferentKinds(t, u) ? 'are of different kinds'
+                : naturesExclude(t, u) ? 'have no nature in common' : undefined);
+        }
+        return this.exclusions.get(key);
+    }
+
     checkBases(): void {
         for (const [name, type] of this.classes) {
             if (type.stereotype !== 'type' || type.isPowerType) continue;
@@ -621,12 +687,16 @@ export class Schema {
                 adjacent.get(other)!.add(r);
             }
         }
-        // An unstereotyped inverse can name an association whose other
-        // declaration supplies the ground or the settlement rule.
-        const priority = (r: Relation) => r.stereotype ? 2 : r.inverseOf ? 0 : 1;
-        const ordered = relations.sort((a, b) => priority(b) - priority(a) || a.$cstNode!.offset - b.$cstNode!.offset);
-        for (const r of ordered) {
-            if (this.orientations.has(r)) continue;
+        // An inverse can leave the stereotype or the ground to the other
+        // declaration, so read the association from the one that has them.
+        const priority = (r: Relation) => (r.stereotype ? 4 : 0) + (r.derivedFrom.length ? 2 : 0) + (r.inverseOf ? 0 : 1);
+        const declarations = (r: Relation, found = new Set([r])) => {
+            for (const current of found) for (const other of adjacent.get(current)!) found.add(other);
+            return [...found];
+        };
+        for (const first of relations) {
+            if (this.orientations.has(first)) continue;
+            const r = declarations(first).reduce((a, b) => priority(b) > priority(a) ? b : a);
             const forward = this.relation(r, definitions);
             this.orientations.set(r, forward);
             const component = new Set([r]);
