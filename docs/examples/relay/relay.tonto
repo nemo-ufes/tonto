@@ -4,13 +4,11 @@ kind Person
 event Leg
 event Relay {
     @structural (const) [1] <>-- [4] (const legs) Leg
-    runnerCount: const number = #runners
-    invariant fourLegs: #legs = 4
+    runnerCount: const number
 }
-subkind FourRunnerRelay specializes Relay iff #runners = 4
+subkind FourRunnerRelay specializes Relay
 
 @participation relation Person (const runner) [1] -- ran -- [*] (addOnly legsRun) Leg
 @participation relation Person (const runners) [1..4] -- ranIn -- [*] (addOnly relaysRun) Relay
-ranIn(p, r) iff p in r.legs.runner
 
 historicalRole RelayRunner specializes Person derivedFrom Person.ranIn

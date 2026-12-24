@@ -107,8 +107,7 @@ describe.each(['gufo', 'plain-owl'] as const)('property categories and snapshot 
     });
 
     test('approval has a current upper bound while the underlying format stays fixed', async () => {
-        const exam = readFileSync(new URL('../../../docs/examples/settlement/examinations.ontology', import.meta.url), 'utf8')
-            .replace(/^\s+iff approved = true/m, '');
+        const exam = readFileSync(new URL('../../../docs/examples/settlement/examinations.tonto', import.meta.url), 'utf8');
         const result = await gufoOf(exam, { alignment, snapshot: true });
         const lifetime = flat(result.files[0]!.content);
         expect(lifetime).toContain('examinations:Examination.hasFormat a owl:ObjectProperty, owl:FunctionalProperty');

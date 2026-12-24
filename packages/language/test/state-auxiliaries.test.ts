@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { evaluateState, type StateRequest } from '../src/index.js';
+import type { StateRequest } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const ontology = `ontology bikes
 type BikeStyle
@@ -51,11 +52,11 @@ describe('auxiliaries with parameters and reusable ones (relational-extension §
         expect(result.diagnostics).toEqual([]);
     });
 
-    test('in the body of a type', async () => {
-        const embedded = ontology.replace('kind Person { name: string }', 'kind Person { name: string let mine = bikes invariant few: #mine < 2 }');
-        const result = await run({ ontology: embedded });
+    test('one context does not see those of another', async () => {
+        const axioms = 'context Person { let mine = bikes invariant few: #mine < 2 }';
+        const result = await run({ axioms });
         expect(result.diagnostics.map(d => d.message)).toEqual(['few fails for Ana.']);
-        expect(await code({ ontology: embedded, axioms: 'context Person { invariant a: some mine }' })).toBe('navigation-end-unresolved');
+        expect(await code({ axioms: axioms + '\ncontext Person { invariant a: some mine }' })).toBe('navigation-end-unresolved');
     });
 
     test('an argument keeps the scope in which it is written', async () => {

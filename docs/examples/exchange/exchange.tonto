@@ -2,7 +2,6 @@ ontology exchange
 
 kind Person
 role AgreementPartner specializes Person
-    iff some (positionsHeld + positionsOwedTo)
 
 category Position of extrinsic-modes {
     @characterization (positionsHeld) [*] -- [1] (const bearer) AgreementPartner
@@ -22,12 +21,6 @@ relator EconomicPositionPair specializes EconomicRelator {
 
     @mediation [*] -- mediatesInPair -- [2] (const pairPartners redefines partners)
         AgreementPartner specializes mediates
-    mediatesInPair(pair, partner) iff
-        partner in (pair.commitment.bearer + pair.commitment.counterparty
-                  + pair.claim.bearer + pair.claim.counterparty)
-
-    invariant mirrored: claim.bearer = commitment.counterparty
-        and claim.counterparty = commitment.bearer
 }
 
 relator EconomicAgreement specializes EconomicRelator {
@@ -35,8 +28,6 @@ relator EconomicAgreement specializes EconomicRelator {
 
     @mediation [*] -- mediatesInAgreement -- [2] (const agreementPartners redefines partners)
         AgreementPartner specializes mediates
-    mediatesInAgreement(agreement, partner) iff
-        partner in agreement.pairs.pairPartners
 }
 
 disjoint complete genset EconomicRelators {

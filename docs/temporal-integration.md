@@ -248,8 +248,9 @@ her rigid classification whenever she is present. The declaration
 alone requires no instant of presence within the history. For a contingent
 fact such as a loan, require the author to distinguish a condition on
 every applicable state from an opening assumption or a dated fact.
-Preserve the existing meaning of ontology assertions for standalone
-states. An opening population may have an unknown past. Its first
+In a standalone state, a fact from a
+[document of axioms](relational-extension.md#252-documents-of-axioms) holds
+as it stands. An opening population may have an unknown past. Its first
 appearance in the account supplies no birth date. If a contingent
 assertion has no temporal scope, require one before interpreting it
 in a history. Never silently make it an initial fact or an invariant.

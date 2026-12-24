@@ -1,11 +1,13 @@
 # Evaluate a bicycle fleet
 
 From the repository root, run `npm run build` once. Then ask who borrowed
-a bicycle in [S1](S1.state) under the [fleet ontology](fleet.ontology).
+a bicycle in [S1](S1.state) under the [fleet ontology](fleet.tonto) and
+its [axioms](fleet.axioms).
 
 ```sh
-node packages/language/bin/tonto.js evaluate docs/examples/fleet/fleet.ontology docs/examples/fleet/S1.state \
-  --query=Borrower.instances --query=Ana.bikes --query=Bo.bikes \
+d=docs/examples/fleet
+node packages/language/bin/tonto.js evaluate $d/fleet.tonto $d/S1.state \
+  --axioms=$d/fleet.axioms --query=Borrower.instances --query=Ana.bikes --query=Bo.bikes \
   --query=bike17.style --query=MountainBike.fleetSize
 ```
 
@@ -40,7 +42,8 @@ A bicycle has at most one `borrower`, and bike41 has none. Ask whether
 its borrower is a `Borrower`.
 
 ```sh
-node packages/language/bin/tonto.js evaluate docs/examples/fleet/fleet.ontology docs/examples/fleet/S1.state \
+node packages/language/bin/tonto.js evaluate $d/fleet.tonto $d/S1.state \
+  --axioms=$d/fleet.axioms \
   --query='Borrower(bike41.borrower)' --query='bike41.borrower subsets Borrower.instances'
 ```
 
@@ -56,21 +59,25 @@ because its author has to say what should hold for such a bicycle. An
 invariant of `Bicycle` can say `some borrower and Borrower(borrower)` to
 require a borrower, or `some borrower implies Borrower(borrower)` to allow none.
 
-## Standalone axioms
+## Several documents of axioms
 
-In a copy of [the ontology](fleet.ontology), remove `iff some loans` and
-`= #instances`. Save the copy as `fleet.ontology` in your working directory.
-Put the borrower definition in `lending.axioms`.
+An ontology can have more than one document of axioms. Split
+[the fleet's](fleet.axioms) in two, in your working directory. Put Ana and
+the borrower definition in `lending.axioms`.
 
 ```tonto
 axioms lending of fleet
 
+individual Ana instanceOf Person
+
 Borrower iff some loans
 ```
 
-Put the equation for a style's fleet size in `inventory.axioms`.
+Put the facts and the equation about styles in `inventory.axioms`.
 
 ```tonto
+MountainBike.terrain = "trails"
+
 context BikeStyle {
     fleetSize = #instances
 }
@@ -79,7 +86,7 @@ context BikeStyle {
 Pass both files to the same evaluation. Swapping them gives the same answers.
 
 ```sh
-node packages/language/bin/tonto.js evaluate fleet.ontology docs/examples/fleet/S1.state \
+node packages/language/bin/tonto.js evaluate $d/fleet.tonto $d/S1.state \
   --axioms=lending.axioms --axioms=inventory.axioms \
   --query=Borrower.instances --query=MountainBike.fleetSize
 ```
@@ -90,7 +97,8 @@ MountainBike.fleetSize = 1
 ```
 
 The command selects the ontology, so the header is optional. A header
-must name that ontology. Each file keeps its own `let` bindings. A second
+must name that ontology. Both files, and the state, can use the name
+`Ana`. Each file keeps its own `let` bindings. A second
 definition of the same element is an error at both sites, even if one
 defines the relation and the other defines its opposite end.
 
@@ -122,8 +130,8 @@ after the opening state.
 
 ```sh
 for n in 1 2 3 4; do
-  node packages/language/bin/tonto.js evaluate docs/examples/fleet/fleet.ontology docs/examples/fleet/history.json \
-    --at="$n" --query=Bicycle.subtypes --query='BikeStyle(RoadBike)' \
+  node packages/language/bin/tonto.js evaluate $d/fleet.tonto $d/history.json \
+    --axioms=$d/fleet.axioms --at="$n" --query=Bicycle.subtypes --query='BikeStyle(RoadBike)' \
     --query=RoadBike.fleetSize --query=bike41.style --query=Ana.bikes
 done
 ```
@@ -141,17 +149,24 @@ its size has no value yet. At position 2 it appears in
 the queries give the same answers as [S1](S1.state). At position 4
 the style still exists.
 
-Try adding this line to a copy of the ontology.
+Try adding this role to a copy of the ontology.
 
 ```tonto
-role PopulatedStyle specializes BikeStyle iff some instances
+role PopulatedStyle specializes BikeStyle
+```
+
+Define it in a copy of the axioms.
+
+```tonto
+PopulatedStyle iff some instances
 ```
 
 Ask for `RoadBike.types`. At position 3 you get
 `{BikeStyle, PopulatedStyle}`. At position 4 you get `{BikeStyle}`.
 The role depends on the fleet. The classifier keeps its identity.
 
-Now change `(bikes)` to `(addOnly bikes)` in the material relation.
+Now change `(bikes)` to `(addOnly bikes)` in the material relation of the
+ontology.
 The evaluator reports `add-only-removed` at position 4. Ending L1
 removes bike17 from `Ana.bikes` even though the history contains no
 explicit instruction to remove that pair. The check compares the
@@ -160,7 +175,7 @@ computed sets at adjacent positions while the owner qualifies.
 ### Supplying the signature
 
 Pass the simulator's `playOut` result directly to
-`evaluateHistory({ ontology, history: played, position: 3, queries })`.
+`evaluateHistory({ ontology, axioms, history: played, position: 3, queries })`.
 For the CLI, save the following object as JSON.
 
 ```js
@@ -185,7 +200,8 @@ What fraction of the bicycles are on loan? Count distinct bicycles
 and divide by the fleet size. In S1 one of the two bicycles is on loan.
 
 ```sh
-node packages/language/bin/tonto.js evaluate docs/examples/fleet/fleet.ontology docs/examples/fleet/S1.state \
+node packages/language/bin/tonto.js evaluate $d/fleet.tonto $d/S1.state \
+  --axioms=$d/fleet.axioms \
   --query='#Loan.instances.bike / #Bicycle.instances' \
   --query='(1 / 3) * 3 = 1'
 ```
@@ -221,15 +237,14 @@ the missing classification without guessing which one applies.
 ## Scope of the preview
 
 The command reads one ontology with its dependencies, one complete
-standalone state and the axiom files you select. With `--at`, a simulator
-history supplies the population. Use structural Tonto for a modular
-ontology and its dependencies. Supply the selected ontology's axioms
-separately. The evaluator does not discover axiom files for imports.
+state and the axiom files you select. With `--at`, a simulator
+history supplies the population. The ontology and its dependencies are
+`.tonto` files, which contain no axioms, individuals or facts. The
+evaluator does not discover axiom files for imports.
 The [VS Code preview](../../editor-and-tooling.md#standalone-axioms-and-states-preview)
-checks standalone `.axioms` and `.state` files against a structural
-`.tonto` ontology. The examples with embedded syntax in `.ontology`
-files still require `evaluate`. The `check` command and the publication
-tools use the structural language.
+checks `.axioms` and `.state` files against the ontology in the workspace.
+The `check` command and the publication tools read the `.tonto` files
+alone.
 
 - Use local names, named individuals, state-local classifier
   headers, ordinary links and exact member facts. The preview checks
@@ -241,8 +256,7 @@ tools use the structural language.
   even when there are no cars. For each `type` without a declared or
   inherited base, `evaluate` emits a warning on stderr or in the JSON
   `warnings` array. It also warns about a participant that a predicate never
-  uses, and about a multiplicity that begins the line after an attribute but
-  looks like that of the next association. Information and hints have
+  uses. Information and hints have
   arrays of their own. None of these keeps a state from being valid. Other
   structural warnings remain outside the preview.
 - Define roles, historical roles or phases over declared supertypes with

@@ -10,6 +10,12 @@ instantiates MountainBike, which in turn instantiates BikeStyle.
 The same facts can contribute to an open ontology or present a complete
 state for evaluation. This document specifies the difference.
 
+Neither goes into a `.tonto` file, which holds declarations of types and
+relations. Individuals and facts that belong to every state go in a
+[document of axioms](relational-extension.md#251-three-formats) (`.axioms`),
+and those of one state in a `.state` file. Below, **the ontology** means
+its declarations together with its documents of axioms.
+
 Try the [fleet](examples/fleet/README.md), [transport](examples/transport/README.md),
 [exchange](examples/exchange/README.md) and [relay](examples/relay/README.md)
 examples with `tonto evaluate`.
@@ -39,22 +45,21 @@ Start with a smaller variant of the [bicycle tutorial](relational-tutorial.md).
 Here Loan mediates Person directly. This lets us ask for any person's
 loans, including Bo's empty set. The role now needs its own definition.
 [Compare the two signatures](structural-entailments.md#who-is-a-borrower).
+The ontology declares the types and relations.
 
 ```tonto
 ontology fleet
 
 kind Person
-individual Ana instanceOf Person
 
 kind Bicycle
 
 type BikeStyle {
     terrain: const string
-    fleetSize: number = #instances
+    fleetSize: number
 }
 
 subkind MountainBike (instanceOf BikeStyle) specializes Bicycle
-MountainBike.terrain = "trails"
 
 @instantiation relation Bicycle [*] -- hasStyle -- [1] (style) BikeStyle
 
@@ -64,10 +69,25 @@ relator Loan {
 }
 
 role Borrower specializes Person
-    iff some loans
 
 @material relation Person (borrower) [0..1] -- borrows -- [*] (bikes) Bicycle
     derivedFrom Loan
+```
+
+Its axioms define the role and the size of a fleet. They also name Ana and
+state the terrain of mountain bikes, which hold in every state.
+
+```tonto
+axioms rentals of fleet
+
+individual Ana instanceOf Person
+MountainBike.terrain = "trails"
+
+Borrower iff some loans
+
+context BikeStyle {
+    fleetSize = #instances
+}
 ```
 
 The ontology leaves open whether Ana has a loan. It also leaves open
@@ -105,7 +125,7 @@ the bound even though no generalization set names the two styles.
 
 | Expression | Result in `S1` | Why |
 |---|---|---|
-| `Person.instances` | `{Ana, Bo}` | One person comes from the ontology and one from the state |
+| `Person.instances` | `{Ana, Bo}` | One person comes from the axioms and one from the state |
 | `Borrower.instances` | `{Ana}` | Only Ana has a loan |
 | `Ana.bikes` | `{bike17}` | L1 binds Ana to bike17 |
 | `Bo.bikes` | `{}` | No loan binds Bo to a bicycle |
@@ -195,8 +215,8 @@ can distinguish an occurring event from a settled one.
 
 ### 3.1 Introducing an entity
 
-Use `individual` to introduce an individual in an ontology or a state.
-Use the existing classifier keywords to declare types in an ontology.
+Use `individual` to introduce an individual in a document of axioms or a
+state. Use the existing classifier keywords to declare types in an ontology.
 A state may use those keywords only for instances of higher-order
 types (§3.4). Compare these declarations from §1.
 
@@ -478,7 +498,7 @@ a new specific of `BikeStyle` merely because it specializes that type.
 
 An ontology can specify exactly which types instantiate a higher-order
 type. For example, add this [invariant](relational-extension.md#210-invariants)
-to the ontology in §1.
+to the axioms in §1.
 
 ```tonto
 invariant availableStyles: BikeStyle.instances = {MountainBike}
@@ -494,8 +514,8 @@ The membership requirement in §3.4 and this invariant answer separate
 questions. Instantiating `BikeStyle` qualifies `RoadBike` for introduction
 in a state. The ontology can still exclude it through the invariant.
 An author who wants both styles in every state can move the declaration
-of `RoadBike` and its terrain fact into the ontology and enumerate
-`{MountainBike, RoadBike}` instead.
+of `RoadBike` into the ontology and its terrain fact into the axioms, and
+enumerate `{MountainBike, RoadBike}` instead.
 
 **Closure and categorization.** In that two-style ontology, consider
 the following generalization set, initially without the equality.
@@ -607,6 +627,10 @@ ontology organizations
 category Agent of functional-complexes
 category LegalEntity of functional-complexes
 type OrganizationKind
+```
+
+```tonto
+axioms registered of organizations
 
 individual Acme instanceOf Agent
 LegalEntity(Acme)
@@ -644,7 +668,7 @@ to describe parts of §1.
 
 The initial state language admits declarations and facts. Arbitrary
 formulas as state-local constraints are deferred. Put invariants in
-the ontology or its associated axiomatization. For example,
+a document of axioms. For example,
 `Ana.loans = {L1}` supplies an exact fact. A comparison such as
 `Ana.loans = Bo.loans` can be evaluated as a query. It supplies no
 loans to either person and is outside the initial state syntax.
@@ -700,7 +724,7 @@ still requires independent verification when defined (§4.2).
 Check the declared value type, endpoint types and multiplicities.
 A declaration body on a classifier continues to describe its instances.
 Use `MountainBike.terrain = "trails"` to supply a fact about MountainBike
-itself. The [standalone equation](relational-extension.md#253-contexts)
+itself. The [equation](relational-extension.md#253-contexts)
 `context BikeStyle { fleetSize = #instances }` defines a value for
 each bicycle style. The fact `MountainBike.fleetSize = 1` makes a
 claim about one style.
@@ -747,15 +771,17 @@ apply equally to assertions in the ontology, its imports and the state.
 
 Use the [relational grammar](relational-extension.md#55-core-grammar)
 for names, literals, predicate names and set literals. The following
-productions restrict their use to ground facts. An ontology may also
-contain `individualDecl` and `fact` alongside its ordinary declarations.
+productions restrict their use to ground facts. A document of axioms may
+also contain `individualDecl` and `fact`
+([relational extension, §2.5.2](relational-extension.md#252-documents-of-axioms)).
 
 ```ebnf
 stateDecl      ::= "state" name "of" qualifiedName "{" stateItem* "}"
 stateItem      ::= individualDecl | localType | fact
 individualDecl ::= "individual" name ("instanceOf" typeList)? ("{" localFact* "}")?
 typeList       ::= qualifiedName ("," qualifiedName)*
-localType      ::= classHeader
+localType      ::= stereotype name ("of" natureList)? ("(" "instanceOf" typeList ")")?
+                   ("specializes" typeList)?
 fact           ::= predicateName "(" entity ("," entity)? ")"
                  | slot "=" exact | ground "in" slot | "no" slot
 localFact      ::= member "=" exact | ground "in" member | "no" member
@@ -765,8 +791,9 @@ exact          ::= ground | setLiteral
 ground         ::= qualifiedName | literal | "-" number
 ```
 
-Use the [structural `classHeader`](relational-extension.md#251-embedded-forms)
-subject to §3.1. Its optional `(instanceOf …)` clause uses the same
+A `localType` reads as the header of a type in Tonto, subject to §3.1.
+Its `stereotype` and `natureList` are Tonto's. Its optional
+`(instanceOf …)` clause uses the same
 nonempty `typeList` as the [relational extension](relational-extension.md#311-several-instanceof-entries).
 Only individuals have a fact body.
 In `slot` the final segment names one end or attribute on the named
@@ -842,6 +869,8 @@ exercise a subset of the cases. The full table gives the target behavior.
 |---|---|
 | Evaluate the ontology alone | Neither `Borrower(Ana)` nor its negation follows |
 | Evaluate `S1` | Every result in §1 holds. The ontology remains unchanged |
+| Move the declaration of Ana from the axioms to S1 | Same results. The axioms can no longer name her |
+| Declare Ana in the axioms and in S1 | `duplicate-name` with both locations |
 | Put the declaration of L1 and its member facts in different contributions | Same state, in either loading order |
 | Refer to Ana through two visible names resolving to her declaration | One person. A second declaration of the same name in that scope is an error |
 | Give two distinct loans the same participants | The upper bound on `bike17.loan` fails with both loan identities |
@@ -870,7 +899,7 @@ exercise a subset of the cases. The full table gives the target behavior.
 | Add `subkind Scooter specializes Vehicle` to V | Reject under either coverage rule |
 | Evaluate [Race](structural-entailments.md#when-is-only-one-classification-left) with only the class A assertion | Infer UnassistedBike for bike17. Removing the exclusion leaves a choice. Removing completeness permits a bicycle outside both specifics. |
 | Add `byUse` from §3.5 to the ontology, then mark it `complete` | Report the uncovered styles MountainBike and RoadBike. Classifying the styles resolves the gap |
-| Add `availableStyles` from §3.6 to the ontology | Report `invariant-violated` for S1 with RoadBike as the unexpected style, even without bike41 |
+| Add `availableStyles` from §3.6 to the axioms | Report `invariant-violated` for S1 with RoadBike as the unexpected style, even without bike41 |
 | Replace the equality in §3.6 with `{MountainBike} subsets BikeStyle.instances` | S1 satisfies the inclusion. RoadBike is allowed |
 | Use RoadBike in a sibling state without declaring it there or in the ontology | Unresolved name |
 | Compare two local declarations spelled `Bo` in different states | No cross-state identity judgment |
@@ -936,7 +965,7 @@ people, even though each can be reached through both pairs.
 | Replace Ana with a third person Cy in the payment commitment and claim only | Both pairs still have two partners. The agreement has three and violates its bound |
 
 Repeat the table with the [alternative role definition](relational-extension.md#77-the-parties-to-an-economic-agreement)
-`iff some mediatedBy`. The six links in the unmodified sale and the
+`AgreementPartner iff some mediatedBy`. The six links in the unmodified sale and the
 seven in the three-person variant are the same under both definitions.
 In the variant retain the seventh link for the failed count check.
 
@@ -974,7 +1003,10 @@ pairs unchanged.
   classifier satisfy §3.4? Should every state-local type also require
   a membership path to an ontology declaration, even if an orderless
   cycle is valid? This additional path requirement is undecided.
-- **Definitions and facts.** Defer `iff` on a type introduced by a state
+- **Individuals in a `.tonto` file.** Permanent individuals and facts
+  belong to a document of axioms. An ontology that could name them itself
+  would need its own rules for publishing, importing and exporting them.
+- **Definitions and facts.** Defer a definition of a type introduced by a state
   (§3.1) and expressions beyond the provisional ground facts in §4.
   Arbitrary state-local constraints remain deferred independently of
   these questions.

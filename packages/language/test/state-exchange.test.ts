@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { evaluateState } from '../src/index.js';
+import { evaluateState, example } from './documents.js';
 
 const read = (file: string) => readFileSync(new URL('../../../docs/' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-const ontology = read('examples/exchange/exchange.ontology');
+const ontology = example('exchange/exchange');
 const sale = read('examples/exchange/Sale.state');
 const alternative = ontology.replace('some (positionsHeld + positionsOwedTo)', 'some mediatedBy');
 const empty = 'state Empty of exchange {}';
@@ -30,7 +30,9 @@ async function issues(model: string, state: string, code: string) {
 }
 
 test('the example files match the two specifications', () => {
-    expect(read('relational-extension.md')).toContain('```tonto\n' + ontology + '```');
+    for (const file of ['exchange.tonto', 'exchange.axioms']) {
+        expect(read('relational-extension.md')).toContain('```tonto\n' + read('examples/exchange/' + file) + '```');
+    }
     expect(read('instances-extension.md')).toContain('```tonto\n' + sale + '```');
 });
 
@@ -77,7 +79,7 @@ describe.each([['ordinary positions', ontology], ['computed mediations', alterna
     });
 
     test('a standalone predicate has the same parameters and no implicit receiver', async () => {
-        const predicate = 'mediatesInAgreement(agreement, partner) iff\n        partner in agreement.pairs.pairPartners';
+        const predicate = 'mediatesInAgreement(agreement, partner) iff\n    partner in agreement.pairs.pairPartners';
         expect(await answers(model.replace(predicate, ''), sale, queries, predicate)).toEqual(expected);
     });
 
@@ -126,13 +128,12 @@ test.each([
 });
 
 test('a material relation waits for both computed mediations of the same relator', async () => {
-    const fleet = read('examples/fleet/fleet.ontology')
+    const fleet = example('fleet/fleet')
         .replace('@mediation (loans) [*] -- [1] (const borrower) Person', `(loans) [*] -- [1] (const borrower) Person
-        @mediation [*] -- bindsPerson -- [1] (const debtor) Person
-        bindsPerson(l, p) iff p in l.borrower`)
+        @mediation [*] -- bindsPerson -- [1] (const debtor) Person`)
         .replace('@mediation (loan) [0..1] -- [1] (const bike) Bicycle', `(loan) [0..1] -- [1] (const bike) Bicycle
-        @mediation [0..1] -- bindsBike -- [1] (const asset) Bicycle
-        bindsBike(l, b) iff b in l.bike`);
+        @mediation [0..1] -- bindsBike -- [1] (const asset) Bicycle`) +
+        '\nbindsPerson(l, p) iff p in l.borrower\nbindsBike(l, b) iff b in l.bike';
     const state = read('examples/fleet/S1.state').trimEnd().slice(0, -1) +
         'individual L2 instanceOf Loan { borrower = Bo bike = bike41 } }';
     expect(await answers(fleet, state, ['Ana.bikes', 'Bo.bikes'])).toEqual(['{bike17}', '{bike41}']);
@@ -141,7 +142,7 @@ test('a material relation waits for both computed mediations of the same relator
 test('a role defined by transposed participant paths is resolved in source order', async () => {
     const model = `ontology people
         kind Person
-        role Member specializes Person iff some clubs
+        role Member specializes Person\nMember iff some clubs
         kind Club {
             [*] -- [*] (enrolled) Member
         }
@@ -154,12 +155,12 @@ test('a role defined by transposed participant paths is resolved in source order
 test('an independent alternative may establish membership without creating any links', async () => {
     const model = `ontology people
         kind Person { eligible: boolean }
-        role Member specializes Person iff eligible or some clubs
+        role Member specializes Person\nMember iff eligible or some clubs
         kind Club {
             [*] -- [*] (enrolled) Member
             (clubs) [*] -- includes -- [*] (members) Member
-            includes(c, m) iff m in c.enrolled
-        }`;
+        }
+        includes(c, m) iff m in c.enrolled`;
     const state = `state S of people {
         individual A instanceOf Person { eligible = true }
         individual B instanceOf Person { eligible = false }
@@ -178,12 +179,12 @@ test('overlapping receivers must satisfy both redefinitions, even when the union
         }
         subkind Association specializes Group {
             [*] -- foundedBy -- [*] (involvedFounders redefines people) Person specializes involves
-            foundedBy(g, p) iff p in g.founders
         }
         subkind Committee specializes Group {
             [*] -- organizedBy -- [*] (involvedOrganizers redefines people) Person specializes involves
-            organizedBy(g, p) iff p in g.organizers
         }
+        foundedBy(g, p) iff p in g.founders
+        organizedBy(g, p) iff p in g.organizers
         complete genset groupsByKind where Association, Committee specializes Group`;
     const state = `state S of groups {
         individual Ana instanceOf Person

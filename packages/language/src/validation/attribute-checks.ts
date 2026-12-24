@@ -255,3 +255,30 @@ export function checkEndPointIsOptional(attribute: Attribute, accept: Validation
         `"${owner.name}" classifies ${whatKeepsGoing(natures)}, so "@end" should be optional: "[0..1]".`,
         { node: attribute, property: 'name', code: 'end-time-point-not-optional' });
 }
+
+/**
+ * A bracket that begins the line after an attribute, before an association.
+ *
+ *     age: number
+ *     [*] -- knows -- [*] Person
+ *
+ * The layout says that the bracket belongs to `knows`, and the grammar gives
+ * it to `age`. Letting the line break decide would change what existing models
+ * mean, so this only shows the reading.
+ */
+export function checkMultiplicityOnNextLine(attribute: Attribute, accept: ValidationAcceptor): void {
+    const { $cstNode: node, $container: owner, cardinality, type } = attribute;
+    if (!node || !cardinality?.$cstNode || !type?.$refNode || !isClassDeclaration(owner) ||
+        cardinality.$cstNode.range.start.line === type.$refNode.range.end.line) {
+        return;
+    }
+    const next = [...owner.attributes, ...owner.relations].map(member => member.$cstNode!)
+        .filter(member => member.offset >= node.end).sort((a, b) => a.offset - b.offset)[0];
+    if (!next || !/^(?:--|<>--)/.test(next.text)) {
+        return;
+    }
+    accept('warning',
+        `This multiplicity belongs to "${attribute.name}", and the association after it has [1]. ` +
+        `Write [1] after the type of "${attribute.name}" to give the bracket to the association, or move the bracket up to keep this reading.`,
+        { node: attribute, property: 'cardinality', code: 'multiplicity-on-next-line' });
+}

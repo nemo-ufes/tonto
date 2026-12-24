@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { evaluateHistory, evaluateState } from '../src/index.js';
+import { evaluateHistory, evaluateState } from './documents.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
 const model = `ontology work

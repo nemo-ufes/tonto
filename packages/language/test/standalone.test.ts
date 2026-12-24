@@ -194,6 +194,28 @@ phase RedBicycle specializes Bicycle` });
         expect(names('invariant: all b: ElectricBicycle | some b.').sort()).toEqual(['color', 'powertrain', 'types']);
     });
 
+    test('an individual of any selected axioms is offered, with the members of its type', async () => {
+        const ws = await workspace();
+        const other = { source: 'file:///example/names.axioms', text: 'axioms names of hiring\nindividual Acme instanceOf Company { registration = "1" }' };
+        const symbols = (source: string, body: string) => {
+            const text = body.replace('§', '');
+            return standaloneSymbols(ws, { document: { source, text }, axioms: [other, { source, text: 'individual Old instanceOf Person' }], offset: body.indexOf('§') });
+        };
+        const head = 'axioms a of hiring\nindividual Ana instanceOf Person\n';
+        const names = symbols(source, head + 'invariant: §');
+        expect(names.find(s => s.label === 'Ana')).toMatchObject({ detail: 'individual Ana', location: { uri: source, line: 1, character: 11 } });
+        expect(names.find(s => s.label === 'Acme')?.location).toEqual({ uri: other.source, line: 1, character: 11 });
+        // What the editor holds replaces the file.
+        expect(names.some(s => s.label === 'Old')).toBe(false);
+        for (const body of [head + 'invariant: some Acme.§', head + 'Acme.§']) {
+            expect(symbols(source, body).map(s => s.label), body).toContain('registration');
+            expect(symbols(source, body).map(s => s.label), body).not.toContain('name');
+        }
+        expect(symbols(source, head + 'individual Bo instanceOf Person { § }').map(s => s.label)).toContain('name');
+        expect(symbols(state, 'state Today of hiring { Acme.§ }').map(s => s.label)).toContain('registration');
+        expect(symbols(source, '§').map(s => s.label)).toEqual(expect.arrayContaining(['individual', 'instanceOf']));
+    });
+
     test('an incomplete buffer never throws during completion', async () => {
         const symbols = await editor();
         const sample = 'context Employee { let jobs = employers invariant: all co in jobs | some co.staff.name }';

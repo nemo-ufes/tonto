@@ -25,6 +25,7 @@ import {
 import { checkDocumentation, checkLegacyTextBlock } from './validation/documentation-checks.js';
 import {
     checkAttributeStereotypeIsKnown,
+    checkMultiplicityOnNextLine,
     checkEndPointIsOptional,
     checkEventEndPointIsMandatory,
     checkImmutableAttributeIsConst,
@@ -393,7 +394,8 @@ export function registerValidationChecks(services: TontoServices): AntiPatternSe
             checkTimePointIsConst,
                     checkEndPointIsOptional,
             checkEventEndPointIsMandatory,
-            checkImmutableAttributeIsConst
+            checkImmutableAttributeIsConst,
+            checkMultiplicityOnNextLine
         ]
     };
     let previousOntology: ReturnType<typeof ownerOf>;

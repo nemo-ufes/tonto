@@ -1,11 +1,24 @@
 import { AstUtils, DefaultDocumentValidator } from 'langium';
-import type { AstNode, DiagnosticInfo, ValidationSeverity, LangiumCoreServices, LangiumDocument, ValidationOptions } from 'langium';
+import type { AstNode, DiagnosticInfo, ValidationSeverity, LangiumCoreServices, LangiumDocument, ParseResult, ValidationOptions } from 'langium';
 import type { Diagnostic } from 'vscode-languageserver';
 import { relativeLocation } from '../utils/paths.js';
 import { isImport, isPackage } from '../generated/ast.js';
 import type { Import, Model } from '../generated/ast.js';
 import { importCandidates } from './import-assist.js';
 import { applicableImports, ownerOf, publicationWorkspace } from './workspace.js';
+
+/**
+ * Axioms and states are formats of their own. Their words can name something
+ * in a model, so the parser only reports that something else was expected.
+ */
+function elsewhere(text: string, offset: number): string | undefined {
+    const rest = text.slice(offset);
+    if (/^(?:[\w.]+\s*(?:\([^()]*\)\s*)?)?\biff\b/.test(rest)) return 'Write a definition in an .axioms document, as in "Worker iff …".';
+    if (/^invariant\b/.test(rest) || /\binvariant\s+$/.test(text.slice(0, offset))) return 'Write an invariant in an .axioms document.';
+    if (/^context\b/.test(rest)) return 'Write a context in an .axioms document.';
+    if (/^individual\b/.test(rest)) return 'Declare an individual in an .axioms or a .state document.';
+    return undefined;
+}
 
 export class PublicationDocumentValidator extends DefaultDocumentValidator {
     constructor(private readonly services: LangiumCoreServices) { super(services); }
@@ -17,6 +30,15 @@ export class PublicationDocumentValidator extends DefaultDocumentValidator {
         if (diagnostic.code === 'package-name-case' && (publicationWorkspace(this.services.shared).isPublication
             || AstUtils.getDocument(info.node).uri.scheme.startsWith('http'))) diagnostic.severity = 1;
         return diagnostic;
+    }
+
+    protected override processParsingErrors(parseResult: ParseResult, diagnostics: Diagnostic[], options: ValidationOptions): void {
+        const start = diagnostics.length, document = (parseResult.value as AstNode).$document?.textDocument;
+        super.processParsingErrors(parseResult, diagnostics, options);
+        for (const diagnostic of document ? diagnostics.slice(start) : []) {
+            const hint = elsewhere(document!.getText(), document!.offsetAt(diagnostic.range.start));
+            if (hint) diagnostic.message += ' ' + hint;
+        }
     }
 
     protected override processLinkingErrors(document: LangiumDocument, diagnostics: Diagnostic[], options: ValidationOptions): void {

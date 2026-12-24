@@ -11,13 +11,13 @@ switches from T to U. Later the club dissolves. What changes for T?
 | `some T.featuredBy` | true | false | false |
 | `some U.featuredBy` | false | true | false |
 
-Run the [ontology](club.ontology) against the [history](club.json)
+Run the [ontology](club.tonto) against the [history](club.json)
 from the repository root after `npm run build`.
 
 ```sh
 d=docs/examples/classification
 for n in 0 1 2; do
-  node packages/language/bin/tonto.js evaluate "$d/club.ontology" "$d/club.json" \
+  node packages/language/bin/tonto.js evaluate "$d/club.tonto" "$d/club.json" \
     --at="$n" --query=Theorem.instances --query='some T.studiedBy' \
     --query='some T.featuredBy' --query='some U.featuredBy'
 done
@@ -46,7 +46,7 @@ if both weeks' links were asserted together.
 
 ```sh
 copy=$(mktemp -d)
-cp "$d/club.ontology" "$copy/club.tonto"
+cp "$d/club.tonto" "$copy/club.tonto"
 for format in gufo owl; do
   node packages/language/bin/tonto.js "$format" "$copy/club.tonto" --isolated |
     grep '^club:MathematicsClub.features a '
@@ -126,11 +126,16 @@ theorems are timeless. The club supplies the common witness.
 
 Under [TIME-15](../../design-decisions/temporal-semantics.md#time-15-ordinary-associations-between-intrinsically-immutable-individuals)
 an ordinary association between these theorems would be fixed by
-default. Supply the external ground explicitly. Append both lines
-to a copy of [the ontology](club.ontology).
+default. Supply the external ground explicitly. Append the relation
+to a copy of [the ontology](club.tonto).
 
 ```tonto
 relation Theorem [*] -- sharesSyllabusWith -- [*] Theorem
+```
+
+Define it in a document of axioms, and select that with `--axioms`.
+
+```tonto
 sharesSyllabusWith(first, second) iff some (first.studiedBy & second.studiedBy)
 ```
 
@@ -152,14 +157,15 @@ Use `some T.featuredBy`. A theorem plays no role. Both `role` and
 `roleMixin` exclude abstract individuals, including when the condition
 is explicitly relational.
 
-The investigation considered two alternatives. The following attempted
-definition fails structural validation.
+The investigation considered two alternatives. The first declares a role
+and defines it by `FeaturedTheorem iff some featuredBy`. The declaration
+already fails structural validation.
 
 ```tonto
-role FeaturedTheorem specializes Theorem iff some featuredBy
+role FeaturedTheorem specializes Theorem
 ```
 
-Removing `iff` and placing the proposed role at the endpoint would
+Placing the proposed role at the endpoint, with no definition, would
 still fail. The following association illustrates why the condition
 itself would then be redundant.
 
@@ -181,7 +187,8 @@ the preview accepts the handover. Keeping T classified after the switch
 violates the reverse minimum. Omitting the current classification from
 the supplied history gives `missing-endpoint-evidence`. The history
 reader expects that evidence even when the structural implication holds.
-Trying the first spelling with a bare `class` gives `unsupported-definition`.
+Defining the bare `class` as in the first alternative works.
+`FeaturedTheorem.instances` is `{T}`, then `{U}`, then `{}`.
 
 ### How strong is the evidence?
 

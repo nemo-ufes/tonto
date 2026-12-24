@@ -8,7 +8,8 @@ Both belong to one agreement.
 After `npm run build`, run this command from the repository root.
 
 ```sh
-node packages/language/bin/tonto.js evaluate docs/examples/exchange/exchange.ontology docs/examples/exchange/Sale.state \
+d=docs/examples/exchange
+node packages/language/bin/tonto.js evaluate $d/exchange.tonto $d/Sale.state --axioms=$d/exchange.axioms \
   --query=goods.pairPartners --query=price.pairPartners \
   --query=sale.agreementPartners --query=sale.partners \
   --query=Ana.mediatedBy --query=Bo.mediatedBy
@@ -23,8 +24,8 @@ Ana.mediatedBy = {goods, price, sale}
 Bo.mediatedBy = {goods, price, sale}
 ```
 
-The [ontology](exchange.ontology) defines who each pair mediates.
-Follow the commitment and claim to their bearers and counterparties.
+The [ontology](exchange.tonto) declares the relations. Its
+[axioms](exchange.axioms) define who each pair mediates. Follow the commitment and claim to their bearers and counterparties.
 Both paths reach the same two people. The agreement takes the union of
 its pairs' partners, so each person counts once.
 
@@ -41,8 +42,8 @@ three relators for each person.
 
 ## Can we omit the role definition?
 
-Remove just `iff some (positionsHeld + positionsOwedTo)` from a copy.
-The six answers stay the same. The position links already require Ana
+Remove just the definition of `AgreementPartner` from a copy of the
+axioms. The six answers stay the same. The position links already require Ana
 and Bo to be partners. Every partner must be mediated by a pair or
 agreement, and both mediations lead back to positions.
 
@@ -53,12 +54,11 @@ reports `multiplicity-violated` on `Cy.mediatedBy`. See the
 
 ## Try a different definition of partner
 
-Replace the role declaration in a copy of the ontology and run the
-same queries against that copy.
+Replace the definition of the role in a copy of the axioms and run the
+same queries with that copy.
 
 ```tonto
-role AgreementPartner specializes Person
-    iff some mediatedBy
+AgreementPartner iff some mediatedBy
 ```
 
 The six answers stay the same. This definition refers to a relation
@@ -68,7 +68,8 @@ the dependency because every contributing path ends at `bearer` or
 its value to be a partner. The evaluator follows those paths first,
 then computes the mediations over the qualifying people.
 
-Try each change independently.
+Try each change independently. The fourth is to the ontology and the
+last to the axioms.
 
 | Change | Expected result |
 |---|---|
@@ -79,7 +80,7 @@ Try each change independently.
 | Change `agreement.pairs.pairPartners` to `agreement.pairs.partners` | The agreement now reads the general relation that depends on it. The evaluator reports a cycle. |
 
 Finally, add the following declarations inside Sale, keeping the
-alternative role definition.
+alternative definition of the role.
 
 ```tonto
 individual Cy instanceOf Person

@@ -125,7 +125,9 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
     const symbols = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) => {
         const range = doc.getWordRangeAtPosition(pos);
         const offset = doc.offsetAt(range?.start ?? pos);
-        return client.sendRequest<StandaloneSymbol[]>('tonto/standaloneSymbols', { ...requestFor(doc), offset }, token);
+        // The problems view reports a selected file that cannot be read.
+        const request = await withAxioms(doc).catch(() => requestFor(doc));
+        return client.sendRequest<StandaloneSymbol[]>('tonto/standaloneSymbols', { ...request, offset }, token);
     };
     const lookup = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) => {
         const range = doc.getWordRangeAtPosition(pos);

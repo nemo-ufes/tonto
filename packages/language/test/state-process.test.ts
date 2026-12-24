@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { evaluateHistory, type SimulationHistory } from '../src/index.js';
+import type { SimulationHistory } from '../src/index.js';
+import { evaluateHistory } from './documents.js';
 
 const read = (file: string) => readFileSync(new URL('../../../docs/examples/wedding/' + file, import.meta.url), 'utf8');
-const ontology = read('wedding.ontology');
+const ontology = read('wedding.tonto');
 const example = (): SimulationHistory => JSON.parse(read('history.json'));
 
 // TIME-05 experiment. Keep the deadline out of the language. Observe each

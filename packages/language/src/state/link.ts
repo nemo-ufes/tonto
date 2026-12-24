@@ -74,17 +74,16 @@ export class Vocabulary {
     }
 }
 
-export async function link(ontology: Input, path?: string, extension?: { base: Vocabulary; state: Input }): Promise<Vocabulary> {
+export async function link(ontology: string, path?: string, extension?: { base: Vocabulary; state: Input }): Promise<Vocabulary> {
     const { shared } = createTontoServices(path ? NodeFileSystem : EmptyFileSystem);
     const { workspace } = shared;
     await workspace.WorkspaceManager.initializeWorkspace([]);
     const publication = publicationWorkspace(shared);
     if (path) publication.configure([workspaceRootOf(dirname(path))]);
-    // Langium selects the grammar by suffix. Preview files can have other suffixes.
-    const uri = path ? URI.file(canonicalPath(path.endsWith('.tonto') ? path : path + '.tonto')) : URI.parse('memory:///model.tonto');
+    const uri = path ? URI.file(canonicalPath(path)) : URI.parse('memory:///model.tonto');
     const header = extension?.base.stateHeader();
-    const prefix = ontology.structure + '\n' + (header?.text ?? '');
-    const text = extension ? prefix + extension.state.structure : ontology.structure;
+    const prefix = ontology + '\n' + (header?.text ?? '');
+    const text = extension ? prefix + extension.state.structure : ontology;
     const stateLine = extension ? prefix.split(/\r\n?|\n/).length - 1 : Infinity;
     const doc = workspace.LangiumDocumentFactory.fromString<Model>(text, uri);
     workspace.LangiumDocuments.addDocument(doc);

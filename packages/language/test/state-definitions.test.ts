@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { evaluateState } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const model = `ontology work
 
@@ -9,8 +9,9 @@ kind Person {
     ageInYears: number
     bornOn: const date
     nicknames: addOnly string [*]
-    veteran: boolean = some employments
+    veteran: boolean
 }
+context Person { veteran = some employments }
 quality Stamina { level: const number @characterization (stamina) [1] -- [1] (const athlete) Person }
 kind Organization { powertrain: const Powertrain }
 role Employee specializes Person
@@ -38,61 +39,61 @@ const message = async (axioms: string) => {
 describe('which types take a definition (relational-extension §8.7)', () => {
     test.each(['kind Animal', 'relator Contract', 'event Concert', 'type Style'])('%s gives identity and takes none', async type => {
         const relator = type.includes('relator') ? '\n{ @mediation [*] -- a -- [2] (const parties) Person }' : '';
-        expect(await said(`${type} iff true${relator}`)).toEqual(['diagnostics ultimate-sortal-with-definition']);
+        expect(await said(`${type}${relator}\n${type.split(' ')[1]} iff true`)).toEqual(['diagnostics ultimate-sortal-with-definition']);
     });
 
     test('rigid types read nothing that can change', async () => {
-        expect(await said('subkind Elder specializes Person iff bornOn < date "1950-01-01"')).toEqual([]);
-        expect(await said('subkind Athlete specializes Person iff stamina.level > 5')).toEqual(['diagnostics rigid-definition-reads-mutable']);
-        expect(await said('subkind Clean specializes Organization iff powertrain = electric or powertrain = hybrid')).toEqual([]);
-        expect(await said('subkind Honored specializes Graduation iff honors')).toEqual([]);
-        expect(await said('category Agent of functional-complexes iff Person(self) or Organization(self)')).toEqual([]);
+        expect(await said('subkind Elder specializes Person\nElder iff bornOn < date "1950-01-01"')).toEqual([]);
+        expect(await said('subkind Athlete specializes Person\nAthlete iff stamina.level > 5')).toEqual(['diagnostics rigid-definition-reads-mutable']);
+        expect(await said('subkind Clean specializes Organization\nClean iff powertrain = electric or powertrain = hybrid')).toEqual([]);
+        expect(await said('subkind Honored specializes Graduation\nHonored iff honors')).toEqual([]);
+        expect(await said('category Agent of functional-complexes\nAgent iff Person(self) or Organization(self)')).toEqual([]);
         for (const condition of ['some employments', 'ageInYears > 18', 'Employee(self)', 'some graduations', 'self in Employee.instances',
             'some p: Person | p = self', 'let old = ageInYears > 60 | old', 'Employee in self.types']) {
-            expect(await said(`subkind Special specializes Person iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
+            expect(await said(`subkind Special specializes Person\nSpecial iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
         }
-        expect(await message('subkind Special specializes Person iff ageInYears > 18 and some employments')).toBe(
+        expect(await message('subkind Special specializes Person\nSpecial iff ageInYears > 18 and some employments')).toBe(
             'Special is a subkind, so its instances never leave it. Its definition reads Person.ageInYears, Person.employments, which can change.');
     });
 
     test('built-in navigation from the type itself is a read of others', async () => {
         const models = `\ntype Style\n@instantiation relation Organization [*] -- in -- [*] (styles) Style\n`;
-        expect(await said(models + 'role Used specializes Style iff some instances')).toEqual([]);
+        expect(await said(models + 'role Used specializes Style\nUsed iff some instances')).toEqual([]);
         for (const condition of ['some instances', 'some self.instances', 'some subtypes']) {
-            expect(await said(models + `subkind Used specializes Style iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
+            expect(await said(models + `subkind Used specializes Style\nUsed iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
         }
-        expect(await said(models + 'subkind Special specializes Style iff some supertypes')).toEqual([]);
+        expect(await said(models + 'subkind Special specializes Style\nSpecial iff some supertypes')).toEqual([]);
     });
 
     test('a historical role can rest on a rigid type of event', async () => {
-        const honors = 'subkind HonorsGraduation specializes Graduation iff honors\n';
+        const honors = 'subkind HonorsGraduation specializes Graduation\nHonorsGraduation iff honors\n';
         for (const condition of ['some g in graduations | HonorsGraduation(g)', 'some graduations[HonorsGraduation]', 'some g: HonorsGraduation | g.graduate = self']) {
-            expect(await said(`${honors}historicalRole HonorsGraduate specializes Person iff ${condition}`), condition).toEqual([]);
+            expect(await said(`${honors}historicalRole HonorsGraduate specializes Person\nHonorsGraduate iff ${condition}`), condition).toEqual([]);
         }
     });
 
     test('a phase stays within the entity and a role leaves it', async () => {
-        expect(await said('phase Teen specializes Person iff ageInYears < 18')).toEqual([]);
-        expect(await said('phase Fit specializes Person iff stamina.level > 5')).toEqual([]);
-        expect(await said('phase Worker specializes Person iff some employments')).toEqual(['warnings phase-definition-not-intrinsic']);
+        expect(await said('phase Teen specializes Person\nTeen iff ageInYears < 18')).toEqual([]);
+        expect(await said('phase Fit specializes Person\nFit iff stamina.level > 5')).toEqual([]);
+        expect(await said('phase Worker specializes Person\nWorker iff some employments')).toEqual(['warnings phase-definition-not-intrinsic']);
         // The attribute is defined by what others do.
-        expect(await said('phase Former specializes Person iff veteran')).toEqual(['warnings phase-definition-not-intrinsic']);
-        expect(await said('role Staff specializes Employee iff some employments')).toEqual([]);
-        expect(await said('role Senior specializes Person iff ageInYears >= 65')).toEqual(['warnings role-definition-intrinsic']);
+        expect(await said('phase Former specializes Person\nFormer iff veteran')).toEqual(['warnings phase-definition-not-intrinsic']);
+        expect(await said('role Staff specializes Employee\nStaff iff some employments')).toEqual([]);
+        expect(await said('role Senior specializes Person\nSenior iff ageInYears >= 65')).toEqual(['warnings role-definition-intrinsic']);
         // Whoever qualifies is already in a role.
-        expect(await said('role Senior specializes Employee iff ageInYears >= 65')).toEqual([]);
-        expect(await said('roleMixin Listed of functional-complexes iff self = self'))
+        expect(await said('role Senior specializes Employee\nSenior iff ageInYears >= 65')).toEqual([]);
+        expect(await said('roleMixin Listed of functional-complexes\nListed iff self = self'))
             .toEqual(['warnings anti-rigid-definition-immutable', 'warnings role-definition-intrinsic']);
     });
 
     test('an anti-rigid type has to be able to lose instances', async () => {
-        expect(await said('role ElectricMaker specializes Organization iff powertrain = electric'))
+        expect(await said('role ElectricMaker specializes Organization\nElectricMaker iff powertrain = electric'))
             .toEqual(['warnings anti-rigid-definition-immutable', 'warnings role-definition-intrinsic']);
-        expect(await said('phase ElectricMaker specializes Organization iff powertrain = electric')).toEqual(['warnings anti-rigid-definition-immutable']);
+        expect(await said('phase ElectricMaker specializes Organization\nElectricMaker iff powertrain = electric')).toEqual(['warnings anti-rigid-definition-immutable']);
     });
 
     test('nobody leaves a historical role', async () => {
-        const role = (condition: string) => said(`historicalRole Alumnus specializes Person iff ${condition}`);
+        const role = (condition: string) => said(`historicalRole Alumnus specializes Person\nAlumnus iff ${condition}`);
         for (const condition of ['some graduations', 'not (not (some graduations))', 'some g in graduations | g.honors', 'some graduations and bornOn < date "2000-01-01"',
             'some graduations.graduate', 'some g: Graduation | self = g.graduate', '"Ana" in nicknames', 'bornOn < date "2000-01-01" implies some graduations']) {
             expect(await role(condition), condition).toEqual([]);
@@ -101,23 +102,23 @@ describe('which types take a definition (relational-extension §8.7)', () => {
             'some graduations and some employments', 'some (graduations - { g in graduations | #nicknames > 1 })', 'some graduations implies veteran']) {
             expect(await role(condition), condition).toEqual(['diagnostics historical-definition-can-lapse']);
         }
-        expect(await said('historicalRole Alumnus specializes Employee iff some graduations')).toEqual(['diagnostics historical-definition-can-lapse']);
-        expect(await message('historicalRole Alumnus specializes Person iff one graduations')).toBe(
+        expect(await said('historicalRole Alumnus specializes Employee\nAlumnus iff some graduations')).toEqual(['diagnostics historical-definition-can-lapse']);
+        expect(await message('historicalRole Alumnus specializes Person\nAlumnus iff one graduations')).toBe(
             'Alumnus is a historicalRole, which nobody leaves once in it, but its condition can become false again: "one" lapses with the second value.');
     });
 
     test('the condition of a mixin does not show which instances could leave it', async () => {
-        expect(await said('mixin Insurable of functional-complexes specializes Thing iff Person(self)\ncategory Thing of functional-complexes'))
+        expect(await said('mixin Insurable of functional-complexes specializes Thing\nInsurable iff Person(self)\ncategory Thing of functional-complexes'))
             .toEqual(['information modal-analysis-unavailable']);
     });
 
     test('a category without a supertype takes candidates of its natures', async () => {
-        const result = await evaluateState({ ontology: model + 'category Agent of functional-complexes iff Person(self) or Organization(self)',
+        const result = await evaluateState({ ontology: model + 'category Agent of functional-complexes\nAgent iff Person(self) or Organization(self)',
             state: `state S of work { individual Ana instanceOf Person { ageInYears = 3 bornOn = date "2020-01-01" stamina = s }
                 individual s instanceOf Stamina { level = 3 } individual Acme instanceOf Organization { powertrain = electric } }`,
             queries: ['Agent.instances', 'Agent(Ana)'] });
         expect(result).toEqual({ diagnostics: [], answers: [{ query: 'Agent.instances', result: '{Ana, Acme}' }, { query: 'Agent(Ana)', result: 'true' }] });
-        const any = await evaluateState({ ontology: 'ontology all\nkind Person\ncategory Agent iff Person(self)', state: 'state S of all { individual Ana instanceOf Person }', queries: ['Agent.instances'] });
+        const any = await evaluateState({ ontology: 'ontology all\nkind Person\ncategory Agent\nAgent iff Person(self)', state: 'state S of all { individual Ana instanceOf Person }', queries: ['Agent.instances'] });
         expect(any.diagnostics).toEqual([]);
         expect(any.answers[0].result).toBe('{Ana}');
     });
@@ -181,12 +182,12 @@ kind Person {
         // Not everyone is an employee, so nothing gives a person an employer.
         expect(await relation('[1..*]', 'some e in p.employments | o = e.employer')).toEqual(['hints definition-multiplicity-narrower']);
         const roles = model.replace('(employments) [*] -- [1] (const employee) Person', '(employments) [1..*] -- [1] (const employee) Employee')
-            .replace(' = some employments', '') + 'relation Employee (staff) [*] -- worksAt -- [*] (places) Organization\nworksAt(p, o) iff some e: Employment | p = e.employee and o in e.employer';
+            .replace('context Person { veteran = some employments }\n', '') + 'relation Employee (staff) [*] -- worksAt -- [*] (places) Organization\nworksAt(p, o) iff some e: Employment | p = e.employee and o in e.employer';
         expect(await said('', roles)).toEqual(['warnings definition-multiplicity-weaker']);
     });
 
     test('a written interval that no count satisfies is an error', async () => {
-        const team = (size: string, body: string) => said(`kind Team {\n [*] -- ledBy -- [2] (const leads) Person\n [*] -- helpedBy -- [1..3] (helpers) Person\n [*] -- has -- ${size} (members) Person\n members = ${body}\n}`);
+        const team = (size: string, body: string) => said(`kind Team {\n [*] -- ledBy -- [2] (const leads) Person\n [*] -- helpedBy -- [1..3] (helpers) Person\n [*] -- has -- ${size} (members) Person\n}\ncontext Team { members = ${body} }`);
         expect(await team('[2]', 'leads')).toEqual([]);
         expect(await team('[2..5]', 'leads + helpers')).toEqual([]);
         expect(await team('[6..*]', 'leads + helpers')).toEqual(['diagnostics definition-multiplicity-mismatch']);
@@ -200,16 +201,16 @@ kind Person {
     });
 
     test('attributes', async () => {
-        const order = (attribute: string) => said(`kind Order {\n total: number\n units: number\n tax: number [0..1]\n emails: string [*]\n verified: string [*]\n [1] -- lists -- [1..*] (items) Organization\n [1] -- may -- [*] (extras) Organization\n ${attribute}\n}`);
-        expect(await order('average: number = total / units')).toEqual(['hints definition-multiplicity-narrower']);
-        expect(await order('average: number = total / 2')).toEqual([]);
-        expect(await order('average: number = total / #items')).toEqual([]);
-        expect(await order('average: number = total / #extras')).toEqual(['hints definition-multiplicity-narrower']);
-        expect(await order('mainEmail: string = { e in emails | e in verified }')).toEqual(['hints definition-multiplicity-narrower']);
-        expect(await order('sum: number [0..1] = total + (tax else 0)')).toEqual(['warnings definition-multiplicity-weaker']);
-        expect(await order('sum: number [0..1] = tax')).toEqual([]);
-        expect(await order('sum: number = tax')).toEqual(['diagnostics mandatory-value-may-be-absent']);
-        expect(await order('taxed: boolean = some tax')).toEqual([]);
+        const order = (attribute: string, value: string) => said(`kind Order {\n total: number\n units: number\n tax: number [0..1]\n emails: string [*]\n verified: string [*]\n [1] -- lists -- [1..*] (items) Organization\n [1] -- may -- [*] (extras) Organization\n ${attribute}\n}\ncontext Order { ${attribute.split(':')[0]} = ${value} }`);
+        expect(await order('average: number', 'total / units')).toEqual(['hints definition-multiplicity-narrower']);
+        expect(await order('average: number', 'total / 2')).toEqual([]);
+        expect(await order('average: number', 'total / #items')).toEqual([]);
+        expect(await order('average: number', 'total / #extras')).toEqual(['hints definition-multiplicity-narrower']);
+        expect(await order('mainEmail: string', '{ e in emails | e in verified }')).toEqual(['hints definition-multiplicity-narrower']);
+        expect(await order('sum: number [0..1]', 'total + (tax else 0)')).toEqual(['warnings definition-multiplicity-weaker']);
+        expect(await order('sum: number [0..1]', 'tax')).toEqual([]);
+        expect(await order('sum: number', 'tax')).toEqual(['diagnostics mandatory-value-may-be-absent']);
+        expect(await order('taxed: boolean', 'some tax')).toEqual([]);
     });
 });
 
@@ -221,7 +222,7 @@ subkind Van specializes Vehicle { capacity: number seats: const number }
 subkind Boxy specializes Vehicle
 type VehicleModel
 subkind TruckModel specializes VehicleModel
-role Favorite specializes VehicleModel iff some fans
+role Favorite specializes VehicleModel\nFavorite iff some fans
 kind Fan { @material (fans) [*] -- likes -- [*] (liked) VehicleModel }
 event Race
 @participation relation Vehicle (const entrants) [1..*] -- entered -- [*] (addOnly races) Race
@@ -238,11 +239,11 @@ type RaceFormat
             expect(await said(`Boxy iff ${condition}`, levels), condition).toEqual(mutable);
         }
         expect(await said('Boxy iff Van(self) and self.seats > 3', levels)).toEqual([]);
-        expect(await said('subkind Loader specializes Fan iff some (VehicleModel.instances & TruckModel.instances).instances.capacity', levels)).toEqual(mutable);
+        expect(await said('subkind Loader specializes Fan\nLoader iff some (VehicleModel.instances & TruckModel.instances).instances.capacity', levels)).toEqual(mutable);
     });
 
     test('instances of a union are as lasting as those of its least lasting part', async () => {
-        const past = (type: string) => said(`historicalRole Past specializes Fan iff some ${type}`, levels);
+        const past = (type: string) => said(`historicalRole Past specializes Fan\nPast iff some ${type}`, levels);
         const lapses = ['diagnostics historical-definition-can-lapse'];
         // A completed race stays one, and a vehicle can be scrapped.
         expect(await past('RaceFormat.instances.instances')).toEqual([]);
@@ -259,7 +260,7 @@ type RaceFormat
         ['some e: Employmnt | e.employee = self', 'unresolved-reference'], ['some { e: Employmnt | true }', 'unresolved-reference'],
         ['some n: number | n > 3', 'binding-over-datatype'], ['some foo()', 'expression-type-mismatch'], ['#foo() > 1', 'expression-type-mismatch']
     ])('a mistake in "%s" is reported where it is', async (condition, code) => {
-        for (const head of ['Employee iff', 'subkind Elder specializes Person iff', 'historicalRole Past specializes Person iff']) {
+        for (const head of ['Employee iff', 'subkind Elder specializes Person\nElder iff', 'historicalRole Past specializes Person\nPast iff']) {
             expect((await said(`${head} ${condition}`))[0]).toBe('diagnostics ' + code);
         }
     });
@@ -288,14 +289,14 @@ relator SurgicalCase {
     @mediation [*] -- on -- [1] (const patient) Patient
     @mediation [*] -- by -- [1..*] (const staff) Person
     [*] -- led -- [0..1] (lead) Person
-    ${constraint}
-}`);
+}
+context SurgicalCase { ${constraint} }`);
 
     test('unique over a single end with one value', async () => {
         expect(await surgery('unique patient')).toEqual(['hints unique-restates-multiplicity']);
         expect(await surgery('unique lead')).toEqual(['hints unique-restates-multiplicity']);
         // The other end can have the maximum already, and then nothing has to change there.
-        const advice = async (end: string) => (await evaluateState({ ontology: `${model}kind Patient { ${end} -- has -- [0..1] (file) Record unique file }\nkind Record`,
+        const advice = async (end: string) => (await evaluateState({ ontology: `${model}kind Patient { ${end} -- has -- [0..1] (file) Record }\nkind Record\ncontext Patient { unique file }`,
             state: 'state Empty of work {}' })).hints!.map(h => h.message);
         expect(await advice('[*]')).toEqual([expect.stringContaining('Write that as a maximum of one at the Patient end.')]);
         expect(await advice('[0..1]')).toEqual([expect.stringContaining('already does. Remove this constraint.')]);
@@ -306,7 +307,7 @@ relator SurgicalCase {
         for (const own of ['invariant: one staff', 'invariant x: one self.staff', 'invariant: one code']) {
             expect(await surgery(own), own).toEqual(['hints one-restates-multiplicity']);
         }
-        const { hints = [] } = await evaluateState({ ontology: model + 'kind Lamp { code: number notes: number [*] invariant: one code invariant: one notes }', state: 'state Empty of work {}' });
+        const { hints = [] } = await evaluateState({ ontology: model + 'kind Lamp { code: number notes: number [*] }\ncontext Lamp { invariant: one code invariant: one notes }', state: 'state Empty of work {}' });
         expect(hints.map(h => h.message)).toEqual(['Lamp.code is already [1]. Remove this invariant.', 'Give Lamp.notes the multiplicity [1] instead of this invariant.']);
         for (const other of ['invariant: one staff.nicknames', 'invariant: one staff and one patient', 'invariant: one staff[Employee]']) {
             expect(await surgery(other), other).toEqual([]);

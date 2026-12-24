@@ -17,7 +17,7 @@ import { TontoScopeComputation } from './references/tonto-scope-computation.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
 import { TontoScopeProvider } from './references/tonto-scope-provider.js';
 import { TontoDocumentBuilder } from './workspace/tonto-document-builder.js';
-import { TontoParserErrorMessageProvider } from './parser/parser-error-messages.js';
+import { TontoLexerErrorMessageProvider, TontoParserErrorMessageProvider } from './parser/parser-error-messages.js';
 import { TontoIndexManager } from './workspace/tonto-index-manager.js';
 import { TontoWorkspaceManager } from './workspace/tonto-workspace-manager.js';
 import { registerValidationChecks } from './tonto-validator.js';
@@ -35,6 +35,7 @@ export type TontoServices = LangiumServices;
  */
 export const TontoModule: Module<TontoServices, PartialLangiumServices> = {
     parser: {
+        LexerErrorMessageProvider: () => new TontoLexerErrorMessageProvider(),
         ParserErrorMessageProvider: () => new TontoParserErrorMessageProvider()
     },
     validation: {

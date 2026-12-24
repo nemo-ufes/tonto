@@ -1,7 +1,7 @@
 # Answer the anti-pattern checks
 
 A model of surgery says who is on the staff of a case and who the
-patient is. Can they be the same person? The [structure](surgery.ontology)
+patient is. Can they be the same person? The [structure](surgery.tonto)
 does not say. The optional anti-pattern checks of `tonto check` ask about
 such gaps. The [axioms](answers.axioms) answer them.
 
@@ -26,7 +26,7 @@ From the repository root, run `npm run build` once. Then evaluate
 
 ```sh
 d=docs/examples/surgery
-node packages/language/bin/tonto.js evaluate $d/surgery.ontology $d/Monday.state \
+node packages/language/bin/tonto.js evaluate $d/surgery.tonto $d/Monday.state \
   --axioms=$d/answers.axioms --query='Cy.supervisor+' --query=CareProvider.instances
 ```
 

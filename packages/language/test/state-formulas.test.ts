@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { evaluateState, type StateRequest } from '../src/index.js';
+import type { StateRequest } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const ontology = `ontology clinic
 kind Person { name: string }
@@ -61,7 +62,7 @@ describe('connectives (relational-extension §5.5)', () => {
     });
 
     test('the iff of a definition is the first of a chain', async () => {
-        const axioms = (body: string) => ({ ontology: ontology + `\nrole Lead specializes Person iff ${body}` });
+        const axioms = (body: string) => ({ ontology: ontology + `\nrole Lead specializes Person\nLead iff ${body}` });
         expect(await code(axioms('Surgeon(self) iff Nurse(self)'))).toBe('syntax-error');
         expect(await code(axioms('(Surgeon(self) iff Nurse(self))'))).toBeUndefined();
         expect(await code(axioms('all c: Case | c.startedOn > 0 iff c.startedOn > 0'))).toBeUndefined();
@@ -118,9 +119,9 @@ describe('invariants without a name (relational-extension §2.10)', () => {
         ]);
     });
 
-    test('in the body of a type', async () => {
-        const embedded = ontology.replace('kind Case {', 'kind Case { invariant: startedOn < 3 invariant late: startedOn < 9 ');
-        expect(await messages({ ontology: embedded })).toEqual(['Invariant "startedOn < 3" fails for c3.']);
+    test('beside one with a name', async () => {
+        const axioms = 'context Case { invariant: startedOn < 3 invariant late: startedOn < 9 }';
+        expect(await messages({ axioms })).toEqual(['Invariant "startedOn < 3" fails for c3.']);
     });
 });
 
@@ -195,7 +196,7 @@ describe('quantifiers and comprehensions (relational-extension §6)', () => {
     });
 
     test('a definition reads the type it defines through an ordinary end but not through its extension', async () => {
-        const model = (condition: string) => ({ ontology: `${ontology}role Senior specializes Provider iff ${condition}` });
+        const model = (condition: string) => ({ ontology: `${ontology}role Senior specializes Provider\nSenior iff ${condition}` });
         expect(await code(model('some s in supervised | some s.scores or s = s'))).toBeUndefined();
         expect(await code(model('some s: Senior | s in supervised'))).toBe('definition-cycle');
     });

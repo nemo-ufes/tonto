@@ -1,10 +1,10 @@
 # Which types classify a scooter?
 
 Run `npm run build` at the repository root. Then evaluate the
-[transport ontology](transport.ontology) with [state T](T.state).
+[transport ontology](transport.tonto) with [state T](T.state).
 
 ```sh
-node packages/language/bin/tonto.js evaluate docs/examples/transport/transport.ontology docs/examples/transport/T.state \
+node packages/language/bin/tonto.js evaluate docs/examples/transport/transport.tonto docs/examples/transport/T.state \
   --query=scooter17.types --query=scooter17.types+ \
   --query=VehicleType.instances --query=VehicleCategory.instances \
   --query='VehicleType.instances = Vehicle.subtypes*'

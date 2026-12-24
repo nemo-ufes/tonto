@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { evaluateHistory, evaluateState, type SimulationHistory } from '../src/index.js';
+import type { SimulationHistory } from '../src/index.js';
+import { evaluateHistory, evaluateState, example } from './documents.js';
 
 const read = (name: string) => readFileSync(new URL('../../../docs/examples/settlement/' + name, import.meta.url), 'utf8');
 const history = (name: string): SimulationHistory => JSON.parse(read(name + '.json'));
-const family = read('family.ontology'), glass = read('glass.ontology'), exams = read('examinations.ontology');
+const family = read('family.tonto'), glass = read('glass.tonto'), exams = example('settlement/examinations');
 
 async function answers(ontology: string, input: SimulationHistory, position: number, queries: string[]) {
     const result = await evaluateHistory({ ontology, history: input, position, queries });
@@ -130,7 +131,7 @@ describe('approval of an examination format', () => {
 
     test('a former role does not shadow an end of the current role', async () => {
         const model = exams.replace('approvedExams', 'examsByStatus') + `
-role WithdrawnFormat specializes ExaminationFormat iff approved = false
+role WithdrawnFormat specializes ExaminationFormat\nWithdrawnFormat iff approved = false
 @instantiation relation Examination (examsByStatus) [*] -- hasWithdrawnFormat -- [0..1] (withdrawnFormat) WithdrawnFormat`;
         const h = history('examinations');
         expect(await answers(model, h, 4, ['FormatX.examsByStatus', 'E1.approvedFormat', 'E1.withdrawnFormat']))

@@ -5,8 +5,7 @@
 [Design rationale](design-decisions/relational-language.md) · [Verification decisions](design-decisions/verification.md)
 
 Start with [Two bikes, one style](relational-tutorial.md) for a guided
-example with a state, worked answers and the same axioms written
-both inside a Tonto model and in a standalone document.
+example with an ontology, its axioms, a state and worked answers.
 
 The companion [instances extension](instances-extension.md) proposes
 how to name individuals, state facts about them and about classifiers,
@@ -21,31 +20,35 @@ binds a worker to an organization, and how many parties it binds. Some
 commitments need more than one declaration. For example, a worker must
 have an employment or a service contract, and either suffices.
 
-This extension lets authors state such commitments in the ontology, in
-the vocabulary of the domain. Its relational expressions range over
+This extension lets authors state such commitments in the
+vocabulary of the ontology. Its relational expressions range over
 individuals and types, follow associations and compare values. They
 can express general constraints and define when a type is instantiated,
 when a relation holds or which values an attribute has.
 
-An author can write axioms **embedded** in structural declarations or
-**standalone** against a model supplied by a host. Both forms have the
-full semantics of Tonto. For example, given a declared role `Worker`
-specializing `Person`, a standalone definition can read
+Axioms are written in documents of their own, with the extension
+`.axioms`. The ontology in `.tonto` declares the types, relations and
+attributes, and a document of axioms says what else holds of them. For
+example, the ontology declares a role `Worker` specializing `Person`, and
+an axiom defines it.
 
 ```tonto
 Worker iff some (employments + contracts)
 ```
 
 The examples use proposed syntax and omit surrounding declarations
-where possible. The [fleet](examples/fleet/README.md) and
+where possible. Each block belongs to one document. Where declarations
+and axioms are shown together, the declarations come first, in a block of
+their own. The [fleet](examples/fleet/README.md) and
 [transport](examples/transport/README.md) examples evaluate
 a subset of the expressions with `tonto evaluate`. The [VS Code preview](editor-and-tooling.md#standalone-axioms-and-states-preview)
-checks standalone documents against a structural ontology. The ordinary Tonto
-parser supports `derivedFrom` and the old attribute flag.
+checks `.axioms` and `.state` files as you type. Tonto itself gains no
+syntax from this proposal. It already has `derivedFrom` and the old
+attribute flag.
 
 | To find | Sections |
 |---|---|
-| How to supply an axiomatization | [Host model](#14-the-host-model) · [Embedded and standalone syntax](#25-declaration-syntax) · [Contexts](#253-contexts) · [Auxiliary definitions](#64-auxiliary-definitions-with-let) |
+| How to supply an axiomatization | [Host model](#14-the-host-model) · [Documents and syntax](#25-documents-and-syntax) · [Contexts](#253-contexts) · [Auxiliary definitions](#64-auxiliary-definitions-with-let) |
 | What a declaration means | [Principles](#1-axioms-and-definitions) · [Definitions and invariants](#2-definitions-and-invariants) · [Constraints on ends and attributes](#2101-constraints-on-ends-and-attributes) · [Relations through an end](#261-defining-an-association-through-an-end) · [Grounding](#27-grounding-and-elaboration-with-derivedfrom) |
 | How types relate | [Candidate domains](#21-necessary-and-sufficient-conditions-for-instantiation) · [Inheritance](#212-specialization-inheritance-and-redefinition) · [Covering redefinitions](#213-definitions-from-covering-redefinitions) · [Instantiation associations](#312-instantiation-associations) · [Multi-level tests](#115-multi-level-modeling) |
 | How to write a formula | [Navigation](#3-built-in-ontological-navigation) · [Closure](#4-relational-closure-operators) · [Expressions](#5-expression-language) · [Set literals](#541-set-literals) · [Absent values](#843-operands-that-may-be-absent) · [Predicate application](#56-predicate-application) · [Filters](#57-filters) · [Bindings](#6-typed-comprehension-and-quantification) · [Examples](#7-examples) |
@@ -66,10 +69,16 @@ without singling out any one of them for definition.
 
 Suppose `employments` and `contracts` are ends on `Person`. A person
 is a worker if and only if they have an employment or a service contract.
+The ontology declares the role.
 
 ```tonto
 role Worker specializes Person
-    iff some (employments + contracts)
+```
+
+An axiom defines it.
+
+```tonto
+Worker iff some (employments + contracts)
 ```
 
 The axiom has two directions.
@@ -79,10 +88,10 @@ The axiom has two directions.
 - **Sufficiency.** Every person with an employment or service contract
   is a worker.
 
-A class invariant can state the necessary condition alone.
+An invariant about workers can state the necessary condition alone.
 
 ```tonto
-role Worker specializes Person {
+context Worker {
     invariant hasWork: some (employments + contracts)
 }
 ```
@@ -99,8 +108,8 @@ the mediations themselves require workers at their ends.
 | Relation with `iff` | A named source and target, no implicit `self` | Exactly the pairs satisfying the predicate stand in the relation |
 | Association end with `=` | `self` ranges over instances of the end's owner | The expression gives exactly the partners of each receiver, determining the whole association |
 | Attribute with `=` | `self` ranges over instances of the declaring classifier | The expression gives exactly its values |
-| Class invariant | `self` ranges over instances, including instances of subtypes | Every instance satisfies the condition |
-| Package or standalone top-level invariant | No implicit receiver | The condition holds in the interpretation |
+| Invariant in a context | `self` ranges over instances, including instances of subtypes | Every instance satisfies the condition |
+| Top-level invariant | No implicit receiver | The condition holds in the interpretation |
 
 A definition and a ground answer different questions. For example,
 `derivedFrom Height` identifies the quality on which a comparison
@@ -184,14 +193,13 @@ case instead of silently choosing a meaning.
 
 ### 1.4 The host model
 
-Standalone describes how the author writes an axiom. Its meaning always
-depends on a Tonto structural model. A textual Tonto document and a
+The meaning of an axiom always depends on a Tonto structural model. A textual Tonto document and a
 graphical editor can supply the same model. Given the same declarations,
 axioms and population, both must produce the same judgments and results.
 
 The host supplies the ontology being axiomatized, the documents that
 contribute to it and a scope for each. It exposes the following facts
-through the same model interface used for embedded axioms.
+through one model interface.
 
 | Model element | What the language needs |
 |---|---|
@@ -199,7 +207,7 @@ through the same model interface used for embedded axioms.
 | Classifiers | Stereotypes, admissible natures, order constraints, declared specializations and memberships, power types and generalization sets |
 | Attributes and associations | Declaring owners, ordered endpoints, names, types, multiplicities, modifiers, stereotypes, grounds and any shared declaration order used by §2.7.1 |
 | Relationships among members | Inverses, specialization, subsetting, redefinition and inherited members |
-| Axioms | Existing definitions and invariants, including those in imports, with locations for diagnostics |
+| Axioms | The definitions, invariants, individuals and facts in every associated document, including those of imported ontologies, with locations for diagnostics |
 
 Use Tonto's existing reasoning about identity, rigidity, dependence,
 grounding, classification and change in every host. For instance,
@@ -212,13 +220,12 @@ no shared declaration order, a graphical editor must preserve the
 ambiguity in §2.7.1. Their positions on a diagram cannot select a
 direction.
 
-A standalone document can name its ontology in a [header](#252-standalone-forms).
+A document of axioms can name its ontology in a [header](#252-documents-of-axioms).
 Otherwise the association with the host model is an input to the
-language. File extensions and discovery remain open (§13).
+language. Discovery remains open (§13).
 
 For evaluation, let the host supply four inputs independently. Combine
-the structural ontology and its embedded axioms with zero or more
-standalone axiomatizations. Check each supplied state in its own scope
+the structural ontology with zero or more documents of axioms. Check each supplied state in its own scope
 against that model. Evaluate queries against the resulting extensions.
 The same model can serve several states. A query contributes no facts,
 and a failed state check is distinct from a false query.
@@ -227,9 +234,8 @@ and a failed state check is distinct from a false query.
 
 ### 2.1 Necessary and sufficient conditions for instantiation
 
-Write `iff` after a type's header, or after its name in a standalone
-document, to state its instantiation condition. The stereotype still says what kind
-of type it is. For example, `Worker` is a role. The `iff` clause states when a person
+Write `iff` after a type's name to state its instantiation condition.
+The stereotype in the ontology still says what kind of type it is. For example, `Worker` is a role. The `iff` clause states when a person
 instantiates that role.
 
 For a classifier `C`, form its **candidate domain** from the entities
@@ -257,14 +263,18 @@ selects just those social entities that are people or organizations.
 
 ```tonto
 role TeachingAssistant specializes Student, Employee
-    iff some teachingAssignments
 
 category SocialEntity of functional-complexes
 kind Person specializes SocialEntity
 kind Organization specializes SocialEntity
 
 category Agent of functional-complexes specializes SocialEntity
-    iff Person(self) or Organization(self)
+```
+
+```tonto
+TeachingAssistant iff some teachingAssignments
+
+Agent iff Person(self) or Organization(self)
 ```
 
 The predicate alone decides membership in `C`. An instance needs no
@@ -293,7 +303,10 @@ type CarModel {
 @instantiation relation Car [*] -- hasModel -- [1] (model) CarModel
 
 subkind ElectricCarModel specializes CarModel
-    iff powertrain = electric
+```
+
+```tonto
+ElectricCarModel iff powertrain = electric
 ```
 
 The same rule applies. The candidates are `CarModel.instances`, which
@@ -314,6 +327,9 @@ same information by specifying all the partners of each receiver.
 ```tonto
 @material relation Employee (employees) [*] -- worksFor -- [1..*] (employers) Organization
     derivedFrom Employment
+```
+
+```tonto
 worksFor(e, o) iff
     some x: Employment | x.employee = e and x.employer = o
 ```
@@ -325,7 +341,7 @@ of at least one such employment. Several employments can witness the
 same pair.
 
 The declaration gives the relation its name, ends, multiplicities and
-ground. The line beginning `worksFor(` defines that relation. The
+ground. The axiom defines that relation. The
 source supplies `Employee` as the type of `e` and the target supplies
 `Organization` as the type of `o`. Here the
 two mediations in §2.7.1 already determine the predicate, so the author
@@ -341,7 +357,7 @@ For every a in A.instances and b in B.instances,
 ```
 
 Every pair in `R` must also have the declared endpoint types. There is
-no implicit `self`, even when the declaration is inside a class. The
+no implicit `self`, even when the relation is declared inside a class. The
 predicate speaks about both participants. From it one can determine
 either participant's neighbors by fixing the other (§2.6).
 These domain restrictions apply even when independent paths establish
@@ -369,7 +385,13 @@ a value determined by its owner (§2.4).
 kind Order {
     subtotal: number
     shippingCost: number
-    total: number = subtotal + shippingCost
+    total: number
+}
+```
+
+```tonto
+context Order {
+    total = subtotal + shippingCost
 }
 ```
 
@@ -389,13 +411,13 @@ language supports sequences. Preserve the order in the underlying model.
 
 **Migration.** The existing flag in `total: derived number` leaves the
 defining expression unstated. Keep parsing this form and warn with
-`legacy-derived-flag`, so existing models stay valid. Replace the flag
-with a definition when the intended equation is known. A tool may offer
-to remove the flag with `batchSafe: false` because removal drops a
-modeling claim. Other modifiers retain their order, as in
-`total: const number = …`.
+`legacy-derived-flag`, so existing models stay valid. When the intended
+equation is known, remove the flag and define the attribute in an axiom.
+A tool may offer to remove the flag with `batchSafe: false` because
+removal drops a modeling claim. The other modifiers stay in the
+declaration.
 
-### 2.5 Declaration syntax
+### 2.5 Documents and syntax
 
 A definition supplies a condition or a value for an existing declaration.
 The declaration supplies **all** parameter and result types. The head
@@ -403,75 +425,57 @@ of a relation predicate binds fresh names for the two participants. A type annot
 in such a head is a syntax error. Bindings in quantifiers and comprehensions, and
 auxiliary parameters, supply their own types (§6).
 
-#### 2.5.1 Embedded forms
+#### 2.5.1 Three formats
+
+Declarations, axioms and states are written in separate formats. See
+[REL-43](design-decisions/relational-language.md#rel-43-axioms-and-states-have-formats-of-their-own).
+
+| Extension | What it holds | What it cannot hold |
+|---|---|---|
+| `.tonto` | Types, relations, attributes, generalization sets and their grounds | Conditions, equations, invariants, individuals and facts |
+| `.axioms` | Definitions, invariants, constraints, auxiliaries, and the individuals and facts that belong to every state | Declarations of types, relations, attributes or generalization sets |
+| `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants and constraints |
+
+For example, the ontology declares `role Worker specializes Person`, a
+document of axioms adds `Worker iff …`, and a state says that Ana has an
+employment. One ontology can have several documents of axioms, and many
+states.
+
+Tonto's grammar and its keywords stay as they are. When a `.tonto` file
+contains a condition, an equation or an invariant, report the error and
+say that it belongs in a document of axioms. When a document of axioms
+contains a declaration, say that it belongs in the ontology, and show the
+axiom that defines the declared type, as in `Worker iff …`.
+
+Whether a `.tonto` file should also name individuals is a
+[later question](#13-open-questions).
+
+#### 2.5.2 Documents of axioms
 
 ```ebnf
-typeDeclaration        ::= classHeader ("iff" condition)? classBody?
-classBody              ::= "{" (existingMember | endEquation | invariantDecl | memberConstraint | auxiliary)* "}"
-endEquation            ::= name "=" setExpr
-associationDeclaration ::= associationDecl relationDefinition?
-relationDefinition     ::= relationName "(" name "," name ")" "iff" condition
-attributeDeclaration   ::= attributeDecl ("=" setExpr)?
-invariantDecl          ::= "invariant" name? ":" formula
-memberConstraint       ::= "unique" name ("," name)* | "disjoint" name ("," name)+
-                         | "acyclic" name
+axiomatization   ::= axiomsHeader? (definition | invariantDecl | contextDecl
+                                    | auxiliary | individualDecl | fact)*
+axiomsHeader     ::= "axioms" name "of" name
+definition       ::= target "iff" condition
+                   | target "(" name "," name ")" "iff" condition
+target           ::= head ("." member)*
+invariantDecl    ::= "invariant" name? ":" formula
+contextDecl      ::= "context" qualifiedName "{" contextItem* "}"
+contextItem      ::= name "=" setExpr | invariantDecl | memberConstraint | auxiliary
+memberConstraint ::= "unique" name ("," name)* | "disjoint" name ("," name)+
+                   | "acyclic" name
 ```
 
 A `condition` is a formula with no `iff` of its own outside parentheses
-or a binding's body (§5.5).
-
-`classHeader` includes the existing `instanceOf`, `specializes` and
-`derivedFrom` clauses. Place `iff` before the optional body. For example,
-the loan invariant below applies to each bike currently on loan. The
-loan starts at handover, so the bicycle already exists on that date.
-
-```tonto
-role BorrowedBike specializes Bicycle
-    iff some loan
-{
-    invariant builtByLoanDate: builtOn <= loan.startedOn
-}
-```
-
-After a complete formula, `{` opens the body. Where a value is expected,
-`{ name: T | … }` or `{ name in E | … }` starts a comprehension and `{a, b}` or `{}` a set
-literal (§§5.3, 5.4.1). The body admits the
-existing members, including extended attributes and internal relations.
-`attributeDecl` includes the type, modifiers and multiplicity. A package
-also admits invariants and auxiliary definitions.
-
-`associationDecl` includes the whole internal or package-level declaration
-through any `derivedFrom` clause. An attached definition immediately
-follows it at the same level and repeats its delimited verb name. Resolve
-against that declaration even when another class uses the same verb.
-Moving the relation between those two placements moves the attached
-definition with it. An explicit predicate needs a relation name.
-An end equation needs only the end's name (§2.6.1). An elaboration
-can refer directly to the declaration.
-
-An `endEquation` in a class body defines an association through an end
-that the class owns (§2.6.1). An attribute takes its equation in its own
-declaration. The equation begins with the bare name of the end, so an end
-named `invariant` cannot have one, here or in a context. That word begins
-an invariant. Define its association by a predicate.
-
-#### 2.5.2 Standalone forms
-
-```ebnf
-axiomatization ::= axiomsHeader? (definition | invariantDecl | contextDecl | auxiliary)*
-axiomsHeader   ::= "axioms" name "of" name
-definition     ::= target "iff" condition
-                 | target "(" name "," name ")" "iff" condition
-target         ::= head ("." member)*
-contextDecl    ::= "context" qualifiedName "{" contextItem* "}"
-contextItem    ::= name "=" setExpr | invariantDecl | memberConstraint | auxiliary
-```
-
-The standalone entry accepts only axioms over the supplied vocabulary
-and auxiliary bindings. It introduces no classifiers, relations or
-attributes. Only a `context` block can contain a standalone equation.
-Resolve its left side against the declaring classifier.
+or a binding's body (§5.5). `individualDecl` and `fact` are those of the
+[instances extension](instances-extension.md#43-provisional-grammar).
 Section 5.5 gives the shared expression grammar.
+
+An equation defines an attribute, or an association through an end
+(§2.6.1). Only a `context` block can contain one. Resolve
+its left side against the declaring classifier. It begins with the bare
+name of the member, so a member named `invariant` cannot have one. That
+word begins an invariant. Define its association by a predicate.
 
 | Head | Target | Bindings |
 |---|---|---|
@@ -480,8 +484,7 @@ Section 5.5 gives the shared expression grammar.
 | `context C { a = … }` | Attribute `a` declared by `C` | `self` has type `C`. Check the result against the attribute type and multiplicity |
 | `context C { e = … }` | The association with the end `e` owned by `C` (§2.6.1) | `self` has type `C`. Check the result against the type and multiplicity at `e` |
 
-For example, given the declarations in §§1, 2.3 and 2.4, the following
-are standalone alternatives to their embedded definitions.
+For example, one document can hold the definitions of §§1, 2.3 and 2.4.
 
 ```tonto
 Worker iff some (employments + contracts)
@@ -494,15 +497,14 @@ context Order {
 }
 ```
 
-The definition of `Worker` reads as it does after the type's header.
-`employments` abbreviates `self.employments`, where `self` is the
-candidate. `Worker(p) iff …` is a syntax error. Offer the form without
+In the definition of `Worker`, `employments` abbreviates
+`self.employments`, where `self` is the candidate. `Worker(p) iff …` is a syntax error. Offer the form without
 the parameter, with `self` in place of `p`. In the equation, `subtotal`
 abbreviates `self.subtotal`. The equation defines the total for every
 order. In a formula, `o.total = 11` compares the total of one order
 with 11.
 
-Write a standalone relation predicate at the top level. If the
+Write a relation predicate at the top level. If the
 relation name is ambiguous, qualify it by its source, as in
 `Employee.worksFor(e, o) iff …` (§3.4). Neither participant is the
 implicit receiver. They have distinct variable names even for a
@@ -543,6 +545,29 @@ they must agree. Report `wrong-ontology` otherwise. A document with
 neither cannot be checked. Report `axioms-without-ontology`. See
 [REL-26](design-decisions/relational-language.md#rel-26-a-header-names-the-ontology).
 
+**Permanent individuals and facts.** Some individuals belong to the
+subject matter itself, whatever the state. A document of axioms can name
+them and state facts about them.
+
+```tonto
+axioms rentals of fleet
+
+individual Ana instanceOf Person
+MountainBike.terrain = "trails"
+```
+
+Ana exists in every state of `fleet`, and mountain bikes are for trails in
+every one. All documents of axioms for the ontology, and all its states,
+can use the name `Ana`. A second declaration of it is an error
+(`duplicate-name`), in another document or in a state. An axiom
+cannot name an individual that only a state declares.
+
+A fact holds together with those of each state. It is
+[evidence or a claim](instances-extension.md#42-evidence-and-exactness)
+under the same rules. For example, a state that gives `MountainBike`
+another terrain contradicts this one (`exact-set-mismatch`). A document of
+axioms leaves everything else open. This one says nothing about other people.
+
 #### 2.5.3 Contexts
 
 `context T` groups axioms about instances of `T`. It introduces no
@@ -568,8 +593,7 @@ context Loan {
   association (§2.6.1). A class has at most one member of each name, so
   the name alone tells an end from an attribute.
 - An invariant applies to every instance of `T`, including subtype
-  instances. It is equivalent to an invariant inside that class.
-  The same holds for a [constraint on ends and attributes](#2101-constraints-on-ends-and-attributes).
+  instances. The same holds for a [constraint on ends and attributes](#2101-constraints-on-ends-and-attributes).
 - In each case, `self` denotes the current instance. For `context
   BikeStyle`, that instance can itself be a classifier such as `MountainBike`.
 - To define an association here, write an equation for a named end.
@@ -589,8 +613,8 @@ ownership. Invariants and auxiliaries may reference any visible
 vocabulary. A local invariant about imported instances belongs to the
 importing ontology. Imported definitions keep their original meaning.
 
-Each element has **at most one explicit definition** across attached,
-standalone and contextual forms. Report `definition-duplicate` at both
+Each element has **at most one explicit definition** across all
+documents. Report `definition-duplicate` at both
 sites even for identical formulas or different parameter names. Additional
 conditions can be written as invariants. Two orientations of the same
 association count once (§2.6). So do an equation for either end and a
@@ -946,7 +970,10 @@ who have a founding event. For example, not every graduate has honors.
 
 ```tonto
 historicalRole HonorsGraduate specializes Person derivedFrom Person.graduatedIn
-    iff some g in graduations | g.withHonors
+```
+
+```tonto
+HonorsGraduate iff some g in graduations | g.withHonors
 ```
 
 The ground still requires a graduation of everyone in the role. It no
@@ -972,6 +999,9 @@ quality Height {
 
 @comparative relation Person (taller) [*] -- tallerThan -- [*] (shorter) Person
     derivedFrom Height
+```
+
+```tonto
 tallerThan(a, b) iff
     a.height.centimeters > b.height.centimeters
 ```
@@ -1088,21 +1118,25 @@ It can rule out a combination of facts and thereby entail other
 facts. It designates no term for definition, so it adds no edge to the
 definition dependency graph (§8.3).
 
-A class invariant applies to each instance, including instances of
-subtypes. In this example, `self` is a supervision.
+An invariant in a context applies to each instance, including instances
+of subtypes. In this example, `self` is a supervision.
 
 ```tonto
 relator Supervision {
     @mediation (supervisionsGiven) [*] -- involvesSupervisor -- [1] (const supervisor) Employee
     @mediation (supervisionsReceived) [*] -- involvesSupervisee -- [1] (const supervisee) Employee
+}
+```
 
+```tonto
+context Supervision {
     invariant notSelfSupervision: supervisor != supervisee
 }
 ```
 
-Like a relation predicate, a package invariant has no `self`. Bind every variable and give every
+Like a relation predicate, a top-level invariant has no `self`. Bind every variable and give every
 member an explicit receiver. Report `navigation-end-unresolved` for a
-bare member. The same condition can be written at package level.
+bare member. The same condition can be written at the top level.
 
 ```tonto
 invariant notSelfSupervision: all s: Supervision | s.supervisor != s.supervisee
@@ -1119,8 +1153,8 @@ context Tricycle {
 ```
 
 Within the contributing ontology, check invariant names per
-classifier across class bodies and matching contexts, and separately
-across package and standalone top-level invariants. Report duplicates
+classifier across its contexts, and separately
+across top-level invariants. Report duplicates
 as `invariant-name-duplicate`. Several invariants of one classifier can
 do without a name. See
 [REL-35](design-decisions/relational-language.md#rel-35-an-invariant-needs-no-name).
@@ -1158,7 +1192,7 @@ evidence for a definition or filters its result.
 
 #### 2.10.1 Constraints on ends and attributes
 
-Three constraints have a short form in a class body or a context.
+Three constraints have a short form in a context.
 Each abbreviates an invariant on every instance of that classifier.
 
 ```tonto
@@ -1573,23 +1607,21 @@ a nature keyword. Accept it also in navigation positions.
 
 #### Keyword positions
 
-Keep each word-shaped keyword usable as a name in at least one position,
-as required by the [grammar tests](../packages/language/test/grammar.test.ts).
+Tonto gains no keyword. The words below belong to the formats of axioms
+and states. An ontology may already use any of them as a name, so an
+axiom has to be able to refer to it.
 
-| Word | Where it stands | Class | Nameable as |
-|---|---|---|---|
-| `invariant` | Begins a declaration | Hard keyword, like a class stereotype | A relation name, an end name, and any other delimited position |
-| `context`, `let` | Introduce a context or an auxiliary binding | Contextual keywords | Preserve existing names outside these positions, including members after `.` |
-| `axioms` | Begins the header of a standalone document, before a name (§2.5.2) | Contextual keyword | Preserve existing names, including a relation defined by `axioms(x, y) iff …` |
-| `unique`, `acyclic` | Begin a constraint on ends or attributes in a class body or context, before a name (§2.10.1) | Contextual keywords | Preserve existing names, including `unique: boolean` and `acyclic: boolean` |
-| `disjoint` | Also begins a constraint on ends, before a name (§2.10.1) | Hard keyword today | The positions it has today |
-| `individual`, `state` | Introduce [instance declarations](instances-extension.md#43-provisional-grammar) | Contextual keywords | Preserve existing names including `individual: string`, `state: string` and both names after `.` |
-| `subsets` | Also compares two sets in an expression (§5.1) | Hard keyword today | The positions it has today |
-| `iff` | Introduces a type or relation predicate, or joins two formulas (§5.5) | Hard keyword | The same delimited positions |
-| `self` | Begins an expression as a value | Hard keyword | A relation name only. Reserve it for the receiver at a path head (§3.4) |
-| `some`, `no`, `one`, `all`, `in`, `and`, `or`, `not`, `implies`, `else`, `true`, `false` (§5) | Only inside expressions | Soft keyword, like `in` and the relation stereotypes today | Any name position |
+| Word | Where it stands | An element of that name |
+|---|---|---|
+| `invariant`, `context`, `let`, `individual` | Begin an axiom or a declaration | Preserve the name after `.`, before `iff`, and wherever a name is expected. Qualify a relation in a head, as in `Employee.invariant(x, y) iff …` (§2.5.2) |
+| `axioms`, `state` | Begin a header, before a name (§2.5.2) | Preserve the name elsewhere, including a relation defined by `axioms(x, y) iff …` |
+| `unique`, `acyclic`, `disjoint` | Begin a constraint in a context, before a name (§2.10.1) | Preserve the name elsewhere, including an attribute defined by `unique = …` |
+| `subsets` | Compares two sets in an expression (§5.1) | After `.` |
+| `iff` | Introduces a type or relation predicate, or joins two formulas (§5.5) | After `.` |
+| `self` | Begins an expression as a value | A relation in a head (§2.5.2), or a member after `.`. Reserve it for the receiver at a path head (§3.4) |
+| `some`, `no`, `one`, `all`, `in`, `and`, `or`, `not`, `implies`, `else`, `true`, `false` (§5) | Only inside expressions | After `.` |
 
-`in` already appears in `package sales in shop`. An operator word in
+An operator word in
 operator position takes its operator meaning. After `.` a word is a
 name, so use `self.some` to reach an end named `some`.
 
@@ -1600,7 +1632,7 @@ For example, `Person.graduatedIn` in `derivedFrom` identifies the relation
 owned by `Person`. The same rule applies to `specializes`, `subsets`,
 `redefines` and `inverseOf`.
 
-Use the same dot in the standalone language. In a definition head,
+Use the same dot in axioms. In a definition head,
 resolve the entire name as a declaration reference. Qualify an
 ambiguous relation by its source classifier and, if necessary, its
 namespace. For an attribute, qualify the classifier in `context`
@@ -1839,7 +1871,13 @@ when a person has several addresses of each kind.
 kind Person {
     personalEmails: string [*]
     professionalEmails: string [*]
-    emails: string [*] = personalEmails + professionalEmails
+    emails: string [*]
+}
+```
+
+```tonto
+context Person {
+    emails = personalEmails + professionalEmails
 }
 ```
 
@@ -1975,7 +2013,13 @@ is empty.
 kind Order {
     subtotal: number
     shippingCost: number [0..1]
-    total: number = subtotal + (shippingCost else 0)
+    total: number
+}
+```
+
+```tonto
+context Order {
+    total = subtotal + (shippingCost else 0)
 }
 ```
 
@@ -2085,7 +2129,7 @@ second `+` has a space before it and forms a union.
 | `parent+ - x` | Closure, then difference |
 | `parent + relatedUnits`, `parent+relatedUnits` | Union |
 | `parent + (relatedUnits)`, `parent+(relatedUnits)` | Union with a parenthesized operand |
-| `parent+` before another axiom or member | Closure. The next axiom is separate |
+| `parent+` before another axiom | Closure. The next axiom is separate |
 | `units * 2`, `units*2` | Multiplication |
 | `a + -b`, `a * (-b)` | Addition or multiplication with a negated operand |
 | `temperature >= -273.15` | Comparison with a negated number |
@@ -2105,46 +2149,21 @@ for the operations. At a token boundary `//` starts a comment. Keep
 `<…>` import locations distinct from ordering comparisons.
 
 **Where an axiom ends.** With the operators settled, an axiom ends where
-the next token cannot continue its expression. No separator is needed.
-Three delimiters can either continue an expression or begin something else.
+the next token cannot continue its expression. Every axiom begins with a
+name or a keyword, so no separator is needed.
 
 - **Braces.** In an operand position, an opening binding and `|` mark a
   comprehension. Other braces there enclose a set literal. After a
-  complete classifier predicate `{` opens the class body. Thus `iff some
-  parent+ {}` has an empty body and `iff some parent + {}` tests a
-  union with the empty set. In `iff parent = {} {}` the first pair supplies
-  the missing operand and the second opens the body.
-- **Parentheses.** Inside a class body, a parenthesized end decorator
-  followed by an optional multiplicity and relation notation begins the
-  next association when the preceding expression is complete. Check that
-  boundary before recognizing an application. For example, after
-  `invariant enabled: active`, the next member `(peers) [*] -- knows --
-  [*] Person` retains its end name. Use parentheses around the whole
-  application to force that reading at an ambiguous boundary.
-- **Brackets.** A filter begins with a name and a multiplicity with a
-  number or `*`. After `invariant enabled: some peers`, `[Expert]`
-  continues the expression and `[*] -- knows -- [*] Person` begins the
-  next association.
-
-**A bracket after an attribute.** An attribute without an equation has no
-expression that could end. A bracket after its type is its multiplicity,
-even on the next line.
-
-```tonto
-kind Person {
-    age: number
-    [*] -- knows -- [*] Person
-}
-```
-
-This gives a person any number of ages and leaves `knows` with the default
-`[1]` at its source. Existing models are read in the same way. Warn with
-`multiplicity-on-next-line` when the bracket begins a line and relation
-notation follows it. Offer `age: number [1]`, which leaves the bracket to
-the association, or moving the bracket up to the attribute. After an
-attribute with an equation, or with an invariant in between, the bracket
-belongs to the association. See
-[REL-37](design-decisions/relational-language.md#rel-37-a-multiplicity-on-the-next-line).
+  complete expression a brace is a syntax error. Thus `some
+  parent + {}` tests a union with the empty set, and `some parent+ {}`
+  is rejected.
+- **Parentheses and brackets.** Directly after a name, `(` begins the
+  arguments of a predicate (§5.6). A bracket after an expression is
+  always a filter (§5.7).
+- **Facts.** A fact can begin with a value, as in `"Ana" in p.nicknames`.
+  One that begins with a minus sign would continue the expression before
+  it. Write such a fact before the axioms, or in the body of the
+  individual.
 
 Closure applies only to a relation step. Report `units+` on an attribute
 as `closure-not-repeatable`. If an operand follows after a space, as in
@@ -2265,13 +2284,13 @@ temporal      ::= ("date" | "time" | "datetime") string
 
 `name` and `qualifiedName` use Tonto's name rules. `head` and `member`
 admit names in the positions specified by §3.3, including `types`.
-After checking declaration boundaries (§5.3), recognize a name
+After finding where the axiom ends (§5.3), recognize a name
 followed by an argument list as an application (§3.5)
-before consuming its segments as navigation. In declaration position,
+before consuming its segments as navigation. At the top level,
 two untyped names in parentheses followed by `iff` bind the participants
 of a relation.
 In a context, a bare attribute or end name followed by `=` begins an
-equation (§2.5). In a class body, only an end name does. Within an expression, `=` is equality. Check call arity after
+equation (§2.5). Within an expression, `=` is equality. Check call arity after
 resolution. Structural predicates take one or two arguments. An auxiliary
 takes exactly its declared parameters. Resolve enumeration
 literals as names. Spacing distinguishes postfix
@@ -2637,12 +2656,11 @@ Resolve references lexically, irrespective of declaration order.
 | Placement | Visibility and receiver |
 |---|---|
 | Top level | The same axiomatization document, including its contexts. No implicit receiver. Never exported by `use` or `import` |
-| Inside `context T` or an embedded class body | That block only. May read the enclosing `self` where available |
+| Inside `context T` | That block only. May read the enclosing `self` where available |
 | `let … \| E` inside an expression | Only `E`, including nested expressions. May read enclosing bindings |
 | Parameters | The auxiliary's defining expression only |
 
-For embedded Tonto, the document is the containing source file. Each
-binding has a distinct name in its scope. No parameter, local variable or
+Each binding has a distinct name in its scope. No parameter, local variable or
 auxiliary may shadow an enclosing binding. Keep the names of namespaces
 and classifiers available (§6.2). Reject an auxiliary that would hide a
 visible structural name in the same lookup position. Reusing `p` in two
@@ -2687,9 +2705,12 @@ kind Person {
     @begin birthDate: const date
 
     @comparative [*] -- bornOnDifferentDateFrom -- [*] (bornOnOtherDates) Person
-    bornOnDifferentDateFrom(a, b) iff
-        a.birthDate != b.birthDate
 }
+```
+
+```tonto
+bornOnDifferentDateFrom(a, b) iff
+    a.birthDate != b.birthDate
 ```
 
 Two people are related exactly when their birth dates differ. The
@@ -2707,9 +2728,12 @@ kind OrganizationalUnit {
     @componenthood (parent) [0..1] <>-- contains -- [*] (children) OrganizationalUnit
 
     (descendants) [*] -- hasAncestor -- [*] (ancestors) OrganizationalUnit
-    hasAncestor(unit, ancestor) iff
-        ancestor in unit.parent+
 }
+```
+
+```tonto
+hasAncestor(unit, ancestor) iff
+    ancestor in unit.parent+
 ```
 
 The diamond marks the parent as the whole. The whole end's `[0..1]`
@@ -2741,7 +2765,10 @@ type CarModel {
 subkind Corolla (instanceOf CarModel) specializes Car
 
 subkind ElectricCarModel specializes CarModel
-    iff powertrain = electric
+```
+
+```tonto
+ElectricCarModel iff powertrain = electric
 ```
 
 Suppose `Corolla.powertrain` is `hybrid`. Then `Corolla` belongs to
@@ -2761,7 +2788,10 @@ type CarModel
 @instantiation relation Car [*] -- hasModel -- [1] (model) CarModel
 
 role PopulatedCarModel specializes CarModel
-    iff some instances
+```
+
+```tonto
+PopulatedCarModel iff some instances
 ```
 
 A car model belongs to `PopulatedCarModel` exactly when at least one car of that model exists.
@@ -2778,7 +2808,6 @@ kind Person
 kind Organization
 
 role Worker specializes Person
-    iff some (employments + contracts)
 
 relator Employment {
     @mediation (employments) [*] -- [1] (const employee) Worker
@@ -2794,9 +2823,13 @@ relator ServiceContract {
     derivedFrom Employment
 ```
 
+```tonto
+Worker iff some (employments + contracts)
+```
+
 Here the employment and contract ends belong to `Worker`. The two
-mediations already entail the sufficient condition in §1. The `iff`
-clause also requires every worker to have at least one of the two relationships. Each
+mediations already entail the sufficient condition in §1. The
+definition also requires every worker to have at least one of the two relationships. Each
 multiplicity constrains one mediation alone, so `[1..*]` on both would
 require both. With `[*]` on each, a contractor can be a worker with
 no employer.
@@ -2822,7 +2855,6 @@ ontology exchange
 
 kind Person
 role AgreementPartner specializes Person
-    iff some (positionsHeld + positionsOwedTo)
 
 category Position of extrinsic-modes {
     @characterization (positionsHeld) [*] -- [1] (const bearer) AgreementPartner
@@ -2842,12 +2874,6 @@ relator EconomicPositionPair specializes EconomicRelator {
 
     @mediation [*] -- mediatesInPair -- [2] (const pairPartners redefines partners)
         AgreementPartner specializes mediates
-    mediatesInPair(pair, partner) iff
-        partner in (pair.commitment.bearer + pair.commitment.counterparty
-                  + pair.claim.bearer + pair.claim.counterparty)
-
-    invariant mirrored: claim.bearer = commitment.counterparty
-        and claim.counterparty = commitment.bearer
 }
 
 relator EconomicAgreement specializes EconomicRelator {
@@ -2855,13 +2881,31 @@ relator EconomicAgreement specializes EconomicRelator {
 
     @mediation [*] -- mediatesInAgreement -- [2] (const agreementPartners redefines partners)
         AgreementPartner specializes mediates
-    mediatesInAgreement(agreement, partner) iff
-        partner in agreement.pairs.pairPartners
 }
 
 disjoint complete genset EconomicRelators {
     general EconomicRelator
     specifics EconomicPositionPair, EconomicAgreement
+}
+```
+
+The axioms define the role and the two mediations.
+
+```tonto
+axioms partners of exchange
+
+AgreementPartner iff some (positionsHeld + positionsOwedTo)
+
+mediatesInPair(pair, partner) iff
+    partner in (pair.commitment.bearer + pair.commitment.counterparty
+              + pair.claim.bearer + pair.claim.counterparty)
+
+mediatesInAgreement(agreement, partner) iff
+    partner in agreement.pairs.pairPartners
+
+context EconomicPositionPair {
+    invariant mirrored: claim.bearer = commitment.counterparty
+        and claim.counterparty = commitment.bearer
 }
 ```
 
@@ -2881,18 +2925,18 @@ both the agreement and its position pairs (§2.13).
 mediates = mediatesInPair ∪ mediatesInAgreement
 ```
 
-**Try omitting the role definition.** Keep `role AgreementPartner specializes Person`.
+**Try omitting the role definition.** Remove `AgreementPartner iff …`.
 Every bearer and counterparty must be a partner. Conversely, each
 partner must occur in `mediatedBy` by `[1..*]`. Every such link comes
 from the union above, and both paths lead back to a bearer or
-counterparty. The role's `iff` is therefore redundant. Keeping it in
+counterparty. The definition of the role is therefore redundant. Keeping it in
 this example lets us compare two explicit definitions.
 
-**Alternative role definition.** Replace only the role declaration with
+**Alternative role definition.** Replace only the definition of the role
+with
 
 ```tonto
-role AgreementPartner specializes Person
-    iff some mediatedBy
+AgreementPartner iff some mediatedBy
 ```
 
 Every path from a pair to a partner ends at `bearer` or `counterparty`.
@@ -2924,9 +2968,12 @@ event Relay {
 
 @participation relation Person (const runner) [1] -- ran -- [*] (addOnly legsRun) Leg
 @participation relation Person (const runners) [1..4] -- ranIn -- [*] (addOnly relaysRun) Relay
-ranIn(p, r) iff p in r.legs.runner
 
 historicalRole RelayRunner specializes Person derivedFrom Person.ranIn
+```
+
+```tonto
+ranIn(p, r) iff p in r.legs.runner
 ```
 
 The person is the source of each participation. If Ana runs two legs,
@@ -2935,15 +2982,25 @@ uses the resulting participation just as it would an asserted one.
 Another participant, such as an official, need not be a runner.
 
 Replace the Relay declaration as follows and add a subkind. Keep both
-participations and the definition of `ranIn` above.
+participations.
 
 ```tonto
 event Relay {
     @structural (const) [1] <>-- [4] (const legs) Leg
-    runnerCount: const number = #runners
+    runnerCount: const number
+}
+subkind FourRunnerRelay specializes Relay
+```
+
+Keep the definition of `ranIn` above and add these axioms.
+
+```tonto
+FourRunnerRelay iff #runners = 4
+
+context Relay {
+    runnerCount = #runners
     invariant fourLegs: #legs = 4
 }
-subkind FourRunnerRelay specializes Relay iff #runners = 4
 ```
 
 In a history, the first completed leg has a runner. The occurring
@@ -2967,9 +3024,8 @@ paths, §3.5 to predicate names and §6.1 to lexical scope.
 
 ### 8.2 Type checking
 
-Use the attached declaration, named standalone target or context member
-to infer the complete signature (§2.5). Check the candidate `self` of a
-standalone classifier definition just as that of its embedded form.
+Use the named target or context member to infer the complete signature
+from its declaration (§2.5).
 For a relation predicate, resolve both endpoint types before
 checking the predicate as a formula. A set such as
 `e.employments.employer` alone is ill-typed
@@ -3331,8 +3387,8 @@ Each definition states an ordinary equivalence. There is no
 implicit choice of a least or greatest fixed point. A cycle alone does
 not imply a logical contradiction.
 
-Normalize contextual and embedded forms to the same bound expressions
-as standalone definitions. Check all auxiliary references for cycles,
+Normalize an equation in a context to the same bound expression
+as a top-level definition. Check all auxiliary references for cycles,
 including forward references and unused bindings. Track calls through
 auxiliaries when computing the dependencies of their users. For example,
 `let active(p: Person) iff Worker(p)` and `Worker iff active(self)`
@@ -3366,12 +3422,12 @@ Distinguish a domain of candidates from an enumeration of its **completed**
 extension. When computing `Worker`, take `Person` candidates independently
 of `Worker`. Specialization requires every worker to be a person, so the
 computation can add no new candidate to that domain. The same holds when
-a predicate enumerates the supertype. For example, the following
+a predicate enumerates the supertype. For example, given
+`role Leader specializes Person`, the following
 definition reads all people and has no cycle.
 
 ```tonto
-role Leader specializes Person
-    iff some p: Person | p.manager = self
+Leader iff some p: Person | p.manager = self
 ```
 
 By contrast, `Worker.instances` in the definition of `Worker` reads the
@@ -3691,8 +3747,18 @@ therefore an error. The body of a binding over `E` can rely on the
 variable, on `E` and on the paths that `E` extends. The right operand of
 `else` gains nothing.
 
-For example, `BorrowedBike` in §2.5.1 has the condition `some loan`.
-Its invariant can compare `loan.startedOn` without a further test. When checking
+For example, let `BorrowedBike` be a role of bicycles.
+
+```tonto
+BorrowedBike iff some loan
+
+context BorrowedBike {
+    invariant builtByLoanDate: builtOn <= loan.startedOn
+}
+```
+
+By the condition of the type, the invariant can compare `loan.startedOn`
+without a further test. When checking
 the condition of a type, use the minimums of its supertypes. Those of the
 type itself hold only for its instances, which are still to be determined.
 
@@ -3700,7 +3766,7 @@ type itself hold only for its instances, which are still to be determined.
 `#Q` when Q is present. If every order has at least one item,
 `total / #items > 1` needs no test. If an order can have none, write
 `some items implies total / #items > 1`, or test `#items > 0`. An
-invariant such as `units > 0` does not count, even in the same class. It
+invariant such as `units > 0` does not count, even in the same context. It
 can fail in the state being evaluated, where the division would then
 have no result.
 
@@ -3723,24 +3789,30 @@ minimum of the expression is zero because a step is optional.
 ```tonto
 relator Loan {
     dueOn: date [0..1]
-    deadline: date = dueOn
+    deadline: date
 }
 ```
 
-The two declarations disagree about a loan without a due date. Offer a
+```tonto
+context Loan {
+    deadline = dueOn
+}
+```
+
+The declaration and the equation disagree about a loan without a due date. Offer a
 default, as in `dueOn else startedOn`, an optional `deadline`, or a
 mandatory `dueOn`. The author chooses.
 
 A filter also has a minimum of zero, but only because the analysis cannot
-tell what remains. The equation `mainEmail: string = { e in emails |
-e in verifiedEmails }` may well give one address for every person. Keep the
+tell what remains. The equation `mainEmail = { e in emails |
+e in verifiedEmails }` for a mandatory `mainEmail` may well give one address for every person. Keep the
 hint of §8.4.1 for a minimum of zero that comes from an intersection, a difference, a filter or a
 comprehension, and check the bound on populations. Keep it for the ends
 of associations as well. There a minimum can state an additional constraint
 on the links, such as that every relay has a runner.
 
 Keep the hint for a divisor that may be zero, too. The equation
-`average: number = total / units` claims that every order has an average,
+`average = total / units` for a mandatory `average` claims that every order has an average,
 so its `units` cannot be zero. No multiplicity could say this, and a
 default would invent an average. Report `multiplicity-violated` for an
 order with zero units. If `total` or `units` is optional, the error above
@@ -3791,9 +3863,8 @@ mandatory.
 | `bound-variable-names-namespace` | error | A bound variable shares its name with a namespace in scope | Name the namespace. The author chooses a new name. |
 | `builtin-navigation-name-reused` | error | An end or attribute named `instances`, `types`, `supertypes`, or `subtypes` (§3.3) | The author chooses a new name. |
 | `higher-order-type-without-base` | warning | A `type` declaration lacks an [established base](language-design.md#a-higher-order-type-without-a-base), even with no instances | Explain that the types it classifies have no guaranteed base. Suggest declaring the intended categorization. Leave the base and bounds to the author. |
-| `relation-definition-mismatch` | error | An attached definition follows an unnamed relation or repeats the wrong verb (§2.5.1) | Show the declaration and inferred signature. |
 | `definition-target-unresolved` | error | No declaration of the required kind and owner resolves for the head | Show the expected kind and scope. An auxiliary starts with `let`. For an end or attribute that another class owns, name that class and offer its context (§2.6.1). |
-| `definition-target-ambiguous` | error | Several declarations match a standalone head | Offer valid qualified heads with `batchSafe: false`. |
+| `definition-target-ambiguous` | error | Several declarations match a head | Offer valid qualified heads with `batchSafe: false`. |
 | `definition-not-owned` | error | The resolved definition would define an imported element (§2.5.4) | Identify the owning ontology and the original declaration. |
 | `definition-duplicate` | error | More than one explicit definition for the same element | Identify both definitions, including across documents, inverse orientations and the two ends of an association. |
 | `binding-name-conflict` | error | A binding duplicates or shadows a name under §6.4 | Identify both bindings. Keep the more specific namespace and relation participant diagnostics. |
@@ -3801,8 +3872,8 @@ mandatory.
 | `relation-participant-repeated` | error | Both participant bindings use the same name | Identify both bindings. The author chooses a fresh name. |
 | `parameter-names-declaration` | error | A participant in a relation head has the name of a visible classifier or named individual (§2.5.2), or another variable or an auxiliary parameter has the name of a visible classifier (§6.2) | Identify the declaration. For a participant, explain that a definition covers every pair. The author chooses a fresh name. |
 | `relation-participant-unused` | warning | A relation predicate never uses one of its named participants (§2.5.2) | Name the participant. Explain that the relation then holds with every entity at that end, or with none. |
-| `wrong-ontology` | error | The header of a standalone document names a different ontology from the one supplied by the host (§2.5.2) | Show both names. |
-| `axioms-without-ontology` | error | A standalone document has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. |
+| `wrong-ontology` | error | The header of a document of axioms or a state names a different ontology from the one supplied by the host (§2.5.2) | Show both names. |
+| `axioms-without-ontology` | error | A document of axioms has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. |
 | `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse. Also two operands, or an argument and its predicate, that can have no value in common (§5.1) | Expected and actual type, with the expression path. For two operands, name the two types and say whether their kinds or their natures differ. |
 | `predicate-unresolved` | error | No visible predicate of the requested name and arity (§3.5) | Identify the name and expected kind. If a declaration of the other kind exists, show its argument count. |
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
@@ -3811,7 +3882,6 @@ mandatory.
 | `inclusion-holds-when-empty` | warning | `E subsets F` inside a type or relation `iff` definition where `E` may be empty (`min = 0`) and no guard establishes it, unless the definition needs the inclusion to be false (§8.4.3) | Name the left side. Say an empty set satisfies inclusion and adds candidates to the definition. Offer `some E and …` and `no E or …`, `batchSafe: false`. |
 | `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else`, an optional attribute and, within the same ontology, a mandatory step. Mark all of them `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
-| `multiplicity-on-next-line` | warning | The multiplicity of an attribute begins the next line and relation notation follows it (§5.3) | Show both readings. Offer `[1]` on the attribute, which leaves the bracket to the association, and moving the bracket up. Mark both `batchSafe: false`. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x in E` ranges over the values of an expression. |
 | `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, offer to remove the invariant. |
 | `quantifier-includes-diagonal` | hint | `all`, `no` or `one` binds two or more variables from one domain and still tests a pair of a value with itself (§6) | Name the variables. For `all`, offer `a != b implies (F)`. For `no`, offer `a != b and (F)`. Mark either `batchSafe: false`. For `one`, offer no edit and say that `(x, x)` counts. |
@@ -3820,7 +3890,7 @@ mandatory.
 | `constraint-member-repeated` | error | A `unique` or `disjoint` constraint names one member twice (§2.10.1) | Offer to remove the repetition where enough members remain. |
 | `disjoint-ends-related` | error | A `disjoint` constraint lists an end together with one that it subsets or redefines (§2.10.1) | The two ends and the path between them. |
 | `acyclic-end-required` | error | An `acyclic` constraint on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. The author chooses between a minimum of zero and dropping the constraint. |
-| `invariant-name-duplicate` | error | Two invariants of one classifier share a name across its class body and contexts, or two package or standalone top-level invariants of one ontology do (§2.10) | Both declarations. |
+| `invariant-name-duplicate` | error | Two invariants of one classifier share a name across its contexts, or two top-level invariants of one ontology do (§2.10) | Both declarations. |
 | `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4) | Explain that the equation cannot determine the order. |
 | `invalid-temporal-literal` | error | Invalid ISO 8601 value for the stated temporal type (§5.4) | Identify the type and offending literal. |
 | `membership-contradicts-definition` | error | Concrete: an asserted membership in a defined type or in a subtype of one, or a membership that a link requires at its end, disagrees with the definition (§§2.8, 2.9) | The entity, the classifier, any requiring link and the predicate's evaluated values. |
@@ -4006,15 +4076,17 @@ kind Person {
 }
 
 phase Child specializes Person
-    iff ageInYears < 18
-
 phase Adult specializes Person
-    iff ageInYears >= 18
 
 disjoint complete genset LifeStage {
     general Person
     specifics Child, Adult
 }
+```
+
+```tonto
+Child iff ageInYears < 18
+Adult iff ageInYears >= 18
 ```
 
 This is the standard shape of a phase partition given by definitions. Both predicates read one intrinsic attribute, and their comparisons are complementary.
@@ -4243,8 +4315,7 @@ option belong to the gUFO export. Keep the layer's OWL module and
 its companion SHACL shapes distinct. Generating the layer must leave
 the ontology unchanged.
 
-Use the same resolved axioms for embedded and standalone sources.
-Expand auxiliaries with their lexical bindings before translation.
+Use the resolved axioms of every document. Expand auxiliaries with their lexical bindings before translation.
 No auxiliary gets a class, property or other term in the gUFO export.
 
 **Partitioning.** Apply the [exact-one test](design-decisions/verification.md#ver-07-when-the-gufo-export-asserts-partitioning)
@@ -4477,24 +4548,18 @@ models separately from the proposed syntax.
 | `TeachingAssistant` in §2.1 with a teaching assignment, only one required supertype and no claim of membership | Outside the domain. A candidate with both supertypes and the assignment qualifies |
 | `Agent` in §2.1 | Test the functional complexes in SocialEntity. Exactly those instantiating Person or Organization qualify |
 | Root category `of functional-complexes, events` | Both natures supply candidates. A quality is outside the domain |
-| `iff` after `derivedFrom` and before a body containing an invariant | Both apply. The explicit predicate supplies the definition |
-| `iff some parent+ {}` | Closure ends the predicate. The braces delimit an empty class body |
-| `iff parent = {} {}` | Empty set operand followed by an empty class body |
+| `iff some parent+ {}` | Syntax error. Closure ends the predicate, and no axiom begins with a brace |
+| `role Worker specializes Person iff …`, `total: number = …` or an `invariant` in a `.tonto` file | Syntax error. Say that it belongs in a document of axioms (§2.5.1) |
+| A definition of a type or a relation with `=` | Syntax error. An equation defines an attribute, or an association through a named end (§2.6.1) |
 | `parent + {self}` and `parent + { p: Person \| p != self }` | Union with a set literal and with a comprehension, respectively |
-| `invariant enabled: active` followed by `(peers) [*] -- knows -- [*] Person` | `active` is the Boolean attribute. `peers` names the next relation's end |
-| A closure ending an axiom, followed by a definition head with `iff`, an equation, a constraint, a `let`, a `context` block or an attribute `name:` | Closure ends the axiom. The next one is separate |
+| A closure ending an axiom, followed by a definition head with `iff`, an equation, a constraint, a `let`, a `context` block or an individual | Closure ends the axiom. The next one is separate |
 | `ancestorCount = #parent+` followed by `childCount = #children` in `context OrganizationalUnit` | Two equations. The same for `#(parent+)` |
-| `invariant known: some parent+` followed by `(peers) [*] -- knows -- [*] Person` | Closure ends the invariant. The next member keeps its end name |
-| `age: number` followed on the next line by `[*] -- knows -- [*] Person` | `multiplicity-on-next-line`. The attribute has `[*]` and the source of `knows` has `[1]`. After `age: number [1]` the bracket begins the association |
-| The same two members with an invariant between them, or with an equation on the attribute | The bracket belongs to `knows`. No warning |
 | `some parent + others(u) iff F` in an invariant | One biconditional whose left side tests a union |
 | `context Order { invariant balanced: subtotal + shippingCost = total }` | One invariant over a sum |
-| Type or relation declaration followed directly by `= …` | Syntax error. An equation defines an attribute, or an association through a named end (§2.6.1) |
 | Attribute definition using `=` | Exact value definition with type and cardinality checks |
 | `worksFor(e, o) iff …` in §2.3 | Infer `Employee` and `Organization` from the declaration. One predicate determines both ends |
 | One employment of Ana at A and another of Bo at B | Neither (Ana, B) nor (Bo, A) follows from these witnesses |
 | Two employments of Ana at A | One pair (Ana, A), visible from each end |
-| Wrong verb on the attached definition | `relation-definition-mismatch` |
 | `supervises(x, x) iff …` | `relation-participant-repeated` |
 | `self` in an internal relation predicate | `navigation-end-unresolved` |
 | `iff e.employments.employer` as a relation predicate | `expression-type-mismatch`. A set of organizations cannot serve as a formula |
@@ -4604,7 +4669,6 @@ models separately from the proposed syntax.
 | `parent+[Retired]` and `parent[Retired]+` | The first selects among all ancestors. The second is a syntax error |
 | `loans[no dueOn]` | Syntax error. Offer `{ l in loans \| no l.dueOn }` |
 | `pets[Missing]`, `pets[worksFor]` and `pets[ownedBy]` where `ownedBy` is an auxiliary with two parameters | `predicate-unresolved` for the first two and `auxiliary-arity-mismatch` |
-| `iff some loans` followed by `[*] -- hasX -- …` in a class body | The multiplicity begins the next member |
 | `Dog(pet) and Friendly(pet)` | `operand-may-be-absent` for both. Neither application shows that the pet exists |
 | `GraduationInBrazil(graduations)` with `graduations` of multiplicity `[*]` | `operand-may-be-multivalued` even with one observed event |
 | The two quantified formulas in §5.6 with no graduations | False for `some`, true for `all` |
@@ -4671,7 +4735,7 @@ models separately from the proposed syntax.
 | `unique patient, staff` for two cases with the same patient and overlapping, unequal staff | Accepted |
 | `unique patient` on SurgicalCase, where each case has one patient | `unique-restates-multiplicity`. Offer a maximum of one at the other end, or removal of the constraint if it is there. No hint for an attribute or for several members |
 | `unique provider, provider` or `disjoint staff, staff` | `constraint-member-repeated` |
-| `unique: boolean` in a class body | An attribute |
+| `unique = …` in the context of a type with an attribute `unique: boolean` | An equation |
 | `disjoint staff, patient` with Ana in both ends of one case | `invariant-violated` naming Ana. Accept Ana on the staff of one case and the patient of another |
 | `disjoint a, b, c` with a value shared by `b` and `c` alone | `invariant-violated` |
 | `disjoint staff, leadSurgeon` where `leadSurgeon` subsets `staff` | `disjoint-ends-related` |
@@ -4679,8 +4743,8 @@ models separately from the proposed syntax.
 | `acyclic supervisor` where Ana supervises Bo and Bo supervises Ana, or Ana supervises herself | `invariant-violated` with the cycle |
 | `acyclic supervisor` with `supervisor` of multiplicity `[1]` | `acyclic-end-required` |
 | `acyclic employers` | `closure-not-repeatable` |
-| `acyclic: boolean` in a class body | An attribute |
-| `disjoint staff, patient` at package level | Syntax error. Only `disjoint genset` or `disjoint complete genset` may begin there |
+| `acyclic = …` in the context of a type with an attribute `acyclic: boolean` | An equation |
+| `disjoint staff, patient` at the top level | Syntax error. The constraint needs a context |
 | `#employers` with two employments at the same organization | Singleton containing one |
 | `units / 0` | Empty set |
 | `a-b` and `a - b` | One identifier and a subtraction or difference, respectively |
@@ -4726,7 +4790,7 @@ models separately from the proposed syntax.
 | `-shippingCost else 0`, `#items else 0`, `a else -b` | Syntax error. Offer parentheses around the unary expression |
 | `-(shippingCost else 0)`, `a else (-1)` | Accepted |
 | `(-shippingCost) else 0` with an optional `shippingCost` | `operand-may-be-absent`, since `-` needs an operand. A query warns and yields 0 without a cost |
-| `builtOn <= loan.startedOn` in `BorrowedBike` (§2.5.1) | Accepted from the condition `some loan`. In `context Bicycle`, `operand-may-be-absent` |
+| `builtOn <= loan.startedOn` in `BorrowedBike` (§8.4.3) | Accepted from the condition `some loan`. In `context Bicycle`, `operand-may-be-absent` |
 | A role with a mandatory end `employment` and the condition `employment.salary > 1000` | `operand-may-be-absent`. A candidate need not have an employment |
 | `cost / units > 3`, both mandatory | `operand-may-be-absent`, since `units` may be zero. Prefixing `units > 0 implies` is accepted |
 | `subtotal + (shippingCost else 0)` with subtotal 10 and no shipping cost | 10 |
@@ -4769,8 +4833,8 @@ models separately from the proposed syntax.
 | `powertrain = electric`, `powertrain` of an enumeration type | Bare literal resolved by the expected type |
 | `{ d: date \| … }`, `all a: Address \| …` | `binding-over-datatype` |
 | `all c: Color \| …` over an enumeration | Accepted |
-| Invariant in a class body | Holds for every instance, including subtypes' instances |
-| Package-level invariant using an unqualified member name | `navigation-end-unresolved` |
+| Invariant in a context | Holds for every instance, including subtypes' instances |
+| Top-level invariant using an unqualified member name | `navigation-end-unresolved` |
 | Two invariants of one class with one name | `invariant-name-duplicate` |
 | Two invariants of one class without a name, as in `invariant: #wheels = 3` | Accepted. A violation quotes the formula |
 | `subkind Corolla (instanceOf ElectricCarModel) specializes Car` in §2.9 | Accepted. Entails `CarModel(Corolla)` and an electric powertrain |
@@ -4890,28 +4954,27 @@ only models of individual cars in this state.
 | An orderless type tests its own membership in its defining predicate | `definition-cycle`, regardless of whether self-membership would be allowed |
 | Two orderless types properly specialize each other | Reject the specialization cycle |
 
-### 11.6 Standalone axioms, contexts and auxiliaries
+### 11.6 Axiom documents, contexts and auxiliaries
 
-Run the [two tutorial forms](relational-tutorial.md#the-same-axioms-standalone)
-as alternatives on the same structural model. Compare resolved targets,
+Run the [tutorial](relational-tutorial.md) with its axioms in one document
+and divided between two. Compare resolved targets,
 inferred types, dependencies, populations, violations and exported
 axioms. Allow the source locations to differ.
 
 | Test | Expected result |
 |---|---|
 | The same `Adult iff ageInYears >= 18` given a phase or a subkind and a mutable age | The subkind gives `rigid-definition-reads-mutable` in every host |
-| Standalone `Worker iff some (employments + contracts)` in §7.6 | Search people, resolve the two ends on `Worker`, and read the asserted links before checking endpoints |
-| The tutorial roles `MultiBikeBorrower` and `StyleOnLoan` defined in a separate document | Both definitions supply a relational condition. Omit `role-without-relator` in both cases |
+| `Worker iff some (employments + contracts)` in §7.6 | Search people, resolve the two ends on `Worker`, and read the asserted links before checking endpoints |
+| The tutorial roles `MultiBikeBorrower` and `StyleOnLoan` defined in a document of axioms | Both definitions supply a relational condition. Omit `role-without-relator` in both cases |
 | Two same-typed mediations with no shared order in a graphical editor | Moving their symbols leaves `material-cardinality-ambiguous` unchanged. An explicit definition can select the roles |
 | `context Order { total = subtotal + shippingCost }` | Same definition as §2.4. Read its value with `o.total` |
 | `total(o) = o.subtotal + o.shippingCost` or `Order.total(o) = …` | Syntax error even with a unique owner. Use `context Order` |
-| `total = subtotal + shippingCost` at top level | Syntax error. An attribute equation needs a context |
+| `total = subtotal + shippingCost` at the top level | Syntax error. An equation needs a context |
 | Two classifiers declare `total` | `context Order` selects the declaration on Order |
 | Two classes each declare a relation `has`, and `has(a, b) iff …` | `definition-target-ambiguous`. Offer both qualified heads |
 | `invariant(x, y) iff …` and `invariant = …` for a relation and an end of that name | Syntax errors. Accept `Employee.invariant(x, y) iff …` |
 | `age` in an equation in `context Person` and `Person.age` in a value expression | Resolve the former on the owner and navigate the classifier entity in the latter |
 | `context Relay { runners = legs.runner }` in place of the predicate in §7.8 | Same pairs, inverse navigation, dependencies, bounds and diagnostics |
-| `runners = legs.runner` in the body of `event Relay` | Same definition as in `context Relay` |
 | `context Person { runners = … }` in §7.8 | `definition-target-unresolved`. Relay owns the end. Offer `context Relay` |
 | Equations for both ends of `ranIn`, or one equation and a predicate | `definition-duplicate` with both locations |
 | `Team` specializes `Group` and both own an end `members` | `context Team` defines `Team.members`. `Group.members` is unaffected |
@@ -4937,9 +5000,13 @@ axioms. Allow the source locations to differ.
 | A name declared by two packages of the ontology | Ambiguous until qualified by its package |
 | Explicit participant types in a structural definition head | Syntax error. Infer them from the declaration. Require types in parameterized `let` declarations |
 | Unknown target, even with a well-typed body | `definition-target-unresolved`. No vocabulary is created |
-| Embedded and standalone definitions of one element, even in different documents | `definition-duplicate` with both locations |
+| `role Worker specializes Person` or `relation Person -- knows -- Person` in a document of axioms | Syntax error. Say that it belongs in the ontology |
+| `individual Ana instanceOf Person` in one document of axioms, and `Ana` in another or in a state | One person. A second declaration gives `duplicate-name` with both locations |
+| An axiom names an individual that only the state declares | `navigation-end-unresolved` or `unresolved-reference` |
+| `MountainBike.terrain = "trails"` among the axioms and `"roads"` in a state | `exact-set-mismatch` |
+| Two definitions of one element, even in different documents | `definition-duplicate` with both locations |
 | Explicit definitions on both sides of `inverseOf` | `definition-duplicate` after orientation is resolved |
-| One standalone explicit definition beside an elaborating `derivedFrom` | Check the ground, use the explicit predicate once |
+| One explicit definition beside an elaborating `derivedFrom` | Check the ground, use the explicit predicate once |
 | A local definition targeting an imported classifier, relation or attribute | `definition-not-owned`, including through aliases or a local inverse |
 | A local invariant or auxiliary reading an imported definition | Accepted. The imported meaning is unchanged |
 | A top-level auxiliary used before its declaration | Accepted in that document. The binding is invisible in a sibling document or importing ontology |
@@ -5001,19 +5068,20 @@ independently. Require the same static decision with an empty state.
 
 ## 12. Implementation roadmap
 
-Use two entry points for embedded and standalone axioms over shared
-grammar fragments and a single semantic model (§1.4). Share the
-expression grammar with state facts and queries. Keep source locations
+Give axioms and states a grammar each, beside Tonto's, over a single
+semantic model (§1.4). Share the expression grammar between the axioms,
+the facts of a state and queries. Keep source locations
 through resolution and substitution.
 An adapter supplies structural declarations to the same Tonto checks
 whether the author works in a text editor or a graphical modeler.
 
-1. Extend the [entry grammar and fragments](../packages/language/src/grammar/)
-   and regenerate the AST. Parse embedded and standalone inputs. Test
+1. Write the grammars of axioms and states, with shared fragments for
+   names, literals and expressions. Leave the
+   [grammar of Tonto](../packages/language/src/grammar/) as it is. Test
    document headers, untyped relation heads, typed auxiliary parameters, argument lists,
    lexical scope, context blocks, participant scope,
-   keyword positions, adjacent declarations, `iff` before a body,
-   grouping, closure, filters beside multiplicities, bindings over a path and of several variables,
+   keyword positions, adjacent axioms,
+   grouping, closure, filters, bindings over a path and of several variables,
    quantifiers as last operands, defaults, biconditionals, constraints on
    ends and attributes, unary minus, set and temporal literals, migration and
    `instanceOf` lists.
@@ -5027,8 +5095,8 @@ whether the author works in a text editor or a graphical modeler.
    and test remaining cycles, candidate evidence, inherited paths,
    flags and phase partitions.
 4. Build the state evaluator and compare computed extensions and
-   violations against §11, including multi-level cases and equivalent
-   embedded and standalone forms (§§11.5–11.6), and the defined
+   violations against §11, including multi-level cases, contexts and
+   auxiliaries (§§11.5–11.6), and the defined
    associations, covering redefinitions and endpoint cases in §§11.7–11.8.
    Include the [classification and enumeration cases](instances-extension.md#62-classification-and-enumeration).
    The [Datalog examples](datalog-semantics.md) exercise individual
@@ -5049,7 +5117,8 @@ sections apply until these questions are resolved.
 |---|---|
 | Explicit possibilities (deferred) | How should [`possibility`](ontological-commitments.md#deferred-extension) fit future history and transition axioms? [VER-10](design-decisions/verification.md#ver-10-top-level-possibility-commitments) limits the proposed form to closed formulas at the top level. |
 | Inferring change constraints | Which further proofs of `const` or `addOnly` can a checker recognize for filtered paths and changing candidate domains (§§2.11, 8.7)? Consider [withdrawal of approval](cambridge-properties.md). |
-| Standalone documents | How should a host persist the association with a structural model? A document can name its ontology in a header (§2.5.2). The VS Code preview uses `.axioms` and explicit folder settings. A portable convention for discovery and any imports made by the document itself remain open. |
+| Documents of axioms | How should a host persist the association with a structural model? A document can name its ontology in a header (§2.5.2). The VS Code preview uses explicit folder settings. A portable convention for discovery and any imports made by the document itself remain open. |
+| Individuals in a `.tonto` file (deferred) | Should an ontology also be able to name individuals (§2.5.1)? Permanent individuals and facts belong in a document of axioms for now. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Intended anti-pattern situations | How should an author record that a situation reported by an anti-pattern check is intended (§2.10.1)? |

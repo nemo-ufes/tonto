@@ -39,10 +39,10 @@ function project(source: string): string {
 
 describe('the command-line interface', () => {
     test('evaluate reads separate inputs and distinguishes false, invalid data and usage errors', async () => {
-        const dir = project('ontology people\nkind Person\nindividual Ana instanceOf Person');
-        const ontology = join(dir, 'model.tonto'), state = join(dir, 'S.state'), axioms = join(dir, 'rules.txt');
+        const dir = project('ontology people\nkind Person');
+        const ontology = join(dir, 'model.tonto'), state = join(dir, 'S.state'), axioms = join(dir, 'rules.axioms');
         writeFileSync(state, 'state S of people {}');
-        writeFileSync(axioms, 'invariant populated: some Person.instances');
+        writeFileSync(axioms, 'invariant populated: some Person.instances\nindividual Ana instanceOf Person');
         const args = ['evaluate', ontology, state, '--axioms=' + axioms];
         const result = await tonto(...args, '--query=no Person.instances', '--query=Person.instances', '--json');
         expect(result.code).toBe(0);
@@ -52,6 +52,7 @@ describe('the command-line interface', () => {
         ] });
         expect((await tonto(...args)).out).toBe('State valid.\n');
         expect((await tonto(...args, '--bad-option')).code).toBe(2);
+        expect(await tonto('evaluate', axioms, state)).toEqual({ code: 2, out: '', err: `tonto: expected the ontology in a .tonto file, found ${axioms}\n` });
         const more = join(dir, 'more.axioms');
         writeFileSync(more, 'invariant alone: #Person.instances = 1\n\ninvariant populated: some Person.instances');
         const repeated = await tonto(...args, '--axioms=' + more);
@@ -68,9 +69,9 @@ describe('the command-line interface', () => {
         expect(invalid.out).toBe('');
     });
 
-    test('evaluate keeps the preview suffixes and uses the entry file for bundles and imports', async () => {
+    test('evaluate reads the three formats and uses the entry file for bundles and imports', async () => {
         const fleet = join(import.meta.dirname, '../../..', 'docs/examples/fleet');
-        const example = await tonto('evaluate', join(fleet, 'fleet.ontology'), join(fleet, 'S1.state'), '--query=Ana.bikes');
+        const example = await tonto('evaluate', join(fleet, 'fleet.tonto'), join(fleet, 'S1.state'), '--axioms=' + join(fleet, 'fleet.axioms'), '--query=Ana.bikes');
         expect(example).toEqual({ code: 0, out: 'Ana.bikes = {bike17}\n', err: '' });
 
         const dir = project('ontology fleet bundles vehicles from <vehicles.tonto>\nimport people from <registry.tonto>');
@@ -571,8 +572,7 @@ describe('the command-line interface', () => {
     });
 
     test('batch repair preserves approval withdrawal and an accumulating citation history', async () => {
-        const exam = readFileSync(new URL('../../../docs/examples/settlement/examinations.ontology', import.meta.url), 'utf8')
-            .replace(/^\s+iff approved = true/m, '');
+        const exam = readFileSync(new URL('../../../docs/examples/settlement/examinations.tonto', import.meta.url), 'utf8');
         const directory = project(exam + '\nkind Paper\nabstractum Theorem\n'
             + 'relation Paper (addOnly citations) [*] -- cites -- [*] Theorem\n');
         const file = join(directory, 'model.tonto');

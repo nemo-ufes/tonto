@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { evaluateState } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const model = `ontology work
 category Agent of functional-complexes

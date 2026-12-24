@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { evaluateState } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 describe('restricted instantiation (relational §§3.1.2 and 11.5)', () => {
     const ontology = `ontology cars

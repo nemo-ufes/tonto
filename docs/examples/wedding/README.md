@@ -3,7 +3,7 @@
 Two weddings, W and X, end in the same transition. The couple in W
 makes a vow in that transition. There is no vow in X.
 
-The [ontology](wedding.ontology) allows a wedding to start with no
+The [ontology](wedding.tonto) allows a wedding to start with no
 vows. Each vow belongs to one wedding.
 
 ```tonto
@@ -19,7 +19,7 @@ questions at two positions in [the simulator history](history.json).
 
 ```sh
 for n in 2 3; do
-  node packages/language/bin/tonto.js evaluate docs/examples/wedding/wedding.ontology docs/examples/wedding/history.json \
+  node packages/language/bin/tonto.js evaluate docs/examples/wedding/wedding.tonto docs/examples/wedding/history.json \
     --at="$n" --query=Wedding.instances --query='weds(Ann, W)' \
     --query=W.vows --query=X.vows --query=v.ceremony
 done

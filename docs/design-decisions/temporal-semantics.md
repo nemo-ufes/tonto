@@ -50,7 +50,7 @@ Interpreting every assertion as an invariant would keep the loan
 in force indefinitely. Treating the opening population as a set of
 births would invent earlier facts.
 
-**Consequence.** Preserve the ontology's assertions in a standalone
+**Consequence.** The facts in a document of axioms hold in a standalone
 state. A history needs additional scope information. Correcting a
 recorded birth date changes the account without causing a new birth.
 

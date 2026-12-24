@@ -1,14 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
 import { Slot } from '../src/state/schema.js';
-import { evaluateState } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const spec = readFileSync(new URL('../../../docs/instances-extension.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const examples = [...spec.matchAll(/```tonto\n([\s\S]*?)```/g)].map(m => m[1]);
+/** An example of the specification. An ontology comes with its axioms, without their header. */
 function example(head: string): string {
     const source = examples.find(block => block.startsWith(head));
     if (!source) throw new Error('Missing example ' + head);
-    return source;
+    const name = /^ontology (\w+)\n/.exec(source)?.[1];
+    const header = new RegExp(`^axioms \\w+ of ${name}\\n`);
+    return source + (examples.find(block => header.test(block))?.replace(header, '') ?? '');
 }
 
 async function answers(ontology: string, state: string, ...queries: string[]) {

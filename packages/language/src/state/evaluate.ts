@@ -22,7 +22,7 @@ export interface AxiomDocument {
 
 export interface StateRequest {
     ontology: string;
-    /** The ontology file for resolving bundles, imports and workspace mappings. */
+    /** The `.tonto` file for resolving bundles, imports and workspace mappings. */
     ontologyPath?: string;
     state: string;
     /** A single anonymous document, or separately scoped documents with diagnostic labels. */
@@ -85,7 +85,7 @@ export interface ExpressionScope {
 /** Ask the static checker about an expression before it resolves the word
  * at the cursor. A missing word or a type error later in the file must
  * not discard the receiver and bindings already established here. */
-export function expressionScope(model: Vocabulary, input: Input, cursor: Location): ExpressionScope | undefined {
+export function expressionScope(model: Vocabulary, input: Input, others: Input[], cursor: Location): ExpressionScope | undefined {
     let result: ExpressionScope | undefined;
     try {
         const here = (at: Location) => at.line === cursor.line && at.column === cursor.column;
@@ -95,8 +95,9 @@ export function expressionScope(model: Vocabulary, input: Input, cursor: Locatio
         // prevent inspection of another. Retain all definitions and facts.
         const definitions = input.definitions.filter(d => d.kind !== 'invariant' || contains(d.body));
         const quiet = () => {};
-        const schema = new Schema(model, emptyInput(), emptyInput(), [{ ...input, definitions }], quiet);
-        const population = new Population(schema, input.facts);
+        const named = others.map(({ individuals, facts }) => ({ ...emptyInput(), individuals, facts }));
+        const schema = new Schema(model, emptyInput(), [{ ...input, definitions }, ...named], quiet);
+        const population = new Population(schema, [input, ...others].flatMap(d => d.facts));
         // The definition of a rigid type may read nothing that can change,
         // so do not propose what would be refused there.
         const analysis = new Analysis(schema);
@@ -899,41 +900,38 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         return result;
     };
     try {
-        const ontology = linked ? { ...emptyInput(), structure: request.ontology } : parseInput('ontology', request.ontology);
+        const { ontology, ontologyPath: path } = request;
         // Link before adding state headers. A local type cannot repair the ontology.
-        const path = linked || ontology.modular ? request.ontologyPath : undefined;
         let vocabulary = linked ?? await link(ontology, path);
-        ontology.ontology = vocabulary.root.name;
-        const { qualifications } = vocabulary;
+        const { qualifications, root: { name } } = vocabulary;
         const documents = typeof request.axioms === 'string' ? [{ source: 'axioms', text: request.axioms }] : request.axioms ?? [];
         const axioms = documents.map(({ source, text }, i) => {
             // A file named "state" must not get the state's visibility.
             const label = `axioms ${i + 1}`;
             files.set(label, source);
             const input = parseInput('axioms', text, label, qualifications);
-            if (input.header && input.ontology !== ontology.ontology) {
-                fail(input.header, 'wrong-ontology', `Expected axioms of ${ontology.ontology}, found axioms of ${input.ontology}.`);
+            if (input.header && input.ontology !== name) {
+                fail(input.header, 'wrong-ontology', `Expected axioms of ${name}, found axioms of ${input.ontology}.`);
             }
             return input;
         });
         const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications)
             : 'history' in request ? historyDeclarations(vocabulary, request.history, request.position) : emptyInput();
-        if ('state' in request && state.ontology !== ontology.ontology) {
-            fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${ontology.ontology}.`);
+        if ('state' in request && state.ontology !== name) {
+            fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${name}.`);
         }
         if (state.classifiers.length) {
             vocabulary = await link(ontology, path, { base: vocabulary, state });
         }
-        for (const w of ontology.warnings) notices.add('warning', w, w.code, w.message);
-        const schema = new Schema(vocabulary, ontology, state, axioms, notices.add);
+        const schema = new Schema(vocabulary, state, axioms, notices.add);
         schema.checkBases();
         for (const w of unusedParticipants(schema)) notices.add('warning', w, w.code, w.message);
         const plans = endpointPlans(schema);
         const analysis = new Analysis(schema);
         const errors = [Checks, Partitions].flatMap(Check => new Check(schema, analysis, notices.add).errors);
         if (errors.length) return finish(errors);
-        const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history) : undefined;
-        const facts = [...ontology.facts, ...axioms.flatMap(a => a.facts), ...state.facts];
+        const history = 'history' in request ? new Timeline(schema, name, request.history) : undefined;
+        const facts = [...axioms, state].flatMap(d => d.facts);
         const last = 'position' in request ? request.position : 0;
         let evaluator!: Evaluator;
         for (let i = 0; i <= last; i++) {

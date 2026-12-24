@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { evaluateHistory, evaluateState, type StateRequest } from '../src/index.js';
+import type { StateRequest } from '../src/index.js';
+import { evaluateHistory, evaluateState, example, read } from './documents.js';
 
-const read = (path: string) => readFileSync(new URL('../../../docs/examples/' + path, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const code = async (request: StateRequest) => (await evaluateState(request)).diagnostics[0]?.code;
 
 function without(model: string, ...definitions: RegExp[]): string {
@@ -13,7 +12,7 @@ function without(model: string, ...definitions: RegExp[]): string {
 }
 
 describe('defining an association through an end (relational-extension §2.6.1)', () => {
-    const fleet = read('fleet/fleet.ontology');
+    const fleet = example('fleet/fleet');
     const ontology = without(fleet, /@material (?=relation)/, /derivedFrom Loan/);
     const state = read('fleet/S1.state');
     const queries = ['Ana.bikes', 'Bo.bikes', 'bike17.borrower', 'borrows(Ana, bike17)', 'borrows(Bo, bike17)'];
@@ -23,13 +22,6 @@ describe('defining an association through an end (relational-extension §2.6.1)'
         // The end at the other side defines the same pairs.
         'context Bicycle { borrower = loan.borrower }'])('%s', async axioms => {
         const { answers, diagnostics } = await evaluateState({ ontology, state, axioms, queries });
-        expect(diagnostics).toEqual([]);
-        expect(answers.map(a => a.result)).toEqual(expected);
-    });
-
-    test('an equation in the body of the class', async () => {
-        const model = ontology.replace('kind Person', 'kind Person { bikes = loans.bike }');
-        const { answers, diagnostics } = await evaluateState({ ontology: model, state, queries });
         expect(diagnostics).toEqual([]);
         expect(answers.map(a => a.result)).toEqual(expected);
     });
@@ -70,7 +62,7 @@ describe('defining an association through an end (relational-extension §2.6.1)'
     });
 
     test('the runners of a relay, over a history', async () => {
-        const model = read('relay/relay.ontology');
+        const model = example('relay/relay');
         const axioms = 'context Relay { runners = legs.runner }';
         const history = JSON.parse(read('relay/history.json'));
         const ask = ['Relay.instances.runners', 'RelayRunner.instances'];
@@ -85,7 +77,7 @@ describe('defining an association through an end (relational-extension §2.6.1)'
     test('computed mediations whose endpoint is a defined role', async () => {
         const sale = read('exchange/Sale.state');
         const ask = ['goods.pairPartners', 'sale.agreementPartners', 'sale.partners', 'Ana.mediatedBy', 'AgreementPartner.instances'];
-        const model = read('exchange/exchange.ontology').replace('some (positionsHeld + positionsOwedTo)', 'some mediatedBy');
+        const model = example('exchange/exchange').replace('some (positionsHeld + positionsOwedTo)', 'some mediatedBy');
         const equations = without(model, /mediatesInPair\(pair, partner\) iff[^)]*\)/, /mediatesInAgreement\(agreement, partner\) iff\n.*/);
         const axioms = `context EconomicPositionPair {
     pairPartners = commitment.bearer + commitment.counterparty + claim.bearer + claim.counterparty

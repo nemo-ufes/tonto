@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { evaluateState, type StateRequest } from '../src/index.js';
+import type { StateRequest } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const run = async (request: StateRequest) => {
     const { diagnostics, answers } = await evaluateState(request);
@@ -124,8 +125,6 @@ historicalRole Alumnus specializes Person derivedFrom Person.graduatedIn
     test('it cannot admit anyone else', async () => {
         const { diagnostics } = await run({ ontology, state, axioms: 'Alumnus iff awards > 0' });
         expect(diagnostics).toMatchObject([{ source: 'axioms', line: 1, code: 'definition-exceeds-ground', message: 'Alumnus(Cy) has no founding Graduation.' }]);
-        const embedded = ontology.replace('derivedFrom Person.graduatedIn', 'derivedFrom Person.graduatedIn iff awards > 0');
-        expect((await run({ ontology: embedded, state })).diagnostics.map(d => d.code)).toEqual(['definition-exceeds-ground']);
     });
 
     test('two predicates are too many', async () => {

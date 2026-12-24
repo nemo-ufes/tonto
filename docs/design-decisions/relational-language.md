@@ -17,8 +17,7 @@ term to compute.
 
 **Reason.** Consider a person with a loan who is outside Borrower.
 An invariant on borrowers alone never examines that person.
-`role Borrower specializes Person iff some loans` does. Conversely,
-an assertion of Borrower in an open ontology entails a loan.
+`Borrower iff some loans` does. Conversely, an assertion of Borrower in an open ontology entails a loan.
 
 **Consequence.** Evaluate the predicate on eligible candidates, including
 people whose membership is still to be determined. A class invariant
@@ -40,7 +39,7 @@ in `borrows(p: Person, b: Bicycle)`?
 adds a form for relations given by a single path, and [REL-25](#rel-25-a-type-definition-has-no-parameter)
 removes the parameter from the definition of a type. The structural declaration
 supplies the parameter types in source-to-target order. Both names are
-explicit even inside a class. The predicate has no implicit `self`.
+explicit. The predicate has no implicit `self`.
 
 **Reason.** Two independent tests for a person having a loan and a
 bicycle being on loan can join the wrong person to the wrong bicycle.
@@ -56,29 +55,30 @@ Check multiplicities on the loans as well as on the derived relation.
 
 ## REL-03 Full Tonto semantics in every host
 
-**Accepted**
+**Accepted** · Amended by [REL-43](#rel-43-axioms-and-states-have-formats-of-their-own).
 
 **Question.** Could a standalone formula language work from a list of
 names and signatures? That would let a graphical modeler parse a
 predicate while losing the reason it may be illegal.
 
-**Decision.** Support the full axiom language both embedded and
-standalone. A host supplies the structural ontology, scopes, declaration
-identities and semantic information. Standalone definitions target
-existing vocabulary. Resolve ownership and duplicates across documents.
+**Decision.** Support the full axiom language in every host. A host
+supplies the structural ontology, scopes, declaration identities and
+semantic information. Axioms target existing vocabulary. Resolve
+ownership and duplicates across documents. We first allowed axioms
+inside the ontology's declarations too. REL-43 withdrew that form.
 
 **Reason.** The same comparison of a mutable age with 18 can define a
 phase but conflicts with the rigidity of a subkind. A signature alone
 cannot explain the difference. A graphical layout also cannot settle
 which of two same-typed mediations supplies the source.
 
-**Consequence.** Compare equivalent embedded and standalone examples
-for both results and diagnostics. Imports keep their definitions. A
+**Consequence.** Every host gives the same results and diagnostics for
+the same ontology and axioms. Imports keep their definitions. A
 host can associate an ontology, axiomatizations, a state and queries
 independently. File discovery and a particular editor or playground
 remain separate choices.
 
-[Host model](../relational-extension.md#14-the-host-model) · [Ownership](../relational-extension.md#254-ownership-and-uniqueness) · [Equivalence tests](../relational-extension.md#116-standalone-axioms-contexts-and-auxiliaries)
+[Host model](../relational-extension.md#14-the-host-model) · [Ownership](../relational-extension.md#254-ownership-and-uniqueness) · [Tests](../relational-extension.md#116-axiom-documents-contexts-and-auxiliaries)
 
 ## REL-04 A dot can name a declaration or navigate from a type
 
@@ -430,7 +430,7 @@ ontological definitions for refinement remains open.
 with a function-style head such as `bikeCount(borrower) = #borrower.bikes`?
 
 **Decision.** Use `context Borrower { bikeCount = #bikes }` as the
-only standalone form, even for one attribute. The context names the
+only form, even for one attribute. The context names the
 declaring classifier and binds `self` to each instance in turn.
 
 **Reason.** The context selects the owner even when several classifiers
@@ -444,7 +444,7 @@ later removed them from type definitions. A fact about a
 single owner still uses navigation. The evaluator preview rejects the
 retired form and shows the equation to write in a context.
 
-[REL-04](#rel-04-a-dot-can-name-a-declaration-or-navigate-from-a-type) · [Grammar](../relational-extension.md#252-standalone-forms) · [Tutorial](../relational-tutorial.md#the-same-axioms-standalone)
+[REL-04](#rel-04-a-dot-can-name-a-declaration-or-navigate-from-a-type) · [Grammar](../relational-extension.md#252-documents-of-axioms) · [Tutorial](../relational-tutorial.md#who-is-self)
 
 ## REL-19 Exactly one
 
@@ -566,7 +566,7 @@ shows, and gives the hint `unique-restates-multiplicity`.
 
 **Accepted** · Extends [REL-02](#rel-02-a-relation-definition-binds-both-participants).
 See [REL-32](#rel-32-standalone-relation-predicates-go-at-the-top-level)
-for placement in a standalone document.
+for the placement of a predicate.
 
 **Question.** A runner in a relay is whoever ran one of its legs. Must
 the author bind both participants to say so?
@@ -592,8 +592,8 @@ class that owns the end can define it, so a subclass that inherits
 `members` cannot redefine it by accident. Ownership of the definition
 follows the association, which lets an ontology define an end it adds to
 an imported class. The value must already have the type at the end. A
-predicate would drop other pairs silently. The evaluator preview accepts
-the equation in a context and in the body of the class.
+predicate would drop other pairs silently. The evaluator preview applies
+this rule.
 
 [Ends](../relational-extension.md#261-defining-an-association-through-an-end) · [Association identity](../relational-extension.md#26-association-identity-and-navigation) · [REL-18](#rel-18-standalone-attribute-equations-require-a-context)
 
@@ -627,28 +627,25 @@ rule.
 
 **Accepted** · Amends [REL-02](#rel-02-a-relation-definition-binds-both-participants).
 
-**Question.** A role written with its declaration reads
-`role Worker specializes Person iff some employments`. The standalone
-form was `Worker(p) iff some p.employments`. Should they differ?
+**Question.** The definition of a type was written
+`Worker(p) iff some p.employments`, like that of a relation. Does it
+need the parameter?
 
 **Decision.** Write `Worker iff some employments`. The candidate is
-`self` in both forms. Drop the form with a parameter.
+`self`. Drop the form with a parameter.
 
-**Reason.** An author who moves a definition out of the model should not
-have to rewrite it. A type definition concerns one entity at a time,
+**Reason.** A type definition concerns one entity at a time,
 like a context, so a bare name can only belong to that entity. A
 relation has two participants and neither has a claim to `self`.
 Parentheses in a head now always mean a relation. We kept the definition
 outside `context Worker`, because a context ranges over the workers and
 the definition says who they are.
 
-**Consequence.** Both forms have the same static type for the candidate
-and give the same diagnostics. A participant in a relation head cannot
-take the name of a classifier or an individual. `worksFor(Ana, Acme) iff
+**Consequence.** A participant in a relation head cannot take the name of a classifier or an individual. `worksFor(Ana, Acme) iff
 …` would otherwise look like a fact and define every pair. The evaluator
 preview rejects the retired form and shows the new one.
 
-[Standalone forms](../relational-extension.md#252-standalone-forms) · [Candidate domain](../relational-extension.md#21-necessary-and-sufficient-conditions-for-instantiation) · [REL-18](#rel-18-standalone-attribute-equations-require-a-context)
+[Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Candidate domain](../relational-extension.md#21-necessary-and-sufficient-conditions-for-instantiation) · [REL-18](#rel-18-standalone-attribute-equations-require-a-context)
 
 ## REL-26 A header names the ontology
 
@@ -670,11 +667,12 @@ the ontology rather than to a package, and the names of all its packages
 are what its axioms are about.
 
 **Consequence.** A header that disagrees with the host is an error. The
-document's name adds no vocabulary. How a host finds these files, their
-extension and imports of their own remain open. The evaluator preview
+document's name adds no vocabulary. [REL-43](#rel-43-axioms-and-states-have-formats-of-their-own)
+gives these files the extension `.axioms`. How a host finds them, and
+imports of their own, remain open. The evaluator preview
 reads the header and checks the ontology.
 
-[Standalone forms](../relational-extension.md#252-standalone-forms) · [Host model](../relational-extension.md#14-the-host-model) · [Open questions](../relational-extension.md#13-open-questions)
+[Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Host model](../relational-extension.md#14-the-host-model) · [Open questions](../relational-extension.md#13-open-questions)
 
 ## REL-27 Several variables and fewer parentheses
 
@@ -902,7 +900,7 @@ its inverse navigation. Choose one explicit definition per association.
 The placement rule concerns definitions. A formula inside a context
 can still apply a relation predicate.
 
-[REL-23](#rel-23-defining-a-relation-through-an-end) · [Standalone forms](../relational-extension.md#252-standalone-forms) · [Contexts](../relational-extension.md#253-contexts)
+[REL-23](#rel-23-defining-a-relation-through-an-end) · [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Contexts](../relational-extension.md#253-contexts)
 
 ## REL-33 Filters in brackets
 
@@ -928,7 +926,7 @@ We considered these alternatives.
   `instanceOf` would only repeat what the name already says.
 - `pets & Dog` is ambiguous, because a type is also an individual that can
   belong to a set.
-- `pets{Dog}` could begin a class body.
+- `pets{Dog}` puts the braces of sets and comprehensions to a second use.
 - `loans[no dueOn]` would make a bare name belong to the loan. Everywhere
   else it belongs to `self`
   ([REL-28](#rel-28-a-bare-name-in-a-context-is-a-member-first)).
@@ -1025,11 +1023,10 @@ line break decide would change what existing models mean.
 
 **Consequence.** `age: number [1]` gives the bracket to the association.
 Moving the bracket up confirms the other reading. The author chooses,
-since either may be meant. An equation or an invariant between the two
-members already separates them. The evaluator preview gives the warning.
-The validator does not give it yet.
+since either may be meant. `tonto check` gives the warning
+`multiplicity-on-next-line` with both repairs, and so does the editor.
 
-[Boundaries](../relational-extension.md#53-postfix-and-infix--and-) · [Filters](#rel-33-filters-in-brackets)
+[Filters](#rel-33-filters-in-brackets)
 
 ## REL-38 Absence satisfies an inequality
 
@@ -1210,3 +1207,43 @@ without a change of meaning. A model that writes the declaration with
 mediations still matters, and still needs one file.
 
 [Material relation from a relator](../relational-extension.md#271-material-relation-from-a-relator)
+
+## REL-43 Axioms and states have formats of their own
+
+**Accepted** · Amends [REL-03](#rel-03-full-tonto-semantics-in-every-host).
+
+**Question.** An earlier draft let a role carry its condition, and a
+class its equations and invariants. The same file could also name
+individuals and state facts about them. Should a `.tonto` file admit all
+of this?
+
+**Decision.** No. Keep three formats.
+
+- A `.tonto` file declares the types, relations and attributes, and how
+  they are structured.
+- An `.axioms` document holds definitions, invariants, constraints and
+  auxiliaries, together with the individuals and facts that belong to
+  every state.
+- A `.state` document holds one population.
+
+**Reason.** Tonto keeps the grammar and the keywords it has. A tool that
+draws or exports an ontology can read every `.tonto` file without knowing
+about axioms, and one ontology can serve several sets of axioms. The
+embedded form also gave each definition two spellings, one beside the
+declaration and one apart from it. It needed rules to tell where an axiom
+stops and the next declaration begins.
+
+The condition of a role is no longer next to its declaration. The header of
+[REL-26](#rel-26-a-header-names-the-ontology) says which ontology a
+document is about, so an editor can connect the two.
+
+**Consequence.** An axiom in a `.tonto` file is an error that says where
+it belongs. So is a declaration in a document of axioms.
+`subkind MountainBike (instanceOf BikeStyle)` stays in the ontology,
+since the declaration itself says what the type instantiates.
+`MountainBike.terrain = "trails"` goes in a document of axioms. Naming
+individuals in a `.tonto` file is
+[left for later](../relational-extension.md#13-open-questions). The
+evaluator preview reads the three formats.
+
+[Three formats](../relational-extension.md#251-three-formats) · [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [The fleet](../instances-extension.md#1-a-fleet-and-one-of-its-states)

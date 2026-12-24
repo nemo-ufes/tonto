@@ -71,7 +71,7 @@ export class Population {
                 if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return true;
                 const slot = schema.member(f.at, types, f.member);
                 const values = f.values.map(v => schema.value(f.at, f.entity, slot, v));
-                if (history && (slot.relation || (f.at.source === 'ontology' && !slot.constant))) {
+                if (history && (slot.relation || (f.at.source.startsWith('axioms') && !slot.constant))) {
                     fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
                 }
                 if (slot.ordered && f.sequence) {

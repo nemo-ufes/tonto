@@ -51,7 +51,8 @@ axioms inventory of fleet
 context Bicycle { unique serial }
 ```
 
-The editor can check this file on its own. Try changing `serial` to
+The two files are [separate formats](relational-extension.md#251-three-formats).
+The editor can check the second on its own. Try changing `serial` to
 `serialNumber`. The reference fails even before a bicycle has been
 declared. Restore `serial` and use **Go to Definition** to find its
 declaration. Completion and hover also use the workspace model.
@@ -97,7 +98,10 @@ The command writes the following VS Code setting.
 ```
 
 Paths are relative to the folder. Selected files are checked together,
-including duplicate definitions. Each file keeps its own `let` bindings.
+including duplicate definitions. An
+[individual declared in one](relational-extension.md#252-documents-of-axioms)
+is offered by completion in the others and in the states. Each file keeps
+its own `let` bindings.
 An unselected axiom file with a header is checked on its own. A selected
 file can omit its header. If present, the header must agree with the
 selection. The ontology name must identify one authored ontology in the

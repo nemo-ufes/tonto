@@ -1,13 +1,13 @@
 # What must an ontology leave possible?
 
 Can a person borrow two bicycles at once? Consider the
-[fleet](examples/fleet/fleet.ontology). Each bicycle has at most one
+[fleet](examples/fleet/fleet.tonto). Each bicycle has at most one
 current loan. A person can have several.
 
 ## An invariant or a conjecture?
 
-To limit each person to one bicycle, add an invariant to the ontology.
-Both forms below impose the same limit. Choose one.
+To limit each person to one bicycle, add an invariant to the
+ontology's [axioms](examples/fleet/fleet.axioms). Both forms below impose the same limit. Choose one.
 
 ```tonto
 invariant: all person: Person | #person.bikes <= 1

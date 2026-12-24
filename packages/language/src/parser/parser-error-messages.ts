@@ -1,4 +1,4 @@
-import { LangiumParserErrorMessageProvider } from 'langium';
+import { DefaultLexerErrorMessageProvider, LangiumParserErrorMessageProvider } from 'langium';
 import type { IToken, TokenType } from 'chevrotain';
 
 /**
@@ -24,6 +24,15 @@ export class TontoParserErrorMessageProvider extends LangiumParserErrorMessagePr
     /** One token expected: said in the same words, `token of type '}'` being Chevrotain's. */
     override buildMismatchTokenMessage(options: { expected: TokenType; actual: IToken }): string {
         return expecting([[options.expected]], options.actual);
+    }
+}
+
+/** Equations and comparisons use a character that Tonto does not have. */
+export class TontoLexerErrorMessageProvider extends DefaultLexerErrorMessageProvider {
+    override buildUnexpectedCharactersMessage(text: string, offset: number, length: number, line?: number, column?: number): string {
+        const comparison = /^!?=/.exec(text.slice(offset, offset + 2))?.[0];
+        return comparison ? `Unexpected \`${comparison}\`. Write equations and conditions in an .axioms document, as in "context Order { total = … }".`
+            : super.buildUnexpectedCharactersMessage(text, offset, length, line, column);
     }
 }
 

@@ -447,8 +447,8 @@ trace above tests the old hypothesis only.
 I recommend a small TypeScript evaluator for complete states and
 independent solver examples as reference tests. Keep the solvers
 optional. Use the [same resolved declarations](relational-extension.md#12-implementation-roadmap)
-for embedded and standalone input. Preserve four distinctions through
-evaluation.
+for the axioms, the state and the queries. Preserve four distinctions
+through evaluation.
 
 | Keep separate | First regression test |
 |---|---|

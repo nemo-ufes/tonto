@@ -1645,6 +1645,8 @@ export class TontoCodeActionProvider implements CodeActionProvider {
             case 'time-point-not-const':
             case 'immutable-attribute-not-const':
                 return asArray(this.markAttributeConst(document, diagnostic));
+            case 'multiplicity-on-next-line':
+                return this.settleMultiplicity(document, diagnostic);
             case 'end-time-point-not-mandatory':
                 return asArray(this.makeAttributeMandatory(document, diagnostic));
             case 'end-time-point-not-optional':
@@ -3429,6 +3431,24 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         return existing
             ? this.edit(document, diagnostic, 'Change to [1]', [{ range: existing.range, newText: '[1]' }])
             : undefined;
+    }
+
+    /** Gives the bracket to the association after the attribute, or to the attribute for all to see. */
+    private settleMultiplicity(document: LangiumDocument, diagnostic: Diagnostic): CodeAction[] {
+        const attribute = this.nodeAt(document, diagnostic, isAttribute);
+        const type = attribute?.type.$refNode, bracket = attribute?.cardinality?.$cstNode;
+        if (!type || !bracket) {
+            return [];
+        }
+        const after = { start: type.range.end, end: type.range.end };
+        // A comment in between stays where it is.
+        const apart = document.textDocument.getText().slice(type.end, bracket.offset).trim();
+        return [
+            this.edit(document, diagnostic, `Write [1] for "${attribute.name}" and leave the bracket to the association`, [{ range: after, newText: ' [1]' }]),
+            this.edit(document, diagnostic, `Move the bracket up to "${attribute.name}"`, apart
+                ? [{ range: after, newText: ` ${bracket.text}` }, { range: bracket.range, newText: '' }]
+                : [{ range: { start: type.range.end, end: bracket.range.end }, newText: ` ${bracket.text}` }])
+        ];
     }
 
     /** `[0..1]`, written where the multiplicity goes: after the type. */

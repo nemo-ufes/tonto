@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { evaluateHistory, evaluateState } from '../src/index.js';
+import { evaluateHistory, evaluateState } from './documents.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
 function project(ontology: string, files: Record<string, string>) {

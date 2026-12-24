@@ -122,17 +122,23 @@ export class Schema {
     /** The kind of value in each datatype, if its values can be written. */
     private readonly datatypes = new Map<string, Kind | undefined>([...BUILTIN_DATATYPE_NAMES].map(name => [name, name as Kind]));
 
-    constructor(readonly vocabulary: Vocabulary, ontology: Input, state: Input, axioms: Input[], private readonly notify: Notify) {
-        const documents = [ontology, ...axioms];
-        this.helpers = documents.flatMap(d => d.helpers);
-        for (const input of [ontology, state]) {
+    constructor(readonly vocabulary: Vocabulary, state: Input, axioms: Input[], private readonly notify: Notify) {
+        this.helpers = axioms.flatMap(d => d.helpers);
+        const named = [...axioms, state];
+        const declarations = vocabulary.packages.flatMap(p => p.declarations);
+        // An answer lists what the ontology declares before what a state adds.
+        const local = new Set(state.classifiers.map(t => t.text));
+        for (const type of declarations.filter(isClassDeclaration)) {
+            const name = vocabulary.key(type);
+            if (!local.has(name)) this.locations.set(name, vocabulary.location(type));
+        }
+        for (const input of named) {
             for (const token of [...input.classifiers, ...input.individuals]) {
-                if (this.locations.has(token.text)) fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`);
+                if (this.locations.has(token.text)) fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`, this.locations.get(token.text));
                 if (['true', 'false'].includes(token.text)) fail(token, 'reserved-name', `${token.text} is a literal.`);
                 this.locations.set(token.text, token);
             }
         }
-        const declarations = vocabulary.packages.flatMap(p => p.declarations);
         for (const type of declarations) {
             if (!isDatatype(type) && !isEnumeration(type)) continue;
             const name = vocabulary.key(type);
@@ -143,8 +149,6 @@ export class Schema {
         const relations: Relation[] = [];
         for (const type of declarations.filter(isClassDeclaration)) {
             const name = vocabulary.key(type);
-            if (!this.locations.has(name)) this.locations.set(name, vocabulary.location(type));
-            else if (state.individuals.some(t => t.text === name)) fail(this.locations.get(name)!, 'duplicate-name', `Duplicate declaration of ${name}.`);
             this.classes.set(name, type);
             this.lineage.set(name, new Set([name, ...[...collectAncestors(type)].map(c => vocabulary.key(c))]));
             for (const attr of type.attributes) {
@@ -152,7 +156,7 @@ export class Schema {
                 const kind = isEnumeration(range) ? enumerationOf(vocabulary.key(range)) : this.valuesOf(range) ??
                     fail(at, 'unsupported-datatype', `Values of ${target} cannot be written. The preview reads enumerations, the built-in datatypes and those that specialize one of them.`);
                 if (attr.isDerived) this.notify('warning', at, 'legacy-derived-flag',
-                    `"derived" does not say how ${name}.${attr.name} is determined. Give it an equation, as in "${attr.name}: ${target} = …", or remove the flag.`);
+                    `"derived" does not say how ${name}.${attr.name} is determined. Give it an equation, as in "context ${name} { ${attr.name} = … }", or remove the flag.`);
                 const slot = new Slot(name, attr.name, target, kind, attr.cardinality);
                 slot.constant = attr.isConst;
                 slot.addOnly = attr.isAddOnly;
@@ -161,13 +165,13 @@ export class Schema {
             }
             relations.push(...type.relations);
         }
-        this.associations([...relations, ...declarations.filter(isExternalRelation)], documents.flatMap(d => d.definitions));
+        this.associations([...relations, ...declarations.filter(isExternalRelation)], axioms.flatMap(d => d.definitions));
         for (const { owner, name, relation } of this.slots) {
             if (!navigation.includes(name!)) continue;
             const at = relation ? vocabulary.location(relation) : this.locations.get(owner)!;
             fail(at, 'builtin-navigation-name-reused', `${owner}.${name} would hide the built-in "${name}" of a type. Choose another name.`);
         }
-        for (const entries of [ontology, state].flatMap(d => d.entries)) this.checkEntries(entries);
+        for (const entries of named.flatMap(d => d.entries)) this.checkEntries(entries);
         for (const group of declarations.filter(isGeneralizationSet)) {
             const { name, disjoint, complete } = group;
             if (isRelation(group.general.ref)) {
@@ -184,8 +188,8 @@ export class Schema {
         }
         this.completeHierarchy();
         this.historicalRoles();
-        const named = new Map<string, Location>();
-        for (const def of documents.flatMap(d => d.definitions)) {
+        const invariants = new Map<string, Location>();
+        for (const def of axioms.flatMap(d => d.definitions)) {
             const { at, owner, name } = def;
             if (owner) this.classifier(at, owner);
             // `worksFor(Ana, Acme) iff …` binds variables of those names and
@@ -215,7 +219,7 @@ export class Schema {
                 if (grounds) this.founded.set(def, grounds);
                 this.definitions.set(name, def);
             } else if (def.kind === 'relation') {
-                const slot = this.target(def);
+                const slot = this.association(at, name, owner, 'definition-target');
                 this.definable(slot, at);
                 if (slot.forward.predicate) fail(at, 'definition-duplicate', `${name} already has a definition.`, slot.forward.predicate.at);
                 slot.forward.predicate = slot === slot.forward ? def : { ...def, parameter: def.second, second: def.parameter };
@@ -234,8 +238,8 @@ export class Schema {
             } else {
                 if (!def.unnamed) {
                     const key = owner ? owner + '.' + name : name;
-                    if (named.has(key)) fail(at, 'invariant-name-duplicate', `Two invariants named ${key}.`, named.get(key));
-                    named.set(key, at);
+                    if (invariants.has(key)) fail(at, 'invariant-name-duplicate', `Two invariants named ${key}.`, invariants.get(key));
+                    invariants.set(key, at);
                 }
                 this.invariants.push(def);
             }
@@ -246,7 +250,7 @@ export class Schema {
             if (slot.relation!.stereotype === 'material' && slot.relation!.derivedFrom.length) this.materialPaths(slot);
         }
         this.resolveCovers();
-        for (const source of documents.flatMap(d => d.constraints)) {
+        for (const source of axioms.flatMap(d => d.constraints)) {
             this.constraints.push({ source, slots: this.constrained(source) });
         }
         for (const slot of this.relations) {
@@ -286,17 +290,6 @@ export class Schema {
             if ((group.enumerated || closure) && isSemiRigid(stereotype)) fail(closure?.at ?? at, 'categorizer-not-rigid',
                 `Every possible member of ${categorizer} would be an essential member listed in ${name}. A ${stereotype} needs contingent members too.`);
         }
-    }
-
-    // A definition can directly follow an association of another name, and
-    // then it is standalone. It is only a slip if nothing has the name.
-    private target({ at, name, owner, after }: Definition): Slot {
-        if (after && ![...this.orientations.keys()].some(r => r.name && (this.vocabulary.key(r) === name || name.endsWith('.' + r.name)))) {
-            fail(at, 'relation-definition-mismatch', after.verb
-                ? `This definition follows the association ${after.verb}, but defines ${name}. Repeat the name ${after.verb}.`
-                : `This definition of ${name} follows an association without a name. Name the association ${name}, or define one of its ends.`);
-        }
-        return this.association(at, name, owner, 'definition-target');
     }
 
     private checkEntries(entries: Name[]): void {
@@ -749,7 +742,7 @@ export class Schema {
     /** An axiom cannot name the individuals of one state. A query and a step of a history can. */
     private visible(at: Location, name: string): Location | undefined {
         const location = this.locations.get(name);
-        return location?.source === 'state' && /^(ontology|axioms)/.test(at.source) ? undefined : location;
+        return location?.source === 'state' && at.source.startsWith('axioms') ? undefined : location;
     }
 
     entity(at: Location, name: string, code = 'unresolved-reference'): Location {

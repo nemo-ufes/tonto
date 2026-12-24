@@ -65,13 +65,11 @@ export interface Definition {
     participants?: Name[];
     /** The value that an equation gives to an end of the owner. */
     end?: Expression;
-    /** The association that a relation predicate directly follows. */
-    after?: { verb?: string };
     body: Expression;
     helpers?: Helpers;
 }
 
-/** `unique a, b`, `disjoint a, b` or `acyclic e` in a class or a context. */
+/** `unique a, b`, `disjoint a, b` or `acyclic e` in a context. */
 export interface Constraint {
     at: Location;
     owner: string;
@@ -89,7 +87,7 @@ export interface Input {
     ontology: string;
     /** The header of a standalone axiom document, which may be left out. */
     header?: Location;
-    modular?: boolean;
+    /** What Langium reads of a state: the headers of its own types, at their places. */
     structure: string;
     individuals: Token[];
     classifiers: Token[];
@@ -99,7 +97,6 @@ export interface Input {
     facts: Fact[];
     /** The types that one `instanceOf` lists. */
     entries: Name[][];
-    warnings: StateDiagnostic[];
 }
 
 const examples = { date: 'a date such as "2026-02-28"', time: 'a time such as "14:30:00"',
@@ -157,22 +154,21 @@ const precedence = new Map([
 ]);
 const condition = 2, comparison = 5, sum = 6, prefix = 9;
 const quantifiers = ['all', 'some', 'no', 'one'];
-const notation = ['--', '<>--', '--<>'];
-const narrowing = ['subsets', 'redefines'];
 
 export function emptyInput(): Input {
-    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: [], entries: [], warnings: [] };
+    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: [], entries: [] };
 }
 
-// Keep structural text at its original offsets. Langium still links and checks the declarations.
+// Reads axioms and states. An ontology is ordinary Tonto, which Langium reads,
+// and so are the types that a state declares, kept at their original offsets.
 class Reader {
     private readonly tokens: Token[];
     private readonly projection: string[];
     private index = 0;
     private readonly input = emptyInput();
     private helpers: Helpers = { document: [] };
-    // The association just read, which a definition right after it is about.
-    private previous?: { verb?: string };
+    // A state supplies facts. Only an axiom defines.
+    private defining = false;
 
     constructor(source: string, text: string, names?: ReadonlyMap<string, string>) {
         const tokens = tokenize(source, text);
@@ -280,24 +276,6 @@ class Reader {
         return false;
     }
 
-    /**
-     * `(peers) [*] -- knows` begins the next association, after an expression
-     * that is complete. No end is named `self`, so `ready(self)` never does.
-     */
-    private decorator(): boolean {
-        if (this.peek() !== '(') return false;
-        let i = 1;
-        if (['const', 'addOnly'].includes(this.peek(i)) && this.peek(i + 1) !== ')') i++;
-        if (identifier.test(this.peek(i)) && this.peek(i) !== 'self' && !narrowing.includes(this.peek(i))) i++;
-        while (narrowing.includes(this.peek(i))) {
-            for (i++; this.peek(i + 1) === '.'; i += 2);
-            i++;
-        }
-        if (this.peek(i++) !== ')') return false;
-        if (this.peek(i) === '[') while (this.peek(i) && this.peek(i++) !== ']');
-        return notation.includes(this.peek(i));
-    }
-
     /** A bare default can only be the whole of what is read here. */
     expression(min = 0, whole = !min): Expression {
         const at = this.at, op = this.peek();
@@ -333,11 +311,11 @@ class Reader {
             const closure = reference ? this.closure() : undefined;
             // Only a step can be repeated, so `parent+` is `self.parent+`.
             if (closure) left = { at, op: '.', name, closure, args: [{ at, op: 'atom', name: 'self', args: [] }] };
-            else left = reference && !this.decorator() && this.take('(')
+            else left = reference && this.take('(')
                 ? { at, op: 'predicate', name, args: this.list(')', () => this.expression()) }
                 : { at, op: 'atom', name, args: [], namespace: at.spelling?.split('.')[0].trim() };
         }
-        while (this.peek() === '.' || (this.peek() === '[' && (this.tokens[this.index + 1].spelling || identifier.test(this.peek(1))))) {
+        while (this.peek() === '.' || this.peek() === '[') {
             const filter = this.peek() === '[';
             this.index++;
             const step = this.at;
@@ -465,9 +443,8 @@ class Reader {
 
     private reusable(): boolean {
         if (this.peek() !== 'let' || !identifier.test(this.peek(1))) return false;
-        const at = this.at, auxiliary = this.helper();
+        const auxiliary = this.helper();
         (this.helpers.block?.auxiliaries ?? this.helpers.document).push(auxiliary);
-        this.omit(at);
         return true;
     }
 
@@ -476,10 +453,7 @@ class Reader {
         const outer = this.helpers;
         this.helpers = { document: outer.document, block: { owner, auxiliaries: [] } };
         this.input.helpers.push(this.helpers);
-        while (!this.take('}')) {
-            if (this.reusable() || this.constraint(owner)) this.previous = undefined;
-            else read();
-        }
+        while (!this.take('}')) if (!this.reusable() && !this.constraint(owner)) read();
         this.helpers = outer;
     }
 
@@ -491,10 +465,18 @@ class Reader {
         if (this.peek()) this.error('end of input');
     }
 
-    private fact(local?: string, owner?: string): void {
+    /** A definition of a type or a relation, or a fact. */
+    private statement(local?: string): void {
         const at = this.at;
-        // As after the header of a type, the candidate is `self`.
-        if (!local && !owner && at.source !== 'state' && this.peek(1) === 'iff') {
+        if (!local && this.defining) {
+            const constraint = ['unique', 'disjoint', 'acyclic'].includes(at.text) && identifier.test(this.peek(1)) && this.peek(1) !== 'iff';
+            if (constraint || this.peek(1) === '=') {
+                fail(at, 'syntax-error', `This ${constraint ? 'constraint' : 'equation'} needs the context of a type. ` +
+                    `Write "context … { ${at.text} ${constraint ? '' : '= '}… }".`);
+            }
+        }
+        // The candidate is `self`.
+        if (!local && this.defining && this.peek(1) === 'iff') {
             const name = this.name();
             this.expect('iff');
             this.define({ at, kind: 'type', name, body: this.condition() });
@@ -508,10 +490,9 @@ class Reader {
             if (this.take(',')) participants.push(this.at);
             const right = participants.length === 2 ? this.name() : undefined;
             this.expect(')');
-            if (owner || this.peek() === 'iff' || this.peek() === '=') {
-                if (at.source === 'state') this.error('a ground fact');
+            if (this.peek() === 'iff' || this.peek() === '=') {
+                if (!this.defining) this.error('a ground fact');
                 if (!right) {
-                    if (owner) this.error('two relation parameters');
                     const self = left === 'self' ? '' : `, with "self" in place of ${left}`;
                     fail(at, 'syntax-error', this.peek() === 'iff'
                         ? `A type definition has no parameter. Write "${name} iff …"${self}.`
@@ -519,7 +500,7 @@ class Reader {
                 }
                 this.expect('iff');
                 if (right === left) fail(at, 'relation-participant-repeated', 'Use distinct names for the two participants.');
-                this.define({ at, kind: 'relation', owner, name, parameter: left, second: right, participants, after: this.previous, body: this.condition() });
+                this.define({ at, kind: 'relation', name, parameter: left, second: right, participants, body: this.condition() });
             } else {
                 this.input.facts.push(right ? { at, kind: 'pair', name, left, right }
                     : { at, kind: 'membership', type: name, entity: left });
@@ -552,17 +533,16 @@ class Reader {
             this.input.entries.push(types);
             for (const at of types) this.input.facts.push({ at, kind: 'membership', entity, type: at.text });
         }
-        if (this.take('{')) while (!this.take('}')) this.fact(entity);
+        if (this.take('{')) while (!this.take('}')) this.statement(entity);
     }
 
     private invariant(owner?: string): void {
         const at = this.at;
-        this.expect('invariant');
+        this.index++;
         const name = this.peek() === ':' ? undefined : this.name();
         this.expect(':');
         const start = this.index, body = this.expression();
         this.define({ at, kind: 'invariant', owner, unnamed: !name, name: name ?? `Invariant "${this.written(start)}"`, body });
-        this.omit(at);
     }
 
     /** The source from a token to the last one read, on one line and without comments. */
@@ -573,7 +553,7 @@ class Reader {
         }).join('');
     }
 
-    // `acyclic: boolean` declares an attribute and `acyclic = …` defines one.
+    // `acyclic = …` defines a member of that name.
     private constraint(owner: string): boolean {
         const at = this.at, form = at.text;
         if (!['unique', 'disjoint', 'acyclic'].includes(form) || !identifier.test(this.peek(1))) return false;
@@ -582,70 +562,23 @@ class Reader {
         if (form === 'acyclic') this.name();
         if (form === 'disjoint' && members.length < 2) this.error('"," and another end');
         this.input.constraints.push({ at, owner, form, members });
-        this.omit(at);
         return true;
     }
 
-    private equation(owner: string, name: string): void {
-        const at = this.at;
+    private equation(owner: string): void {
+        const at = this.at, name = this.name();
         this.expect('=');
         this.define({ at, kind: 'attribute', owner, name, body: this.expression() });
-        this.omit(at);
     }
 
-    private bracket(open: string, close: string): void {
-        if (this.take(open)) while (!this.take(close)) {
-            if (!this.peek()) this.error(close);
-            this.index++;
-        }
-    }
-
-    /**
-     * Langium reads past an axiom that is left out, and would give the
-     * multiplicity of an association to the attribute before that axiom
-     * (relational-extension.md, 5.3). Writing the default `[1]` where the
-     * axiom was leaves every other declaration at its place.
-     */
-    private separate(from: Token): void {
-        const room = [];
-        for (let i = from.offset; i < this.at.offset; i++) if (!/[\r\n]/.test(this.projection[i])) room.push(i);
-        // Only an equation such as `=3` is shorter.
-        for (const [i, text] of (room.length < 3 ? ['[1]'] : [...'[1]']).entries()) this.projection[room[i]] = text;
-    }
-
-    /** The multiplicity of an attribute, or the token after one that has none. */
-    private multiplicity(attribute: string): Token | undefined {
-        const at = this.at;
-        if (at.text !== '[') return at;
-        const wrapped = at.line > this.tokens[this.index - 1].line;
-        this.bracket('[', ']');
-        if (wrapped && notation.includes(this.peek())) {
-            const { source, line, column } = at;
-            this.input.warnings.push({ source, line, column, code: 'multiplicity-on-next-line',
-                message: `This multiplicity belongs to ${attribute}, and the association after it has [1]. ` +
-                    `Write [1] after the type of ${attribute} to give the bracket to the association, or move the bracket up to keep this reading.` });
-        }
-        return undefined;
-    }
-
-    private relation(external: boolean): void {
-        if (this.take('@')) this.name();
-        let verb: string | undefined;
-        if (external) {
-            this.expect('relation');
-            this.name();
-        }
-        this.bracket('(', ')');
-        this.bracket('[', ']');
-        if (!this.take('<>--') && !this.take('--<>')) this.expect('--');
-        if (this.peek(1) === '--' || this.peek(1) === '--<>') { verb = this.name(); this.index++; }
-        this.bracket('[', ']');
-        this.bracket('(', ')');
-        this.name();
-        if (this.take('specializes')) this.qualifiedName();
-        if (this.take('inverseOf')) this.qualifiedName();
-        if (this.take('derivedFrom')) do { this.qualifiedName(); } while (this.take(','));
-        this.previous = { verb };
+    private context(): void {
+        this.index++;
+        const owner = this.name();
+        this.expect('{');
+        this.block(owner, () => {
+            if (this.peek() === 'invariant') this.invariant(owner);
+            else this.equation(owner);
+        });
     }
 
     private qualifiedName(): string {
@@ -653,41 +586,12 @@ class Reader {
         return this.take('.') ? head + '.' + this.name() : head;
     }
 
-    private generalizationSet(): void {
-        this.take('disjoint');
-        this.take('complete');
-        this.expect('genset');
-        this.name();
-        if (this.take('where')) {
-            do { this.qualifiedName(); } while (this.take(','));
-            this.expect('specializes');
-            this.qualifiedName();
-        } else {
-            this.expect('{');
-            this.expect('general');
-            this.qualifiedName();
-            if (this.take('categorizer')) this.qualifiedName();
-            this.expect('specifics');
-            do { this.qualifiedName(); } while (this.take(','));
-            this.expect('}');
-        }
-    }
-
-    /** A datatype or an enumeration, which has no axioms of its own. */
-    private datatype(): void {
-        this.index++;
-        this.name();
-        if (this.take('of')) do { this.name(); } while (this.take(','));
-        if (this.take('specializes')) do { this.name(); } while (this.take(','));
-        this.bracket('{', '}');
-    }
-
-    private classifier(state: boolean): void {
+    /** A type of the state's own. Langium reads its header with the ontology. */
+    private classifier(): void {
         this.index++;
         this.input.classifiers.push(this.at);
         const owner = this.name();
         if (this.take('of')) do { this.name(); } while (this.take(','));
-        if (!state) this.take('isPowerType');
         if (this.take('(')) {
             this.expect('instanceOf');
             const first = this.at;
@@ -701,120 +605,73 @@ class Reader {
             this.expect(')');
         }
         if (this.take('specializes')) do { this.name(); } while (this.take(','));
-        if (state) return;
-        if (this.take('derivedFrom')) {
-            do {
-                this.name();
-                if (this.take('.')) this.name();
-            } while (this.take(','));
-        }
-        const head = this.at;
-        if (this.take('iff')) {
-            this.define({ at: head, kind: 'type', name: owner, body: this.condition() });
-            this.omit(head);
-        }
-        if (!this.take('{')) return;
-        let bare: Token | undefined;
-        this.block(owner, () => {
-            let decorators = 0;
-            while (this.peek(decorators) === '@') decorators += 2;
-            if (this.peek() === 'invariant') this.invariant(owner);
-            else if (this.peek(decorators + 1) === ':') {
-                this.index += decorators;
-                const name = this.name();
-                this.expect(':');
-                this.take('ordered');
-                if (!this.take('const')) this.take('addOnly');
-                this.take('derived');
-                this.name();
-                bare = this.multiplicity(name);
-                if (this.peek() === '=') this.equation(owner, name);
-            }
-            else if (this.peek(1) === '=') {
-                const at = this.at;
-                this.equation(owner, this.name());
-                this.omit(at);
-            } else if (identifier.test(this.peek()) && this.peek(1) === '(') {
-                const at = this.at;
-                this.fact(undefined, owner);
-                this.omit(at);
-            } else {
-                if (bare && this.peek() === '[') this.separate(bare);
-                bare = undefined;
-                this.relation(false);
-                return;
-            }
-            this.previous = undefined;
-        });
     }
 
-    document(source: 'ontology' | 'state' | 'axioms'): Input {
-        const state = source === 'state';
-        if (state) {
-            const start = this.at;
-            this.expect('state');
-            this.name();
-            this.expect('of');
-            this.input.ontology = this.name();
-            this.expect('{');
-            this.omit(start);
-        } else if (source === 'ontology') {
-            // Modular ontologies use ordinary structural Tonto. Let the
-            // structural parser read the entire entry, including locations.
-            if (this.peek() === 'package' || (this.peek() === 'ontology' && ['bundles', 'package'].includes(this.peek(2))) ||
-                this.tokens.some((t, i) => t.text === 'import' && this.peek(i + 2) === 'from')) {
-                this.input.modular = true;
-                this.input.structure = this.projection.join('');
-                return this.input;
+    /** What belongs in the ontology, or undefined for an axiom. */
+    private structural(): string | undefined {
+        const next = this.peek(1), named = identifier.test(next) && !['iff', 'in'].includes(next);
+        return this.peek() === '@' || this.peek() === 'relation' && named ? 'relation'
+            : this.peek() === 'datatype' && named ? 'datatype' : this.peek() === 'enum' && named ? 'enumeration'
+            : Object.hasOwn(STEREOTYPES, this.peek()) && named ? this.peek()
+            : this.peek() === 'genset' && named || ['disjoint', 'complete'].includes(this.peek()) && ['genset', 'complete'].includes(next)
+                ? 'generalization set' : undefined;
+    }
+
+    state(): Input {
+        const start = this.at;
+        this.expect('state');
+        this.name();
+        this.expect('of');
+        this.input.ontology = this.name();
+        this.expect('{');
+        this.omit(start);
+        while (this.peek() && this.peek() !== '}') {
+            const at = this.at;
+            if (Object.hasOwn(STEREOTYPES, this.peek())) {
+                this.classifier();
+                continue;
             }
-            this.expect('ontology');
-            this.input.ontology = this.name();
-        } else if (this.peek() === 'axioms' && this.peek(1) !== 'iff' && identifier.test(this.peek(1))) {
+            if (this.peek(1) !== '.' && this.take('individual')) this.individual();
+            else this.statement();
+            this.omit(at);
+        }
+        const end = this.at;
+        this.expect('}');
+        this.omit(end);
+        this.end();
+        this.input.structure = this.projection.join('');
+        return this.input;
+    }
+
+    axioms(): Input {
+        this.defining = true;
+        if (this.peek() === 'axioms' && this.peek(1) !== 'iff' && identifier.test(this.peek(1))) {
             this.input.header = this.at;
             this.index++;
             this.name();
             this.expect('of');
             this.input.ontology = this.name();
         }
-        while (this.peek() && !(state && this.peek() === '}')) {
-            const at = this.at;
-            if (source !== 'axioms' && Object.hasOwn(STEREOTYPES, this.peek())) {
-                this.classifier(state);
-            } else if (source === 'ontology' && ['@', 'relation'].includes(this.peek())) {
-                this.relation(true);
-                continue;
-            } else if (source === 'ontology' && ['datatype', 'enum'].includes(this.peek()) && identifier.test(this.peek(1))) {
-                this.datatype();
-            } else if (source === 'ontology' && ['disjoint', 'complete', 'genset'].includes(this.peek())) {
-                this.generalizationSet();
-            } else {
-                if (source !== 'axioms' && this.peek(1) !== '.' && this.take('individual')) this.individual();
-                else if (!state && this.peek() === 'invariant') this.invariant();
-                else if (!state && this.take('context')) {
-                    const owner = this.name();
-                    this.expect('{');
-                    this.block(owner, () => {
-                        if (this.peek() === 'invariant') this.invariant(owner);
-                        else this.equation(owner, this.name());
-                    });
-                } else if (state || !this.reusable()) this.fact();
-                this.omit(at);
-            }
-            this.previous = undefined;
+        while (this.peek()) {
+            const declares = this.structural();
+            if (declares) fail(this.at, 'syntax-error', `An axiom adds no ${declares}. Write this ${declares} in the ontology` +
+                `${Object.hasOwn(STEREOTYPES, declares) ? `, and its condition here, as in "${this.peek(1)} iff …"` : ''}.`);
+            // Any of these words can also name the type being defined.
+            if (this.peek(1) === 'iff') this.statement();
+            else if (this.peek() === 'invariant') this.invariant();
+            else if (this.peek() === 'context') this.context();
+            else if (this.peek() === 'individual' && identifier.test(this.peek(1))) {
+                this.index++;
+                this.individual();
+            } else if (!this.reusable()) this.statement();
         }
-        if (state) {
-            const end = this.at;
-            this.expect('}');
-            this.omit(end);
-        }
-        this.end();
-        this.input.structure = this.projection.join('');
         return this.input;
     }
 }
 
-export function parseInput(source: 'ontology' | 'state' | 'axioms', text: string, label: string = source, names?: ReadonlyMap<string, string>): Input {
-    return new Reader(label, text, names).document(source);
+export function parseInput(source: 'state' | 'axioms', text: string, label: string = source, names?: ReadonlyMap<string, string>): Input {
+    const reader = new Reader(label, text, names);
+    return source === 'state' ? reader.state() : reader.axioms();
 }
 
 export function parseQuery(text: string, index: number, names?: ReadonlyMap<string, string>): Expression {

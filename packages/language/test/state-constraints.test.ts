@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { TontoSession } from '../src/api.js';
-import { evaluateState, type StateRequest } from '../src/index.js';
+import type { StateRequest } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const ontology = `ontology clinic
 kind Person { name: string }
@@ -42,7 +43,7 @@ describe('closure over ends (relational-extension §4.2)', () => {
     });
 
     test('a bare step is read from self, and ends the axiom', async () => {
-        const axioms = `role Boss specializes Provider iff some supervised+
+        const axioms = `role Boss specializes Provider\nBoss iff some supervised+
 Trainee iff no supervised
 invariant every: all p: Provider | not (p in p.supervisor+)
 context Provider {
@@ -197,17 +198,17 @@ subkind Emergency specializes Case
         expect(diagnostics[0].code).toBe('syntax-error');
     });
 
-    test('in the body of a class, beside a member of the same name', async () => {
-        const model = cases.replace('role Provider specializes Person {', 'role Provider specializes Person { unique licenseNumber acyclic supervisor')
-            .replace('kind Case\n', 'kind Case { acyclic: boolean [0..1] unique: number [0..1] = 3 unique acyclic }\n');
+    test('beside a member of the same name', async () => {
+        const model = cases.replace('kind Case\n', 'kind Case { acyclic: boolean [0..1] unique: number [0..1] }\n') +
+            '\ncontext Provider { unique licenseNumber acyclic supervisor }\ncontext Case { unique = 3 unique acyclic }';
         const people = (a: number, b: number) => `state S of clinic { individual Ana instanceOf Provider { licenseNumber = ${a} } individual Bo instanceOf Provider { licenseNumber = ${b} } }`;
         expect((await evaluateState({ ontology: model, state: people(1, 2) })).diagnostics).toEqual([]);
-        expect((await evaluateState({ ontology: model, state: people(1, 1) })).diagnostics).toMatchObject([{ source: 'ontology', code: 'invariant-violated' }]);
+        expect((await evaluateState({ ontology: model, state: people(1, 1) })).diagnostics).toMatchObject([{ source: 'axioms', code: 'invariant-violated' }]);
     });
 
     test('the surgery example', async () => {
         const read = (file: string) => readFileSync(new URL('../../../docs/examples/surgery/' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-        const [model, axioms, readme] = ['surgery.ontology', 'answers.axioms', 'README.md'].map(read);
+        const [model, axioms, readme] = ['surgery.tonto', 'answers.axioms', 'README.md'].map(read);
         const queries = ['Cy.supervisor+', 'CareProvider.instances'];
         const monday = await evaluateState({ ontology: model, axioms, state: read('Monday.state'), queries });
         expect(monday.diagnostics).toEqual([]);

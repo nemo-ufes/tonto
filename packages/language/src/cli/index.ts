@@ -663,11 +663,12 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
     --publication            check/export the unmapped publication model
     --locations=<json>       URL-to-location mappings overriding tonto.json
 
-  tonto evaluate <ontology> <state>
+  tonto evaluate <ontology.tonto> <file.state>
                              check a standalone state (experimental)
-  tonto evaluate <ontology> <history.json> --at=<position>
+  tonto evaluate <ontology.tonto> <history.json> --at=<position>
                              check simulator states through a zero-based position
-    --axioms=<file>          additional definitions and invariants (repeatable)
+    --axioms=<file.axioms>   definitions, invariants and permanent facts
+                             (repeatable)
     --query=<expression>     evaluate a query (repeatable)
     --json                   machine-readable answers and diagnostics
 
@@ -772,7 +773,11 @@ async function evaluateCommand(args: string[]): Promise<number> {
     if (files.length !== 2 || axioms.includes('') || queries.includes('') ||
         at.length > 1 || at.some(x => !/^\d+$/.test(x)) ||
         args.length !== files.length + axioms.length + queries.length + at.length + Number(json)) {
-        process.stderr.write('Usage: tonto evaluate <ontology> <state | history.json --at=N> [--axioms=<file> ...] [--query=<expression> ...] [--json]\n');
+        process.stderr.write('Usage: tonto evaluate <ontology.tonto> <file.state | history.json --at=N> [--axioms=<file.axioms> ...] [--query=<expression> ...] [--json]\n');
+        return 2;
+    }
+    if (!files[0].endsWith('.tonto')) {
+        process.stderr.write(`tonto: expected the ontology in a .tonto file, found ${files[0]}\n`);
         return 2;
     }
     const { evaluateHistory, evaluateState } = await import('../state/evaluate.js');

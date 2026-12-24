@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { evaluateHistory, evaluateState, type SimulationHistory } from '../src/index.js';
+import type { SimulationHistory } from '../src/index.js';
+import { evaluateHistory, evaluateState, example, read } from './documents.js';
 
-const read = (name: string) => readFileSync(new URL('../../../docs/examples/' + name, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-const ontology = read('relay/relay.ontology');
+const ontology = example('relay/relay');
 const state = read('relay/Heat.state');
 const history: SimulationHistory = JSON.parse(read('relay/history.json'));
 const queries = ['Relay(r)', 'FourRunnerRelay(r)', 'r.runnerCount', 'ranIn(Ana, r)', 'Ana.relaysRun',
@@ -102,7 +101,7 @@ describe('a four-leg relay', () => {
     });
 
     test('a completed event cannot change a constant attribute', async () => {
-        const model = ontology.replace(' = #runners\n', '\n');
+        const model = ontology.replace('    runnerCount = #runners\n', '');
         const states = history.states.map((frame, i) => i < 6 ? frame : {
             ...frame, individuals: { ...frame.individuals, r: { ...frame.individuals.r, values: { runnerCount: i - 2 } } }
         });
@@ -134,7 +133,7 @@ historicalRole BornInBrazil specializes Person derivedFrom BirthInBrazil`;
 });
 
 test('the fleet at position 3 agrees with the standalone state including its new type', async () => {
-    const model = read('fleet/fleet.ontology');
+    const model = example('fleet/fleet');
     const input = JSON.parse(read('fleet/history.json'));
     const ask = ['Person.instances', 'Borrower.instances', 'Ana.bikes', 'Bo.bikes', 'BikeStyle.instances',
         'bike17.style', 'MountainBike.fleetSize', '{MountainBike, RoadBike}.instances', 'bike41.style',

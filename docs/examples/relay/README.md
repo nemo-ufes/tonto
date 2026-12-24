@@ -1,9 +1,9 @@
 # Who ran in the relay?
 
 After `npm run build`, run these commands from the repository root.
-Both examples use [the same ontology](relay.ontology). A relay has
-four legs. Each leg has one runner. A person ran in the relay if
-they ran at least one of its legs.
+Both examples use [the same ontology](relay.tonto) and
+[axioms](relay.axioms). A relay has four legs. Each leg has one runner.
+A person ran in the relay if they ran at least one of its legs.
 
 ```tonto
 ranIn(p, r) iff p in r.legs.runner
@@ -15,7 +15,8 @@ In [Heat](Heat.state), Ana ran the first and last legs. Bo and Cy ran
 the other two.
 
 ```sh
-node packages/language/bin/tonto.js evaluate docs/examples/relay/relay.ontology docs/examples/relay/Heat.state \
+d=docs/examples/relay
+node packages/language/bin/tonto.js evaluate $d/relay.tonto $d/Heat.state --axioms=$d/relay.axioms \
   --query='#r.legs' --query=r.runners --query=r.runnerCount --query='FourRunnerRelay(r)'
 ```
 
@@ -39,8 +40,8 @@ finishes at 6. Ana dies at 7.
 
 ```sh
 for n in 2 6 7; do
-  node packages/language/bin/tonto.js evaluate docs/examples/relay/relay.ontology docs/examples/relay/history.json \
-    --at="$n" --query=l1.runner --query='Relay(r)' --query='FourRunnerRelay(r)' \
+  node packages/language/bin/tonto.js evaluate $d/relay.tonto $d/history.json \
+    --axioms=$d/relay.axioms --at="$n" --query=l1.runner --query='Relay(r)' --query='FourRunnerRelay(r)' \
     --query=r.runnerCount --query='ranIn(Ana, r)' --query=Ana.relaysRun \
     --query='RelayRunner(Ana)' --query='Person(Ana)'
 done
@@ -71,13 +72,12 @@ See [settled participation](../../temporal-integration.md#settled-participation)
 
 The experimental `tonto-language` API accepts the `states` from a
 simulator `playOut` result. For the CLI, save `JSON.stringify({ states: played.states })`.
-The example uses the structural declarations in `relay.ontology`
-with the equation, invariant and two `iff` clauses omitted for the
-simulator. Tonto evaluates the full ontology.
+The simulator reads only the ontology, `relay.tonto`. Tonto evaluates its
+history together with the axioms.
 
 ```js
 const result = await evaluateHistory({
-    ontology, history: played, position: 7,
+    ontology, axioms, history: played, position: 7,
     queries: ['ranIn(Ana, r)', 'Person(Ana)']
 });
 ```
@@ -95,7 +95,7 @@ parthood, including links computed at completion. It checks event
 `const` values from completion. A history needs enough evidence to
 qualify the endpoints. A lone final state can lack that evidence.
 
-The [standalone preview limits](../fleet/README.md#scope-of-the-preview)
+The [limits of the preview](../fleet/README.md#scope-of-the-preview)
 also apply. Try the [wedding experiment](../wedding/README.md) to see
 how a process can end with its final event. Temporal operators and
 verification of simulator steps remain outside this example.

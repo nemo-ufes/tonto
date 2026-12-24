@@ -7,8 +7,9 @@ two mountain bikes, one for herself and one for a friend who is visiting.
 How many bikes has she borrowed? **Two.** How many styles of bike?
 **One.**
 
-We'll build a small ontology that gives both answers. Along the way
-we'll distinguish four things you can say about a loan.
+We'll build a small ontology that gives both answers, and write axioms
+about it in a file of their own. Along the way we'll distinguish four
+things you can say about a loan.
 
 - **A fact about one loan.** Ana borrowed bike 17 on May 28.
 - **A structural consequence.** The borrower on each loan plays the
@@ -18,8 +19,8 @@ we'll distinguish four things you can say about a loan.
   when they have more than one current loan.
 
 Work through the steps in order, then [try the exercises](#try-it-yourself).
-At the end, compare the [complete model](#the-complete-proposed-model)
-with [the same axioms written separately](#the-same-axioms-standalone).
+At the end, compare your two files with the
+[complete model](#the-complete-proposed-model).
 
 > **Language preview.** The structural declarations use today's Tonto.
 > Work through the full model using the tables. The evaluator supports
@@ -55,7 +56,7 @@ loan.
 ### Connect a loan to its participants
 
 We'll leave the styles for step 5 and start with people, bicycles and
-loans.
+loans. This is the **ontology**, in a file `bikeloans.tonto`.
 
 ```tonto
 ontology bikeloans
@@ -132,12 +133,19 @@ A due date tells us when someone **ought to** return a bike. An
 ontology admits. Late returns belong in our ontology. Loans of bikes
 that have not been built do not.
 
-Add this line inside `Loan`.
+The ontology declares what there is. Axioms about it go in a separate
+file. Start one called `lending.axioms`.
 
 ```tonto
-invariant builtByLoanDate: bike.builtOn <= startedOn
+axioms lending of bikeloans
+
+context Loan {
+    invariant builtByLoanDate: bike.builtOn <= startedOn
+}
 ```
 
+The first line names this document `lending` and says which ontology it
+is about. `context Loan` says that what follows is about each loan.
 Here `self` denotes the loan being tested. Written out in full, the
 formula is `self.bike.builtOn <= self.startedOn`. The left side steps to
 the bike to get its date. The right side stays on the loan.
@@ -154,7 +162,7 @@ message when a state violates the invariant. You can leave it out and
 write `invariant: bike.builtOn <= startedOn`. The message then quotes the
 formula.
 
-We can say the same thing outside the class with a **quantifier**.
+We can say the same thing outside the context with a **quantifier**.
 
 ```tonto
 invariant builtByLoanDate:
@@ -163,8 +171,8 @@ invariant builtByLoanDate:
 
 Read this as “For every loan `l`, the bike was built on or before the
 day the loan began.” The bar separates the variable from the formula.
-Outside a class there is no `self`, so we name the loan ourselves. Keep
-just one of the two spellings in the ontology.
+Outside a context there is no `self`, so we name the loan ourselves. Keep
+just one of the two spellings in the file.
 
 ## 3. When does a role need a definition?
 
@@ -181,8 +189,8 @@ directions.
   every current loan. None reaches Cy, so Cy cannot be a borrower.
 
 Together these tell us exactly who plays the role. We can already
-answer `Borrower.instances` with **{Ana, Bo}**. Writing `iff some loans`
-would repeat what the mediation says.
+answer `Borrower.instances` with **{Ana, Bo}**. The axiom
+`Borrower iff some loans` would repeat what the mediation says.
 
 **Try changing one premise.** Replace `[1..*]` with `[*]`. Ana and Bo
 still have to be borrowers. Now the mediation alone cannot rule Cy
@@ -198,10 +206,16 @@ Ana has two loans. Bo has one. We want a name for the borrowers who
 have more than one bike at a time. Each loan covers one bike and a bike
 has at most one current loan, so counting loans works here.
 
-Consider an invariant on a new role.
+Declare a new role in the ontology.
 
 ```tonto
-role MultiBikeBorrower specializes Borrower {
+role MultiBikeBorrower specializes Borrower
+```
+
+Then consider an invariant in the axioms.
+
+```tonto
+context MultiBikeBorrower {
     invariant severalLoans: #loans > 1
 }
 ```
@@ -213,11 +227,11 @@ to people already in that role.
 Replace the invariant with a **definition**.
 
 ```tonto
-role MultiBikeBorrower specializes Borrower
-    iff #loans > 1
+MultiBikeBorrower iff #loans > 1
 ```
 
-Read `iff` as “if and only if.” `Borrower` supplies the candidates.
+Read `iff` as “if and only if.” The declaration says that the role
+specializes `Borrower`, so the borrowers are the candidates.
 For each candidate, `self` is that borrower and `loans` means `self.loans`.
 
 | Candidate | `loans` | `#loans > 1` | Is a `MultiBikeBorrower`? |
@@ -234,7 +248,7 @@ Ana is a borrower and bike 41 is on loan. Does Ana borrow bike 41? No.
 The row for bike 41 names Bo. The **same loan** must reach both the
 borrower and the bicycle.
 
-Add the material relation.
+Add the material relation to the ontology.
 
 ```tonto
 @material relation Borrower (borrower) [0..1] -- borrows -- [1..*] (bikes) Bicycle
@@ -251,8 +265,8 @@ least one bike, and each bike has at most one borrower.
 | Ana | 41 | None | False |
 | Bo | 41 | L3 | True |
 
-To see what `derivedFrom Loan` supplies, read the equivalent predicate.
-There is no need to add it to the model.
+To see what `derivedFrom Loan` supplies, read the equivalent axiom.
+There is no need to add it to your file.
 
 ```tonto
 borrows(person, bicycle) iff
@@ -298,7 +312,7 @@ own?* makes sense for the style, but not for bike 17.
 
 ```tonto
 type BikeStyle {
-    fleetSize: number = #instances
+    fleetSize: number
 }
 
 subkind MountainBike (instanceOf BikeStyle) specializes Bicycle
@@ -307,6 +321,15 @@ subkind RoadBike (instanceOf BikeStyle) specializes Bicycle
 disjoint complete genset styles where MountainBike, RoadBike specializes Bicycle
 
 @instantiation relation Bicycle [*] -- hasStyle -- [1] (style) BikeStyle
+```
+
+The ontology says that a style has a fleet size. An **equation** in the
+axioms gives its value.
+
+```tonto
+context BikeStyle {
+    fleetSize = #instances
+}
 ```
 
 `MountainBike` appears here in two ways.
@@ -320,8 +343,8 @@ disjoint complete genset styles where MountainBike, RoadBike specializes Bicycle
 | Bike 17 | `MountainBike`, and so `Bicycle` | `builtOn` | 2026-03-12 |
 | `MountainBike` | `BikeStyle` | `fleetSize` | 2 |
 
-In `fleetSize`, `self` is a style, and `instances` reaches the bicycles of
-that style. The `disjoint complete` line says that every bicycle in this
+In the context of `BikeStyle`, `self` is a style such as MountainBike, and
+`instances` reaches the bicycles of that style. The `disjoint complete` line says that every bicycle in this
 library is either a mountain bike or a road bike, never both. The `[1]`
 on `hasStyle` says that each bicycle has exactly one style.
 
@@ -375,16 +398,25 @@ itself instantiates only MountainBike and Bicycle.
 
 ### Answer the opening questions
 
-Replace the bare `Borrower` declaration from step 1 with this one.
+Give `Borrower` two attributes in the ontology.
 
 ```tonto
 role Borrower specializes Person {
-    bikeCount: number = #bikes
-    styleCount: number = #bikes.style
+    bikeCount: number
+    styleCount: number
 }
 ```
 
-An equation gives the value of the attribute for each borrower. The step
+Define them in the axioms.
+
+```tonto
+context Borrower {
+    bikeCount = #bikes
+    styleCount = #bikes.style
+}
+```
+
+Each equation gives the value of the attribute for each borrower. The step
 `bikes` reaches the bicycles that borrower has on loan, and one more step
 reaches their styles.
 
@@ -599,9 +631,16 @@ of that style is on loan. What happens when Bo returns bike 41?
 <details>
 <summary>Compare a style with its bicycles</summary>
 
+Declare the role in the ontology.
+
 ```tonto
 role StyleOnLoan specializes BikeStyle
-    iff some b in instances | some b.loan
+```
+
+Define it in the axioms.
+
+```tonto
+StyleOnLoan iff some b in instances | some b.loan
 ```
 
 Here `instances` means `self.instances`, where `self` is a style such as
@@ -621,8 +660,15 @@ state and after Ana exchanges bike 23 for bike 58.
 <details>
 <summary>Compare the pairs before and after the exchange</summary>
 
+The ontology declares the relation.
+
 ```tonto
 relation Borrower [*] -- sharesStyleWith -- [*] (peers) Borrower
+```
+
+The axioms say when it holds.
+
+```tonto
 sharesStyleWith(p, q) iff
     p != q and some (p.bikes.style & q.bikes.style)
 ```
@@ -640,14 +686,16 @@ would also share a style with themselves.
 
 Each new form answers its own kind of question.
 
-| Form | Question in this model |
-|---|---|
-| `invariant` | Which loans are possible? |
-| Mediation and bounds | Who is a borrower? |
-| `derivedFrom Loan` | Who borrows which bike? |
-| Type with `iff` | Who has several bikes? Which styles are on loan? |
-| Relation with `iff` | Who shares a style with whom? |
-| Attribute with `=` | How many bikes and styles does each borrower have? How many bikes are there of each style? |
+| Form | Written in | Question in this model |
+|---|---|---|
+| Mediation and bounds | The ontology | Who is a borrower? |
+| `derivedFrom Loan` | The ontology | Who borrows which bike? |
+| `invariant` | The axioms | Which loans are possible? |
+| Type with `iff` | The axioms | Who has several bikes? Which styles are on loan? |
+| Relation with `iff` | The axioms | Who shares a style with whom? |
+| Attribute with `=` | The axioms | How many bikes and styles does each borrower have? How many bikes are there of each style? |
+
+The ontology is in `bikeloans.tonto`.
 
 ```tonto
 ontology bikeloans
@@ -655,8 +703,8 @@ ontology bikeloans
 kind Person
 
 role Borrower specializes Person {
-    bikeCount: number = #bikes
-    styleCount: number = #bikes.style
+    bikeCount: number
+    styleCount: number
 }
 
 kind Bicycle {
@@ -669,18 +717,15 @@ relator Loan {
 
     @mediation (loans) [1..*] -- [1] (const borrower) Borrower
     @mediation (loan) [0..1] -- [1] (const bike) Bicycle
-
-    invariant builtByLoanDate: bike.builtOn <= startedOn
 }
 
 role MultiBikeBorrower specializes Borrower
-    iff #loans > 1
 
 @material relation Borrower (borrower) [0..1] -- borrows -- [1..*] (bikes) Bicycle
     derivedFrom Loan
 
 type BikeStyle {
-    fleetSize: number = #instances
+    fleetSize: number
 }
 
 subkind MountainBike (instanceOf BikeStyle) specializes Bicycle
@@ -691,24 +736,12 @@ disjoint complete genset styles where MountainBike, RoadBike specializes Bicycle
 @instantiation relation Bicycle [*] -- hasStyle -- [1] (style) BikeStyle
 
 role StyleOnLoan specializes BikeStyle
-    iff some b in instances | some b.loan
 
 relation Borrower [*] -- sharesStyleWith -- [*] (peers) Borrower
-sharesStyleWith(p, q) iff
-    p != q and some (p.bikes.style & q.bikes.style)
 ```
 
-## The same axioms standalone
-
-Suppose you drew this model in a graphical editor. The editor already
-knows that `Borrower` specializes `Person`, that `borrows` is derived
-from `Loan`, and that each bicycle has exactly one style. You should not
-have to type any of that again.
-
-Leave all the structural declarations where they are, including the
-roles, the three `number` attributes and the `derivedFrom` clause. Move
-only the invariant, the `iff` definitions and the equations into a
-separate document. The editor supplies the rest of the model.
+The axioms are in `lending.axioms`. The [last step](#give-a-calculation-a-name)
+explains the two lines that begin with `let`.
 
 ```tonto
 axioms lending of bikeloans
@@ -738,33 +771,36 @@ sharesStyleWith(p, q) iff
         p != q and some common
 ```
 
-The first line names this document `lending` and says which ontology it
-belongs to. The editor can also supply the ontology itself, and then you
-can leave the line out.
+Why two files? Suppose you drew this ontology in a graphical editor. It
+already shows that `Borrower` specializes `Person`, that `borrows` is
+derived from `Loan`, and that each bicycle has exactly one style. A
+diagram has no good way to show when two people share a style. That part
+stays a text, which refers to the drawing by name. The editor can also say
+which ontology the text is about, and then you can leave out its first
+line.
 
-Define each element in one place only, either in the model or in the
-separate document.
+The axioms can only define what the ontology declares, and each element
+only once.
 
-Checking just the structural declarations gives a `role-without-relator`
-hint for `StyleOnLoan`. The proposed checker would also read the separate
+Checking just the ontology gives a `role-without-relator`
+hint for `StyleOnLoan`. The proposed checker would also read its
 definition. `MultiBikeBorrower` already inherits the mediation of
 `Borrower`.
 
-### Where did `self` go?
+### Who is `self`?
 
 It depends on how the axiom begins.
 
-- **In a context**, `self` is still there. Inside `context Loan`, it
-  denotes each loan in turn.
-- **In the definition of a type**, `self` is the candidate, as it was
-  after the type's header. `MultiBikeBorrower iff #loans > 1` counts
-  `self.loans`.
-- **In a top-level relation predicate**, there is no `self`. You name
+- **In a context**, `self` denotes each instance in turn. Inside
+  `context Loan`, it is a loan.
+- **In the definition of a type**, `self` is the candidate.
+  `MultiBikeBorrower iff #loans > 1` counts `self.loans`.
+- **In a relation predicate**, there is no `self`. You name
   both participants. Choose fresh names. `sharesStyleWith(Ana, Bo) iff …` is an
-  error in an ontology that declares Ana, because a definition covers
+  error in an ontology whose axioms name Ana, because a definition covers
   every pair.
 
-Write each standalone attribute equation in the context of the type
+Write each attribute equation in the context of the type
 that declares the attribute, even when there is only one equation.
 In `context Borrower`, `bikes` means `self.bikes`. For Ana, the first
 equation counts her bicycles and the second passes Ana to `stylesOf`.
@@ -800,7 +836,7 @@ The path `p.bikes.style` helps answer two questions. How many styles has
 a person borrowed? Which styles do two people have in common? The line
 `let stylesOf(p: Borrower)` gives the path a name that you can use
 throughout this document. Here we do write the type of `p`, because no
-declaration in the model supplies it. The second `let` names the
+declaration in the ontology supplies it. The second `let` names the
 intersection `common`, only for the formula after the bar.
 
 **Try it.** Take Ana and Bo as `p` and `q`. Evaluate `common` before and
@@ -823,7 +859,7 @@ A helper is a convenience for the author and adds nothing to the
 ontology. Other ontologies that import this one can use `styleCount` and
 `sharesStyleWith`, but they will not see `stylesOf` or `common`.
 
-For the formal rules, see [standalone definitions](relational-extension.md#252-standalone-forms),
+For the formal rules, see [documents of axioms](relational-extension.md#252-documents-of-axioms),
 [auxiliary definitions](relational-extension.md#64-auxiliary-definitions-with-let),
 [definitions and invariants](relational-extension.md#2-definitions-and-invariants),
 [instantiation associations](relational-extension.md#312-instantiation-associations),

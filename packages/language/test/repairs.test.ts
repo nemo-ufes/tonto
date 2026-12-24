@@ -413,3 +413,43 @@ describe('a repair does not answer one diagnostic with the next', () => {
         expect(applied.text).toBe('package p\nevent Wedding {\n    duration: const number\n}\n');
     });
 });
+
+describe('a multiplicity on the line after its attribute', () => {
+    const session = new TontoSession();
+    const code = 'multiplicity-on-next-line';
+    const model = (attribute: string, association = '[*] -- knows -- [*] (known) Person') =>
+        `ontology people\nkind Person {\n    ${attribute}\n    ${association}\n}\n`;
+    const found = async (text: string) => (await session.validateText(text)).filter(one => one.code === code);
+
+    test('belongs to the attribute, with a warning', async () => {
+        expect(await found(model('age: number'))).toMatchObject([{ severity: 'warning', line: 4, column: 5,
+            message: expect.stringContaining('This multiplicity belongs to "age", and the association after it has [1].') }]);
+        expect(await found(model('age: number // in years'))).toHaveLength(1);
+        expect(await found(model('age: number', '[1..*] <>-- [*] Person'))).toHaveLength(1);
+    });
+
+    test.each([
+        model('age: number [1]'), model('age: number [1]\n    // the people someone knows'),
+        // Nothing shows that the bracket was meant for anything else.
+        model('age: number [*]', '-- knows -- [*] (known) Person'), model('age: number', '[*]'),
+        model('age: number\n    [*]', 'name: string'), model('age: number\n    [*]\n    name: string [*]', '-- knows -- [*] Person'),
+        model('age: number', '(knownBy) [*] -- knows -- [*] Person')
+    ])('is not doubted in %s', async text => {
+        expect(await found(text)).toEqual([]);
+    });
+
+    test.each([['number', ''], ['number // in years', ' // in years']])('goes to either of the two after "%s"', async (type, comment) => {
+        const text = model(`age: ${type}`);
+        const [{ fixes }] = await found(text);
+        expect(fixes.map(fix => fix.title)).toEqual(['Write [1] for "age" and leave the bracket to the association', 'Move the bracket up to "age"']);
+        const [association, attribute] = fixes.map(fix => applyTo(text, fix.changes.flatMap(change => change.edits)));
+        expect(association).toBe(model(`age: number [1]${comment}`));
+        expect(attribute.replace(/\s+/g, ' ')).toBe(model(`age: number [*]${comment}`, '-- knows -- [*] (known) Person').replace(/\s+/g, ' '));
+        for (const repaired of [association, attribute]) {
+            const left = await session.validateText(repaired);
+            expect(left.filter(one => one.severity === 'error' || one.code === code)).toEqual([]);
+        }
+        // Choosing between the two readings is modeling.
+        expect(fixes.every(fix => !fix.batchSafe)).toBe(true);
+    });
+});

@@ -2,7 +2,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { evaluateHistory, evaluateState, type StateRequest } from '../src/index.js';
+import type { StateRequest } from '../src/index.js';
+import { evaluateHistory, evaluateState } from './documents.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
 const ontology = `ontology rentals
@@ -72,7 +73,7 @@ describe('enumerations (relational-extension §5.4)', () => {
     test('a variable ranges over the literals, and an attribute being defined expects them', async () => {
         expect(await ask('{ s: LoanStatus | no { l: Loan | l.status = s } }', '#{ s: LoanStatus | true }', 'all l: Loan | l.status in l.allowed'))
             .toEqual(['{LoanStatus.lost}', '3', 'false']);
-        const defined = ontology.replace('allowed: LoanStatus [*]', 'allowed: LoanStatus [*] = {open} + (status else lost)');
+        const defined = ontology + '\ncontext Loan { allowed = {open} + (status else lost) }';
         const { answers, diagnostics } = await run({ ontology: defined, state: state.replace('allowed = {open, LoanStatus.closed}', '')
             .replace('LoanStatus.lost in allowed', ''), queries: ['l1.allowed', 'l2.allowed'] });
         expect(diagnostics).toEqual([]);
@@ -203,13 +204,12 @@ relation Person [*] -- admires -- [*] Company`;
         expect((await ask({ ontology: named, axioms: 'context Person { invariant: some self.employers }' })).warnings).toBeUndefined();
     });
 
-    test('a definition right after an association repeats its name', async () => {
+    test('a definition names an association that has a name', async () => {
         const defined = (text: string) => ask({ ontology: model + '\n' + text, state: people.replace(' Ana.employers = Acme', '') });
         const relation = 'relation Company [*] -- rivals -- [*] Company\n';
         expect((await defined(relation + 'rivals(a, b) iff a != b')).diagnostics).toEqual([]);
-        expect((await defined(relation + 'rival(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'relation-definition-mismatch' }]);
-        expect((await defined('relation Company [*] -- [*] Company\nrivals(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'relation-definition-mismatch' }]);
-        expect((await defined('kind City\nrivals(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'definition-target-unresolved' }]);
+        expect((await defined(relation + 'rival(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'definition-target-unresolved' }]);
+        expect((await defined('relation Company [*] -- [*] Company\nrivals(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'definition-target-unresolved' }]);
     });
 
     test('an entry that another one entails', async () => {

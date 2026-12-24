@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { evaluateState } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const model = `ontology clubs
 kind Person { eligible: boolean }
-role Member specializes Person iff some clubs
+role Member specializes Person\nMember iff some clubs
 kind Club {
     open: boolean [1]
     [*] -- enrolls -- [*] (enrolled) Member
@@ -75,7 +75,7 @@ test.each([
 
 const employment = `ontology work
 kind Person
-role Employee specializes Person iff some employers
+role Employee specializes Person\nEmployee iff some employers
 kind Company
 relator Employment {
     @mediation [*] -- [1] (const employee) Employee
@@ -139,7 +139,7 @@ test('an empty higher-order selection cannot hide a dependency on a possible cla
         type BikeUse
         @instantiation relation Bicycle [*] -- hasUse -- [*] BikeUse
         role InUse (instanceOf BikeUse) specializes Bicycle
-            iff some t in { u: BikeUse | u != u } | t(self)`;
+            InUse iff some t in { u: BikeUse | u != u } | t(self)`;
     const result = await evaluateState({ ontology, state: 'state Empty of fleet {}' });
     expect(result.diagnostics[0]).toMatchObject({ code: 'definition-cycle' });
 });

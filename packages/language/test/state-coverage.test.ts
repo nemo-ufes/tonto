@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { evaluateHistory, evaluateState, type SimulationHistory } from '../src/index.js';
+import type { SimulationHistory } from '../src/index.js';
+import { evaluateHistory, evaluateState } from './documents.js';
 
 const review = readFileSync(new URL('../../../docs/structural-entailments.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const blocks = [...review.matchAll(/```tonto\n([\s\S]*?)```/g)].map(m => m[1]);
@@ -59,7 +60,7 @@ describe('elimination across generalization sets', () => {
 
     test('a forced defined specific must pass its own predicate', async () => {
         const model = catalog.replace('kind Bicycle\n', 'kind Bicycle { eligible: boolean }\n')
-            .replace('subkind UnassistedBike specializes Bicycle', 'role UnassistedBike specializes Bicycle iff eligible = true');
+            .replace('subkind UnassistedBike specializes Bicycle', 'role UnassistedBike specializes Bicycle\nUnassistedBike iff eligible = true');
         expect(await answers(model, withFact('bike17.eligible = true'), 'UnassistedBike.instances')).toEqual(['{bike17}']);
         await invalid(model, withFact('bike17.eligible = false'), 'membership-contradicts-definition');
     });

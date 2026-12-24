@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { evaluateState } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const ontology = `ontology shop
 kind Order {

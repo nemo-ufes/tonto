@@ -91,8 +91,17 @@ const words = (names: string[], detail: string) => names.map(label => ({ label, 
 /** Prefer the whole formula. In particular, a guard on the right of
  * an implication can narrow a variable in the antecedent. While typing,
  * complete just the missing name and any unmatched delimiters. */
-function scopeAtCursor(model: Vocabulary, document: AxiomDocument, before: Token[], offset: number): ExpressionScope | undefined {
+function scopeAtCursor(model: Vocabulary, document: AxiomDocument, others: AxiomDocument[], before: Token[], offset: number): ExpressionScope | undefined {
     const { source, text } = document;
+    const read = (source: string, text: string) => {
+        try {
+            return parseInput('axioms', text, source, model.qualifications);
+        } catch (error) {
+            if (error instanceof StateError) return undefined;
+            throw error;
+        }
+    };
+    const named = others.flatMap(o => read(o.source, o.text) ?? []);
     const prefix = text.slice(0, offset);
     const cursor = tokenize(source, prefix).at(-1)!;
     const closers: string[] = [];
@@ -104,13 +113,9 @@ function scopeAtCursor(model: Vocabulary, document: AxiomDocument, before: Token
     }
     const probe = prefix + '_cursor';
     for (const input of new Set([text, probe + text.slice(offset), probe + closers.reverse().join('')])) {
-        try {
-            const parsed = parseInput('axioms', input, source, model.qualifications);
-            const scope = expressionScope(model, parsed, cursor);
-            if (scope) return scope;
-        } catch (error) {
-            if (!(error instanceof StateError)) throw error;
-        }
+        const parsed = read(source, input);
+        const scope = parsed && expressionScope(model, parsed, named, cursor);
+        if (scope) return scope;
     }
     return undefined;
 }
@@ -118,15 +123,15 @@ function scopeAtCursor(model: Vocabulary, document: AxiomDocument, before: Token
 export function standaloneSymbols(workspace: PublicationWorkspace, request: StandaloneRequest & { offset: number }): StandaloneSymbol[] {
     const { document, offset } = request;
     const state = document.source.endsWith('.state');
+    const others = (request.axioms ?? []).filter(a => a.source !== document.source);
     const tokens = tokenize(document.source, document.text);
     const before = tokens.filter(t => t.offset < offset && t.text);
     if (before.length === 3 && before[2].text === 'of') {
         return workspace.units.filter(u => u.declaration && u.root?.uri.scheme === 'file')
             .map(u => named(u.declaration!, u.name, 'ontology ' + u.name));
     }
-    const symbols: StandaloneSymbol[] = words(state ? ['state', 'of', 'individual', 'instanceOf', 'specializes', 'subkind']
-        : ['axioms', 'of', 'context', 'invariant', 'let', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
-            'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets'], 'Tonto keyword');
+    const symbols: StandaloneSymbol[] = words(['of', 'individual', 'instanceOf', ...state ? ['state', 'specializes', 'subkind'] : ['axioms', 'context', 'invariant', 'let', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
+            'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets']], 'Tonto keyword');
     let model: Vocabulary;
     let scope: ExpressionScope | undefined;
     try {
@@ -134,7 +139,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         // A broken structural document can still offer its declarations.
         try {
             model = linkedVocabulary(workspace, root.root!);
-            if (!state) scope = scopeAtCursor(model, document, before, offset);
+            if (!state) scope = scopeAtCursor(model, document, others, before, offset);
         } catch (error) {
             if (!(error instanceof StateError)) throw error;
             model = new Vocabulary(root, workspace);
@@ -167,6 +172,24 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
             d.relations.forEach(relation);
         } else if (isExternalRelation(d) && !model.key(d).includes('::')) relation(d);
     }
+    // Every axiom can name the individuals of every document of axioms, and a
+    // state can name them too. A state's own names stay within it.
+    const bindings = new Map<string, string>();
+    const qualifiedAt = (tokens: Token[], i: number) => {
+        let name = tokens[i]?.text;
+        for (let j = i + 1; tokens[j]?.text === '.'; j += 2) name += '.' + tokens[j + 1].text;
+        return model.qualifications.get(name) ?? name;
+    };
+    for (const { source, text } of [document, ...others]) {
+        const tokens = tokenize(source, text);
+        for (const [i, { text: keyword }] of tokens.entries()) {
+            const at = tokens[i + 1];
+            if (!at || !identifier.test(at.text) || at.text === 'iff' || ['.', '@'].includes(tokens[i - 1]?.text)) continue;
+            if (keyword !== 'individual' && !(state && source === document.source && keyword === 'subkind')) continue;
+            symbols.push({ label: at.text, detail: keyword + ' ' + at.text, location: { uri: source, line: at.line - 1, character: at.column - 1 } });
+            if (tokens[i + 2]?.text === 'instanceOf') bindings.set(at.text, qualifiedAt(tokens, i + 3));
+        }
+    }
     if (scope) {
         const available = members.filter(m => scope.members.some(slot => slot.owner === m.owner && slot.name === m.symbol.label));
         const candidates = [...words(scope.steps, 'Built-in navigation'), ...available.map(m => m.symbol)];
@@ -184,26 +207,14 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         return [...locals, ...visible.filter(s => !scope.locals.has(s.label))];
     }
 
-    // State declarations and unfinished headers have no expression scope.
-    const bindings = new Map<string, string>();
+    // Facts, declarations and unfinished headers have no expression scope.
     const blocks: (string | undefined)[] = [];
-    const qualifiedAt = (i: number) => {
-        let name = tokens[i]?.text;
-        for (let j = i + 1; tokens[j]?.text === '.'; j += 2) name += '.' + tokens[j + 1].text;
-        return model.qualifications.get(name) ?? name;
-    };
-    const local = (t: Token, detail: string) => symbols.push({ label: t.text, detail,
-        location: { uri: document.source, line: t.line - 1, character: t.column - 1 } });
     let blockOwner: string | undefined;
     let candidate: string | undefined;
     for (let i = 0; i < tokens.length - 1; i++) {
         const t = tokens[i], next = tokens[i + 1];
-        if (state && ['individual', 'subkind'].includes(t.text) && identifier.test(next.text)) {
-            local(next, t.text + ' ' + next.text);
-        }
-        if (t.text === 'individual' && tokens[i + 2]?.text === 'instanceOf') bindings.set(next.text, qualifiedAt(i + 3));
         if (t.offset >= offset) continue;
-        if (['context', 'instanceOf'].includes(t.text)) blockOwner = qualifiedAt(i + 1);
+        if (['context', 'instanceOf'].includes(t.text)) blockOwner = qualifiedAt(tokens, i + 1);
         if (t.text === '{') {
             blocks.push(blockOwner ?? blocks.at(-1));
             blockOwner = undefined;

@@ -138,6 +138,7 @@ are local to each topic and imply no chronology.
 | REL-40 | [Symmetric presence for equality, strict `else`, and empty inclusion](relational-language.md#rel-40-symmetric-presence-for-equality-strict-else-and-empty-inclusion) | Accepted |
 | REL-41 | [Operands with nothing in common](relational-language.md#rel-41-operands-with-nothing-in-common) | Accepted |
 | REL-42 | [Which of two inverses reads backwards](relational-language.md#rel-42-which-of-two-inverses-reads-backwards) | Accepted |
+| REL-43 | [Axioms and states have formats of their own](relational-language.md#rel-43-axioms-and-states-have-formats-of-their-own) | Accepted |
 
 ### Instances and identity
 

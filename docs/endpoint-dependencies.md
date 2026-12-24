@@ -18,8 +18,7 @@ a person qualifies as an agreement partner through a position held
 or owed to them. Consider replacing just that definition with
 
 ```tonto
-role AgreementPartner specializes Person
-    iff some mediatedBy
+AgreementPartner iff some mediatedBy
 ```
 
 Both specialized mediations have `AgreementPartner` as their target.
@@ -285,7 +284,7 @@ The [exchange experiment](datalog-semantics.md#5-why-stratification-alone-is-ins
 exercises the concrete paths. The [state preview](examples/exchange/README.md)
 now evaluates both definitions of AgreementPartner. Its
 [tests](../packages/language/test/state-exchange.test.ts) cover reversed
-orientation, cycles, unproved paths, and embedded and standalone predicates.
+orientation, cycles and unproved paths.
 
 The [dependency tests](../packages/language/test/state-dependencies.test.ts)
 also exercise a club with a computed membership list. Compare

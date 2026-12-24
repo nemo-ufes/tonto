@@ -1,0 +1,10 @@
+axioms running of race
+
+ranIn(p, r) iff p in r.legs.runner
+
+FourRunnerRelay iff #runners = 4
+
+context Relay {
+    runnerCount = #runners
+    invariant fourLegs: #legs = 4
+}

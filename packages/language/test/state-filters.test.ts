@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { evaluateState, type StateRequest } from '../src/index.js';
+import type { StateRequest } from '../src/index.js';
+import { evaluateState } from './documents.js';
 
 const ontology = `ontology bikes
 type BikeStyle
@@ -60,14 +61,6 @@ describe('filters (relational-extension §5.7)', () => {
             ['{ s: BikeStyle | some Ana.bikes[s] }', '{RoadBike, CityBike}'], ['some s: BikeStyle | #Ana.bikes[s] > 1', 'false'],
             ['let on(p: Person, s: BikeStyle) = p.bikes[s] | on(Ana, CityBike)', '{c1}']
         ]);
-    });
-
-    test('in an axiom, before a member that begins with a multiplicity', async () => {
-        const source = ontology.replace('role Racer specializes Person\n',
-            'role Racer specializes Person iff some bikes[RoadBike] {\n    [*] -- supports -- [0..1] (team) Person\n    invariant one: #bikes[RoadBike] < 2\n}\n');
-        expect((await run({ ontology: source, queries: ['Racer.instances'] })).answers[0]?.result).toBe('{Ana, Bo}');
-        const bare = source.replace('[RoadBike] {', ' {');
-        expect((await run({ ontology: bare, queries: ['Racer.instances'] })).answers[0]?.result).toBe('{Ana, Bo}');
     });
 
     test('presence', async () => {
