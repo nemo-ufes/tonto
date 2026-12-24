@@ -695,7 +695,10 @@ because nothing followed them.
 
 **Consequence.** Variables may denote the same entity, as in logic.
 Alloy has `disj` to exclude that. We leave the author to write
-`a != b`, which keeps the condition visible. `A and some x: T | B or C`
+`a != b`, which keeps the condition visible. Under `all` that inequality
+belongs in an antecedent; a bare one is false for every self-pair.
+[REL-39](#rel-39-the-diagonal-of-a-comma-form) warns when the comma form
+hides the choice. `A and some x: T | B or C`
 puts `C` inside the body, so an operand that belongs outside still needs
 parentheses around the quantifier. Comprehensions bind one variable
 because an expression denotes a set of values, not of pairs.
@@ -799,9 +802,12 @@ from membership, which does need one.
 Equality needs only one side to be present. `currency != "EUR"` is
 therefore accepted and holds without a currency. Requiring both sides would
 be simpler to state and would reject it. We kept the weaker rule because
-`=` compares whole sets everywhere else. The evaluator preview performs
-this check, but gives neither the hint `presence-test-redundant` nor
-`definition-multiplicity-narrower` for a divisor that may be zero.
+`=` compares whole sets everywhere else.
+[REL-38](#rel-38-absence-satisfies-an-inequality) warns, and still
+evaluates, when that result is what absence alone produces. The evaluator
+preview performs the presence check, but gives neither the hint
+`presence-test-redundant`, nor `definition-multiplicity-narrower` for a
+divisor that may be zero, nor `inequality-holds-when-absent`.
 
 [Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [Composing guarantees](../relational-extension.md#827-composing-typing-guarantees) · [REL-12](#rel-12-order-independent-refinement-in-conjunctions)
 
@@ -1026,3 +1032,77 @@ members already separates them. The evaluator preview gives the warning.
 The validator does not give it yet.
 
 [Boundaries](../relational-extension.md#53-postfix-and-infix--and-) · [Filters](#rel-33-filters-in-brackets)
+
+## REL-38 Absence satisfies an inequality
+
+**Accepted** · Extends [REL-29](#rel-29-an-operand-must-be-present).
+
+**Question.** `currency != "EUR"` is allowed when the currency may be
+absent, because the literal is present. It is true when the currency is
+missing. Is that the constraint the author wrote?
+
+**Decision.** Keep set equality. Warn with `inequality-holds-when-absent`
+on `!=` and on `not` applied to `=`, when both sides have a maximum of
+one, exactly one may be absent, and no guard establishes it. Offer
+`some currency and currency != "EUR"` and `no currency or currency != "EUR"`.
+Apply neither. In a query, warn and still evaluate.
+
+**Reason.** The two repairs disagree on the empty case. The bare
+inequality is already the second: `{}` differs from `{"EUR"}`. The words
+"is not EUR" are also read as the first, which requires a value. Rejecting
+the formula would reopen REL-29, and would make `currency = "EUR"` and
+its negation asymmetric. `currency not in {"EUR"}` is already rejected,
+because `not in` requires a value. The warning exists because set
+inequality was left open and then reads as that rejected test.
+
+A multi-valued `emails != {"a@b.com"}` is true when empty too, but there
+the author is comparing sets. Warning on every such inequality would fire
+on ordinary set algebra.
+
+**Consequence.** An invariant written with the bare inequality holds for
+every loan that states no currency. A definition classifies those loans,
+and the message says so. A guard such as `some currency and`, or the weak
+reading written out, suppresses the warning. Both sides absent remains
+`operand-may-be-absent`. The evaluator preview does not give this warning
+yet.
+
+[Operands that may be absent](../relational-extension.md#843-operands-that-may-be-absent) · [REL-29](#rel-29-an-operand-must-be-present) · [REL-34](#rel-34-not-in)
+
+## REL-39 The diagonal of a comma form
+
+**Accepted** · Extends [REL-27](#rel-27-several-variables-and-fewer-parentheses).
+
+**Question.** `all a, b in staff | knows(a, b)` requires every member to
+know themselves. `one a, b in staff | worksWith(a, b)` counts `(x, x)`.
+Should the comma form exclude that pair?
+
+**Decision.** No. Variables may still denote the same entity. Hint with
+`quantifier-includes-diagonal` when `all`, `no` or `one` binds two or
+more variables from one domain and still tests a self-pair. Do not hint
+for `some`. Offer `a != b implies (F)` under `all` and `a != b and (F)`
+under `no`, and the reading that keeps the self-pairs. Apply neither.
+Under `one`, offer no edit.
+
+When `one` already excludes the self-pair and exchanging the names leaves
+the remainder unchanged, hint with `one-counts-ordered-pairs` and offer
+no edit.
+
+**Reason.** The comma form reads as two members. Nested `some` has the
+same diagonal, and a hint there would lint ordinary quantification.
+A bare `a != b` under `all` does not repair the formula: `(x, x)` fails
+it, so the quantifier is false whenever the domain is nonempty. The
+license example already puts the inequality in an antecedent. Under
+`one`, `a != b` drops `(x, x)` and still leaves `(x, y)` and `(y, x)`.
+`one a, b in staff | a != b` is never true. A `disj` keyword would hide
+that, and would hide the choice between `a != b` and `a != b implies`
+under `all`.
+
+**Consequence.** `all a, b in staff | a != b implies F` and
+`no a, b in staff | a != b and F` need no hint. A top-level `a != b`
+under `all` still does. `s: Surgeon, c: SurgicalCase` is a different
+pair of domains. The checker does not prove that two different
+expressions denote the same set, and it does not search for a formula
+equivalent to the exclusion. The evaluator preview does not give these
+hints yet.
+
+[Quantification](../relational-extension.md#6-typed-comprehension-and-quantification) · [REL-27](#rel-27-several-variables-and-fewer-parentheses)

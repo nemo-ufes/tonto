@@ -1842,6 +1842,11 @@ directly yields the empty set.
 | `one a` | False | The set has no elements |
 | `a else 0` | 0 | The default applies |
 
+When only one side is absent, `a != 0` is true: the empty set differs from
+`{0}`. An axiom keeps that result and warns (§8.4.3). Both sides absent is
+the row above for `=`, so `a != b` is false, and the axiom is rejected
+because neither side is known to be present.
+
 **Membership and inclusion.** `in` asks whether one entity or value belongs to a
 set. `subsets` compares two sets.
 
@@ -2360,8 +2365,46 @@ all s in staff, boss in s.supervisor | boss in staff
 for `all`. `no x: T, y: U | F` means `not some x: T, y: U | F`. A
 domain can use the variables to its left, as `s.supervisor` does above. Two
 variables can denote the same entity. Write `a != b` to exclude that
-case, as the first formula does. See
+case. Under `all`, the exclusion belongs in an antecedent, as the first
+formula does. A bare `a != b` there is false for every member paired
+with itself. See
 [REL-27](design-decisions/relational-language.md#rel-27-several-variables-and-fewer-parentheses).
+
+**The diagonal.** `all a, b in staff | F`, `no a, b in staff | F` and
+`one a, b in staff | F` test the pair `(x, x)`. The comma form reads as
+two members. `some` needs no hint: nested `some` has the same diagonal.
+
+Hint with `quantifier-includes-diagonal` when the variables share a
+domain and the combinations being tested still include `(x, x)`. They
+share a domain when several names stand before one domain, when two
+domains resolve to the same expression (`a in staff, b in staff`), or
+when both name the same classifier (`a, b: Surgeon`). Do not compare
+two different expressions. `s: Surgeon, c: SurgicalCase` is not this
+hint. More than two names on one domain are the same hint.
+
+Do not offer a bare `a != b` under `all`. It makes the quantifier false
+whenever the domain is nonempty. Offer `a != b implies (F)` and the
+reading that keeps the self-pairs. Apply neither. For `no`, offer
+`a != b and (F)` and the same choice. The parentheses keep a following
+`or`, `implies` or `iff` inside the exclusion. For `one`, offer no edit:
+`(x, x)` counts as a combination, and excluding it does not produce an
+unordered pair.
+
+Suppress the hint when the body already keeps `(x, x)` out of the
+combinations being tested. Under `all`, that is a top-level implication
+whose antecedent is `a != b` or `not (a = b)`. Under `no`, it is a
+top-level conjunct of that form. A top-level `a != b` under `all` does
+not suppress the hint. Do not search for an equivalent formula.
+
+When `one` binds two variables from the same domain and the body already
+excludes `(x, x)`, hint with `one-counts-ordered-pairs` if the remainder
+is unchanged by exchanging the two names. Unchanged means the exchanged
+formula differs only by the order of operands of `=` and `!=` and by the
+order of top-level `and` conjuncts. `one a, b in staff | a != b` is the
+case with an empty remainder: it is never true, because the exchange is
+a second combination. If the remainder distinguishes order, do not guess
+and do not hint. Offer no edit. See
+[REL-39](design-decisions/relational-language.md#rel-39-the-diagonal-of-a-comma-form).
 
 **Exactly one.** `one x: T | F` means `#{ x: T | F } = 1`. For example,
 no two care providers have the same license number.
@@ -2397,7 +2440,8 @@ one s: Surgeon, c: SurgicalCase | s in c.staff
 ```
 
 Combinations are ordered. `one a, b in staff | a != b` is never true,
-because exchanging `a` and `b` always gives a second one.
+because exchanging `a` and `b` always gives a second one. That is
+`one-counts-ordered-pairs`, not a count of unordered pairs.
 
 ### 6.1 Scope
 
@@ -3491,6 +3535,37 @@ loans` are meaningful for an empty set, and so is an equality between
 sets that can have several values. An equality with one present side has a clear answer. For instance,
 `currency = "EUR"` is false without a currency.
 
+**Inequality and absence.** `currency != "EUR"` is accepted on the same
+rule, and so is `not (currency = "EUR")`. Without a currency both hold,
+because `{}` and `{"EUR"}` differ. The words suggest a comparison of
+values. Absence is not a value, and it satisfies the inequality. An
+invariant then holds for every loan that states no currency. A definition
+classifies those loans.
+
+Warn with `inequality-holds-when-absent`. Keep the result: the formula
+already means the weak reading. Requiring both sides would reject
+`currency = "EUR"` as well, which has one clear answer. Offer both
+readings below and apply neither. Each chooses whether absence is allowed.
+
+| Reading | Formula |
+|---|---|
+| There is a currency, and it is not EUR | `some currency and currency != "EUR"` |
+| If there is a currency, it is not EUR | `no currency or currency != "EUR"` |
+
+`some currency implies currency != "EUR"` is the second reading. Write
+the same two shapes for any other optional side, not only for a literal.
+Parenthesize the original comparison when it is not a single comparison.
+
+Do not warn when the presence analysis already establishes the optional
+side, including through another conjunct or through another disjunct
+being false. Either repair would otherwise warn about itself. Do not
+warn when both sides may be absent: that is `operand-may-be-absent`.
+The hole is one side known present, the other with minimum zero and
+maximum one. A multi-valued inequality such as `emails != {"a@b.com"}`
+compares sets and needs no warning. In a query, warn and still evaluate.
+In a definition, say that absence adds candidates to the extension. See
+[REL-38](design-decisions/relational-language.md#rel-38-absence-satisfies-an-inequality).
+
 **Membership.** Suppose a person has at most one `pet`. Neither
 `Dog(pet)` nor `pet in Dog.instances` says whether the person must have a
 pet. An invariant with either would fail for a person without one, while
@@ -3594,7 +3669,8 @@ These rules rely on the declared minimums. A state can violate them, and
 in a history a path can reach an entity that has left the type that
 declares the attribute (§9.6). Evaluation then follows §5.1 and also
 reports any bound that applies. See
-[REL-29](design-decisions/relational-language.md#rel-29-an-operand-must-be-present).
+[REL-29](design-decisions/relational-language.md#rel-29-an-operand-must-be-present) and
+[REL-38](design-decisions/relational-language.md#rel-38-absence-satisfies-an-inequality).
 
 ### 8.5 Closure validation
 
@@ -3643,11 +3719,14 @@ mandatory.
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
 | `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. |
 | `operand-may-be-absent` | error, or warning in a query | An operation on single values has an operand that may be absent, or a division whose divisor may be zero (§8.4.3) | Identify the optional step and what the result would be without a value. Offer `all x in E`, `some x in E`, a test and `else`. If the attribute is declared in the same ontology, also offer `[1]`. Mark all of them `batchSafe: false`. |
+| `inequality-holds-when-absent` | warning | `!=`, or `not` applied to `=`, where both sides have a maximum of one, exactly one may be absent, and no guard establishes it (§8.4.3) | Name the optional side. Say absence satisfies the inequality. In a definition, say absence adds candidates. Offer the conjunctive and the disjunctive readings, `batchSafe: false`. The same warning in a query; still evaluate. |
 | `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else`, an optional attribute and, within the same ontology, a mandatory step. Mark all of them `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
 | `multiplicity-on-next-line` | warning | The multiplicity of an attribute begins the next line and relation notation follows it (§5.3) | Show both readings. Offer `[1]` on the attribute, which leaves the bracket to the association, and moving the bracket up. Mark both `batchSafe: false`. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x in E` ranges over the values of an expression. |
 | `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. |
+| `quantifier-includes-diagonal` | hint | `all`, `no` or `one` binds two or more variables from one domain and still tests a pair of a value with itself (§6) | Name the variables. For `all`, offer `a != b implies (F)`. For `no`, offer `a != b and (F)`. Mark either `batchSafe: false`. For `one`, offer no edit and say that `(x, x)` counts. |
+| `one-counts-ordered-pairs` | hint | `one` over one domain excludes a value paired with itself, and exchanging the names leaves the remainder unchanged (§6) | Say that the exchange is a second combination, so this does not count an unordered pair. Offer no edit. |
 | `unique-restates-multiplicity` | hint | A `unique` constraint, on the classifier that declares it, over a single end with a maximum of one (§2.10.1) | Offer a maximum of one at the opposite end in place of the constraint, `batchSafe: false`. |
 | `constraint-member-repeated` | error | A `unique` or `disjoint` constraint names one member twice (§2.10.1) | Offer to remove the repetition where enough members remain. |
 | `disjoint-ends-related` | error | A `disjoint` constraint lists an end together with one that it subsets or redefines (§2.10.1) | The two ends and the path between them. |
@@ -4456,7 +4535,18 @@ models separately from the proposed syntax.
 | `(some x: T \| B) or C` | The disjunction applies outside the quantifier |
 | `not all x: T \| A implies B` | `not (all x: T \| (A implies B))` |
 | `A iff some x: T \| B iff C` | `A iff (some x: T \| (B iff C))` |
-| `some x, y in E \| x != y` with one and two values in `E` | False, true |
+| `some x, y in E \| x != y` with one and two values in `E` | False, true. No diagonal hint |
+| `all a, b in staff \| knows(a, b)` | `quantifier-includes-diagonal`. Offer `a != b implies (F)`. Do not apply it |
+| `all a, b in staff \| a != b` | The same hint. A bare inequality does not suppress it |
+| `all a, b in staff \| a != b implies F` | No hint |
+| `no a, b in staff \| conflicts(a, b)` | The hint. Offer `a != b and (F)` |
+| `no a, b in staff \| a != b and conflicts(a, b)` | No hint |
+| `some a, b in staff \| knows(a, b)` | No hint |
+| `one a, b in staff \| worksWith(a, b)` | The hint. No repair. `(x, x)` counts |
+| `one a, b in staff \| a != b` | `one-counts-ordered-pairs`. Never true |
+| `one a, b in staff \| a != b and a.reportsTo = b` | No hint. The remainder distinguishes order |
+| `all a: Surgeon, b: Surgeon \| F` and `all a in staff, b in staff \| F` | The hint |
+| `all s: Surgeon, c: SurgicalCase \| F` | No hint |
 | `all x: T, y in x.parts \| F` | Same as `all x: T \| all y in x.parts \| F` |
 | `some y in x.parts, x: T \| F` with no enclosing `x` | Unresolved. A domain sees only the variables to its left |
 | `some x, x: T \| F` | `binding-name-conflict` |
@@ -4515,7 +4605,13 @@ models separately from the proposed syntax.
 | `runners = legs.runner` with `runners` declared `[1..*]` and `legs` `[*]` | `definition-multiplicity-narrower`. An association keeps the hint |
 | An optional general end that a covering redefinition makes effectively `[1]` | Counts as present |
 | `a.badgeNumber = b.badgeNumber`, both optional | `operand-may-be-absent`. Accept either form in §8.4.3 |
-| `currency = "EUR"` and `currency != "EUR"` with an optional currency | Accepted. False and true without a currency |
+| `currency = "EUR"` and `currency != "EUR"` with an optional currency | Accepted. False and true without a currency. `!=` also warns with `inequality-holds-when-absent` |
+| `not (currency = "EUR")` with an optional currency | The same warning. True without a currency |
+| `some currency and currency != "EUR"`, `no currency or currency != "EUR"` | Accepted. No warning. False and true without a currency |
+| `currency != "EUR" or no currency` | No warning. The disjunct establishes presence |
+| `emails != {"a@b.com"}` with `emails` `[*]` | Accepted. No warning |
+| `currency != "EUR"` in a query | The warning, and true without a currency |
+| `role NonEuro specializes Account iff currency != "EUR"` | The warning says absence adds candidates |
 | `builtOn <= loan.startedOn` in `BorrowedBike` (§2.5.1) | Accepted from the condition `some loan`. In `context Bicycle`, `operand-may-be-absent` |
 | A role with a mandatory end `employment` and the condition `employment.salary > 1000` | `operand-may-be-absent`. A candidate need not have an employment |
 | `cost / units > 3`, both mandatory | `operand-may-be-absent`, since `units` may be zero. Prefixing `units > 0 implies` is accepted |

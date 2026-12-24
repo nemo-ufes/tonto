@@ -2,7 +2,7 @@
 
 These records preserve the alternatives, counterexamples and reasoning
 behind the proposed language extensions. They reconstruct the design
-discussion through December 23, 2026, together with the technical notes.
+discussion through December 24, 2026, together with the technical notes.
 An alternative considered in a record need never have been adopted.
 The records are a rationale for the specifications, which remain
 authoritative. Acceptance here concerns design. Consult the language
