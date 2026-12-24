@@ -1,4 +1,4 @@
-import { fail, type Domain, type Expression, type Location } from './syntax.js';
+import { fail, type Auxiliary, type Domain, type Expression, type Location, type Parameter } from './syntax.js';
 
 export type Kind = 'entity' | 'string' | 'number' | 'empty' | 'boolean';
 // A union preserves alternatives. An intersection combines the guarantees
@@ -121,15 +121,46 @@ function alternatives(a: Set<string>, b: Set<string>): Set<string> {
     return result;
 }
 
-export interface Names {
+/** An expression to be read in the scope where it was written. */
+export interface Deferred { body: Expression; scope: Scope }
+export interface Helper extends Deferred, Pick<Auxiliary, 'parameters' | 'formula'> {}
+
+export interface Scope {
     /** The path that a name stands for, such as `self.loans` for `loans`. */
     path(name: string): string;
     /** The paths from `self` that every instance of a type has. */
     implied(type: string): Iterable<string>;
     /** A type and its supertypes. */
     lineage(type: string): Iterable<string>;
-    /** What a `let` in scope abbreviates, to be read where it was written. */
-    local(name: string): { body: Expression; scope: Names } | undefined;
+    /** What a `let` or an argument in scope abbreviates. */
+    local(name: string): Deferred | Helper | undefined;
+    /** Whether a name stands for a value rather than for a declaration. */
+    isBound(name: string): boolean;
+    atom(at: Location, name: string): Values;
+    navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
+    predicate(at: Location, name: string, args: Values[]): boolean;
+    receiver(type: string): Receiver;
+    /** The instances of a type that a variable ranges over. */
+    extension(at: Location, type: string): Values;
+    /** What the types of a variable guarantee about paths from it. */
+    guaranteed(value: Values): string[];
+    /** A value of the type of a parameter, without saying which. */
+    typical(parameter: Parameter): Values;
+    bind(at: Location, name: string, value: Values | Deferred): Scope;
+    define(auxiliary: Auxiliary): Scope;
+}
+
+const isHelper = (local?: Deferred | Helper): local is Helper => !!local && 'formula' in local;
+
+/** The scope of a body in which each parameter abbreviates its argument. */
+function substitute({ scope, parameters }: Helper, args: Expression[], from: Scope): Scope {
+    return parameters!.reduce((inner, { name }, i) => inner.bind(name, name.text, { body: args[i], scope: from }), scope);
+}
+
+function call(expr: Expression, scope: Scope): Deferred | undefined {
+    const local = expr.op === 'predicate' ? scope.local(expr.name!) : undefined;
+    return isHelper(local) && local.parameters?.length === expr.args.length
+        ? { body: local.body, scope: substitute(local, expr.args, scope) } : undefined;
 }
 
 /** Read paths from `self` as paths from another entity. */
@@ -143,8 +174,8 @@ function prefixes(path = ''): string[] {
     return result;
 }
 
-function pathOf(expr: Expression, names: Names): string | undefined {
-    const local = expr.op === 'atom' && names.local(expr.name!);
+function pathOf(expr: Expression, names: Scope): string | undefined {
+    const local = expr.op === 'atom' ? names.local(expr.name!) : call(expr, names);
     if (local) return pathOf(local.body, local.scope);
     if (expr.op === 'atom') return kindOf(expr.name!) === 'entity' ? names.path(expr.name!) : undefined;
     if (expr.op !== '.') return undefined;
@@ -157,9 +188,9 @@ function pathOf(expr: Expression, names: Names): string | undefined {
  * that holds does have two values, but `a < 5 and a > 3` would then let each
  * side vouch for the other, since conjuncts are read in either order.
  */
-export function guarantees(expr: Expression, names: Names): Guarantees {
+export function guarantees(expr: Expression, names: Scope): Guarantees {
     const { op, args } = expr;
-    const local = op === 'atom' && names.local(expr.name!);
+    const local = op === 'atom' ? names.local(expr.name!) : call(expr, names);
     if (local) return guarantees(local.body, local.scope);
     // `C(x)`, `x in C.instances` and `C in x.types`. None shows that `x`
     // itself is present.
@@ -167,6 +198,8 @@ export function guarantees(expr: Expression, names: Names): Guarantees {
     const [subject, type] = op === 'predicate' && args.length === 1 ? [args[0], expr.name]
         : step?.name === 'instances' ? [args[0], step.args[0].name]
             : step?.name === 'types' && args[0].op === 'atom' ? [step.args[0], args[0].name] : [];
+    // The values of a variable are not known to share more than its type.
+    if (subject && type && names.isBound(type)) return { whenTrue: new Set(), whenFalse: new Set() };
     if (subject && type) {
         const entity = pathOf(subject, names);
         const types = entity && isVariable(entity) ? [...names.lineage(type)].map(t => classified(entity, t)) : [];
@@ -194,20 +227,6 @@ export function guarantees(expr: Expression, names: Names): Guarantees {
                 whenFalse: alternatives(union(a.whenTrue, b.whenFalse), union(a.whenFalse, b.whenTrue)) };
     }
     return { whenTrue: new Set(), whenFalse: new Set() };
-}
-
-export interface Scope extends Names {
-    atom(at: Location, name: string): Values;
-    navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
-    predicate(at: Location, name: string, args: Values[]): boolean;
-    receiver(type: string): Receiver;
-    /** The instances of a type that a variable ranges over. */
-    extension(at: Location, type: string): Values;
-    /** What the types of a variable guarantee about paths from it. */
-    guaranteed(value: Values): string[];
-    bind(at: Location, name: string, value: Values): Scope;
-    define(at: Location, name: string, body: Expression): Scope;
-    local(name: string): { body: Expression; scope: Scope } | undefined;
 }
 
 type Facts = ReadonlySet<string>;
@@ -278,6 +297,41 @@ function comprehend({ at, domains, args: [body] }: Expression, scope: Scope, fac
     return result!;
 }
 
+const silent: Report = () => {};
+
+/**
+ * Check a `let` for names and types where it is written, even if nothing uses
+ * it. Absent operands are reported where it is used, since a test there may
+ * exclude them.
+ */
+export function checkAuxiliary({ parameters = [], formula: isFormula, body }: Auxiliary, scope: Scope, facts: Facts = new Set()): void {
+    const typical = parameters.map(p => [p.name, scope.typical(p)] as const);
+    const inner = typical.reduce((s, [name, value]) => s.bind(name, name.text, value), scope);
+    const known = new Set([...facts, ...typical.flatMap(([, value]) => value.kind === 'entity' ? scope.guaranteed(value) : [])]);
+    const result = evaluate(body, inner, known, silent);
+    if (isFormula) formula(body.at, result, silent);
+    else collection(body.at, result);
+}
+
+function checkArguments({ at, name, args }: Expression, { parameters = [] }: Helper, scope: Scope, facts: Facts): void {
+    if (args.length !== parameters.length) {
+        const expected = parameters.map(p => `${p.name.text}: ${p.type}`).join(', ');
+        fail(at, 'auxiliary-arity-mismatch', `${name} takes ${expected ? `(${expected})` : 'no arguments'}.`);
+    }
+    for (const [i, { name: parameter, type }] of parameters.entries()) {
+        // Nothing requires a value here. The body says what it needs.
+        const value = collection(args[i].at, evaluate(args[i], scope, facts, silent));
+        if (!value.single) fail(args[i].at, 'operand-may-be-multivalued', `${name} expects a single ${parameter.text}.`);
+        conform(args[i].at, value, scope.typical(parameters[i]), `The argument ${parameter.text} of ${name} requires ${type}.`);
+    }
+}
+
+function conform(at: Location, value: Values, typical: Values, message: string): void {
+    if (value.kind === 'empty') return;
+    const required = typical.alternatives.flatMap(r => [...r.types]);
+    if (value.kind !== typical.kind || !value.alternatives.every(r => required.every(t => r.types.has(t)))) mismatch(at, message);
+}
+
 /** `present` holds the paths that the enclosing formula or type guarantees. */
 export function evaluate(expr: Expression, scope: Scope, present: Facts, report: Report): Result {
     const { at, op, name } = expr;
@@ -296,15 +350,17 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     if (op === 'comprehension') return comprehend(expr, scope, present, report);
     if (op === 'let' || op === 'let iff') {
         const [body, use] = expr.args;
-        // An unused `let` is still checked for names and types. Absent operands
-        // are reported where it is used, since a test there may exclude them.
-        const value = evaluate(body, scope, present, () => {});
-        if (op === 'let') collection(body.at, value);
-        else formula(body.at, value, () => {});
-        return evaluate(use, scope.define(at, name!, body), present, report);
+        const auxiliary = { at, name: name!, parameters: expr.parameters, formula: op === 'let iff', body };
+        const inner = scope.define(auxiliary);
+        checkAuxiliary(auxiliary, scope, present);
+        return evaluate(use, inner, present, report);
     }
-    const local = op === 'atom' && scope.local(name!);
-    if (local) return evaluate(local.body, local.scope, present, report);
+    if (op === 'atom' || op === 'predicate') {
+        const local = scope.local(name!);
+        if (isHelper(local)) checkArguments(expr, local, scope, present);
+        const expansion = op === 'atom' ? local : call(expr, scope);
+        if (expansion) return evaluate(expansion.body, expansion.scope, present, report);
+    }
     const args = expr.args.map(arg => evaluate(arg, scope, present, report));
     if (op === 'atom') return known(classify(scope.atom(at, name!), present, scope));
     if (op === 'not') return !formula(at, args[0], report);
@@ -315,7 +371,18 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         return known({ ...result, path: left.path && `${left.path}.${name}${expr.closure ?? ''}` });
     }
     if (op === 'predicate') {
-        const holds = scope.predicate(at, name!, sets);
+        let holds: boolean;
+        if (scope.isBound(name!)) {
+            const classifier = collection(at, evaluate({ at, op: 'atom', name, args: [] }, scope, present, report));
+            if (sets.length !== 1 || !left.single || !classifier.single) {
+                fail(at, 'operand-may-be-multivalued', `${name} stands for a classifier, which takes a single argument.`);
+            }
+            if (left.kind !== 'entity' && left.kind !== 'empty') mismatch(at, `${name} expects an entity.`);
+            if (!classifier.alternatives.every(r => r.bases)) mismatch(at, `The value of ${name} need not be a type, so it cannot classify anything.`);
+            requirePresent(at, `The classifier ${name}`, classifier, report);
+            const instances = scope.navigate(at, classifier, 'instances').items;
+            holds = [...left.items].some(x => instances.has(x));
+        } else holds = scope.predicate(at, name!, sets);
         for (const arg of sets) requirePresent(at, `An argument of ${name}`, arg, report);
         return holds;
     }

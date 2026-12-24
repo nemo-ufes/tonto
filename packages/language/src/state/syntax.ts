@@ -22,12 +22,31 @@ export interface Expression {
     args: Expression[];
     /** What a quantifier or a comprehension ranges over. */
     domains?: Domain[];
+    parameters?: Parameter[];
+}
+
+export type Name = Location & { text: string };
+export interface Parameter { name: Name; type: string }
+
+/** A `let`, which names a value or a formula within its scope. */
+export interface Auxiliary {
+    at: Location;
+    name: string;
+    parameters?: Parameter[];
+    formula: boolean;
+    body: Expression;
+}
+
+/** The reusable auxiliaries that an axiom can see, in whatever order they are written. */
+export interface Helpers {
+    document: Auxiliary[];
+    block?: { owner: string; auxiliaries: Auxiliary[] };
 }
 
 /** Variables written before one domain share it, as in `a, b in staff`. */
 export interface Domain {
     at: Location;
-    names: (Location & { text: string })[];
+    names: Name[];
     type?: string;
     values?: Expression;
 }
@@ -42,6 +61,7 @@ export interface Definition {
     /** The value that an equation gives to an end of the owner. */
     end?: Expression;
     body: Expression;
+    helpers?: Helpers;
 }
 
 /** `unique a, b`, `disjoint a, b` or `acyclic e` in a class or a context. */
@@ -49,7 +69,7 @@ export interface Constraint {
     at: Location;
     owner: string;
     form: string;
-    members: (Location & { text: string })[];
+    members: Name[];
 }
 
 export type Fact = { at: Location } & (
@@ -67,6 +87,7 @@ export interface Input {
     classifiers: Token[];
     definitions: Definition[];
     constraints: Constraint[];
+    helpers: Helpers[];
     facts: Fact[];
 }
 
@@ -107,12 +128,14 @@ class Reader {
     private readonly projection: string[];
     private index = 0;
     private readonly input: Input = {
-        ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], facts: []
+        ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], facts: []
     };
+    private helpers: Helpers = { document: [] };
 
     constructor(source: string, text: string) {
         this.tokens = tokenize(source, text);
         this.projection = text.split('');
+        this.input.helpers.push(this.helpers);
     }
 
     private get at(): Token { return this.tokens[this.index]; }
@@ -301,24 +324,49 @@ class Reader {
     }
 
     private auxiliary(): Expression {
+        const { at, name, parameters, formula, body } = this.helper();
+        return { at, op: formula ? 'let iff' : 'let', name, parameters, args: [body, this.body()] };
+    }
+
+    private helper(): Auxiliary {
         const at = this.at;
         this.index++;
         const name = this.name();
-        if (this.peek() === '(') fail(at, 'unsupported-expression', 'A "let" with parameters is outside the state preview.');
-        const op = this.take('iff') ? 'let iff' : 'let';
-        if (op === 'let') this.expect('=');
-        const value = op === 'let' ? this.expression() : this.condition();
-        return { at, op, name, args: [value, this.body()] };
+        const parameters = this.take('(') ? this.separated((): Parameter => {
+            const name = this.at;
+            this.name();
+            this.expect(':');
+            return { name, type: this.name() };
+        }) : undefined;
+        if (parameters) this.expect(')');
+        const formula = this.take('iff');
+        if (!formula) this.expect('=');
+        return { at, name, parameters, formula, body: formula ? this.condition() : this.expression() };
     }
 
     private misplacedDefault(): never {
         fail(this.at, 'syntax-error', 'Put the default in parentheses, as in "(dueOn else startedOn)", to show what it applies to.');
     }
 
-    private reusable(): void {
-        if (identifier.test(this.peek(1))) {
-            fail(this.at, 'unsupported-expression', 'The preview supports "let" only inside an expression, as in "let x = E | F".');
-        }
+    private reusable(): boolean {
+        if (this.peek() !== 'let' || !identifier.test(this.peek(1))) return false;
+        const at = this.at, auxiliary = this.helper();
+        (this.helpers.block?.auxiliaries ?? this.helpers.document).push(auxiliary);
+        this.omit(at);
+        return true;
+    }
+
+    /** Read the axioms between braces, whose auxiliaries are local to them. */
+    private block(owner: string, read: () => void): void {
+        const outer = this.helpers;
+        this.helpers = { document: outer.document, block: { owner, auxiliaries: [] } };
+        this.input.helpers.push(this.helpers);
+        while (!this.take('}')) if (!this.reusable() && !this.constraint(owner)) read();
+        this.helpers = outer;
+    }
+
+    private define(definition: Definition): void {
+        this.input.definitions.push({ ...definition, helpers: this.helpers });
     }
 
     end(): void {
@@ -331,7 +379,7 @@ class Reader {
         if (!local && !owner && at.source !== 'state' && this.peek(1) === 'iff') {
             const name = this.name();
             this.expect('iff');
-            this.input.definitions.push({ at, kind: 'type', name, body: this.condition() });
+            this.define({ at, kind: 'type', name, body: this.condition() });
             return;
         }
         if (!local && this.peek(1) === '(') {
@@ -346,13 +394,13 @@ class Reader {
                 if (right) {
                     this.expect('iff');
                     if (right === left) fail(at, 'duplicate-parameter', 'Use distinct names for the two participants.');
-                    this.input.definitions.push({ at, kind: 'relation', owner, name, parameter: left, second: right,
+                    this.define({ at, kind: 'relation', owner, name, parameter: left, second: right,
                         body: this.condition() });
                     return;
                 }
                 const kind = this.take('iff') ? 'type' : 'attribute';
                 if (kind === 'attribute') this.expect('=');
-                this.input.definitions.push({ at, kind, name, parameter: left,
+                this.define({ at, kind, name, parameter: left,
                     body: kind === 'type' ? this.condition() : this.expression() });
             } else {
                 this.input.facts.push(right ? { at, kind: 'pair', name, left, right }
@@ -392,7 +440,7 @@ class Reader {
         this.expect('invariant');
         const name = this.name();
         this.expect(':');
-        this.input.definitions.push({ at, kind: 'invariant', owner, name, body: this.expression() });
+        this.define({ at, kind: 'invariant', owner, name, body: this.expression() });
         this.omit(at);
     }
 
@@ -412,7 +460,7 @@ class Reader {
     private equation(owner: string, name: string): void {
         const at = this.at;
         this.expect('=');
-        this.input.definitions.push({ at, kind: 'attribute', owner, name, body: this.expression() });
+        this.define({ at, kind: 'attribute', owner, name, body: this.expression() });
         this.omit(at);
     }
 
@@ -491,12 +539,11 @@ class Reader {
         }
         const head = this.at;
         if (this.take('iff')) {
-            this.input.definitions.push({ at: head, kind: 'type', name: owner, body: this.condition() });
+            this.define({ at: head, kind: 'type', name: owner, body: this.condition() });
             this.omit(head);
         }
         if (!this.take('{')) return;
-        while (!this.take('}')) {
-            if (this.constraint(owner)) continue;
+        this.block(owner, () => {
             if (this.peek(1) === ':') {
                 const name = this.name();
                 this.expect(':');
@@ -515,7 +562,7 @@ class Reader {
                 this.fact(undefined, owner);
                 this.omit(at);
             } else this.relation(false);
-        }
+        });
     }
 
     document(source: 'ontology' | 'state' | 'axioms'): Input {
@@ -552,16 +599,11 @@ class Reader {
                 else if (!state && this.take('context')) {
                     const owner = this.name();
                     this.expect('{');
-                    while (!this.take('}')) {
-                        if (this.peek() === 'let') this.reusable();
-                        if (this.constraint(owner)) continue;
+                    this.block(owner, () => {
                         if (this.peek() === 'invariant') this.invariant(owner);
                         else this.equation(owner, this.name());
-                    }
-                } else {
-                    if (!state && this.peek() === 'let') this.reusable();
-                    this.fact();
-                }
+                    });
+                } else if (state || !this.reusable()) this.fact();
                 this.omit(at);
             }
         }

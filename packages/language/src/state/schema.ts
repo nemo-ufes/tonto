@@ -7,7 +7,7 @@ import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nat
 import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
-import { fail, type Constraint, type Definition, type Input, type Location, type StateDiagnostic } from './syntax.js';
+import { fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type StateDiagnostic } from './syntax.js';
 import type { Kind, Receiver } from './expressions.js';
 
 export class Slot {
@@ -65,9 +65,11 @@ export class Schema {
     readonly definitions = new Map<string, Definition>();
     readonly historical = new Map<Definition, { slot: Slot; event: string }[]>();
     readonly invariants: Definition[] = [];
+    readonly helpers: Helpers[];
     readonly constraints: { source: Constraint; slots: Slot[] }[] = [];
 
     constructor(model: Model, ontology: Input, state: Input, axioms: Input) {
+        this.helpers = [...ontology.helpers, ...axioms.helpers];
         for (const input of [ontology, state]) {
             for (const token of [...input.classifiers, ...input.individuals]) {
                 if (this.locations.has(token.text)) fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`);
@@ -112,6 +114,9 @@ export class Schema {
             // `fleetSize(MountainBike) = 7` binds a variable of that name and
             // gives every style seven bicycles, however much it reads like a fact.
             for (const parameter of [def.parameter, def.second]) {
+                if (parameter && def.helpers?.document.some(a => a.name === parameter)) {
+                    fail(at, 'binding-name-conflict', `${parameter} is the name of a "let". Choose another name for the participant.`);
+                }
                 if (parameter && this.locations.get(parameter)?.source === 'ontology') {
                     fail(at, 'parameter-names-declaration',
                         `The parameter ${parameter} of ${name} has the name of a declaration. A definition covers every instance, so choose a fresh name.`);
@@ -214,6 +219,16 @@ export class Schema {
             if (!next.size) break;
             for (const [general, branches] of next) general.cover = [...branches];
         }
+    }
+
+    /** The declaration that a `let` would hide, looked up as the `let` is. */
+    hidden({ at, name, parameters }: Auxiliary, members?: Set<string>): string | undefined {
+        if (parameters) {
+            return this.classes.has(name) ? `the type ${name}` : this.relations.some(s => s.relation!.name === name) ? `the relation ${name}` : undefined;
+        }
+        const member = members && this.slots.find(s => s.name === name && members.has(s.owner));
+        if (member) return `${member.owner}.${name}`;
+        return this.visible(at, name) ? `the declaration ${name}` : undefined;
     }
 
     private constrained({ at, owner, form, members }: Constraint): Slot[] {
@@ -390,12 +405,14 @@ export class Schema {
         this.slots.push(forward, backward);
     }
 
-    entity(at: Location, name: string): Location {
+    /** An axiom cannot name the individuals of one state. */
+    private visible(at: Location, name: string): Location | undefined {
         const location = this.locations.get(name);
-        if (!location || (location.source === 'state' && ['ontology', 'axioms'].includes(at.source))) {
-            fail(at, 'unresolved-reference', `Unknown entity ${name}.`);
-        }
-        return location;
+        return location?.source === 'state' && ['ontology', 'axioms'].includes(at.source) ? undefined : location;
+    }
+
+    entity(at: Location, name: string): Location {
+        return this.visible(at, name) ?? fail(at, 'unresolved-reference', `Unknown entity ${name}.`);
     }
 
     classifier(at: Location, name: string): ClassDeclaration {

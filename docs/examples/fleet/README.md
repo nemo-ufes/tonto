@@ -177,7 +177,8 @@ publication tools still use the structural language.
   For a role defined through a computed end, the preview recognizes
   the exchange's positive paths and unions ending in ordinary links
   that require that role. Other forms of the endpoint rule, including
-  proofs through conjunctive filters, remain outside this subset.
+  proofs through conjunctive filters or a `let`, remain outside this
+  subset.
 - Try [the relay](../relay/README.md) for event parthood, historical
   roles, event subkinds and participation after a runner dies.
 - Compare [historical dependence, change and manifestation](../settlement/README.md)
@@ -198,9 +199,13 @@ publication tools still use the structural language.
 - Quantify with `all`, `some`, `no` and `one`, over a type as in
   `all l: Loan | l.bike in l.borrower.bikes` or over a path as in
   `some b in Ana.bikes | MountainBike(b)`. Select with
-  `{ p: Person | #p.loans > 1 }`. Name a value or a formula within one
-  expression with `let`. Membership tests refine types and presence
-  across connectives, in any order.
+  `{ p: Person | #p.loans > 1 }`. Membership tests refine types and
+  presence across connectives, in any order.
+- Name a value or a formula with `let`, within one expression, for one
+  context or for the whole document, as in
+  `let ridesInStyle(p: Person, s: BikeStyle) iff s in p.bikes.style`.
+  A variable that ranges over types can be applied like a type, as in
+  `s: BikeStyle | some b in Ana.bikes | s(b)`.
 - Repeat a step with `+` or `*`, as in `supervisor+`. The step can be an
   ordinary or computed end that leads back to the class it starts from.
 - Constrain the ends and attributes of a class with `unique`, `disjoint`
@@ -215,6 +220,5 @@ The preview covers the [fleet scenario](../../instances-extension.md#1-a-fleet-a
 and selected multi-level cases. It can infer a unique eligible common
 subtype or ultimate sortal. It does not search for models. Imports,
 relation generalization sets, explicit inverse declarations, unresolved
-recursive definitions, arithmetic, reusable `let`
-declarations and those with parameters, temporal operators and reasoning
-over incomplete information remain outside its scope.
+recursive definitions, arithmetic, temporal operators and reasoning over
+incomplete information remain outside its scope.

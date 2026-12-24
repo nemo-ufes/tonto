@@ -212,11 +212,4 @@ describe('local auxiliaries (relational-extension §6.4)', () => {
         // The binder is named like the individual that the auxiliary reads.
         expect(await answers('let mine = Ana.supervised | some Ana: Case | #mine = 2')).toEqual(['true']);
     });
-
-    test('forms outside the preview are named', async () => {
-        for (const axioms of ['let f(p: Person) = p.name', 'let x = Person.instances', 'context Case { let x = staff }',
-            'invariant a: let f(p: Person) = p.name | some f']) {
-            expect(await code({ axioms }), axioms).toBe('unsupported-expression');
-        }
-    });
 });
