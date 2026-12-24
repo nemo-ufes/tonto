@@ -1,11 +1,12 @@
 import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, rebase, render, strict, values, type Deferred, type Helper, type Lack, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { link } from './link.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
-import { schemaFor, type Founding, type Schema, type Slot } from './schema.js';
+import { Schema, type Founding, type Slot } from './schema.js';
 import { fail, parseInput, parseQuery, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Location, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
@@ -15,6 +16,8 @@ export interface AxiomDocument {
 
 export interface StateRequest {
     ontology: string;
+    /** The ontology file for resolving bundles, imports and workspace mappings. */
+    ontologyPath?: string;
     state: string;
     /** A single anonymous document, or separately scoped documents with diagnostic labels. */
     axioms?: string | readonly AxiomDocument[];
@@ -89,7 +92,7 @@ class Evaluator {
 
     private candidates(owner: string): string[] {
         const parents = getDirectGeneralizations(this.schema.classes.get(owner)!);
-        const domains = parents.map(parent => new Set(this.instances(parent.name)));
+        const domains = parents.map(parent => new Set(this.instances(this.schema.vocabulary.key(parent))));
         return [...domains[0]].filter(x => domains.every(domain => domain.has(x)));
     }
 
@@ -293,7 +296,7 @@ class Evaluator {
     private possibleReceiver(type: string, classifier: string): boolean {
         if (this.population.has(type, classifier)) return true;
         if (!this.schema.definitions.has(classifier)) return false;
-        return getDirectGeneralizations(this.schema.classes.get(classifier)!).every(p => this.possibleReceiver(type, p.name));
+        return getDirectGeneralizations(this.schema.classes.get(classifier)!).every(p => this.possibleReceiver(type, this.schema.vocabulary.key(p)));
     }
 
     private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*', rigid = false): Values {
@@ -456,6 +459,7 @@ class Evaluator {
             },
             guaranteed: value => this.guaranteed(value),
             bind: (at, name, value) => {
+                this.schema.checkVariable(at, name);
                 if (this.schema.namesClassifier(at, name)) {
                     fail(at, 'parameter-names-declaration', `The variable ${name} has the name of a type, so ${name}(x) could mean either. Choose another name.`);
                 }
@@ -501,7 +505,8 @@ class Evaluator {
         const own = block?.auxiliaries ?? document;
         if (!own.length) return;
         const visible = [...document, ...block?.auxiliaries ?? []];
-        const members = block && this.schema.lineage.get(this.schema.classifier(own[0].at, block.owner).name);
+        if (block) this.schema.classifier(own[0].at, block.owner);
+        const members = block && this.schema.lineage.get(block.owner);
         for (const auxiliary of own) {
             this.distinct(auxiliary, members);
             if (visible.find(a => a.name === auxiliary.name) !== auxiliary) {
@@ -663,24 +668,32 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
         message: instant === undefined ? d.message : `At position ${instant}: ${d.message}` });
     try {
         const ontology = parseInput('ontology', request.ontology);
+        // Link before adding state headers. A local type cannot repair the ontology.
+        const path = ontology.modular ? request.ontologyPath : undefined;
+        let vocabulary = await link(ontology, path);
+        ontology.ontology = vocabulary.root.name;
+        const { qualifications } = vocabulary;
         const documents = typeof request.axioms === 'string' ? [{ source: 'axioms', text: request.axioms }] : request.axioms ?? [];
         const axioms = documents.map(({ source, text }, i) => {
             // A file named "state" must not get the state's visibility.
             const label = `axioms ${i + 1}`;
             files.set(label, source);
-            const input = parseInput('axioms', text, label);
+            const input = parseInput('axioms', text, label, qualifications);
             if (input.header && input.ontology !== ontology.ontology) {
                 fail(input.header, 'wrong-ontology', `Expected axioms of ${ontology.ontology}, found axioms of ${input.ontology}.`);
             }
             return input;
         });
-        const state = 'state' in request ? parseInput('state', request.state)
-            : historyDeclarations(ontology.ontology, request.history, request.position);
+        const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications)
+            : historyDeclarations(vocabulary, request.history, request.position);
         if ('state' in request && state.ontology !== ontology.ontology) {
             fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${ontology.ontology}.`);
         }
-        const schema = await schemaFor(ontology, state, axioms);
-        const warnings = [...ontology.warnings, ...schema.warnings(), ...unusedParticipants(schema)];
+        if (state.classifiers.length) {
+            vocabulary = await link(ontology, path, { base: vocabulary, state });
+        }
+        const schema = new Schema(vocabulary, ontology, state, axioms);
+        const warnings = [...ontology.warnings, ...schema.warnings(), ...unusedParticipants(schema)].map(report);
         if (warnings.length) notices = { warnings };
         const plans = endpointPlans(schema);
         const history = 'history' in request ? new Timeline(schema, ontology.ontology, request.history) : undefined;
@@ -706,7 +719,7 @@ async function evaluateInput(request: StateRequest | HistoryRequest): Promise<St
             }
         };
         const answers = (request.queries ?? []).map((query, index) => ({
-            query, result: render(evaluator.run(parseQuery(query, index), {}, doubt))
+            query, result: render(evaluator.run(parseQuery(query, index, qualifications), {}, doubt))
         }));
         if (doubts.length) notices = { warnings: [...warnings, ...doubts] };
         return { diagnostics: [], answers, ...notices };

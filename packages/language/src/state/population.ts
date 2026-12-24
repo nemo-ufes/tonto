@@ -30,7 +30,7 @@ export class Population {
             this.types.set(entity, new Set());
             for (const t of this.identity.automatic.get(entity) ?? []) this.include(at, entity, t);
             const higher = schema.classes.get(entity)?.instanceOf?.ref;
-            if (higher) this.classify(at, entity, higher.name);
+            if (higher) this.classify(at, entity, schema.vocabulary.key(higher));
         }
         for (const group of schema.groups) {
             if (!group.categorizer) continue;
@@ -152,10 +152,10 @@ export class Population {
     }
 
     check(): StateDiagnostic[] {
-        for (const type of this.schema.classes.values()) {
-            const cycle = findCycle(type, c => [...this.types.get(c.name)!].map(t => this.schema.classes.get(t)!));
-            if (cycle) fail(this.schema.locations.get(type.name)!, 'instantiation-cycle',
-                `Instantiation cycle through ${[type.name, ...cycle].join(' → ')}.`);
+        for (const [name, type] of this.schema.classes) {
+            const cycle = findCycle(type, c => [...this.types.get(this.schema.vocabulary.key(c))!].map(t => this.schema.classes.get(t)!));
+            if (cycle) fail(this.schema.locations.get(name)!, 'instantiation-cycle',
+                `Instantiation cycle through ${[name, ...cycle].join(' → ')}.`);
         }
         for (const { at, slot, subject, expected, exact } of this.claims) {
             const actual = slot.read(subject);

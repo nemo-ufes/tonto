@@ -164,7 +164,7 @@ export class Identity {
         const classifier = this.schema.classes.has(entity);
         const known = [...types];
         const roots = known.filter(t => this.isRoot(t));
-        const exempt = classifier && at.source === 'ontology' && known.every(t => this.automatic.get(entity)!.has(t));
+        const exempt = classifier && at.source !== 'state' && known.every(t => this.automatic.get(entity)!.has(t));
         if (!exempt && roots.length !== 1) {
             fail(at, 'invalid-ultimate-sortal', `${entity} requires one ${classifier ? 'higher-order ' : ''}ultimate sortal. Found {${roots.join(', ')}}.`);
         }

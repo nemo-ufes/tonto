@@ -13,7 +13,7 @@ export function fail(at: Location, code: string, message: string, previous?: Loc
     throw new StateError(diagnostic(at), previous ? [diagnostic(previous)] : []);
 }
 
-interface Token extends Location { text: string; offset: number }
+interface Token extends Location { text: string; offset: number; spelling?: string }
 export interface Expression {
     at: Location;
     op: string;
@@ -83,6 +83,7 @@ export interface Input {
     ontology: string;
     /** The header of a standalone axiom document, which may be left out. */
     header?: Location;
+    modular?: boolean;
     structure: string;
     individuals: Token[];
     classifiers: Token[];
@@ -116,6 +117,29 @@ function tokenize(source: string, input: string): Token[] {
     return tokens;
 }
 
+// Resolve only known package and import qualifications. Leave each
+// subsequent dot to the expression reader (navigation or a binary verb).
+function qualify(tokens: Token[], text: string, names: ReadonlyMap<string, string>): Token[] {
+    const result: Token[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+        const first = tokens[i];
+        let path = first.text, token = first;
+        if (tokens[i - 1]?.text !== '.') {
+            for (let j = i + 1; tokens[j]?.text === '.'; j += 2) {
+                const last = tokens[j + 1];
+                path += '.' + last.text;
+                const name = names.get(path);
+                if (name) {
+                    token = { ...first, text: name, spelling: text.slice(first.offset, last.offset + last.text.length) };
+                    i = j + 1;
+                }
+            }
+        }
+        result.push(token);
+    }
+    return result;
+}
+
 const precedence = new Map([
     ['iff', 1], ['implies', 2], ['or', 3], ['and', 4], ['=', 5], ['!=', 5], ['in', 5], ['subsets', 5],
     ['<', 5], ['>', 5], ['<=', 5], ['>=', 5], ['+', 6], ['-', 6], ['&', 7], ['*', 8], ['/', 8]
@@ -136,8 +160,9 @@ class Reader {
     };
     private helpers: Helpers = { document: [] };
 
-    constructor(source: string, text: string) {
-        this.tokens = tokenize(source, text);
+    constructor(source: string, text: string, names?: ReadonlyMap<string, string>) {
+        const tokens = tokenize(source, text);
+        this.tokens = names?.size ? qualify(tokens, text, names) : tokens;
         this.projection = text.split('');
         this.input.helpers.push(this.helpers);
     }
@@ -160,7 +185,7 @@ class Reader {
     }
 
     private name(): string {
-        if (!identifier.test(this.peek())) this.error('a name');
+        if (!this.at.spelling && !identifier.test(this.peek())) this.error('a name');
         return this.tokens[this.index++].text;
     }
 
@@ -173,7 +198,7 @@ class Reader {
     private closure(): '+' | '*' | undefined {
         const operator = this.peek(), previous = this.tokens[this.index - 1], next = this.tokens[this.index + 1];
         if (operator !== '+' && operator !== '*') return undefined;
-        const spaced = previous.offset + previous.text.length !== this.at.offset;
+        const spaced = previous.offset + (previous.spelling ?? previous.text).length !== this.at.offset;
         const operand = next.offset === this.at.offset + 1 && /^(?:[\w"'({#]|-$)|^[^\x00-\x7f]/.test(next.text);
         if (spaced || operand) return undefined;
         this.index++;
@@ -277,14 +302,15 @@ class Reader {
             left = { at, op: 'predicate', name, args: this.list(')', () => this.expression()) };
         } else {
             const name = this.ground();
-            const closure = identifier.test(name) ? this.closure() : undefined;
+            const reference = at.spelling || identifier.test(name);
+            const closure = reference ? this.closure() : undefined;
             // Only a step can be repeated, so `parent+` is `self.parent+`.
             if (closure) left = { at, op: '.', name, closure, args: [{ at, op: 'atom', name: 'self', args: [] }] };
-            else left = identifier.test(name) && !this.decorator() && this.take('(')
+            else left = reference && !this.decorator() && this.take('(')
                 ? { at, op: 'predicate', name, args: this.list(')', () => this.expression()) }
                 : { at, op: 'atom', name, args: [] };
         }
-        while (this.peek() === '.' || (this.peek() === '[' && identifier.test(this.peek(1)))) {
+        while (this.peek() === '.' || (this.peek() === '[' && (this.tokens[this.index + 1].spelling || identifier.test(this.peek(1))))) {
             const filter = this.peek() === '[';
             this.index++;
             const step = this.at;
@@ -483,6 +509,7 @@ class Reader {
 
     private individual(): void {
         const at = this.at;
+        if (at.spelling) this.error('an unqualified individual name');
         const entity = this.name();
         this.input.individuals.push(at);
         if (this.take('instanceOf')) {
@@ -505,9 +532,9 @@ class Reader {
 
     /** The source from a token to the last one read, on one line and without comments. */
     private written(start: number): string {
-        return this.tokens.slice(start, this.index).map(({ text, offset }, i, tokens) => {
+        return this.tokens.slice(start, this.index).map(({ text, offset, spelling }, i, tokens) => {
             const previous = tokens[i - 1];
-            return (previous && previous.offset + previous.text.length < offset ? ' ' : '') + text;
+            return (previous && previous.offset + (previous.spelling ?? previous.text).length < offset ? ' ' : '') + (spelling ?? text);
         }).join('');
     }
 
@@ -680,6 +707,14 @@ class Reader {
             this.expect('{');
             this.omit(start);
         } else if (source === 'ontology') {
+            // Modular ontologies use ordinary structural Tonto. Let the
+            // structural parser read the entire entry, including locations.
+            if (this.peek() === 'package' || (this.peek() === 'ontology' && ['bundles', 'package'].includes(this.peek(2))) ||
+                this.tokens.some((t, i) => t.text === 'import' && this.peek(i + 2) === 'from')) {
+                this.input.modular = true;
+                this.input.structure = this.projection.join('');
+                return this.input;
+            }
             this.expect('ontology');
             this.input.ontology = this.name();
         } else if (this.peek() === 'axioms' && this.peek(1) !== 'iff' && identifier.test(this.peek(1))) {
@@ -722,12 +757,12 @@ class Reader {
     }
 }
 
-export function parseInput(source: 'ontology' | 'state' | 'axioms', text: string, label: string = source): Input {
-    return new Reader(label, text).document(source);
+export function parseInput(source: 'ontology' | 'state' | 'axioms', text: string, label: string = source, names?: ReadonlyMap<string, string>): Input {
+    return new Reader(label, text, names).document(source);
 }
 
-export function parseQuery(text: string, index: number): Expression {
-    const reader = new Reader(`query ${index + 1}`, text);
+export function parseQuery(text: string, index: number, names?: ReadonlyMap<string, string>): Expression {
+    const reader = new Reader(`query ${index + 1}`, text, names);
     const result = reader.expression();
     reader.end();
     return result;

@@ -1,3 +1,6 @@
+import { isClassDeclaration, type ClassDeclaration } from '../generated/ast.js';
+import type { Vocabulary } from './link.js';
+import { ownerOf } from '../publication/workspace.js';
 import { fromNumber } from './numbers.js';
 import { classifiesOnly } from '../utils/nature-reasoning.js';
 import type { Schema, Slot } from './schema.js';
@@ -54,20 +57,32 @@ function local(at: Location, ontology: string, id: string): string {
     return id.slice(prefix.length);
 }
 
-function parentsOf(history: SimulationHistory, i: number, ontology: string, id: string): string[] {
+function simulatorId(type: ClassDeclaration): string {
+    return `${ownerOf(type)!.name}::${type.name}`;
+}
+
+function parentsOf(history: SimulationHistory, i: number, ontology: string, id: string, names: Map<string, string>): string[] {
     const classes = history.signatures?.[i]?.schema?.classes;
     const matches = Array.isArray(classes) ? classes.filter(c => c?.id === id) : [];
     const parents = matches[0]?.supertypes;
     if (matches.length !== 1 || !Array.isArray(parents) || !parents.length) {
         fail(location(i), 'missing-type-signature', `Supply the simulator signature giving the supertypes of ${id}.`);
     }
-    return parents.map(p => local(location(i), ontology, p));
+    return parents.map(p => names.get(p) ?? local(location(i), ontology, p));
 }
 
 // Link the structural headers once, using the same checks as a standalone
 // state. Membership is supplied independently by each instant. A future
 // declaration makes an ID resolvable without adding it to today's hierarchy.
-export function historyDeclarations(ontology: string, history: SimulationHistory, position: number): Input {
+export function historyDeclarations(vocabulary: Vocabulary, history: SimulationHistory, position: number): Input {
+    const ontology = vocabulary.root.name;
+    const names = new Map<string, string>();
+    for (const pkg of vocabulary.packages) {
+        for (const type of pkg.declarations.filter(isClassDeclaration)) {
+            const name = vocabulary.key(type);
+            if (vocabulary.qualifications.has(name)) names.set(simulatorId(type), name);
+        }
+    }
     const states = history?.states;
     if (!Array.isArray(states) || !Number.isSafeInteger(position) || position < 0 || position >= states.length) {
         fail(location(position), 'invalid-history', 'Expected a states array and a position within it, starting at zero.');
@@ -81,11 +96,11 @@ export function historyDeclarations(ontology: string, history: SimulationHistory
             if (!['subkind', 'role', 'phase'].includes(type.stereotype ?? '')) {
                 fail(location(i), 'unsupported-history-type', `Expected a subkind, role or phase for ${name}.`);
             }
-            const parents = parentsOf(history, i, ontology, id);
+            const parents = parentsOf(history, i, ontology, id, names);
             headers.set(id, `${type.stereotype} ${name} specializes ${parents.join(', ')}`);
         }
     }
-    return parseInput('state', `state History of ${ontology} {\n${[...headers.values()].join('\n')}\n}`);
+    return parseInput('state', `state History of ${ontology} {\n${[...headers.values()].join('\n')}\n}`, 'state', vocabulary.qualifications);
 }
 
 function literal(at: Location, value: unknown): string {
@@ -101,7 +116,7 @@ function literal(at: Location, value: unknown): string {
 export function readFrames(schema: Schema, ontology: string, history: SimulationHistory,
     ends: Map<Slot, Slot>, known: Map<string, Set<string>>): Frame[] {
     const relations = new Map<string, Slot>();
-    const qualify = (name: string) => `${ontology}::${name}`;
+    const qualify = (name: string) => simulatorId(schema.classes.get(name)!);
     for (const [r, slot] of schema.orientations) {
         const key = `rel:${qualify(slot.owner)}->${qualify(slot.target)}:${r.stereotype ?? ''}:${r.name ?? ''}`;
         if (relations.has(key)) fail(location(0), 'ambiguous-relation', `Cannot distinguish simulator links for ${key}.`);
@@ -171,11 +186,11 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
         }
         for (const [id, entry] of Object.entries(state.types)) {
             const name = names.get(id);
-            if (!name || entry?.id !== id || entry.declared !== (schema.locations.get(name)!.source === 'ontology')) {
+            if (!name || entry?.id !== id || entry.declared !== (schema.locations.get(name)!.source !== 'state')) {
                 fail(at, 'invalid-history', `Expected a consistent declaration for ${id}.`);
             }
             if (!entry.declared) {
-                frame.created.set(name, { stereotype: entry.stereotype ?? '', parents: parentsOf(history, i, ontology, id) });
+                frame.created.set(name, { stereotype: entry.stereotype ?? '', parents: parentsOf(history, i, ontology, id, names) });
             }
             add(name, entry);
         }

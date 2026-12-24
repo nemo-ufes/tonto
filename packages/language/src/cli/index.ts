@@ -778,7 +778,7 @@ async function evaluateCommand(args: string[]): Promise<number> {
     const { evaluateHistory, evaluateState } = await import('../state/evaluate.js');
     const input = readFileSync(files[1], 'utf8');
     const request = {
-        ontology: readFileSync(files[0], 'utf8'),
+        ontology: readFileSync(files[0], 'utf8'), ontologyPath: files[0],
         axioms: axioms.map(source => ({ source, text: readFileSync(source, 'utf8') })), queries
     };
     let history;

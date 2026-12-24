@@ -68,6 +68,30 @@ describe('the command-line interface', () => {
         expect(invalid.out).toBe('');
     });
 
+    test('evaluate keeps the preview suffixes and uses the entry file for bundles and imports', async () => {
+        const fleet = join(import.meta.dirname, '../../..', 'docs/examples/fleet');
+        const example = await tonto('evaluate', join(fleet, 'fleet.ontology'), join(fleet, 'S1.state'), '--query=Ana.bikes');
+        expect(example).toEqual({ code: 0, out: 'Ana.bikes = {bike17}\n', err: '' });
+
+        const dir = project('ontology fleet bundles vehicles from <vehicles.tonto>\nimport people from <registry.tonto>');
+        const file = (name: string, text: string) => {
+            writeFileSync(join(dir, name), text);
+            return join(dir, name);
+        };
+        file('registry.tonto', 'ontology registry\nkind Person');
+        file('vehicles.tonto', `package vehicles in fleet
+            kind Bicycle { riderCount: number }
+            relation Bicycle [*] -- usedBy -- [*] (riders) people.Person`);
+        const state = file('S.state', 'state S of fleet { individual Ana instanceOf people.Person individual B instanceOf Bicycle { riders = Ana } }');
+        const count = file('count.axioms', 'axioms counts of fleet\ncontext vehicles.Bicycle { riderCount = #riders }');
+        const check = file('check.axioms', 'context people.Person { invariant: some b: Bicycle | self in b.riders }');
+        const args = ['evaluate', join(dir, 'model.tonto'), state, '--axioms=' + check, '--axioms=' + count];
+        expect(await tonto(...args, '--query=B.riderCount')).toEqual({ code: 0, out: 'B.riderCount = 1\n', err: '' });
+        file('check.axioms', 'usedBy(b, p) iff b = b');
+        const warning = await tonto(...args, '--json');
+        expect(JSON.parse(warning.out).warnings).toMatchObject([{ source: check, code: 'relation-participant-unused' }]);
+    });
+
     test('evaluate selects a zero-based simulator position and diagnoses invalid input', async () => {
         const dir = project('ontology people\nkind Person');
         const history = join(dir, 'history.json');

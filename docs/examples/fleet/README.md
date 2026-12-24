@@ -58,20 +58,49 @@ require a borrower, or `some borrower implies Borrower(borrower)` to allow none.
 
 ## Standalone axioms
 
-To try a separate axiomatization, remove `iff some loans` and
-`= #instances` from a copy of the ontology. Put the following two
-definitions in a file and pass its path with `--axioms=<file>`.
-The answers stay the same. The first line names the document and its
-ontology, and is optional here because the command supplies the ontology.
+In a copy of [the ontology](fleet.ontology), remove `iff some loans` and
+`= #instances`. Save the copy as `fleet.ontology` in your working directory.
+Put the borrower definition in `lending.axioms`.
 
 ```tonto
-axioms rentals of fleet
+axioms lending of fleet
 
 Borrower iff some loans
+```
+
+Put the equation for a style's fleet size in `inventory.axioms`.
+
+```tonto
 context BikeStyle {
     fleetSize = #instances
 }
 ```
+
+Pass both files to the same evaluation. Swapping them gives the same answers.
+
+```sh
+node packages/language/bin/tonto.js evaluate fleet.ontology docs/examples/fleet/S1.state \
+  --axioms=lending.axioms --axioms=inventory.axioms \
+  --query=Borrower.instances --query=MountainBike.fleetSize
+```
+
+```text
+Borrower.instances = {Ana}
+MountainBike.fleetSize = 1
+```
+
+The command selects the ontology, so the header is optional. A header
+must name that ontology. Each file keeps its own `let` bindings. A second
+definition of the same element is an error at both sites, even if one
+defines the relation and the other defines its opposite end.
+
+For a model split into packages, pass its ontology file. The evaluator
+follows its bundles and imports. Axioms can use names from every package
+of that ontology and the import aliases declared in its ontology file.
+For example, with `import people from <registry.tonto>`, an invariant
+can refer to `people.Person.instances`. Only the owner can define
+`people.Person` or its attributes. A local association can still
+contribute an end to `people.Person` and define that end locally.
 
 Omit queries to check the state alone. Use `--json` for structured
 output. Exit status 0 includes false queries. Status 1 reports errors
@@ -79,7 +108,10 @@ and returns no answers. Endpoint and multiplicity failures can appear
 together. Status 2 indicates a usage or
 file error. The `tonto-language` API exposes the same operation as
 `evaluateState({ ontology, state, axioms, queries })` with source strings
-and an array of query strings. Each answer pairs the query with its
+and an array of query strings. For multiple files, pass `axioms` as an
+array of `{ source, text }` objects. The source labels the diagnostics.
+Supply `ontologyPath` alongside the ontology text to resolve relative
+locations and workspace mappings. Each answer pairs the query with its
 result in Tonto notation.
 
 ## When does a bicycle style exist?
@@ -188,10 +220,11 @@ the missing classification without guessing which one applies.
 
 ## Scope of the preview
 
-The command reads one self-contained ontology, one complete standalone
-state and any number of axioms files. Repeat `--axioms` for each file. Each
-keeps its own top-level `let` bindings. With `--at`, a simulator history
-supplies the population. The file suffixes here are examples.
+The command reads one ontology with its dependencies, one complete
+standalone state and the axiom files you select. With `--at`, a simulator
+history supplies the population. Use structural Tonto for a modular
+ontology and its dependencies. Supply the selected ontology's axioms
+separately. The evaluator does not discover axiom files for imports.
 Only `evaluate` reads the proposed syntax. The editor, `check` and the
 publication tools still use the structural language.
 
@@ -280,6 +313,6 @@ publication tools still use the structural language.
 
 The preview covers the [fleet scenario](../../instances-extension.md#1-a-fleet-and-one-of-its-states)
 and selected multi-level cases. It can infer a unique eligible common
-subtype or ultimate sortal. It does not search for models. Imports,
-general recursive definitions, temporal operators and reasoning over
+subtype or ultimate sortal. It does not search for models. General
+recursive definitions, temporal operators and reasoning over
 incomplete information remain outside its scope.

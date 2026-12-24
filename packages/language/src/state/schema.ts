@@ -1,6 +1,7 @@
-import { EmptyFileSystem, URI } from 'langium';
-import { isClassDeclaration, isExternalRelation, isGeneralizationSet, isRelation, type Cardinality, type ClassDeclaration, type Model, type Relation } from '../generated/ast.js';
-import { createTontoServices } from '../tonto-module.js';
+import type { AstNode } from 'langium';
+import { isClassDeclaration, isExternalRelation, isGeneralizationSet, isRelation, type Cardinality, type ClassDeclaration, type Relation } from '../generated/ast.js';
+import { ownerOf } from '../publication/workspace.js';
+import type { Vocabulary } from './link.js';
 import { getRelationSource } from '../utils/relations.js';
 import { collectAncestors, directSupertypes } from '../utils/generalizations.js';
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
@@ -82,7 +83,7 @@ export class Schema {
     readonly helpers: Helpers[];
     readonly constraints: { source: Constraint; slots: Slot[] }[] = [];
 
-    constructor(model: Model, ontology: Input, state: Input, axioms: Input[]) {
+    constructor(readonly vocabulary: Vocabulary, ontology: Input, state: Input, axioms: Input[]) {
         const documents = [ontology, ...axioms];
         this.helpers = documents.flatMap(d => d.helpers);
         for (const input of [ontology, state]) {
@@ -92,17 +93,20 @@ export class Schema {
                 this.locations.set(token.text, token);
             }
         }
-        const declarations = model.packages.flatMap(p => p.declarations);
+        const declarations = vocabulary.packages.flatMap(p => p.declarations);
         const relations: Relation[] = [];
         for (const type of declarations.filter(isClassDeclaration)) {
-            this.classes.set(type.name, type);
-            this.lineage.set(type.name, new Set([type.name, ...[...collectAncestors(type)].map(c => c.name)]));
+            const name = vocabulary.key(type);
+            if (!this.locations.has(name)) this.locations.set(name, vocabulary.location(type));
+            else if (state.individuals.some(t => t.text === name)) fail(this.locations.get(name)!, 'duplicate-name', `Duplicate declaration of ${name}.`);
+            this.classes.set(name, type);
+            this.lineage.set(name, new Set([name, ...[...collectAncestors(type)].map(c => vocabulary.key(c))]));
             for (const attr of type.attributes) {
                 const target = attr.type.$refText;
                 if (target !== 'string' && target !== 'number' && target !== 'boolean') {
-                    fail(this.locations.get(type.name)!, 'unsupported-datatype', `Cannot evaluate ${target} yet.`);
+                    fail(this.locations.get(name)!, 'unsupported-datatype', `Cannot evaluate ${target} yet.`);
                 }
-                const slot = new Slot(type.name, attr.name, target, target, attr.cardinality);
+                const slot = new Slot(name, attr.name, target, target, attr.cardinality);
                 slot.constant = attr.isConst;
                 slot.addOnly = attr.isAddOnly;
                 slot.ordered = attr.isOrdered;
@@ -119,8 +123,9 @@ export class Schema {
                 this.relationGroups.push({ name, disjoint, complete, general, specifics });
                 continue;
             }
-            const general = group.general.$refText, categorizer = group.categorizers[0]?.$refText;
-            this.groups.push({ name, general, disjoint, complete, categorizer, specifics: group.specifics.map(s => s.$refText) });
+            const general = vocabulary.key(group.general.ref!);
+            const categorizer = group.categorizers.length ? vocabulary.key(group.categorizers[0].ref!) : undefined;
+            this.groups.push({ name, general, disjoint, complete, categorizer, specifics: group.specifics.map(s => vocabulary.key(s.ref!)) });
             if (categorizer) this.recordBase(categorizer, general);
         }
         this.completeHierarchy();
@@ -135,18 +140,20 @@ export class Schema {
                 if (parameter && def.helpers?.document.some(a => a.name === parameter)) {
                     fail(at, 'binding-name-conflict', `${parameter} is the name of a "let". Choose another name for the participant.`);
                 }
-                if (parameter && this.locations.get(parameter)?.source === 'ontology') {
+                if (parameter) this.checkVariable(at, parameter);
+                if (parameter && this.visible(at, parameter)) {
                     fail(at, 'parameter-names-declaration',
                         `The parameter ${parameter} of ${name} has the name of a declaration. A definition covers every instance, so choose a fresh name.`);
                 }
             }
             if (def.kind === 'type') {
                 const type = this.classifier(at, name, 'definition-target-unresolved');
+                this.requireOwnership(type, at);
                 if (!['role', 'phase', 'historicalRole'].includes(type.stereotype) &&
                     !(type.stereotype === 'subkind' && classifiesOnly(type, 'events'))) {
                     fail(at, 'unsupported-definition', 'The preview supports iff on roles, historical roles, phases and event subkinds.');
                 }
-                if (this.lineage.get(type.name)!.size === 1) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
+                if (this.lineage.get(name)!.size === 1) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
                 const previous = this.definitions.get(name), grounds = previous && this.historical.get(previous);
                 if (previous && !grounds) fail(at, 'definition-duplicate', `Two definitions of ${name}.`, previous.at);
                 if (grounds) this.founded.set(def, grounds);
@@ -163,6 +170,7 @@ export class Schema {
                 slot.forward.predicate = this.endPredicate(def, slot);
             } else if (def.kind === 'attribute') {
                 const slot = this.slots.find(s => !s.relation && s.name === name && s.owner === owner)!;
+                this.requireOwnership(this.classes.get(slot.owner)!, at);
                 if (slot.ordered) fail(at, 'ordered-attribute-definition',
                     `An equation for ${name} supplies a set. Supply its ordered values directly.`);
                 if (slot.equation) fail(at, 'definition-duplicate', `Two equations for ${name}.`, slot.equation.at);
@@ -195,16 +203,25 @@ export class Schema {
         }
     }
 
+    private requireOwnership(node: AstNode, at: Location): void {
+        const owner = ownerOf(node)!;
+        if (owner !== this.vocabulary.root) fail(at, 'definition-not-owned',
+            `This declaration belongs to ${owner.name}. Define it there, or write a local invariant.`);
+    }
+
     // An explicit predicate takes precedence over what a ground supplies, but
     // the pairs of an instantiation are exactly those of the memberships.
     private definable(slot: Slot, at: Location): void {
+        for (const [declaration, orientation] of this.orientations) {
+            if (orientation.forward === slot.forward) this.requireOwnership(declaration, at);
+        }
         if (slot.relation!.stereotype === 'instantiation') {
             fail(at, 'relation-definition-not-allowed', `@instantiation relates each ${slot.forward.target} to its instances, so it takes no definition.`);
         }
     }
 
     private materialPaths(slot: Slot): void {
-        const ground = slot.relation!.derivedFrom[0].ref!.name;
+        const ground = this.vocabulary.key(slot.relation!.derivedFrom[0].ref!);
         const candidates = this.relations.filter(s => s.relation!.stereotype === 'mediation'
             && this.lineage.get(ground)!.has(s.owner));
         const paths = (type: string) => candidates.filter(s => this.lineage.get(type)!.has(s.target));
@@ -233,7 +250,7 @@ export class Schema {
             const at = this.locations.get(name)!;
             if (!type.specializes.length) fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
             const grounds = derivationsOf(type, () => relations).map(({ relation, event }) => ({
-                slot: this.orientations.get(relation)!, event: event.name
+                slot: this.orientations.get(relation)!, event: this.vocabulary.key(event)
             }));
             if (!grounds.length) fail(at, 'unsupported-ground', `Expected a founding relation for ${name}.`);
             const def: Definition = { kind: 'type', at, name, body: { at, op: 'historical', args: [] } };
@@ -277,8 +294,9 @@ export class Schema {
 
     /** The declaration that a `let` would hide, looked up as the `let` is. */
     hidden({ at, name, parameters }: Auxiliary, members?: Set<string>): string | undefined {
+        if (this.vocabulary.namespaces.has(name)) return `the namespace ${name}`;
         if (parameters) {
-            return this.classes.has(name) ? `the type ${name}` : [...this.orientations.keys()].some(r => r.name === name) ? `the relation ${name}` : undefined;
+            return this.classes.has(name) ? `the type ${name}` : [...this.orientations.keys()].some(r => r.name && this.vocabulary.key(r) === name) ? `the relation ${name}` : undefined;
         }
         const member = members && this.slots.find(s => s.name === name && members.has(s.owner));
         if (member) return `${member.owner}.${name}`;
@@ -467,9 +485,8 @@ export class Schema {
 
     private relation(r: Relation): Slot {
         const source = getRelationSource(r)!, target = r.target!.ref!;
-        const left = source.name, right = target.name;
-        const start = r.$cstNode!.range.start;
-        const at = { source: 'ontology', line: start.line + 1, column: start.character + 1 };
+        const left = this.vocabulary.key(source), right = this.vocabulary.key(target);
+        const at = this.vocabulary.location(r);
         const processConstitution = r.stereotype === 'constitution' && isClassDeclaration(source) && isClassDeclaration(target) &&
             classifiesOnly(source, 'processes') && classifiesOnly(target, 'events');
         if ((r.stereotype && !processConstitution && !['instantiation', 'mediation', 'material', 'participation', 'characterization', 'externalDependence',
@@ -508,6 +525,11 @@ export class Schema {
         return this.classes.get(name) ?? fail(at, code ?? 'expected-classifier', `${name} is not a classifier.`);
     }
 
+    checkVariable(at: Location, name: string): void {
+        if (this.vocabulary.namespaces.has(name)) fail(at, 'bound-variable-names-namespace',
+            `${name} names a package or an imported ontology. Choose another variable name.`);
+    }
+
     /** Whether a name at this place could be read as that of a type. */
     namesClassifier(at: Location, name: string): boolean {
         return this.classes.has(name) && !!this.visible(at, name);
@@ -515,7 +537,7 @@ export class Schema {
 
     association(at: Location, name: string, owner?: string, kind = 'predicate'): Slot {
         const matches = [...this.orientations].filter(([r, slot]) => r.name && (!owner || slot.owner === owner) &&
-            (r.name === name || slot.owner + '.' + r.name === name));
+            (this.vocabulary.key(r) === name || slot.owner + '.' + r.name === name));
         if (matches.length !== 1) {
             fail(at, `${kind}-${matches.length ? 'ambiguous' : 'unresolved'}`, matches.length
                 ? `Several relations are named ${name}. Write ${matches.map(([r, slot]) => `${slot.owner}.${r.name}`).join(' or ')}.`
@@ -550,29 +572,4 @@ export class Schema {
         if (matches.length !== 1) fail(at, 'navigation-end-unresolved', `Expected one member ${name} on {${[...types].join(', ')}}.`);
         return matches[0];
     }
-}
-
-async function link(text: string, stateLine = Infinity): Promise<Model> {
-    const { workspace } = createTontoServices(EmptyFileSystem).shared;
-    await workspace.WorkspaceManager.initializeWorkspace([]);
-    const doc = workspace.LangiumDocumentFactory.fromString<Model>(text, URI.parse('memory:///model.tonto'));
-    workspace.LangiumDocuments.addDocument(doc);
-    await workspace.DocumentBuilder.build([doc], { validation: true });
-    const error = doc.diagnostics?.find(d => d.severity === 1);
-    if (error) {
-        const { line, character } = error.range.start;
-        const state = line >= stateLine;
-        fail({ source: state ? 'state' : 'ontology', line: line + 1 - (state ? stateLine : 0), column: character + 1 },
-            String(error.code ?? 'structural-error'), typeof error.message === 'string' ? error.message : error.message.value);
-    }
-    return doc.parseResult.value;
-}
-
-export async function schemaFor(ontology: Input, state: Input, axioms: Input[]): Promise<Schema> {
-    // A state-local declaration must never repair an unbound ontology name.
-    let model = await link(ontology.structure);
-    if (state.classifiers.length) {
-        model = await link(ontology.structure + '\n' + state.structure, ontology.structure.split(/\r\n?|\n/).length);
-    }
-    return new Schema(model, ontology, state, axioms);
 }

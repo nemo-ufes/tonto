@@ -43,7 +43,7 @@ export class Timeline {
     private get current(): Frame { return this.frames[this.position]; }
 
     active(id: string, frame = this.current): boolean {
-        return frame.present.has(id) || (this.schema.classes.has(id) && this.schema.locations.get(id)!.source === 'ontology');
+        return frame.present.has(id) || (this.schema.classes.has(id) && this.schema.locations.get(id)!.source !== 'state');
     }
 
     receiver(id: string, current: Set<string>): Receiver {

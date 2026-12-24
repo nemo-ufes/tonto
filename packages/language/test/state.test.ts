@@ -53,7 +53,11 @@ describe('the fleet in instances-extension §1', () => {
         });
 
         test('the axioms in the fleet README', async () => {
-            const [, shown] = /```tonto\n(axioms [^`]*)```/.exec(read('examples/fleet/README.md'))!;
+            const section = read('examples/fleet/README.md').split('## Standalone axioms')[1].split('\n## ')[0];
+            const files = ['lending.axioms', 'inventory.axioms'];
+            const shown = [...section.matchAll(/```tonto\n([^`]*)```/g)].map(([, text], i) => ({ source: files[i], text }));
+            expect(shown).toHaveLength(2);
+            for (const file of files) expect(section).toContain('--axioms=' + file);
             expect(await results({ ontology: structural, axioms: shown })).toEqual(expected);
         });
 
