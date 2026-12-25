@@ -5,9 +5,9 @@ import { catalog as patternCatalog, missingPattern } from './cli/patterns.js';
 import { catalog as ruleCatalog } from './cli/rules.js';
 import { tablesJson } from './cli/tables.js';
 import { isAbsolute, resolve } from 'node:path';
-import { standaloneFormat } from './standalone-check.js';
+import { conjecturesIn, standaloneFormat, unprovedText } from './standalone-check.js';
 import { writeBeside, writeInto } from './exports.js';
-import type { WrittenFile } from './exports.js';
+import type { ExportedFile, WrittenFile } from './exports.js';
 import type { ExportAlignment } from './gufo.js';
 import { isTranslation, TRANSLATIONS } from './translations.js';
 
@@ -114,6 +114,11 @@ export function renderDiagnostics(diagnostics: readonly Reported[], host?: Pick<
         const fixes = diagnostic.fixes.length > 0 ? `\n    repairs: ${diagnostic.fixes.map(fix => fix.title).join(' | ')}` : '';
         return `${where}${diagnostic.line}:${diagnostic.column}  ${diagnostic.severity}  ${diagnostic.code}\n    ${diagnostic.message}${fixes}`;
     }).join('\n');
+}
+
+/** What an export gives as data. The text of a file that was written is on disk, and would only fill the context of whoever reads this. */
+function exported(files: readonly ExportedFile[], written: readonly WrittenFile[]): Record<string, unknown> {
+    return { files: written.length ? files.map(file => ({ ...file, content: undefined })) : files, written };
 }
 
 function heldCollisionWarning(collisions: readonly { name: string; file: string }[], host: Pick<ToolHost, 'display'>): string {
@@ -232,8 +237,8 @@ export const TOOLS: readonly ToolDefinition[] = [
         run: async (input, host) => {
             const { source, files } = sourceOrFiles(input, host);
             const session = sessionFor(input, host, files);
-            const { diagnostics, checked } = source !== undefined
-                ? { diagnostics: await session.validateText(source), checked: [] }
+            const { diagnostics, checked, unprovedConjectures } = source !== undefined
+                ? { diagnostics: await session.validateText(source), checked: [], unprovedConjectures: standaloneFormat(source) === 'axioms' ? conjecturesIn(source) : 0 }
                 : await session.validateSavedFiles(files!);
             if (source === undefined && checked.length === 0) {
                 throw new ToolError('No .tonto, .axioms or .state files found at the requested paths.');
@@ -241,8 +246,8 @@ export const TOOLS: readonly ToolDefinition[] = [
             const collisions = await session.heldSavedCollisions();
             const heldWarnings = heldCollisionWarning(collisions, host);
             return {
-                text: [renderDiagnostics(diagnostics, host), heldWarnings].filter(Boolean).join('\n\n'),
-                data: { diagnostics, checked: checked.map(one => ({ ...one, file: host.display(one.file) })), heldSavedCollisions: collisions }
+                text: [renderDiagnostics(diagnostics, host), unprovedConjectures && `${unprovedText(unprovedConjectures)}. tonto_translate exports them to one.`, heldWarnings].filter(Boolean).join('\n\n'),
+                data: { diagnostics, checked: checked.map(one => ({ ...one, file: host.display(one.file) })), unprovedConjectures, heldSavedCollisions: collisions }
             };
         }
     },
@@ -789,7 +794,7 @@ function translateTool(): ToolDefinition {
             const notices = result.diagnostics.length ? renderDiagnostics(result.diagnostics, host) : 'Everything was translated.';
             const texts = isFailed ? 'Nothing was exported.' : written.length ? `Wrote ${written.map(file => host.display(file.path)).join(', ')}.`
                 : result.files.map(file => `${comment} ${file.file}\n${fenced(file.content, format)}`).join('\n\n');
-            return { ...isFailed ? { isError: true } : {}, text: [texts, notices].join('\n\n'), data: { files: result.files, written, diagnostics: result.diagnostics } };
+            return { ...isFailed ? { isError: true } : {}, text: [texts, notices].join('\n\n'), data: { ...exported(result.files, written), diagnostics: result.diagnostics } };
         }
     };
 }
@@ -862,7 +867,7 @@ function exportTool(alignment: ExportAlignment): ToolDefinition {
             return {
                 ...(errors.length > 0 ? { isError: true } : {}),
                 text: documents ? `${documents}\n\n${notices}` : notices,
-                data: { files: result.files, written, publicationVerified: result.publicationVerified ?? false, diagnostics: result.diagnostics }
+                data: { ...exported(result.files, written), publicationVerified: result.publicationVerified ?? false, diagnostics: result.diagnostics }
             };
         }
     };

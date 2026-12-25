@@ -93,6 +93,16 @@ export function withTontoInstructions(current: string, template: string): string
     return current.slice(0, start) + template.trim() + current.slice(end);
 }
 
+/**
+ * Whether a file has tonto's block with another text than `template`. An
+ * extension that was updated leaves the block as the earlier version wrote
+ * it, and agents then learn nothing of what is new. How lines end is no difference.
+ */
+export function hasOtherInstructions(current: string, template: string): boolean {
+    const text = current.replace(/\r\n/g, '\n');
+    return instructionsIn(text) !== undefined && withTontoInstructions(text, template.replace(/\r\n/g, '\n')) !== text;
+}
+
 /** What Claude Code reads `AGENTS.md` by: `CLAUDE.md` importing it. */
 export const AGENTS_IMPORT = '@AGENTS.md\n';
 

@@ -36,7 +36,7 @@ import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
 import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
 import { standaloneSymbols } from './lsp/standalone-completion.js';
-import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
+import { checkStandaloneDocuments, conjecturesIn, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
@@ -74,6 +74,8 @@ const validationChannel = channel('tonto.validateFiles');
 export interface SavedValidation {
     diagnostics: Reported[];
     checked: Array<{ file: string; sha256: string }>;
+    /** How many conjectures the checked axioms state. A check can refute one, and proves none. */
+    unprovedConjectures: number;
 }
 
 /** The files of an export to a language of logic: one for each ontology, or for each state that was asked for. */
@@ -798,7 +800,7 @@ export class TontoSession {
     async validateSavedFiles(paths: string[]): Promise<SavedValidation> {
         return this.oneAtATime(async () => {
             const { diagnostics, checked, units } = await this.readFiles(paths), standalone = await this.readStandaloneFiles(paths, units);
-            const all = { diagnostics: sorted([...diagnostics, ...standalone.diagnostics]), checked: [...checked, ...standalone.checked] };
+            const all = { ...standalone, diagnostics: sorted([...diagnostics, ...standalone.diagnostics]), checked: [...checked, ...standalone.checked] };
             // Some agent hosts omit tool results from their event streams.
             if (validationChannel.hasSubscribers) validationChannel.publish(all.checked);
             return all;
@@ -831,7 +833,8 @@ export class TontoSession {
             selectionFor(selections, source, standaloneOntology(texts.get(source)!))?.at.source === p.source));
         return {
             diagnostics: [...findings, ...problems.map(asError)].map(d => reportedAs(d, nameOf)),
-            checked: [...texts].map(([source, text]) => ({ file: pathOf(source), sha256: fingerprint(text) }))
+            checked: [...texts].map(([source, text]) => ({ file: pathOf(source), sha256: fingerprint(text) })),
+            unprovedConjectures: [...texts].reduce((sum, [source, text]) => sum + (source.endsWith('.axioms') ? conjecturesIn(text) : 0), 0)
         };
     }
 
@@ -1251,7 +1254,7 @@ export class TontoSession {
         return { theories, problems: sorted(problems) };
     }
 
-    private async readFiles(paths: string[]): Promise<SavedValidation & { units: Set<OntologyUnit> }> {
+    private async readFiles(paths: string[]): Promise<Omit<SavedValidation, 'unprovedConjectures'> & { units: Set<OntologyUnit> }> {
         await this.open();
         const wanted = new Set(this.collect(paths));
         await this.syncWorkspace(wanted);

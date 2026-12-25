@@ -101,7 +101,12 @@ describe.each(formats)('the %s export', format => {
         const root = folder(shop), host = hostFor(root);
         const shown = await runTool('tonto_translate', { format, paths: ['shop.tonto'] }, host);
         expect(shown.text).toContain(`shop.${extension}\n\`\`\`${format}\n`);
-        expect(await runTool('tonto_translate', { format, paths: ['monday.state'], write: true }, host)).toMatchObject({ text: expect.stringMatching(new RegExp(`^Wrote monday\\.${extension}\\.`)) });
+        expect(shown.data).toMatchObject({ files: [{ file: `shop.${extension}`, content: expect.stringContaining('fair') }], written: [] });
+        const written = await runTool('tonto_translate', { format, paths: ['monday.state'], write: true }, host);
+        expect(written.text).toMatch(new RegExp(`^Wrote monday\\.${extension}\\.`));
+        // Whoever has the file needs no second copy of its text.
+        expect(JSON.parse(JSON.stringify(written.data))).toMatchObject({ files: [{ file: `monday.${extension}` }], written: [{ path: join(root, `monday.${extension}`) }] });
+        expect(JSON.stringify(written.data)).not.toContain('"content"');
         expect(await runTool('tonto_translate', { format, source: 'state Monday of shop { P1.buyer = Ana }' }, host)).toMatchObject({ isError: true, text: expect.stringMatching(/^Nothing was exported\./) });
         expect(await runTool('tonto_translate', { format, source: shop['shop.tonto'], write: true }, host)).toMatchObject({ isError: true });
         expect(await runTool('tonto_translate', { format, paths: ['rules.axioms'] }, host)).toMatchObject({ isError: true, text: expect.stringContaining('wrong list') });

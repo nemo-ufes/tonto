@@ -74,11 +74,27 @@ the advisory anti-pattern review.
 What declarations cannot say, such as exactly when a person is a customer or
 which combinations are impossible, goes in an `.axioms` file, never in a
 `.tonto` file. A `.state` file describes one situation. The guide's *Axioms and
-states* gives the notation. List companion files in the ontology header, as in `ontology sales axioms rules` for `rules.axioms`. `tonto check`
-checks names, syntax and types; to find out whether a state satisfies the
-axioms, use `tonto evaluate <ontology-file> <state-file> --query=<expression>`.
-Evaluate a state that should satisfy a new axiom and one that should not. Write
-axioms only when they were asked for or the domain calls for them.
+states* gives the notation. List companion files in the ontology header, as in
+`ontology sales axioms rules` for `rules.axioms`. Write axioms only when they
+were asked for or the domain calls for them. They reach only what has a name. If
+that takes a name for an end in the `.tonto` file, tell the user about the change.
+
+`tonto check` checks names, syntax and types, and warns of a type that the
+axioms leave without possible instances. It cannot tell whether an axiom says
+what was meant. Run
+`tonto evaluate <ontology-file> <state-file> --query=<expression>` on a state
+that should satisfy a new axiom and on one that should not. Keep a state outside
+the workspace if it only serves you as a test. Save one that is worth keeping,
+with an `expect` line, and every later check tests it again.
+
+An `invariant` says what must hold. A `conjecture` says what you believe to follow
+from the axioms, and constrains nothing. A check reports a state that refutes one.
+It proves none, so never describe a conjecture as proved because the check is
+silent. `tonto alloy <ontology-file>` prints an ontology with its axioms for the
+Alloy Analyzer, which looks for a small counterexample, and
+`tonto tptp <ontology-file>` prints them for a theorem prover. Read what either
+says was not translated before you rely on a result. Ask the user before you add
+an exported file to the workspace.
 
 ### Imports and exports
 

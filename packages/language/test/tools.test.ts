@@ -242,6 +242,30 @@ describe('the tools agents call, defined once for every host', () => {
         expect(asked).toEqual([[undefined, 'models'], [undefined, 'models'], [undefined, undefined]]);
     });
 
+    test('validation says how many conjectures no prover has checked', async () => {
+        const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-tool-conjectures-'))), host = hostFor(workspace);
+        const axioms = 'axioms rules of shop\nconjecture: some Person.instances\ncontext Person { conjecture named: some self }';
+        writeFileSync(join(workspace, 'shop.tonto'), 'ontology shop axioms rules\nkind Person');
+        writeFileSync(join(workspace, 'rules.axioms'), axioms);
+        const count = '2 conjectures, not checked by a prover. tonto_translate exports them to one.';
+        expect(await runTool('tonto_validate', { paths: ['.'] }, host)).toMatchObject({ text: expect.stringMatching(count), data: { unprovedConjectures: 2 } });
+        expect(await runTool('tonto_validate', { source: axioms }, host)).toMatchObject({ text: expect.stringMatching(count), data: { unprovedConjectures: 2 } });
+        expect((await runTool('tonto_validate', { paths: ['shop.tonto'] }, hostFor(workspace))).data).toMatchObject({ unprovedConjectures: 2 });
+        expect(await runTool('tonto_validate', { source: 'ontology shop\nkind Person' }, host)).toMatchObject({ text: expect.not.stringContaining('conjecture'), data: { unprovedConjectures: 0 } });
+    });
+
+    test('an export that is written returns no second copy of its text', async () => {
+        const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-tool-export-')));
+        writeFileSync(join(workspace, 'shop.tonto'), '/// @namespace https://example.org/shop#\nontology shop\nkind Person');
+        for (const [tool, file] of [['tonto_gufo', 'shop.ttl'], ['tonto_owl', 'shop.owl.ttl']]) {
+            const shown = await runTool(tool, { paths: ['shop.tonto'] }, hostFor(workspace));
+            expect(shown.data).toMatchObject({ files: [{ file, content: expect.stringContaining('Person') }], written: [] });
+            const { data } = await runTool(tool, { paths: ['shop.tonto'], write: true }, hostFor(workspace));
+            expect(data).toMatchObject({ files: [{ file }], written: [{ path: join(workspace, file) }] });
+            expect(JSON.stringify(data)).not.toContain('"content"');
+        }
+    });
+
     test('fence the model text they return, so the text cannot end the fence', async () => {
         const formatted = await runTool('tonto_format', { source: 'ontology shop\n/// ```\nkind Person' }, hostFor());
         expect(formatted.text.startsWith('````tonto\n')).toBe(true);

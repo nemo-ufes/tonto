@@ -6,7 +6,7 @@ import { publicationWorkspace } from './publication/workspace.js';
 import { resolveAxioms, type AxiomDocument, type StateResult } from './state/evaluate.js';
 import { linkedVocabulary } from './state/link.js';
 import { tokenize } from './state/parse.js';
-import type { Format } from './state/recovery.js';
+import { statements, type Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
 import { StateError, type StateDiagnostic } from './state/syntax.js';
 import type { Theory } from './state/theory.js';
@@ -23,6 +23,15 @@ export function standaloneFormat(text: string): Format | undefined {
     const [first, name] = tokenize('', text);
     return (first.text === 'axioms' || first.text === 'state') && name ? first.text : undefined;
 }
+
+/** How many conjectures a document of axioms states, also one with an error elsewhere. */
+export function conjecturesIn(text: string): number {
+    const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text;
+    return statements('axioms', tokens).found.filter(({ from }) => word(from) === 'conjecture' && [word(from + 1), word(from + 2)].includes(':')).length;
+}
+
+/** No check proves a conjecture, and one that reports nothing could be taken for a proof. */
+export const unprovedText = (conjectures: number): string => `${conjectures} conjecture${conjectures === 1 ? '' : 's'}, not checked by a prover`;
 
 /**
  * Check documents of axioms and states by their URIs, as an editor does while

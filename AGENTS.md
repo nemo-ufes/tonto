@@ -214,7 +214,12 @@ the axioms again:
 What you only believe to follow from the axioms goes in as a `conjecture`,
 written like an `invariant`. It constrains nothing. Each check looks for a
 state that satisfies the axioms and makes it false, and reports
-`conjecture-refuted`.
+`conjecture-refuted`. None proves it, so the summary says how many conjectures
+no prover has checked.
+
+A type that the axioms leave without any possible instance is reported as
+`type-always-empty`, with the axioms and declarations that exclude them. The
+check looks at one individual at a time, so its silence proves nothing.
 
 `tonto datalog sales.tonto --write` exports an ontology with its axioms as a
 Soufflé program, `sales.dl`, and `tonto datalog monday.state` one that has the

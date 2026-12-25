@@ -280,6 +280,18 @@ describe('the hosts of the check', () => {
         expect(await tonto('check', folder({ 'notes.md': '' }))).toEqual({ code: 1, out: '', err: 'no .tonto, .axioms or .state files found\n' });
     });
 
+    test('tonto check says how many conjectures no prover has checked', async () => {
+        const root = folder({
+            'log.tonto': 'ontology log axioms open, more\nkind Entry\nkind conjecture { size: number }', 'plain/fleet.tonto': fleet,
+            'open.axioms': 'axioms open of log\nconjecture: some Entry.instances\ncontext conjecture {\n    conjecture small: size < 9\n    invariant: size > 0\n}',
+            'more.axioms': 'axioms more of log\n// conjecture: no Entry.instances\nconjecture one: one Entry.instances'
+        });
+        expect(await tonto('check', root)).toMatchObject({ code: 0, out: expect.stringMatching(/^4 files: .*\n3 conjectures, not checked by a prover\n$/m) });
+        // The ontology brings its axioms along.
+        expect(JSON.parse((await tonto('check', join(root, 'log.tonto'), '--json')).out).summary).toMatchObject({ files: 1, unprovedConjectures: 3 });
+        expect((await tonto('check', join(root, 'plain'))).out).not.toContain('conjecture');
+    });
+
     test('tonto evaluate uses the listed axioms unless it is given others', async () => {
         const root = folder({ 'fleet.tonto': listedFleet('rules'), 'none.axioms': '',
             'rules.axioms': 'axioms rules of fleet\ninvariant busy: some Bicycle.instances', 'Empty.state': 'state Empty of fleet {}' });

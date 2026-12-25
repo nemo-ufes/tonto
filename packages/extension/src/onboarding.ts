@@ -6,7 +6,7 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import { withClaudeHook } from 'tonto-language/agent-hook';
 import { ontologyNameProblem } from 'tonto-language';
 import {
-    AGENTS_IMPORT, EDITOR_INSTRUCTIONS_START, ONTOLOGY_NAME_HINT, defaultOntologyName, starterOntology, validOntologyName,
+    AGENTS_IMPORT, EDITOR_INSTRUCTIONS_START, ONTOLOGY_NAME_HINT, defaultOntologyName, hasOtherInstructions, starterOntology, validOntologyName,
     withAgentsImport, withTontoInstructions
 } from 'tonto-language/onboarding';
 
@@ -14,6 +14,7 @@ const WALKTHROUGH = 'nemo-ufes.tonto-vscode#tonto.getStarted';
 const GUIDE_URI = vscode.Uri.from({ scheme: 'tonto-reference', path: '/tonto Language Guide.md' });
 
 const DONT_ASK_KEY = 'tonto.agents.dontAsk';
+const DONT_ASK_UPDATE_KEY = 'tonto.agents.dontAskUpdate';
 
 /** Commands used by the automatically opened Getting Started walkthrough, and the setup they share. */
 export function registerOnboarding(context: ExtensionContext, client: () => LanguageClient | undefined): void {
@@ -117,6 +118,32 @@ async function setupStarterAgents(context: ExtensionContext, folder: Uri): Promi
 }
 
 /**
+ * Asks whether to bring the instructions of a folder up to date if an earlier version of the extension wrote them.
+ * Only the instructions: the paths in the other files differ between
+ * computers, and a setup written on another one works through its overrides.
+ */
+async function offerInstructionsUpdate(context: ExtensionContext, folder: WorkspaceFolder): Promise<void> {
+    const declined = context.workspaceState.get<string[]>(DONT_ASK_UPDATE_KEY) ?? [];
+    if (declined.includes(folder.uri.toString())) return;
+    const template = await readText(vscode.Uri.joinPath(context.extensionUri, 'templates', 'agent-instructions.md'));
+    if (!hasOtherInstructions(await readText(vscode.Uri.joinPath(folder.uri, 'AGENTS.md')), template)) return;
+    const answer = await vscode.window.showInformationMessage(
+        `The tonto instructions for agents in ${folder.name}/AGENTS.md differ from those of this version of the extension. Replace them? The rest of the file stays as it is.`,
+        'Replace', 'Not Now', "Don't Ask Again"
+    );
+    if (answer === 'Replace') {
+        try {
+            const changed = await installAgentInstructions(context, folder.uri, true);
+            void vscode.window.showInformationMessage(`Updated ${changed.join(', ') || 'nothing'}. New agent chats read it.`);
+        } catch (error) {
+            void vscode.window.showErrorMessage(`tonto could not update the instructions: ${messageOf(error)}`);
+        }
+    } else if (answer === "Don't Ask Again") {
+        await context.workspaceState.update(DONT_ASK_UPDATE_KEY, [...declined, folder.uri.toString()]);
+    }
+}
+
+/**
  * Once per workspace folder that holds tonto files and has no agent setup,
  * asks whether to set it up: a project that was cloned, or whose first file
  * was written by hand, never passed through New Ontology... Never silently,
@@ -125,9 +152,13 @@ async function setupStarterAgents(context: ExtensionContext, folder: Uri): Promi
 async function offerAgentSetup(context: ExtensionContext): Promise<void> {
     const declined = context.workspaceState.get<string[]>(DONT_ASK_KEY) ?? [];
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
+        if (await agentsSetUp(folder.uri)) {
+            await offerInstructionsUpdate(context, folder);
+            continue;
+        }
         if (declined.includes(folder.uri.toString())) continue;
         const tonto = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.tonto'), '**/{node_modules,.tonto}/**', 1);
-        if (tonto.length === 0 || await agentsSetUp(folder.uri)) continue;
+        if (tonto.length === 0) continue;
         const answer = await vscode.window.showInformationMessage(
             `Set up Codex and Claude for ${folder.name}? They get the tonto instructions and tools, and write better models with them.`,
             'Set Up', 'Not Now', "Don't Ask Again"

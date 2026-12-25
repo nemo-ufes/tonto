@@ -7,7 +7,7 @@ import { CLI_HOOK_COMMAND } from '../src/agent-hook.js';
 import { run } from '../src/cli/index.js';
 import { cliInstructions } from '../src/cli/init.js';
 import {
-    CLI_INSTRUCTIONS_START, EDITOR_INSTRUCTIONS_START, INSTRUCTIONS_END, defaultOntologyName, instructionsIn, starterOntology,
+    CLI_INSTRUCTIONS_START, EDITOR_INSTRUCTIONS_START, INSTRUCTIONS_END, defaultOntologyName, hasOtherInstructions, instructionsIn, starterOntology,
     validPackageName, withAgentsImport, withTontoInstructions
 } from '../src/onboarding.js';
 import { canonicalPath } from '../src/utils/paths.js';
@@ -85,6 +85,17 @@ describe('what starting a workspace writes', () => {
         expect(withTontoInstructions(`${EDITOR_INSTRUCTIONS_START}\nold\nchanging the source model.\nmine\n`, cli)).toBe(`${cli.trim()}\nmine\n`);
     });
 
+    test('instructions of another version are told from the current ones and from a file without any', () => {
+        const template = readFileSync(new URL('../../extension/templates/agent-instructions.md', import.meta.url), 'utf8');
+        const current = withTontoInstructions('# Project rules\n', template), older = current.replace('### Axioms and states', '### States');
+        expect(older).not.toBe(current);
+        expect([current, current.replaceAll('\n', '\r\n'), `${current}\nAfter.\n`, '# Project rules\n', ''].map(text => hasOtherInstructions(text, template))).toEqual([false, false, false, false, false]);
+        expect([older, older.replaceAll('\n', '\r\n')].map(text => hasOtherInstructions(text, template))).toEqual([true, true]);
+        expect(hasOtherInstructions(withTontoInstructions(older, template), template)).toBe(false);
+        // Nothing can be replaced in a block without an end.
+        expect(hasOtherInstructions(`${EDITOR_INSTRUCTIONS_START}\nEditor`, template)).toBe(false);
+    });
+
     test('CLAUDE.md importing AGENTS.md once', () => {
         expect(withAgentsImport('')).toBe('@AGENTS.md\n');
         expect(withAgentsImport('Read me.\n')).toBe('Read me.\n\n@AGENTS.md\n');
@@ -97,6 +108,14 @@ describe('what starting a workspace writes', () => {
         expect(text.trimEnd().endsWith(INSTRUCTIONS_END)).toBe(true);
         expect(text).not.toMatch(/\btonto_[a-z]/);
         expect(text).toContain('tonto new ontology');
+    });
+
+    test('both instructions say what a check cannot, and what can', () => {
+        const editor = readFileSync(new URL('../../extension/templates/agent-instructions.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+        const cli = cliInstructions().replace(/\s+/g, ' ');
+        for (const text of [editor, cli]) expect(text).toContain('It proves none, so never describe a conjecture as proved');
+        expect(editor).toContain('`tonto_translate` exports');
+        for (const text of [editor, cli]) for (const command of ['tonto evaluate <ontology-file>', 'tonto alloy <ontology-file>', 'tonto tptp <ontology-file>']) expect(text).toContain(command);
     });
 });
 

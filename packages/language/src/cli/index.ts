@@ -8,6 +8,7 @@ import { formatStandalone } from '../state/format.js';
 import { parseInput } from '../state/parse.js';
 import { StateError } from '../state/syntax.js';
 import type { StateResult } from '../state/evaluate.js';
+import { conjecturesIn, standaloneFormat, unprovedText } from '../standalone-check.js';
 import { isTranslation, TRANSLATIONS, type TranslationName } from '../translations.js';
 import { article } from '../validation/wording.js';
 import { fetchSummary, parseLocations } from '../publication/workspace.js';
@@ -98,7 +99,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
             return 2;
         }
     }
-    const { diagnostics: reported, checked } = await session.validateSavedFiles(targets);
+    const { diagnostics: reported, checked, unprovedConjectures } = await session.validateSavedFiles(targets);
 
     const root = process.cwd();
     const near = (path: string): string => {
@@ -112,7 +113,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
             diagnostics: reported.map(entry => ({ ...entry, file: near(entry.file) })),
             checked: checked.map(one => ({ ...one, file: near(one.file) })),
             repaired,
-            summary: { files: files.length, ...counts }
+            summary: { files: files.length, ...counts, unprovedConjectures }
         }, undefined, 2) + '\n');
     } else {
         for (const entry of reported) {
@@ -122,7 +123,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
         }
         const summary = SEVERITY.map(name => `${counts[name]} ${name}`).join(', ');
         process.stdout.write(`\n${files.length} file${files.length === 1 ? '' : 's'}: ${summary}`
-            + (options.fix ? `, ${repaired.length} repaired` : '') + '\n');
+            + (options.fix ? `, ${repaired.length} repaired` : '') + '\n' + (unprovedConjectures ? `${unprovedText(unprovedConjectures)}\n` : ''));
     }
     return counts.error > 0 ? 1 : 0;
 }
@@ -148,7 +149,7 @@ async function checkStdin(options: CheckOptions): Promise<number> {
         const counts = Object.fromEntries(SEVERITY
             .map(name => [name, reported.filter(entry => entry.severity === name).length]));
         process.stdout.write(JSON.stringify({ ...(fixed ? { text: fixed.text } : {}),
-            diagnostics: reported, summary: { files: 1, ...counts } }, undefined, 2) + '\n');
+            diagnostics: reported, summary: { files: 1, ...counts, unprovedConjectures: standaloneFormat(source) === 'axioms' ? conjecturesIn(source) : 0 } }, undefined, 2) + '\n');
     } else if (fixed) {
         process.stdout.write(fixed.text);
     } else {
