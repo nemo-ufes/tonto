@@ -113,7 +113,8 @@ function diagnostic(message: string, code: string, line = 1, column = 1, severit
 }
 
 /** A finding of the last check, with the repairs that it offers. */
-interface Repairable { diagnostic: vscode.Diagnostic; repairs: Repair[] }
+type Creation = AxiomSelections['problems'][number]['create'];
+interface Repairable { diagnostic: vscode.Diagnostic; repairs: Repair[]; create?: Creation }
 
 /** One repair, wherever it writes: a declaration in the ontology can be what has to change. */
 function editOf(...repairs: Repair[]): vscode.WorkspaceEdit {
@@ -124,14 +125,24 @@ function editOf(...repairs: Repair[]): vscode.WorkspaceEdit {
     return edit;
 }
 
-function quickFixes({ diagnostic, repairs }: Repairable): vscode.CodeAction[] {
-    return repairs.map(repair => {
+function quickFixes({ diagnostic, repairs, create }: Repairable): vscode.CodeAction[] {
+    const actions = repairs.map(repair => {
         const action = new vscode.CodeAction(repair.title, vscode.CodeActionKind.QuickFix);
         action.diagnostics = [diagnostic];
         action.edit = editOf(repair);
         action.isPreferred = repair.batchSafe && repairs.length === 1;
         return action;
     });
+    if (create) {
+        const uri = vscode.Uri.parse(create.uri);
+        const action = new vscode.CodeAction('Create ' + uri.path.split('/').at(-1), vscode.CodeActionKind.QuickFix);
+        action.diagnostics = [diagnostic];
+        action.edit = new vscode.WorkspaceEdit();
+        action.edit.createFile(uri, { overwrite: false, ignoreIfExists: false });
+        action.edit.insert(uri, new vscode.Position(0, 0), create.text);
+        actions.push(action);
+    }
+    return actions;
 }
 
 /** The same kind as the server's for a model, so that one setting fixes every file on saving. */
@@ -197,12 +208,12 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
     async function check(version: number, evaluate?: vscode.TextDocument): Promise<boolean> {
         const next = new Map<string, StateResult>();
         const rows = new Map<string, vscode.Diagnostic[]>(), offered = new Map<string, Repairable[]>();
-        const add = (source: string, d: vscode.Diagnostic, repairs?: Repair[]) => {
+        const add = (source: string, d: vscode.Diagnostic, repairs?: Repair[], create?: Creation) => {
             const group = rows.get(source) ?? [];
             rows.set(source, group);
             if (group.some(other => d.range.isEqual(other.range) && other.code === d.code && other.message === d.message)) return;
             group.push(d);
-            if (repairs) offered.set(source, [...offered.get(source) ?? [], { diagnostic: d, repairs }]);
+            if (repairs || create) offered.set(source, [...offered.get(source) ?? [], { diagnostic: d, repairs: repairs ?? [], create }]);
         };
         let valid = false, violated = false, selections: AxiomSelections;
         try {
@@ -216,7 +227,10 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         // With a listed file missing, a state that breaks its axioms would pass for valid.
         const header = evaluate && selectionFor(selections, evaluate.uri.toString(), standaloneOntology(evaluate.getText()))?.at.source;
         const isPartial = selections.problems.some(d => d.source === header);
-        for (const d of selections.problems) add(d.source, diagnostic(d.message, d.code, d.line, d.column));
+        for (const d of selections.problems) {
+            const doc = vscode.workspace.textDocuments.find(open => open.uri.toString() === d.source);
+            add(d.source, diagnostic(d.message, d.code, d.line, d.column, vscode.DiagnosticSeverity.Error, doc), d.repairs, d.create);
+        }
         for (const doc of open) {
             try {
                 const request = await withAxioms(doc, selections);

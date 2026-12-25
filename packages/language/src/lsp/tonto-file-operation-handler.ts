@@ -1,4 +1,5 @@
-import { sep } from 'node:path';
+import { companionStem } from '../names.js';
+import { basename, dirname, join, sep } from 'node:path';
 import { relativeLocation } from '../utils/paths.js';
 import { AstUtils, GrammarUtils, URI } from 'langium';
 import type { LangiumDocument } from 'langium';
@@ -23,6 +24,7 @@ export class TontoFileOperationHandler implements FileOperationHandler {
         willRename: {
             filters: [
                 { scheme: 'file', pattern: { glob: '**/*.tonto', matches: 'file' } },
+                { scheme: 'file', pattern: { glob: '**/*.axioms', matches: 'file' } },
                 { scheme: 'file', pattern: { glob: '**', matches: 'folder' } }
             ]
         }
@@ -55,6 +57,20 @@ function locationEdits(document: LangiumDocument, moved: (path: string) => strin
     if (!isModel(model)) return [];
     const from = document.uri.fsPath;
     const edits: TextEdit[] = [];
+    // A move out of the ontology folder has no spelling in the header.
+    for (const ontology of model.ontologies) {
+        const names = ontology.axioms.map(name => {
+            const file = name + '.axioms';
+            if (!companionStem(file)) return name;
+            const next = moved(join(dirname(from), file));
+            return dirname(next) === dirname(moved(from)) ? companionStem(basename(next)) ?? name : name;
+        });
+        if (new Set(names).size !== names.length) continue;
+        names.forEach((name, index) => {
+            const node = GrammarUtils.findNodeForProperty(ontology.$cstNode, 'axioms', index);
+            if (node && name !== ontology.axioms[index]) edits.push({ range: node.range, newText: name });
+        });
+    }
     for (const node of AstUtils.streamAllContents(model)) {
         if (!(isBundleEntry(node) || isImport(node)) || !node.location || !relativeBundleLocation(node.location)) continue;
         let target: string;

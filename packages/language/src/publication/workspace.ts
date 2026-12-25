@@ -270,6 +270,8 @@ export class PublicationWorkspace {
         return [...found].sort();
     }
 
+    get fileSystem() { return this.services.workspace.FileSystemProvider; }
+
     get workspaceRoots(): readonly string[] { return this.roots; }
 
     /** The workspace root a document belongs to: the nearest one holding it, or the one that loaded it. */

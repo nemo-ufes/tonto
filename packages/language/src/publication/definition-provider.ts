@@ -5,6 +5,7 @@ import type { LangiumServices } from 'langium/lsp';
 import type { DefinitionParams, LocationLink } from 'vscode-languageserver';
 import { isBundleEntry, isImport } from '../generated/ast.js';
 import { bundleTargets, publicationWorkspace } from './workspace.js';
+import { companionInfo } from '../lsp/axiom-references.js';
 import { ontologiesNamed, ownerAt } from '../lsp/ontology-actions.js';
 
 export class PublicationDefinitionProvider extends DefaultDefinitionProvider {
@@ -19,6 +20,9 @@ export class PublicationDefinitionProvider extends DefaultDefinitionProvider {
     }
 
     override async getDefinition(document: LangiumDocument, params: DefinitionParams): Promise<LocationLink[] | undefined> {
+        const companion = companionInfo(this.publication, document, params.position);
+        if (companion) return [{ originSelectionRange: companion.range, targetUri: companion.uri.toString(),
+            targetRange: companion.target, targetSelectionRange: companion.target }];
         const root = document.parseResult.value.$cstNode;
         const leaf = root && CstUtils.findLeafNodeAtOffset(root, document.textDocument.offsetAt(params.position));
         const node = leaf?.astNode;

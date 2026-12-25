@@ -240,6 +240,57 @@ describe('the tonto extension in VS Code', () => {
         rmSync(uri.fsPath);
     });
 
+    it('completes, opens, describes, repairs and renames companion files from the ontology header', async () => {
+        const folder = path.join(workspace, 'sales');
+        mkdirSync(folder, { recursive: true });
+        const file = name => vscode.Uri.file(path.join(folder, name));
+        const uri = file('sales.tonto'), prices = file('prices.axioms');
+        writeFileSync(prices.fsPath, '/// Prices in euros.\naxioms pricing of sales\n');
+        writeFileSync(uri.fsPath, 'ontology sales axioms prics, missing\nkind Product\n');
+        const doc = await vscode.workspace.openTextDocument(uri);
+        await vscode.window.showTextDocument(doc, { preview: false });
+        const issues = () => vscode.languages.getDiagnostics(uri).filter(d => codeOf(d) === 'publication-configuration');
+        const at = word => doc.positionAt(doc.getText().indexOf(word) + 1);
+        const fix = async (word, title) => {
+            const range = new vscode.Range(at(word), at(word));
+            const actions = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uri, range, 'quickfix');
+            const chosen = actions.find(a => a.title === title);
+            assert.ok(chosen, actions.map(a => a.title).join(' | '));
+            assert.equal(await vscode.workspace.applyEdit(chosen.edit), true);
+        };
+        await eventually(() => issues().length === 2, 15000, 'missing companions');
+        const offered = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, at('prics'));
+        assert.ok(offered.items.some(i => i.label === 'prices'));
+        await fix('prics', 'Change to "prices"');
+        await eventually(() => issues().length === 1, 15000, 'corrected name');
+        await fix('missing', 'Create missing.axioms');
+        const created = await vscode.workspace.openTextDocument(file('missing.axioms'));
+        assert.equal(created.getText(), 'axioms missing of sales\n');
+        await created.save();
+        await doc.save();
+        await eventually(() => !issues().length, 15000, 'created companion');
+        const defs = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', uri, at('prices'));
+        assert.ok(defs.some(d => (d.targetUri ?? d.uri).toString() === prices.toString()));
+        const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, at('prices'));
+        const descriptions = hovers.flatMap(h => h.contents.map(c => c.value));
+        assert.ok(descriptions.some(value => value.includes('euros') && value.includes('pricing')), JSON.stringify(descriptions));
+        const duplicate = new vscode.WorkspaceEdit();
+        duplicate.insert(uri, doc.lineAt(0).range.end, ', prices');
+        await vscode.workspace.applyEdit(duplicate);
+        await eventually(() => issues().length === 1, 15000, 'duplicate companion');
+        const fixes = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uri, issues()[0].range, 'quickfix');
+        const remove = fixes.find(a => a.title === 'Remove duplicate "prices"');
+        assert.ok(remove);
+        await vscode.workspace.applyEdit(remove.edit);
+        assert.equal(doc.lineAt(0).text, 'ontology sales axioms prices, missing');
+        await doc.save();
+        const move = new vscode.WorkspaceEdit();
+        move.renameFile(prices, file('rates.axioms'));
+        assert.equal(await vscode.workspace.applyEdit(move), true);
+        await eventually(() => doc.getText().includes('axioms rates, missing'), 10000, 'rename of the companion');
+        await doc.save();
+    });
+
     it('resolves a path-bound variable inside an axiom and offers the steps for an individual', async () => {
         const uri = vscode.Uri.file(path.join(workspace, 'members.axioms'));
         const body = 'invariant: all person in Person.instances | Person in person.types';
