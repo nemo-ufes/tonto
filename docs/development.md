@@ -69,6 +69,9 @@ ask whether to delete it, and a build waits for the answer.
   `src/standalone-check.ts` checks saved documents by those lists.
 - `src/state/format.ts` lays out axioms and states. It declines when its
   result would read as other tokens.
+- `src/cli/axiom-rules.ts` has the entry that `tonto rules` gives for each
+  code of axioms, states and histories, with the smallest files that cause
+  it. `test/rules.test.ts` runs them and fails on a code without one.
 
 ## Grammar and AST
 

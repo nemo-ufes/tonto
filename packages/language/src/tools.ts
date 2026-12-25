@@ -453,8 +453,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         input: { type: 'object', properties: { code: { type: 'string', description: 'A diagnostic code, e.g. parthood-crosses-natures.' } } },
         run: async input => {
             const code = string(input, 'code');
-            const all = await ruleCatalog();
-            const rules = code === undefined ? all : all.filter(rule => rule.code === code);
+            const rules = await ruleCatalog(code);
             if (rules.length === 0) throw new ToolError(`No rule "${code}". Call without a code for the list.`);
             const text = rules.map(rule => `${rule.code}  [${rule.group}, ${rule.severity}]\n  ${rule.rationale}\n`
                 + rule.example.split('\n').map(line => `      ${line}`).join('\n')

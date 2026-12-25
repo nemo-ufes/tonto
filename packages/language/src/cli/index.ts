@@ -401,8 +401,7 @@ export async function tables(): Promise<number> {
 /** Every rule, with the example that trips it and the repairs it offers. */
 export async function printRules(json: boolean, code?: string): Promise<number> {
     const { catalog } = await import('./rules.js');
-    const all = await catalog();
-    const rules = code === undefined ? all : all.filter(rule => rule.code === code);
+    const rules = await catalog(code);
     if (rules.length === 0) {
         process.stderr.write(`no rule "${code}" -- run without an argument for the list\n`);
         return 2;
@@ -785,8 +784,8 @@ export async function run(argv: string[]): Promise<number> {
 
 /** The codes in `--fix=` that no rule answers to. */
 async function unknownCodes(only: ReadonlySet<string>): Promise<string[]> {
-    const { catalog } = await import('./rules.js');
-    const known = new Set((await catalog()).map(rule => rule.code));
+    const { RULES } = await import('./rules.js');
+    const known = new Set(RULES.map(rule => rule.code));
     return [...only].filter(code => !known.has(code));
 }
 

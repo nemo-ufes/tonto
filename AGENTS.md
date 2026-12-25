@@ -609,7 +609,8 @@ Breaking one of these fails a test rather than silently changing behavior.
   `test/relation-ends.fixture.ts` holds the transcription and asserts they
   agree.
 - **Every rule has a worked example that still trips it.** `src/cli/rules.ts`
-  is documentation that runs.
+  is documentation that runs, and so is `src/cli/axiom-rules.ts` for axioms,
+  states and histories.
 - **What the extension bundles is permissively licensed.** The
   extension build writes `out/THIRD-PARTY-NOTICES.txt` from what esbuild
   bundled, and stops on a bundled package whose license is missing or not on

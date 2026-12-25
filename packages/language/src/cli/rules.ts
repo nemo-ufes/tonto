@@ -2,6 +2,11 @@ import { EmptyFileSystem, URI } from 'langium';
 import { CodeActionKind } from 'vscode-languageserver';
 import { createTontoServices } from '../tonto-module.js';
 import { publicationWorkspace } from '../publication/workspace.js';
+import { validateStandalone } from '../lsp/standalone.js';
+import { evaluateHistory, evaluateState, type StateResult } from '../state/evaluate.js';
+import type { SimulationHistory } from '../state/simulator.js';
+import type { StateDiagnostic } from '../state/syntax.js';
+import { AXIOM_CASES, type AxiomExample } from './axiom-rules.js';
 
 /**
  * One worked example per rule: the smallest plausible model that trips it.
@@ -24,7 +29,7 @@ export interface RuleCase {
     group: string;
     rationale: string;
     /** The model, several files where the rule is about crossing them. */
-    model: string | { docs: string[]; focus: number; paths?: string[]; publication?: boolean; locations?: Record<string, string> } | null;
+    model: string | { docs: string[]; focus: number; paths?: string[]; publication?: boolean; locations?: Record<string, string> } | AxiomExample | null;
 }
 
 export interface Rule extends Omit<RuleCase, 'model'> {
@@ -49,7 +54,7 @@ export interface Rule extends Omit<RuleCase, 'model'> {
     batchSafe: boolean;
 }
 
-const CASES: ReadonlyArray<readonly [string, string, string, RuleCase['model']]> = [
+const CASES: ReadonlyArray<readonly [string, string, string, Exclude<RuleCase['model'], AxiomExample>]> = [
 ['ontology-header', 'Ontologies and packages', 'A document declares at most one ontology, and a "bundles" clause lists at least one package.',
  { docs: ['ontology shop bundles\nontology other bundles'], focus: 0 }],
 ['ontology-bundle', 'Ontologies and packages', 'Each explicit source location must select exactly one package with the declared name; an incomplete bundle must not export a surviving subset.',
@@ -442,23 +447,89 @@ const CASES: ReadonlyArray<readonly [string, string, string, RuleCase['model']]>
  'category Party of functional-complexes\nkind Person specializes Party\nkind Organization specializes Party\nkind Account\nrelation Party [0..*] -- holds -- [0..*] Account'],
 ];
 
-export const RULES: readonly RuleCase[] = CASES.map(([code, group, rationale, model]) =>
+export const RULES: readonly RuleCase[] = [...CASES, ...AXIOM_CASES].map(([code, group, rationale, model]) =>
     ({ code, group, rationale, model }));
 
 const SEVERITY = ['', 'error', 'warning', 'information', 'hint'];
+const isAxiomExample = (model: RuleCase['model']): model is AxiomExample => typeof model === 'object' && model !== null && 'ontology' in model;
 
-/** Every rule, with the diagnostic and repairs its example actually produces. */
-export async function catalog(): Promise<Rule[]> {
+/** The files of an example with their names, as an author would have them. */
+function filesOf({ ontology, others, axioms, state, history, listed }: AxiomExample): Map<string, string> {
+    const named = (text: string, word: string, or: string) => new RegExp(`^${word} (\\w+)`, 'm').exec(text)?.[1] ?? or;
+    const files = new Map([[`${named(ontology, 'ontology', 'model')}.tonto`, ontology], ...Object.entries(others ?? {})]);
+    const rules = axioms === undefined ? undefined : `${named(axioms, 'axioms', 'rules')}.axioms`;
+    if (listed) files.set('tonto.json', `{ "axioms": { "${listed}": ["${rules}"] } }`);
+    if (rules) files.set(rules, axioms!);
+    if (state !== undefined) files.set(`${named(state, 'state', 'Today')}.state`, state);
+    if (history) files.set('history.json', historyText(history));
+    return files;
+}
+
+/** A history with a line for each individual, type and link, which is what differs between its states. */
+function historyText(history: SimulationHistory): string {
+    const lay = (value: unknown, depth: number): string => {
+        const pad = '  '.repeat(depth + 1), entries = value && typeof value === 'object' ? Object.entries(value) : [];
+        // Whatever has an identity, and every link, is one line.
+        const flat = !entries.length || Object.hasOwn(value as object, 'id') || Object.hasOwn(value as object, 'relation');
+        if (flat) return JSON.stringify(value);
+        const inner = entries.map(([key, each]) => pad + (Array.isArray(value) ? '' : JSON.stringify(key) + ': ') + lay(each, depth + 1)).join(',\n');
+        const [open, close] = Array.isArray(value) ? '[]' : '{}';
+        return `${open}\n${inner}\n${'  '.repeat(depth)}${close}`;
+    };
+    return lay(history, 0);
+}
+
+/**
+ * Axioms go through the check that `tonto check` makes of their files, and a
+ * state or a history through the evaluation that `tonto evaluate` makes.
+ */
+async function axiomRule({ shared }: ReturnType<typeof createTontoServices>, n: number, rule: Omit<RuleCase, 'model'>, example: AxiomExample): Promise<Rule> {
+    const files = filesOf(example), uri = (name: string) => `file:///rules/${n}/${name}`;
+    const named = (kind: string) => [...files].filter(([name]) => name.endsWith(kind)).map(([name, text]) => ({ source: uri(name), text }));
+    const { ontology, state, history } = example, axioms = named('.axioms');
+    let result: StateResult;
+    if (history) result = await evaluateHistory({ ontology, axioms, history, position: history.states.length - 1 });
+    else if (state !== undefined) result = await evaluateState({ ontology, axioms, state });
+    else {
+        const built = named('.tonto').map(({ source, text }) => shared.workspace.LangiumDocumentFactory.fromString(text, URI.parse(source)));
+        for (const document of built) shared.workspace.LangiumDocuments.addDocument(document);
+        publicationWorkspace(shared).configure([], { publication: false });
+        await shared.workspace.DocumentBuilder.build(built, { validation: true });
+        result = await validateStandalone(publicationWorkspace(shared), { document: axioms[0], axioms, ontology: example.listed });
+        await shared.workspace.DocumentBuilder.update([], built.map(document => document.uri));
+    }
+    const found: Array<[string, StateDiagnostic[]]> = [['error', result.diagnostics], ['warning', result.warnings ?? []], ['information', result.information ?? []], ['hint', result.hints ?? []]];
+    const [severity, hit] = found.map(([severity, all]) => [severity, all.find(d => d.code === rule.code)] as const).find(([, hit]) => hit) ?? [];
+    const kinds: Record<string, string> = { ontology: '.tonto', state: '.state' };
+    const reads = (name: string) => hit !== undefined && (hit.source === uri(name) || name.endsWith(kinds[hit.source] ?? '\0') ||
+        name === 'history.json' && hit.source.startsWith('history['));
+    return {
+        ...rule,
+        example: [...files].map(([name, text]) => `// ${reads(name) ? 'this file' : 'another file'}: ${name}\n${text}`).join('\n\n'),
+        reported: hit?.code, severity, message: hit?.message, fixes: [], batchSafe: false
+    };
+}
+
+/** Every rule, or the one with this code, with the diagnostic and repairs its example actually produces. */
+export async function catalog(only?: string): Promise<Rule[]> {
     const services = createTontoServices(EmptyFileSystem);
     // The reference documents the anti-patterns even though they are off.
     services.shared.workspace.ConfigurationProvider.updateConfiguration(
         { settings: { tonto: { antiPatterns: true } } });
     const documents = services.shared.workspace.LangiumDocuments;
+    // Axioms read attributes, whose datatypes are built in. The other examples declare their own.
+    const forAxioms = createTontoServices(EmptyFileSystem);
+    await forAxioms.shared.workspace.WorkspaceManager.initializeWorkspace([]);
     const rules: Rule[] = [];
     let n = 0;
 
     for (const { code, group, rationale, model } of RULES) {
         n++;
+        if (only !== undefined && code !== only) continue;
+        if (isAxiomExample(model)) {
+            rules.push(await axiomRule(forAxioms, n, { code, group, rationale }, model));
+            continue;
+        }
         const texts = model === null ? ['ontology legalregistry\nkind Statute']
             : typeof model === 'string' ? [`ontology demo${n}\n${model}`]
             : model.docs;

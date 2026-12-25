@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { readdir, readFile } from 'node:fs/promises';
 import { catalog, RULES } from '../src/cli/rules.js';
+import { EVERY_NATURE } from '../src/validation/natures.js';
 
 /**
  * The rules reference is documentation that runs.
@@ -74,6 +75,23 @@ describe('the rules reference', () => {
         expect(twice).toEqual([]);
     });
 
+    test('one code runs its own example alone, with the same result', async () => {
+        for (const code of ['type-name-case', 'late-settled-link']) {
+            expect(await catalog(code)).toEqual((await rules).filter(rule => rule.code === code));
+        }
+        expect(await catalog('no-such-rule')).toEqual([]);
+    });
+
+    test('an example with several files says which of them has the problem', async () => {
+        const example = async (code: string) => (await rules).find(rule => rule.code === code)!.example;
+        expect(await example('invariant-violated')).toMatch(/another file: people\.tonto[^]*this file: ages\.axioms[^]*another file: Census\.state/);
+        expect(await example('coverage-violated')).toMatch(/another file: people\.tonto[^]*this file: Census\.state/);
+        expect(await example('defined-specifics-overlap')).toMatch(/this file: people\.tonto[^]*another file: ages\.axioms/);
+        expect(await example('const-changed')).toMatch(/another file: roads\.tonto[^]*this file: history\.json/);
+        const files = (await rules).filter(rule => rule.example.includes('// another file: '));
+        expect(files.filter(rule => rule.example.split('// this file: ').length !== 2).map(rule => rule.code)).toEqual([]);
+    });
+
     test('a rule with a repair names it', async () => {
         const withFixes = (await rules).filter(rule => rule.fixes.length > 0);
         expect(withFixes.length).toBeGreaterThan(50);
@@ -108,6 +126,34 @@ describe('the rules reference', () => {
         }
         const cataloged = new Set(RULES.map(rule => rule.code));
         expect([...emitted].filter(code => !cataloged.has(code)).sort()).toEqual([]);
+    });
+
+    test('and so has every code of axioms, states and histories', async () => {
+        const folder = new URL('../src/state/', import.meta.url);
+        const files = [...(await readdir(folder)).filter(name => name.endsWith('.ts')).map(name => new URL(name, folder)),
+            new URL('../src/lsp/standalone.ts', import.meta.url)];
+        const emitted = new Set<string>();
+        // Only the natures are also written this way. A code reaches its
+        // diagnostic through several functions, so the strings are read
+        // wherever they stand.
+        for (const file of files) for (const [, code] of (await readFile(file, 'utf8')).matchAll(/'([a-z]+(?:-[a-z]+)+)'/g)) {
+            if (!EVERY_NATURE.includes(code)) emitted.add(code);
+        }
+        // What is put together from a prefix and the finding.
+        const composed: Record<string, string[]> = {
+            'definition-target': ['ambiguous', 'unresolved'],
+            'definition-multiplicity': ['mismatch', 'narrower', 'weaker'],
+            'material-cardinality': ['mismatch', 'narrower', 'weaker']
+        };
+        for (const [prefix, findings] of Object.entries(composed)) {
+            expect(emitted.delete(prefix), prefix).toBe(true);
+            for (const finding of findings) emitted.add(`${prefix}-${finding}`);
+        }
+        // Guards that no example reaches. The grammar or the check of the
+        // ontology refuses the text first, with a rule of its own.
+        const unreachable = ['ambiguous-relation', 'missing-domain', 'reserved-name', 'structural-error', 'unsupported-ground'];
+        const cataloged = new Set(RULES.map(rule => rule.code));
+        expect([...emitted].filter(code => !cataloged.has(code)).sort()).toEqual(unreachable);
     });
 
     test('every case is documented', () => {

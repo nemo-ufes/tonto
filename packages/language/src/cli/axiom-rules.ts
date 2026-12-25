@@ -1,0 +1,331 @@
+import type { SimulationHistory } from '../state/simulator.js';
+
+/** The files of an example about axioms or states. The problem can be in any of them. */
+export interface AxiomExample {
+    ontology: string;
+    /** Further `.tonto` files, by their paths. */
+    others?: Record<string, string>;
+    axioms?: string;
+    state?: string;
+    /** Checked through its last position. */
+    history?: SimulationHistory;
+    /** The ontology that `tonto.json` lists the axioms for. */
+    listed?: string;
+}
+
+const NAMES = 'Axioms: documents and names', VALUES = 'Axioms: values and conditions', DEFINITIONS = 'Axioms: definitions',
+    CONSTRAINTS = 'Axioms: constraints', LEVELS = 'Axioms: types of types', LIMITS = 'Axioms: limits of the preview',
+    STATES = 'States', HISTORIES = 'Histories';
+
+const clinic = 'ontology clinic\nkind Patient { name: string }';
+const hiring = 'ontology hiring\nkind Person\nkind Company\nrelation Person [*] -- worksFor -- [*] (employers) Company';
+const people = 'ontology people\nkind Person { age: number }';
+const adults = 'ontology people\nkind Person { age: number }\nphase Adult specializes Person';
+const ages = 'ontology people\nkind Person { age: number }\nphase Child specializes Person\nphase Adult specializes Person\n';
+const products = 'ontology shop\nkind Product { price: number weight: number [0..1] }\nkind Order\nrelation Order [*] -- contains -- [1..*] (products) Product';
+const team = 'ontology sports\nkind Player { shirtNumber: number }\nkind Team\nrelation Team [*] -- fields -- [*] (players) Player';
+const heights = `ontology people
+kind Person { age: number }
+quality Height {
+    centimeters: number
+    @characterization (height) [1] -- [1] (const bearer) Person
+}
+@comparative relation Person [*] -- tallerThan -- [*] Person derivedFrom Height`;
+
+const races = 'ontology races\nkind Person\nevent Race\n@participation relation Person (const runners) [*] -- ranIn -- [*] (addOnly races) Race';
+const fleet = 'ontology fleet\nkind Bicycle\ntype Style\n@instantiation relation Bicycle [*] -- hasStyle -- [*] Style';
+
+// What the simulator writes, without the names that nothing here reads.
+type State = SimulationHistory['states'][number];
+const individual = (nature: string) => (id: string, status: string, type: string) => ({ id, nature, status, classes: [type], values: {} });
+const person = (id: string, type = 'races::Person') => individual('endurant')(id, 'mutable', type);
+const event = (id: string, status: string, type = 'races::Race') => individual('event')(id, status, type);
+const abstract = (id: string, type: string) => individual('abstract')(id, 'timeless', type);
+const link = (name: string, source: string, target: string, ends = 'races::Person->races::Race:participation') =>
+    ({ relation: `rel:${ends}:${name}`, source, target, status: 'settled' });
+const style = (name: string, stereotype = 'subkind') => ({ id: 'fleet::' + name, stereotype, declared: false, classes: ['fleet::Style'], values: {} });
+const signature = (supertypes: Record<string, string>) =>
+    ({ schema: { classes: Object.entries(supertypes).map(([name, parent]) => ({ id: 'fleet::' + name, supertypes: ['fleet::' + parent] })) } });
+const byId = <T extends { id: string }>(entries: T[]) => Object.fromEntries(entries.map(entry => [entry.id, entry]));
+const state = (individuals: State['individuals'][string][], links: State['links'] = [], types: State['types'][string][] = []): State =>
+    ({ individuals: byId(individuals), types: byId(types), links });
+
+/**
+ * The rules about axioms, states and histories. Like those about a model, each
+ * has the smallest example that trips it, which `catalog()` checks.
+ */
+export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, rationale: string, example: AxiomExample]> = [
+['axioms-without-ontology', NAMES, 'Axioms are about the types of one ontology, and nothing in this document says which. Begin with "axioms admissions of clinic", or list the file for the ontology in tonto.json.',
+ { ontology: clinic, axioms: 'invariant admitted: some Patient.instances' }],
+['unknown-ontology', NAMES, 'The header names an ontology that no ontology file of this workspace declares. Correct the name, or move the document into the workspace of its ontology.',
+ { ontology: clinic, axioms: 'axioms admissions of hospital\ninvariant admitted: some Patient.instances' }],
+['ambiguous-ontology', NAMES, 'Several ontology files of this workspace declare the ontology that the header names, so its types could be those of either. Give the ontologies distinct names, or put a tonto.json in the folder of one of them to make it a workspace of its own.',
+ { ontology: clinic, others: { 'archive/clinic.tonto': 'ontology clinic\nkind Patient' }, axioms: 'axioms admissions of clinic\ninvariant admitted: some Patient.instances' }],
+['wrong-ontology', NAMES, 'The document is listed for one ontology and its header names another. Correct the header, or move the entry in tonto.json to the ontology that the axioms are about.',
+ { ontology: clinic, listed: 'clinic', axioms: 'axioms admissions of hospital\ninvariant admitted: some Patient.instances' }],
+['invalid-ontology', NAMES, 'The ontology has an error of its own, so what its names mean is not settled. Axioms and states are checked once "tonto check" finds no error in the ontology.',
+ { ontology: 'ontology clinic\nkind Patient\nrole Inpatient', axioms: 'axioms admissions of clinic\ninvariant admitted: some Patient.instances' }],
+['syntax-error', NAMES, 'The statement does not follow the grammar of axioms and states. The message says what was expected where the reading stopped. The statements after it are checked all the same.',
+ { ontology: clinic, axioms: 'axioms admissions of clinic\ninvariant admitted some Patient.instances' }],
+['duplicate-name', NAMES, 'An individual, a type, an enumeration and a datatype need distinct names, also across the axioms and the state that are checked together. An individual that the axioms name exists in every state, so a state uses it without declaring it again.',
+ { ontology: clinic, axioms: 'axioms staff of clinic\nindividual Ana instanceOf Patient', state: 'state Monday of clinic {\n    individual Ana instanceOf Patient { name = "Ana" }\n}' }],
+['unresolved-reference', NAMES, 'Nothing with this name is visible here. In a state, an individual of the axioms is visible only if tonto.json lists those axioms, or "tonto evaluate" is given them. Axioms never see the individuals of a state.',
+ { ontology: clinic, state: 'state Monday of clinic {\n    individual Ana instanceOf Patient { name = "Ana" }\n    Bo.name = "Bo"\n}' }],
+['expected-classifier', NAMES, 'After "instanceOf" and "context" comes the name of a type. This is the name of an individual.',
+ { ontology: hiring, axioms: 'axioms staff of hiring\nindividual Acme instanceOf Company\nindividual Ana instanceOf Acme' }],
+['navigation-end-unresolved', NAMES, 'A path goes from an entity to an attribute or to the named end of an association, and the type that the path has reached has none with this name. A bare name can also be a variable, an individual or a type, and there is none of those either.',
+ { ontology: hiring, axioms: 'axioms staff of hiring\ninvariant employed: all p in Person.instances | some p.employer' }],
+['navigation-by-relation-name', NAMES, 'A path takes the name of an end, such as "employers", which says what it leads to. The verb between the ends names the association as a whole and tests a pair, as in "worksFor(p, c)".',
+ { ontology: hiring, axioms: 'axioms staff of hiring\ninvariant employed: all p in Person.instances | some p.worksFor' }],
+['member-navigated-from-classifier', NAMES, 'The type Person has no employers. Its instances have them. "Person.instances.employers" gives the employers of everyone.',
+ { ontology: hiring, axioms: 'axioms staff of hiring\ninvariant employed: some Person.employers' }],
+['predicate-unresolved', NAMES, 'A test such as "Employee(p)" takes the name of a type or of a "let", and "worksFor(p, c)" that of a relation. Nothing visible has this name.',
+ { ontology: hiring, axioms: 'axioms staff of hiring\ninvariant employed: all p in Person.instances | some p.employers implies Employee(p)' }],
+['predicate-ambiguous', NAMES, 'The name of a relation belongs to its source class, so two classes can each have a relation of this name. Write the class before it.',
+ { ontology: 'ontology hiring\nkind Person\nkind Company\nrelation Person [*] -- recommends -- [*] Company\nrelation Company [*] -- recommends -- [*] Person',
+   axioms: 'axioms staff of hiring\ninvariant noFavors: no p: Person, c: Company | recommends(p, c)' }],
+['parameter-names-declaration', NAMES, 'The names in the head of a definition, and those that "all", "some" and "let" bind, are variables. "worksFor(Ana, c) iff ..." would define the relation for everyone, though it reads like a statement about Ana. Choose a name that no type or individual has.',
+ { ontology: hiring, axioms: 'axioms staff of hiring\nindividual Ana instanceOf Person\nworksFor(Ana, c) iff c in Company.instances' }],
+['bound-variable-names-namespace', NAMES, 'A package or an imported ontology has the name of this variable, so "people.age" could begin with either. Choose another name for the variable.',
+ { ontology: 'ontology hiring\nimport people from <people.tonto>\nrole Applicant specializes people.Person\nkind Company\nrelator Application {\n    @mediation [*] -- [1] (const applicant) Applicant\n    @mediation [*] -- [1] (const company) Company\n}',
+   others: { 'people.tonto': '/// @namespace https://example.org/people#\nontology people\nkind Person { age: number }' }, axioms: 'axioms rules of hiring\ninvariant ofAge: all people in Applicant.instances | people.age >= 16' }],
+['binding-name-conflict', NAMES, 'A variable or a "let" would hide another one of the same name that is still in use here. Choose another name.',
+ { ontology: people, axioms: 'axioms ages of people\ninvariant ages: all p in Person.instances | some p in Person.instances | p.age > 0' }],
+['member-hides-declaration', NAMES, 'In a context, a bare name is first an attribute or an end of the instance. An individual, a type or a literal has the same name here, and the attribute wins. If the attribute is meant, say so with "self.", and otherwise qualify the other name.',
+ { ontology: 'ontology weather\nenum Level { low, high }\nkind Station { current: Level high: Level }', axioms: 'axioms readings of weather\ncontext Station {\n    invariant atPeak: current = high\n}' }],
+['path-head-hides-member', NAMES, 'This path begins with the name of a package or an imported ontology, which an end or an attribute of the instance has too. Write "self." before the name if the member is meant.',
+ { ontology: 'ontology shop\npackage suppliers\nkind Supplier\npackage catalog\nuse suppliers\nkind Product\nrelation Product [*] -- suppliedBy -- [*] (suppliers) suppliers.Supplier',
+   axioms: 'axioms supply of shop\ncontext catalog.Product {\n    invariant supplied: some suppliers.Supplier.instances implies some self.suppliers\n}' }],
+['builtin-navigation-name-reused', NAMES, 'Every type has the steps "instances", "types", "supertypes" and "subtypes". An attribute or an end of the same name would hide one of them. Choose another name in the ontology.',
+ { ontology: 'ontology shop\nkind Service { instances: number }', axioms: 'axioms catalog of shop\ninvariant offered: some Service.instances' }],
+
+['auxiliary-arity-mismatch', VALUES, 'A "let" with parameters is used with one argument for each of them, and one without parameters is used without parentheses.',
+ { ontology: products, axioms: 'axioms prices of shop\nlet cheaper(p: Product) = { q in Product.instances | q.price < p.price }\ninvariant range: all p in Product.instances | #cheaper(p, 5) < 10' }],
+['binding-over-datatype', VALUES, 'There are infinitely many numbers, so "n: number" gives a quantifier nothing to go through. Take the values from an expression, as in "all n in Product.instances.price".',
+ { ontology: products, axioms: 'axioms prices of shop\ninvariant positive: all n: number | n >= 0' }],
+['closure-not-repeatable', VALUES, 'With "+" or "*" a step is repeated from wherever it leads, as in "parent+" for all the ancestors. This step leads to something that does not have the same step.',
+ { ontology: products, axioms: 'axioms prices of shop\ncontext Order {\n    invariant filled: some products+\n}' }],
+['expression-type-mismatch', VALUES, 'The value cannot be of the type that is needed here, or the two sides of a comparison can have no value in common. A test that can never hold says nothing about the domain, so it is an error and not merely false.',
+ { ontology: products, axioms: 'axioms prices of shop\ninvariant affordable: all p in Product.instances | p.price < "100"' }],
+['invalid-temporal-literal', VALUES, 'A date, a time or a datetime is written as in ISO 8601, and has to exist.',
+ { ontology: 'ontology clinic\nkind Patient { admittedOn: date }', axioms: 'axioms admissions of clinic\ncontext Patient {\n    invariant recent: admittedOn > date "2025-02-30"\n}' }],
+['operand-may-be-absent', VALUES, 'The value can be missing, and then the comparison is false without anyone having said what should hold. State it, as in "some weight implies weight < 30", or give a default with "else". The same holds for a divisor that can be zero. In a query this is a warning.',
+ { ontology: products, axioms: 'axioms shipping of shop\ncontext Product {\n    invariant light: weight < 30\n}' }],
+['operand-may-be-multivalued', VALUES, 'An order can have several products, so "products.price" can be several numbers, and "<" compares two. Say which are meant, as in "all p in products | p.price < 1000".',
+ { ontology: products, axioms: 'axioms shipping of shop\ncontext Order {\n    invariant small: products.price < 1000\n}' }],
+['mandatory-value-may-be-absent', VALUES, 'Every instance must have the attribute, but its equation gives no value where something it reads is missing. Give a default with "else", or make the attribute optional.',
+ { ontology: 'ontology shop\nkind Order { subtotal: number discount: number [0..1] total: number }', axioms: 'axioms totals of shop\ncontext Order {\n    total = subtotal - discount\n}' }],
+['inclusion-holds-when-empty', VALUES, 'The empty set is included in every set, so this definition also selects whoever has nothing on the left side. Someone without pets would be a dog owner. Add "some pets and", or "no pets or" to say that it is intended.',
+ { ontology: 'ontology pets\ncategory Animal of functional-complexes\nkind Dog specializes Animal\nkind Person\nrelation Person [*] -- keeps -- [*] (pets) Animal\nrole DogOwner specializes Person',
+   axioms: 'axioms owners of pets\nDogOwner iff pets subsets Dog.instances' }],
+['presence-test-redundant', VALUES, 'The multiplicity, or a test before this one, already says that there is a value. Remove the test or the default. If the value can be missing, correct the multiplicity.',
+ { ontology: products, axioms: 'axioms prices of shop\ncontext Product {\n    invariant positive: some price and price > 0\n}' }],
+['quantifier-includes-diagonal', VALUES, 'Two variables over one set also stand for the same value, so each player is compared with itself here. Add "a != b implies" after "all", or "a != b and" after "no".',
+ { ontology: team, axioms: 'axioms rules of sports\ncontext Team {\n    invariant numbered: all a, b in players | a.shirtNumber != b.shirtNumber\n}' }],
+['one-counts-ordered-pairs', VALUES, '"one" counts combinations of values, and (a, b) and (b, a) are two of them. If exchanging the names changes nothing, no pair can be the only one. Count the values instead, as in "#players = 2".',
+ { ontology: team, axioms: 'axioms rules of sports\ncontext Team {\n    invariant doubles: one a, b in players | a != b\n}' }],
+
+['definition-target-unresolved', DEFINITIONS, 'The left side of "iff" names a type or a relation of the ontology, and the left side of "=" in a context an attribute or an end that the class declares. A definition declares nothing, so add the declaration to the ontology. A name that is used only in axioms is written with "let".',
+ { ontology: 'ontology people\nkind Person { age: number }\nphase Adult specializes Person', axioms: 'axioms ages of people\nGrownUp iff age >= 18' }],
+['definition-target-ambiguous', DEFINITIONS, 'Two classes each have a relation of this name, and the definition is about one of them. Write the source class before it, as in "Person.recommends(p, c) iff ...".',
+ { ontology: 'ontology hiring\nkind Person\nkind Company\nrelation Person [*] -- recommends -- [*] Company\nrelation Company [*] -- recommends -- [*] Person\nrelation Person [*] -- worksFor -- [*] (employers) Company',
+   axioms: 'axioms staff of hiring\nrecommends(p, c) iff c in p.employers' }],
+['definition-duplicate', DEFINITIONS, 'A type, an attribute and an association each have one definition. A second one, also in another document or from the other end of the association, could disagree with it. Join the two, or state the second as an invariant.',
+ { ontology: adults, axioms: 'axioms ages of people\nAdult iff age >= 18\nAdult iff age >= 21' }],
+['definition-not-owned', DEFINITIONS, 'Only the ontology that declares a type or a relation can say what it means. An importer that needs a narrower notion declares a type of its own. It can also state an invariant about the imported one.',
+ { ontology: 'ontology hiring\nimport people from <people.tonto>\nrole Applicant specializes people.Person\nkind Company\nrelator Application {\n    @mediation [*] -- [1] (const applicant) Applicant\n    @mediation [*] -- [1] (const company) Company\n}',
+   others: { 'people.tonto': '/// @namespace https://example.org/people#\nontology people\nkind Person { age: number }\nphase Adult specializes Person' }, axioms: 'axioms rules of hiring\npeople.Adult iff age >= 18' }],
+['definition-cycle', DEFINITIONS, 'The definition depends on itself, directly or through others, so it determines nothing. Define one of them by something else. For all the ancestors of someone, repeat a step, as in "parent+".',
+ { ontology: 'ontology school\nkind Person\nrole Teacher specializes Person\nrole Mentor specializes Teacher\nrelation Person [*] -- advises -- [*] (advisees) Person', axioms: 'axioms staff of school\nTeacher iff some Mentor.instances and some advisees\nMentor iff Teacher(self)' }],
+['ultimate-sortal-with-definition', DEFINITIONS, 'A kind, a relator or another ultimate sortal gives its instances their identity, so there is nothing to select them from. A condition can define a type that specializes it.',
+ { ontology: people, axioms: 'axioms ages of people\nPerson iff age >= 0' }],
+['rigid-definition-reads-mutable', DEFINITIONS, 'The instances of a subkind or a category are instances for as long as they exist. This condition can become false, and then one of them would leave the type. Read only what is "const", or use a phase or a role.',
+ { ontology: 'ontology roads\nkind Vehicle { weight: number }\nsubkind HeavyVehicle specializes Vehicle', axioms: 'axioms classes of roads\nHeavyVehicle iff weight > 3500' }],
+['anti-rigid-definition-immutable', DEFINITIONS, 'An instance of a phase or a role can cease to be one. Nothing that this condition reads ever changes, so nobody could. Use "subkind", or "category" for a mixin, if that is what is meant.',
+ { ontology: 'ontology people\nkind Person { birthYear: const number }\nphase Millennial specializes Person', axioms: 'axioms generations of people\nMillennial iff birthYear >= 1981 and birthYear <= 1996' }],
+['phase-definition-not-intrinsic', DEFINITIONS, 'A phase depends on the individual alone, as being a child does. This condition depends on someone or something else, which is what makes a role.',
+ { ontology: hiring + '\nphase Employed specializes Person', axioms: 'axioms staff of hiring\nEmployed iff some employers' }],
+['role-definition-intrinsic', DEFINITIONS, 'Someone plays a role in relation to others, as an employee does. This condition reads only the individual itself, which is what makes a phase.',
+ { ontology: 'ontology people\nkind Person { age: number }\nrole Adult specializes Person', axioms: 'axioms ages of people\nAdult iff age >= 18' }],
+['historical-definition-can-lapse', DEFINITIONS, 'Whoever is in a historical role stays in it, since what happened cannot be undone. This condition can become false again. Read an event that has occurred or a value that never changes, or use a role.',
+ { ontology: 'ontology sports\nkind Player { ranking: number }\nhistoricalRole Champion specializes Player', axioms: 'axioms titles of sports\nChampion iff ranking = 1' }],
+['modal-analysis-unavailable', DEFINITIONS, 'A mixin has some instances that can leave it and others that cannot. A condition does not show which are which, so nothing was checked about that.',
+ { ontology: 'ontology insurance\ncategory Asset of functional-complexes { policyNumber: string [0..1] }\nmixin InsuredAsset specializes Asset\nkind Car specializes Asset', axioms: 'axioms cover of insurance\nInsuredAsset iff some policyNumber' }],
+['relation-definition-not-allowed', DEFINITIONS, 'What a quality inheres in is a fact of its own, and so is what an event depends on. An @instantiation relates each type to its instances. No condition can decide any of them. It can define a relation without a stereotype, and one that is @material, @comparative, @mediation or @participation.',
+ { ontology: 'ontology shop\nkind Product\nquality Weight {\n    kilograms: number\n    @characterization (weight) [1] -- describes -- [1] (const bearer) Product\n}', axioms: 'axioms sizes of shop\ndescribes(w, p) iff p.weight = w' }],
+['relation-definition-over-datatype', DEFINITIONS, 'A condition could relate an entity to infinitely many values here. Declare an attribute, and give it an equation.',
+ { ontology: 'ontology people\nkind Person { age: number }\nrelation Person [*] -- isOlderThan -- [*] number', axioms: 'axioms ages of people\nisOlderThan(p, n) iff p.age > n' }],
+['relation-participant-repeated', DEFINITIONS, 'The two participants of a relation need a name each, also when both are of one type. To say that they are the same, write "a = b" in the condition.',
+ { ontology: 'ontology people\nkind Person\nrelation Person [*] -- knows -- [*] Person', axioms: 'axioms contacts of people\nknows(p, p) iff p in Person.instances' }],
+['relation-participant-unused', DEFINITIONS, 'The condition never mentions one of the two participants, so the relation would hold with everything at that end or with nothing. Say what connects them.',
+ { ontology: 'ontology hiring\nkind Person\nkind Company\nrelation Person [*] -- worksFor -- [*] (employers) Company\nrelation Person [*] -- isPaidBy -- [*] Company', axioms: 'axioms staff of hiring\nisPaidBy(p, c) iff some p.employers' }],
+['comparative-reads-beyond-ground', DEFINITIONS, 'A comparative relation compares the qualities it is derived from. This definition reads something else, so two people of the same height could compare differently. Compare the qualities, or name in "derivedFrom" what is compared.',
+ { ontology: heights, axioms: 'axioms sizes of people\ntallerThan(a, b) iff a.age > b.age' }],
+['ordered-attribute-definition', DEFINITIONS, 'An equation gives a set of values, and a set has no order. State the ordered values of each individual instead, or remove "ordered" from the attribute.',
+ { ontology: 'ontology library\nkind Poem { lines: ordered string [*] }', axioms: 'axioms texts of library\ncontext Poem {\n    lines = {"Roses are red", "Violets are blue"}\n}' }],
+['definition-flag-not-implied', DEFINITIONS, 'The attribute or the end is "const" or "addOnly", and its definition reads something that can change. The flag is then one more constraint, which only a history can show to hold. Remove it if it is not intended.',
+ { ontology: 'ontology shop\nkind Order { subtotal: number shipping: number total: const number }', axioms: 'axioms totals of shop\ncontext Order {\n    total = subtotal + shipping\n}' }],
+['definition-multiplicity-mismatch', DEFINITIONS, 'No number of values satisfies both the multiplicity and the definition. One of the two is wrong.',
+ { ontology: 'ontology people\nkind Person { homePhone: string workPhone: string [0..1] phones: string [3..*] }', axioms: 'axioms contacts of people\ncontext Person {\n    phones = homePhone + workPhone\n}' }],
+['definition-multiplicity-weaker', DEFINITIONS, 'The definition allows fewer values than the multiplicity does. Write the multiplicity that follows from it, so that the ontology says as much on its own.',
+ { ontology: 'ontology people\nkind Person { homePhone: string workPhone: string [0..1] phones: string [*] }', axioms: 'axioms contacts of people\ncontext Person {\n    phones = homePhone + workPhone\n}' }],
+['definition-multiplicity-narrower', DEFINITIONS, 'The multiplicity allows fewer values than the definition does. It is then a constraint of its own, which every state has to satisfy. That can be intended.',
+ { ontology: 'ontology people\nkind Person { homePhone: string workPhone: string [0..1] phones: string [1] }', axioms: 'axioms contacts of people\ncontext Person {\n    phones = homePhone + workPhone\n}' }],
+['defined-specifics-overlap', DEFINITIONS, 'The generalization set is disjoint, and its definitions can both hold. The message gives values with which they do. Correct the conditions, or remove "disjoint".',
+ { ontology: ages + 'disjoint complete genset byAge { general Person specifics Child, Adult }', axioms: 'axioms ages of people\nChild iff age < 18\nAdult iff age >= 16' }],
+['defined-specifics-incomplete', DEFINITIONS, 'The generalization set is complete, and its definitions leave something out. The message gives values that none of them covers. Correct the conditions, or remove "complete". If only a missing value leaves the gap, this is a warning, and making the attribute mandatory closes it.',
+ { ontology: ages + 'disjoint complete genset byAge { general Person specifics Child, Adult }', axioms: 'axioms ages of people\nChild iff age < 18\nAdult iff age > 18' }],
+['legacy-derived-flag', DEFINITIONS, 'The former flag "derived" says that the value is computed and not how. Give the attribute an equation, or remove the flag.',
+ { ontology: 'ontology shop\nkind Order { subtotal: number total: derived number }', axioms: 'axioms totals of shop\ninvariant sold: some Order.instances' }],
+
+['higher-order-type-without-base', LEVELS, 'Nothing says what this type classifies, so nothing is known about the instances of its instances. Declare the @instantiation from the base type, or name this type as the categorizer of a generalization set.',
+ { ontology: 'ontology cars\nkind Car\ntype CarModel { launchedOn: const date }', axioms: 'axioms models of cars\ninvariant offered: some CarModel.instances' }],
+['categorizer-anti-rigid', LEVELS, 'The types listed under a categorizer are instances of it for as long as they exist. A role or a phase is something that they could leave. Categorize by a "type" or a subkind of one.',
+ { ontology: 'ontology fleet\nkind Bicycle\ntype Style\n@instantiation relation Bicycle [*] -- hasStyle -- [*] Style\nrole PopularStyle specializes Style\nsubkind RoadBike specializes Bicycle\nsubkind MountainBike specializes Bicycle\ndisjoint genset byStyle { general Bicycle categorizer PopularStyle specifics RoadBike, MountainBike }', axioms: 'axioms styles of fleet\ninvariant stocked: some Bicycle.instances' }],
+['categorizer-closure-conflict', LEVELS, 'The generalization set and the multiplicity of the @instantiation leave room for types beyond the list, and this invariant says that there are none. If the list is meant to be closed, make the set "disjoint complete" with [1] at the categorizer.',
+ { ontology: 'ontology fleet\nkind Bicycle\ntype Style\n@instantiation relation Bicycle [*] -- hasStyle -- [1..*] Style\nsubkind RoadBike specializes Bicycle\nsubkind MountainBike specializes Bicycle\ngenset byStyle { general Bicycle categorizer Style specifics RoadBike, MountainBike }', axioms: 'axioms styles of fleet\ninvariant closed: Style.instances = {RoadBike, MountainBike}' }],
+['categorizer-not-rigid', LEVELS, 'The list is closed, so every instance of the categorizer is one that can never leave it. A mixin also needs instances that can. Use a "type" or a category of types.',
+ { ontology: 'ontology fleet\nkind Bicycle\ntype Model\nmixin Style of types\nsubkind RoadBike (instanceOf Model) specializes Bicycle\nsubkind MountainBike (instanceOf Model) specializes Bicycle\n@instantiation relation Bicycle [*] -- hasStyle -- [1] Style\ndisjoint complete genset byStyle { general Bicycle categorizer Style specifics RoadBike, MountainBike }', axioms: 'axioms styles of fleet\ninvariant stocked: some Bicycle.instances' }],
+
+['unsupported-datatype', LIMITS, 'Axioms and states can write the values of the built-in datatypes, of enumerations and of datatypes that specialize a built-in one. A datatype with attributes of its own has no notation for its values yet.',
+ { ontology: 'ontology clinic\ndatatype Address { street: const string city: const string }\nkind Patient { home: Address }', axioms: 'axioms admissions of clinic\ninvariant admitted: some Patient.instances' }],
+['unsupported-relation', LIMITS, 'The preview does not evaluate this kind of relation yet, such as a parthood between endurants or a relation to a datatype. The ontology is not at fault. Its axioms and states cannot be checked while it has the relation.',
+ { ontology: 'ontology cars\nkind Engine\nkind Car { @componenthood [1] <>-- [1] (engine) Engine }', axioms: 'axioms parts of cars\ninvariant stocked: some Car.instances' }],
+['unsupported-power-type', LIMITS, 'The preview reads a power type only as "category X of types isPowerType". The instances of a power type are all the subtypes of its base, among them types of different kinds.',
+ { ontology: 'ontology cars\nkind Car { @instantiation [*] -- [1..*] CarType }\ntype CarType isPowerType', axioms: 'axioms models of cars\ninvariant stocked: some Car.instances' }],
+['inverse-cycle', DEFINITIONS, 'Each inverse exchanges the two ends, so after three of them a relation would be its own inverse. Say of each relation at most which one it reads backwards.',
+ { ontology: 'ontology people\nkind Person\nrelation Person [*] -- knows -- [*] Person inverseOf isKnownBy\nrelation Person [*] -- isKnownBy -- [*] Person inverseOf isAcquaintedWith\nrelation Person [*] -- isAcquaintedWith -- [*] Person inverseOf knows', axioms: 'axioms contacts of people\ninvariant met: some Person.instances' }],
+
+['invariant-name-duplicate', CONSTRAINTS, 'The name of an invariant identifies it in a report, so a class or an ontology has only one of each. Rename one, or leave the name out.',
+ { ontology: products, axioms: 'axioms prices of shop\ncontext Product {\n    invariant priced: price > 0\n    invariant priced: price < 1000\n}' }],
+['constraint-member-repeated', CONSTRAINTS, 'Naming a member twice in one constraint adds nothing. Remove the repetition, or name the member that was meant.',
+ { ontology: 'ontology roads\nkind Car { plate: string country: string }', axioms: 'axioms plates of roads\ncontext Car {\n    unique plate, plate\n}' }],
+['disjoint-ends-related', CONSTRAINTS, 'One of these ends subsets the other, so each of its values is also a value of the other. The constraint would leave it empty.',
+ { ontology: 'ontology sports\nkind Player\nkind Team\nrelation Team [*] -- fields -- [*] (players) Player\nrelation Team [*] -- isLedBy -- [0..1] (captain subsets Team.players) Player', axioms: 'axioms rules of sports\ncontext Team {\n    disjoint players, captain\n}' }],
+['acyclic-end-required', CONSTRAINTS, 'Everyone needs a parent here, and nobody can be their own ancestor. No finite population satisfies both. Allow none at that end, or drop the constraint.',
+ { ontology: 'ontology people\nkind Person\nrelation Person [*] -- isChildOf -- [1..*] (parents) Person', axioms: 'axioms families of people\ncontext Person {\n    acyclic parents\n}' }],
+['one-restates-multiplicity', CONSTRAINTS, 'That there is exactly one is what the multiplicity [1] says. Written there, it is also visible to whoever reads or exports the ontology.',
+ { ontology: 'ontology roads\nkind Person\nkind Car\nrelation Car [*] -- isRegisteredTo -- [*] (holder) Person', axioms: 'axioms registry of roads\ncontext Car {\n    invariant registered: one holder\n}' }],
+['unique-restates-multiplicity', CONSTRAINTS, 'That no two cars have the same chassis is a maximum of one at the car\u2019s end of the association. Written there, it is also visible to whoever reads or exports the ontology.',
+ { ontology: 'ontology roads\nkind Chassis\nkind Car\nrelation Car [*] -- isBuiltOn -- [1] (chassis) Chassis', axioms: 'axioms registry of roads\ncontext Car {\n    unique chassis\n}' }],
+
+['invariant-violated', STATES, 'This state does not satisfy a constraint of the axioms. For an invariant in a context, the message names the instance that fails. Either the state is wrong, or the constraint says more than is meant.',
+ { ontology: people, axioms: 'axioms ages of people\ncontext Person {\n    invariant plausible: age < 130\n}', state: 'state Census of people {\n    individual Ana instanceOf Person { age = 340 }\n}' }],
+['multiplicity-violated', STATES, 'An instance has fewer or more values than the multiplicity in the ontology allows. A state is taken as complete, so a value that it does not give is missing and not unknown.',
+ { ontology: 'ontology roads\nkind Person\nkind Car\nrelation Car [*] -- isRegisteredTo -- [1] (holder) Person', state: 'state Monday of roads {\n    individual herbie instanceOf Car\n}' }],
+['exact-set-mismatch', STATES, '"employers = Acme" says that Acme is the only employer, and another fact of the state adds one. Write all of them between braces, or relate each with "worksFor(Ana, Acme)", which leaves room for others.',
+ { ontology: hiring, state: 'state Monday of hiring {\n    individual Acme instanceOf Company\n    individual Globex instanceOf Company\n    individual Ana instanceOf Person { employers = Acme }\n    worksFor(Ana, Globex)\n}' }],
+['membership-contradicts-definition', STATES, 'The state puts an individual in a type whose definition does not hold for it. Correct what the definition reads. A definition decides membership, so the state need not claim it.',
+ { ontology: adults, axioms: 'axioms ages of people\nAdult iff age >= 18', state: 'state Census of people {\n    individual Bo instanceOf Adult { age = 12 }\n}' }],
+['tuple-contradicts-definition', STATES, 'The state relates two individuals, and the definition of the relation does not hold for them. Correct what the definition reads. The pairs that satisfy it are related without being listed.',
+ { ontology: 'ontology people\nkind Person\nrelation Person [*] -- isParentOf -- [*] (children) Person\nrelation Person [*] -- isGrandparentOf -- [*] Person', axioms: 'axioms families of people\nisGrandparentOf(g, p) iff p in g.children.children',
+   state: 'state Family of people {\n    individual Ana instanceOf Person { children = Bo }\n    individual Bo instanceOf Person\n    isGrandparentOf(Ana, Bo)\n}' }],
+['definition-exceeds-ground', STATES, 'What a relation or a role is derived from is needed for it, also where a definition says when it holds. Somebody works for a company only through an employment, and here the definition gives a pair that has none. Add the missing instance to the state, or make the definition read the ground.',
+ { ontology: `ontology hiring
+kind Person
+kind Company
+relation Person [*] -- appliedTo -- [*] (prospects) Company
+relator Employment {
+    @mediation (employments) [*] -- [1] (const employee) Person
+    @mediation [*] -- [1] (const employer) Company
+}
+@material relation Person [*] -- worksFor -- [*] Company derivedFrom Employment`, axioms: 'axioms staff of hiring\nworksFor(p, c) iff c in p.prospects',
+   state: 'state Monday of hiring {\n    individual Acme instanceOf Company\n    individual Ana instanceOf Person { prospects = Acme }\n}' }],
+['comparative-not-supervenient', STATES, 'A comparative relation follows from the qualities that it compares. Two pairs with the same values are both related or both not, and here only one is. Add the missing pair, or define the relation with "iff".',
+ { ontology: heights.replace(' { age: number }', ''),
+   state: `state Class of people {
+    individual Ana instanceOf Person { height = h1 }
+    individual Bo instanceOf Person { height = h2 }
+    individual Cy instanceOf Person { height = h3 }
+    individual h1 instanceOf Height { centimeters = 180 }
+    individual h2 instanceOf Height { centimeters = 170 }
+    individual h3 instanceOf Height { centimeters = 170 }
+    tallerThan(Ana, Bo)
+}` }],
+['domain-rests-on-claim', STATES, 'A definition selects among the instances of the supertypes. That this individual is one of them follows only from the claim that the definition is to confirm. Write the supertype as a fact of its own.',
+ { ontology: `ontology school
+kind Person
+role Student specializes Person
+role Tutor specializes Student
+kind Course
+relation Person [*] -- teaches -- [*] (courses) Course`, axioms: 'axioms staff of school\nTutor iff some courses',
+   state: 'state Term of school {\n    individual logic instanceOf Course\n    individual Ana instanceOf Tutor { courses = logic }\n}' }],
+['coverage-violated', STATES, 'The generalization set is complete, so each instance of the general type is in at least one of the specifics. Say which. If something else already excludes them all, the message says what.',
+ { ontology: ages + 'disjoint complete genset byAge { general Person specifics Child, Adult }', state: 'state Census of people {\n    individual Ana instanceOf Person { age = 40 }\n}' }],
+['disjointness-violated', STATES, 'The generalization set is disjoint, and this individual is in two of the specifics. Remove one of them, or remove "disjoint" from the set.',
+ { ontology: ages + 'disjoint complete genset byAge { general Person specifics Child, Adult }', state: 'state Census of people {\n    individual Ana instanceOf Child, Adult { age = 17 }\n}' }],
+['subsets-violated', STATES, 'A relation that specializes another holds only where the general one does. A pair that the state gives is added to the general relation. One that a definition gives is not, so the state has to give it for the general relation too, or the definition has to read that relation.',
+ { ontology: 'ontology sports\nkind Player { appearances: number }\nkind Team\nrelation Team [*] -- fields -- [*] (players) Player\nrelation Team [*] -- fieldsVeteran -- [*] (veterans) Player specializes fields',
+   axioms: 'axioms squads of sports\nfieldsVeteran(t, p) iff t in Team.instances and p.appearances > 100', state: 'state Season of sports {\n    individual Reds instanceOf Team\n    individual Ana instanceOf Player { appearances = 140 }\n}' }],
+['redefinition-violated', STATES, 'An end that redefines another has the same values for the instances of its class, and here the other has more. Make the two agree, or write "subsets" if the new end only selects among the values.',
+ { ontology: `ontology sports
+kind Player { age: number }
+kind Team {
+    [*] -- fields -- [*] (players) Player
+}
+subkind YouthTeam specializes Team {
+    [*] -- fieldsJunior -- [*] (juniors redefines players) Player specializes fields
+}`, axioms: 'axioms squads of sports\nfieldsJunior(t, p) iff p in t.players and p.age < 21', state: 'state Season of sports {\n    individual Colts instanceOf YouthTeam\n    individual Ana instanceOf Player { age = 19 }\n    individual Bo instanceOf Player { age = 23 }\n    fields(Colts, Ana)\n    fields(Colts, Bo)\n}' }],
+['invalid-ultimate-sortal', STATES, 'Every individual has one ultimate sortal, such as a kind, which says what it is. The types given here lead to none, to several, or leave a choice. Name the kind.',
+ { ontology: 'ontology shop\ncategory Customer of functional-complexes\nkind Person specializes Customer\nkind Company specializes Customer', state: 'state Monday of shop {\n    individual Ana instanceOf Customer\n}' }],
+['incompatible-classifications', STATES, 'Nothing can be an instance of both types, because their natures differ or the ontology keeps them apart. Remove one of the two.',
+ { ontology: 'ontology clinic\nkind Patient\ncategory Incident of events\nevent Fall specializes Incident', state: 'state Monday of clinic {\n    individual Ana instanceOf Patient, Incident\n}' }],
+['missing-common-subtype', STATES, 'Two types that share no supertype have a common instance only through a type that specializes both. The ontology has none, so it does not foresee such an individual. Add the type, or one of the two specializations.',
+ { ontology: 'ontology insurance\nkind Person\nkind Car\ncategory InsuredItem of functional-complexes\nkind House specializes InsuredItem', state: 'state Monday of insurance {\n    individual herbie instanceOf Car, InsuredItem\n}' }],
+['instance-of-redundant', STATES, 'Every instance of the one type is also an instance of the other. Remove the more general one from the list.',
+ { ontology: adults, state: 'state Census of people {\n    individual Ana instanceOf Adult, Person { age = 40 }\n}' }],
+['categorizer-enumeration-violated', STATES, 'The generalization set lists all the instances of its categorizer, and the state adds another. If further types can come, the ontology has to say so. Remove "complete" there, and write [0..1] at the categorizer.',
+ { ontology: 'ontology fleet\nkind Bicycle\ntype Style\n@instantiation relation Bicycle [*] -- hasStyle -- [1] Style\nsubkind RoadBike specializes Bicycle\nsubkind MountainBike specializes Bicycle\ndisjoint complete genset byStyle { general Bicycle categorizer Style specifics RoadBike, MountainBike }',
+   state: 'state Season of fleet {\n    subkind TouringBike (instanceOf Style) specializes Bicycle\n}' }],
+['order-conflict', STATES, 'A type is one level above its instances. These classifications would put one type on two levels at once. Remove the one that is wrong.',
+ { ontology: 'ontology exams\nkind Examination\ntype Format\n@instantiation relation Examination [*] -- hasFormat -- [*] Format\ntype Scheme', state: 'state Term of exams {\n    Scheme(Format)\n    Scheme(Examination)\n}' }],
+
+['invalid-history', HISTORIES, 'The file is not a history as the simulator writes it. The message says what is wrong and at which position. An event, for example, is "occurring" or "settled", and anything that can still change is "mutable".',
+ { ontology: races, history: { states: [state([event('final', 'mutable', 'races::Race')])] } }],
+['unknown-classifier', HISTORIES, 'The history puts an individual in a type that the ontology does not declare. The history was made with another version of the ontology, or the identifier is misspelled. It is the name of the ontology, "::" and the name of the type.',
+ { ontology: races, history: { states: [state([person('Ana', 'races::Runner')])] } }],
+['unknown-relation', HISTORIES, 'The history has a link of a relation that the ontology does not declare. The identifier gives the two types, the stereotype and the name, so changing any of them in the ontology makes an older history unreadable. Make the history again.',
+ { ontology: races, history: { states: [state([person('Ana'), event('final', 'settled')], [link('ranAt', 'Ana', 'final')])] } }],
+['unsupported-value', HISTORIES, 'An attribute has a string, a number or a boolean in a history, or a list of them. Leave an attribute without a value out.',
+ { ontology: people, history: { states: [state([{ ...person('Ana', 'people::Person'), values: { age: null } }])] } }],
+['missing-temporal-scope', HISTORIES, 'The axioms hold at every position of a history, and this fact can change. Put it in the states in which it holds. A fact that never changes can stay in the axioms, such as what kind of thing an individual is.',
+ { ontology: 'ontology people\nkind Person\nphase Adult specializes Person', axioms: 'axioms residents of people\nindividual Ana instanceOf Adult', history: { states: [state([person('Ana', 'people::Person')])] } }],
+['const-changed', HISTORIES, 'The attribute or the end is "const", so it keeps its value for as long as the individual exists. Correct the history, or remove "const" if the value can change.',
+ { ontology: 'ontology roads\nkind Car { chassisNumber: const string }', history: { states: ['WBA31', 'WBA13'].map(chassisNumber => state([{ ...person('herbie', 'roads::Car'), values: { chassisNumber } }])) } }],
+['add-only-removed', HISTORIES, 'The attribute or the end is "addOnly", so it can gain values and lose none. Correct the history, or remove "addOnly" if a value can be taken away.',
+ { ontology: 'ontology people\nkind Person { degrees: addOnly string [*] }', history: { states: [['BSc', 'MSc'], ['MSc']].map(degrees => state([{ ...person('Ana', 'people::Person'), values: { degrees } }])) } }],
+['immutable-pair-changed', HISTORIES, 'Neither a theorem nor a past conference can change, so whether the one was presented at the other cannot change either. This history gains or loses the pair. If the relation depends on something else that changes, define it by that.',
+ { ontology: 'ontology talks\nabstractum Theorem\nevent Conference\nrelation Theorem [*] -- wasPresentedAt -- [*] Conference',
+   history: { states: [[link('wasPresentedAt', 'pythagoras', 'icm', 'talks::Theorem->talks::Conference:')], []].map(links => state([abstract('pythagoras', 'talks::Theorem'), event('icm', 'settled', 'talks::Conference')], links)) } }],
+['rigid-classification-changed', HISTORIES, 'An instance of a kind, a subkind or a category is one for as long as it exists. This history has one enter or leave such a type. Use a phase or a role if that can happen.',
+ { ontology: 'ontology roads\nkind Vehicle\nsubkind Truck specializes Vehicle', history: { states: ['roads::Vehicle', 'roads::Truck'].map(type => state([person('v1', type)])) } }],
+['event-classification-changed', HISTORIES, 'An event that has occurred cannot change, and neither can the types that it is an instance of. Classify it at its completion.',
+ { ontology: races + '\nsubkind Marathon specializes Race', history: { states: ['races::Race', 'races::Marathon'].map(type => state([event('final', 'settled', type)])) } }],
+['missing-settled-event', HISTORIES, 'What has occurred stays so, and a completed event belongs to every later state. Keep it there.',
+ { ontology: races, history: { states: [state([event('final', 'settled')]), state([])] } }],
+['missing-timeless-individual', HISTORIES, 'An abstract individual, such as a number or a theorem, neither begins nor ceases to exist. It belongs to every state of the history.',
+ { ontology: 'ontology talks\nabstractum Theorem', history: { states: [state([]), state([abstract('pythagoras', 'talks::Theorem')])] } }],
+['missing-endpoint-evidence', HISTORIES, 'A link needs both of its individuals to be instances of the types at its ends, at the right time. Who takes part in an event is present while it occurs, and who somebody depends on historically existed before. No state shows that here.',
+ { ontology: races, history: { states: [state([event('final', 'settled')], [link('ranIn', 'Ana', 'final')])] } }],
+['unsettled-endpoint', HISTORIES, 'The link follows from a completed event, and this event is still occurring. Record the link at the position at which the event is settled.',
+ { ontology: races, history: { states: [state([person('Ana'), event('final', 'occurring')], [link('ranIn', 'Ana', 'final')])] } }],
+['late-settled-link', HISTORIES, 'Who took part in an event is settled when the event is completed, and who somebody descends from when they come to exist. A later state cannot add to it. Give the link at the position at which it is settled.',
+ { ontology: races, history: { states: [state([person('Ana'), event('final', 'settled')]), state([person('Ana'), event('final', 'settled')], [link('ranIn', 'Ana', 'final')])] } }],
+['missing-type-signature', HISTORIES, 'A type that comes to exist during the history needs its supertypes, which the simulator gives in "signatures" at the same position.',
+ { ontology: fleet, history: { states: [state([], [], [style('RoadBike')])] } }],
+['unsupported-history-type', HISTORIES, 'A type that comes to exist during a history is a subkind, a role or a phase of one that the ontology declares. A new kind would bring individuals that the ontology says nothing about. Declare it there.',
+ { ontology: fleet, history: { signatures: [signature({ Scooter: 'Bicycle' })], states: [state([], [], [style('Scooter', 'kind')])] } }],
+['unavailable-classifier', HISTORIES, 'An individual is an instance of a type before the type exists. Add the type at that position, or classify the individual later.',
+ { ontology: fleet, history: { signatures: [signature({}), signature({ RoadBike: 'Bicycle' })], states: [state([person('bike1', 'fleet::RoadBike')]), state([], [], [style('RoadBike')])] } }],
+['unavailable-supertype', HISTORIES, 'A new type specializes one that does not exist at the same position. Add the supertype there or before.',
+ { ontology: fleet, history: { signatures: [signature({ GravelBike: 'RoadBike' }), signature({ GravelBike: 'RoadBike', RoadBike: 'Bicycle' })],
+   states: [state([], [], [style('GravelBike')]), state([], [], [style('GravelBike'), style('RoadBike')])] } }],
+['type-disappeared', HISTORIES, 'A type exists from its introduction on, also when it has no instances left. Keep it in the later states.',
+ { ontology: fleet, history: { signatures: [signature({ RoadBike: 'Bicycle' }), signature({})], states: [state([], [], [style('RoadBike')]), state([])] } }],
+['type-definition-changed', HISTORIES, 'A type keeps its stereotype and its supertypes from its introduction on. With others it would be a different type, so give that one a name of its own.',
+ { ontology: fleet + '\nsubkind RacingBike specializes Bicycle', history: { signatures: [signature({ TimeTrialBike: 'Bicycle' }), signature({ TimeTrialBike: 'RacingBike' })], states: [1, 2].map(() => state([], [], [style('TimeTrialBike')])) } }],
+['late-timeless-classifier', HISTORIES, 'The instances of this type are abstract and exist at every position. As a subkind it classifies them at every position too, so it cannot be introduced later. Add it to the first state.',
+ { ontology: 'ontology talks\ntype Field\nabstractum Theorem\n@instantiation relation Theorem [*] -- belongsTo -- [*] Field',
+   history: { signatures: [{ schema: { classes: [] } }, { schema: { classes: [{ id: 'talks::GeometryTheorem', supertypes: ['talks::Theorem'] }] } }],
+   states: [state([]), state([], [], [{ ...style('GeometryTheorem'), id: 'talks::GeometryTheorem', classes: ['talks::Field'] }])] } }],
+];
