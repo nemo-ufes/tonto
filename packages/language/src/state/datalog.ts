@@ -2,7 +2,7 @@ import type { Kind } from './expressions.js';
 import { and, compare, not, or, some, walk, free, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Slot } from './schema.js';
 import { contentOf, Symbols, Untranslatable, type Omission, type Translation } from './symbols.js';
-import type { Rule, Theory } from './theory.js';
+import { kindsOf, sortedThings, type Rule, type Theory } from './theory.js';
 
 const reserved = ['abs', 'and', 'as', 'autoinc', 'band', 'bnot', 'bor', 'brie', 'btree', 'bshl', 'bshr', 'bxor', 'cat', 'choice', 'comp', 'contains', 'count', 'decl', 'eqrel', 'false',
     'float', 'functor', 'include', 'inline', 'input', 'itof', 'itou', 'land', 'limitsize', 'lnot', 'lor', 'lxor', 'magic', 'match', 'max', 'mean', 'min', 'nil', 'number', 'ord', 'output',
@@ -162,9 +162,7 @@ class Datalog {
     /** What has a nature, which its ultimate sortal determines. */
     private nature(nature: string): string {
         return this.helper(`nature ${nature}`, `has_nature_${nature}`, 'x: symbol', name => {
-            const sources = this.theory.typing.filter(a => a.code === 'nature' && this.theory.kinds.includes((a.domain as { type: string }).type) &&
-                [...walk(a.condition)].some(f => f.op === 'nature' && f.nature === nature)).map(a => (a.domain as { type: string }).type);
-            return [...sources.map(t => `${name}(x) :- ${this.available(t)}(x).`), ...nature === 'types' ? [`${name}(x) :- ${this.classifiers()}(x).`] : []];
+            return [...kindsOf(this.theory, nature).map(t => `${name}(x) :- ${this.available(t)}(x).`), ...nature === 'types' ? [`${name}(x) :- ${this.classifiers()}(x).`] : []];
         });
     }
 
@@ -442,9 +440,7 @@ class Datalog {
         // Everything has one ultimate sortal, which says what it is.
         const kind = this.helper('kinds', 'has_kind', 'x: symbol, t: symbol', name => this.theory.kinds.map(t => `${name}(x, ${this.quoted(t)}) :- ${this.relation(t)}(x).`));
         result.push(`violation("invalid-ultimate-sortal", "two ultimate sortals", x) :- ${kind}(x, t), ${kind}(x, u), t != u.`);
-        // A type of the ontology that only its power type classifies needs none.
-        const individuals = [...this.schema.locations].filter(([name, at]) => !this.schema.classes.has(name) || at.source === 'state' ||
-            this.theory.population.given.memberships.some(m => m.entity === name && !m.automatic)).map(([name]) => name);
+        const individuals = sortedThings(this.theory);
         if (individuals.length) {
             const individual = this.helper('individuals', 'individual', 'x: symbol', name => individuals.map(x => `${name}(${this.quoted(x)}).`));
             result.push(`violation("invalid-ultimate-sortal", "no ultimate sortal", x) :- ${individual}(x), !${kind}(x, _).`);

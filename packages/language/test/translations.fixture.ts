@@ -11,6 +11,8 @@ export interface TranslatedState extends StateRequest {
     queries: string[];
     /** What an export finds as well, since the evaluation ends before it gets there. */
     also?: string[];
+    /** What a graph does not show, since it has a node for each occurrence of a value with attributes. */
+    lostInGraph?: string[];
 }
 
 const library = `ontology library
@@ -142,6 +144,28 @@ kind Statue { @constitution (statue) [0..1] -- madeOf -- [0..*] (clays) Clay }
 kind Clay { @constitution (clay) [0..1] -- builtOf -- [0..*] (statues) Statue }
 kind Workshop { @componenthood (parent) [0..1] <>-- [*] (divisions) Workshop }`;
 
+const insurance = `ontology insurance
+category Agent of functional-complexes
+kind Person specializes Agent
+kind Company specializes Agent
+kind Building
+roleMixin Insured of functional-complexes
+relator Policy {
+    @mediation (policies) [*] -- [1] (const holder) Insured
+    @mediation (policies) [*] -- [1] (const insurer) Company
+}`;
+
+const passports = `ontology travel
+datatype PassportNumber { country: string digits: string }
+datatype Address { street: string [0..1] city: string }
+datatype ForeignAddress specializes Address { country: string }
+kind Person {
+    passport: PassportNumber [0..1]
+    addresses: Address [*]
+    inOslo: boolean
+}
+relation Person (holder) [0..1] -- identifiedBy -- [*] (numbers) PassportNumber`;
+
 export const TRANSLATED_STATES: readonly TranslatedState[] = [
     { name: 'phases, a role founded on a relator, and invariants', ontology: library, axioms: lending, queries: ['Adult.instances', 'Borrower.instances', '#Loan.instances', 'Bo.age', 'Adult.instances - Borrower.instances'], state: `state Monday of library {
     individual Emma instanceOf Book { title = "Emma" }
@@ -239,6 +263,22 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
 }` },
     { name: 'dates in an invariant', ontology: clinic, axioms: records, queries: [], state: 'state Yesterday of clinic { individual Ana instanceOf Patient { born = date "1890-04-01" } }' },
     { name: 'incompatible natures', ontology: 'ontology clinic\nkind Patient\ncategory Incident of events\nevent Fall specializes Incident', axioms: '', queries: [], state: 'state Monday of clinic { individual Ana instanceOf Patient, Incident }' },
+    { name: 'a role of anything of a nature, whatever category it is in', ontology: insurance, axioms: 'axioms cover of insurance\nInsured iff some p: Policy | self = p.holder', queries: ['Insured.instances', 'Agent.instances - Insured.instances'], state: `state Monday of insurance {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+    individual Acme instanceOf Company
+    individual tower instanceOf Building
+    individual P1 instanceOf Policy { holder = Ana insurer = Acme }
+    individual P2 instanceOf Policy { holder = tower insurer = Acme }
+}` },
+    { name: 'a value that identifies two things', ontology: passports, axioms: 'axioms rules of travel\ncontext Person { inOslo = addresses.city = "Oslo" }', queries: [], state: `state Monday of travel {
+    individual Ana instanceOf Person { numbers = PassportNumber { country = "NO" digits = "12" } }
+    individual Bo instanceOf Person { numbers = {PassportNumber { digits = "12" country = "NO" }, PassportNumber { country = "BR" digits = "12" }} }
+}`, lostInGraph: ['multiplicity-violated'] },
+    { name: 'a value with exactly these attributes', ontology: passports, axioms: 'axioms rules of travel\ncontext Person { inOslo = Address { city = "Oslo" } in addresses }', queries: ['{ p: Person | p.inOslo = true }', '#Ana.addresses'], state: `state Monday of travel {
+    individual Ana instanceOf Person { addresses = {Address { city = "Oslo" street = "Karl Johans gate" }, ForeignAddress { city = "Oslo" country = "NO" }} }
+    individual Bo instanceOf Person { addresses = Address { city = "Oslo" } }
+}` },
     { name: 'a part of itself', ontology: art, axioms: '', queries: [], state: 'state Today of art { individual W instanceOf Workshop { divisions = W } }' },
     { name: 'constitution in a circle', ontology: art, axioms: '', queries: [], state: 'state Yesterday of art { individual S instanceOf Statue individual C instanceOf Clay madeOf(S, C) builtOf(C, S) }' },
     { name: 'a set that a state says is complete', ontology: 'ontology hiring\nkind Person\nkind Company\nrelation Person [*] -- worksFor -- [*] (employers) Company', axioms: '', queries: [], state: `state Monday of hiring {

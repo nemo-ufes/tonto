@@ -1278,7 +1278,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                 if (names && !staticOnly) evaluator.test(() => {});
                 collect();
                 const documents = new Map([...files].map(([label, file]) => [label, { file, imported: brought.has(label) }]));
-                return { found: finish(violated), model, title, theory: () => new TheoryBuilder(schema, population, evaluator, plans).build(documents,
+                return { found: finish(violated), model, title, theory: () => new TheoryBuilder(schema, population, evaluator, plans).build(documents, 'state' in request && !!request.state,
                     ('queries' in request ? request.queries ?? [] : []).map((text, i) => {
                         const expr = parseQuery(text, i, qualifications), result = evaluator.run(expr, {}, () => {});
                         return { text, expr, kind: typeof result === 'boolean' ? 'boolean' : result.kind };

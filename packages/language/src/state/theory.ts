@@ -6,7 +6,7 @@ import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { expandNatures, isUltimateSortal, NATURE_KEYWORDS } from '../validation/stereotype-model.js';
 import type { EndpointPlan } from './endpoints.js';
 import type { Kind, Values } from './expressions.js';
-import { all, and, compare, FALSE, iff, not, number, or, read, some, TRUE, type Formula, type Term, type Variable } from './logic.js';
+import { all, and, compare, FALSE, iff, not, number, or, read, some, TRUE, walk, type Formula, type Term, type Variable } from './logic.js';
 import type { Population } from './population.js';
 import { link, reach, Resolver, type Checked, type Place } from './resolve.js';
 import type { Founding, MaterialPath, Schema, Slot } from './schema.js';
@@ -50,6 +50,8 @@ export interface Theory {
     readonly name: string;
     readonly schema: Schema;
     readonly population: Population;
+    /** Whether its facts are those of one state, in which nothing else is the case. Those of an ontology hold in every state. */
+    readonly isState: boolean;
     readonly rules: readonly Rule[];
     /** What an evaluator takes care of as it completes a state, and a prover has to be told. */
     readonly typing: readonly Axiom[];
@@ -74,6 +76,17 @@ export interface Evaluated extends Checked {
     possible(type: string, classifier: string): boolean;
 }
 
+/** The ultimate sortals whose instances can have a nature. */
+export function kindsOf({ typing, kinds }: Theory, nature: string): string[] {
+    return typing.filter(a => a.code === 'nature' && kinds.includes((a.domain as { type: string }).type) && [...walk(a.condition)].some(f => f.op === 'nature' && f.nature === nature))
+        .map(a => (a.domain as { type: string }).type);
+}
+
+/** Whatever has to have an ultimate sortal. A type of the ontology that only its power type classifies needs none. */
+export function sortedThings({ schema, population }: Theory): string[] {
+    return [...schema.locations].filter(([name, at]) => !schema.classes.has(name) || at.source === 'state' || population.given.memberships.some(m => m.entity === name && !m.automatic)).map(([name]) => name);
+}
+
 /** The name of a member as an axiom or a message spells it. */
 export function nameOf(schema: Schema, slot: Slot): string {
     return slot.name ? `${slot.owner}.${slot.name}` : schema.associationOf(slot) ?? `${slot.owner}.${slot.target}`;
@@ -89,7 +102,7 @@ export class TheoryBuilder {
         this.resolver = new Resolver(schema, evaluated);
     }
 
-    build(documents: Theory['documents'], queries: readonly { text: string; expr: Expression; kind: Kind }[] = []): Theory {
+    build(documents: Theory['documents'], isState: boolean, queries: readonly { text: string; expr: Expression; kind: Kind }[] = []): Theory {
         const { schema } = this;
         for (const [name, def] of schema.definitions) this.defineType(name, def);
         for (const slot of schema.relations) this.defineRelation(slot);
@@ -102,7 +115,7 @@ export class TheoryBuilder {
         this.invariants();
         const expectations = schema.expectations.map(({ at, name, body, helpers }): Axiom =>
             ({ code: 'expectation-failed', name, at, variables: [], domain: TRUE, condition: this.resolver.formula(body, this.evaluated.place({ helpers })) }));
-        return { name: schema.vocabulary.root.name, schema, population: this.population, rules: this.rules, typing: this.typing, checks: this.checks, expectations,
+        return { name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations,
             kinds: [...schema.classes].filter(([, c]) => isUltimateSortal(c.stereotype)).map(([name]) => name), documents,
             queries: queries.map(({ text, expr, kind }) => {
                 const variable = this.resolver.fresh('value', kind);
@@ -216,7 +229,8 @@ export class TheoryBuilder {
                 const x = this.variable(name);
                 this.axiom(typing, 'specialization', `${name} specializes ${parent}`, schema.placeOf(name), [x], this.is(x, name), this.is(x, parent));
             }
-            const natures = parents.length ? undefined : possibleNaturesOf(schema.classes.get(name)!);
+            // An ultimate sortal has a nature of its own, narrower than that of a category above it.
+            const type = schema.classes.get(name)!, natures = parents.length && !isUltimateSortal(type.stereotype) ? undefined : possibleNaturesOf(type);
             if (!natures) continue;
             const x = this.variable(name);
             this.axiom(typing, 'nature', `${name} of ${[...natures].join(', ')}`, schema.placeOf(name), [x], this.is(x, name), this.natured(x, natures));
@@ -276,12 +290,13 @@ export class TheoryBuilder {
                 this.axiom(checks, 'redefinition-violated', nameOf(schema, slot), at, [x, y], and(this.is(x, slot.owner), link(redefines, read(x), read(y))), link(slot, read(x), read(y)));
             }
             // A value of a datatype exists whether or not anything has it, so none is counted for unless it is in use.
-            if (!schema.classes.has(slot.owner) && !(relation && schema.enumerations.has(slot.owner))) continue;
+            const isCounted = schema.classes.has(slot.owner) || !!relation && schema.enumerations.has(slot.owner);
+            if (!isCounted && !relation) continue;
             const value = this.resolver.fresh(slot.name ?? slot.target.slice(slot.target.lastIndexOf('.') + 1).toLowerCase(), slot.kind), has = link(slot, read(x), read(value));
-            const count: Term = { op: 'count', variable: value, body: has }, { lower, upper } = bounds;
+            const count: Term = { op: 'count', variable: value, body: has }, { upper } = bounds, lower = !isCounted && bounds.lower === 1 ? 0 : bounds.lower;
             const least = lower === 1 ? some(value, has) : lower ? compare('>=', count, number(lower)) : TRUE;
-            const condition = and(least, upper === Infinity ? TRUE : upper ? compare('<=', count, number(upper)) : not(some(value, has)));
-            this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], this.is(x, slot.owner), condition);
+            const condition = and(least, upper === Infinity ? TRUE : upper ? compare('<=', count, number(upper)) : not(some(value, has))), other = this.variable(slot.target);
+            this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], isCounted ? this.is(x, slot.owner) : some(other, link(slot, read(x), read(other))), condition);
         }
         const between = (code: string, name: string, startOf: (relation: Relation) => 'source' | 'target' | undefined) => {
             const slots = new Set([...schema.orientations].flatMap(([relation, slot]) => {

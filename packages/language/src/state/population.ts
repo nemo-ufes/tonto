@@ -106,6 +106,11 @@ export class Population {
         }
     }
 
+    /** What the facts say of defined types and relations, and which sets they say are complete: for a translation to check. */
+    get stated(): { memberships: readonly { entity: string; type: string }[]; links: readonly Claim[] } {
+        return { memberships: this.memberships, links: this.claims };
+    }
+
     has(entity: string, type: string): boolean {
         return this.types.get(entity)?.has(type) ?? false;
     }

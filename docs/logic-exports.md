@@ -8,11 +8,13 @@ For OWL and SHACL, see [axioms in the gUFO export](gufo-mapping.md#19-axioms).
 | Export | File | What it is for |
 |---|---|---|
 | [Datalog](#2-datalog) | `shop.dl` | A Soufflé program that computes what follows from the facts and lists what they violate. |
+| [Alloy](#3-alloy) | `shop.als` | A model for the Alloy Analyzer, which finds situations that the axioms admit and counterexamples to what one expects of them. |
 
 ```sh
 tonto datalog shop.tonto --write        # shop.dl beside shop.tonto
 tonto datalog monday.state --write      # monday.dl, with the facts of the state
 tonto datalog monday.state --query=Customer.instances
+tonto alloy shop.tonto --write          # shop.als
 ```
 
 `--axioms=<file.axioms>` replaces the listed axioms, and `--out` and
@@ -94,10 +96,79 @@ withheld if no fact gives that value, since a rule selects among the values that
 The [Datalog study](datalog-semantics.md) derives these rules and says why a
 circular definition has to be resolved before they can be written.
 
-## 3. Tests
+## 3. Alloy
+
+The model is for the [Alloy Analyzer](https://alloytools.org/), and was tested
+with version 6.1. It opens in the Analyzer's window, where the *Execute* menu
+lists the commands at the end of the file.
+
+**An ontology** becomes a model of the situations that it admits. Its commands
+look for one:
+
+- `run example` finds a situation in which every condition holds.
+- `run Customer_possible` finds one that has a customer. Where there is none,
+  the axioms and declarations exclude customers, or the scope is too small.
+
+To test something that should follow from the axioms, add a command such as
+
+```alloy
+check { valid implies all p: Purchase | p.buyer in Customer } for 4 but 8 Thing, exactly 8 Number
+```
+
+with the scope of the other commands. A counterexample is a situation that the
+axioms admit. Finding none is evidence within that scope and no proof.
+
+**A state** becomes a model with one instance, which has the facts of the state.
+`check everything_holds` tests it, and one command for each condition tells
+which of them fails. `run state` shows it. With `--query`, the functions
+`answer_1`, `answer_2` and so on hold the answers, and the evaluator of the
+window prints them.
+
+| In the ontology and its axioms | In the model |
+|---|---|
+| An ultimate sortal | A signature of its own, `sig Person extends Thing`. |
+| Another type | A subset, `sig Customer in Person`. |
+| A relation, an attribute | A field of its source, named after its end, its relation or its target. |
+| A definition | A fact, such as `Customer = { customer: Person \| some buyer.customer }`. |
+| An invariant, a multiplicity, a generalization set | A predicate, after a comment with the code of its rule. `valid` is all of them. |
+| A path in an expression | A join: `sale.buyer.age`, and `buyer.customer` for the end at the other side. |
+| `parent+` | `^parent`. |
+| An individual | `one sig Ana`. |
+| A type that is an instance of another | `one sig Mountain_type`, with the fields `types` and `specializes`. They are there only if the ontology has types of types or an axiom speaks of types. |
+| A datatype with attributes | A signature in `Data`. Two values with the same attributes are one. |
+| A string, a date or a number | An atom such as `Number_18`. |
+
+A model of an ontology with an individual, a category or a role that no
+declared ultimate sortal covers has the signature `Other` for what other
+ontologies bring along.
+
+**Numbers.** Alloy has few integers and no decimals, so an export avoids them
+where it can. A number that is only compared is an atom, and the field
+`next_number` leads from each to the one that follows. A model of an ontology also
+has atoms between the numbers that its axioms mention, as in
+`Number_between_0_and_18`, so that a situation can have such a value. Dates and
+times are the same.
+
+In a state every number is known, so its sums and products are listed in fields
+such as `added`, and are exact. In a model of an ontology, a number that an
+axiom calculates with or that a count is compared with is an integer of Alloy.
+Where the axioms mention decimals, each unit stands for a fraction, such as a
+tenth. `alloy-numbers-approximated` says which numbers there are: a command
+misses the situations that need others, and one can raise the number before
+`Int` to look further. An axiom that calculates with a number above 500 is
+withheld. What it defines is then left open, so that a situation can appear
+which that axiom would exclude.
+
+**Other differences.** The values of an `ordered` attribute are a set, without
+their order. The commands of an ontology look at no more things than their scope
+says. It is chosen so that every type can have an instance as far as the
+multiplicities say.
+
+## 4. Tests
 
 `test/translations.fixture.ts` holds states that together use every form of
 the resolved formulas and break every rule that an export carries over. For
 each of them, an export has to find the violations and answers that
 `evaluateState` finds. The comparison runs the engine, so it is skipped where
-that is not installed.
+that is not installed. For Alloy, set `ALLOY_JAR` to the JAR of its
+distribution, or install the application in the usual place on macOS.

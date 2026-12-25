@@ -84,7 +84,9 @@ or what it should break, as in `expect violation of plausible`. It is then
 tested while you type, and by every `tonto check`.
 
 **Tonto: Export to Datalog...** writes the ontology with its axioms, or a state
-with its facts, as a program for the Datalog engine Soufflé.
+with its facts, as a program for the Datalog engine Soufflé. **Tonto: Export to
+Alloy...** writes a model for the Alloy Analyzer, which looks for situations
+that the axioms admit.
 
 ## Grow and share an ontology
 

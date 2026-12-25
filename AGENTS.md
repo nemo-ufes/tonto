@@ -210,8 +210,9 @@ the axioms again:
 
 `tonto datalog sales.tonto --write` exports an ontology with its axioms as a
 Soufflé program, `sales.dl`, and `tonto datalog monday.state` one that has the
-facts of a state. What has no counterpart there is reported as withheld
-(docs/logic-exports.md). `tonto gufo` and `tonto owl` read the axioms too: a
+facts of a state. `tonto alloy` writes a model for the Alloy Analyzer, which
+looks for situations that the axioms admit. What has no counterpart there is
+reported as withheld (docs/logic-exports.md). `tonto gufo` and `tonto owl` read the axioms too: a
 definition becomes an `owl:equivalentClass` or a property chain where facts
 gathered over time establish it, and with `--snapshot` the SHACL shapes check
 every axiom.
@@ -306,7 +307,7 @@ protocol at all.
 | `tonto_ast` | the parsed model as JSON, `///` documentation included |
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
 | `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
-| `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog |
+| `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog, Alloy |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |
 | `tonto_new` | start a one-file ontology, or add a package to one with its bundle entry |
 | `tonto_split` | split a saved one-file ontology into its ontology file and package file |

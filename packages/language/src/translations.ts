@@ -1,3 +1,4 @@
+import { alloyOf } from './state/alloy.js';
 import { datalogOf } from './state/datalog.js';
 import type { Translation } from './state/symbols.js';
 import type { StateDiagnostic } from './state/syntax.js';
@@ -18,7 +19,8 @@ export interface TranslationFormat {
 }
 
 export const TRANSLATIONS = {
-    datalog: { name: 'Datalog', extension: 'dl', purpose: 'datalog, a Soufflé program that computes what follows from the facts and lists what they violate', comment: '//', usage: file => `Run it with Soufflé: souffle -D - ${file}`, translate: datalogOf }
+    datalog: { name: 'Datalog', extension: 'dl', purpose: 'datalog, a Soufflé program that lists what the facts violate', comment: '//', usage: file => `Run it with Soufflé: souffle -D - ${file}`, translate: datalogOf },
+    alloy: { name: 'Alloy', extension: 'als', purpose: 'alloy, a model in which the Alloy Analyzer finds situations that the axioms admit', comment: '//', usage: () => 'Open it in the Alloy Analyzer and execute one of the commands at its end.', translate: alloyOf }
 } as const satisfies Record<string, TranslationFormat>;
 
 export type TranslationName = keyof typeof TRANSLATIONS;

@@ -1,4 +1,5 @@
 import type { Kind } from './expressions.js';
+import { compareNumbers } from './numbers.js';
 import type { Slot } from './schema.js';
 
 /**
@@ -86,6 +87,10 @@ export function compare(operator: Comparison, left: Term, right: Term): Formula 
     // Two names are two entities, and one spelling is one value of every kind that is not compared by its size.
     if ((operator === '=' || operator === '!=') && left.op === right.op && (left.op === 'entity' ||
         left.op === 'value' && (left.kind === 'boolean' || left.kind === 'string' || left.kind.startsWith('enum ')))) return operator === '=' ? FALSE : TRUE;
+    if (left.op === 'value' && right.op === 'value' && left.kind === 'number') {
+        const order = compareNumbers(left.text, right.text);
+        return (operator === '=' ? order === 0 : operator === '!=' ? order !== 0 : order === 0 ? operator.endsWith('=') : operator.startsWith(order < 0 ? '<' : '>')) ? TRUE : FALSE;
+    }
     return { op: 'compare', operator, left, right };
 }
 

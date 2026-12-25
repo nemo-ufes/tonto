@@ -300,9 +300,18 @@ souffle -D - friday.dl
 ```
 
 The program prints the borrowers and everything else that is defined, and a
-table `violation` with what the facts break. In the editor, run **Tonto:
-Export to Datalog...** on the ontology or on the state. An axiom that has no
-counterpart in the other language is left out, and a warning says so.
+table `violation` with what the facts break.
+
+`tonto alloy library.tonto --write` writes `library.als`, a model for the
+[Alloy Analyzer](https://alloytools.org/). You do not need a state for it: open
+the file and execute `run example`, and Alloy draws a situation that the axioms
+admit. If it is one that you meant to exclude, an axiom is missing. The command
+`run Borrower_possible` looks for a situation with a borrower. If Alloy finds
+none, the axioms may be too strict.
+
+In the editor, run **Tonto: Export to Datalog...** or **Tonto: Export to
+Alloy...** on the ontology or on the state. An axiom that has no counterpart in
+the other language is left out, and a warning says so.
 [Exports to languages of logic](https://github.com/nemo-ufes/tonto/blob/main/docs/logic-exports.md)
 gives the details.
 

@@ -22,9 +22,18 @@ export class Symbols {
     private readonly given = new Map<string, string>();
     private readonly taken = new Set<string>();
 
-    /** Comparing without case keeps apart what a reader or a file system would confuse. */
-    constructor(reserved: Iterable<string> = [], private readonly shape: (word: string) => string = word => word) {
-        for (const word of reserved) this.taken.add(word.toLowerCase());
+    /** Comparing without case keeps apart what a reader or a file system would confuse, unless the language itself tells them apart by it. */
+    constructor(reserved: Iterable<string> = [], private readonly shape: (word: string) => string = word => word, private readonly fold: (word: string) => string = word => word.toLowerCase()) {
+        for (const word of reserved) this.taken.add(this.fold(word));
+    }
+
+    has(name: string): boolean {
+        return this.taken.has(this.fold(name));
+    }
+
+    /** Whether something has been given its name. */
+    isGiven(key: string): boolean {
+        return this.given.has(key);
     }
 
     of(key: string, wanted = key): string {
@@ -32,8 +41,8 @@ export class Symbols {
         if (known) return known;
         const base = this.shape(plain(wanted));
         let name = base;
-        for (let i = 2; this.taken.has(name.toLowerCase()); i++) name = `${base}_${i}`;
-        this.taken.add(name.toLowerCase());
+        for (let i = 2; this.has(name); i++) name = `${base}_${i}`;
+        this.taken.add(this.fold(name));
         this.given.set(key, name);
         return name;
     }

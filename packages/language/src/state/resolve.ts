@@ -232,10 +232,14 @@ export class Resolver {
 
     /** The value of a datatype is the one with these attributes and no others. */
     private composed(x: Term, { name, attributes = [], args }: Expression, place: Place): Formula {
-        const { fields } = place.scope.datatype({ ...attributes[0], text: name! }, attributes);
-        return and({ op: 'instance', of: x, type: name!, composed: true }, ...fields.map((field, i) => {
+        const { fields } = place.scope.datatype({ ...attributes[0], text: name! }, attributes), { schema } = this;
+        // A value with one more attribute, or of a more specific datatype, is another value.
+        const others = schema.slots.filter(s => !s.relation && schema.lineageOf(name!).has(s.owner) && !fields.includes(s));
+        const absent = others.map(field => { const value = this.fresh(field.name!, field.kind); return not(some(value, link(field, x, read(value)))); });
+        const below = schema.datatypesBelow(name!).filter(type => type !== name).map(type => not({ op: 'instance', of: x, type }));
+        return and({ op: 'instance', of: x, type: name!, composed: true }, ...absent, ...below, ...fields.map((field, i) => {
             const value = this.fresh(field.name!, field.kind), given = this.member(read(value), args[i], place, field.kind), has = link(field, x, read(value));
-            return and(all(value, given, has), all(value, has, given));
+            return and(all(value, has, given), all(value, given, has));
         }));
     }
 

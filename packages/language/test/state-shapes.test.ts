@@ -59,7 +59,7 @@ describe.runIf(pyshacl).concurrent('the shapes find what the evaluator finds', (
         expect(report).toMatch(/^Conforms: (True|False)$/m);
         const messages = [...report.matchAll(/^\tMessage: (.*)$/gm)].map(([, message]) => message);
         const found = new Set(messages.flatMap(message => meanings.filter(([pattern]) => pattern.test(message)).flatMap(([, codes]) => codes)));
-        for (const { code } of expected.diagnostics) if (!elsewhere.has(code)) expect([...found], report).toContain(code);
+        for (const { code } of expected.diagnostics) if (!elsewhere.has(code) && !request.lostInGraph?.includes(code)) expect([...found], report).toContain(code);
         if (!expected.diagnostics.length && !request.also) expect(messages).toEqual([]);
     }, 60_000);
 });

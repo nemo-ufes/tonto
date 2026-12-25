@@ -757,6 +757,10 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
     --query=<expression>     output the answer to a query as well (repeatable)
     --workspace=<dir>        load this directory as the workspace
     --json                   the programs or output paths, and diagnostics
+  tonto alloy [paths...]     export them as a model for the Alloy Analyzer, which
+                             finds situations that the axioms admit, or tests a
+                             .state file: <name>.als with --write; takes the
+                             options of tonto datalog
   tonto explain <a> <b>      may a stereotype specialize another? what does an
                              association relate? -- answered from the tables
   tonto patterns [name]      the modeling patterns, each a model that validates

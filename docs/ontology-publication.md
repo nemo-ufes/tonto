@@ -1164,7 +1164,7 @@ apart; only resolution does.
 
 These exports write an ontology together with its axioms, for a tool that runs
 or proves them ([logic exports](logic-exports.md)). A file is about one
-ontology, `shop.dl` for Datalog, and holds what it needs of its imports, since
+ontology, `shop.dl` for Datalog and `shop.als` for Alloy, and holds what it needs of its imports, since
 these languages have no counterpart to `owl:imports`. The file for a state goes
 beside that state and is named after it.
 

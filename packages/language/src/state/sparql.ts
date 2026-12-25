@@ -3,7 +3,7 @@ import type { Kind } from './expressions.js';
 import { and, compare, free, freeIn, not, or, read, renewed, some, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Slot } from './schema.js';
 import { Symbols, Untranslatable } from './symbols.js';
-import type { Axiom, Rule, Theory } from './theory.js';
+import { kindsOf, type Axiom, type Rule, type Theory } from './theory.js';
 
 /** How a graph writes what the axioms name. */
 export interface GraphTerms {
@@ -122,14 +122,8 @@ export class Sparql {
         const natures = [...walk(domain)].flatMap(f => f.op === 'nature' && f.of.op === 'variable' && f.of.variable === x ? [f.nature] : []);
         const defined = domain.op === 'instance' ? this.rules.get(domain.type)?.domain : undefined;
         if (defined) return this.anchor(x, renewed(defined, new Map([[this.rules.get((domain as { type: string }).type)!.variables[0], read(x)]]), like => this.fresh(like)));
-        const targets = natures.flatMap(nature => this.kindsOf(nature));
+        const targets = natures.flatMap(nature => kindsOf(this.theory, nature));
         return natures.length ? { variable: x, targets: [...new Set(targets)], types: new Set(), natures: new Set(natures) } : undefined;
-    }
-
-    /** The ultimate sortals whose instances have a nature. */
-    private kindsOf(nature: string): string[] {
-        return this.theory.typing.filter(a => a.code === 'nature' && a.domain.op === 'instance' && this.theory.kinds.includes(a.domain.type) &&
-            [...walk(a.condition)].some(g => g.op === 'nature' && g.nature === nature)).map(a => (a.domain as { type: string }).type);
     }
 
     /** With a variable of its own for each quantifier, since a nested group sees the values of the ones around it. */
@@ -215,7 +209,7 @@ export class Sparql {
         switch (f.op) {
             case 'instance': {
                 const { schema } = this;
-                if (f.composed) throw new Untranslatable(`it puts together a value of ${f.type}, and a query selects among the values that there are`);
+                if (f.composed && isOpen(this.piece(f.of))) throw new Untranslatable(`it puts together a value of ${f.type}, and a query selects among the values that there are`);
                 if (!schema.classes.has(f.type) && !schema.isStructured(f.type) && !schema.enumerations.has(f.type)) throw new Untranslatable(`the values of ${f.type} cannot be listed`);
                 return line(this.piece(f.of), schema.classes.has(f.type) ? this.typePath(f.type) : 'rdf:type', this.terms.classifier(f.type));
             }
@@ -294,7 +288,7 @@ export class Sparql {
             return or({ ...f, candidates: [] }, ...f.candidates.map(type => and(compare('=', f.type, { op: 'entity', name: type }), { op: 'instance', of: f.of, type })));
         }
         if (f.op !== 'nature' || f.nature === 'types') return undefined;
-        return or(...this.kindsOf(f.nature).map((type): Formula => ({ op: 'instance', of: f.of, type })));
+        return or(...kindsOf(this.theory, f.nature).map((type): Formula => ({ op: 'instance', of: f.of, type })));
     }
 
     private isKnown(f: Formula): boolean {
@@ -324,7 +318,9 @@ export class Sparql {
                 pending.push(this.negated(negation.arg));
                 continue;
             }
-            const atom = take(f => ['instance', 'link', 'reach'].includes(f.op)) ?? take(f => ['nature', 'classified', 'specializes'].includes(f.op));
+            // A value that an axiom puts together is looked for among the ones that something else gives.
+            const isComposed = (f: Formula) => f.op === 'instance' && !!f.composed;
+            const atom = take(f => ['instance', 'link', 'reach'].includes(f.op) && !isComposed(f)) ?? take(f => ['nature', 'classified', 'specializes'].includes(f.op)) ?? take(isComposed);
             if (atom) {
                 if (this.isKnown(atom)) continue;
                 const definition = this.unfolded(atom);
