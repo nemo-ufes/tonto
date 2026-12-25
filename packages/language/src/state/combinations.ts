@@ -7,9 +7,10 @@ function canonical(expr: Expression, names: ReadonlyMap<string, string> = new Ma
     const args = expr.args.map(arg => canonical(arg, names));
     if (expr.op === '=' || expr.op === '!=') args.sort();
     const domains = expr.domains?.map(d => `${d.names.map(n => n.text)}:${d.type ?? canonical(d.values!, names)}`) ?? [];
+    const fields = expr.attributes?.map(a => a.text).join() ?? '';
     const named = ['atom', 'filter'].includes(expr.op) || expr.op === 'predicate' && args.length === 1;
     const name = named ? rename(expr.name) : expr.name ?? '';
-    return `${expr.op} ${name}${expr.closure ?? ''}(${[...domains, ...args].join('; ')})`;
+    return `${expr.op} ${name}${expr.closure ?? ''}${fields}(${[...domains, ...args].join('; ')})`;
 }
 
 const conjuncts = (expr: Expression): Expression[] => expr.op === 'and' ? expr.args.flatMap(conjuncts) : [expr];

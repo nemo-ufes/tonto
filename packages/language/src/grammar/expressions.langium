@@ -19,6 +19,13 @@ terminal NUMBER returns string: /[0-9]+(\.[0-9]+)?/;
 terminal CLOSURE: '+' | '*';
 
 /**
+ * The text of a value whose datatype declares no attributes, as in
+ * `CPF "529.982.247-25"`. A fact can begin with a string too, so
+ * `parser/axiom-token-builder.ts` decides here as well.
+ */
+terminal TEXT: /'[^']*'|"[^"]*"/;
+
+/**
  * An ontology may already use any of the words of this language as a name.
  * These begin an axiom or a header, or stand between two names, so they are
  * names wherever one is expected.
@@ -115,6 +122,23 @@ interface FilteredPath extends Expression {
 interface Application extends Expression {
     callee: Expression
     arguments: Expression[]
+}
+
+/** `CPF "529.982.247-25"` */
+interface TextValue extends Expression {
+    datatype: Expression
+    text: string
+}
+
+/** `Address { street = "Rua Sete" city = "Vitória" }` */
+interface StructuredValue extends Expression {
+    datatype: Expression
+    attributes: AttributeValue[]
+}
+
+interface AttributeValue {
+    name: string
+    value: Expression
 }
 
 interface Comprehension extends Expression {
@@ -256,7 +280,13 @@ Path returns Expression:
         {Navigation.receiver=current} '.' member=MemberWord closure=CLOSURE?
       | {FilteredPath.receiver=current} '[' predicate=DottedName ']' closure=CLOSURE?
       | {Application.callee=current} '(' (arguments+=Expression (',' arguments+=Expression)*)? ')'
+      | {TextValue.datatype=current} text=TEXT
+      | {StructuredValue.datatype=current} '{' attributes+=AttributeValue* '}'
     )*
+;
+
+AttributeValue returns AttributeValue:
+    name=Word '=' value=Expression
 ;
 
 Primary returns Expression:

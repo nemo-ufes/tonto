@@ -35,8 +35,8 @@ StateItem returns StateItem:
     StateType | Individual | ValueLedFact
   | DottedName (
         {ValueFact.slot=current} '=' ExactValue
-      | {MemberFact.value=current} 'in' slot=DottedName
-      | {Claim.predicate=current} '(' arguments+=DottedName (',' arguments+=DottedName)? ')'
+      | {MemberFact.value=current} Content? 'in' slot=DottedName
+      | {Claim.predicate=current} '(' arguments+=GroundValue (',' arguments+=GroundValue)? ')'
     )
 ;
 

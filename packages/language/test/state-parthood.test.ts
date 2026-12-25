@@ -152,17 +152,3 @@ kind Engine { @componenthood [0..1] <>-- hasSpare -- [0..1] (spare) Engine }`;
         expect((await at(history([], [spare('e', 'f'), spare('f', 'e')]))).diagnostics).toMatchObject([{ code: 'parthood-cycle', message: expect.stringMatching(/^At position 1: .*e → f → e/) }]);
     });
 });
-
-test('what the preview does not evaluate yet says so', async () => {
-    const message = async (relation: string) => (await checkAxioms({ ontology: `ontology weather
-situation Drought event Wildfire event Spark kind Region enum Climate { arid, humid }
-${relation}`, axioms: 'invariant: some Region.instances' })).diagnostics.map(d => `${d.code}: ${d.message}`);
-    expect(await message('@triggering relation Drought [*] -- [*] Wildfire'))
-        .toEqual(['unsupported-relation: The preview does not evaluate this @triggering yet, between Drought and Wildfire.']);
-    expect(await message('@constitution relation Wildfire [*] -- [*] Spark'))
-        .toEqual(['unsupported-relation: The preview does not evaluate this @constitution yet, between Wildfire and Spark.']);
-    expect(await message('relation Region [*] -- [*] string'))
-        .toEqual(['unsupported-relation: The preview does not evaluate a relation to a datatype yet, here string. An attribute can give the value instead.']);
-    expect(await message('relation Region [*] -- [*] Climate'))
-        .toEqual(['unsupported-relation: The preview does not evaluate a relation to an enumeration yet, here Climate. An attribute can give the value instead.']);
-});

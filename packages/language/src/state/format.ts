@@ -20,14 +20,14 @@ const isWord = (tokens: readonly Token[], i: number) => isName(tokens[i].text) |
 const isOperator = (tokens: readonly Token[], i: number) =>
     tokens[i - 1]?.text !== '.' && [...operators, ...connectives, ...quantifiers].includes(tokens[i].text);
 
-/** The braces that open the block of a statement, and those around a comprehension. Both have a space inside. */
+/** The braces that open the block of a statement, and those around a comprehension or the attributes of a value. All have a space inside. */
 function spacedBraces(tokens: readonly Token[], blocks: ReadonlySet<number>): Set<number> {
     const result = new Set<number>(), open: number[] = [];
     let last = -1;
     for (const [i, { text }] of tokens.entries()) {
         if (['(', '[', '{'].includes(text)) {
             open.push(i);
-            if (blocks.has(i)) result.add(i);
+            if (blocks.has(i) || text === '{' && i && isWord(tokens, i - 1) && !isOperator(tokens, i - 1)) result.add(i);
         }
         if (text === '|' && tokens[open.at(-1) ?? -1]?.text === '{') result.add(open.at(-1)!);
         if ([')', ']', '}'].includes(text)) {

@@ -1302,5 +1302,63 @@ componenthood, it would state functions that nobody has asserted.
 relation without a diamond, such as supervision, still needs it. For all
 the parts at any depth, write a closure such as `unit.children+`. Two states of a history are
 checked separately, so a part can become the whole of its former whole.
+Constitution is asymmetric and transitive as well. Report `constitution-cycle` for the
+individuals of a state without any axiom, as for the types of an ontology.
 
 [Constraints on ends](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Ancestors](../relational-extension.md#72-ancestors) · [Evaluation order](../relational-extension.md#95-evaluation-order)
+
+## REL-46 The values of a datatype carry its name
+
+**Provisional**
+
+**Question.** `datatype Address` declares a street and a city, and
+`datatype CPF` declares nothing. How does an axiom or a state write one of
+their values? If two people give the same street and city, do they have
+one address or two?
+
+**Decision.** Write `Address { street = "Rua Sete" city = "Vitória" }` and
+`CPF "529.982.247-25"`. Values of one datatype with the same attributes
+are the same value. A datatype that specializes a built-in one has the
+literals of that one.
+
+**Reason.** The braces and equations are those of an individual's body,
+but no name is introduced. A value has no identity beyond its attributes, so two
+people with equal addresses have one address. The name of the datatype
+says which attributes are possible, and which specialization is meant
+where an `Address` is expected. It also separates a CPF from any other
+string, as `date "2026-02-28"` already does for a date. The alternative
+`Address("Rua Sete", "Vitória")` would depend on the order of the
+declarations and look like a test of membership.
+
+**Consequence.** Within a value, braces after an `ordered` attribute give
+its sequence, although a set literal elsewhere has no order. Otherwise a
+state could not say which value it means. An
+equation can compute a value, and a path can read its attributes. The values of a
+datatype still cannot be listed, so a quantifier needs an expression to
+range over. A datatype with attributes that also specializes `string` has
+no notation, because neither form gives both parts.
+
+[Values of a datatype](../relational-extension.md#542-values-of-a-datatype) · [Facts](../instances-extension.md#4-facts) · [Open questions](../relational-extension.md#13-open-questions)
+
+## REL-47 Which values count at the opposite end
+
+**Provisional**
+
+**Question.** In `relation Person (fans) [1..*] -- likes -- [*] Color`,
+every color needs a fan. In `relation Person (residents) [2..*] -- livesAt
+-- [*] Address`, every address needs two residents. A state has no
+declaration of a color or an address. Which of them does it have to check?
+
+**Decision.** Check every literal of an enumeration. Of a datatype, check
+the values that occur at that end in the state.
+
+**Reason.** The ontology lists the literals, and they exist in every state.
+A color that nobody likes therefore breaks the bound. There are infinitely many
+addresses, so no state could give each of them two residents. An author
+who writes that bound means the addresses where somebody lives.
+
+**Consequence.** A lower bound of one at the end opposite a datatype is
+always met. The preview reports either violation at the relation, since a
+state has no line that declares the value.
+
+[Evaluation order](../relational-extension.md#95-evaluation-order) · [Defining when a relation holds](../relational-extension.md#23-defining-when-a-relation-holds)

@@ -1,4 +1,5 @@
-import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, values, type Deferred, type Helper, type Lack, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
+import type { Relation } from '../generated/ast.js';
 import { link, type Vocabulary } from './link.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
@@ -110,10 +111,11 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
             const { self, sites, helpers } = context;
             const locals = new Map(sites);
             for (const helper of [...helpers?.document ?? [], ...helpers?.block?.auxiliaries ?? []]) locals.set(helper.name, helper.at);
-            const receiver = subject ?? self;
+            const read = subject ?? self;
+            const receiver = read && schema.withOwners(read);
             const members: Slot[] = [];
             const steps: string[] = [];
-            if (receiver?.kind === 'entity' && receiver.alternatives.length) {
+            if (receiver?.alternatives.length) {
                 // Every alternative must select the very same declaration.
                 const types = receiver.alternatives.map(r => r.types);
                 for (const slot of schema.slots) {
@@ -122,7 +124,7 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
                     members.push(slot);
                 }
                 const classifier = receiver.alternatives.every(r => r.bases);
-                steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives, receiver.path))));
+                if (receiver.kind === 'entity') steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives, receiver.path))));
             }
             result = { locals, members, steps };
         };
@@ -248,7 +250,7 @@ class Evaluator {
             if (slot) {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
                     ? values('boolean', [String(value)], [], true) : collection(def.at, value);
-                if (set.kind !== 'empty' && set.kind !== slot.kind) mismatch(def.at, `${slot.name} requires ${slot.target}.`);
+                if (!suits(set, slot)) mismatch(def.at, `${slot.name} requires ${slot.target}.`);
                 if (slot.bounds.lower && set.lack && !set.lack.contingent) absent(set.lack);
                 if (entity) slot.data.set(entity, set.items);
             } else if (formula(def.at, value) && entity) {
@@ -286,11 +288,17 @@ class Evaluator {
         if (slot.predicate) {
             const def = slot.predicate;
             for (const p of def.participants ?? []) this.observer?.resolved?.(p, p.text, [p]);
-            if (def.end) this.checkEnd(def, def.parameter === 'self' ? slot : slot.inverse!);
+            const end = def.parameter === 'self' ? slot : slot.inverse!;
+            if (def.end) this.checkEnd(def, end);
+            // The values of a datatype cannot be tried one by one.
+            if (def.end && end.kind !== 'entity') {
+                for (const x of this.instances(end.owner)) for (const y of this.endValues(def, end, x).items) end.link(x, y);
+                return;
+            }
             // Check the expression once even if the product is empty.
             const test = (a?: string, b?: string) => {
-                const bindings = new Map([[def.parameter!, this.self(slot.owner, a, variable(def.parameter))],
-                    [def.second!, this.self(slot.target, b, variable(def.second))]]);
+                const bindings = new Map([[def.parameter!, this.participant(slot.owner, a, variable(def.parameter))],
+                    [def.second!, this.participant(slot.target, b, variable(def.second))]]);
                 const sites = this.isObserved ? new Map(def.participants?.map(p => [p.text, p])) : undefined;
                 const context = { self: bindings.get('self'), bindings, sites, helpers: def.helpers };
                 const holds = formula(def.at, this.run(def.body, context, this.reporting(def.name)));
@@ -318,12 +326,12 @@ class Evaluator {
             // Join at one instance of the named ground. A mediation may
             // reach a supertype of the participant in this declaration.
             const { ground, left, right } = slot.material;
-            const sources = new Set(this.instances(slot.owner)), targets = new Set(this.instances(slot.target));
+            const [isSource, isTarget] = [slot.owner, slot.target].map(type => this.membership(type));
             this.computeRelation(left);
             this.computeRelation(right);
             for (const witness of this.instances(ground)) {
-                for (const a of left.read(witness)) if (sources.has(a)) {
-                    for (const b of right.read(witness)) if (targets.has(b)) slot.link(a, b);
+                for (const a of left.read(witness)) if (isSource(a)) {
+                    for (const b of right.read(witness)) if (isTarget(b)) slot.link(a, b);
                 }
             }
         } else {
@@ -344,11 +352,28 @@ class Evaluator {
     // A predicate drops the pairs that the endpoint types exclude. An equation
     // says that two sets are equal, so its value must have the right type.
     private checkEnd(def: Definition, end: Slot): void {
-        const value = collection(def.at, this.run(def.end!, { self: this.self(end.owner), helpers: def.helpers }));
-        const typed = value.kind === 'entity' && value.alternatives.every(r => r.types.has(end.target));
-        if (value.kind !== 'empty' && !typed) {
-            mismatch(def.at, `${end.owner}.${end.name} requires ${end.target}. Restrict its value, as in "…[${end.target}]".`);
-        }
+        if (suits(this.endValues(def, end), end)) return;
+        mismatch(def.at, `${end.owner}.${end.name} requires ${end.target}.` + (end.kind === 'entity' ? ` Restrict its value, as in "…[${end.target}]".` : ''));
+    }
+
+    private endValues(def: Definition, end: Slot, owner?: string): Values {
+        return collection(def.at, this.run(def.end!, { self: this.self(end.owner, owner), helpers: def.helpers }, this.axiom, end.kind));
+    }
+
+    private membership(type: string): (x: string) => boolean {
+        const instances = new Set(this.instances(type));
+        return this.schema.classes.has(type) ? x => instances.has(x) : x => this.schema.hasValue(type, x);
+    }
+
+    /** An instance of a class at an end of a relation, or a value of a datatype or an enumeration. */
+    private participant(type: string, item: string | undefined, path: string): Values {
+        return this.schema.classes.has(type) ? this.self(type, item, path)
+            : { ...values(this.schema.kindOfType(type), item === undefined ? [] : [item], this.alternatives(type), true), path };
+    }
+
+    /** What a set of values of a type has in common. Its kind says it all for a scalar. */
+    private alternatives(type: string): Receiver[] {
+        return this.schema.classes.has(type) || this.schema.isStructured(type) ? [this.schema.receiverOf(type)] : [];
     }
 
     private self(owner: string, entity?: string, path = 'self', candidate = false): Values {
@@ -382,7 +407,7 @@ class Evaluator {
     // Matched by name. An instance of two types with unrelated members of the
     // same name is the one case where the name could mean the other member.
     private implied(type: string): Set<string> {
-        const lineage = this.schema.lineage.get(type) ?? new Set<string>();
+        const lineage = this.schema.lineageOf(type) ?? new Set<string>();
         return new Set([...[...lineage].flatMap(t => [...this.condition(t)]),
             ...this.schema.slots.filter(s => s.name && lineage.has(s.owner) && this.schema.least(s) > 0).map(s => 'self.' + s.name)]);
     }
@@ -412,7 +437,12 @@ class Evaluator {
     }
 
     private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values {
-        if (subject.kind !== 'entity') mismatch(at, `${name} requires an entity.`);
+        if (subject.kind !== 'entity') {
+            subject = this.schema.withOwners(subject);
+            if (navigation.includes(name) || subject.kind !== 'data' && !subject.alternatives.some(r => this.isMember(r.types, name))) {
+                mismatch(at, `${name} requires an entity.`);
+            }
+        }
         if (closure) {
             const result = this.navigate(at, subject, name);
             if (!navigation.includes(name)) this.repeat(at, subject, name, closure, result);
@@ -482,7 +512,7 @@ class Evaluator {
         if (slot.equation) this.compute(slot.equation, slot.owner, slot);
         if (slot.relation) this.computeRelation(slot);
         const items = receivers.flatMap(x => [...slot.read(x)]);
-        const alternatives = slot.relation ? [this.schema.receiver(this.schema.lineage.get(slot.target)!)] : [];
+        const alternatives = this.alternatives(slot.target);
         return { ...values(slot.kind, items, alternatives, subject.single && slot.bounds.upper === 1), lack: this.lackOf(subject, slot, name),
             given: slot.bounds.lower ? `${slot.owner}.${name} is ${slot.label}` : this.schema.least(slot) ? 'every specific of a complete set has one' : 'the definition of its type tests for one' };
     }
@@ -514,18 +544,23 @@ class Evaluator {
     }
 
     private checkArgument(at: Location, name: string, argument: Values, type: string): void {
-        const types = this.schema.lineage.get(type)!;
-        this.checkLevel(at, name, argument, types);
-        const reason = this.schema.incompatibility(argument.alternatives, [this.schema.receiver(types)], argument.named);
+        if (this.schema.classes.has(type)) this.checkLevel(at, name, argument, this.schema.lineageOf(type));
+        const reason = this.schema.incompatibility(argument.alternatives, [this.schema.receiverOf(type)], argument.named);
         if (reason) mismatch(at, `${name} never holds for this argument, since ${reason}.`);
     }
 
     private predicate(at: Location, name: string, args: Values[]): boolean {
-        for (const arg of args) {
-            if (arg.kind !== 'entity') mismatch(at, `${name} expects entities.`);
+        const sides: Kind[] = args.length === 2 ? this.schema.sides(name) : [this.schema.isStructured(name) ? 'data' : 'entity'];
+        for (const [i, arg] of args.entries()) {
+            if (arg.kind !== (sides[i] ?? 'entity')) mismatch(at, `${name} expects ${this.expected(sides[i])}${new Set(sides).size > 1 ? ` as its ${i ? 'second' : 'first'} argument` : ''}.`);
             if (!arg.single) fail(at, 'operand-may-be-multivalued', `${name} expects single arguments.`);
         }
         const [left, right] = args.map(a => [...a.items][0]);
+        if (args.length === 1 && this.schema.isStructured(name)) {
+            this.schema.referToValue(at, name);
+            this.checkArgument(at, name, args[0], name);
+            return left !== undefined && this.schema.hasValue(name, left);
+        }
         if (args.length === 1) {
             this.schema.classifier(at, name, 'predicate-unresolved');
             const { candidate } = args[0];
@@ -543,6 +578,10 @@ class Evaluator {
         this.checkArgument(at, name, args[1], slot.target);
         this.computeRelation(slot);
         return slot.read(left).has(right);
+    }
+
+    private expected(kind: Kind = 'entity'): string {
+        return kind === 'entity' ? 'entities' : kind === 'data' ? 'a value of a datatype' : kind.startsWith('enum ') ? `a literal of ${kind.slice(5)}` : `a ${kind}`;
     }
 
     run(expr: Expression, context: Context = {}, report: Report = this.axiom, expected?: Kind): Result {
@@ -587,7 +626,7 @@ class Evaluator {
                 if (site) observer.resolved!(at, name, [site]);
             }),
             implied: type => this.implied(type),
-            lineage: type => this.schema.lineage.get(type) ?? [],
+            lineage: type => this.schema.lineageOf(type) ?? [],
             path: name => {
                 const bound = bindings.get(name) ?? (name === 'self' ? self : undefined);
                 return bound && 'path' in bound && bound.path ? bound.path : implicit(name) ? `self.${name}` : name;
@@ -608,13 +647,13 @@ class Evaluator {
                 return at ? `let ${name}@${at.source}-${at.line}-${at.column}` : `let ${name}#${this.identities.get(bindings.get(name)!)}`;
             },
             receiver: (type, at) => {
-                if (at) this.schema.classifier(at, type, 'predicate-unresolved');
-                return this.schema.receiver(this.schema.lineage.get(type)!);
+                if (at && !this.schema.isStructured(type)) this.schema.classifier(at, type, 'predicate-unresolved');
+                return this.schema.receiverOf(type);
             },
             extension: (at, type) => {
                 const literals = this.schema.enumerations.get(type);
                 if (literals) this.schema.referToValue(at, type);
-                if (literals) return { ...values(this.schema.scalar(type)!, literals.map(l => `${type}.${l}`)), constant: true };
+                if (literals) return { ...values(this.schema.kindOfType(type), literals.map(l => `${type}.${l}`)), constant: true };
                 if (this.schema.isDatatype(type)) fail(at, 'binding-over-datatype',
                     `${type} is a datatype, whose values cannot be listed. Name the values, as in "x in ages".`);
                 this.schema.classifier(at, type);
@@ -630,12 +669,9 @@ class Evaluator {
             },
             typical: ({ name, type, typeAt }) => {
                 const path = `?${name.text}@${name.line}-${name.column}`;
-                const kind = this.schema.scalar(type);
-                if (kind) this.schema.referToValue(typeAt, type);
-                if (kind) return { ...values(kind, [], [], true), path, assumed: true };
-                if (this.schema.isDatatype(type)) fail(typeAt, 'unsupported-datatype', `Values of ${type} cannot be written, so nothing can be passed for ${name.text}.`);
-                this.schema.classifier(typeAt, type);
-                return { ...this.self(type, undefined, path), assumed: true };
+                if (this.schema.kindOfType(type) !== 'entity') this.schema.referToValue(typeAt, type);
+                else this.schema.classifier(typeAt, type);
+                return { ...this.participant(type, undefined, path), assumed: true };
             },
             define: auxiliary => {
                 this.distinct(auxiliary, self?.alternatives[0].types);
@@ -648,7 +684,7 @@ class Evaluator {
             literal: (at, type, name, typeAt) => {
                 const value = this.schema.qualified(at, type, name);
                 if (value !== undefined) this.schema.referToValue(typeAt, type);
-                return value === undefined ? undefined : { ...values(this.schema.scalar(type)!, [value], [], true), constant: true };
+                return value === undefined ? undefined : { ...values(this.schema.kindOfType(type), [value], [], true), constant: true };
             },
             hides: (at, name, expected) => {
                 const value = this.schema.literal(expected, name);
@@ -678,6 +714,9 @@ class Evaluator {
                 if (literal) return { ...values(expected!, [literal], [], true), constant: true };
                 return this.named(at, name);
             },
+            kindOfType: name => this.schema.kindOfType(name),
+            sides: name => this.schema.sides(name),
+            datatype: (name, given) => this.schema.structure(name, given),
             navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure),
             checkLevel: (at, name, argument, types) => this.checkLevel(at, name, argument, types),
             incompatibility: (left, right, named) => this.schema.incompatibility(left, right, named),
@@ -752,10 +791,13 @@ class Evaluator {
             for (const [{ source, line, column }, message] of this.excesses()) {
                 issues.push({ source, line, column, code: 'definition-exceeds-ground', message });
             }
-            for (const cycle of this.partCycles()) {
-                const { source, line, column } = this.schema.locations.get(cycle[0])!;
-                issues.push({ source, line, column, code: 'parthood-cycle',
-                    message: `The parts form a cycle, ${cycle.join(' → ')}. Nothing is a part of itself, so one of these links is wrong.` });
+            for (const [cycles, code, message] of [
+                [this.partCycles(), 'parthood-cycle', (path: string) => `The parts form a cycle, ${path}. Nothing is a part of itself, so one of these links is wrong.`],
+                [this.constitutionCycles(), 'constitution-cycle', (path: string) =>
+                    `The constitutions form a cycle, ${path}. What constitutes something is not constituted by it, so one of these links is wrong.`]
+            ] as const) for (const cycle of cycles) {
+                const { source, line, column } = this.schema.placeOf(cycle[0]);
+                issues.push({ source, line, column, code, message: message(cycle.join(' → ')) });
             }
         }
         for (const slot of this.schema.relations) {
@@ -885,15 +927,25 @@ class Evaluator {
     // Parthood in general is transitive on individuals, although neither
     // componenthood nor membership is. So a cycle is impossible also where
     // its steps are of different kinds, as gufo:isProperPartOf has it.
-    private *partCycles(): Generator<string[]> {
-        const parts = new Map<string, Set<string>>();
+    private partCycles(): Iterable<string[]> {
+        return this.cyclesOf(relation => isParthood(relation) ? wholeEndOf(relation) : undefined);
+    }
+
+    // Constitution is asymmetric and transitive (UFO a61 and a62).
+    private constitutionCycles(): Iterable<string[]> {
+        return this.cyclesOf(relation => relation.stereotype === 'constitution' ? 'source' : undefined);
+    }
+
+    /** The cycles through several relations, each followed from the end that is given for it. */
+    private cyclesOf(startOf: (relation: Relation) => 'source' | 'target' | undefined): Iterable<string[]> {
+        const next = new Map<string, Set<string>>();
         for (const [relation, slot] of this.schema.orientations) {
-            if (!isParthood(relation)) continue;
-            for (const [whole, own] of (wholeEndOf(relation) === 'source' ? slot : slot.inverse!).data) {
-                parts.set(whole, new Set([...parts.get(whole) ?? [], ...own]));
+            const start = startOf(relation);
+            for (const [x, ys] of start ? (start === 'source' ? slot : slot.inverse!).data : []) {
+                next.set(x, new Set([...next.get(x) ?? [], ...ys]));
             }
         }
-        yield* cyclesThrough(parts.keys(), x => parts.get(x) ?? []);
+        return cyclesThrough(next.keys(), x => next.get(x) ?? []);
     }
 }
 
@@ -926,7 +978,7 @@ function unusedParticipants(schema: Schema): StateDiagnostic[] {
         if (!def || def.end) return [];
         const { at: { source, line, column }, name } = def, names = mentioned(def.body);
         // A bare member is read from `self`.
-        const members = schema.lineage.get(def.parameter === 'self' ? owner : target)!;
+        const members = schema.lineageOf(def.parameter === 'self' ? owner : target);
         const implicit = [...names].some(n => navigation.includes(n) || schema.slots.some(s => s.name === n && members.has(s.owner)));
         return [def.parameter!, def.second!].filter(p => !names.has(p) && !(p === 'self' && implicit)).map(p => ({ source, line, column, code: 'relation-participant-unused',
             message: `The definition of ${name} never uses ${p}, so the relation holds with every entity at that end or with none.` }));

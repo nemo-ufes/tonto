@@ -674,19 +674,24 @@ a document of axioms. For example,
 loans to either person and is outside the initial state syntax.
 
 **Provisional fact syntax.** Use named entities as participants and
-ground values (references, literals or enumeration values) as member
-values. An exact member fact may also enumerate those values in a set
+ground values as member values. These are references, literals, enumeration
+values and [values of a datatype](relational-extension.md#542-values-of-a-datatype),
+whose attributes are ground too. Where a relation ends in a datatype or an
+enumeration, its participant there is such a value, as in
+`likes(Ana, Color.red)`. An exact member fact may also enumerate those values in a set
 literal. In an individual's body the receiver is implicit (§4.1).
 Use a named relation or a named end to assert a link in text. If neither
 has a name, the association remains legal and the host can identify it
 by declaration. Do not invent a name from its endpoints.
 
 Preserve the order of values supplied for an `ordered` attribute by a
-host. A set literal specifies only membership. Its spelling supplies
-no order. Relational navigation reads distinct values as in
-[§2.4](relational-extension.md#24-defining-the-values-of-an-attribute). The syntax
-for supplying sequences and the treatment of user-defined datatype
-values await the separate datatype design.
+host. For an attribute of an entity, a set literal specifies only
+membership. Its spelling supplies no order. Relational navigation reads
+distinct values as in
+[§2.4](relational-extension.md#24-defining-the-values-of-an-attribute). Within
+a value of a datatype the braces do give the order, since it says which
+value is meant. The syntax for supplying sequences to an entity awaits the
+separate datatype design.
 
 The distinction between inclusion and equality applies even in an open
 ontology. An additional loan for Ana is compatible with `L1 in Ana.loans`
@@ -782,13 +787,14 @@ individualDecl ::= "individual" name ("instanceOf" typeList)? ("{" localFact* "}
 typeList       ::= qualifiedName ("," qualifiedName)*
 localType      ::= stereotype name ("of" natureList)? ("(" "instanceOf" typeList ")")?
                    ("specializes" typeList)?
-fact           ::= predicateName "(" entity ("," entity)? ")"
+fact           ::= predicateName "(" ground ("," ground)? ")"
                  | slot "=" exact | ground "in" slot | "no" slot
 localFact      ::= member "=" exact | ground "in" member | "no" member
 slot           ::= entity "." member
 entity         ::= qualifiedName
 exact          ::= ground | setLiteral
-ground         ::= qualifiedName | literal | "-" number
+ground         ::= qualifiedName | literal | "-" number | value
+value          ::= qualifiedName (string | "{" (name "=" exact)* "}")
 ```
 
 A `localType` reads as the header of a type in Tonto, subject to §3.1.

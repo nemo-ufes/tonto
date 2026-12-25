@@ -6,10 +6,10 @@ import "./expressions";
  * belong to every state.
  */
 
-/** `Person(Ana)` or `worksFor(Ana, Acme)`. */
+/** `Person(Ana)`, `worksFor(Ana, Acme)` or `prefers(Ana, Color.red)`. */
 interface Claim {
     predicate: DottedName
-    arguments: DottedName[]
+    arguments: GroundValue[]
 }
 
 /** `Ana.age = 30` or `Ana.loans = {L1, L2}`, which give the whole value. */
@@ -19,8 +19,18 @@ interface ValueFact {
     values: GroundValue[]
 }
 
-/** `L1 in Ana.loans`, which leaves other values open. */
-interface MemberFact {
+/**
+ * What a value of a datatype has after the name of the datatype:
+ * `"529.982.247-25"`, or `{ street = "Rua Sete" city = "Vitória" }`.
+ */
+interface Content {
+    text?: string
+    structured: boolean
+    attributes: GroundAttribute[]
+}
+
+/** `L1 in Ana.loans`, which leaves other values open. A value with content names its datatype in `value`. */
+interface MemberFact extends Content {
     value: GroundValue
     slot: DottedName
 }
@@ -30,7 +40,18 @@ interface EmptyFact {
     slot: DottedName
 }
 
-type GroundValue = StringLiteral | BooleanLiteral | TemporalLiteral | NumberLiteral | DottedName;
+/** `CPF "529.982.247-25"` or `Address { street = "Rua Sete" city = "Vitória" }` */
+interface GroundDatum extends Content {
+    datatype: DottedName
+}
+
+interface GroundAttribute {
+    name: string
+    enumerated: boolean
+    values: GroundValue[]
+}
+
+type GroundValue = StringLiteral | BooleanLiteral | TemporalLiteral | NumberLiteral | DottedName | GroundDatum;
 
 type Fact = Claim | ValueFact | MemberFact | EmptyFact;
 
@@ -43,7 +64,16 @@ SignedNumber returns NumberLiteral:
 ;
 
 GroundValue returns GroundValue:
-    GroundLiteral | DottedName
+    GroundLiteral
+  | DottedName ({GroundDatum.datatype=current} Content)?
+;
+
+fragment Content:
+    text=TEXT | structured?='{' attributes+=GroundAttribute* '}'
+;
+
+GroundAttribute returns GroundAttribute:
+    name=Word '=' ExactValue
 ;
 
 /** What follows the `=` of a fact. */
@@ -60,7 +90,10 @@ ValueLedFact returns Fact:
 /** In the body of an individual, the slot leaves its owner out. */
 OwnFact returns Fact:
     ValueLedFact
-  | DottedName ({ValueFact.slot=current} '=' ExactValue | {MemberFact.value=current} 'in' slot=DottedName)
+  | DottedName (
+        {ValueFact.slot=current} '=' ExactValue
+      | {MemberFact.value=current} Content? 'in' slot=DottedName
+    )
 ;
 
 interface Individual {

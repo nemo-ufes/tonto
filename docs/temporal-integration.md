@@ -284,27 +284,32 @@ Never reintroduce her into `Person.instances` to satisfy an endpoint
 check. If evidence of past qualification is unavailable, identify the
 missing evidence. The RDF snapshot alone may be insufficient (§3).
 
-**Other relations fixed by the event.** Mary dies long after her
+**Other relations fixed by the event or situation.** Mary dies long after her
 [birth](relational-extension.md#273-historical-role). The Birth still
 has exactly one person. Apply the same settlement rule to each relation
 below. The pair enters the ordinary relation at completion of the
 indicated event and stays in both directions. Use dated evidence for
 the other endpoint, including the relevant side of a transition.
 
-| Relation | Event that settles the pair | Evidence for the other endpoint |
+| Relation | What settles the pair | Evidence for the other endpoint |
 |---|---|---|
 | `@participation` in an event | Event participated in | Qualified during the event, including either boundary |
 | `@creation` | Creating event | Qualified upon creation |
 | `@termination` | Terminating event | Qualified just before termination, even if absent in the resulting state |
 | `@change`, `@manifestation` | Event of change or manifestation | Qualified at the change or when the aspect manifested |
 | Event parthood (`@structural`, `@temporal`, `@participational`) | Whole event | The part qualifies and has settled by the whole's completion |
+| `@constitution` between events | Constituted event | The constituent qualifies and has settled by the completion of what it constitutes |
+| `@triggering` of an event | Triggered event | The situation obtained by then, even if it has ended since |
+| `@bringingAbout` | The situation begins to obtain | The event has settled by then |
+| `@presence` | The situation begins to obtain | Present when it begins |
 
 The first leg can finish before the relay. Who ran that leg is then
 fixed. The relay names its legs only when the relay finishes.
 Resolve an inverse to the same pair and use the same settling event.
 Participation in a running process still holds only while the
 participant takes part. An ordinary association to an event gains no
-retention simply because one endpoint is an event.
+retention simply because one endpoint is an event. The situation that
+triggers a process is fixed when the process begins.
 
 **Historical dependence.** A child can depend historically on a parent
 who died before the child's birth. Require evidence that the dependee

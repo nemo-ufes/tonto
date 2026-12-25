@@ -6,7 +6,7 @@ import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-mes
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { Converter } from './convert.js';
 import { declaredIn, statements, suspects, type Statement } from './recovery.js';
-import { attempt, comparisons, connectives, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Observer, type Token } from './syntax.js';
+import { attached, attempt, comparisons, connectives, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Observer, type Token } from './syntax.js';
 
 export type { Token };
 
@@ -133,9 +133,7 @@ function spacing(tokens: IToken[], i: number): Advice | undefined {
     const at = [i - 1, i - 2].find(j => tokens[j]?.tokenType.name === 'CLOSURE');
     const next = at === undefined ? undefined : tokens[at + 1]?.image;
     if (at === undefined || !next || !/^[\w"'({#]|^[^\x00-\x7f]/.test(next) || [...operators, ...connectives].includes(next)) return undefined;
-    const { image } = tokens[at];
-    return { at: at + 1, message: `"${image}" is attached to "${tokens[at - 1].image}" and repeats it. ` +
-        `If it should join two operands, put a space on each side of it.` };
+    return { at: at + 1, message: attached(tokens[at].image, tokens[at - 1].image) };
 }
 
 /** A name after that of an individual or a type, where a word has to say what it is. */
@@ -193,6 +191,9 @@ function advice(format: Format, tokens: IToken[], i: number): Advice | undefined
     }
     const known = format !== 'axioms' ? undefined : top ? atTopLevel(tokens, i) : brackets.length === 1 ? inBlock(tokens, bracket!, i) : undefined;
     if (known) return known;
+    if (word === ',' && bracket !== undefined && tokens[bracket].image === '{' && !listsValues(tokens, bracket, i)) {
+        return { at: i, message: 'No comma belongs here. Several values of one attribute go in braces, as in "… = {…, …}".' };
+    }
     const other = spacing(tokens, i) ?? inExpression(format, tokens, bracket, i);
     if (other || format === 'query' || !top || word === 'in' || !/^["'\d]|^(true|false)$/.test(previous ?? '')) return other;
     // A value can begin a fact, so the parser goes wrong only after it.
@@ -225,11 +226,13 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
     if (!lexical && !first) return { value };
     const tokens = parser.Lexer.tokenize(text).tokens, { found } = format === 'query' ? { found: [] } : statements(format, tokenize('', text).slice(0, -1));
     const upTo = (offset: number) => tokens.filter(t => t.startOffset <= offset).length - 1;
-    if (lexical && (!first || lexical.offset <= first.offset)) {
+    const isLexical = lexical && (!first || lexical.offset <= first.offset);
+    // `subkind C D` and the next line can still look like the start of another statement.
+    if (isLexical && (format === 'query' || !withoutKeyword(format, tokens, upTo(lexical.offset)))) {
         const { offset, line, column } = lexical;
         return { value, error: { offset, line: line!, column: column!, message: unexpected(format, text, offset), suspects: suspects(found, upTo(offset)).slice(-1) } };
     }
-    const i = first.offset < text.length ? upTo(first.offset) : tokens.length;
+    const i = isLexical ? upTo(lexical.offset) : first.offset < text.length ? upTo(first.offset) : tokens.length;
     const cut = found.find(({ cut }) => cut && cut.at < i && (!cut.next || i <= cut.next.to)), known = cut ? undefined : advice(format, tokens, i);
     const at = tokens[cut ? cut.cut!.at : known?.at ?? i], blamed = cut ? [cut] : suspects(found, known?.at ?? i).slice(known ? -1 : 0);
     return { value, error: { offset: at?.startOffset ?? text.length, ...at ? { line: at.startLine!, column: at.startColumn! } : end(text),

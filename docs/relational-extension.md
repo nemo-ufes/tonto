@@ -376,8 +376,9 @@ Both endpoints must be classifiers or enumerations. An enumeration
 endpoint ranges over its declared literals. Tonto also allows a relation
 to end in a datatype, but a predicate such as `n > p.age` would then
 relate each person to infinitely many numbers. Report
-`relation-definition-over-datatype` and use an attribute equation for
-a value determined by its owner (§2.4).
+`relation-definition-over-datatype`. An equation says what the values
+are, so use one for an attribute (§2.4) or for the end at the datatype
+(§2.6.1), as in `context Person { addresses = homes.address }`.
 
 ### 2.4 Defining the values of an attribute
 
@@ -1830,7 +1831,8 @@ value participates in a set.
 
 **Value equality.** Two representations of the same value of a Tonto
 datatype contribute one element to a set. For example, `1`, `1.0` and
-`01` denote one number. The strings `"1"` and `"01"` are distinct.
+`01` denote one number. The strings `"1"` and `"01"` are distinct. Two
+addresses with the same street and city are one address (§5.4.2).
 Apply the declared datatype's equality after type checking. There is
 no implicit conversion between a string and a number.
 
@@ -1916,7 +1918,8 @@ context Employment {
 
 No person is an organization, so this invariant would hold whatever the
 domain is like. Report `expression-type-mismatch`. Two datatypes are
-compatible if they are the same. For entities, compare the types guaranteed
+compatible if they are the same, if one specializes the other, or if they
+have a common specialization. For entities, compare the types guaranteed
 for the elements of each set (§8.2). Two types are incompatible
 
 - if they take their identity from different ultimate sortals, as `Person`
@@ -2214,6 +2217,9 @@ implicit conversions between temporal types. Use the ordinary set rules
 for sets of dates, times or datetimes. Temporal arithmetic, including a
 duration obtained by subtracting two instants, is deferred (§13).
 
+The value of a datatype that the ontology declares has the notation of
+§5.4.2.
+
 #### 5.4.1 Set literals
 
 Write `{}` for the empty set and enclose a comma-separated list of
@@ -2260,6 +2266,65 @@ These rules apply in both entry grammars and in the
 alone makes no assertion of completeness. The choice between inclusion
 and equality determines what the author asserts.
 
+#### 5.4.2 Values of a datatype
+
+```tonto
+datatype CPF
+datatype Address {
+    street: const string [0..1]
+    city: const string
+}
+datatype ForeignAddress specializes Address {
+    country: const string
+}
+kind Person {
+    cpf: const CPF [0..1]
+    home: Address [0..1]
+}
+relation Person (residents) [*] -- livesAt -- [*] (addresses) Address
+```
+
+A value of `Address` is written with the name of the datatype and its
+attributes, and a value of `CPF`, which declares none, with a text.
+
+```tonto
+context Person {
+    invariant: some home implies home.city != "Vitória"
+    invariant: some cpf and cpf = CPF "529.982.247-25" implies some home
+    invariant: Address { street = "Rua Sete" city = "Vitória" } not in addresses
+}
+```
+
+- Two values are the same if they have the same datatype and the same
+  value of each attribute. The order in which the attributes are written
+  is irrelevant.
+- Give each attribute at most once, without commas between them. Several
+  values of one attribute go in braces. Check the types and multiplicities
+  as for the attributes of an entity. An omitted attribute has no value,
+  so omitting `city` gives `multiplicity-violated`.
+- In an expression, any value expression can follow the `=`, as in
+  `Address { city = birthplace.name }`. If it may be absent, a mandatory
+  attribute gives `operand-may-be-absent`, and if it may have several
+  values, one with a maximum of one gives `operand-may-be-multivalued`.
+- For an `ordered` attribute, the braces give the sequence, including
+  repetitions. The order belongs to the value, so `{"a", "b"}` and
+  `{"b", "a"}` make two values. Reject any other expression that may have
+  several values with `ordered-attribute-definition`, since it gives a set.
+- A path goes on from a value to its attributes, and to the named ends of
+  relations at its datatype, as in `home.city` and `home.residents`.
+- `ForeignAddress { … }` is a value of `Address` too. Test the datatype
+  with `ForeignAddress(home)` or select with `addresses[ForeignAddress]`.
+- A datatype that specializes a built-in one has the literals of that one.
+  With `datatype Email specializes string`, write `mail = "a@x.org"`.
+- Keep the text on the line of the name. A string on the next line begins
+  another fact.
+
+A datatype that has attributes and also specializes a built-in datatype
+or an enumeration has no notation for its values
+([§13](#13-open-questions)). Such an ontology can still be evaluated as
+long as nothing writes one. See
+[REL-46](design-decisions/relational-language.md#rel-46-the-values-of-a-datatype-carry-its-name).
+
 ### 5.5 Core grammar
 
 The grammar below parses expressions before checking their result kinds.
@@ -2291,7 +2356,7 @@ prefix        ::= ("#" | "-") prefix | path
 path          ::= (primary | head closure?) ("." member closure? | filter)*
 filter        ::= "[" predicateName "]"
 closure       ::= "+" | "*"
-primary       ::= literal | "self" | "(" expression ")" | comprehension | setLiteral | application
+primary       ::= literal | value | "self" | "(" expression ")" | comprehension | setLiteral | application
 application   ::= predicateName "(" expression ("," expression)* ")"
 predicateName ::= head ("." member)*
 comprehension ::= "{" name (":" qualifiedName | "in" sum) "|" expression "}"
@@ -2299,6 +2364,8 @@ setLiteral    ::= "{" (entry ("," entry)*)? "}"
 entry         ::= sum | defaulted
 literal       ::= number | string | "true" | "false" | temporal
 temporal      ::= ("date" | "time" | "datetime") string
+value         ::= qualifiedName (string | "{" attributeValue* "}")
+attributeValue ::= name "=" expression
 ```
 
 `name` and `qualifiedName` use Tonto's name rules. `head` and `member`
@@ -3911,7 +3978,7 @@ mandatory.
 | `disjoint-ends-related` | error | A `disjoint` constraint lists an end together with one that it subsets or redefines (§2.10.1) | The two ends and the path between them. |
 | `acyclic-end-required` | error | An `acyclic` constraint on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. The author chooses between a minimum of zero and dropping the constraint. |
 | `invariant-name-duplicate` | error | Two invariants of one classifier share a name across its contexts, or two top-level invariants of one ontology do (§2.10) | Both declarations. |
-| `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4) | Explain that the equation cannot determine the order. |
+| `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4), or a set for one within a value (§5.4.2) | Explain that a set cannot determine the order. |
 | `invalid-temporal-literal` | error | Invalid ISO 8601 value for the stated temporal type (§5.4) | Identify the type and offending literal. |
 | `membership-contradicts-definition` | error | Concrete: an asserted membership in a defined type or in a subtype of one, or a membership that a link requires at its end, disagrees with the definition (§§2.8, 2.9) | The entity, the classifier, any requiring link and the predicate's evaluated values. |
 | `endpoint-type-violated` | error | Concrete: a link has an entity at one end that does not instantiate the ordinary type declared there (§2.8) | The link, the end and the types of the entity. |
@@ -3922,7 +3989,7 @@ mandatory.
 | `redefinition-violated` | error | Two ends related by `redefines` give different sets for a receiver in the specializing domain (§2.12) | Show the receiver and values exclusive to either end. |
 | `ultimate-sortal-with-definition` | error | An ultimate sortal with an `iff` clause (§8.7) | The stereotype. |
 | `relation-definition-not-allowed` | error | An explicit relation predicate on a stereotype outside the list in §8.7 | Identify the stereotype. For `@instantiation`, explain its built-in definition. |
-| `relation-definition-over-datatype` | error | A relation predicate where an endpoint is a built-in or user-defined datatype (§2.3) | Identify the endpoint. Suggest an attribute equation. |
+| `relation-definition-over-datatype` | error | A relation predicate where an endpoint is a built-in or user-defined datatype (§2.3) | Identify the endpoint. Suggest an equation for its end. |
 | `rigid-definition-reads-mutable` | error | A rigid type’s definition reads something mutable (§8.7) | The mutable reads. |
 | `anti-rigid-definition-immutable` | warning | An anti-rigid type’s definition reads only immutable things (§8.7) | Offer `subkind` or `category`, `batchSafe: false`. |
 | `phase-definition-not-intrinsic` | warning | A phase definition reads something relational (§8.7) | The relational reads. Offer `role` (or `roleMixin`), `batchSafe: false`. |
@@ -3973,6 +4040,7 @@ reads of all its entries. A path is immutable when every step
 is. Comparisons and arithmetic inherit immutability from their operands.
 
 **Intrinsic reads** stay within the entity. These include its attributes,
+its values at the end of a relation to a datatype or an enumeration,
 its qualities and intrinsic modes reached through `@characterization`,
 their attributes, and the rigid or phase memberships of the entity and of
 these aspects. Thus `Elevated(temperature)`, where `Elevated` is a phase
@@ -4267,7 +4335,11 @@ checks on the result.
    Report `parthood-cycle` with the individuals in it. Proper parthood is
    irreflexive and transitive on individuals in general, although
    componenthood and membership are not transitive themselves. Derive
-   no further parts from this.
+   no further parts from this. Report `constitution-cycle` likewise for
+   the links of every `@constitution`, which is asymmetric and transitive.
+   Count every declared literal of an enumeration for a multiplicity at
+   the opposite end. The values of a datatype cannot be listed, so count
+   those that occur at that end in the state.
    Check the claims from step 1 and the obligations from step 2. Check
    endpoint types, multiplicities, specialization, `subsets`, `redefines`,
    grounding conditions, generalization sets and the remaining structural
@@ -4860,6 +4932,11 @@ models separately from the proposed syntax.
 | `powertrain = electric`, `powertrain` of an enumeration type | Bare literal resolved by the expected type |
 | `{ d: date \| … }`, `all a: Address \| …` | `binding-over-datatype` |
 | `all c: Color \| …` over an enumeration | Accepted |
+| `Address { city = "Rome" street = "Sete" } = Address { street = "Sete" city = "Rome" }` | True. The attributes have no order |
+| `Address { street = "Sete" }` where `city` is mandatory | `multiplicity-violated` |
+| `home = CPF "529"` for `home: Address` | `expression-type-mismatch` |
+| `addresses[ForeignAddress].country` | The countries of the addresses that are foreign |
+| `Address { lines = others.lines }` where `lines` is `ordered` | `ordered-attribute-definition`. Values listed in braces are accepted |
 | Invariant in a context | Holds for every instance, including subtypes' instances |
 | Top-level invariant using an unqualified member name | `navigation-end-unresolved` |
 | Two invariants of one class with one name | `invariant-name-duplicate` |
@@ -4899,6 +4976,10 @@ models separately from the proposed syntax.
 | `kind … iff …` | `ultimate-sortal-with-definition` |
 | `@characterization` with a relation predicate | `relation-definition-not-allowed` |
 | `relation Person [*] -- exceedsAge -- [*] number` with `exceedsAge(p, n) iff n > p.age` | `relation-definition-over-datatype` |
+| `likes(p, c) iff c in p.bike.colors` with an enumeration `Color` at the second end | Accepted. Each literal is a candidate |
+| `relation Person (fans) [1..*] -- likes -- [*] Color` and nobody who likes `blue` | `multiplicity-violated` for `Color.blue.fans` |
+| `relation Person (residents) [2..*] -- livesAt -- [*] Address` | Each address where someone lives needs two residents. An address without any is not counted |
+| A statue made of clay that is in turn made of the statue | `constitution-cycle` |
 | `subkind … iff some employments` | `rigid-definition-reads-mutable` |
 | `role … iff powertrain = electric`, `powertrain` `const` | `anti-rigid-definition-immutable` and `role-definition-intrinsic`. Offer legal stereotype changes |
 | `phase … iff some employments` | `phase-definition-not-intrinsic`. `role` offered |
@@ -5155,7 +5236,7 @@ sections apply until these questions are resolved.
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Intended anti-pattern situations | How should an author record that a situation reported by an anti-pattern check is intended (§2.10.1)? |
-| Datatypes (provisional) | Revisit exact rational arithmetic (§5.1), rounding, temporal comparisons and ordered values in the separate datatype design. Decide how to represent results with no finite decimal expansion in RDF. |
+| Datatypes (provisional) | Revisit exact rational arithmetic (§5.1), rounding, temporal comparisons, ordered values and the notation of §5.4.2 in the separate datatype design. Say what a value is if its datatype has attributes and also specializes a built-in one or an enumeration. Decide how to represent results with no finite decimal expansion in RDF. |
 | Sequences | What expressions could determine order as well as membership for an `ordered` attribute? |
 | Temporal arithmetic | How should durations, calendar units and elapsed time interact with temporal values? |
 | Repeated roles | If a person leaves a role and later resumes it, does a `const` end reset or retain its earlier values? Keep it fixed within each [continuous spell](temporal-integration.md#multiplicity-and-a-deadline). |

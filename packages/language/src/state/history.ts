@@ -1,3 +1,4 @@
+import type { OntologicalNature } from '../generated/ast.js';
 import { classifiesOnly } from '../utils/nature-reasoning.js';
 import { ordinaryPairDefault, settlingEventSide } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
@@ -9,9 +10,13 @@ import { location, readFrames, type Frame, type Pair, type SimulationHistory } f
 
 // Orient each fixed relation from the entity whose origin or completion
 // establishes the tuple. A participation in a running process stays current.
-function settlement(slot: Slot): Slot | undefined {
-    const r = slot.relation!;
-    if (r.stereotype === 'historicalDependence') return slot;
+function settlement(slot: Slot, schema: Schema): Slot | undefined {
+    const r = slot.relation!, classifies = (type: string, nature: OntologicalNature) => classifiesOnly(schema.classes.get(type)!, nature);
+    switch (r.stereotype) {
+        case 'historicalDependence': case 'presence': return slot;
+        case 'bringingAbout': case 'triggering': return slot.inverse;
+        case 'constitution': if (classifies(slot.owner, 'events') && classifies(slot.target, 'events')) return slot;
+    }
     const side = settlingEventSide(r);
     if (side) return side === 'source' ? slot : slot.inverse;
 }
@@ -30,7 +35,7 @@ export class Timeline {
 
     constructor(private readonly schema: Schema, ontology: string, history: SimulationHistory) {
         for (const slot of schema.relations) {
-            const end = settlement(slot);
+            const end = settlement(slot, schema);
             if (end) this.ends.set(slot, end);
         }
         this.frames = readFrames(schema, ontology, history, this.ends, this.known);
@@ -57,8 +62,9 @@ export class Timeline {
     private attributeParts(): void {
         for (const [i, frame] of this.frames.entries()) {
             for (const { slot, source, target } of frame.links) {
-                if (!['structural', 'temporal', 'participational'].includes(slot.relation!.stereotype!)) continue;
-                const end = this.ends.get(slot)!;
+                // What constitutes an event can finish before it, as a part does.
+                const end = this.ends.get(slot), kind = slot.relation!.stereotype!;
+                if (!end || !['structural', 'temporal', 'participational'].includes(kind) && !(kind === 'constitution' && end === slot)) continue;
                 const [whole, part] = end === slot ? [source, target] : [target, source];
                 if (!frame.settled.has(whole)) continue;
                 for (let j = i - 1; j >= 0 && this.frames[j].occurring.has(whole); j--) {
@@ -77,12 +83,13 @@ export class Timeline {
     begin(position: number, assertions: Fact[]): Fact[] {
         this.position = position;
         this.checkSignature(location(position));
-        for (const { source, target } of this.current.links) {
-            for (const id of [source, target]) if (!this.schema.locations.has(id)) {
+        for (const { slot, source, target } of this.current.links) {
+            for (const [id, end] of [[source, slot.inverse!], [target, slot]] as const) if (end.kind === 'entity' && !this.schema.locations.has(id)) {
                 fail(location(position), 'missing-endpoint-evidence', `No evidence for endpoint ${id}.`);
             }
         }
-        for (const slot of this.schema.slots) slot.data.clear();
+        // What a value consists of is the same at every position.
+        for (const slot of this.schema.slots) if (slot.relation || !this.schema.isDatatype(slot.owner)) slot.data.clear();
         for (const [end, owners] of this.retained) {
             for (const [owner, values] of owners) for (const value of values) end.link(owner, value);
         }
@@ -151,10 +158,14 @@ export class Timeline {
         const result = new Set(population.instances(end.target));
         // A process can leave in the same transition as its final event.
         // An unrelated completion confers no qualification on this pair.
-        if (kind === 'constitution') {
+        if (kind === 'constitution' || kind === 'bringingAbout') {
             for (const id of this.current.completed) {
                 if (this.past[this.position - 1]?.get(id)?.has(end.target)) result.add(id);
             }
+        }
+        // A situation can stop obtaining before what it triggers has occurred.
+        if (kind === 'triggering') {
+            for (const types of this.past) for (const [id, classes] of types) if (classes.has(end.target)) result.add(id);
         }
         if (kind === 'termination') result.clear();
         if (kind === 'participation' || kind === 'termination' || kind === 'change' || kind === 'manifestation') {
@@ -194,7 +205,7 @@ export class Timeline {
             const end = this.ends.get(slot);
             if (!end) {
                 for (const [x, ys] of slot.data) for (const y of ys) {
-                    if (!population.has(x, slot.owner) || !population.has(y, slot.target)) {
+                    if (!this.supports(population, x, slot.inverse!) || !this.supports(population, y, slot)) {
                         fail(at, 'missing-endpoint-evidence', `Expected current endpoints for (${x}, ${y}).`);
                     }
                 }
@@ -203,18 +214,21 @@ export class Timeline {
             const retained = this.retained.get(end) ?? new Map<string, Set<string>>();
             this.retained.set(end, retained);
             const historical = slot.relation!.stereotype === 'historicalDependence';
+            // A situation and a process enter these relations with their origin, an event with its completion.
+            const atOrigin = historical || ['presence', 'bringingAbout', 'triggering'].includes(slot.relation!.stereotype!)
+                && !classifiesOnly(this.schema.classes.get(end.owner)!, 'events');
             for (const [owner, others] of end.data) {
                 if (this.observed.has(owner)) {
                     for (const other of others) if (!retained.get(owner)?.has(other)) {
-                        fail(at, 'late-settled-link', `${owner} cannot acquire ${other} after ${historical ? 'its origin' : 'completion'}.`);
+                        fail(at, 'late-settled-link', `${owner} cannot acquire ${other} after ${atOrigin ? 'its origin' : 'completion'}.`);
                     }
                     continue;
                 }
-                if (!population.has(owner, end.owner) || (!historical && !this.current.settled.has(owner))) {
-                    fail(at, 'unsettled-endpoint', `Expected ${owner} to be ${historical ? 'a newly present' : 'a completed'} ${end.owner}.`);
+                if (!population.has(owner, end.owner) || (!atOrigin && !this.current.settled.has(owner))) {
+                    fail(at, 'unsettled-endpoint', `Expected ${owner} to be ${atOrigin ? 'a newly present' : 'a completed'} ${end.owner}.`);
                 }
                 const allowed = this.qualified(slot, owner, population);
-                for (const other of others) if (!allowed.has(other)) {
+                for (const other of others) if (end.kind === 'entity' && !allowed.has(other)) {
                     fail(at, 'missing-endpoint-evidence', `No evidence for ${other} as ${end.target} ${historical ? 'before' : 'at'} ${owner}.`);
                 }
                 retained.set(owner, others);
@@ -229,13 +243,17 @@ export class Timeline {
         }
     }
 
+    private supports(population: Population, x: string, end: Slot): boolean {
+        return end.kind !== 'entity' || population.has(x, end.target);
+    }
+
     // Two growing ends still allow a new link between old partners.
     // Compare only changed pairs, including those under mixed classifiers.
     private checkOrdinaryPairs(slot: Slot, population: Population, at: Location): void {
         const before = this.previousPairs.get(slot);
         const prior = this.past[this.position - 1];
         if (before && prior) {
-            const eligible = (id: string, type: string) => this.current.immutable.has(id)
+            const eligible = (id: string, type: string) => !this.schema.classes.has(type) || this.current.immutable.has(id)
                 && this.frames[this.position - 1].immutable.has(id)
                 && prior.get(id)?.has(type) && population.has(id, type);
             for (const [from, to] of [[before, slot.data], [slot.data, before]]) {
@@ -279,7 +297,7 @@ export class Timeline {
             if (!slot.constant && !slot.addOnly) continue;
             const previous = this.previousValues.get(slot);
             const next = new Map<string, readonly string[]>();
-            for (const owner of population.instances(slot.owner)) {
+            for (const owner of this.schema.isDatatype(slot.owner) && slot.relation ? slot.data.keys() : population.instances(slot.owner)) {
                 if (this.pending(slot, owner)) continue;
                 const current = slot.read(owner);
                 const values = population.sequences.get(slot)?.get(owner) ?? [...current];

@@ -49,7 +49,8 @@ ask whether to delete it, and a build waits for the answer.
   ahead. Unbounded lookahead would read a whole formula before choosing
   a rule, and then report a mistake in it at its start.
 - `src/parser/axiom-token-builder.ts` tells a closure such as `parent+`
-  from a union by its spacing.
+  from a union by its spacing. It also tells the text of a value, as in
+  `CPF "529.982.247-25"`, from a string that begins the next fact.
 - `src/state/parse.ts` turns a syntax error into advice. For a list of all
   of them it blanks the statement at fault and parses the rest again.
   `src/state/recovery.ts` tells the statements apart by their first words

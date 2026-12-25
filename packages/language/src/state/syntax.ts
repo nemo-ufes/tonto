@@ -64,6 +64,8 @@ export interface Expression {
     /** What a quantifier or a comprehension ranges over. */
     domains?: Domain[];
     parameters?: Parameter[];
+    /** The attributes that a value of a datatype gets from the arguments. Without them, its one argument is a text. */
+    attributes?: Name[];
 }
 
 export type Name = Location & { text: string };
@@ -117,11 +119,24 @@ export interface Constraint {
     members: Name[];
 }
 
+/** What to say of a `+` or `*` that repeats a step where another operand follows. */
+export const attached = (closure: string, step: string) => `"${closure}" is attached to "${step}" and repeats it. ` +
+    'If it should join two operands, put a space on each side of it.';
+
+/** A value as a fact writes it, and one of a datatype with its attributes or its text. */
+export type Ground = string | Datum;
+export interface Datum {
+    /** Left out by a simulator, whose values are those of the declared datatype. */
+    datatype?: Name;
+    text?: string;
+    attributes?: { name: Name; values: Ground[]; terms?: Location[]; sequence?: boolean }[];
+}
+
 /** Its terms are an entity and a type, the ends of a pair, or an entity, its member and the values. */
 export type Fact = { at: Location; terms?: Location[] } & (
     | { kind: 'membership'; entity: string; type: string }
-    | { kind: 'pair'; name: string; left: string; right: string }
-    | { kind: 'slot'; entity: string; member: string; values: string[]; exact: boolean; sequence?: boolean }
+    | { kind: 'pair'; name: string; left: Ground; right: Ground }
+    | { kind: 'slot'; entity: string; member: string; values: Ground[]; exact: boolean; sequence?: boolean }
 );
 
 export interface Input {

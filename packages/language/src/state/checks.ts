@@ -128,8 +128,9 @@ export class Checks {
                 this.checkComparison(member.forward, grounds, at, seen);
                 continue;
             }
-            const allowed = member?.relation ? member.relation.stereotype === 'characterization' && isGround(lineage.get(member.forward.owner)!)
-                : member ? isGround(lineage.get(member.owner)!) : types.length && types.every(isGround);
+            const allowed = member?.relation && member.kind === 'entity' ? member.relation.stereotype === 'characterization' && isGround(lineage.get(member.forward.owner)!)
+                // What a value consists of comes with the attribute that has it.
+                : member ? !lineage.has(member.owner) || isGround(lineage.get(member.owner)!) : types.length && types.every(isGround);
             if (!allowed) this.error(seen.size > 1 ? at! : read.at, 'comparative-reads-beyond-ground',
                 `${slot.relation!.name ?? slot.name} compares by ${list(grounds)}, but its definition reads ${read.label}.`);
         }

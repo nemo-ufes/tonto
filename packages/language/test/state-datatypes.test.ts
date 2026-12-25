@@ -144,8 +144,8 @@ describe('dates and times (relational-extension §5.4)', () => {
 describe('datatypes', () => {
     test('a datatype has the values of the built-in one it specializes', async () => {
         expect(await ask('Ana.mail', '"a@x.org" in Ana.mail')).toEqual(['{"a@x.org", "a@y.org"}', 'true']);
-        const structured = await run({ ontology: ontology.replace('mail: Email', 'home: Address [0..1]\n    mail: Email') });
-        expect(structured.diagnostics).toMatchObject([{ code: 'unsupported-datatype', source: 'ontology', line: 10 }]);
+        const { diagnostics } = await run({ state: state.replace('mail = {"a@x.org", "a@y.org"}', 'mail = Email "a@x.org"') });
+        expect(diagnostics).toMatchObject([{ code: 'expression-type-mismatch', message: 'A value of Email is a string, and is written as one, without the name Email.' }]);
     });
 
     test('only the values of an expression can be bound', async () => {
@@ -158,7 +158,7 @@ describe('datatypes', () => {
     test('a relation to a datatype takes no predicate', async () => {
         const relation = ontology + 'relation Person [*] -- exceedsAge -- [*] number\n';
         expect(await code({ ontology: relation + 'exceedsAge(p, n) iff some p.loans' })).toEqual(['relation-definition-over-datatype']);
-        expect(await code({ ontology: relation })).toEqual(['unsupported-relation']);
+        expect(await code({ ontology: relation })).toEqual([]);
     });
 
     test('the former flag "derived" is reported', async () => {

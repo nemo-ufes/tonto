@@ -1,6 +1,6 @@
 import { findCycle } from '../utils/relation-graph.js';
 import { checkOrders, Identity } from './identity.js';
-import { attempt, fail, type Fact, type Location, type StateDiagnostic } from './syntax.js';
+import { attempt, fail, type Fact, type Ground, type Location, type StateDiagnostic } from './syntax.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
 
@@ -50,7 +50,9 @@ export class Population {
                 if (fact.kind === 'membership') this.classify(fact.at, fact.entity, fact.type, undefined, fact.terms);
                 if (fact.kind === 'pair') {
                     const slot = schema.association(fact.at, fact.name);
-                    this.supply(fact.at, slot, fact.left, [fact.right], false, fact.terms);
+                    const [left, right] = [[slot.inverse!, fact.left], [slot, fact.right]].map(([side, value], i) =>
+                        schema.value(fact.terms?.[i] ?? fact.at, `the ${i ? 'second' : 'first'} argument of ${fact.name}`, side as Slot, value as Ground));
+                    this.supply(fact.at, slot, left, [right], false, fact.terms);
                 }
             });
             if (!known && fact.kind === 'membership') unclassified.add(fact.entity);
@@ -77,7 +79,7 @@ export class Population {
                 for (const claim of this.memberships) if (claim.entity === f.entity) types.add(claim.type);
                 if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return false;
                 const slot = schema.member(member ?? f.at, types, f.member);
-                const values = f.values.map((v, i) => schema.value(terms[i] ?? f.at, f.entity, slot, v));
+                const values = f.values.map((v, i) => schema.value(terms[i] ?? f.at, `${f.entity}.${slot.name}`, slot, v));
                 if (history && (slot.relation || (f.at.source.startsWith('axioms') && !slot.constant))) {
                     fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
                 }
@@ -106,7 +108,10 @@ export class Population {
         return this.types.get(entity)?.has(type) ?? false;
     }
 
+    /** The literals of an enumeration exist in every state. The values of a datatype cannot be listed. */
     instances(type: string): string[] {
+        const literals = this.schema.enumerations.get(type);
+        if (literals) return literals.map(l => `${type}.${l}`);
         return [...this.types.keys()].filter(e => this.has(e, type));
     }
 
@@ -164,15 +169,16 @@ export class Population {
     }
 
     private supply(at: Location, slot: Slot, subject: string, values: string[], exact: boolean, terms: Location[] = []): void {
-        this.schema.entity(terms[0] ?? at, subject);
+        const isEntity = !slot.relation || slot.inverse!.kind === 'entity';
+        if (isEntity) this.schema.entity(terms[0] ?? at, subject);
         const stereotype = slot.relation?.stereotype;
         const computed = slot.defined;
         for (const [i, value] of values.entries()) {
             if (slot.relation) {
-                this.schema.entity(terms[i + 1] ?? at, value);
+                if (slot.kind === 'entity') this.schema.entity(terms[i + 1] ?? at, value);
                 const endpoint = `${subject}.${slot.name ?? slot.relation.name ?? slot.target} = ${value}`;
-                this.include(at, subject, slot.owner, endpoint);
-                this.include(at, value, slot.target, endpoint);
+                if (isEntity) this.include(at, subject, slot.owner, endpoint);
+                if (slot.kind === 'entity') this.include(at, value, slot.target, endpoint);
                 if (stereotype === 'instantiation') {
                     const forward = slot === slot.forward;
                     this.classify(at, forward ? subject : value, forward ? value : subject, endpoint);
@@ -182,6 +188,11 @@ export class Population {
             if (!computed) slot.link(subject, value);
         }
         if (exact || computed) this.claims.push({ at, slot, subject, expected: new Set(values), exact });
+    }
+
+    /** A value is declared nowhere in the state, so what is wrong with its links is said of their relation. */
+    private placeOf(x: string, { relation }: Slot): Location {
+        return this.schema.locations.get(x) ?? this.schema.vocabulary.location(relation!);
     }
 
     check(): StateDiagnostic[] {
@@ -267,7 +278,7 @@ export class Population {
             for (const specific of general.specifics) {
                 for (const [x, ys] of specific.data) {
                     for (const y of ys) if (!general.read(x).has(y)) {
-                        fail(this.schema.locations.get(x)!, 'subsets-violated',
+                        fail(this.placeOf(x, general), 'subsets-violated',
                             `${general.relation!.name ?? general.name} must include (${x}, ${y}).`);
                     }
                 }
@@ -279,19 +290,21 @@ export class Population {
             for (const [x, ys] of group.general.data) for (const y of ys) {
                 const count = group.specifics.filter(s => s.read(x).has(y)).length;
                 if (group.complete && !count) {
-                    fail(this.schema.locations.get(x)!, 'coverage-violated',
+                    fail(this.placeOf(x, group.general), 'coverage-violated',
                         `${group.name} is complete. No specific relates (${x}, ${y}).`);
                 }
                 if (group.disjoint && count > 1) {
-                    fail(this.schema.locations.get(x)!, 'disjointness-violated',
+                    fail(this.placeOf(x, group.general), 'disjointness-violated',
                         `${group.name} is disjoint. ${count} specifics relate (${x}, ${y}).`);
                 }
             }
         }
         for (const slot of this.schema.slots) {
-            for (const entity of this.instances(slot.owner)) {
+            // There is always one more value of a datatype, so only those in use are counted for.
+            const owners = !this.schema.isDatatype(slot.owner) ? this.instances(slot.owner) : slot.relation ? slot.data.keys() : [];
+            for (const entity of owners) {
                 const set = slot.read(entity);
-                const at = this.schema.locations.get(entity)!;
+                const at = this.placeOf(entity, slot);
                 if (slot.redefines) {
                     const general = slot.redefines.read(entity);
                     if (general.size !== set.size || [...set].some(y => !general.has(y))) {

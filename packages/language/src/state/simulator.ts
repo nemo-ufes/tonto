@@ -1,11 +1,11 @@
-import { isClassDeclaration, type ClassDeclaration } from '../generated/ast.js';
+import { isClassDeclaration, type RelationEndTarget } from '../generated/ast.js';
 import type { Vocabulary } from './link.js';
 import { ownerOf } from '../publication/workspace.js';
 import { fromNumber } from './numbers.js';
 import { classifiesOnly } from '../utils/nature-reasoning.js';
 import type { Schema, Slot } from './schema.js';
 import { parseInput } from './parse.js';
-import { fail, identifier, type Fact, type Input, type Location } from './syntax.js';
+import { fail, identifier, type Fact, type Ground, type Input, type Location } from './syntax.js';
 
 // The projection of a simulator play-out needed here. Step admission and
 // the reconstruction of occurrences belong to the simulator.
@@ -25,7 +25,8 @@ export interface SimulationHistory {
     states: readonly {
         individuals: Record<string, Entry & { nature: string; status: string }>;
         types: Record<string, Entry & { declared: boolean; stereotype?: string }>;
-        links: readonly { relation: string; source: string; target: string; status: string }[];
+        /** An end is an ID, unless it takes a value. */
+        links: readonly { relation: string; source: unknown; target: unknown; status: string }[];
     }[];
 }
 
@@ -58,8 +59,9 @@ function local(at: Location, ontology: string, id: string): string {
     return id.slice(prefix.length);
 }
 
-function simulatorId(type: ClassDeclaration): string {
-    return `${ownerOf(type)!.name}::${type.name}`;
+/** A built-in datatype belongs to no ontology. */
+function simulatorId(type: RelationEndTarget): string {
+    return `${ownerOf(type)?.name ?? 'tonto'}::${type.name}`;
 }
 
 function parentsOf(history: SimulationHistory, i: number, ontology: string, id: string, names: Map<string, string>): string[] {
@@ -104,20 +106,26 @@ export function historyDeclarations(vocabulary: Vocabulary, history: SimulationH
     return parseInput('state', `state History of ${ontology} {\n${[...headers.values()].join('\n')}\n}`, 'state', vocabulary.qualifications);
 }
 
-function literal(at: Location, value: unknown): string {
+/** An object gives the attributes of a value. Its datatype is the one declared where it is used. */
+function literal(at: Location, value: unknown): Ground {
+    if (record(value)) {
+        return { attributes: Object.entries(value as object).map(([name, v]) => ({ name: { ...at, text: name }, values: several(at, v) })) };
+    }
     if (typeof value === 'number' && Number.isFinite(value)) return fromNumber(value);
     if (typeof value === 'string' || typeof value === 'boolean') {
         return JSON.stringify(value);
     }
-    fail(at, 'unsupported-value', 'Expected a string, number or boolean.');
+    fail(at, 'unsupported-value', 'Expected a string, a number, a boolean or an object with the attributes of a value.');
 }
+
+const several = (at: Location, value: unknown): Ground[] => (Array.isArray(value) ? value : [value]).map(v => literal(at, v));
 
 // Resolve simulator IDs once. A name can be in scope even before its first
 // appearance, but the occurrence supplies no ordinary facts until settlement.
 export function readFrames(schema: Schema, ontology: string, history: SimulationHistory,
     ends: Map<Slot, Slot>, known: Map<string, Set<string>>): Frame[] {
     const relations = new Map<string, Slot>();
-    const qualify = (name: string) => simulatorId(schema.classes.get(name)!);
+    const qualify = (name: string) => simulatorId(schema.declarationOf(name));
     for (const [r, slot] of schema.orientations) {
         const key = `rel:${qualify(slot.owner)}->${qualify(slot.target)}:${r.stereotype ?? ''}:${r.name ?? ''}`;
         if (relations.has(key)) fail(location(0), 'ambiguous-relation', `Cannot distinguish simulator links for ${key}.`);
@@ -164,8 +172,7 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
             if (frame.occurring.has(entity)) return;
             frame.present.add(entity);
             for (const [member, value] of Object.entries(entry.values)) {
-                const values = (Array.isArray(value) ? value : [value]).map(v => literal(at, v));
-                frame.facts.push({ kind: 'slot', entity, member, values, exact: true, sequence: true, at });
+                frame.facts.push({ kind: 'slot', entity, member, values: several(at, value), exact: true, sequence: true, at });
             }
         };
         for (const [id, entry] of Object.entries(state.individuals)) {
@@ -197,16 +204,18 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
         }
         for (const link of state.links) {
             const orientation = relations.get(link?.relation) ?? fail(at, 'unknown-relation', `Unknown relation ${link?.relation}.`);
-            if (typeof link.source !== 'string' || typeof link.target !== 'string' ||
-                !['present', 'occurring', 'settled', 'timeless'].includes(link.status)) fail(at, 'invalid-history', 'Invalid link.');
             const slot = orientation.forward;
-            const from = names.get(link.source) ?? link.source, to = names.get(link.target) ?? link.target;
+            // An individual or a type is given by its ID, and a value as an attribute has it.
+            const end = (side: Slot, given: unknown): string => side.kind !== 'entity' ? schema.value(at, `a link of ${link.relation}`, side, literal(at, given))
+                : typeof given === 'string' ? names.get(given) ?? given : fail(at, 'invalid-history', 'Invalid link.');
+            const [from, to] = [end(orientation.inverse!, link.source), end(orientation, link.target)];
+            if (!['present', 'occurring', 'settled', 'timeless'].includes(link.status)) fail(at, 'invalid-history', 'Invalid link.');
             const [source, target] = orientation === slot ? [from, to] : [to, from];
             // A simulator may retain an ordinary past link as evidence.
             // Only relations with a settlement rule keep it in the extension.
             if (link.status === 'occurring') continue;
             if (link.status === 'settled' && !ends.has(slot) &&
-                [source, target].some(id => !frame.present.has(id) && !schema.classes.has(id))) continue;
+                ([[source, slot.inverse!], [target, slot]] as const).some(([id, side]) => side.kind === 'entity' && !frame.present.has(id) && !schema.classes.has(id))) continue;
             frame.links.push({ slot, source, target });
         }
         return frame;

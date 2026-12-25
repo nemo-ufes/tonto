@@ -71,8 +71,10 @@ export class AxiomParserErrorMessageProvider extends LangiumParserErrorMessagePr
 function expectingAny(expected: TokenType[], actual: IToken | undefined): string {
     const names = new Set(expected.filter(token => token).map(token => token.name));
     names.delete('CLOSURE');
+    names.delete('TEXT');
     if (names.size === 1 && names.has('EOF')) return `Unexpected ${found(actual)}.`;
-    if (names.has('(') && names.has('{') && names.has('ID')) return `Expecting an expression but found ${found(actual)}.`;
+    // Nothing but an expression begins with a count.
+    if (names.has('#') && names.has('ID')) return `Expecting an expression but found ${found(actual)}.`;
     // Where a name fits, the words of the language fit as names.
     const words = names.has('ID') ? [...names].filter(name => !/^[a-z]/i.test(name) || name in TERMINALS) : [...names];
     return oneOf(words.map(name => TERMINALS[name] ?? `'${name}'`), actual);

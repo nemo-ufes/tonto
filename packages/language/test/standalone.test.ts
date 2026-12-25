@@ -216,6 +216,38 @@ phase RedBicycle specializes Bicycle` });
         expect(symbols(source, '§').map(s => s.label)).toEqual(expect.arrayContaining(['individual', 'instanceOf']));
     });
 
+    test('the attributes of a value, and the literals of an enumeration', async () => {
+        const ws = await workspace({ 'town.tonto': `ontology town
+enum Color { red, green }
+datatype Address { street: const string city: const string }
+datatype ForeignAddress specializes Address { country: const string }
+kind Person { home: Address name: string }
+relation Person (fans) [*] -- likes -- [*] (favorites) Color
+relation Person (residents) [*] -- livesAt -- [*] (addresses) Address` });
+        const names = (body: string, source = 'file:///example/a.axioms') => {
+            const text = (source.endsWith('.state') ? 'state S of town { ' : 'axioms a of town\n') + body;
+            return standaloneSymbols(ws, { document: { source, text: text.replace('§', '') }, offset: text.indexOf('§') });
+        };
+        const labels = (body: string, source?: string) => names(body, source).map(s => s.label);
+        const members = ['street', 'city', 'country', 'residents', 'home', 'name', 'fans', 'favorites', 'addresses'];
+        const offered = (body: string, source?: string) => labels(body, source).filter(l => members.includes(l)).sort();
+        expect(labels('context Person { invariant: home.§')).toEqual(['street', 'city', 'residents']);
+        expect(labels('context Person { invariant: some home.city.§')).toEqual([]);
+        expect(labels('invariant: all p: Person | some p.favorites.§')).toEqual(['fans']);
+        expect(labels('invariant: some Color.§')).toEqual(['red', 'green']);
+        // The values of a datatype cannot be listed, so it has no "instances".
+        expect(labels('invariant: some Address.§')).toEqual([]);
+        // What is related to a value is no part of it.
+        for (const body of ['invariant: some Address { § }', 'invariant: some Address { street = "x" §', 'individual x instanceOf Person { home = Address { § } }']) {
+            expect(offered(body), body).toEqual(['city', 'street']);
+        }
+        expect(offered('x.home = ForeignAddress { § } }', state)).toEqual(['city', 'country', 'street']);
+        expect(offered('individual x instanceOf Person { home = Address { city = "x" } § } }', state)).toEqual(['addresses', 'favorites', 'home', 'name']);
+        // The value of an attribute is an expression about the context.
+        expect(offered('context Person { invariant: some Address { city = § } }')).toEqual(['addresses', 'favorites', 'home', 'name']);
+        expect(names('invariant: §').filter(s => ['Address', 'Color.red'].includes(s.label)).map(s => [s.detail, s.location?.line])).toEqual([['Color.red', 1], ['datatype Address', 2]]);
+    });
+
     test('an incomplete buffer never throws during completion', async () => {
         const symbols = await editor();
         const sample = 'context Employee { let jobs = employers invariant: all co in jobs | some co.staff.name }';

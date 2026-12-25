@@ -89,7 +89,7 @@ export class Expander {
         if (op === 'atom' && env.receiver) {
             const { value, type } = env.receiver;
             if (name === 'self') return value;
-            const lineage = this.schema.lineage.get(type)!;
+            const lineage = this.schema.lineageOf(type);
             if (navigation.includes(name!) || this.schema.slots.some(s => s.name === name && lineage.has(s.owner))) {
                 return { at, op: '.', name, args: [value] };
             }

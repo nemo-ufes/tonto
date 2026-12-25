@@ -260,12 +260,17 @@ still applies when a person dies.
 termination, change and manifestation pairs and the parts of the whole
 event. Check qualification from the relevant evidence. Historical
 dependence is fixed at the dependent's origin, or at completion for an
-event, and survives the loss of either endpoint.
+event, and survives the loss of either endpoint. What constitutes an event
+and the situation that triggered it are fixed at the event's completion.
+What is present in a situation, and the event that brought the situation
+about, are fixed when the situation begins to obtain.
 
 **Reason.** Removing Mary from her birth after she dies would leave
 the birth with no person. Requiring both endpoints to be present would
 also rule out dependence on a parent who died before the child was born.
-Compare the simulator's D3, D12, A9 and A11–A13.
+Compare the simulator's D3, D12, A9 and A11–A13. A situation is
+individuated by what is present in it. If a drought in another region
+could join a drought that already obtains, there would be another drought.
 
 **Consequence.** The whole settles its own links. A completed leg
 attributed to an occurring relay awaits that relay's completion for

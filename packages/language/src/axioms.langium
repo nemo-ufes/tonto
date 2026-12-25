@@ -72,8 +72,8 @@ Statement returns Statement:
   | DottedName (
         {TypeDefinition.target=current} 'iff' condition=Expression
       | {ValueFact.slot=current} '=' ExactValue
-      | {MemberFact.value=current} 'in' slot=DottedName
-      | {Claim.predicate=current} '(' arguments+=DottedName (',' arguments+=DottedName)? ')' (
+      | {MemberFact.value=current} Content? 'in' slot=DottedName
+      | {Claim.predicate=current} '(' arguments+=GroundValue (',' arguments+=GroundValue)? ')' (
             {RelationDefinition.head=current} 'iff' condition=Expression
           | {ParameterizedEquation.head=current} '=' value=Expression
         )?

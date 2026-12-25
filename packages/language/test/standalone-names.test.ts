@@ -169,6 +169,40 @@ context Loan {
     });
 });
 
+describe('the names in the values of a datatype', () => {
+    const values = {
+        'town.tonto': `ontology town
+/// Where something is.
+datatype Address { street: const string city: const string }
+datatype ForeignAddress specializes Address
+datatype CPF
+kind Person { cpf: CPF home: Address }
+relation Person (residents) [*] -- livesAt -- [*] (homes) Address`,
+        'a.axioms': `axioms a of town
+let capital = Address { street = "Main" city = "Rome" }
+context Person { invariant: home.city != "Oslo" or home = capital }`,
+        'S.state': `state S of town {
+    individual Ana instanceOf Person { cpf = CPF "1" home = ForeignAddress { city = "Oslo" street = "x" } }
+    livesAt(Ana, Address { street = "y" city = "Bari" })
+}`
+    };
+
+    test('are references to the datatype and to its attributes', async () => {
+        const { meaning, references } = await editor(values, { town: ['a.axioms'] });
+        expect(await meaning('S.state', '= §ForeignAddress')).toEqual(['datatype ForeignAddress at town.tonto:4:10']);
+        expect(await meaning('S.state', '{ §city')).toEqual(['Address.city: string at town.tonto:3:41']);
+        expect(await references('S.state', '= §CPF')).toEqual(['S.state:2:46', 'town.tonto:5:10', 'town.tonto:6:20']);
+        expect(await references('a.axioms', 'home.§city')).toEqual(['S.state:2:78', 'S.state:3:41', 'a.axioms:2:41', 'a.axioms:3:34', 'town.tonto:3:41']);
+    });
+
+    test('and are renamed with them', async () => {
+        const { rename } = await editor(values, { town: ['a.axioms'] });
+        const renamed = (from: RegExp, to: string) => Object.fromEntries(Object.entries(values).map(([name, text]) => [name, text.replace(from, to)]));
+        expect(await rename('S.state', '{ §city', 'town')).toEqual(renamed(/\bcity\b/g, 'town'));
+        expect(await rename('town.tonto', 'datatype §Address', 'Place')).toEqual(renamed(/\bAddress\b/g, 'Place'));
+    });
+});
+
 describe('renaming in axioms and states', () => {
     test('a declaration of the ontology, from either side', async () => {
         const { rename } = await editor(files, selected);

@@ -16,14 +16,14 @@ function split(expr: Expression, op: string): Expression[] {
 // Compare the same test on the candidate, independent of local binder
 // spellings. The expansion has already resolved parameters and implicit self.
 function shape(expr: Expression, bound = new Map<string, number>()): unknown {
-    const { op, name, closure, args, domains } = expr;
+    const { op, name, closure, args, domains, attributes } = expr;
     const names = new Map(bound);
     const ranges = domains?.map(d => {
         const range = d.type ?? shape(d.values!, names);
         for (const n of d.names) names.set(n.text, names.size);
         return [d.names.length, range];
     });
-    return [op, op === '.' ? name : bound.get(name!) ?? name, closure, ranges, args.map(a => shape(a, names))];
+    return [op, op === '.' ? name : bound.get(name!) ?? name, closure, attributes?.map(a => a.text), ranges, args.map(a => shape(a, names))];
 }
 
 export interface EndpointPlan {
@@ -156,7 +156,7 @@ class Proof extends Expander {
                 if (!steps.length || !named(root, source.name!)) break;
                 let type = owner;
                 for (const step of steps) {
-                    const slot = this.schema.member(step.at, this.schema.lineage.get(type)!, step.name!);
+                    const slot = this.schema.member(step.at, this.schema.lineageOf(type), step.name!);
                     if (!slot.relation) break;
                     if (step === path) {
                         if (slot.defined && slot.target === this.role.name) paths.push(this.via(slot, stack, step.args[0]));

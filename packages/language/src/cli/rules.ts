@@ -393,7 +393,7 @@ const CASES: ReadonlyArray<readonly [string, string, string, Exclude<RuleCase['m
  'kind Engine\nkind Car { @componenthood [1] <>-- [1] Engine }'],
 ['characterization-cycle', 'Relations', 'Inherence is irreflexive and asymmetric (UFO t28, t29).',
  'intrinsicMode Skill { @characterization [1] -- [1] Dedication }\nintrinsicMode Dedication { @characterization [1] -- [1] Skill }'],
-['constitution-cycle', 'Relations', 'Constitution is asymmetric (UFO a61).',
+['constitution-cycle', 'Relations', 'Constitution is asymmetric (UFO a61). In a state, the constitutions of its individuals form no cycle either.',
  'kind Statue { @constitution [1] -- [1] Clay }\nkind Clay { @constitution [1] -- [1] Statue }'],
 ['moment-with-two-bearers', 'Relations', 'A moment inheres in exactly one individual (UFO a67, non-migration).',
  'kind Person\nkind Vehicle\nquality Weight {\n@characterization [0..*] -- [1] Person\n@characterization [0..*] -- [1] Vehicle\n}'],

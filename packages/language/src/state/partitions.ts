@@ -234,7 +234,7 @@ export class Partitions {
             },
             literal: (at, type, name) => {
                 const value = schema.qualified(at, type, name);
-                return value === undefined ? undefined : constant(schema.scalar(type)!, value);
+                return value === undefined ? undefined : constant(schema.kindOfType(type), value);
             },
             navigate: (at, subject, name) => {
                 if (subject.path !== 'self') undecided();
@@ -242,9 +242,12 @@ export class Partitions {
             },
             extension: (_, type) => {
                 const literals = schema.enumerations.get(type) ?? undecided();
-                return { ...values(schema.scalar(type)!, literals.map(l => `${type}.${l}`)), constant: true };
+                return { ...values(schema.kindOfType(type), literals.map(l => `${type}.${l}`)), constant: true };
             },
             bind: (_, name, value) => 'items' in value ? this.scope(general, witness, new Map([...bindings, [name, value]])) : undecided(),
+            kindOfType: name => schema.kindOfType(name),
+            sides: name => schema.sides(name),
+            datatype: undecided,
             predicate: undecided,
             checkLevel: undecided,
             incompatibility: (left, right, named) => schema.incompatibility(left, right, named),

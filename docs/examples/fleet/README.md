@@ -329,11 +329,13 @@ tools read the `.tonto` files alone.
   counts, comparisons and defaults with `else`. Combine formulas with
   `not`, `and`, `or`, `implies` and `iff`. Attributes support `number`,
   `string`, `boolean`, `date`, `time`, `datetime`, enumerations and
-  datatypes that specialize one of these. Write `date "2026-02-28"` for a
+  datatypes. Write `date "2026-02-28"` for a
   date, and `electric` or `Powertrain.electric` for a literal. A datetime
   with an offset from UTC cannot be ordered against one without it.
-  Datatypes with attributes, and associations to a datatype, are not
-  supported. Use `+`, `-`, `*`, `/` and unary minus on
+  Write a value of a datatype with its attributes, as in
+  `Address { street = "Rua Sete" city = "Vitória" }`, or with a text if it
+  declares none, as in `CPF "529.982.247-25"`. Relations can end in a
+  datatype or an enumeration. Use `+`, `-`, `*`, `/` and unary minus on
   single numbers. Write spaces around `-` and `/` between names.
   Both characters can occur inside an identifier.
 - Quantify with `all`, `some`, `no` and `one`, over a type as in

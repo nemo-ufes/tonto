@@ -3,7 +3,7 @@ import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { hasImmutableInstances } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { atom, Expander, isFresh, mentions, named } from './expand.js';
-import { classesOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
+import { classesOf, enumerationOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
 import { navigation, type Schema, type Slot } from './schema.js';
 import { StateError, type Definition, type Expression, type Location } from './syntax.js';
 
@@ -83,6 +83,7 @@ export class Analysis {
     private readonly bodies = new Map<Definition, { body: Expression; names: Expression[] }>();
     private readonly changes = new Map<Slot | string, Reading>();
     private readonly equations = new Map<Slot, (Value & { reads: Read[] }) | undefined>();
+    private readonly predicates = new Map<Slot, { reads: Read[] } | undefined>();
     private readonly names: Scope;
 
     constructor(private readonly schema: Schema) {
@@ -92,7 +93,7 @@ export class Analysis {
         const unknown = (): never => { throw new Unknown(); };
         this.names = {
             path: name => isFresh(name) ? '?' + name : name, isBound: isFresh, local: () => undefined,
-            lineage: type => schema.lineage.get(type) ?? [], implied: () => [],
+            lineage: type => schema.lineageOf(type) ?? [], implied: () => [], kindOfType: name => schema.kindOfType(name), sides: name => schema.sides(name), datatype: unknown,
             identity: unknown, atom: unknown, declared: unknown, literal: unknown, hides: unknown, outranks: unknown, navigate: unknown, predicate: unknown,
             checkLevel: unknown, incompatibility: unknown, receiver: unknown, extension: unknown, guaranteed: unknown, typical: unknown, bind: unknown, define: unknown
         };
@@ -104,7 +105,7 @@ export class Analysis {
     }
 
     private refined(name: string, value: Value, facts: Facts = new Set()): Value {
-        const tested = classesOf(this.names.path(name), facts).map(t => this.schema.receiver(this.schema.lineage.get(t)!));
+        const tested = classesOf(this.names.path(name), facts).map(t => this.schema.receiverOf(t));
         return { ...value, types: tested.reduce((types, t) => intersection(types, [t]), value.types) };
     }
 
@@ -136,12 +137,18 @@ export class Analysis {
 
     /** What the predicate of a relation reads. */
     predicate(slot: Slot): { reads: Read[] } | undefined {
-        return this.attempt(() => {
-            const { body, variables } = this.participants(slot.forward);
+        const { forward } = slot;
+        if (this.predicates.has(forward)) return this.predicates.get(forward);
+        // As for an equation, one that reads itself is reported elsewhere.
+        this.predicates.set(forward, undefined);
+        const result = this.attempt(() => {
+            const { body, variables } = this.participants(forward);
             const context = { variables, reads: [] };
             this.formula(body, context);
             return context;
         });
+        this.predicates.set(forward, result);
+        return result;
     }
 
     /** The partners that a definition gives to one entity at the other end of a relation. */
@@ -163,6 +170,7 @@ export class Analysis {
 
     /** Whether the instances of a type can leave it. */
     membership(type: string): Reading {
+        if (!this.schema.classes.has(type)) return fixed;
         return this.remember(type, () => {
             const { stereotype } = this.schema.classes.get(type)!, def = this.schema.definitions.get(type);
             if (isRigid(stereotype)) return fixed;
@@ -220,13 +228,20 @@ export class Analysis {
 
     private participants(slot: Slot) {
         const { body, names } = this.expanded(slot.predicate!);
-        return { body, names, variables: new Map([[names[0].name!, this.entity(slot.owner)], [names[1].name!, this.entity(slot.target)]]) };
+        // Related to a value, an entity is the only one in the pair.
+        const own = slot.kind !== 'entity' || slot.inverse!.kind !== 'entity';
+        return { body, names, variables: new Map([slot.owner, slot.target].map((type, i) => [names[i].name!, { ...this.entity(type), own }])) };
+    }
+
+    /** Whether a member says something about other entities. An attribute and a relation to values do so only through a definition. */
+    private isRelational(slot: Slot): boolean {
+        if (slot.kind === 'entity' || slot.relation && slot.inverse!.kind !== 'entity') return true;
+        return slot.defined && (slot.relation ? this.predicate(slot) : this.equation(slot))?.reads.some(r => r.relational) !== false;
     }
 
     private entity(type: string): Value {
-        const types = this.schema.lineage.get(type);
-        if (!types) throw new Unknown();
-        return { ...one, ...fixed, kind: 'entity', types: [this.schema.receiver(types)], own: false };
+        if (!this.schema.lineageOf(type)) throw new Unknown();
+        return { ...one, ...fixed, kind: this.schema.kindOfType(type), types: [this.schema.receiverOf(type)], own: false };
     }
 
     private isFormula({ op }: Expression): boolean {
@@ -240,7 +255,7 @@ export class Analysis {
         if (name.startsWith(' end ')) return this.schema.slots[Number(name.slice(5))];
         const named = this.schema.slots.filter(s => s.name === name);
         const inherited = named.filter(s => types.some(r => r.types.has(s.owner)));
-        const narrower = named.filter(s => types.some(r => [...r.types].some(t => this.schema.lineage.get(s.owner)!.has(t))));
+        const narrower = named.filter(s => types.some(r => [...r.types].some(t => this.schema.lineageOf(s.owner).has(t))));
         const [slot, ...others] = inherited.length ? inherited : narrower.length ? narrower : named;
         if (!slot || others.length) throw new Unknown();
         return slot;
@@ -258,14 +273,15 @@ export class Analysis {
             return { ...one, ...fixed, kind, types: [types], own: false, named: name };
         }
         if (op === '.') {
-            if (args[0].op === 'atom' && !context.variables.has(args[0].name!) && this.schema.enumerations.has(args[0].name!)) return datum('empty');
+            if (args[0].op === 'atom' && !context.variables.has(args[0].name!) && this.schema.enumerations.has(args[0].name!)) return datum(enumerationOf(args[0].name!));
             return this.step(at, this.value(args[0], context), name!, context, expr.closure);
         }
         if (op === 'filter') {
             const source = this.value(args[0], context);
             return { ...source, ...worst(source, this.classify(at, name!, source, context)), lower: 0,
-                types: this.schema.lineage.has(name!) ? this.entity(name!).types : source.types };
+                types: this.schema.lineageOf(name!) ? this.entity(name!).types : source.types };
         }
+        if (op === 'datum') return this.datum(expr, context);
         if (op === 'comprehension') {
             const [{ type, names: [variable], values }] = expr.domains!;
             const { element, domain } = this.bind(type, values, at, context);
@@ -305,6 +321,17 @@ export class Analysis {
             lower: Math.max(left.lower, right.lower), upper: left.upper + right.upper };
     }
 
+    private datum({ at, name, attributes = [], args }: Expression, context: Context): Value {
+        const type = this.entity(name!), [{ types }] = type.types;
+        const readings = args.map((arg, i) => {
+            if (this.isFormula(arg)) return this.formula(arg, context);
+            const value = this.value(arg, context), field = this.schema.slots.find(s => s.name === attributes[i]?.text && types.has(s.owner));
+            if (field?.bounds.lower && !value.lower) type.lower = 0;
+            return still(value, at, 'the value changes with its attributes');
+        });
+        return { ...type, ...worst(...readings) };
+    }
+
     // `#items` is a divisor where there is always an item.
     private counts({ op, args }: Expression, _: Value, context: Context): boolean {
         return op === '#' && this.value(args[0], { ...context, reads: [] }).lower > 0;
@@ -320,12 +347,13 @@ export class Analysis {
         }
         const slot = this.member(source, name), change = this.changeOf(slot), label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
         const aspect = source.own && slot.relation?.stereotype === 'characterization' && slot !== slot.forward && this.isIntrinsic(slot.target);
-        const relational = !source.own || (slot.relation ? !aspect : !!slot.equation && this.equation(slot)?.reads.some(r => r.relational) !== false);
+        const relational = !source.own || !aspect && this.isRelational(slot);
         context.reads.push({ at, label, change: change.change, relational, slot });
         const lower = source.lower && this.schema.least(slot), upper = times(source.upper, slot.bounds.upper);
         return {
             ...worst(source, { change: change.change, because: { at, text: `${label} can ${change.change === Change.Growing ? 'grow' : 'change'}` } }),
-            kind: slot.kind, own: aspect, types: slot.relation ? this.entity(slot.target).types : [], known: source.known,
+            // The city of an address belongs to whatever has the address.
+            kind: slot.kind, own: aspect || source.own && slot.kind !== 'entity', types: [this.schema.receiverOf(slot.target)], known: source.known,
             lower: closure === '*' ? Math.max(source.lower && 1, lower) : lower, upper: closure ? Infinity : upper
         };
     }
@@ -364,8 +392,9 @@ export class Analysis {
     private bind(type: string | undefined, values: Expression | undefined, at: Location, context: Context): { domain: Value; element: Value } {
         let domain: Value;
         const literals = type && this.schema.enumerations.get(type);
-        if (literals) domain = { ...fixed, lower: literals.length, upper: literals.length, known: true, kind: this.schema.scalar(type)!, types: [], own: false };
+        if (literals) domain = { ...fixed, lower: literals.length, upper: literals.length, known: true, kind: this.schema.kindOfType(type), types: [], own: false };
         else if (type) {
+            if (!this.schema.classes.has(type)) throw new Unknown();
             // The type is looked up first, as nobody has checked its name yet.
             const instances = this.entity(type), { change } = this.extension(type);
             context.reads.push({ at, label: `${type}.instances`, change, relational: true, types: [this.schema.lineage.get(type)!] });
@@ -376,6 +405,7 @@ export class Analysis {
 
     private classify(at: Location, type: string, subject: Value, context: Context): Reading {
         const definition = this.schema.classes.get(type);
+        if (this.schema.isStructured(type)) return fixed;
         if (!definition) {
             // A variable that stands for a type says nothing about which one.
             context.reads.push({ at, label: 'types', change: Change.Mutable, relational: true });
@@ -421,7 +451,9 @@ export class Analysis {
                 const slot = this.schema.association(at, name!);
                 // The pairs of an entity whose partners are fixed are fixed.
                 const { change } = [slot, slot.inverse!].map(s => this.changeOf(s)).reduce((a, b) => b.change < a.change ? b : a);
-                context.reads.push({ at, label: name!, change, relational: true, slot });
+                const sides = [slot.inverse!, slot], relational = this.isRelational(sides.find(s => s.kind !== 'entity') ?? slot)
+                    || sides.some((s, i) => s.kind === 'entity' && !values[i].own);
+                context.reads.push({ at, label: name!, change, relational, slot });
                 return worst(...values, { change, because: { at, text: `${name} can change` } });
             }
             case 'in': {
@@ -455,7 +487,7 @@ export class Analysis {
         const own = branches.filter(b => b.redefines === end), used = own.length ? own : branches;
         const reading = worst(...used.map(b => this.changeOf(b)), ...used.map(b => {
             const { change } = this.membership(b.owner);
-            return { change, because: { at: this.schema.locations.get(b.owner)!, text: `membership in ${b.owner} can lapse` } };
+            return { change, because: { at: this.schema.placeOf(b.owner), text: `membership in ${b.owner} can lapse` } };
         }));
         const uppers = used.map(b => b.bounds.upper);
         return { ...reading, known: true, lower: own.length ? Math.min(...own.map(b => this.schema.least(b))) : 0,
@@ -464,27 +496,27 @@ export class Analysis {
 
     /** Count what a sequence of steps reaches from one instance of a type (relational-extension.md, 8.4.1). */
     private follow(start: string, hops: Hop[], tests: Reading[] = []): Partners {
-        let types = this.schema.lineage.get(start)!, lower = 1, upper = 1, reading: Reading = worst(...tests);
+        let types = this.schema.lineageOf(start), lower = 1, upper = 1, reading: Reading = worst(...tests);
         for (const hop of hops) {
             if ('type' in hop) {
                 if (types.has(hop.type)) continue;
                 // What is reached can turn out to be of another type.
                 lower = 0;
-                types = new Set([...types, ...this.schema.lineage.get(hop.type)!]);
+                types = new Set([...types, ...this.schema.lineageOf(hop.type)]);
                 reading = worst(reading, { change: this.membership(hop.type).change,
-                    because: { at: this.schema.locations.get(hop.type)!, text: `membership in ${hop.type} can lapse` } });
+                    because: { at: this.schema.placeOf(hop.type), text: `membership in ${hop.type} can lapse` } });
                 continue;
             }
             const { slot, closure } = hop, { change } = this.changeOf(slot);
             const label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
-            reading = worst(reading, { change, because: { at: this.schema.locations.get(slot.owner)!, text: `${label} can ${change === Change.Growing ? 'grow' : 'change'}` } });
+            reading = worst(reading, { change, because: { at: this.schema.placeOf(slot.owner), text: `${label} can ${change === Change.Growing ? 'grow' : 'change'}` } });
             // A minimum applies to the instances of the type that declares it.
             const before = lower;
             lower = lower && (types.has(slot.owner) ? this.schema.least(slot) : 0);
             // The start is among them, if there is one.
             if (closure === '*') lower = Math.max(before && 1, lower);
             upper = closure ? Infinity : times(upper, slot.bounds.upper);
-            types = this.schema.lineage.get(slot.target) ?? new Set();
+            types = this.schema.lineageOf(slot.target);
         }
         return { ...reading, lower: tests.length ? 0 : lower, upper, known: true };
     }
@@ -517,7 +549,8 @@ export class Analysis {
         // A set that depends on the partner says only whether that one is in it.
         if (body.op !== 'in' || !named(body.args[0], to) || mentions(body.args[1], to)) return undefined;
         const value = this.value(body.args[1], { variables: new Map(variables), reads: [] });
-        const typed = value.types.every(r => r.types.has(end.target));
+        // Every literal that fits here at all is one of the enumeration.
+        const typed = !['entity', 'data'].includes(end.kind) || value.types.every(r => r.types.has(end.target));
         return { change: value.change, because: value.because, known: value.known, upper: value.upper, lower: typed ? value.lower : 0 };
     }
 

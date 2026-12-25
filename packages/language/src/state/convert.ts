@@ -1,7 +1,7 @@
 import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { attempt, emptyInput, fail, type Auxiliary, type Definition, type Domain, type Expression, type Fact, type Helpers, type Input,
+import { attached, attempt, emptyInput, fail, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
     type Location, type Name, type Observer, type Parameter } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
 
@@ -19,7 +19,7 @@ interface Segment { text: string; qualifier: CstNode[]; node: CstNode }
 /** What is read as one operand, so that a default beside it has a single reading. */
 const isOperand = (node: ast.Expression) => ast.isGrouping(node) || ast.isNavigation(node) || ast.isFilteredPath(node) ||
     ast.isApplication(node) || ast.isNameReference(node) || ast.isSelfReference(node) || ast.isComprehension(node) || ast.isSetExpression(node) ||
-    ast.isStringLiteral(node) || ast.isNumberLiteral(node) || ast.isBooleanLiteral(node) || ast.isTemporalLiteral(node);
+    ast.isTextValue(node) || ast.isStructuredValue(node) || ast.isStringLiteral(node) || ast.isNumberLiteral(node) || ast.isBooleanLiteral(node) || ast.isTemporalLiteral(node);
 
 /**
  * Turns the parsed document into what the evaluator reads. The grammar admits
@@ -140,6 +140,7 @@ export class Converter {
             return { at: step, op: 'filter', name: text, args: [this.expression(node.receiver)] };
         }
         if (ast.isApplication(node)) return this.application(node);
+        if (ast.isTextValue(node) || ast.isStructuredValue(node)) return this.datum(node);
         if (ast.isNavigation(node) || ast.isNameReference(node)) return this.path(node);
         if (ast.isSelfReference(node)) {
             const self: Expression = { at, op: 'atom', name: 'self', args: [] };
@@ -188,6 +189,23 @@ export class Converter {
         }
         const segments = this.qualify(callee.segments);
         return { at: this.place(segments), op: 'predicate', name: segments.map(s => s.text).join('.'), args: node.arguments.map(a => this.expression(a)) };
+    }
+
+    private datum(node: ast.TextValue | ast.StructuredValue): Expression {
+        const datatype = this.leading(node.datatype);
+        const content = ast.isTextValue(node) ? this.property(node, 'text') : this.keyword(node, '{');
+        if (datatype?.closure) fail(content, 'syntax-error', attached(datatype.closure, datatype.segments.at(-1)!.text));
+        if (!datatype) fail(content, 'syntax-error', 'Only the name of a datatype takes a text or attributes, as in "Address { city = … }".');
+        const segments = this.qualify(datatype.segments), at = this.place(segments), name = segments.map(s => s.text).join('.');
+        if (ast.isTextValue(node)) return { at, op: 'datum', name, args: [{ at: content, op: 'atom', name: JSON.stringify(node.text), args: [] }] };
+        return { at, op: 'datum', name, attributes: this.attributes(node.attributes), args: node.attributes.map(a => this.expression(a.value)) };
+    }
+
+    private attributes(nodes: (ast.AttributeValue | ast.GroundAttribute)[]): Name[] {
+        const names = nodes.map(a => this.name(a));
+        const repeated = names.find((n, i) => names.slice(0, i).some(other => other.text === n.text));
+        if (repeated) fail(repeated, 'syntax-error', `${repeated.text} already has a value here. Several values go in braces, as in "${repeated.text} = {…, …}".`);
+        return names;
     }
 
     private domain({ variables, type, values }: ast.Domain): Domain {
@@ -288,18 +306,45 @@ export class Converter {
         if (beginAxioms.includes(name)) {
             fail(at, 'syntax-error', `"${name}" begins an axiom here. Qualify the relation by its source, as in "Person.${name}(x, y) iff …".`);
         }
-        const participants = head.arguments.map(a => this.dotted(a));
+        const participants = head.arguments.map(a => this.participant(a));
         const [left, right] = participants;
         if (!right) fail(at, 'syntax-error', `A type definition has no parameter. Write "${name} iff …"${instead(left)}.`);
         if (left.text === right.text) fail(at, 'relation-participant-repeated', 'Use distinct names for the two participants.');
         this.define({ at, kind: 'relation', name, parameter: left.text, second: right.text, participants, body: this.condition(condition) });
     }
 
+    /** A definition covers every instance, so its head takes variables. */
+    private participant(node: ast.GroundValue): Name {
+        return ast.isDottedName(node) ? this.dotted(node) : fail(this.at(node.$cstNode), 'syntax-error',
+            'A definition covers every instance, so give its participants names, as in "worksFor(x, y) iff …".');
+    }
+
+    /** A value of a fact, and where it is written. */
+    private ground(node: ast.GroundValue): { at: Location; value: Ground } {
+        if (ast.isDottedName(node)) {
+            const { text, ...at } = this.dotted(node);
+            return { at, value: text };
+        }
+        if (ast.isGroundDatum(node)) return this.content(node.datatype, node);
+        return { at: this.at(node.$cstNode), value: this.literal(node) };
+    }
+
+    private content(type: ast.DottedName, { text, attributes }: ast.Content): { at: Location; value: Datum } {
+        const datatype = this.dotted(type);
+        if (text !== undefined) return { at: datatype, value: { datatype, text } };
+        const names = this.attributes(attributes);
+        return { at: datatype, value: { datatype, attributes: attributes.map(({ values }, i) => {
+            const found = values.map(v => this.ground(v));
+            return { name: names[i], values: found.map(f => f.value), terms: found.map(f => f.at) };
+        }) } };
+    }
+
     private fact(node: ast.Fact, local?: Name): void {
         if (ast.isClaim(node)) {
-            const { text: name, ...at } = this.dotted(node.predicate), [left, right] = node.arguments.map(a => this.dotted(a));
-            this.input.facts.push(right ? { at, terms: [left, right], kind: 'pair', name, left: left.text, right: right.text }
-                : { at, terms: [left, at], kind: 'membership', type: name, entity: left.text });
+            const { text: name, ...at } = this.dotted(node.predicate), [left, right] = node.arguments.map(a => this.ground(a));
+            if (right) this.input.facts.push({ at, terms: [left.at, right.at], kind: 'pair', name, left: left.value, right: right.value });
+            else if (!ast.isDottedName(node.arguments[0])) fail(left.at, 'syntax-error', `${name}(…) classifies an individual, and this is a value.`);
+            else this.input.facts.push({ at, terms: [left.at, at], kind: 'membership', type: name, entity: left.value as string });
             return;
         }
         const at = this.at(node.$cstNode), slot = this.segments(node.slot);
@@ -312,10 +357,10 @@ export class Converter {
                 : `A fact names one entity and one of its members, as in "${slot.length > 1 ? `${text}.${slot[1].text}` : `Ana.${text}`} = …".`);
         }
         const [entity, member] = [...local ? [local] : [], ...slot.map((s): Name => ({ ...this.place([s]), text: s.text }))];
-        const written = ast.isValueFact(node) ? node.values : ast.isMemberFact(node) ? [node.value] : [];
-        const values = written.map((v): Name => ast.isDottedName(v) ? this.dotted(v) : { ...this.at(v.$cstNode), text: this.literal(v) });
-        const fact: Fact = { at, terms: [entity, member, ...values], kind: 'slot', entity: entity.text, member: member.text,
-            values: values.map(v => v.text), exact: !ast.isMemberFact(node) };
+        const values = ast.isValueFact(node) ? node.values.map(v => this.ground(v)) : ast.isMemberFact(node)
+            ? [ast.isDottedName(node.value) && (node.structured || node.text !== undefined) ? this.content(node.value, node) : this.ground(node.value)] : [];
+        const fact: Fact = { at, terms: [entity, member, ...values.map(v => v.at)], kind: 'slot', entity: entity.text, member: member.text,
+            values: values.map(v => v.value), exact: !ast.isMemberFact(node) };
         this.input.facts.push(fact);
     }
 
@@ -350,7 +395,7 @@ export class Converter {
         else if (ast.isParameterizedEquation(statement)) {
             const { predicate, arguments: [argument] } = statement.head, name = this.dotted(predicate);
             fail(name, 'syntax-error', 'An attribute equation needs the context of the class that declares it. ' +
-                `Write "context … { ${name.text} = … }"${instead(this.dotted(argument))}.`);
+                `Write "context … { ${name.text} = … }"${instead(this.participant(argument))}.`);
         } else if (ast.isInvariant(statement)) this.invariant(statement);
         else if (ast.isContext(statement)) this.context(statement);
         else if (ast.isAuxiliary(statement)) this.helpers.document.push(this.auxiliary(statement));

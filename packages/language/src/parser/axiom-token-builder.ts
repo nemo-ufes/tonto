@@ -1,6 +1,8 @@
 import { DefaultTokenBuilder, type GrammarAST } from 'langium';
 import type { CustomPatternMatcherFunc, TokenType, TokenVocabulary } from 'chevrotain';
-import { identifier } from '../state/syntax.js';
+import { identifier, isName } from '../state/syntax.js';
+import { isTemporal } from '../state/temporal.js';
+import { STEREOTYPES } from '../validation/stereotype-model.js';
 
 /** What an operand attached to the operator would begin with. A comment is none. */
 const operand = /[\w"'({#]|-(?!-)|[^\x00-\x7f]/y;
@@ -22,17 +24,45 @@ const closure: CustomPatternMatcherFunc = (text, offset, tokens) => {
     return operand.test(text) ? null : [text[offset]] as unknown as RegExpExecArray;
 };
 
+const quoted = /"[^"]*"|'[^']*'/y;
+
+/** After one of these words a name is no datatype, and ends the statement before a string. */
+const beforeName = ['in', 'no', 'of', 'individual', 'instanceOf', 'specializes', 'context', 'axioms', 'state'];
+
+/**
+ * Tells the text of a value, as in `cpf = CPF "529.982.247-25"`, from a string
+ * that begins the next fact, as in `friend = Bo "Annie" in nicknames`. The
+ * text follows the name of its datatype on the same line. Where that name can
+ * also be a whole value, an `in` after the string shows that a fact begins.
+ */
+const text: CustomPatternMatcherFunc = (source, offset, tokens) => {
+    quoted.lastIndex = offset;
+    const [string] = quoted.exec(source) ?? [], name = tokens.at(-1);
+    if (!string || !name || !isName(name.image) || isTemporal(name.image) || ['self', 'true', 'false'].includes(name.image)) return null;
+    if (/[\r\n]/.test(source.slice(name.endOffset! + 1, offset))) return null;
+    let first = tokens.length - 1;
+    while (tokens[first - 1]?.image === '.') first -= 2;
+    const before = tokens[first - 1]?.image ?? '';
+    if (beforeName.includes(before) || Object.hasOwn(STEREOTYPES, before)) return null;
+    const beginsFact = ['=', ','].includes(before) && /^\s*in\b/.test(source.slice(offset + string.length));
+    return beginsFact ? null : [string] as unknown as RegExpExecArray;
+};
+
+const custom: Record<string, Pick<TokenType, 'PATTERN' | 'START_CHARS_HINT' | 'LINE_BREAKS'>> = {
+    CLOSURE: { PATTERN: closure, START_CHARS_HINT: ['+', '*'], LINE_BREAKS: false },
+    TEXT: { PATTERN: text, START_CHARS_HINT: ['"', "'"], LINE_BREAKS: true }
+};
+
 export class AxiomTokenBuilder extends DefaultTokenBuilder {
 
-    /** The first pattern that matches wins, so the closure goes before the keywords `+` and `*`. */
+    /** The first pattern that matches wins, so these go before the keywords `+` and `*` and before other strings. */
     override buildTokens(grammar: GrammarAST.Grammar): TokenVocabulary {
         const tokens = super.buildTokens(grammar) as TokenType[];
-        const isClosure = (token: TokenType) => token.name === 'CLOSURE';
-        return [...tokens.filter(isClosure), ...tokens.filter(token => !isClosure(token))];
+        const isCustom = (token: TokenType) => Object.hasOwn(custom, token.name);
+        return [...tokens.filter(isCustom), ...tokens.filter(token => !isCustom(token))];
     }
 
     protected override buildTerminalToken(terminal: GrammarAST.TerminalRule): TokenType {
-        return terminal.name === 'CLOSURE' ? { name: 'CLOSURE', PATTERN: closure, START_CHARS_HINT: ['+', '*'], LINE_BREAKS: false }
-            : super.buildTerminalToken(terminal);
+        return Object.hasOwn(custom, terminal.name) ? { name: terminal.name, ...custom[terminal.name] } : super.buildTerminalToken(terminal);
     }
 }

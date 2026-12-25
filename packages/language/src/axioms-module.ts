@@ -7,7 +7,7 @@ import { AxiomParserErrorMessageProvider } from './parser/parser-error-messages.
 /** A string has no escapes, so a backslash in it stands for itself. */
 class AxiomValueConverter extends DefaultValueConverter {
     protected override runConverter(rule: GrammarAST.AbstractRule, input: string, cstNode: CstNode): ValueType {
-        return rule.name === 'STRING' ? input.slice(1, -1) : super.runConverter(rule, input, cstNode);
+        return ['STRING', 'TEXT'].includes(rule.name) ? input.slice(1, -1) : super.runConverter(rule, input, cstNode);
     }
 }
 

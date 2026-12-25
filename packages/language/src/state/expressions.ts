@@ -2,9 +2,11 @@ import { checkCombinations } from './combinations.js';
 import type { Notify, Severity } from './notices.js';
 import { calculate, compareNumbers } from './numbers.js';
 import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
-import { fail, type Auxiliary, type Domain, type Expression, type Location, type Parameter } from './syntax.js';
+import { fail, type Auxiliary, type Domain, type Expression, type Location, type Name, type Parameter } from './syntax.js';
+import type { Slot } from './schema.js';
 
-export type Kind = 'entity' | 'string' | 'number' | 'empty' | 'boolean' | Temporal | `enum ${string}`;
+/** The values of a datatype with attributes, or without a built-in datatype above it, are `data`. Their types say which one. */
+export type Kind = 'entity' | 'string' | 'number' | 'empty' | 'boolean' | 'data' | Temporal | `enum ${string}`;
 
 export const enumerationOf = (name: string): Kind => `enum ${name}`;
 // A union preserves alternatives. An intersection combines the guarantees
@@ -96,7 +98,8 @@ export function intersection(left: Receiver[], right: Receiver[]): Receiver[] {
 
 export function kindOf(value: string): Kind {
     if (value.startsWith('"')) return 'string';
-    if (value.endsWith('"')) return value.slice(0, value.indexOf(' ')) as Temporal;
+    const name = /[}"]$/.test(value) ? value.slice(0, value.indexOf(' ')) : undefined;
+    if (name) return isTemporal(name) ? name : 'data';
     if (/^[-\d]/.test(value)) return 'number';
     if (value === 'true' || value === 'false') return 'boolean';
     return 'entity';
@@ -169,6 +172,16 @@ function alternatives(a: Set<string>, b: Set<string>): Set<string> {
 export interface Deferred { body: Expression; scope: Scope }
 export interface Helper extends Deferred, Pick<Auxiliary, 'parameters' | 'formula'> {}
 
+/** How the values of a datatype are written: as a text, or with some of its attributes. */
+export interface Structure {
+    receiver: Receiver;
+    /** The attributes given, in the order in which they are written. */
+    fields: Slot[];
+    /** Fails if a mandatory attribute is not among them. */
+    requireAll(): void;
+    compose(content: string | ReadonlyMap<Slot, readonly string[]>): string;
+}
+
 export interface Scope {
     /** Optional inspection during a static check at an editor position. */
     inspect?(at: Location, subject?: Values): void;
@@ -196,6 +209,12 @@ export interface Scope {
     hides(at: Location, name: string, expected: Kind): string | undefined;
     /** Warn that a path starts with this namespace and not with the member of that name. */
     outranks(at: Location, namespace: string): void;
+    /** What the values of a datatype or an enumeration are, or the instances of a class. */
+    kindOfType(name: string): Kind;
+    /** What a relation takes at each of its two ends. */
+    sides(name: string): Kind[];
+    /** The attributes that a value of a datatype is given, or none for one written as a text. */
+    datatype(name: Name, given?: Name[]): Structure;
     navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
     predicate(at: Location, name: string, args: Values[]): boolean;
     checkLevel(at: Location, name: string, argument: Values, types: Iterable<string>): void;
@@ -461,10 +480,10 @@ function select(expr: Expression, scope: Scope, facts: Facts, report: Report): V
         result = comprehend({ at, op: 'comprehension', domains: [{ at, names: [element], values: source }], args: [condition] }, scope, facts, report);
     } else {
         const values = collection(at, evaluate(source, scope, facts, report));
-        const { has, receivers } = classifierNamed(at, name, scope, facts, report);
+        const { kind, has, receivers } = classifierNamed(at, name, scope, facts, report);
         if (values.kind === 'empty') return values;
-        if (values.kind !== 'entity') mismatch(at, `${name} selects entities.`);
-        for (const { types } of receivers) scope.checkLevel(at, name, values, types);
+        if (values.kind !== kind) mismatch(at, `${name} selects ${kind === 'data' ? 'values of a datatype' : 'entities'}.`);
+        if (kind === 'entity') for (const { types } of receivers) scope.checkLevel(at, name, values, types);
         requireCompatible(at, `[${name}]`, values.alternatives, receivers, scope, values.named);
         result = { ...values, items: new Set([...values.items].filter(has)), alternatives: intersection(values.alternatives, receivers) };
     }
@@ -475,18 +494,53 @@ function select(expr: Expression, scope: Scope, facts: Facts, report: Report): V
 /** A type, or a variable whose values are types. */
 function classifierNamed(at: Location, name: string, scope: Scope, facts: Facts, report: Report) {
     if (!scope.isBound(name)) {
-        const receiver = scope.receiver(name, at);
-        const test = (items: string[]) => scope.predicate(at, name, [values('entity', items, [{ types: new Set() }], true)]);
+        const receiver = scope.receiver(name, at), kind = scope.kindOfType(name);
+        const test = (items: string[]) => scope.predicate(at, name, [values(kind, items, [{ types: new Set() }], true)]);
         // Resolve the type even where there is nothing to select.
         test([]);
-        return { has: (x: string) => test([x]), receivers: [receiver] };
+        return { kind, has: (x: string) => test([x]), receivers: [receiver] };
     }
     const classifier = collection(at, evaluate({ at, op: 'atom', name, args: [] }, scope, facts, report));
     if (!classifier.single) fail(at, 'operand-may-be-multivalued', `${name} must stand for a single type.`);
     if (!classifier.alternatives.every(r => r.bases)) mismatch(at, `The value of ${name} need not be a type, so it cannot classify anything.`);
     requirePresent(at, `The type ${name}`, classifier, report);
     const { items, alternatives } = scope.navigate(at, classifier, 'instances');
-    return { has: (x: string) => items.has(x), receivers: alternatives };
+    return { kind: 'entity' as Kind, has: (x: string) => items.has(x), receivers: alternatives };
+}
+
+/** Whether a set holds nothing that an attribute or an end cannot take. */
+export const suits = ({ kind, alternatives }: Values, slot: Slot): boolean =>
+    kind === 'empty' || kind === slot.kind && alternatives.every(r => r.types.has(slot.target));
+
+/** The value of a datatype that `Address { city = E }` gives, or none if a mandatory attribute gets none. */
+function construct({ at, name, attributes, args }: Expression, scope: Scope, facts: Facts, report: Report): Values {
+    const { receiver, fields, requireAll, compose } = scope.datatype({ ...at, text: name! }, attributes);
+    if (!attributes) return { ...values('data', [compose(JSON.parse(args[0].name!) as string)], [receiver], true), constant: true };
+    const content = new Map<Slot, string[]>();
+    let lack: Lack | undefined;
+    for (const [i, field] of fields.entries()) {
+        const { at } = args[i], label = `${name}.${field.name}`;
+        const read = (expr: Expression): Values => {
+            const result = evaluate(expr, scope, facts, report, field.kind);
+            // A formula gives the value of a Boolean attribute.
+            return typeof result === 'boolean' ? values('boolean', [String(result)], [], true) : result;
+        };
+        const value = read(args[i]);
+        if (!suits(value, field)) mismatch(at, `${label} requires ${field.target}.`);
+        if (field.bounds.upper === 1 && !value.single) fail(at, 'operand-may-be-multivalued', `${label} is ${field.label}, so give it a single value.`);
+        if (field.bounds.lower) requirePresent(at, label, value, report);
+        if (field.bounds.lower) lack ??= value.lack;
+        const isListed = args[i].op === 'set';
+        if (field.ordered && !value.single && !isListed) {
+            fail(at, 'ordered-attribute-definition', `${label} is ordered, and this expression gives a set. List its values in braces.`);
+        }
+        // Braces give the values in their order, among which some can be equal.
+        content.set(field, field.ordered && isListed ? args[i].args.flatMap(e => [...read(e).items]) : [...value.items]);
+    }
+    // While someone types, the next attribute is missing. The values already there have a scope.
+    requireAll();
+    const complete = fields.every(f => !f.bounds.lower || content.get(f)!.length);
+    return { ...values('data', complete ? [compose(content)] : [], [receiver], true), lack };
 }
 
 /** A name that no variable, `let` or member claims, which can therefore be a literal. */
@@ -563,6 +617,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     if (op === 'quantifier') return quantify(expr, scope, present, report);
     if (op === 'comprehension') return comprehend(expr, scope, present, report);
     if (op === 'filter') return known(select(expr, scope, present, report));
+    if (op === 'datum') return construct(expr, scope, present, report);
     if (op === 'let' || op === 'let iff') {
         const [body, use] = expr.args;
         const auxiliary = { at, name: name!, parameters: expr.parameters, formula: op === 'let iff', body };
@@ -581,8 +636,9 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0] : undefined;
     const literal = head && isFree(head, scope) ? scope.literal(at, head.name!, name!, head.at) : undefined;
     if (literal) return literal;
+    const sides = op === 'predicate' && expr.args.length === 2 ? scope.sides(name!) : [];
     const args = ['=', '!=', 'in'].includes(op) ? operands(expr.args, scope, present, report)
-        : expr.args.map(arg => evaluate(arg, scope, present, op === 'not' || op === 'no' ? negated(report) : report, uniform.includes(op) ? expected : undefined));
+        : expr.args.map((arg, i) => evaluate(arg, scope, present, op === 'not' || op === 'no' ? negated(report) : report, uniform.includes(op) ? expected : sides[i]));
     if (op === 'atom') {
         if (expr.namespace) scope.outranks(at, expr.namespace);
         return known(classify(expr.namespace ? scope.declared(at, name!) : scope.atom(at, name!, expected), present, scope, at));

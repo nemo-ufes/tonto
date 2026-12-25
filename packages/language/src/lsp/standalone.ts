@@ -1,8 +1,8 @@
 import { AstUtils, GrammarUtils, URI, type AstNode } from 'langium';
 import { docLinesAbove, parseDocLines } from '../documentation/doc-comment.js';
 import { isAttribute, isClassDeclaration, isDatatype, isEnumeration, isEnumLiteral, isExternalRelation, isImport, isOntology, isPackage, isRelation,
-    isRelationEndMetaAttributes, type ClassDeclaration, type Relation } from '../generated/ast.js';
-import type { PublicationWorkspace } from '../publication/workspace.js';
+    isRelationEndMetaAttributes, type Attribute, type ClassDeclaration, type Datatype, type Relation } from '../generated/ast.js';
+import { ownerOf, type PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, expressionScope, type AxiomDocument, type ExpressionScope, type StateResult } from '../state/evaluate.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
 import { parseInput, tokenize, type Token } from '../state/parse.js';
@@ -90,6 +90,13 @@ export async function validateStandalone(workspace: PublicationWorkspace, reques
     }
 }
 
+/** The datatype in front of a brace, as in `Address {`, if a name is there. */
+function nameBefore(tokens: Token[], brace: number): string {
+    let first = brace - 1;
+    while (tokens[first - 1]?.text === '.') first -= 2;
+    return first < 0 ? '' : tokens.slice(first, brace).map(t => t.text).join('');
+}
+
 function named(node: AstNode, label: string, detail: string): StandaloneSymbol {
     const name = GrammarUtils.findNodeForProperty(node.$cstNode, isImport(node) ? 'alias' : 'name') ?? node.$cstNode;
     const location = name && { uri: AstUtils.getDocument(node).uri.toString(), ...name.range.start };
@@ -102,8 +109,8 @@ export function structuralSymbol(model: Vocabulary, node: AstNode): StandaloneSy
     if (isDatatype(node)) return named(node, model.key(node), 'datatype ' + model.key(node));
     if (isEnumeration(node)) return named(node, model.key(node), 'enum ' + model.key(node));
     if (isEnumLiteral(node)) return named(node, node.name, model.key(node.$container) + '.' + node.name);
-    if (isAttribute(node) && isClassDeclaration(node.$container)) {
-        return named(node, node.name, model.key(node.$container) + '.' + node.name + ': ' + node.type.$refText);
+    if (isAttribute(node)) {
+        return named(node, node.name, model.key(node.$container as ClassDeclaration | Datatype) + '.' + node.name + ': ' + node.type.$refText);
     }
     if (isRelation(node)) {
         const source = getRelationSource(node);
@@ -181,8 +188,8 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         if (error instanceof StateError) return symbols;
         throw error;
     }
-    const classes = new Map<string, ClassDeclaration>();
-    const members: { owner: string; target: string; symbol: StandaloneSymbol }[] = [];
+    const classes = new Map<string, ClassDeclaration>(), datatypes = new Map<string, Datatype>();
+    const members: { owner: string; target: string; symbol: StandaloneSymbol; attribute?: boolean }[] = [];
     const relation = (rel: Relation) => {
         const symbol = structuralSymbol(model, rel);
         if (symbol) symbols.push(symbol);
@@ -191,14 +198,24 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
             if (symbol) members.push({ owner: model.key(owner!), target: model.key(target!), symbol });
         }
     };
+    const attributes = (owner: string, found: Attribute[]) => found.forEach(attr =>
+        members.push({ owner, target: attr.type.$refText, symbol: structuralSymbol(model, attr)!, attribute: true }));
     for (const pkg of model.packages) for (const d of pkg.declarations) {
         if (isClassDeclaration(d)) {
             const key = model.key(d);
             if (key.includes('::')) continue;
             classes.set(key, d);
             symbols.push(structuralSymbol(model, d)!);
-            for (const attr of d.attributes) members.push({ owner: key, target: attr.type.$refText, symbol: structuralSymbol(model, attr)! });
+            attributes(key, d.attributes);
             d.relations.forEach(relation);
+        } else if (isDatatype(d) || isEnumeration(d)) {
+            const key = model.key(d);
+            if (key.includes('::')) continue;
+            symbols.push(structuralSymbol(model, d)!);
+            if (isDatatype(d)) {
+                datatypes.set(key, d);
+                attributes(key, d.attributes);
+            } else for (const l of d.literals) symbols.push({ ...structuralSymbol(model, l)!, label: key + '.' + l.name });
         } else if (isExternalRelation(d) && !model.key(d).includes('::')) relation(d);
     }
     // Every axiom can name the individuals of every document of axioms, and a
@@ -245,7 +262,8 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         if (t.offset >= offset) continue;
         if (['context', 'instanceOf'].includes(t.text)) blockOwner = qualifiedAt(tokens, i + 1);
         if (t.text === '{') {
-            blocks.push(blockOwner ?? blocks.at(-1));
+            const name = nameBefore(tokens, i), datatype = model.qualifications.get(name) ?? name;
+            blocks.push(blockOwner ?? (datatypes.has(datatype) ? datatype : blocks.at(-1)));
             blockOwner = undefined;
         }
         if (t.text === '}') blocks.pop();
@@ -255,6 +273,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     const of = (type: string) => {
         const cls = classes.get(type);
         const owners = new Set([type, ...cls ? [...collectAncestors(cls)].map(c => model.key(c)) : []]);
+        for (const owner of owners) for (const { ref } of datatypes.get(owner)?.specializes ?? []) if (isDatatype(ref) && ownerOf(ref)) owners.add(model.key(ref));
         return members.filter(m => owners.has(m.owner));
     };
     if (before.at(-1)?.text === '.') {
@@ -271,6 +290,8 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
             if (key.startsWith(prefix) && symbol) qualified.push({ ...symbol, label: key.slice(prefix.length) });
         }
         if (qualified.length) return [...new Map(qualified.map(s => [s.label, s])).values()];
+        // Nothing follows the name of a datatype: its values cannot be listed.
+        if (datatypes.has(model.qualifications.get(prefix.slice(0, -1)) ?? prefix.slice(0, -1))) return [];
         let type = first === 'self' ? context : bindings.get(first) ?? (classes.has(first) ? first : undefined);
         if (model.namespaces.has(first)) {
             let key = first;
@@ -283,7 +304,9 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         for (const step of path) {
             if (step !== 'instances') type = type && of(type).find(m => m.symbol.label === step)?.target;
         }
-        return [...words(steps, 'Built-in navigation'), ...(type ? of(type) : []).map(m => m.symbol)];
+        return [...type && !classes.has(type) ? [] : words(steps, 'Built-in navigation'), ...(type ? of(type) : []).map(m => m.symbol)];
     }
-    return [...symbols, ...words([...model.namespaces], 'Qualifier'), ...(context ? of(context) : members).map(m => m.symbol)];
+    // The braces after a datatype give its attributes, and not what is related to its values.
+    const offered = !context ? members : datatypes.has(context) ? of(context).filter(m => m.attribute) : of(context);
+    return [...symbols, ...words([...model.namespaces], 'Qualifier'), ...offered.map(m => m.symbol)];
 }
