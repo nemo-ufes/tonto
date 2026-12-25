@@ -1,4 +1,4 @@
-import { boundsOf, checkAuxiliary, classesOf, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { boundsOf, checkAuxiliary, classesOf, collection, evaluate, formula, guarantees, kindOf, mismatch, type Kind, rebase, render, spoken, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
 import { isClassDeclaration, type Relation } from '../generated/ast.js';
 import { importedAxioms, qualificationsOf, readImported, type ImportedAxioms, type Unsaved } from './imports.js';
 import { axiomPlace, readSelections } from './selection.js';
@@ -21,8 +21,10 @@ import { stepped, type Bounds } from './intervals.js';
 import { Emptiness } from './emptiness.js';
 import { Names, type NamedPlace } from './names.js';
 import { enumerate, Notices, type Notify } from './notices.js';
+import { because } from './reasons.js';
 import { Partitions } from './partitions.js';
-import { change, expected, insert, onPage, ranging, repair, similar, together, type Page } from './repairs.js';
+import { meaningOf } from './idioms.js';
+import { change, expected, insert, onPage, ranging, readAsPath, repair, restated, similar, together, type Page } from './repairs.js';
 import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Evaluated, type Theory } from './theory.js';
@@ -545,8 +547,8 @@ class Evaluator implements Evaluated {
         for (const { types, bases = [], former = [] } of subject.alternatives) {
             const general = [...bases].find(b => this.schema.isMember(at, this.schema.lineage.get(b)!, name));
             if (general && !this.schema.isMember(at, new Set([...types, ...former]), name)) fail(at, 'member-navigated-from-classifier',
-                `${name} belongs to the instances of ${general} and not to the type itself. Write ${subject.path ?? '…'}.instances.${name}.`,
-                { remedy: insert(at, 'instances.', `Write "${subject.path ?? '…'}.instances.${name}"`) });
+                `${name} belongs to the instances of ${general} and not to the type itself. Write ${spoken(subject.path) ?? '…'}.instances.${name}.`,
+                { remedy: insert(at, 'instances.', `Write "${spoken(subject.path) ?? '…'}.instances.${name}"`) });
         }
         const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
         const [slot] = members;
@@ -599,6 +601,7 @@ class Evaluator implements Evaluated {
     }
 
     private predicate(at: Location, name: string, args: Values[], others: () => Iterable<string>): boolean {
+        if (args.length === 2 ? !this.schema.relates(name) : !this.schema.classes.has(name) && !this.schema.isDatatype(name)) this.unresolved(at, name, args);
         const sides: Kind[] = args.length === 2 ? this.schema.sides(name) : [this.schema.isStructured(name) ? 'data' : 'entity'];
         for (const [i, arg] of args.entries()) {
             if (arg.kind !== (sides[i] ?? 'entity')) mismatch(at, `${name} expects ${this.expected(sides[i])}${new Set(sides).size > 1 ? ` as its ${i ? 'second' : 'first'} argument` : ''}.`);
@@ -629,6 +632,19 @@ class Evaluator implements Evaluated {
         this.checkArgument(at, name, args[1], slot.target);
         this.computeRelation(slot);
         return slot.read(left).has(right);
+    }
+
+    /** What takes arguments in logic and in other languages, and is none of the types and relations that do here. */
+    private unresolved(at: Location, name: string, args: Values[]): void {
+        const [first] = args, member = first?.kind === 'entity' && args.length < 3
+            ? this.schema.slots.find(s => s.name === name && first.alternatives.some(r => r.types.has(s.owner))) : undefined;
+        if (member) {
+            const path = `${spoken(first.path) ?? 'x'}.${name}`, value = spoken(args[1]?.path) ?? 'y', isSingle = member.bounds.upper === 1;
+            fail(at, 'predicate-unresolved', `${name} is a member of ${member.owner} and no ${args[1] ? 'relation' : 'type'}. ` +
+                `Write "${!args[1] ? path : isSingle ? `${path} = ${value}` : `${value} in ${path}`}".`, { remedy: readAsPath(at, name, isSingle) });
+        }
+        const meant = meaningOf(name, args.length, spoken(first?.path));
+        if (meant) fail(at, 'predicate-unresolved', meant, { remedy: restated(at, n => this.schema.declares(n)) });
     }
 
     private expected(kind: Kind = 'entity'): string {
@@ -887,7 +903,7 @@ class Evaluator implements Evaluated {
         for (const def of this.schema.invariants) attempt(this.observer, () => {
             const { at: { source, line, column }, name } = def;
             for (const { entity, found } of this.exceptions(def)) {
-                issues.push({ source, line, column, code: 'invariant-violated', message: `${name} fails${entity ? ' for ' + entity : ''}.${found}` });
+                issues.push({ source, line, column, code: 'invariant-violated', message: `${name} fails${entity ? ' for ' + entity : ''}${found}` });
             }
         });
         for (const def of this.schema.conjectures) attempt(this.observer, () => {
@@ -895,7 +911,7 @@ class Evaluator implements Evaluated {
             if (!first) return;
             // One counterexample refutes it as much as many do.
             const entities = exceptions.flatMap(({ entity }) => entity ?? []), shown = entities.length > 4 ? [...entities.slice(0, 3), `${entities.length - 3} more`] : entities;
-            this.refuted.push({ source, line, column, code: 'conjecture-refuted', message: `${name} is false${shown.length ? ' for ' + enumerate(shown) : ''}.${exceptions.length > 1 ? '' : first.found}` +
+            this.refuted.push({ source, line, column, code: 'conjecture-refuted', message: `${name} is false${shown.length ? ' for ' + enumerate(shown) : ''}${exceptions.length > 1 ? '.' : first.found}` +
                 ' This state satisfies the axioms, so the conjecture does not follow from them.', remedy: unnamed ? undefined : expected(owner ? `${owner}.${name}` : name) });
         });
         if (this.staticOnly) return issues;
@@ -917,7 +933,7 @@ class Evaluator implements Evaluated {
         const domain = owner ? this.instances(owner) : [];
         for (const entity of domain.length ? domain : [undefined]) {
             const context = { self: owner ? this.self(owner, entity) : undefined, helpers }, holds = formula(at, this.run(body, context, report));
-            if (!this.staticOnly && !holds && (!owner || entity)) yield { entity, found: this.compared(body, context, strict) };
+            if (!this.staticOnly && !holds && (!owner || entity)) yield { entity, found: this.because(body, context) };
         }
     }
 
@@ -937,11 +953,9 @@ class Evaluator implements Evaluated {
         return this.reachable(subject, step).map(([type]) => type);
     }
 
-    /** The two sides of an equation that fails. */
-    private compared(body: Expression, context: Context, report: Report): string {
-        if (body.op !== '=') return '';
-        const [found, expected] = operands(body.args, this.scope(context), this.present(context), report).map(render);
-        return ` Found ${found}, expected ${expected}.`;
+    /** What in the state makes a formula false. A static check reads one without a state. */
+    private because(body: Expression, context: Context): string {
+        return this.staticOnly ? '.' : because(body, this.scope(context), this.present(context));
     }
 
     /**
@@ -955,7 +969,7 @@ class Evaluator implements Evaluated {
             try {
                 if (formula(at, this.run(body, { helpers }, report), report)) continue;
                 issues.push({ source: at.source, line: at.line, column: at.column, code: 'expectation-failed',
-                    message: `"${name}" is false in this state.${this.compared(body, { helpers }, report)}` });
+                    message: `"${name}" is false in this state${this.because(body, { helpers })}` });
             } catch (error) {
                 if (!(error instanceof StateError)) throw error;
                 issues.push(error.diagnostic);

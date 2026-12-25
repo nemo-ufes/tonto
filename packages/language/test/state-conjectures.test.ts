@@ -62,16 +62,16 @@ describe('a conjecture in a state', () => {
         const refuted = await evaluate(state(two));
         expect([refuted.diagnostics, refuted.expected, refuted.tested]).toEqual([[], undefined, undefined]);
         expect(refuted.warnings).toMatchObject([{ source: 'axioms', line: 5, column: 5, code: 'conjecture-refuted',
-            message: 'oneBikeEach is false for Ana. This state satisfies the axioms, so the conjecture does not follow from them.' }]);
+            message: 'oneBikeEach is false for Ana, where loans = {l1, l2}. This state satisfies the axioms, so the conjecture does not follow from them.' }]);
     });
 
     test('names a few of the counterexamples, and quotes a formula without a name', async () => {
         const persons = ['Ana', 'Bo', 'Cy', 'Di', 'Eva'].map(p => `individual ${p} instanceOf Person`).join('\n');
         const messages = async (rules: string) => (await evaluate(`state S of fleet {\n${persons}\n}`, rules)).warnings?.map(w => w.message.split('. ')[0]);
         expect(await messages('context Person { conjecture: some loans }\nconjecture stocked: some Bicycle.instances')).toEqual([
-            'Conjecture "some loans" is false for Ana, Bo, Cy and 2 more', 'stocked is false']);
+            'Conjecture "some loans" is false for Ana, Bo, Cy and 2 more', 'stocked is false, where Bicycle.instances is empty']);
         expect((await evaluate('state S of fleet { individual Ana instanceOf Person }', 'conjecture: #Person.instances = 2')).warnings![0].message)
-            .toContain('is false. Found 1, expected 2. This state');
+            .toContain('is false, where Person.instances = {Ana}. This state');
     });
 
     test('is not refuted by one that violates an axiom', async () => {
@@ -113,7 +113,7 @@ describe('a conjecture in a state', () => {
         const history = { states: [at(), at('Ana', 'Bo'), at('Ana', 'Bo', 'Cy'), at('Ana')] } as unknown as SimulationHistory;
         const request = { ontology: 'ontology people\nkind Person', axioms: 'conjecture few: #Person.instances < 2', history };
         expect((await evaluateHistory({ ...request, position: 0 })).warnings).toBeUndefined();
-        expect((await evaluateHistory({ ...request, position: 3 })).warnings?.map(w => w.message)).toEqual([expect.stringMatching(/^At position 1: few is false\./)]);
+        expect((await evaluateHistory({ ...request, position: 3 })).warnings?.map(w => w.message)).toEqual([expect.stringMatching(/^At position 1: few is false, where Person\.instances = \{Ana, Bo\}\. This/)]);
     });
 });
 

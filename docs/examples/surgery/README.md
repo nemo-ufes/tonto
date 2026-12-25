@@ -49,7 +49,7 @@ The end `supervisor` has no facts of its own. The equation
 is accepted.
 
 ```text
-appointedHere fails for appendectomy.
+appointedHere fails for appendectomy, where s = Ana and StaffAppointment.instances = {anaAtMercy, anaAtMercyAgain, boAtMercy, cyAtMercy}.
 unique licenseNumber fails. Ana and Bo have the same licenseNumber 101.
 acyclic supervisor fails. Ana → Cy → Bo → Ana is a cycle.
 unique provider, hospital fails. anaAtMercy and anaAtMercyAgain have the same provider Ana and hospital Mercy.

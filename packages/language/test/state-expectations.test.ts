@@ -42,13 +42,13 @@ const codes = ({ diagnostics }: { diagnostics: { code: string }[] }) => diagnost
 const minor = 'individual L2 instanceOf Loan { borrower = Bo book = Emma }';
 
 describe('formulas that a state expects', () => {
-    test('are true in it, or are reported with both sides', async () => {
+    test('are true in it, or are reported with what they are about', async () => {
         const good = await evaluate(state('expect: Borrower.instances = {Ana}\nexpect: Bo in Child.instances and not Borrower(Bo)'));
         expect(good.diagnostics).toEqual([]);
         expect(good.tested).toBe(2);
         const bad = await evaluate(state('expect: Borrower.instances = {Bo}'));
         expect(bad.diagnostics).toMatchObject([{ source: 'state', line: 7, column: 1, code: 'expectation-failed',
-            message: '"Borrower.instances = {Bo}" is false in this state. Found {Ana}, expected {Bo}.' }]);
+            message: '"Borrower.instances = {Bo}" is false in this state, where Borrower.instances = {Ana}.' }]);
         expect(bad.tested).toBeUndefined();
     });
 

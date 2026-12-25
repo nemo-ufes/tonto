@@ -1,5 +1,7 @@
 import { AstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
+import { translated } from './idioms.js';
+import type { Format } from './recovery.js';
 import { connectives, isName, navigation, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
 const { findNodeForKeyword, findNodeForProperty } = GrammarUtils;
@@ -12,7 +14,7 @@ export class Page {
     private words?: Token[];
     private root?: { tree?: AstNode };
 
-    constructor(readonly source: string, readonly text: string, private readonly tokenize: () => Token[], private readonly read: () => AstNode | undefined) {}
+    constructor(readonly source: string, readonly text: string, readonly format: Format, readonly tokenize: (text?: string) => Token[], private readonly read: () => AstNode | undefined) {}
 
     /** With an empty one at the end. */
     get tokens(): Token[] { return this.words ??= this.tokenize(); }
@@ -54,7 +56,10 @@ export class Page {
     without({ $cstNode }: AstNode): Edit {
         const { offset, end } = $cstNode!;
         const before = /(^|[\r\n])[ \t]*$/.exec(this.text.slice(0, offset)), after = /^[ \t]*(\r\n?|\n|$)/.exec(this.text.slice(end));
-        return before && after ? this.edit(before.index + before[1].length, end + after[0].length, '') : this.edit(offset, end, '');
+        if (before && after) return this.edit(before.index + before[1].length, end + after[0].length, '');
+        // One space is enough between what comes before and after it.
+        const [space] = /^\s/.test(this.text.slice(end)) ? /[ \t]*$/.exec(this.text.slice(0, offset))! : [''];
+        return this.edit(offset - space.length, end, '');
     }
 
     /** Take out one entry of a list, with the comma that separates it from another. */
@@ -84,6 +89,44 @@ export const onPage = (at: Location, work: (page: Page) => Array<Repair | undefi
     const page = pages.get(at.source);
     return page ? work(page).filter(r => r !== undefined) : [];
 };
+
+/** The tokens of a text and whatever stands between them, such as a ";" or a comment. */
+function pieces(text: string, tokens: readonly Token[]): Array<{ offset: number; text: string }> {
+    const ends = [0, ...tokens.map(t => t.offset + t.text.length)], starts = [...tokens.map(t => t.offset), text.length];
+    return starts.flatMap((start, i) => {
+        const between = text.slice(ends[i], start), offset = ends[i] + between.search(/\S/);
+        return [...between.trim() ? [{ offset, text: between.trim() }] : [], ...tokens[i] ? [tokens[i]] : []];
+    });
+}
+
+/** Another text for a part of a document. The edit leaves out the words that stay the same at either end. */
+export function rewritten(page: Page, { from, to, text, isSafe }: { from: number; to: number; text?: string; isSafe: boolean }): Repair | undefined {
+    if (text === undefined) return undefined;
+    const both = [page.text.slice(from, to), text], words = both.map(t => pieces(t, page.tokenize(t).slice(0, -1))), limit = Math.min(...words.map(w => w.length));
+    const same = (i: number, j: number) => words[0].at(i)!.text === words[1].at(j)!.text;
+    let start = 0, end = 0;
+    while (start < limit && same(start, start)) start++;
+    while (end < limit - start && same(-1 - end, -1 - end)) end++;
+    const [before, after] = both.map((t, i) => {
+        const last = words[i][start - 1], next = words[i][words[i].length - end];
+        return [last ? last.offset + last.text.length : 0, next?.offset ?? t.length];
+    });
+    let [old, now] = [both[0].slice(...before), text.slice(...after)], at = from + before[0];
+    for (; /^\s/.test(old) && old[0] === now[0]; at++) [old, now] = [old.slice(1), now.slice(1)];
+    for (; /\s$/.test(old) && old.at(-1) === now.at(-1);) [old, now] = [old.slice(0, -1), now.slice(0, -1)];
+    const line = text.trim().replace(/\s+/g, ' '), [wrong, right] = [old, now].map(t => t.trim()), isWord = !/\s/.test(wrong + right);
+    return repair(!isWord ? `Write "${line.length > 90 ? line.slice(0, 88).trimEnd() + ' …' : line}"` : !wrong ? `Insert "${right}"` : right ? `Change to "${right}"` : `Remove "${wrong}"`,
+        [page.edit(at, at + old.length, now)], isSafe);
+}
+
+/** For a function of another language in a statement that can be read. The ontology may have a member of the same name. */
+export const restated = (at: Location, isDeclared: (name: string) => boolean): Remedy => onPage(at, page => {
+    const offset = page.offset(at), node = [...page.nodes].filter(({ $container: outer, $cstNode: cst }) => cst && cst.offset <= offset && offset < cst.end &&
+        (ast.isAxiomatization(outer) || ast.isContext(outer) || ast.isStateDescription(outer))).at(-1);
+    if (!node || ast.isContext(node)) return [];
+    const { offset: from, end: to } = node.$cstNode!, said = translated(page.format, page.text.slice(from, to), text => page.tokenize(text).slice(0, -1), isDeclared, true);
+    return [said && rewritten(page, { ...said, from, to })];
+});
 
 export const together = (...remedies: Array<Remedy | undefined>): Remedy => pages => remedies.flatMap(r => r?.(pages) ?? []);
 
@@ -137,6 +180,50 @@ export const insert = (at: Location, text: string, title: string, batchSafe = fa
 export const ranging = (at: Location, path: string): Remedy => onPage(at, page => {
     const index = page.index(at), [variable, sign] = page.tokens.slice(Math.max(0, index - 2), index);
     return [sign?.text === ':' ? repair(`Write "${variable.text} in ${path}"`, [page.edit(variable.offset + variable.text.length, page.offset(at), ' in ')]) : undefined];
+});
+
+/** For a variable that would stand for a type itself, where its instances were meant. */
+export const typedDomain = (at: Location, name: string, type: string): Remedy => onPage(at, page => {
+    const index = page.index(at), [variable, sign] = page.tokens.slice(Math.max(0, index - 2), index);
+    return [sign?.text === 'in' ? repair(`Write "${name}: ${type}"`, [page.edit(variable.offset + variable.text.length, page.offset(at), ': ')], true) : undefined];
+});
+
+/** For `buyer in Customer`, which asks whether the buyer is that type. */
+export const instantiated = (at: Location, isSingle: boolean): Remedy => onPage(at, page => {
+    const node = comparisonAt(page, at);
+    if (!node) return [];
+    const [left, right] = [inner(node.left), inner(node.right)].map(textOf), { offset, end } = node.$cstNode!, not = node.negated ? 'not ' : '';
+    const text = isSingle ? `${not}${right}(${left})` : node.negated ? `no (${left} & ${right}.instances)` : `${left} subsets ${right}.instances`;
+    return [repair(`Write "${text}"`, [page.edit(offset, end, text)], true)];
+});
+
+/** For an attribute or an end that takes its owner as an argument, as in `total(p)` and `buyer(p, c)`. */
+export const readAsPath = (at: Location, member: string, isSingle: boolean): Remedy => onPage(at, page => {
+    const node = page.find(at, ast.isApplication), [owner, value] = node?.arguments ?? [];
+    if (!node || !isPath(inner(owner))) return [];
+    const path = `${textOf(inner(owner))}.${member}`, { offset, end } = node.$cstNode!;
+    const text = !value ? path : isSingle ? `${path} = ${textOf(value)}` : `${textOf(value)} in ${path}`;
+    return [repair(`Write "${text}"`, [page.edit(offset, end, value && ast.isNegation(node.$container) ? `(${text})` : text)], true)];
+});
+
+/** For a `let` that names a formula with "=", or a value with "iff". */
+export const named = (at: Location, sign: string): Remedy => onPage(at, page => {
+    const operator = findNodeForProperty(page.find(at, ast.isAuxiliary)?.$cstNode, 'operator');
+    return [operator && repair(`Change to "${sign}"`, [page.edit(operator.offset, operator.end, sign)], true)];
+});
+
+/** For the value of a fact that is written as other languages do. */
+export const valueMeant = (at: Location, kind: string): Remedy => onPage(at, page => {
+    const { text, offset } = page.tokens[page.index(at)], put = (value: string) => [repair(`Write ${value}`, [page.edit(offset, offset + text.length, value)])];
+    if (kind === 'boolean' && /^(true|yes|false)$/i.test(text)) return put(String(!/^false$/i.test(text)));
+    if (kind === 'string' && !/["']/.test(text)) return put(`"${text}"`);
+    return ['date', 'time', 'datetime'].includes(kind) && /^["']/.test(text) ? put(`${kind} ${text}`) : [];
+});
+
+/** For a fact that gives nothing as a value, as in `age = null`. */
+export const withoutFact = (at: Location): Remedy => onPage(at, page => {
+    const offset = page.offset(at), fact = [...page.nodes].find(n => ast.isValueFact(n) && n.$cstNode!.offset <= offset && offset < n.$cstNode!.end);
+    return [fact && repair('Leave the fact out', [page.without(fact)], true)];
 });
 
 /** What an operator, a test or an application at a place is. */

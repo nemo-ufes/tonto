@@ -5,9 +5,10 @@ import type { Axiomatization, Query, StateDescription } from '../generated-axiom
 import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-messages.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { Converter, needsContext } from './convert.js';
+import { braced, isBareFormula, isTotal, misread, noTotal, translated } from './idioms.js';
 import { conditions, declaredIn, statements, suspects, type Statement } from './recovery.js';
-import { nearest, Page } from './repairs.js';
-import { syntaxRepairs } from './syntax-repairs.js';
+import { nearest, onPage, Page, rewritten } from './repairs.js';
+import { isolated, limit as readable, syntaxRepairs } from './syntax-repairs.js';
 import { attached, attempt, comparisons, connectives, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Location, type Observer, type Remedy, type Token } from './syntax.js';
 
 export type { Token };
@@ -88,6 +89,7 @@ const computesNothing = (operator: string) => `A fact gives values with "=" or "
 /** What to say of a character that no token of the language begins with. */
 function unexpected(format: Format, text: string, offset: number): string {
     const character = text[offset];
+    if (character === '?') return 'There is no "?" here. Write "a implies b" for a condition, or "(a else b)" for a default.';
     if (character === '@' && format === 'axioms') return 'An axiom adds no relation. Write this relation in the ontology.';
     if (/["']/.test(character)) return 'Expected a closed string.';
     return `Unexpected \`${character}\`.`;
@@ -219,6 +221,13 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0): Adv
     if (format === 'state' && (word === 'iff' || top && [...conditions, 'context', 'let'].includes(previous!))) {
         return { at: word === 'iff' ? i : i - 1, message: conditions.includes(previous!) ? expected(previous!) : factsOnly };
     }
+    if (format === 'state' && i === 2 && tokens[0].image === 'state') return { at: i, message: `Write "state ${previous} of … { … }", with the name of the ontology.` };
+    if (word === 'then' && tokens.slice(statement, i).some(t => t.image === 'if')) {
+        return { at: i, message: 'A value has no "if". Write "(discount else 0)" for a default, or an invariant for each case, as in "paid implies total = 1".' };
+    }
+    if (bracket !== undefined && tokens[bracket - 2]?.image === 'let' && [')', ','].includes(word)) {
+        return { at: i, message: `A parameter has a type, as in "let ${tokens[bracket - 1].image}(${previous}: Person) …".` };
+    }
     const introduced = format === 'state' ? inExpectation(tokens, i) : undefined;
     if (introduced) return introduced;
     // Only here does a state have an expression.
@@ -248,6 +257,76 @@ interface SyntaxError {
     cut?: 'bracket' | 'operand';
     /** The statements that may have caused it, the likeliest one first. */
     suspects: Statement[];
+    meant?: Meant;
+    /** There is nothing to write instead. */
+    isFinal?: boolean;
+}
+
+/** What a part of the text says in the words of this language, if its author used those of another one. */
+interface Meant { from: number; to: number; text?: string; said: string; at: number; isSafe: boolean; statement: Statement }
+
+/**
+ * Tries the statement at an error in the words of this language. Only what can
+ * then be read is what its author meant.
+ */
+function meantBy(format: Format, text: string, found: readonly Statement[], at: number): Meant | undefined {
+    if (text.length > readable) return undefined;
+    const read = (part: string) => tokenize('', part).slice(0, -1), tokens = read(text), end = (i: number) => tokens[i].offset + tokens[i].text.length;
+    const header = format === 'state' ? braced(text, read) : undefined;
+    if (header) {
+        // Without its header nothing of a state is read, so its statements are said in other words with it.
+        let whole = header.text;
+        for (const { from, end: last, to } of [...statements('state', read(whole)).found].reverse()) {
+            const words = read(whole);
+            if (!from || last <= from || to < last && words[to - 1].text === '{' && words[from].text === 'state') continue;
+            const start = words[from].offset, stop = words[last - 1].offset + words[last - 1].text.length;
+            whole = whole.slice(0, start) + (translated('state', whole.slice(start, stop), read)?.text ?? whole.slice(start, stop)) + whole.slice(stop);
+        }
+        const all = { from: 0, to: tokens.length, end: tokens.length, head: 0 }, text = parses(format, whole) ? whole : header.text;
+        return { ...header, text, from: 0, to: end(tokens.length - 1), statement: all };
+    }
+    if (format === 'query') {
+        const said = translated(format, text, read), all = { from: 0, to: tokens.length, end: tokens.length, head: 0 };
+        return said && parses(format, said.text) ? { ...said, from: 0, to: text.length, statement: all } : undefined;
+    }
+    const suspected = [...suspects(found, at)].reverse(), [{ from: first } = { from: 0 }] = suspected;
+    // `individual Ana is a Customer { name = …` can go wrong only after its brace, in the next statement.
+    const opener = tokens[first - 1]?.text === '{' ? found.filter(s => s.from && s.to === first) : [];
+    for (const suspect of [...suspected, ...opener]) {
+        const statement = { ...suspect };
+        // `context Purchase inv: …` has its conditions after it, in no block. They can be statements of their own.
+        const opened = found.filter(s => s.from <= suspect.from && tokens[s.from].text === 'context' && tokens[s.end - 1].text !== '}' && tokens[s.to - 1].text !== '{').at(-1);
+        if (opened) {
+            const next = found.find(({ from }) => from > opened.from && !(/^inv(ariant)?$|^conjecture$/.test(tokens[from].text) && (tokens[from].text === 'inv' || tokens[from].line < tokens[from - 1].line + 2)));
+            if (!next || next.from > suspect.from) Object.assign(statement, { from: opened.from, end: next?.from ?? tokens.length });
+        }
+        if (statement.end <= statement.from) continue;
+        const from = tokens[statement.from].offset, to = end(statement.end - 1), written = text.slice(from, to);
+        const alone = isolated(text, format, tokens, [statement]), known = new Set(tokens.filter((_, i) => tokens[i - 1]?.text === 'let').map(t => t.text));
+        const fits = (part: string) => parses(format, alone.slice(0, from) + part + alone.slice(to));
+        const said = translated(format, written, read, name => known.has(name)), word = format === 'state' ? 'expect' : 'invariant';
+        if (said && fits(said.text)) return { ...said, at: from + said.at, from, to, statement };
+        const formula = said?.text ?? written, isInContext = found.some(s => s.from < statement.from && s.end > statement.from);
+        if (isBareFormula(formula, read) && fits(`${word}: ${formula}`)) {
+            const reads = read(formula).some(t => t.text === 'self') && !isInContext && format === 'axioms';
+            if (reads) return { said: 'Write "context … { invariant: … }" for a formula about "self", with the type that it stands for.', at: from, from, to, isSafe: false, statement };
+            return { text: `${word}: ${formula}`, said: `Write "${word}: …" for a formula that holds in ${format === 'state' ? 'this state' : 'every state'}.`, at: from, from, to, isSafe: false, statement };
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Where a text that can be read is still in the notation of another language.
+ * `items->isEmpty()` compares `items-` with an application, and `Customer Ana`
+ * declares a type with a stereotype that nobody has heard of.
+ */
+function unlike(format: Format, value: AstNode, text: string): number | undefined {
+    const arrow = misread(text);
+    if (arrow || format !== 'state') return arrow?.offset;
+    const item = (value as StateDescription).items.find(i => i.$type === 'StateType' ? !Object.hasOwn(STEREOTYPES, i.stereotype)
+        : i.$type === 'ValueFact' && i.slot.segments.length === 1 && i.values.some(v => v.$type === 'GroundDatum'));
+    return item?.$cstNode?.offset;
 }
 
 /** Parse, and say what is wrong at the first syntax error. */
@@ -256,16 +335,23 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
     const { value, lexerErrors, parserErrors } = parser.LangiumParser.parse<T>(text);
     const [lexical] = lexerErrors;
     const messages = parser.ParserErrorMessageProvider as AxiomParserErrorMessageProvider;
+    const place = (offset: number) => { const before = text.slice(0, offset).split(/\r\n?|\n/); return { offset, line: before.length, column: before.at(-1)!.length + 1 }; };
     // The first one reported. Those after it come from the parser's recovery, and may lie before it.
     const [first] = parserErrors.map(({ message, token }) => {
         const { startOffset } = messages.misfit(token, message);
         return { offset: Number.isNaN(startOffset) ? text.length : startOffset,
             message: format === 'query' ? message.replace('the end of the file', 'the end of the query') : message };
     });
-    if (!lexical && !first) return { value };
+    const strange = lexical || first ? undefined : unlike(format, value, text);
+    if (!lexical && !first && strange === undefined) return { value };
     const tokens = parser.Lexer.tokenize(text).tokens, { found } = format === 'query' ? { found: [] } : statements(format, tokenize('', text).slice(0, -1));
     const upTo = (offset: number) => tokens.filter(t => t.startOffset <= offset).length - 1;
     const isLexical = lexical && (!first || lexical.offset <= first.offset);
+    const reached = upTo(strange ?? (isLexical ? lexical.offset : first.offset)), meant = !tokens.length ? undefined : meantBy(format, text, found, Math.max(reached, 0));
+    if (meant) return { value, error: { ...place(meant.at), message: meant.said, token: reached, suspects: [meant.statement], meant } };
+    const arrow = misread(text);
+    if (arrow && isTotal(arrow.name) && upTo(arrow.offset) <= reached) return { value, error: { ...place(arrow.offset), message: noTotal(arrow.name), token: reached, suspects: suspects(found, reached).slice(-1), isFinal: true } };
+    if (strange !== undefined) return { value };
     // `subkind C D` and the next line can still look like the start of another statement.
     if (isLexical && (format === 'query' || !withoutKeyword(format, tokens, upTo(lexical.offset)))) {
         const { offset, line, column } = lexical;
@@ -287,7 +373,7 @@ function parses(format: Format, text: string): boolean {
 }
 
 const repairsOf = (format: 'axioms' | 'state', text: string, at: Location, error: SyntaxError): Remedy =>
-    syntaxRepairs(format, text, { at, ...error }, t => tokenize(at.source, t).slice(0, -1), t => parses(format, t));
+    error.isFinal ? () => [] : error.meant ? onPage(at, page => [rewritten(page, error.meant!)]) : syntaxRepairs(format, text, { at, ...error }, t => tokenize(at.source, t).slice(0, -1), t => parses(format, t));
 
 /** Nobody goes through more suggestions than these, and each takes several attempts at reading a statement. */
 const repaired = 10;
@@ -310,13 +396,14 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
     let { value, error } = parse<T>(format, text);
     if (!error) return { value, lost: [] };
     const tokens = tokenize(source, text).slice(0, -1), { unclosed } = statements(format, tokens);
-    const reported = new Set<number>(), left = new Set(tokens);
+    const reported = new Set<number>(), left = new Set(tokens), introduced: string[] = [];
     let rest = text, closed = false;
     while (error) {
-        const { offset, message, suspects } = error, place = { source, line: error.line, column: error.column };
+        const { offset, message, suspects, meant } = error, place = { source, line: error.line, column: error.column };
         const remedy = reported.size < repaired ? repairsOf(format, rest, place, error) : undefined;
         if (!reported.has(offset)) attempt(observer, () => fail(place, 'syntax-error', message, { remedy }));
         reported.add(offset);
+        introduced.push(...[...(meant?.text ?? '').matchAll(/\bindividual (\S+)/g)].map(([, name]) => name));
         if (offset >= text.length && unclosed && !closed) {
             // An unfinished document can still be read as far as it goes.
             rest += '}'.repeat(unclosed);
@@ -325,19 +412,19 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
             const current = tokenize(source, rest).slice(0, -1);
             const [{ from, end } = { from: 0, end: 0 }] = suspects;
             // Nothing else can be read without its header, and nobody reads that many errors at once.
-            if (from === end || !from && (format === 'state' || tokens[0].text === format) || reported.size === limit) return { lost: declaredIn(format, tokens) };
+            if (from === end || !from && (format === 'state' || tokens[0].text === format) || reported.size === limit) return { lost: [...declaredIn(format, tokens), ...introduced] };
             const [first, last] = [current[from], current[end - 1]], after = last.offset + last.text.length;
             for (const t of tokens) if (t.offset >= first.offset && t.offset < after) left.delete(t);
             rest = rest.slice(0, first.offset) + rest.slice(first.offset, after).replace(/[^\r\n]/g, ' ') + rest.slice(after);
         }
         ({ value, error } = parse<T>(format, rest));
     }
-    return { value, lost: declaredIn(format, tokens.filter(t => !left.has(t))) };
+    return { value, lost: [...declaredIn(format, tokens.filter(t => !left.has(t))), ...introduced.filter(name => !tokens.some((t, i) => t.text === 'individual' && tokens[i + 1]?.text === name))] };
 }
 
 /** A document for the repairs of what is found in it. Its tree has no part for a statement that cannot be read. */
 export function pageOf(source: string, text: string, format: 'axioms' | 'state'): Page {
-    return new Page(source, text, () => tokenize(source, text), () => recover(format, text, source, { tolerate: () => {} }).value);
+    return new Page(source, text, format, (part = text) => tokenize(source, part), () => recover(format, text, source, { tolerate: () => {} }).value);
 }
 
 /** Without an observer, the first error ends the reading. */

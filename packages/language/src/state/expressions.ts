@@ -2,7 +2,7 @@ import { checkCombinations } from './combinations.js';
 import type { Notify, Severity } from './notices.js';
 import { defaulted, united, type Bounds } from './intervals.js';
 import { calculate, compareNumbers } from './numbers.js';
-import { eachOf, inclusion, instancesCompared, presence, setsCompared, together, unwrapped, withoutTest } from './repairs.js';
+import { eachOf, inclusion, instancesCompared, instantiated, named, presence, setsCompared, together, typedDomain, unwrapped, withoutTest } from './repairs.js';
 import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
 import { fail, type Auxiliary, type Domain, type Expression, type Location, type Name, type Parameter, type Remedy } from './syntax.js';
 import type { Slot } from './schema.js';
@@ -304,7 +304,7 @@ const counted = (path?: string) => path && '#' + path;
 // A qualified name denotes a declaration, whatever else has its last part.
 export const abbreviated = ({ name, namespace }: Expression, scope: Scope) => namespace ? undefined : scope.local(name!);
 
-function pathOf(expr: Expression, names: Scope): string | undefined {
+export function pathOf(expr: Expression, names: Scope): string | undefined {
     const local = expr.op === 'atom' ? abbreviated(expr, names) : call(expr, names);
     if (local) return pathOf(local.body, local.scope);
     if (expr.op === 'atom') return kindOf(expr.name!) !== 'entity' ? undefined : expr.namespace ? expr.name : names.path(expr.name!);
@@ -404,12 +404,17 @@ interface Assignment { scope: Scope; facts: Facts; element: Values; exists: bool
  * Every combination of values for the variables. An empty domain still gives
  * one with `exists` false, since names and types must be checked there too.
  */
-function* assignments(domains: Domain[], scope: Scope, facts: Facts, report: Report, exists = true, element = values('empty', [])): Generator<Assignment> {
+export function* assignments(domains: Domain[], scope: Scope, facts: Facts, report: Report, exists = true, element = values('empty', [])): Generator<Assignment> {
     const [domain, ...rest] = domains;
     if (!domain) return yield { scope, facts, element, exists };
     const { at, names, type, typeAt = at } = domain;
     // The variables of a domain are not visible in it, so read it once.
     const range = type ? scope.extension(typeAt, type) : collection(at, evaluate(domain.values!, scope, facts, report));
+    // `all p in Purchase` would give the type itself to `p`, and no purchase.
+    if (!type && isTypeItself(range) && domain.values!.op === 'atom') {
+        const { at, name } = domain.values!, variables = names.map(n => n.text).join(', ');
+        mismatch(at, `${name} names the type itself here. Write "${variables}: ${name}" for each of its instances.`, typedDomain(at, variables, name!));
+    }
     const within = new Set([...facts, ...prefixes(range.path)]);
     const items = [...range.items];
     const bind = function* (index: number, scope: Scope, facts: Facts, exists: boolean, element: Values): Generator<Assignment> {
@@ -468,15 +473,16 @@ const silent: Report = () => {};
  * it. Absent operands are reported where it is used, since a test there may
  * exclude them. Hints concern the text itself, so they are given here alone.
  */
-export function checkAuxiliary({ at, parameters = [], formula: isFormula, body }: Auxiliary, scope: Scope, facts: Facts, report: Report): void {
+export function checkAuxiliary({ at, name, parameters = [], formula: isFormula, body }: Auxiliary, scope: Scope, facts: Facts, report: Report): void {
     const typical = parameters.map(p => [p.name, scope.typical(p)] as const);
     const inner = typical.reduce((s, [name, value]) => s.bind(name, name.text, value), scope);
     if (!report.unobserved) for (const [name, value] of typical) scope.observe?.(name, name)?.(value);
     const known = new Set([...facts, ...typical.flatMap(([, value]) => value.kind === 'entity' ? scope.guaranteed(value) : [])]);
     const result = evaluate(body, inner, known, only('hint', report, silent));
     if (!report.unobserved) scope.observe?.(at, body)?.(result);
+    if (!isFormula && typeof result === 'boolean') mismatch(body.at, `${name} stands for a formula here. Write "let ${name}${parameters.length ? '(…)' : ''} iff …" to name one.`, named(at, 'iff'));
+    if (isFormula && typeof result !== 'boolean' && result.kind !== 'boolean') mismatch(body.at, `${name} stands for a value here. Write "let ${name}${parameters.length ? '(…)' : ''} = …" to name one.`, named(at, '='));
     if (isFormula) formula(body.at, result, silent);
-    else collection(body.at, result);
 }
 
 function checkArguments({ at, name, args }: Expression, { parameters = [] }: Helper, scope: Scope, facts: Facts, report: Report): void {
@@ -491,6 +497,9 @@ function checkArguments({ at, name, args }: Expression, { parameters = [] }: Hel
         conform(args[i].at, value, scope.typical(parameters[i]), `The argument ${parameter.text} of ${name} requires ${type}.`);
     }
 }
+
+/** A type that is named, and stands for no set of its instances. */
+const isTypeItself = ({ named, alternatives }: Values) => !!named && alternatives.length > 0 && alternatives.every(r => r.bases);
 
 function conform(at: Location, value: Values, typical: Values, message: string): void {
     if (value.kind === 'empty') return;
@@ -605,7 +614,7 @@ export const adding = (facts: Facts, further: Iterable<string>): Facts =>
     new Set([...facts, ...[...further].filter(f => !facts.has(f)).flatMap(f => [f, later + f])]);
 
 /** A path as its author could write it. */
-const spoken = (path?: string) => path?.replace(/\?([^\s@.[]+)(@\d+-\d+)?/g, '$1').replace(/let ([^\s@#]+)[@#][^\]]*/g, '$1').replace(/^self\./, '');
+export const spoken = (path?: string) => path?.replace(/\?([^\s@.[]+)(@\d+-\d+)?/g, '$1').replace(/let ([^\s@#]+)[@#][^\]]*/g, '$1').replace(/^self\./, '');
 
 /** `some P`, `no P` or `P else F` where P has a value whatever the state (relational-extension.md, 8.4.3). */
 function checkPresence({ at, op, args: [tested] }: Expression, value: Values, scope: Scope, present: Facts, report: Report): void {
@@ -728,6 +737,11 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
     }
     if (['=', '!=', 'in', 'subsets', '&', '-'].includes(op)) {
         const asked = op === 'in' && left.named && right.extension;
+        if (op === 'in' && isTypeItself(right) && left.kind === 'entity' && !left.alternatives.some(r => r.bases)) {
+            const subject = spoken(left.path) ?? 'x', type = right.path;
+            mismatch(at, `${type} names the type itself here, which has no members. Write ` +
+                `${left.single ? `"${type}(${subject})"` : `"${subject} subsets ${type}.instances"`} to ask for its instances.`, instantiated(at, left.single));
+        }
         // `Corolla in Car.instances` asks of a type what holds of its instances.
         const instances = op === 'in' && right.extension && left.path && left.alternatives.every(r => r.bases) ? left.alternatives.map(r => ({ types: r.bases! })) : undefined;
         requireCompatible(at, `"${op}"`, left.alternatives, right.alternatives, scope, asked,

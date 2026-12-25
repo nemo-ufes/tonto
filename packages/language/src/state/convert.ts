@@ -1,7 +1,8 @@
 import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { chainApart, change, defaultApart, nearest, onPage, repair, withoutParameter } from './repairs.js';
+import { meaningOf } from './idioms.js';
+import { chainApart, change, defaultApart, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
 import { conditions } from './recovery.js';
 import { attached, attempt, emptyInput, fail, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
     type Location, type Name, type Observer, type Parameter, type Violation } from './syntax.js';
@@ -193,7 +194,8 @@ export class Converter {
     private application(node: ast.Application): Expression {
         const callee = this.leading(node.callee);
         if (!callee || callee.closure) {
-            fail(this.keyword(node, '('), 'syntax-error', 'Only the name of a type, a relation or a "let" takes arguments, as in "Person(x)".');
+            const at = this.keyword(node, '('), meant = ast.isNavigation(node.callee) ? meaningOf(`self.${node.callee.member}`, node.arguments.length) : undefined;
+            fail(at, 'syntax-error', meant ?? 'Only the name of a type, a relation or a "let" takes arguments, as in "Person(x)".', { remedy: meant ? restated(at, () => false) : undefined });
         }
         const segments = this.qualify(callee.segments);
         return { at: this.place(segments), op: 'predicate', name: segments.map(s => s.text).join('.'), args: node.arguments.map(a => this.expression(a)) };

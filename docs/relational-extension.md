@@ -1199,7 +1199,16 @@ do without a name. See
 [REL-35](design-decisions/relational-language.md#rel-35-an-invariant-needs-no-name).
 
 If a state violates an invariant, report `invariant-violated` with the
-instance and the values that made it false. The gUFO snapshot layer
+instance, if it is in a context, and the values that made it false.
+
+```text
+notSelfSupervision fails, where s = S1, s.supervisor = Ana and s.supervisee = Ana.
+```
+
+Of a formula with several parts, give those that decide it: the conjunct
+that is false, and the values of a quantified variable for which the body
+fails. For `some`, where no value decides alone, give the reason for each of
+a few candidates, or list the candidates. The gUFO snapshot layer
 carries every invariant as a SHACL-SPARQL constraint (§9.7).
 
 **Closing a higher-order extension.** An ontology can equate a

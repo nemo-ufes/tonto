@@ -72,11 +72,13 @@ a population. Both refer to the workspace ontology named `people`.
 The editor checks names and types as you work. Hover shows the inferred type of
 a variable or a path, how many values it can have, and the axioms that define
 or constrain what is named. Completion offers what fits at the cursor, and
-**Quick Fix** offers repairs, some of which change the ontology. Renaming a
+**Quick Fix** offers repairs, some of which change the ontology. It also
+rewrites statements in the notation of OCL, logic or Alloy. Renaming a
 declaration of the ontology also changes the axioms and states that use it, and
 **Format Document** works in both. In the state editor, run **Tonto: Select
 Axiom Files...** to choose the axioms for that ontology, then **Tonto: Evaluate
-State** to check the population. Violations appear in **Problems**. The choice
+State** to check the population. Violations appear in **Problems**, with the
+values that cause them. The choice
 is written in the ontology header, so `tonto check` and `tonto evaluate` use it
 too, and so does the `tonto_evaluate` tool that agents call. Axiom files that
 are not listed there remain independent drafts. Hover on a declaration of the

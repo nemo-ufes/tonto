@@ -150,6 +150,18 @@ multiplicities and the truth of invariants against one population.
 Reevaluate after edits. State-local classifiers are private to that
 state. Structural `.tonto` files keep their existing grammar.
 
+A violated invariant says why, as in `dueLater fails for L2, where lentOn =
+date "2026-05-30" and dueOn = date "2026-05-14"`. It gives the values that
+decide the formula and leaves out the rest. A conjecture that a state refutes
+and an `expect:` that is false do the same.
+
+Notation of other languages is recognized. `items->size() > 1` from OCL,
+`forall p: Purchase. …` from logic, `pred big(p: Purchase) { … }` from Alloy
+and `Ana: Customer { name: "Ana" }` as programs write it are errors, and each
+message gives the same statement in Tonto. Its quick fix writes it. Where Tonto
+has nothing with the same meaning, such as a sum over several values, the message
+says so.
+
 Where a rule can say what to write instead, **Quick Fix** offers it. For
 the misspelled `seriel` it offers `serial`, and where an optional
 value is used it offers to test the value first, to give a default, or to

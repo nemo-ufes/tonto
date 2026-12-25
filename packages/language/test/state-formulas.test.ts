@@ -114,14 +114,14 @@ describe('invariants without a name (relational-extension §2.10)', () => {
             invariant led: some lead
         }
         invariant: no { p: Person | p.name = "Bo" }` })).toEqual([
-            'Invariant "#staff > 1" fails for c3.', 'Invariant "#staff = 2" fails for c3. Found 0, expected 2.',
-            'led fails for c2.', 'led fails for c3.', 'Invariant "no { p: Person | p.name = "Bo" }" fails.'
+            'Invariant "#staff > 1" fails for c3, where staff is empty.', 'Invariant "#staff = 2" fails for c3, where staff is empty.',
+            'led fails for c2, where lead has no value.', 'led fails for c3, where lead has no value.', 'Invariant "no { p: Person | p.name = "Bo" }" fails, where { p: Person | … } = {Bo}.'
         ]);
     });
 
     test('beside one with a name', async () => {
         const axioms = 'context Case { invariant: startedOn < 3 invariant late: startedOn < 9 }';
-        expect(await messages({ axioms })).toEqual(['Invariant "startedOn < 3" fails for c3.']);
+        expect(await messages({ axioms })).toEqual(['Invariant "startedOn < 3" fails for c3, where startedOn = 3.']);
     });
 });
 

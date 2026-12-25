@@ -893,7 +893,7 @@ The formula after `expect:` is one of the
 like a query. It can use the names of the state, has no `self`, and sees no
 `let` of an axiom document. It is tested in the completed state (step 5
 above) and supplies nothing. A false one is reported as
-`expectation-failed`, with both sides of an equation.
+`expectation-failed`, with the values that make it false.
 
 A state can instead be an example of what the axioms exclude. Name each
 invariant that it violates, with its context where several have that name.

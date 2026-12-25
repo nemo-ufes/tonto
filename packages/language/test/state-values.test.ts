@@ -90,10 +90,10 @@ describe('the values of a datatype (relational-extension §5.4)', () => {
     test.each([
         ['{ home = Address { street = "Sete" } }', 'multiplicity-violated: Address.city requires [1], found {}.'],
         ['{ home = Address { city = {"Rome", "Oslo"} } }', 'multiplicity-violated: Address.city requires [1], found {"Rome", "Oslo"}.'],
-        ['{ home = Address { city = 3 } }', 'expression-type-mismatch: Expected string for Address.city.'],
+        ['{ home = Address { city = 3 } }', 'expression-type-mismatch: Expected string for Address.city, found 3.'],
         ['{ home = Address { town = "Rome" } }', 'navigation-end-unresolved: No member town on {Address}.'],
         ['{ home = Address { city = "Rome" city = "Oslo" } }', 'syntax-error: city already has a value here. Several values go in braces, as in "city = {…, …}".'],
-        ['{ home = Address { city = "Rome", street = "Sete" } }', 'syntax-error: No comma belongs here. Several values of one attribute go in braces, as in "… = {…, …}".'],
+        ['{ home = Address { city = "Rome", street = "Sete" } }', 'syntax-error: Nothing separates two facts or two attributes, so leave out the comma. Several values of one go in braces, as in "… = {…, …}".'],
         ['{ home = Address "Rome" }', 'expression-type-mismatch: Address declares attributes. Give the value of each, as in Address { street = … }.'],
         ['{ cpf = CPF { } }', 'expression-type-mismatch: CPF declares no attributes. Write its values as a text, as in CPF "…".'],
         ['{ home = Adress { city = "Rome" } }', 'unresolved-reference: Unknown datatype Adress.'],
@@ -189,7 +189,7 @@ describe('relations to values', () => {
     test.each([
         ['likes(Ana, pink)', 'expression-type-mismatch: Expected a literal of Color for the second argument of likes, found pink. It has red, green, blue.'],
         ['livesAt(Ana, Ana)', 'expression-type-mismatch: Expected Address for the second argument of livesAt. Its values are written with the name of the datatype, as in Address { street = … }.'],
-        ['livesAt("x", Ana)', 'expression-type-mismatch: Expected Person for the first argument of livesAt.'],
+        ['livesAt("x", Ana)', 'expression-type-mismatch: Expected Person for the first argument of livesAt, found "x".'],
         ['individual pink instanceOf Color', 'expected-classifier: Color is an enumeration. Only a class fits here.'],
         ['Ana.favorites = red Ana.favorites = blue', 'exact-set-mismatch: Ana.favorites has unexpected {Color.blue}.']
     ])('a state cannot say %s', async (body, message) => {

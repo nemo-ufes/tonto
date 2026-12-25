@@ -13,7 +13,8 @@ import { inDocumentOrder, readsBackwards, writeMultiplicity } from '../validatio
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { attempt, fail, isName, navigation, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Remedy } from './syntax.js';
-import { change, nearest, onPage, relocated, renamed, repair, separateFacts, similar, statementAt, together, type Page, type Types } from './repairs.js';
+import { isAbsent, propertyOf } from './idioms.js';
+import { change, nearest, onPage, relocated, renamed, repair, restated, separateFacts, similar, statementAt, together, valueMeant, withoutFact, type Page, type Types } from './repairs.js';
 import { OntologyEdits } from './ontology-edits.js';
 import { enumerationOf, kindOf, mismatch, type Kind, type Receiver, type Structure, type Values } from './expressions.js';
 import { isTemporal, readTemporal } from './temporal.js';
@@ -551,9 +552,11 @@ export class Schema {
             return readTemporal(slot.kind, text) ?? fail(at, 'invalid-temporal-literal', `${value} is no ${slot.kind} for ${member}.`);
         }
         if (text !== undefined && slot.kind === 'data') return this.datum(at, member, slot, { text });
-        if (kindOf(value) !== slot.kind) mismatch(at, `Expected ${slot.target} for ${member}.` +
+        if (isAbsent(value) && !this.visible(at, value)) mismatch(at, `There is no value "${value}". Whatever has no ${slot.name} has no fact about it.`, withoutFact(at));
+        const isScalar = slot.kind !== 'data' && !at.source.startsWith('history[');
+        if (kindOf(value) !== slot.kind) mismatch(at, `Expected ${slot.target} for ${member}` + (isScalar ? `, found ${value}.` : '.') +
             (slot.kind !== 'data' ? '' : at.source.startsWith('history[') ? ` A simulator gives ${this.example(slot.target).endsWith('"') ? 'its text as a string' : 'an object with its attributes'}.`
-                : ` Its values are written with the name of the datatype, as in ${this.example(slot.target)}.`));
+                : ` Its values are written with the name of the datatype, as in ${this.example(slot.target)}.`), isScalar ? valueMeant(at, slot.kind) : undefined);
         return value;
     }
 
@@ -1018,6 +1021,9 @@ export class Schema {
         }
         if (this.isDatatype(name)) mismatch(at, `${name} is a datatype and no value.`);
         const literals = this.literals(name);
+        if (name === 'self') fail(at, code, 'Only in the context or the definition of a type does "self" stand for something. Write "context … { … }" around this.');
+        if (/^(true|false)$/i.test(name)) fail(at, code, `Write "${name.toLowerCase()}" for the truth value.`, { remedy: change(at, [name.toLowerCase()], true) });
+        if (isAbsent(name)) fail(at, code, `There is no "${name}". Before a path, "no" says that it has no value, and "some" that it has one.`, { remedy: restated(at, n => this.declares(n)) });
         fail(at, code, `Unknown entity ${name}.` + (literals.length ? ` For the literal, write ${literals.join(' or ')}.` : ''), { consequent: this.observer?.lost?.has(name),
             remedy: together(change(at, literals), onPage(at, page => similar(at, name, () => [...others(), ...isType ? this.classNames(at) : this.names(at, page)])(new Map([[at.source, page]]))), remedy) });
     }
@@ -1163,6 +1169,16 @@ export class Schema {
         return ownerOf(this.classes.get(type)!) === this.ontologyAt(at);
     }
 
+    /** Whether the ontology has anything of a name. */
+    declares(name: string): boolean {
+        return this.classes.has(name) || this.kinds.has(name) || this.slots.some(s => s.name === name) || this.relates(name);
+    }
+
+    /** Whether a relation has a name, with or without its source. */
+    relates(name: string): boolean {
+        return [...this.orientations].some(([r, slot]) => r.name && (this.vocabulary.key(r) === name || `${slot.owner}.${r.name}` === name));
+    }
+
     /** The types that have a member of this name, with what specializes them. */
     classesDeclaring(name: string): string[] {
         return [...this.lineage].flatMap(([type, all]) => this.slots.some(s => s.name === name && all.has(s.owner)) ? [type] : []);
@@ -1253,7 +1269,9 @@ export class Schema {
             (verb[1].name ? `Write ${verb[1].name}.` : `Name the end at ${verb[1].target}, or write ${name}(x, y).`), { remedy: verb[1].name ? change(at, [verb[1].name]) : this.nameEnd(verb[1], at) });
         if (matches.length > 1) fail(at, 'short-reference-ambiguous',
             `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}, and a path cannot say which. Give one of them another name in the ontology.`);
-        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.${this.unnamedEnd(types, name)}`, { remedy: this.memberNear(at, types, name) });
+        const property = propertyOf(name);
+        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.${property ? ` ${property}` : this.unnamedEnd(types, name)}`,
+            { remedy: property ? restated(at, n => this.declares(n)) : this.memberNear(at, types, name) });
         this.refer(at, matches[0]);
         return matches[0];
     }

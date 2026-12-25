@@ -55,7 +55,7 @@ describe('auxiliaries with parameters and reusable ones (relational-extension §
     test('one context does not see those of another', async () => {
         const axioms = 'context Person { let mine = bikes invariant few: #mine < 2 }';
         const result = await run({ axioms });
-        expect(result.diagnostics.map(d => d.message)).toEqual(['few fails for Ana.']);
+        expect(result.diagnostics.map(d => d.message)).toEqual([expect.stringMatching(/^few fails for Ana, where bikes = \{\w+, \w+\}\.$/)]);
         expect(await code({ axioms: axioms + '\ncontext Person { invariant a: some mine }' })).toBe('navigation-end-unresolved');
     });
 

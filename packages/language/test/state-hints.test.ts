@@ -401,6 +401,6 @@ subkind Club specializes Group { @membership [*] <>-- [1..*] (members subsets Gr
     test('a violated invariant about a literal says what was found', async () => {
         const { diagnostics } = await evaluateState({ ontology: 'ontology o enum Color { red, green } kind A { color: Color } context A { invariant: color = red }',
             state: 'state S of o { individual a instanceOf A { color = green } }' });
-        expect(diagnostics).toMatchObject([{ code: 'invariant-violated', message: expect.stringContaining('Found Color.green, expected Color.red.') }]);
+        expect(diagnostics).toMatchObject([{ code: 'invariant-violated', message: expect.stringContaining('fails for a, where color = Color.green.') }]);
     });
 });

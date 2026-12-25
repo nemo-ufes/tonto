@@ -104,7 +104,7 @@ describe('the axioms of an imported ontology', () => {
         const { found, messages } = await evaluate(state('individual Bo instanceOf people.Person { age = 200 }', 'individual Cy instanceOf people.Person { age = 70 }',
             'individual Di instanceOf people.Person { age = 71 }'));
         expect(found).toEqual(['people/rules.axioms:10 error invariant-violated', 'people/rules.axioms:13 error invariant-violated']);
-        expect(messages).toEqual([expect.stringContaining('people.few fails'), 'plausible fails for Bo.']);
+        expect(messages).toEqual([expect.stringContaining('people.few fails'), 'plausible fails for Bo, where age = 200.']);
     });
 
     test('define a type or an association also for the individuals of the importing ontology', async () => {
@@ -270,7 +270,7 @@ const said = async (...given: Parameters<typeof at>) => {
             const { diagnostics, answers } = await at(...given);
             return [...diagnostics.map(d => d.message), ...answers.map(a => a.result)];
         };
-        expect([await said(0, 17, 18), await said(1, 17, 18), await said(1, 17, 200)]).toEqual([['false'], ['true'], ['At position 1: plausible fails for Bo.']]);
+        expect([await said(0, 17, 18), await said(1, 17, 18), await said(1, 17, 200)]).toEqual([['false'], ['true'], ['At position 1: plausible fails for Bo, where age = 200.']]);
     });
 });
 

@@ -197,7 +197,7 @@ describe('a mistake is reported where it is', () => {
         ['state', 'state S of x {\n    invariant: a\n}', '2:5 A state gives facts. Write an invariant in a document of axioms, or "expect: …" for what holds in this state.'],
         ['state', 'state S of x { P iff a }', '1:18 A state gives facts. Write definitions and invariants in a document of axioms.'],
         ['state', 'state S of x { a.b = 3 + 4 }', '1:24 A fact gives values with "=" or "in", and computes nothing, so "+" has no place here.'],
-        ['state', 'state S of x { Foo A }', '1:16 "Foo" is no stereotype. Declare a type as in "subkind A specializes …", or an individual as in "individual A instanceOf …".']
+        ['state', 'state S of x { Foo A }', '1:16 "Foo" is no stereotype. Declare a type as in "subkind A specializes …", or an individual as in "individual A instanceOf Foo".']
     ])('%s: %s', (format, text, expected) => expect(mistake(format, text)).toBe(expected));
 });
 

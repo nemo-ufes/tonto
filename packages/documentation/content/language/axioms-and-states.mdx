@@ -172,10 +172,11 @@ state April of library {
 ```
 
 ```text group=library evaluates=april.state
-lending.axioms:11:5 [invariant-violated] alreadyHeld fails for L2.
+lending.axioms:11:5 [invariant-violated] alreadyHeld fails for L2, where book.acquiredOn = date "2026-05-04" and lentOn = date "2026-04-30".
 ```
 
-The error is at the invariant, and names the loan that breaks it. Every code
+The error is at the invariant. It names the loan that breaks it and the values
+that make the condition false. Every code
 has an entry in the [rule catalog](/modeling/rules/), as in
 `tonto rules invariant-violated`.
 
@@ -280,7 +281,7 @@ The state is valid, so it is a counterexample. `conjecture-refuted` reports it a
 warning:
 
 ```text group=library evaluates=saturday.state
-lending.axioms:15:5 warning [conjecture-refuted] oneLoanEach is false for Ana. Found 2, expected 1. This state satisfies the axioms, so the conjecture does not follow from them.
+lending.axioms:15:5 warning [conjecture-refuted] oneLoanEach is false for Ana, where loans = {L1, L2}. This state satisfies the axioms, so the conjecture does not follow from them.
 ```
 
 Now decide. If two loans are fine, the conjecture was wrong: correct or remove it. If

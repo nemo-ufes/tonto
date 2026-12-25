@@ -1,4 +1,5 @@
 import { conditions, statements, type Format, type Statement } from './recovery.js';
+import { arrowed, foreign, masked, quantified } from './idioms.js';
 import { nearest, onPage, repair, type Page } from './repairs.js';
 import { comparisons, connectives, isName, navigation, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
@@ -16,14 +17,6 @@ export interface Misfit {
 /** A change to the text, by its offsets. */
 interface Change { from: number; to: number; text: string }
 interface Attempt { title: string; changes: Change[]; batchSafe?: boolean }
-
-/** What the same operator is called in other languages, the longest spelling first. */
-const foreign: ReadonlyArray<readonly [written: string, ...meant: string[]]> = [
-    ['<=>', 'iff'], ['<->', 'iff'], ['&&', 'and'], ['||', 'or'], ['==', '='], ['=>', '>=', 'implies'], ['->', 'implies'], ['<>', '!='], ['=<', '<='],
-    ['⇔', 'iff'], ['↔', 'iff'], ['⇒', 'implies'], ['→', 'implies'], ['∧', 'and'], ['∨', 'or'], ['¬', 'not'], ['≠', '!='], ['≤', '<='], ['≥', '>='],
-    ['∀', 'all'], ['∃', 'some'], ['∈', 'in'], ['∉', 'not in'], ['⊆', 'subsets'], ['∩', '&'], ['∪', '+'], ['!', 'not']
-];
-const quantified: Readonly<Record<string, string>> = { forall: 'all', every: 'all', each: 'all', exists: 'some', any: 'some' };
 
 const keywords: Readonly<Record<Format, readonly string[]>> = {
     axioms: ['axioms', 'of', ...conditions, 'context', 'let', 'individual', 'instanceOf', 'unique', 'disjoint', 'acyclic', 'self', 'true', 'false',
@@ -47,18 +40,19 @@ const exchangeable: Readonly<Record<string, readonly string[]>> = {
 const superfluous = [',', ';', '.', ':', '|', ')', ']', '}'];
 
 /** A longer document takes too long to read again for each attempt. */
-const limit = 40_000;
+export const limit = 40_000;
 const offered = 3;
 
 /** Everything but some statements, and the blocks that they are in, becomes blank. Nothing changes its place. */
-function isolated(text: string, format: Format, tokens: readonly Token[], suspects: readonly Statement[]): string {
+export function isolated(text: string, format: Format, tokens: readonly Token[], suspects: readonly Pick<Statement, 'from' | 'end'>[]): string {
     if (!suspects.length) return text;
     const { found } = statements(format, tokens), [first] = suspects, last = suspects.at(-1)!;
-    const end = (s: Statement) => tokens[s.end - 1].offset + tokens[s.end - 1].text.length;
+    // A sign that is no token, such as `;`, can come after the last one.
+    const end = (s: Statement) => tokens[s.end]?.offset ?? text.length;
     let rest = text;
     for (const s of found) {
         const isHeader = !s.from && tokens[0].text === format, isAround = s.from <= first.from && s.end >= last.end;
-        if (isHeader || isAround || suspects.some(other => other.from === s.from) || s.end <= s.from) continue;
+        if (isHeader || isAround || suspects.some(other => other.from <= s.from && s.end <= other.end) || s.end <= s.from) continue;
         const from = tokens[s.from].offset, to = end(s);
         // What follows the last item of a block closes it.
         rest = rest.slice(0, from) + rest.slice(from, to).replace(/[^\r\n]/g, ' ') + rest.slice(to);
@@ -82,8 +76,9 @@ function* foreignOperators(text: string, tokens: readonly Token[], { suspects }:
     const found: Array<{ at: number; written: string; meant: readonly string[] }> = [];
     for (const { from, to } of suspects) {
         const start = tokens[from].offset, end = tokens[to - 1].offset + tokens[to - 1].text.length;
-        // Strings and comments can hold any of them.
-        const read = text.slice(start, end + 2).replace(/"[^"\r\n]*"|'[^'\r\n]*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, t => ' '.repeat(t.length));
+        const read = masked(text.slice(start, end + 2));
+        // The arrow of `items->size()` implies nothing.
+        if (arrowed.test(read)) return;
         for (let i = 0; i < read.length; i++) {
             const [written, ...meant] = foreign.find(([written]) => read.startsWith(written, i)) ?? [''];
             if (!written || written === '!' && read[i + 1] === '=') continue;
@@ -213,8 +208,12 @@ function* exchanged(tokens: readonly Token[], at: readonly number[]): Generator<
 
 /** Whether a statement can still take one of the signs that it has only once, or open its block. */
 function isFree(tokens: readonly Token[], from: number, at: number, word: string): boolean {
+    // `iff` would make a type of a word that begins a statement.
+    if (word !== ':' && !closers.includes(word) && at === from + 1 && [...conditions, 'context'].includes(tokens[from].text)) return false;
     if (word === '{') return ['context', 'individual', 'state'].includes(tokens[from].text) && tokens.slice(from + 1, at).every(t => isName(t.text) || ['.', ',', 'instanceOf', 'of'].includes(t.text));
     if (!['iff', '='].includes(word)) return true;
+    // No statement has two of its own.
+    if (word === 'iff' && [...tokens.slice(at)].some((t, i, all) => t.text === 'iff' && t.line === all[0].line)) return false;
     let depth = 0;
     for (const { text } of tokens.slice(from, at)) {
         if (['(', '{', '['].includes(text)) depth++;
@@ -226,6 +225,8 @@ function isFree(tokens: readonly Token[], from: number, at: number, word: string
 
 /** What one place lacks. A bracket can also be closed at the end of the statement. */
 function* inserted(text: string, tokens: readonly Token[], j: number, { suspects }: Misfit, words: readonly string[]): Generator<Attempt> {
+    // A sign before the first token is in no statement.
+    if (!suspects.length) return;
     const last = suspects.at(-1)!.end;
     const end = (j: number) => tokens[j].offset + tokens[j].text.length;
     for (const word of words) for (const at of new Set(closers.includes(word) ? [j, last] : [j])) {
@@ -237,8 +238,13 @@ function* inserted(text: string, tokens: readonly Token[], j: number, { suspects
     }
 }
 
-function* removed(text: string, tokens: readonly Token[], at: readonly number[], offset: number): Generator<Attempt> {
-    if (text[offset] === ';') yield { title: 'Remove ";"', changes: [{ from: offset, to: offset + 1, text: '' }], batchSafe: true };
+function* removed(text: string, tokens: readonly Token[], at: readonly number[], offset: number, { suspects }: Misfit): Generator<Attempt> {
+    if (text[offset] === ';') {
+        // Whoever ends one fact with it ends all of them so.
+        const from = tokens[suspects[0]?.from]?.offset ?? offset, to = tokens[suspects.at(-1)?.end ?? tokens.length]?.offset ?? text.length;
+        const all = [...masked(text.slice(from, to)).matchAll(/;/g)].map(m => from + m.index);
+        yield { title: 'Remove ";"', changes: (all.length ? all : [offset]).map(at => ({ from: at, to: at + 1, text: '' })), batchSafe: true };
+    }
     for (const j of at) {
         const { text: written, offset } = tokens[j] ?? { text: '', offset: 0 };
         if (!superfluous.includes(written)) continue;
@@ -270,10 +276,11 @@ export const syntaxRepairs = (format: Format, text: string, misfit: Misfit, toke
         const insertions = missing[format].flatMap(words => places.map(j => inserted(text, tokens, j, misfit, words)));
         /** Statements with an earlier error are blank by now, and nothing goes where they are. */
         const isThere = ({ to }: Change) => page.text.slice(to).trimStart()[0] === text.slice(to).trimStart()[0];
+        const last = tokens.findIndex(t => t.offset === offset), isFullStop = cut === 'operand' && tokens[last]?.text === '.' && /[\d)\]}"']$/.test(tokens[last - 1]?.text ?? '');
         // The first group with something to offer is the one that explains the error.
-        for (const group of cut === 'operand' ? [] : [
+        for (const group of isFullStop ? [removed(text, tokens, [last], offset, misfit)] : cut === 'operand' ? [] : [
             foreignOperators(text, tokens, misfit), advised(text, format, tokens, token), ...format === 'axioms' ? [contextual(text, tokens, misfit)] : [], closed(text, offset), misspelled(text, format, tokens, at),
-            exchanged(tokens, [token, token - 1]), ...insertions, removed(text, tokens, [token, token - 1], offset)
+            exchanged(tokens, [token, token - 1]), ...insertions, removed(text, tokens, [token, token - 1], offset, misfit)
         ]) {
             const found = new Map<string, Attempt>();
             for (const attempt of group) {

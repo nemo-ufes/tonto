@@ -107,6 +107,13 @@ individual Acme instanceOf
 invariant: Company(Acme)`)).toEqual(['1 syntax-error', '3 syntax-error']);
     });
 
+    test('survives a sign before the first word', async () => {
+        for (const sign of [';', '"', '∀', '" ==', '?']) {
+            const { diagnostics } = await checkAxioms({ ontology: 'ontology people\nkind Person', axioms: `${sign} axioms rules of people\ninvariant a: some Person.instances` });
+            expect(diagnostics[0], sign).toMatchObject({ code: 'syntax-error' });
+        }
+    });
+
     test('lists every error of a state, and does not evaluate it', async () => {
         const { diagnostics } = await evaluateState({ ontology: hiring, axioms: 'invariant: no Person.instances', state: `state S of hiring {
     individual Ana instanceOf Persona
