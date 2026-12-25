@@ -217,9 +217,6 @@ export class PublicationWorkspace {
                     this.configurationProblems.push({ root, message: `tonto.json cannot be read: ${error instanceof Error ? error.message : String(error)}. Its location mappings are ignored until it is fixed.` });
                     continue;
                 }
-                if (parsed && typeof parsed === 'object' && 'axioms' in parsed) {
-                    this.configurationProblems.push({ root, message: 'Move "axioms" from tonto.json to each ontology header. For rules.axioms beside sales.tonto, write "ontology sales axioms rules".' });
-                }
                 const locations = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as { locations?: unknown }).locations : parsed;
                 if (locations === undefined) continue;
                 if (!locations || typeof locations !== 'object' || Array.isArray(locations)) {

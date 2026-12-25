@@ -204,11 +204,6 @@ describe('the axioms of an ontology header', () => {
         const root = folder({ 'fleet.tonto': listedFleet('missing'), 'shop.tonto': 'ontology shop\nimport fleet from <fleet.tonto>\nkind Shop' });
         expect(await said(root, 'shop.tonto')).toContain('shop.tonto:1:1-9 error imported-axioms-invalid');
     });
-
-    test('tells authors to migrate the old setting', async () => {
-        const root = folder({ 'fleet.tonto': fleet, 'tonto.json': '{"axioms":{"fleet":["a.axioms"]}}' });
-        expect(await said(root)).toEqual(['fleet.tonto:1:10-15 error publication-configuration']);
-    });
 });
 
 describe('the hosts of the check', () => {

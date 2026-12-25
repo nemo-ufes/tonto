@@ -1265,9 +1265,8 @@ document that is not listed is checked on its own.
 **Reason.** The header says which ontology a document is about. It does not
 say whether the document is in force. If every document in the folder
 applied, one unfinished draft would add errors to every state, and two
-alternative definitions of a role would be duplicates. The editor preview
-kept the choice in a setting of VS Code, so the command line could not know
-it. The list moved from `tonto.json` to the ontology so it travels with the published theory.
+alternative definitions of a role would be duplicates. Listing the files in the
+ontology header keeps the choice with the published theory.
 
 **Consequence.** A state that uses an individual of a document that is not
 listed reports an unknown name. A listed file that is missing is an error,
