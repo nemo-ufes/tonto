@@ -181,7 +181,7 @@ export interface Inquiry {
  * evaluation of a situation that the prover describes.
  */
 export async function proofsOf({ root, theory, claims, statements, isConsistent, examination }: Premises, { isAsked, types, invariants, examples, isSituation }: Inquiry,
-    { exclusive, ...options }: Pick<ProveOptions, 'program' | 'seconds' | 'signal' | 'memory' | 'isRecall'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
+    { exclusive, ...options }: Pick<ProveOptions, 'program' | 'seconds' | 'signal' | 'memory' | 'isRecall' | 'turns' | 'waits'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
     const placeOf = ({ source, line, column }: Location): Place => ({ file: pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source), line, column });
     const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
     const isOwn = ({ source }: Location) => !theory.documents.get(source)?.imported;

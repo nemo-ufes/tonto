@@ -5,7 +5,7 @@ export { standaloneOntology } from './lsp/standalone.js';
 export type { StandaloneMeaning, StandaloneRequest, StandaloneSymbol } from './lsp/standalone.js';
 export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
 export type { SpareInvariantsRequest } from './lsp/spare-invariants.js';
-export type { StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
+export type { ProofWaits, StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
 export { axiomsIn, conjecturesIn, type Stated } from './standalone-check.js';
 export { renderExamples, viewOf, type ExampleView } from './example-report.js';
 export { emptyIn, explainedConflict, explainedInvariant, renderProofs, someOf, tally } from './proof-report.js';

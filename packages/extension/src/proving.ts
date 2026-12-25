@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { axiomsIn, conjecturesIn, emptyIn, explainedConflict, explainedInvariant, renderExamples, renderProofs, someOf, tally } from 'tonto-language';
-import type { AxiomConflict, ExampleView, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
+import type { AxiomConflict, ExampleView, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import { ExampleDocuments } from './examples.js';
@@ -17,11 +17,13 @@ interface Finding { claim?: ProvedClaim; invariant?: RedundantInvariant; earlier
 interface Written { at: vscode.Position; said: string; nth: number }
 
 /** One question to the prover, which is of one statement if it has one, or for examples of that. */
-interface Run { uri: vscode.Uri; about?: Written; examples?: boolean; basis?: string; stop: vscode.CancellationTokenSource }
+interface Run { id: number; uri: vscode.Uri; about?: Written; examples?: boolean; basis?: string; stop: vscode.CancellationTokenSource; isWaiting?: boolean; pause?: NodeJS.Timeout }
 
 const SECONDS = 10, LONGER = 60;
 /** How many milliseconds without an edit it takes to look at what is still known. */
 const PAUSE = 300;
+/** How many milliseconds a question waits for others before that is worth saying. */
+const MOMENT = 200;
 /** How many conflicts get a button of their own. The rest is in the whole answer. */
 const SHOWN = 3;
 const EMPTY = 'type-always-empty';
@@ -69,7 +71,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     const looked = new Map<string, ReadonlySet<string>>();
     let doubts = 0;
     const documents = new ExampleDocuments(), watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,tonto.json}');
-    let last: Promise<unknown> = Promise.resolve(), pause: NodeJS.Timeout | undefined, recalling: vscode.CancellationTokenSource | undefined, latest: Promise<void> | undefined, isNothingKnown = false;
+    let latestRun = 0, pause: NodeJS.Timeout | undefined, recalling: vscode.CancellationTokenSource | undefined, latest: Promise<void> | undefined, isNothingKnown = false;
 
     const textOf = (uri: vscode.Uri) => vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString())?.getText();
 
@@ -149,18 +151,16 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         unsaved: vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.isDirty && d.uri.scheme === 'file').map(d => ({ source: d.uri.toString(), text: d.getText() }))
     });
 
-    const prove = (uri: vscode.Uri, about?: Written, seconds = SECONDS) => inTurn({ uri, about }, 'Nothing was proved', run => ask(run, seconds));
-    const exemplify = (uri: vscode.Uri, about: Written, seconds = SECONDS) => inTurn({ uri, about, examples: true }, 'No example was found', run => showExamples(run, seconds));
+    const prove = (uri: vscode.Uri, about?: Written, seconds = SECONDS, stopped?: vscode.CancellationToken) => running({ uri, about }, 'Nothing was proved', run => ask(run, seconds), stopped);
+    const exemplify = (uri: vscode.Uri, about: Written, seconds = SECONDS) => running({ uri, about, examples: true }, 'No example was found', run => showExamples(run, seconds));
 
-    async function inTurn<T>(question: Omit<Run, 'stop'>, failure: string, work: (run: Run) => Promise<T | undefined>): Promise<T | undefined> {
-        const run: Run = { ...question, stop: new vscode.CancellationTokenSource() }, { token } = run.stop;
+    /** Several can run at the same time. The language server shares the processors among them. */
+    async function running<T>(question: Pick<Run, 'uri' | 'about' | 'examples'>, failure: string, work: (run: Run) => Promise<T | undefined>, stopped?: vscode.CancellationToken): Promise<T | undefined> {
+        const run: Run = { ...question, id: ++latestRun, stop: new vscode.CancellationTokenSource() }, { token } = run.stop, listener = stopped?.onCancellationRequested(() => run.stop.cancel());
         runs.add(run);
         changed.fire();
-        // One question after the other. Each keeps several processors busy.
-        const asked = last.then(() => token.isCancellationRequested ? undefined : work(run));
-        last = asked.catch(() => undefined);
         try {
-            const found = await asked;
+            const found = await work(run);
             return token.isCancellationRequested ? undefined : found;
         } catch (error) {
             if (!token.isCancellationRequested) void vscode.window.showErrorMessage(`${failure}: ${error instanceof Error ? error.message : String(error)}`);
@@ -171,6 +171,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             doubt(run.uri);
             await recallAll();
             runs.delete(run);
+            clearTimeout(run.pause);
+            listener?.dispose();
             run.stop.dispose();
             changed.fire();
         }
@@ -180,10 +182,10 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     async function answer(run: Run, seconds: number): Promise<{ ontology: ProvedOntology; view?: ExampleView; prover: string } | undefined> {
         const { uri, about, examples, stop: { token } } = run;
         run.basis = await recall(uri, token);
-        // It can have waited for others, and moved.
+        // It can have moved since the click.
         const text = textOf(uri), at = about && Object.values(statementsIn(text ?? '')).flat().find(one => keyOf(one) === keyOf(about))?.at;
         if (token.isCancellationRequested || about && !at) return undefined;
-        const request: StandaloneProofRequest = { ...requestOf(uri, seconds), examples, ...at && { at: { line: at.line + 1, column: at.character + 1 } } };
+        const request: StandaloneProofRequest = { ...requestOf(uri, seconds), examples, run: run.id, ...at && { at: { line: at.line + 1, column: at.character + 1 } } };
         const { found, view, prover = 'Vampire', problem } = await client.sendRequest<StandaloneProof>('tonto/standaloneProof', request, token);
         if (token.isCancellationRequested) return undefined;
         if (problem) { void explain(problem); return undefined; }
@@ -355,12 +357,13 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const { uri } = document, text = document.getText(), { conjectures, axioms } = statementsIn(text), known = answers.get(uri.toString()), ontology = known?.ontology;
         const first = /\S/.exec(text.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, comment => comment.replace(/\S/g, ' '))), top = document.positionAt(first?.index ?? 0);
         const lens = (at: vscode.Position, title: string, tooltip?: string, command = '', ...given: unknown[]) => new vscode.CodeLens(new vscode.Range(at, at), { title, tooltip, command, arguments: given });
-        const working = (at: vscode.Position, title: string) => [lens(at, `$(loading~spin) ${title}`), lens(at, 'Stop', undefined, 'tonto.stopProving')];
-        const isRunning = (about: Written | undefined, isExample: boolean) => [...runs].some(run => run.uri.toString() === uri.toString() && !!run.examples === isExample && (!run.about || about && keyOf(run.about) === keyOf(about)));
+        const runsOf = (about: Written | undefined, isExample: boolean) => [...runs].filter(run => run.uri.toString() === uri.toString() && !!run.examples === isExample && (run.about && keyOf(run.about)) === (about && keyOf(about))), all = runsOf(undefined, false);
+        const working = (at: vscode.Position, those: readonly Run[], title: string) => those.every(run => run.isWaiting) ? lens(at, '$(clock) Waiting for Vampire…', 'Other questions have all the processors that Vampire may use. This one begins when one of them is done.') : lens(at, `$(loading~spin) ${title}`);
+        const own = (at: vscode.Position, those: readonly Run[], title: string) => [working(at, those, title), lens(at, 'Stop', undefined, 'tonto.stopProving', ...those.map(run => run.id))];
         const isContradictory = ontology?.consistency === 'contradictory', PROVING = 'Proving with Vampire…';
 
         const header = (): vscode.CodeLens[] => {
-            if (isRunning(undefined, false)) return working(top, PROVING);
+            if (all.length) return own(top, all, PROVING);
             const { claims, isRest } = ontology?.open ?? { claims: [], isRest: !ontology }, isOpen = !isContradictory && (isRest || claims.length > 0), isAsked = !!ontology && (ontology.claims.length > 0 || !!ontology.redundant?.length || ontology.conflicts.length > 0 || !isRest);
             const what = 'whether the axioms contradict each other, which types can have no instance, whether each conjecture holds, and which invariants follow from the others';
             const why = (isContradictory ? [] : ontology?.conflicts ?? []).flatMap((conflict, i) => conflict.types.length ? [lens(top, `$(search) Why there can be no ${conflict.types[0]!.type}`, explainedConflict(conflict, baseName), 'tonto.showProof', uri, undefined, i)] : []).slice(0, SHOWN);
@@ -368,19 +371,22 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             return [isAsked ? lens(top, '$(play) Prove the rest', `This is still known: ${summary(ontology).replace(/^The/, 'the')}. Vampire is asked only what is not.`, 'tonto.proveConjectures', uri)
                 : lens(top, `$(play) ${conjectures.length ? 'Prove all' : 'Check consistency'}`, `Ask the theorem prover Vampire ${what}`, 'tonto.proveConjectures', uri), ...why];
         };
-        const conjecture = (one: Written): vscode.CodeLens => {
-            const { at } = one, { claim, earlier, reason } = findingOf(known, one);
-            if (claim) return lens(at, verdict(ontology!, claim), reason, 'tonto.showProof', uri, at);
-            if (isContradictory) return lens(at, '$(error) Not asked: the axioms contradict each other', 'Show the axioms that no state satisfies together', 'tonto.showProof', uri, at);
-            if (earlier) return lens(at, `$(history) Was ${earlier}: ask again`, earlier === 'proved' ? 'The axioms or the ontology have changed since, and the proof used something that is no longer there.' : 'The axioms or the ontology have changed since, and the state that refuted this no longer does.', 'tonto.proveConjecture', uri, at);
-            return lens(at, '$(play) Prove', 'Ask the theorem prover Vampire whether this holds in every state that satisfies the axioms', 'tonto.proveConjecture', uri, at);
+        const conjecture = (one: Written): vscode.CodeLens[] => {
+            const { at } = one, { claim, earlier, reason } = findingOf(known, one), those = runsOf(one, false);
+            if (those.length) return own(at, those, PROVING);
+            // What stops all of them stands above the header.
+            if (all.length) return [working(at, all, PROVING)];
+            if (claim) return [lens(at, verdict(ontology!, claim), reason, 'tonto.showProof', uri, at)];
+            if (isContradictory) return [lens(at, '$(error) Not asked: the axioms contradict each other', 'Show the axioms that no state satisfies together', 'tonto.showProof', uri, at)];
+            if (earlier) return [lens(at, `$(history) Was ${earlier}: ask again`, earlier === 'proved' ? 'The axioms or the ontology have changed since, and the proof used something that is no longer there.' : 'The axioms or the ontology have changed since, and the state that refuted this no longer does.', 'tonto.proveConjecture', uri, at)];
+            return [lens(at, '$(play) Prove', 'Ask the theorem prover Vampire whether this holds in every state that satisfies the axioms', 'tonto.proveConjecture', uri, at)];
         };
         const axiom = (one: Written): vscode.CodeLens[] => {
-            const { at } = one, { invariant, reason } = findingOf(known, one);
-            return [...invariant ? [lens(at, `$(info) ${redundancy(invariant)}`, reason, 'tonto.showProof', uri, at)] : [], ...isRunning(one, true) ? working(at, `Looking for ${isRule(one) ? 'what it allows and forbids' : 'an example'} with Vampire…`)
+            const { at } = one, { invariant, reason } = findingOf(known, one), those = runsOf(one, true);
+            return [...invariant ? [lens(at, `$(info) ${redundancy(invariant)}`, reason, 'tonto.showProof', uri, at)] : [], ...those.length ? own(at, those, `Looking for ${isRule(one) ? 'what it allows and forbids' : 'an example'} with Vampire…`)
                 : [lens(at, `$(beaker) ${isRule(one) ? 'Show what it allows and forbids' : 'Show an example'}`, `Have the theorem prover Vampire find ${isRule(one) ? 'a state that the axioms allow, and the smallest change that this one forbids' : 'a state with an example of what this defines'}`, 'tonto.showExamples', uri, at)]];
         };
-        return [...header(), ...conjectures.flatMap(one => isRunning(one, false) ? working(one.at, PROVING) : [conjecture(one)]), ...axioms.flatMap(axiom)];
+        return [...header(), ...conjectures.flatMap(conjecture), ...axioms.flatMap(axiom)];
     }
 
     /** All conjectures of a document of axioms, or of the ontology that a file belongs to. */
@@ -390,30 +396,34 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             void vscode.window.showErrorMessage('Open an ontology or a document of axioms to prove its conjectures.');
             return;
         }
-        const ontology = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Asking Vampire about ${path.basename(document.uri.fsPath)}…` }, (_, token) => {
-            const listener = token.onCancellationRequested(stopAll);
-            return prove(document.uri).finally(() => listener.dispose());
-        });
+        const ontology = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Asking Vampire about ${path.basename(document.uri.fsPath)}…` }, (_, token) => prove(document.uri, undefined, SECONDS, token));
         if (!ontology) return;
         const isWrong = ontology.consistency === 'contradictory' || ontology.conflicts.length || ontology.claims.some(c => c.verdict === 'refuted');
         const details = 'Show Details', message = `${ontology.ontology}: ${summary(ontology).replace(/^The/, 'the')}.`;
         if (await (isWrong ? vscode.window.showWarningMessage(message, details) : vscode.window.showInformationMessage(message, details)) === details) output.show(true);
     }
 
-    const stopAll = () => { for (const run of runs) run.stop.cancel(); };
+    const stop = (...ids: number[]) => { for (const run of runs) if (!ids.length || ids.includes(run.id)) run.stop.cancel(); };
     const aboutAt = async (uri: vscode.Uri, at: vscode.Position): Promise<Written> => {
         const one = statementAt((await vscode.workspace.openTextDocument(uri)).getText(), at);
         if (!one) throw new Error('No statement begins there.');
         return one;
     };
-    context.subscriptions.push(output, problems, changed, watcher, documents.register(), { dispose: stopAll },
+    context.subscriptions.push(output, problems, changed, watcher, documents.register(), { dispose: () => stop() },
+        client.onNotification('tonto/proofWaits', ({ run: id, isWaiting }: ProofWaits) => {
+            const run = [...runs].find(one => one.id === id);
+            if (!run) return;
+            clearTimeout(run.pause);
+            // Most waits are over before anybody could read of them.
+            run.pause = setTimeout(() => { run.isWaiting = isWaiting; changed.fire(); }, isWaiting ? MOMENT : 0);
+        }),
         vscode.languages.registerCodeLensProvider({ scheme: 'file', language: 'tonto-axioms' }, { onDidChangeCodeLenses: changed.event, provideCodeLenses: lensesOf }),
         vscode.languages.registerCodeActionsProvider({ scheme: 'file', language: 'tonto-axioms' }, { provideCodeActions: spare }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
         vscode.commands.registerCommand('tonto.proveConjectures', proveAll),
         vscode.commands.registerCommand('tonto.proveConjecture', async (uri: vscode.Uri, at: vscode.Position) => { await prove(uri, await aboutAt(uri, at)); }),
         vscode.commands.registerCommand('tonto.showExamples', async (uri: vscode.Uri, at: vscode.Position) => { await exemplify(uri, await aboutAt(uri, at)); }),
         vscode.commands.registerCommand('tonto.showProof', show),
-        vscode.commands.registerCommand('tonto.stopProving', stopAll),
+        vscode.commands.registerCommand('tonto.stopProving', stop),
         // Saving changes no text.
         vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
             if (!contentChanges.length || document.uri.scheme !== 'file' || !languages.includes(document.languageId)) return;

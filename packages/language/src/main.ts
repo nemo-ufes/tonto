@@ -13,7 +13,7 @@ import { ProofMemory } from './proof-memory.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
-import { standaloneProof, type StandaloneProofRequest } from './lsp/standalone-proof.js';
+import { standaloneProof, type ProofWaits, type StandaloneProofRequest } from './lsp/standalone-proof.js';
 import { standaloneHover } from './lsp/standalone-hover.js';
 import { spareInvariants, type SpareInvariantsRequest } from './lsp/spare-invariants.js';
 import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
@@ -98,7 +98,8 @@ connection.onRequest('tonto/standaloneProof', async (request: StandaloneProofReq
     // An editor cancels when a text that was read changes, and the prover then has to stop.
     const stop = new AbortController(), listener = token.onCancellationRequested(() => stop.abort());
     try {
-        return await standaloneProof(shared, request, proofs, stop.signal);
+        const { run } = request, waits = (isWaiting: boolean) => { void connection.sendNotification('tonto/proofWaits', { run: run!, isWaiting } satisfies ProofWaits); };
+        return await standaloneProof(shared, request, proofs, stop.signal, run === undefined ? {} : { waits });
     } catch (error) {
         if (!stop.signal.aborted) throw error;
         return new ResponseError(LSPErrorCodes.RequestCancelled, 'The proof was stopped.');

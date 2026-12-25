@@ -6,6 +6,7 @@ import type { ProofMemory, Reading } from './proof-memory.js';
 import { causeOf, statementOf, type Cause } from './state/causes.js';
 import type { Statement } from './state/examples.js';
 import { keeping, leavingOut, type Claim, type Examples, type Invariant, type Problem, type Question, type Search, type Sought, type Types } from './state/questions.js';
+import { Line, Turns } from './turns.js';
 
 /** What is known of a claim about an ontology. A refuted one is false in some situation that the axioms admit. */
 export type Verdict = 'proved' | 'refuted' | 'undecided';
@@ -227,6 +228,9 @@ const PROOF = ['--mode', 'casc', '-p', 'tptp'],
     // model it then works that out from every combination of values, which can take longer than any search.
     MODEL = ['-sa', 'fmb', '-fmbes', 'contour', '-p', 'on', '-updr', 'off'];
 
+/** Each question takes two processes, and half of the processors are left for whatever else the computer does. */
+const everybody = new Turns(Math.max(1, Math.min(4, availableParallelism() >> 2)));
+
 /** Asks a prover about the problems of one ontology. */
 class Prover {
     /** The types of which some state has an instance. */
@@ -235,8 +239,7 @@ class Prover {
     contradiction?: readonly Cause[];
     /** The invariants of which nothing is known, where only the memory is asked. */
     readonly unasked = new Set<Claim>();
-    private busy = 0;
-    private readonly waiting: (() => void)[] = [];
+    private readonly line: Line;
 
     private readonly seconds: number;
     private readonly examine: Examine;
@@ -244,7 +247,8 @@ class Prover {
     private readonly signal?: AbortSignal;
     private readonly isRecall: boolean;
 
-    constructor(private readonly options: ProveOptions, private readonly parallel: number) {
+    constructor(private readonly options: ProveOptions, private readonly turns: Turns) {
+        this.line = new Line(turns, options.signal, options.waits);
         ({ seconds: this.seconds, examine: this.examine, memory: this.memory, signal: this.signal } = options);
         this.isRecall = !!options.isRecall;
     }
@@ -284,16 +288,10 @@ class Prover {
         return { op: 'proof', from, uses: [...new Set(from)].flatMap(name => origins.get(name) ?? []), usesGoal: !from.length || from.includes('goal') };
     }
 
-    /** Not more than a few at a time. Each takes two processes. */
-    private async inTurn<T>(work: () => Promise<T>): Promise<T> {
-        if (this.busy >= this.parallel) await new Promise<void>(resolve => this.waiting.push(resolve));
-        else this.busy++;
-        try {
-            return await work();
-        } finally {
-            const next = this.waiting.shift();
-            if (next) next(); else this.busy--;
-        }
+    /** When all of them are ended. */
+    private get stopped(): Promise<void> {
+        const { signal } = this;
+        return new Promise(resolve => { if (signal?.aborted) resolve(); else signal?.addEventListener('abort', () => resolve(), { once: true }); });
     }
 
     /** Ends a question on its own, or with all of them. */
@@ -311,17 +309,30 @@ class Prover {
         const asked = this.memory?.read(problem), known = asked && await this.known(problem, asked, claim, most);
         if (known) return known;
         if (this.isRecall) return { op: 'nothing', doubt: 'time', seconds: 0, isUnasked: true };
-        const found = await this.search(problem, claim, most, end);
-        if (!asked || this.signal?.aborted) return found;
-        if (found.op === 'proof') this.memory!.keepProof(asked, found.from);
-        else if (found.op === 'model') this.memory!.keepCounterexample(asked, { plain: found.plain, ...found.plain === undefined && (!claim || claim.types) && { output: found.output } });
-        else if (found.seconds) this.memory!.keepSilence(asked, 'ask', found);
-        return found;
+        if (!asked) return this.search(problem, claim, most, end);
+        const { pending } = this.memory!;
+        // Somebody else can be asking the same, as whether the axioms are consistent. That answer will do.
+        for (let other = pending.get(asked.key); other; other = pending.get(asked.key)) {
+            await Promise.race([other, this.stopped]);
+            if (this.signal?.aborted) return { op: 'nothing', doubt: 'time', seconds: 0 };
+            const known = await this.known(problem, asked, claim, most);
+            if (known) return known;
+        }
+        const searching = this.search(problem, claim, most, end).then(found => {
+            if (this.signal?.aborted) return found;
+            if (found.op === 'proof') this.memory!.keepProof(asked, found.from);
+            else if (found.op === 'model') this.memory!.keepCounterexample(asked, { plain: found.plain, ...found.plain === undefined && (!claim || claim.types) && { output: found.output } });
+            else if (found.seconds) this.memory!.keepSilence(asked, 'ask', found);
+            return found;
+        }).finally(() => pending.delete(asked.key));
+        // Whoever waits for it looks for itself if it fails.
+        pending.set(asked.key, searching.catch(() => {}));
+        return searching;
     }
 
     private search(problem: Problem, claim: Claim | undefined, most: number, end: number): Promise<Decision & { output?: string }> {
-        return this.inTurn(async () => {
-            const start = performance.now(), until = Math.min(start + most * 1000, end), seconds = (until - start) / 1000;
+        return this.line.take(async () => {
+            const seconds = Math.min(most, (end - this.line.now()) / 1000), until = performance.now() + seconds * 1000;
             if (seconds < 0.1) return { op: 'nothing', doubt: 'time', seconds: 0 };
             const { text, searches } = problem, stop = new AbortController(), signal = this.ended(stop);
             const { program } = this.options, proving = run(program, PROOF, text, seconds, signal);
@@ -347,7 +358,7 @@ class Prover {
                 ]);
                 if (!Array.isArray(first)) return first.op === 'model' ? first : this.proofBy(problem, first.from);
                 const [proof, found] = first;
-                return { op: 'nothing', doubt: found?.doubt ?? (searches[0].doubt === 'calculation' ? 'calculation' : proof.op === 'model' ? 'infinite' : 'time'), seconds: until < end ? most : seconds };
+                return { op: 'nothing', doubt: found?.doubt ?? (searches[0].doubt === 'calculation' ? 'calculation' : proof.op === 'model' ? 'infinite' : 'time'), seconds };
             } finally {
                 stop.abort();
                 // Neither is left behind, whichever ended the wait.
@@ -377,8 +388,8 @@ class Prover {
             if (silence && (this.isRecall || silence.seconds >= most * ENOUGH)) return undefined;
         }
         if (this.isRecall) return undefined;
-        return this.inTurn(async () => {
-            const { program } = this.options, seconds = Math.min(most, (end - performance.now()) / 1000);
+        return this.line.take(async () => {
+            const { program } = this.options, seconds = Math.min(most, (end - this.line.now()) / 1000);
             if (seconds < 0.1) return undefined;
             const stop = new AbortController(), signal = this.ended(stop), proving = run(program, PROOF, text, seconds, signal);
             const isSearched = search.isExact || isHasty, searching = isSearched ? run(program, MODEL, search.text, seconds, signal) : proving;
@@ -441,7 +452,7 @@ class Prover {
 
     /** Why the axioms contradict each other. */
     async contradictionOf(consistency: Problem, proof: readonly Cause[]): Promise<Conflict> {
-        const end = performance.now() + this.seconds * 1000, uses = await this.needed(consistency, proof, end);
+        const end = this.line.now() + this.seconds * 1000, uses = await this.needed(consistency, proof, end);
         return { uses, types: [], cures: await this.curesOf(consistency, uses, end) };
     }
 
@@ -452,7 +463,7 @@ class Prover {
      * fewest statements to exclude, since that is the closest to the reason.
      */
     async conflictsOf(types: readonly Exclusion<ImpossibleType>[], claims: readonly Exclusion<Question>[]): Promise<Conflict[]> {
-        const end = performance.now() + this.seconds * 1000, isAxiom = (cause: Cause) => !!cause.form, reduced = new Map<Exclusion<unknown>, Promise<readonly Cause[]>>();
+        const end = this.line.now() + this.seconds * 1000, isAxiom = (cause: Cause) => !!cause.form, reduced = new Map<Exclusion<unknown>, Promise<readonly Cause[]>>();
         const reduce = (one: Exclusion<unknown>) => {
             const known = reduced.get(one) ?? this.needed(one.problem, one.uses, end);
             reduced.set(one, known);
@@ -486,7 +497,7 @@ class Prover {
      * first, so that one that takes long does not keep the others from being answered.
      */
     async implied(all: readonly Invariant[]): Promise<{ implied: Implied[]; undecided: Claim[] }> {
-        const start = performance.now(), end = start + this.seconds * 1000, last = end + this.seconds * 1000, proofs = new Map<Invariant, readonly Cause[]>(), needed = new Set<Invariant>();
+        const start = this.line.now(), end = start + this.seconds * 1000, last = end + this.seconds * 1000, proofs = new Map<Invariant, readonly Cause[]>(), needed = new Set<Invariant>();
         const decide = async (one: Invariant, most: number): Promise<void> => {
             const parts = await Promise.all(one.parts.map(async ({ claim, problem, confirmed }): Promise<readonly Cause[] | 'model' | undefined> => {
                 if (this.isRecall && !this.memory!.wasAsked(claim)) { this.unasked.add(one.claim); return undefined; }
@@ -535,7 +546,7 @@ class Prover {
      * goes is explained by what remains, or two could each be all that the other follows from.
      */
     async parted(all: readonly Implied[]): Promise<Implied[]> {
-        const end = performance.now() + this.seconds * 1000, gone = new Set<string>(), stays = new Set<Implied>(), isGone = (cause: Cause) => gone.has(statementOf(cause));
+        const end = this.line.now() + this.seconds * 1000, gone = new Set<string>(), stays = new Set<Implied>(), isGone = (cause: Cause) => gone.has(statementOf(cause));
         const without = async ({ one }: Implied) => {
             const problems = (await Promise.all(one.parts.map(part => this.written(part.problem)))).map(problem => leavingOut(problem, isGone)), found = await Promise.all(problems.map(problem => this.briefly(problem, end, true)));
             return found.every(uses => Array.isArray(uses)) ? problems.map((problem, i) => ({ problem, uses: found[i] as readonly Cause[] })) : undefined;
@@ -566,7 +577,7 @@ class Prover {
             else {
                 uses = found.uses;
                 if (!found.usesGoal) this.contradiction ??= uses;
-                if (isNeeded || !found.usesGoal) return { verdict: 'none', uses: found.usesGoal ? await this.needed(asked, uses, performance.now() + this.seconds * 1000) : distinct(uses) };
+                if (isNeeded || !found.usesGoal) return { verdict: 'none', uses: found.usesGoal ? await this.needed(asked, uses, this.line.now() + this.seconds * 1000) : distinct(uses) };
             }
         }
         return unwritten ?? (doubt ? { verdict: 'undecided', uses: [], doubt } : { verdict: 'none', uses: distinct(uses) });
@@ -587,7 +598,7 @@ class Prover {
 
     async possible({ claims, lineageOf, together }: Types): Promise<Possible> {
         // All of these questions together have the time of one conjecture.
-        const known = new Set<string>(), impossible = new Map<string, readonly Cause[]>(), undecided: { claim: Claim; doubt: Doubt; isUnasked?: boolean }[] = [], until = performance.now() + this.seconds * 1000;
+        const known = new Set<string>(), impossible = new Map<string, readonly Cause[]>(), undecided: { claim: Claim; doubt: Doubt; isUnasked?: boolean }[] = [], until = this.line.now() + this.seconds * 1000;
         const claimOf = new Map(claims.map(claim => [claim.name, claim])), isBelow = (type: string) => [...lineageOf(type)].some(t => t !== type && impossible.has(t));
         const isOpen = ({ name }: Claim) => !known.has(name) && !impossible.has(name) && !isBelow(name);
 
@@ -621,7 +632,7 @@ class Prover {
         const lowest = claims.filter(({ name }) => !claims.some(other => other.name !== name && lineageOf(other.name).has(name))).map(c => c.name);
         await Promise.all(Array.from({ length: Math.ceil(lowest.length / GROUP) }, (_, i) => settle(lowest.slice(i * GROUP, (i + 1) * GROUP))));
         // The most general first, since nothing below an impossible type needs to be asked about.
-        const asked = new Set(undecided.map(u => u.claim)), rest = () => claims.filter(claim => isOpen(claim) && !asked.has(claim)).slice(0, this.parallel);
+        const asked = new Set(undecided.map(u => u.claim)), rest = () => claims.filter(claim => isOpen(claim) && !asked.has(claim)).slice(0, this.turns.most);
         for (let next = rest(); next.length; next = rest()) await Promise.all(next.map(claim => { asked.add(claim); return settle([claim.name]); }));
         const highest = claims.filter(c => impossible.has(c.name) && !isBelow(c.name)).sort((a, b) => a.at.source.localeCompare(b.at.source) || a.at.line - b.at.line || a.at.column - b.at.column);
         return {
@@ -677,18 +688,19 @@ export interface ProveOptions {
     readonly memory?: ProofMemory;
     /** Whether to ask only the memory, which needs no prover. */
     readonly isRecall?: boolean;
-    /** How many claims are examined at a time. Each takes two processes. */
-    readonly parallel?: number;
+    /** Shares the processors with whoever else asks. Without it, that is everybody in this process. */
+    readonly turns?: Turns;
+    /** Learns when every question waits for those of others, and when that is over. */
+    readonly waits?: (isWaiting: boolean) => void;
     /** Ends every run, and rejects the promise of the answers. */
     readonly signal?: AbortSignal;
 }
 
 /** Decide each question as far as the prover can. */
 export async function prove({ consistency, questions, types, isEveryType, invariants, examples = [], situations = [] }: Plan, options: ProveOptions): Promise<Answers> {
-    const { seconds, isConsistent, parallel, signal, memory, isRecall } = options, unasked = new Map<Question, 'proved' | 'refuted' | undefined>();
+    const { seconds, isConsistent, signal, memory, isRecall } = options, unasked = new Map<Question, 'proved' | 'refuted' | undefined>();
     const contradictory = async (uses: readonly Cause[]): Promise<Answers> => ({ consistency: 'contradictory', conflicts: [await prover.contradictionOf(consistency, uses)], answers: new Map(), examples: [], situations: [] });
-    // Half of the processors are left for whatever else the computer does.
-    const prover = new Prover(options, parallel ?? Math.max(1, Math.min(4, availableParallelism() >> 2)));
+    const prover = new Prover(options, options.turns ?? everybody);
     const first = isConsistent ? undefined : await prover.ask(consistency);
     signal?.throwIfAborted();
     if (first?.op === 'proof') return contradictory(first.uses);

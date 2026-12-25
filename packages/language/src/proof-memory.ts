@@ -73,6 +73,8 @@ export class ProofMemory {
     /** What was asked about at all. To tell that nothing is known of the rest, its problems need not be written. */
     private readonly topics = new Set<string>();
     private readonly readings = new WeakMap<Problem, Reading>();
+    /** What is being asked about, by the key of the problem, until there is an answer or none is found. */
+    readonly pending = new Map<string, Promise<unknown>>();
     /** What gave the latest of these answers, as "Vampire 5.1.2". */
     prover?: string;
     private isChanged = false;

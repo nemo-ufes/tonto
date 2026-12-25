@@ -322,6 +322,12 @@ others. **Prove all** also finds the [invariants that say nothing new](#52-invar
 Vampire that gave it. While Vampire runs, **Proving with Vampire…** stands above the conjecture. If it
 is not installed, a message says so. Nothing else answers in its place.
 
+Several clicks run at the same time. Each question takes two processes, one that looks for a proof and one that looks for a
+state. All questions of the editor together have at most half of the processors, and no more than eight processes. A
+click that finds them all in use shows **Waiting for Vampire…**, and its time begins only when its turn comes. It does
+not have to wait for all the questions of a **Prove all**, but only for the next one that is done. **Stop** ends what it stands
+beside: one conjecture or example, or above the header everything that **Prove all** asks. What was answered until then is kept.
+
 **The axioms come first.** Anything follows from axioms that contradict each
 other. The command therefore looks for a state that satisfies them, or a proof
 that there is none. A contradiction is reported with the axioms that it takes, as a

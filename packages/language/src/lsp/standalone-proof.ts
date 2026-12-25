@@ -4,7 +4,7 @@ import { viewOf, type ExampleView } from '../example-report.js';
 import { explained } from '../proof-report.js';
 import type { ProofMemory } from '../proof-memory.js';
 import { premisesOf, proofsOf, type Place, type Premises, type ProvedOntology } from '../proofs.js';
-import { findVampire, nameOf, ProveError } from '../prove.js';
+import { findVampire, nameOf, ProveError, type ProveOptions } from '../prove.js';
 import { publicationWorkspace } from '../publication/workspace.js';
 import type { AxiomDocument } from '../state/evaluate.js';
 import { consistencyOf } from '../state/questions.js';
@@ -25,7 +25,12 @@ export interface StandaloneProofRequest {
     /** Whether to say only what is known from before, which takes no prover. */
     isRecall?: boolean;
     seconds: number;
+    /** What an editor calls this run, to be told when it waits for others. */
+    run?: number;
 }
+
+/** What an editor is told of a run while it goes on. */
+export interface ProofWaits { run: number; isWaiting: boolean }
 
 /** What a prover found, with each claim in words, or what keeps it from being asked. */
 export interface StandaloneProof {
@@ -47,7 +52,8 @@ export interface StandaloneProof {
  * Asks a prover about the texts as an editor holds them, except for what it is remembered to have said.
  * The lock of the workspace is free while the prover runs.
  */
-export async function standaloneProof(shared: LangiumSharedServices, { source, unsaved, at, examples, isRecall, seconds }: StandaloneProofRequest, memory: ProofMemory, signal?: AbortSignal): Promise<StandaloneProof> {
+export async function standaloneProof(shared: LangiumSharedServices, { source, unsaved, at, examples, isRecall, seconds }: StandaloneProofRequest, memory: ProofMemory, signal?: AbortSignal,
+    how: Pick<ProveOptions, 'turns' | 'waits'> = {}): Promise<StandaloneProof> {
     const exclusive = <T>(work: () => Promise<T>) => shared.workspace.WorkspaceLock.read(work), problem = (d: StateDiagnostic): StandaloneProof =>
         ({ problem: { message: d.message, at: { file: pathOf(d.source), line: d.line, column: d.column } } });
     try {
@@ -60,7 +66,7 @@ export async function standaloneProof(shared: LangiumSharedServices, { source, u
         if (isNothingKnown) return { basis, reads };
         const own = pathOf(source), isAxioms = source.endsWith('.axioms');
         const isHere = (_: unknown, { file, line, column }: Place) => !isAxioms || file === own && (!at || at.line === line && at.column === column), display = (file: string) => pathOf(file).split(/[\\/]/).at(-1)!;
-        const [prover, found] = await Promise.all([isRecall ? memory.prover : nameOf(program), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at, ...!at && { invariants: (place: Place) => isHere(undefined, place) } }, { program, seconds, memory, isRecall, signal, exclusive })]);
+        const [prover, found] = await Promise.all([isRecall ? memory.prover : nameOf(program), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at, ...!at && { invariants: (place: Place) => isHere(undefined, place) } }, { ...how, program, seconds, memory, isRecall, signal, exclusive })]);
         if (!isRecall) memory.prover = prover;
         const [example] = found.examples ?? [];
         return { found, prover, basis, reads, ...example && { view: viewOf(example, found.conflicts, { display, seconds }) }, reasons: found.claims.map(claim => explained(claim, found.conflicts, display, seconds)) };

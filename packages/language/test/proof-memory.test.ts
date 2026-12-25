@@ -9,6 +9,7 @@ import { ProofMemory } from '../src/proof-memory.js';
 import { findVampire } from '../src/prove.js';
 import type { Problem } from '../src/state/questions.js';
 import { createTontoServices } from '../src/tonto-module.js';
+import { Turns } from '../src/turns.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
 /** A problem with these axioms, by their names, and a goal, which is defined as the author's conjecture. */
@@ -103,7 +104,8 @@ async function editor() {
     const { shared } = createTontoServices(NodeFileSystem);
     await shared.workspace.WorkspaceManager.initializeWorkspace([{ name: 'model', uri: URI.file(folder).toString() }]);
     await shared.workspace.DocumentBuilder.build(shared.workspace.LangiumDocuments.all.toArray(), { validation: true });
-    const ask = (text: string, isRecall: boolean, given: { at?: { line: number; column: number }; seconds?: number } = {}, from = memory) => standaloneProof(shared, { source, unsaved: [{ source, text }], isRecall, seconds: 5, ...given }, from);
+    const ask = (text: string, isRecall: boolean, given: { at?: { line: number; column: number }; seconds?: number } = {}, from = memory, signal?: AbortSignal, how?: Parameters<typeof standaloneProof>[4]) =>
+        standaloneProof(shared, { source, unsaved: [{ source, text }], isRecall, seconds: 5, ...given }, from, signal, how);
     const known = async (text: string, from = memory) => {
         const { found } = await ask(text, true, {}, from);
         return found && [...found.claims.map(({ name, line, verdict }) => `${name}:${line} ${verdict}`), ...found.open!.claims.map(({ name, earlier }) => `${name} was ${earlier}`), ...found.redundant!.map(({ name }) => `${name} follows`), ...found.open!.isRest ? ['rest'] : []];
@@ -169,5 +171,36 @@ describe.skipIf(process.platform === 'win32')('a prover', () => {
         // An axiom that is gone or new can make a difference to all of them.
         await ask(rules.replace('>= 18', '>= 19'), false, { at });
         expect(asked()).toEqual(['grown']);
+    });
+
+    test('answers two at a time that ask the same only once, and the one if the other is stopped', async () => {
+        const { folder, ask } = await editor(), program = join(folder, 'vampire'), log = join(folder, 'log');
+        // Nothing contradicts the axioms, and it takes a while to say so.
+        writeFileSync(program, `#!/bin/sh\n[ "$1" = --version ] && exit 0\ntext=$(cat)\ncase "$1 $text" in --mode*"tff(goal, conjecture, "*) echo "$text" | grep "tff(goal" >> "${log}"; exit 1;; --mode*) echo consistency >> "${log}"; sleep 0.3; exit 1;; *"tff(goal, conjecture, "*) exit 1;; esac\nsleep 0.2\necho "% SZS status Satisfiable for problem"\n`);
+        chmodSync(program, 0o755);
+        vi.stubEnv('VAMPIRE', program);
+        // Only a consistency that is not obvious is asked about.
+        const text = `${rules}invariant some: some Person.instances\n`, turns = new Turns(4), asked = () => { const said = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => /conjecture, (\w+)/.exec(line)?.[1] ?? line).sort() : []; writeFileSync(log, ''); return said; };
+        const both = await Promise.all([3, 4].map(line => ask(text, false, { at: { line, column: 1 } }, undefined, undefined, { turns })));
+        expect(both.map(({ found }) => found!.claims.map(claim => claim.name))).toEqual([['grown'], ['old']]);
+        expect(asked()).toEqual(['consistency', 'grown', 'old']);
+        const stop = new AbortController(), other = text.replace('>= 18', '>= 19'), stopped = ask(other, false, { at: { line: 3, column: 1 } }, undefined, stop.signal, { turns }), stays = ask(other, false, { at: { line: 4, column: 1 } }, undefined, undefined, { turns });
+        const refused = expect(stopped).rejects.toThrow();
+        await vi.waitFor(() => { expect(readFileSync(log, 'utf8')).toContain('consistency'); });
+        stop.abort();
+        await refused;
+        expect((await stays).found).toMatchObject({ consistency: 'consistent', claims: [{ name: 'old', verdict: 'undecided' }] });
+        expect(asked()).toEqual(['consistency', 'consistency', 'old']);
+    });
+
+    test('says that a question waits while others have every turn, and gives it all of its time then', async () => {
+        const { folder, ask } = await editor(), program = join(folder, 'vampire');
+        writeFileSync(program, '#!/bin/sh\n[ "$1" = --version ] || sleep 0.3\nexit 1\n');
+        chmodSync(program, 0o755);
+        vi.stubEnv('VAMPIRE', program);
+        const turns = new Turns(1), told: string[] = [], run = (line: number) => ask(rules, false, { at: { line, column: 1 }, seconds: 2 }, undefined, undefined, { turns, waits: isWaiting => told.push(`${line} ${isWaiting ? 'waits' : 'goes on'}`) });
+        const both = await Promise.all([run(3), run(4)]);
+        expect(both.map(({ found }) => found!.claims[0].seconds)).toEqual([2, 2]);
+        expect(told.slice(0, 2)).toEqual([expect.stringMatching(/waits$/), expect.stringMatching(/goes on$/)]);
     });
 });

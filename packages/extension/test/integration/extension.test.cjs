@@ -168,13 +168,14 @@ describe('the tonto extension in VS Code', () => {
         await eventually(() => !refused(), 15000, 'reverted header');
         await vscode.window.showTextDocument(docs[1]);
         // The server also reloads the ontologies for a changed header, which discards an evaluation from before.
+        // So does a new file of axioms, which could be one that others import. Here it is there before, and only opened later.
+        const draft = vscode.Uri.file(path.join(workspace, 'draft.axioms'));
+        writeFileSync(draft.fsPath, 'axioms draft of elsewhere\n');
         await eventually(async () => {
             const valid = await vscode.commands.executeCommand('tonto.evaluateState');
             await new Promise(resolve => setTimeout(resolve, 1000));
             return valid === false && has('invariant-violated');
         }, 15000, 'state violation at the listed axiom');
-        const draft = vscode.Uri.file(path.join(workspace, 'draft.axioms'));
-        writeFileSync(draft.fsPath, 'axioms draft of elsewhere\n');
         await vscode.workspace.openTextDocument(draft);
         await eventually(() => vscode.languages.getDiagnostics(draft).some(d => codeOf(d) === 'unknown-ontology'),
             15000, 'recheck after opening another document');
@@ -397,6 +398,41 @@ describe('the tonto extension in VS Code', () => {
         await vscode.window.showTextDocument(doc);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(beliefs.fsPath);
+    });
+
+    it('asks Vampire several questions at a time, says which wait, and stops them one by one', async () => {
+        // As many as the language server allows on this computer.
+        const most = Math.max(1, Math.min(4, require('node:os').availableParallelism() >> 2)), count = most + 1;
+        const slow = vscode.Uri.file(path.join(workspace, 'slow.axioms'));
+        writeFileSync(slow.fsPath, `axioms slow of hiring\n\n${Array.from({ length: count }, (_, i) => `conjecture endless${i}: #Employee.instances < ${i + 20}\n`).join('')}`);
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(slow), { preview: false });
+        const lenses = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', slow)).map(({ range, command }) => ({ line: range.start.line, ...command }));
+        const titles = async () => (await lenses()).filter(l => l.line).map(({ line, title }) => `${line - 2} ${title.replace(/^\$\(\S+\) /, '')}`);
+        const press = async (line, title) => { const { command, arguments: given } = (await lenses()).find(l => l.line === line && l.title.endsWith(title)); return vscode.commands.executeCommand(command, ...given); };
+        const become = async expected => { await eventually(async () => (await titles()).join() === expected.join(), 10000, expected.join()).catch(async () => assert.deepEqual(await titles(), expected)); };
+        const at = (line, ...said) => said.map(one => `${line} ${one}`), numbers = Array.from({ length: most }, (_, i) => i), PROVING = 'Proving with Vampire…';
+        await become(Array.from({ length: count }, (_, i) => `${i} Prove`));
+        const pressed = [];
+        for (const i of numbers) {
+            pressed.push(press(i + 2, 'Prove'));
+            await become(Array.from({ length: count }, (_, k) => k <= i ? at(k, PROVING, 'Stop') : at(k, 'Prove')).flat());
+        }
+        pressed.push(press(most + 2, 'Prove'));
+        await become([...numbers.flatMap(i => at(i, PROVING, 'Stop')), ...at(most, 'Waiting for Vampire…', 'Stop')]);
+        // Without the first there is a turn for the last, and all others go on.
+        await press(2, 'Stop');
+        await become([...at(0, 'Prove'), ...numbers.slice(1).flatMap(i => at(i, PROVING, 'Stop')), ...at(most, PROVING, 'Stop')]);
+        await vscode.commands.executeCommand('tonto.stopProving');
+        await Promise.all(pressed);
+        // What stops all of them at once is above the header, and nowhere else.
+        const whole = press(0, 'Prove all');
+        await become(Array.from({ length: count }, (_, i) => at(i, PROVING)).flat());
+        assert.deepEqual((await lenses()).filter(l => !l.line).map(l => l.title.replace(/^\$\(\S+\) /, '')), [PROVING, 'Stop']);
+        await press(0, 'Stop');
+        await whole;
+        await become(Array.from({ length: count }, (_, i) => `${i} Prove`));
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        rmSync(slow.fsPath);
     });
 
     it('shows which axioms leave a type without any possible instance', async () => {
