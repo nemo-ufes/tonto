@@ -113,8 +113,9 @@ async function models(): Promise<Array<[string, string]>> {
     return [
         ...(await rules())
             // A multi-document case is written as one commented blob, which is
-            // documentation rather than a model.
-            .filter(rule => !rule.example.includes('// another file'))
+            // documentation rather than a model. Two are about text that does
+            // not parse, which no repair of a model can answer.
+            .filter(rule => !rule.example.includes('// another file') && !['parsing-error', 'lexing-error'].includes(rule.code))
             .map(rule => [`rule ${rule.code}`, `ontology repairs\n${rule.example}\n`] as [string, string]),
         ...(await patterns())
             .map(pattern => [`pattern ${pattern.name}`, `${preamble}${pattern.model}\n`] as [string, string])

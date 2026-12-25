@@ -140,7 +140,6 @@ export class Schema {
             for (const token of [...input.classifiers, ...input.individuals]) {
                 attempt(observer, () => {
                     if (this.locations.has(token.text)) fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`, this.locations.get(token.text));
-                    if (['true', 'false'].includes(token.text)) fail(token, 'reserved-name', `${token.text} is a literal.`);
                     this.locations.set(token.text, token);
                     observer?.resolved?.(token, token.text, [token]);
                 });

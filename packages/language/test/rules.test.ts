@@ -149,11 +149,8 @@ describe('the rules reference', () => {
             expect(emitted.delete(prefix), prefix).toBe(true);
             for (const finding of findings) emitted.add(`${prefix}-${finding}`);
         }
-        // Guards that no example reaches. The grammar or the check of the
-        // ontology refuses the text first, with a rule of its own.
-        const unreachable = ['ambiguous-relation', 'missing-domain', 'reserved-name', 'structural-error', 'unsupported-ground'];
         const cataloged = new Set(RULES.map(rule => rule.code));
-        expect([...emitted].filter(code => !cataloged.has(code)).sort()).toEqual(unreachable);
+        expect([...emitted].filter(code => !cataloged.has(code)).sort()).toEqual([]);
     });
 
     test('every case is documented', () => {

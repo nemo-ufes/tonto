@@ -2,8 +2,10 @@ import { EmptyFileSystem, URI } from 'langium';
 import { CodeActionKind } from 'vscode-languageserver';
 import { createTontoServices } from '../tonto-module.js';
 import { publicationWorkspace } from '../publication/workspace.js';
+import { diagnosticCode } from '../utils/diagnostic-code.js';
 import { validateStandalone } from '../lsp/standalone.js';
-import { evaluateHistory, evaluateState, type StateResult } from '../state/evaluate.js';
+import { checkHistory, evaluateState, type StateResult } from '../state/evaluate.js';
+import { linkedVocabulary } from '../state/link.js';
 import type { SimulationHistory } from '../state/simulator.js';
 import type { StateDiagnostic } from '../state/syntax.js';
 import { AXIOM_CASES, type AxiomExample } from './axiom-rules.js';
@@ -55,6 +57,12 @@ export interface Rule extends Omit<RuleCase, 'model'> {
 }
 
 const CASES: ReadonlyArray<readonly [string, string, string, Exclude<RuleCase['model'], AxiomExample>]> = [
+['parsing-error', 'Reading the text', 'The text does not follow the grammar. The message says what was expected at the place where the reading stopped. What follows may be read wrongly, so repair the first of these before looking at any other diagnostic.',
+ 'kind Person {\n    birthDate date\n}'],
+['lexing-error', 'Reading the text', 'The language has no use for this character. A comment begins with "//", and a string is written between double quotation marks.',
+ 'kind Person # someone we know'],
+['linking-error', 'Reading the text', 'Nothing with this name is visible here. Where a name is one letter away, the repair offers it. Otherwise declare what is missing, or write "use" for a package of the same ontology and "import" for another ontology.',
+ 'kind Person\nrole Student specializes Persn'],
 ['ontology-header', 'Ontologies and packages', 'A document declares at most one ontology, and a "bundles" clause lists at least one package.',
  { docs: ['ontology shop bundles\nontology other bundles'], focus: 0 }],
 ['ontology-bundle', 'Ontologies and packages', 'Each explicit source location must select exactly one package with the declared name; an incomplete bundle must not export a surviving subset.',
@@ -488,14 +496,15 @@ async function axiomRule({ shared }: ReturnType<typeof createTontoServices>, n: 
     const named = (kind: string) => [...files].filter(([name]) => name.endsWith(kind)).map(([name, text]) => ({ source: uri(name), text }));
     const { ontology, state, history } = example, axioms = named('.axioms');
     let result: StateResult;
-    if (history) result = await evaluateHistory({ ontology, axioms, history, position: history.states.length - 1 });
-    else if (state !== undefined) result = await evaluateState({ ontology, axioms, state });
+    if (state !== undefined) result = await evaluateState({ ontology, axioms, state });
     else {
         const built = named('.tonto').map(({ source, text }) => shared.workspace.LangiumDocumentFactory.fromString(text, URI.parse(source)));
         for (const document of built) shared.workspace.LangiumDocuments.addDocument(document);
         publicationWorkspace(shared).configure([], { publication: false });
         await shared.workspace.DocumentBuilder.build(built, { validation: true });
-        result = await validateStandalone(publicationWorkspace(shared), { document: axioms[0], axioms, ontology: example.listed });
+        result = history
+            ? await checkHistory(linkedVocabulary(publicationWorkspace(shared), built[0]), { axioms, history, position: history.states.length - 1 })
+            : await validateStandalone(publicationWorkspace(shared), { document: axioms[0], axioms, ontology: example.listed });
         await shared.workspace.DocumentBuilder.update([], built.map(document => document.uri));
     }
     const found: Array<[string, StateDiagnostic[]]> = [['error', result.diagnostics], ['warning', result.warnings ?? []], ['information', result.information ?? []], ['hint', result.hints ?? []]];
@@ -546,7 +555,7 @@ export async function catalog(only?: string): Promise<Rule[]> {
         await services.shared.workspace.DocumentBuilder.build(built, { validation: true });
         const document = built[focus];
         const reported = document.diagnostics ?? [];
-        const hit = reported.find(diagnostic => diagnostic.code === code)
+        const hit = reported.find(diagnostic => diagnosticCode(diagnostic) === code)
             ?? reported.find(diagnostic => String(diagnostic.message).includes(code));
         const actions = hit
             ? await services.Tonto.lsp.CodeActionProvider?.getCodeActions(document, {
@@ -562,7 +571,7 @@ export async function catalog(only?: string): Promise<Rule[]> {
                 ? texts.map((text, index) => `// ${index === focus ? 'this file' : 'another file'}\n${text}`).join('\n\n')
                 : typeof model === 'object' && model !== null ? texts[0]
                     : texts[0].split('\n').slice(1).join('\n'),
-            reported: hit?.code === undefined ? undefined : String(hit.code),
+            reported: hit && diagnosticCode(hit),
             severity: hit ? SEVERITY[hit.severity ?? 1] : undefined,
             message: hit ? String(hit.message) : undefined,
             fixes: (actions ?? []).map(action => 'title' in action ? action.title : ''),

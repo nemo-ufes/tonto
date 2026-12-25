@@ -25,6 +25,7 @@ import { isUltimateSortal } from './validation/stereotype-model.js';
 import { exportCode, generateGufo } from './gufo.js';
 import type { GufoDiagnostic, GufoOptions, GufoResult, GufoSeverity } from './gufo.js';
 import { publicationWorkspace, closureOf } from './publication/workspace.js';
+import { diagnosticCode } from './utils/diagnostic-code.js';
 import { declaredNamespace } from './utils/namespaces.js';
 import type { FetchResult } from './publication/workspace.js';
 import { changedFacts, modelFacts } from './model-diff.js';
@@ -325,16 +326,6 @@ export function ontologyNameProblem(name: string): string | undefined {
 }
 
 /** One repair, chosen by name, and what applying it left behind. */
-/**
- * The code a diagnostic is reported under. Langium leaves `code` unset on what
- * it reports itself and says in `data` whether the parser, the lexer or the
- * linker found it; reading that keeps a syntax error from being reported as an
- * unresolved name.
- */
-function diagnosticCode(diagnostic: Diagnostic): string {
-    return String(diagnostic.code ?? (diagnostic.data as { code?: string } | undefined)?.code ?? 'linking-error');
-}
-
 /** An ontology a workspace authors, as `ontologies()` lists it. */
 export interface WorkspaceOntology {
     /** Its authoring name, such as `shop`. */

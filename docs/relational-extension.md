@@ -5107,7 +5107,7 @@ whether the author works in a text editor or a graphical modeler.
    and infer signatures. Reuse Tonto's scopes, nature reasoning,
    specialization principles, mediation selection and interval logic.
    Give each diagnostic a `tonto rules` entry and a worked example. The
-   preview has one for every code that a document can cause.
+   preview has one for every code.
 3. Normalize inverse declarations before checking duplicates. Resolve
    auxiliary dependencies, elaborate grounds, instantiation restrictions
    and covering redefinitions, and construct the graph. Apply §8.3.1

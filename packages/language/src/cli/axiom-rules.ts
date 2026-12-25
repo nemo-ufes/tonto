@@ -193,6 +193,21 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: 'ontology cars\nkind Engine\nkind Car { @componenthood [1] <>-- [1] (engine) Engine }', axioms: 'axioms parts of cars\ninvariant stocked: some Car.instances' }],
 ['unsupported-power-type', LIMITS, 'The preview reads a power type only as "category X of types isPowerType". The instances of a power type are all the subtypes of its base, among them types of different kinds.',
  { ontology: 'ontology cars\nkind Car { @instantiation [*] -- [1..*] CarType }\ntype CarType isPowerType', axioms: 'axioms models of cars\ninvariant stocked: some Car.instances' }],
+['unsupported-ground', DEFINITIONS, 'What the relation is derived from does not connect its two ends. An extrinsic mode inheres in the one and depends on the other, as a love inheres in the lover and depends on the beloved. A relator mediates both. Correct the ends, or derive the relation from what connects them.',
+ { ontology: `ontology fans
+kind Person
+kind Band
+extrinsicMode Admiration {
+    @characterization (admirations) [*] -- [1] (const admirer) Person
+    @externalDependence [*] -- [1] (const admired) Person
+}
+@material relation Person [*] -- isFanOf -- [*] Band derivedFrom Admiration`, axioms: 'axioms fans of fans\ninvariant known: some Band.instances' }],
+['missing-domain', DEFINITIONS, 'A definition selects among the instances of a supertype, and so does a founding event. This type has no supertype, so there is nothing to select from. Say what it specializes.',
+ { ontology: `ontology university
+kind Person
+event Graduation
+@participation relation Person (const graduates) [*] -- graduatedIn -- [*] (addOnly graduations) Graduation
+historicalRoleMixin Alumnus of functional-complexes derivedFrom Person.graduatedIn`, axioms: 'axioms alumni of university\ninvariant known: some Person.instances' }],
 ['inverse-cycle', DEFINITIONS, 'Each inverse exchanges the two ends, so after three of them a relation would be its own inverse. Say of each relation at most which one it reads backwards.',
  { ontology: 'ontology people\nkind Person\nrelation Person [*] -- knows -- [*] Person inverseOf isKnownBy\nrelation Person [*] -- isKnownBy -- [*] Person inverseOf isAcquaintedWith\nrelation Person [*] -- isAcquaintedWith -- [*] Person inverseOf knows', axioms: 'axioms contacts of people\ninvariant met: some Person.instances' }],
 
@@ -286,6 +301,9 @@ subkind YouthTeam specializes Team {
  { ontology: races, history: { states: [state([person('Ana', 'races::Runner')])] } }],
 ['unknown-relation', HISTORIES, 'The history has a link of a relation that the ontology does not declare. The identifier gives the two types, the stereotype and the name, so changing any of them in the ontology makes an older history unreadable. Make the history again.',
  { ontology: races, history: { states: [state([person('Ana'), event('final', 'settled')], [link('ranAt', 'Ana', 'final')])] } }],
+['ambiguous-relation', HISTORIES, 'Two associations without a name have the same two types and the same stereotype, one here and one in an imported ontology. A link of a history could be of either. Name the one that this ontology declares.',
+ { ontology: 'ontology club\nimport people from <people.tonto>\nrelation people.Person [*] -- [*] (rivals) people.Person', others: { 'people.tonto': '/// @namespace https://example.org/people#\nontology people\nkind Person\nrelation Person [*] -- [*] (friends) Person' },
+   history: { states: [state([])] } }],
 ['unsupported-value', HISTORIES, 'An attribute has a string, a number or a boolean in a history, or a list of them. Leave an attribute without a value out.',
  { ontology: people, history: { states: [state([{ ...person('Ana', 'people::Person'), values: { age: null } }])] } }],
 ['missing-temporal-scope', HISTORIES, 'The axioms hold at every position of a history, and this fact can change. Put it in the states in which it holds. A fact that never changes can stay in the axioms, such as what kind of thing an individual is.',

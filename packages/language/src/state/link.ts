@@ -5,6 +5,7 @@ import { workspaceRootOf } from '../api.js';
 import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isOntologyBody, type Model, type Package } from '../generated/ast.js';
 import { closureOf, ownerOf, publicationWorkspace, type OntologyUnit, type PublicationWorkspace } from '../publication/workspace.js';
 import { createTontoServices } from '../tonto-module.js';
+import { diagnosticCode } from '../utils/diagnostic-code.js';
 import { canonicalPath } from '../utils/paths.js';
 import { fail, StateError, type Input, type Location } from './syntax.js';
 
@@ -127,7 +128,7 @@ export function linkedVocabulary(publication: PublicationWorkspace, doc: Langium
             const state = current === doc && line >= stateLine;
             const source = current !== doc ? sourceOf(current) : state ? 'state' : 'ontology';
             const message = typeof error.message === 'string' ? error.message : error.message.value;
-            return { source, line: line + 1 - (state ? stateLine : 0), column: character + 1, code: String(error.code ?? 'structural-error'),
+            return { source, line: line + 1 - (state ? stateLine : 0), column: character + 1, code: diagnosticCode(error),
                 message: doc.uri.scheme === 'memory' && error.code === 'publication-location' ? 'Supply ontologyPath to resolve bundles and imports.' : message };
         });
         // The structural editor reports the errors of an ontology. Only here are those of a state seen.

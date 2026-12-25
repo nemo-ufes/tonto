@@ -931,6 +931,11 @@ export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocumen
         ...state === undefined ? {} : { state } }, !evaluate || state === undefined, model, names);
 }
 
+/** The same for a history, whose types are not linked again as those of a state are. */
+export function checkHistory(model: Vocabulary, request: Omit<HistoryRequest, 'ontology' | 'ontologyPath'>): Promise<StateResult> {
+    return evaluateInput({ ...request, ontology: model.root.root!.textDocument.getText() }, false, model);
+}
+
 /** An evaluation ends at its first error, so a static check then looks for all of them. */
 async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary, names?: NamedPlace[]): Promise<StateResult> {
     const result = await evaluateOnce(request, staticOnly, linked, names);
