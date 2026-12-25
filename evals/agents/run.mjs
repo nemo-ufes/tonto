@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpat
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { axiomCases, checkAxioms } from './axioms.mjs';
 import { checkStructure } from './structure.mjs';
 import { parseEvents, scoreTranscript, verdict, matchesSavedFiles } from './score.mjs';
 
@@ -29,11 +30,12 @@ const cases = {
         },
         prompt: 'In this existing shop ontology, add a Customer role of Person and a Purchase relator that binds a Customer and an Organization. Put declarations in the appropriate existing package file, keep the ontology structure, and validate the saved workspace.',
         resolvedCodes: ['unnecessary-use']
-    }
+    },
+    ...axiomCases
 };
 
 function usage() {
-    throw new Error('Usage: node evals/agents/run.mjs <codex|claude|copilot|vscode> <draft|repair|workspace> [--interface=mcp|cli] [--out=DIR] [--model=ID] [--prepare-only]');
+    throw new Error(`Usage: node evals/agents/run.mjs <codex|claude|copilot|vscode> <${Object.keys(cases).join('|')}> [--interface=mcp|cli] [--out=DIR] [--model=ID] [--prepare-only]`);
 }
 
 const [harness, caseName, ...options] = process.argv.slice(2);
@@ -56,6 +58,10 @@ const serverArgs = ['--import', observer, server];
 const localServerArgs = JSON.stringify([...serverArgs, '.']);
 
 const scenario = cases[caseName];
+const isAboutAxioms = Object.hasOwn(axiomCases, caseName);
+// Names no program, so that a run is the same whether the computer has the theorem prover or not. Tonto would find
+// an installed one by itself. The agent gets the answer of a user without it, and no case needs it.
+const environment = { VAMPIRE: join(run, 'no-prover') };
 for (const [name, content] of Object.entries(scenario.files)) writeFileSync(join(workspace, name), content);
 const instructions = agentInterface === 'cli' ? 'language' : 'extension';
 copyFileSync(join(repository, 'packages', instructions, 'templates/agent-instructions.md'), join(workspace, 'AGENTS.md'));
@@ -65,9 +71,9 @@ if (harness !== 'vscode') {
 if (harness !== 'vscode' && agentInterface === 'mcp') {
     mkdirSync(join(workspace, '.codex'));
     writeFileSync(join(workspace, '.codex/config.toml'),
-        `[mcp_servers.tonto_vscode]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${localServerArgs}\nstartup_timeout_sec = 30\n`);
+        `[mcp_servers.tonto_vscode]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${localServerArgs}\nstartup_timeout_sec = 30\nenv = { VAMPIRE = ${JSON.stringify(environment.VAMPIRE)} }\n`);
     writeFileSync(join(workspace, '.mcp.json'), JSON.stringify({ mcpServers: {
-        'tonto-vscode': { type: 'stdio', command: process.execPath, args: [...serverArgs, workspace] }
+        'tonto-vscode': { type: 'stdio', command: process.execPath, args: [...serverArgs, workspace], env: environment }
     } }, null, 2) + '\n');
 }
 // What tonto: Set Up Codex and Claude in Workspace gives Claude Code: the
@@ -100,7 +106,8 @@ const commands = {
         ...(agentInterface === 'mcp' ? [
             '-c', `mcp_servers.tonto_vscode.command=${JSON.stringify(process.execPath)}`,
             '-c', `mcp_servers.tonto_vscode.args=${localServerArgs}`,
-            '-c', 'mcp_servers.tonto_vscode.startup_timeout_sec=30'
+            '-c', 'mcp_servers.tonto_vscode.startup_timeout_sec=30',
+            '-c', `mcp_servers.tonto_vscode.env={VAMPIRE=${JSON.stringify(environment.VAMPIRE)}}`
         ] : []),
         '--skip-git-repo-check', '--ephemeral', '--cd', workspace,
         ...(model ? ['--model', model] : []), scenario.prompt]],
@@ -108,8 +115,9 @@ const commands = {
     // is: no user hooks, plugins or MCP servers. The MCP server
     // is named outright rather than left to project approval.
     claude: ['claude', ['-p', scenario.prompt, '--output-format', 'stream-json', '--verbose', '--include-hook-events',
-        '--no-session-persistence', '--setting-sources', 'project', '--permission-mode', 'acceptEdits', '--max-turns', '18',
-        ...(agentInterface === 'mcp' ? ['--mcp-config', join(workspace, '.mcp.json'), '--strict-mcp-config', '--allowedTools', ['tonto_guide', 'tonto_validate', 'tonto_patterns', 'tonto_format', 'tonto_diff', 'tonto_rules', 'tonto_repair', 'tonto_apply']
+        '--no-session-persistence', '--setting-sources', 'project', '--permission-mode', 'acceptEdits', '--max-turns', isAboutAxioms ? '40' : '18',
+        ...(agentInterface === 'mcp' ? ['--mcp-config', join(workspace, '.mcp.json'), '--strict-mcp-config', '--allowedTools', ['tonto_guide', 'tonto_validate', 'tonto_patterns', 'tonto_format', 'tonto_diff', 'tonto_rules', 'tonto_repair', 'tonto_apply',
+            'tonto_evaluate', 'tonto_prove', 'tonto_examples']
             .map(name => `mcp__tonto-vscode__${name}`).join(',')] : ['--strict-mcp-config', '--allowedTools', 'Bash']),
         ...(model ? ['--model', model] : [])]],
     copilot: ['copilot', ['-p', scenario.prompt, '--output-format=json', `--share=${join(run, 'copilot-session.md')}`,
@@ -123,14 +131,14 @@ const [command, args] = commands[harness];
 const probe = spawnSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' });
 if (probe.status !== 0) throw new Error(`${command} is not installed`);
 const agentVersion = spawnSync(command, ['--version'], { encoding: 'utf8' }).stdout.trim();
-const child = spawn(command, args, { cwd: workspace, env: { ...process.env,
+const child = spawn(command, args, { cwd: workspace, env: { ...process.env, ...environment,
     ...(agentInterface === 'cli' ? { PATH: `${join(workspace, '.local-bin')}:${process.env.PATH ?? ''}` } : {}),
     CLAUDE_PROJECT_DIR: workspace }, stdio: ['ignore', 'pipe', 'pipe'] });
 let stdout = '';
 let stderr = '';
 child.stdout.on('data', chunk => { stdout += chunk; });
 child.stderr.on('data', chunk => { stderr += chunk; });
-const timer = setTimeout(() => child.kill('SIGTERM'), 300_000);
+const timer = setTimeout(() => child.kill('SIGTERM'), isAboutAxioms ? 600_000 : 300_000);
 const agentExit = await new Promise((done, fail) => { child.on('close', done); child.on('error', fail); });
 clearTimeout(timer);
 writeFileSync(join(run, 'agent.stdout'), stdout);
@@ -140,14 +148,14 @@ const validation = spawnSync(process.execPath, [tonto, 'check', workspace, '--js
     { cwd: repository, encoding: 'utf8' });
 writeFileSync(join(run, 'validation.json'), validation.stdout);
 writeFileSync(join(run, 'validation.stderr'), validation.stderr);
-const expected = await checkStructure(caseName, workspace);
+const expected = await (isAboutAxioms ? checkAxioms : checkStructure)(caseName, workspace);
 let final;
 try { final = JSON.parse(validation.stdout); } catch { /* An unreadable check cannot establish a pass. */ }
 const diagnostics = final?.diagnostics ?? [];
 const observedChecks = existsSync(checks) ? parseEvents(readFileSync(checks, 'utf8')) : [];
 const savedFilesValidated = Array.isArray(final?.diagnostics) && matchesSavedFiles(observedChecks, final.checked, repository);
 const unresolved = (scenario.resolvedCodes ?? []).filter(code => diagnostics.some(diagnostic => diagnostic.code === code));
-const transcript = scoreTranscript(parseEvents(stdout), { agentInterface, targets: Object.keys(scenario.files) });
+const transcript = scoreTranscript(parseEvents(stdout), { agentInterface, targets: [...new Set([...Object.keys(scenario.files), scenario.axioms, ...scenario.creates ?? []])] });
 const { modelPass, pass } = verdict({ transcript, agentInterface, agentExit, validatorExit: validation.status,
     diagnostics, expected, unresolved, savedFilesValidated });
 const { hook, ...observed } = transcript;

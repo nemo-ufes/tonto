@@ -37,8 +37,8 @@ export const cliCheck = /\btonto\s+check\b/;
  */
 export function writesModel(command) {
     return typeof command === 'string' && !cliCheck.test(command)
-        && (/(?:^|[\s;|&])>{1,2}\s*['"]?[^\s'";|&]*\.tonto\b/.test(command)
-            || /\b(?:tee|cp|mv|sed\s+-i|perl\s+-\w*i|python3?|node|apply_patch)\b[^;|&]*\.tonto\b/.test(command));
+        && (/(?:^|[\s;|&])>{1,2}\s*['"]?[^\s'";|&]*\.(?:tonto|axioms|state)\b/.test(command)
+            || /\b(?:tee|cp|mv|sed\s+-i|perl\s+-\w*i|python3?|node|apply_patch)\b[^;|&]*\.(?:tonto|axioms|state)\b/.test(command));
 }
 
 /** What the transcript shows: the tonto tools and commands that ran, the edits, and the validation after them. */
@@ -160,7 +160,7 @@ export function scoreTranscript(events, { agentInterface, targets }) {
     const attemptedTontoTools = [...new Set(attempted.filter(name => tontoTool.test(name)))];
     const observedAnyTontoTools = observedTontoTools;
     const observedCliCommands = [...new Set(successfulCliCommands.flatMap(({ command }) =>
-        [...command.matchAll(/\btonto\s+(guide|check|patterns|rules|format|explain|ast|ontologies)\b/g)].map(match => match[1])))];
+        [...command.matchAll(/\btonto\s+(guide|check|evaluate|prove|examples|patterns|rules|format|explain|ast|ontologies)\b/g)].map(match => match[1])))];
     const validationObserved = agentInterface === 'cli'
         ? observedCliCommands.includes('check')
         : observedTontoTools.some(name => name.endsWith('tonto_validate'))

@@ -160,7 +160,10 @@ describe('what counts as writing a model', () => {
         ['echo x >> a.tonto', true],
         ['sed -i "" s/a/b/ sales.tonto', true],
         ['tonto format a.tonto > a.tmp && mv a.tmp a.tonto', true],
+        ['cat > rules.axioms <<EOF', true],
+        ['tee Monday.state', true],
         ['cat a.tonto', false],
+        ['tonto evaluate a.tonto Monday.state > out.txt', false],
         ['tonto check a.tonto --json > out.json', false],
         ['tonto check a.tonto --fix=parthood-without-diamond', false],
         ['git diff 2>&1', false]
