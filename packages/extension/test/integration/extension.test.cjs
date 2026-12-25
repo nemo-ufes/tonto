@@ -200,6 +200,24 @@ describe('the tonto extension in VS Code', () => {
         assert.match(exported, /owl:Ontology/, exported);
     });
 
+    it('limits background evaluation and clears the incomplete result after an edit', async () => {
+        const folder = path.join(workspace, 'performance');
+        mkdirSync(folder, { recursive: true });
+        const uri = name => vscode.Uri.file(path.join(folder, name));
+        const ontology = uri('people.tonto'), rules = uri('rules.axioms'), state = uri('S.state');
+        writeFileSync(ontology.fsPath, 'ontology people axioms rules\nkind Person\n');
+        writeFileSync(rules.fsPath, 'invariant ok: all p,q,r: Person | p = q or p != q\n');
+        writeFileSync(state.fsPath, 'state S of people {\n' + Array.from({ length: 300 }, (_, i) => `individual p${i} instanceOf Person`).join('\n') + '\nexpect: #Person.instances = 300\n}');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(state));
+        const incomplete = () => vscode.languages.getDiagnostics(state).some(d => codeOf(d) === 'evaluation-incomplete');
+        await eventually(incomplete, 15000, 'an incomplete background evaluation');
+        writeFileSync(rules.fsPath, 'invariant ok: all p: Person | p = p\n');
+        await eventually(() => !incomplete(), 15000, 'a fresh evaluation of the changed axioms');
+        assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true);
+        await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+        rmSync(folder, { recursive: true });
+    });
+
     it('holds a state to the axioms of an imported ontology, saved or not', async () => {
         const uriOf = name => vscode.Uri.file(path.join(workspace, 'parks', name));
         const files = {

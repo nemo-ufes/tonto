@@ -28,8 +28,7 @@ export class Emptiness {
             this.state(iff({ op: 'instance', of: read(v), type: rule.head }, and(rule.domain, rule.condition)), rule, v);
         }
         for (const axiom of [...typing, ...checks]) this.read(axiom);
-        const pairs = kinds.flatMap((a, i) => kinds.slice(i + 1).map(b => not(and(this.is(a), this.is(b)))));
-        this.causes[this.known.state(and(...pairs))] = ONE_SORTAL;
+        this.causes[this.known.state({ exclusive: kinds.map(type => this.is(type)) })] = ONE_SORTAL;
         this.search();
         this.report();
     }

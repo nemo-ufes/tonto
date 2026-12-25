@@ -6,6 +6,9 @@ type Literal = number;
 /** One of these holds, because of these statements. Without any, it holds by what the propositions mean. */
 interface Clause { readonly literals: readonly Literal[]; readonly statements: readonly number[] }
 
+/** Keep the compact constraint when replaying statements to explain a contradiction. */
+type Statement = Formula | { readonly exclusive: readonly Formula[] };
+
 /** Either which propositions can hold together, or the statements that exclude it. */
 export type Answer = { readonly holds: (f: Formula) => boolean } | { readonly because: ReadonlySet<number> };
 
@@ -28,7 +31,7 @@ export class Propositions {
     private readonly clauses: Clause[] = [];
     /** The clauses that each literal is in. */
     private readonly occurrences = new Map<Literal, Clause[]>();
-    private readonly stated: Formula[] = [];
+    private readonly stated: Statement[] = [];
     private size = 0;
     private readonly truth = this.fresh();
 
@@ -37,8 +40,23 @@ export class Propositions {
     }
 
     /** The number under which an answer refers to this statement. */
-    state(f: Formula): number {
-        this.require(f, this.stated.length);
+    state(f: Statement): number {
+        const statement = this.stated.length;
+        if ('exclusive' in f) {
+            // A prefix says that an earlier member holds. This needs linear
+            // space, while stating every pair needs a quadratic number of clauses.
+            const literals = f.exclusive.map(g => this.literal(g, statement));
+            let previous = literals[0];
+            for (let i = 1; i < literals.length; i++) {
+                const current = literals[i];
+                this.add([-previous, -current], statement);
+                if (i + 1 === literals.length) break;
+                const prefix = this.fresh();
+                this.add([-previous, prefix], statement);
+                this.add([-current, prefix], statement);
+                previous = prefix;
+            }
+        } else this.require(f, statement);
         return this.stated.push(f) - 1;
     }
 

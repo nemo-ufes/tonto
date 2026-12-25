@@ -5,6 +5,7 @@ import { isAttribute, isClassDeclaration, isDatatype, isEnumeration, isEnumLiter
 import type { PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, type AxiomDocument, type StateResult } from '../state/evaluate.js';
 import type { Unsaved } from '../state/imports.js';
+import type { EvaluationBudget } from '../state/work.js';
 import { linkedVocabulary, type Vocabulary } from '../state/link.js';
 import { pageOf, parseInput, tokenize, type Token } from '../state/parse.js';
 import { change, insert, nearest, together } from '../state/repairs.js';
@@ -99,14 +100,14 @@ export function standaloneOntology(text: string): string | undefined {
 
 /** The caller holds the read lock. Never add a standalone buffer to the
  * structural index, where a local declaration would affect other states. */
-export async function validateStandalone(workspace: PublicationWorkspace, request: StandaloneRequest): Promise<StateResult> {
+export async function validateStandalone(workspace: PublicationWorkspace, request: StandaloneRequest, budget?: EvaluationBudget): Promise<StateResult> {
     const { document, evaluate, queries } = request, state = document.source.endsWith('.state');
     try {
         const root = target(workspace, request).root!;
         const model = linkedVocabulary(workspace, root);
         const axioms = (request.axioms ?? []).filter(a => a.source !== document.source);
         if (!state) axioms.unshift(document);
-        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries, unsaved: unsavedOf(request) });
+        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries, unsaved: unsavedOf(request), budget });
         const located = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? document.source
             : /^(\w+:\/\/|query \d+$)/.test(source) ? source : URI.file(source).toString();
         for (const d of [...result.diagnostics, ...result.warnings ?? [], ...result.information ?? [], ...result.hints ?? [], ...result.expected ?? []]) {
