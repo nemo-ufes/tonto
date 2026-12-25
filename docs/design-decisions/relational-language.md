@@ -1364,7 +1364,7 @@ state has no line that declares the value.
 
 ## REL-48 A state can say what it expects
 
-**Provisional** · Extends [VER-08](verification.md#ver-08-commitments-expectations-and-exploration).
+**Accepted** · Extends [VER-08](verification.md#ver-08-commitments-expectations-and-exploration).
 
 **Question.** `Customer iff some purchases` has a state in which Ana buys
 bread. Somebody evaluated it once and saw that Ana is a customer. After the
@@ -1396,7 +1396,7 @@ invariant about Ana could not.
 
 ## REL-49 An import brings the axioms along
 
-**Provisional** · Extends [REL-44](#rel-44-the-ontology-lists-the-axioms-checked-together).
+**Accepted** · Extends [REL-44](#rel-44-the-ontology-lists-the-axioms-checked-together).
 
 **Question.** `people` defines `Adult iff age >= 18` and `shop` imports
 `people`. A state of `shop` says that Bo is 30. Is Bo a `people.Adult`? Or

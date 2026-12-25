@@ -872,7 +872,7 @@ with the bicycle and its styles if the count differs from one.
 
 ### 5.1 What a state expects
 
-**Provisional.** An example shows what an axiom means only if somebody
+An example shows what an axiom means only if somebody
 checks what the example gives. Write the expected results into the state, and
 every check can compare them. They
 [belong to verification](design-decisions/verification.md#ver-08-commitments-expectations-and-exploration):
@@ -1097,7 +1097,6 @@ pairs unchanged.
   of a domain in an otherwise incomplete state requires a later design.
 - **Concrete syntax and tooling.** Settle discovery
   and how to associate several documents with a state separately.
-- **Expectations.** [Section 5.1](#51-what-a-state-expects) is provisional.
-  An expected violation names an invariant and not the instance that breaks
-  it. A state cannot yet say that a formula has no value, or expect
+- **Expectations.** An [expected violation](#51-what-a-state-expects) names
+  an invariant and not the instance that breaks it. A state cannot yet say that a formula has no value, or expect
   something at one position of a history.
