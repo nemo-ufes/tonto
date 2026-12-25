@@ -430,8 +430,7 @@ the present one without a change to what the answers mean.
 
 ## VER-17 A counterexample is a state that an evaluation confirms
 
-**Provisional** · Refines [VER-16](#ver-16-a-prover-answers-proved-refuted-or-undecided).
-The answer for an individual without a declared kind could change.
+**Accepted** · Refines [VER-16](#ver-16-a-prover-answers-proved-refuted-or-undecided)
 
 **Question.** What a search is told of numbers, days and paths is a description of them. A
 situation that fits the description can still be impossible. And a prover knows that an
