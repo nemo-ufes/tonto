@@ -560,7 +560,8 @@ To see what the axioms say, let Vampire give examples. \`tonto examples sales.to
 it and nothing else, and for each definition a state with an instance or a value of it. If one of
 the first kind has something that should be impossible, an axiom is missing. If one of the second kind has
 something that should be allowed, the invariant is too strong. The answer also says which
-invariants follow from the others or say nothing. \`--axiom=<name>\` asks about one,
+invariants follow from the others or say nothing. Write such an invariant as a \`conjecture\` to
+keep it as a test that constrains nothing. \`--axiom=<name>\` asks about one,
 \`--where=<formula>\` asks for a state in which a formula is true, and \`--write\` saves the states as tests.
 
 \`type-always-empty\` warns that the axioms leave a type without any possible

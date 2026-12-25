@@ -342,13 +342,17 @@ A refuted conjecture comes with a state like the one you wrote above. Save it as
 file to keep it. A conjecture that is neither proved nor refuted in ten seconds is
 `undecided`, with the reason. `--time=60` gives it longer.
 
-Add `--invariants` to list the invariants that already follow from the others.
+Add `--invariants` to list the invariants that already follow from the others or from the
+ontology, each with what it follows from. Such an invariant excludes nothing. Remove it, or
+write `conjecture` in place of `invariant`: it then still says what you believe, and every state
+tests it.
 
 To ask about something in passing, add
 `--query='all l: Loan | Borrower(l.borrower)'`. Agents use `tonto_prove`.
 
 In VS Code, click **Prove** above a conjecture. The answer appears there, with
-the counterexample a click away.
+the counterexample a click away. **Prove all** above the header also marks the invariants that
+follow from others, with a quick fix that turns one into a conjecture.
 
 ### See what an axiom says
 

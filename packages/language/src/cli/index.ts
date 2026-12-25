@@ -779,7 +779,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              impossible
     --conjecture=<name>      only this one (repeatable)
     --query=<formula>        prove this instead (repeatable)
-    --invariants             also list the invariants that follow from the others
+    --invariants             also list the invariants that follow from the others,
+                             with what each follows from and which can go together
     --time=<seconds>         how long to try each, 10 unless given
     --axioms=<file.axioms>   use these axioms instead of the listed ones
                              (repeatable)

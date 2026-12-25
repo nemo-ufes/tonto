@@ -95,7 +95,9 @@ installed, **Prove** above the conjecture asks it whether the conjecture follows
 answer appears in its place: click **Proved** to see the axioms that the proof uses, or
 **Refuted** to open a state in which the conjecture is false. **Prove all** above the
 header, or **Tonto: Prove Conjectures**, asks about every conjecture, and also whether the
-axioms contradict each other or leave a type without any possible instance. In a
+axioms contradict each other or leave a type without any possible instance. An invariant that
+already follows from the others gets **Follows from other axioms: show why**, and a quick fix that
+turns it into a conjecture or removes it. In a
 terminal `tonto prove` does the same, and agents have `tonto_prove`. The exports to Alloy and TPTP
 ask about each conjecture too.
 

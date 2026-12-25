@@ -284,10 +284,68 @@ context Guide { invariant cuts: some logs  invariant spares: no logs  invariant 
         const { ontologies: [{ redundant }] } = await new TontoSession({ workspace: root }).prove([root], { invariants: true, seconds: 30 });
         // Each of the first two follows from the other, since every customer has bought something.
         expect(redundant!.map(({ name, uses }) => [name, uses.map(u => u.label)])).toEqual([
-            ['adult', expect.arrayContaining(['the invariant buyersAreAdults'])], ['buyersAreAdults', expect.arrayContaining(['the invariant adult'])]]);
+            ['Customer.adult', expect.arrayContaining(['the invariant buyersAreAdults'])], ['buyersAreAdults', expect.arrayContaining(['the invariant adult'])]]);
         expect((await tonto('prove', root)).out).not.toContain('redundant');
-        expect((await tonto('prove', root, '--invariants', '--time=30')).out).toMatch(/rules\.axioms:6:1 {2}redundant {2}buyersAreAdults\n {4}From the invariant adult \(line 3\)[^\n]*\n1 proved, 1 refuted, 2 redundant\n$/);
-        expect((await runTool('tonto_prove', { paths: ['.'], invariants: true, conjectures: ['grown'] }, host(folder(shop)))).text).toMatch(/\nNo invariant is known to follow from the others\.\n1 proved$/);
+        expect((await tonto('prove', root, '--invariants', '--time=30')).out).toMatch(/rules\.axioms:6:1 {2}redundant {2}buyersAreAdults\n {4}Follows from the invariant adult \(line 3\)[^\n]*\nIf the other redundant ones go, Customer\.adult has to stay\.\n1 proved, 1 refuted, 2 redundant\n$/);
+        expect((await runTool('tonto_prove', { paths: ['.'], invariants: true, conjectures: ['grown'] }, host(folder(shop)))).text).toMatch(/\nNo invariant follows from the others\.\n1 proved$/);
+    });
+
+    test('reduces what an invariant follows from, and says which of them can go together', async () => {
+        const about = async (axioms: string) => {
+            const root = folder({
+                'orbits.tonto': `ontology orbits axioms rules
+kind Star
+kind Planet { mass: number }
+kind Comet { tail: number }
+kind PlanetarySystem {
+    @componenthood [0..1] <>-- [1..*] (stars) Star
+    @componenthood [0..1] <>-- [1..*] (planets) Planet
+}
+kind Galaxy {
+    @componenthood [0..1] <>-- [2..*] (stars) Star
+    @componenthood [1] <>-- [*] (systems) PlanetarySystem
+}
+relation Planet [*] -- orbits -- [*] (orbitedStars) Star`,
+                'rules.axioms': `axioms rules of orbits\n${axioms}`
+            });
+            const { ontologies: [found] } = await new TontoSession({ workspace: root }).prove([root], { invariants: true });
+            return { ...found, said: found.redundant!.map(({ name, uses, isIdle, stays }) => [name, ...uses.map(u => u.label), ...isIdle ? ['idle'] : [], ...stays ? ['stays'] : []]), out: (await tonto('prove', root, '--invariants')).out };
+        };
+        const own = 'context PlanetarySystem { invariant own: planets.orbitedStars subsets stars }\ncontext Galaxy { invariant within: systems.stars subsets stars }';
+        const useful = await about(`${own}
+invariant near: all g: Galaxy | g.systems.planets.orbitedStars subsets g.stars
+invariant again: all g: Galaxy, p in g.systems.planets | p.orbitedStars subsets g.stars
+invariant starry: all g: Galaxy | some g.stars
+invariant same: all s: Star | s = s
+invariant never: all c: Comet | c.tail > 3 and c.tail < 2 implies some Star.instances`.replace('all g: Galaxy, p in g.systems.planets | p.orbitedStars', 'all g: Galaxy, p: Planet | p in g.systems.planets implies p.orbitedStars'));
+        expect(useful.said).toEqual([
+            // What each of these two says of the other is of no use once both have gone.
+            ['near', 'the invariant own', 'the invariant within'], ['again', 'the invariant own', 'the invariant within'],
+            ['starry', 'the multiplicity [2..*] of Galaxy.stars'], ['same'], ['never', 'the multiplicity [1] of Comet.tail', 'idle']]);
+        expect(useful.undecidedInvariants).toEqual([]);
+        expect(useful.out).toMatch(/redundant {2}same\n {4}It is true whatever a state says\.\n[^\n]*redundant {2}never\n {4}It says nothing, since nothing can satisfy its condition\. Excluded by the multiplicity \[1\] of Comet\.tail \([^)]*\)\.\nAll 5 redundant invariants can go together\.\n5 redundant\n$/);
+        // One of two that say the same is needed.
+        const equal = await about('invariant one: all p: Planet | #p.orbitedStars < 3\ninvariant other: no p: Planet | #p.orbitedStars >= 3');
+        expect(equal.said).toEqual([['one', 'the invariant other', 'stays'], ['other', 'the invariant one']]);
+        // Whatever is said of a type without instances follows, which is no fault of what is said.
+        const empty = await about(`${own}\ncontext Galaxy { invariant astray: not systems.planets.orbitedStars subsets stars }\ninvariant few: all g: Galaxy | #g.systems < 9`);
+        expect(empty.said).toEqual([]);
+        expect(empty.conflicts).toHaveLength(1);
+        expect(empty.out).not.toContain('No invariant follows');
+    });
+
+    test('says of which invariants it is not known, where the axioms calculate', async () => {
+        const root = folder({ ...shop, 'rules.axioms': `axioms rules of shop
+context Purchase { total = copies * product.price }
+invariant cheap: all p: Product | p.price < 1000
+invariant several: all p: Purchase | p.copies > 1
+invariant some1: all p: Purchase | p.copies > 0
+invariant product: all p: Purchase | p.total < 1000 * p.copies` });
+        const { ontologies: [{ redundant, undecidedInvariants }] } = await new TontoSession({ workspace: root }).prove([root], { invariants: true, seconds: 3 });
+        // A state shows that the first two are needed, and the last takes a product of two unknowns.
+        expect(redundant!.map(({ name, uses }) => [name, uses.filter(u => u.isAxiom).map(u => u.label)])).toEqual([['some1', ['the invariant several']]]);
+        expect(undecidedInvariants).toEqual(['product']);
+        expect((await tonto('prove', root, '--invariants', '--time=3')).out).toContain('\nWhether product follows from the others is undecided.\n');
     });
 
     test('follows paths of any length', async () => {

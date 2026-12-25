@@ -14,6 +14,7 @@ import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
 import { standaloneProof, type StandaloneProofRequest } from './lsp/standalone-proof.js';
 import { standaloneHover } from './lsp/standalone-hover.js';
+import { spareInvariants, type SpareInvariantsRequest } from './lsp/spare-invariants.js';
 import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
 
 const connection = createConnection(ProposedFeatures.all);
@@ -89,6 +90,8 @@ connection.onRequest('tonto/standaloneProof', async (request: StandaloneProofReq
         listener.dispose();
     }
 });
+connection.onRequest('tonto/spareInvariants', (request: SpareInvariantsRequest) =>
+    shared.workspace.WorkspaceLock.read(() => spareInvariants(shared, request)));
 connection.onRequest('tonto/standaloneHover', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => standaloneHover(shared, request)));
 connection.onRequest('tonto/standaloneMeaning', (request: StandaloneName) =>

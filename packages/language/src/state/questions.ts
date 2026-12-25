@@ -129,9 +129,15 @@ function queryClaim(name: string, index: number, condition: Formula): Claim {
     return { name, isNamed: false, isQuery: true, at, axiom: { code: 'conjecture-refuted', name, at, variables: [], domain: TRUE, condition } };
 }
 
+/** The types that a condition needs an instance of, given that nothing satisfies it. */
+function neededBy(idle: Axiom | undefined): string[] {
+    const given = idle?.domain, all = given?.op === 'and' ? given.args : given ? [given] : [];
+    return [...new Set(all.flatMap(f => f.op === 'instance' && f.of.op === 'variable' ? [f.type] : []))];
+}
+
 export function questionOf(theory: Theory, claim: Claim): Question {
-    const idle = idleOf(claim.axiom), given = idle?.domain, needs = (given?.op === 'and' ? given.args : given ? [given] : []).flatMap(f => f.op === 'instance' && f.of.op === 'variable' ? [f.type] : []);
-    return { ...claim, problem: about(theory, claim.axiom, true), ...idle && { idle: about(theory, idle) }, needs: [...new Set(needs)] };
+    const idle = idleOf(claim.axiom);
+    return { ...claim, problem: about(theory, claim.axiom, true), ...idle && { idle: about(theory, idle) }, needs: neededBy(idle) };
 }
 
 /** What to ask about the types of an ontology, each of which should be able to have instances. */
@@ -170,11 +176,41 @@ function saidOf({ checks }: Theory): Map<string, Axiom[]> {
 
 const without = (theory: Theory, axioms: readonly Axiom[]): Theory => ({ ...theory, checks: theory.checks.filter(a => !axioms.includes(a)) });
 
-/** For each invariant of these documents, whether it follows from everything else. */
-export function invariantsOf(theory: Theory, isAsked: (at: Location) => boolean): { claim: Claim; problems: Problem[] }[] {
-    return [...saidOf(theory).values()].filter(([axiom]) => isAsked(axiom.at)).map(axioms => {
-        const [axiom] = axioms, rest = without(theory, axioms);
-        return { claim: { name: axiom.name, isNamed: true, isQuery: false, at: axiom.at, axiom }, problems: axioms.map(a => about(rest, a)) };
+/** An invariant, with what to ask to find out whether it follows from everything else. The problems are worked out when they are asked. */
+export interface Invariant {
+    readonly claim: Claim;
+    /** Each thing that it says. There is none if it is true whatever the state is. */
+    readonly parts: readonly InvariantPart[];
+    /** The types that its conditions need an instance of. */
+    readonly needs: readonly string[];
+}
+
+export interface InvariantPart {
+    readonly claim: Claim;
+    readonly problem: () => Problem;
+    /** The same for a state that an evaluation confirms, where a search alone settles nothing. */
+    readonly confirmed: () => Problem;
+    /** That nothing satisfies its condition. */
+    readonly idle?: () => Problem;
+}
+
+/** The invariants of these documents, in the order in which they are written. */
+export function invariantsOf(theory: Theory, isAsked: (at: Location) => boolean): Invariant[] {
+    const { schema } = theory, said = saidOf(theory);
+    const written = [
+        // One that lists the instances of a type closes the list for the exports too, whatever it follows from.
+        ...schema.invariants.filter(def => !schema.closes(def)).map(({ at, owner, name, unnamed }) => ({ at, isNamed: !unnamed, name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}` })),
+        ...schema.constraints.map(({ source: { at, form, members } }) => ({ at, isNamed: false, name: `Constraint "${form} ${members.map(m => m.text).join(', ')}"` }))
+    ];
+    return written.filter(({ at }) => isAsked(at)).sort(({ at: a }, { at: b }) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column).map(({ at, name, isNamed }) => {
+        const axioms = said.get(placeOf(at)) ?? [], rest = without(theory, axioms), needs = new Set<string>();
+        const claimOf = (axiom: Axiom): Claim => ({ name, isNamed, isQuery: false, at, axiom, example: { title: 'Broken', isBroken: true } });
+        const parts = axioms.map((axiom): InvariantPart => {
+            const idle = idleOf(axiom);
+            for (const type of neededBy(idle)) needs.add(type);
+            return { claim: claimOf(axiom), problem: () => about(rest, axiom), confirmed: () => about(rest, axiom, true), ...idle && { idle: () => about(rest, idle) } };
+        });
+        return { claim: parts[0]?.claim ?? claimOf({ code: 'invariant-violated', name, at, variables: [], domain: TRUE, condition: TRUE }), parts, needs: [...needs] };
     });
 }
 

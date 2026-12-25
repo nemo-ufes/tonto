@@ -208,6 +208,10 @@ does **Prove all** above the header of the axioms. Both name the smallest set of
 [exclude the type together](logic-exports.md#51-which-axioms-are-in-conflict). The editor reports it in
 **Problems** at each of those axioms, and **Why there can be no …** above the header lists them.
 
+**Prove all** also finds the [invariants that say nothing new](logic-exports.md#52-invariants-that-say-nothing-new),
+since they follow from the other axioms or from the ontology. **Follows from other axioms: show why** above one
+lists those, and a quick fix turns it into a conjecture or removes it. `tonto prove --invariants` lists them too.
+
 To see what an axiom says, click **Show examples** above it. Vampire then finds a state that
 satisfies it, and for an invariant also one that breaks it and nothing else, and the editor
 opens them beside the axioms. [`tonto examples`](logic-exports.md#6-showing-an-axiom-by-examples) and

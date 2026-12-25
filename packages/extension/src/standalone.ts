@@ -38,7 +38,7 @@ async function filesOf(client: LanguageClient, doc: vscode.TextDocument): Promis
 }
 
 /** Every document of the workspace that can use a name. */
-async function allFiles(client: LanguageClient): Promise<StandaloneFiles> {
+export async function allFiles(client: LanguageClient): Promise<StandaloneFiles> {
     const uris = [...await vscode.workspace.findFiles('**/*.{axioms,state}', '**/node_modules/**'),
         ...vscode.workspace.textDocuments.filter(standalone).map(d => d.uri)];
     const documents = await Promise.all([...new Map(uris.map(uri => [uri.toString(), uri])).values()]
@@ -117,7 +117,7 @@ type Creation = AxiomSelections['problems'][number]['create'];
 interface Repairable { diagnostic: vscode.Diagnostic; repairs: Repair[]; create?: Creation }
 
 /** One repair, wherever it writes: a declaration in the ontology can be what has to change. */
-function editOf(...repairs: Repair[]): vscode.WorkspaceEdit {
+export function editOf(...repairs: Repair[]): vscode.WorkspaceEdit {
     const edit = new vscode.WorkspaceEdit();
     for (const { source, range: { start, end }, newText } of repairs.flatMap(r => r.edits)) {
         edit.replace(vscode.Uri.parse(source), new vscode.Range(start.line, start.character, end.line, end.character), newText);

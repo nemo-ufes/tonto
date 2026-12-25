@@ -235,7 +235,9 @@ conjecture is worth saving beside the axioms if the conjecture was wrong. It als
 names each type that no state can have an instance of, with the axioms that exclude it
 together, none of them superfluous, and those of which leaving out one is enough. Which of them is
 wrong is for the author to say. A conjecture about such a type is proved and says nothing. With
-`--invariants` it lists each invariant that follows from the others.
+`--invariants` it lists each invariant that follows from the others, with the axioms that it
+follows from and whether all of these can go together. Rather than removing one that states
+something worth saying, write it as a `conjecture`: every state still tests it.
 
     npx tonto examples sales.tonto               # what each axiom allows and forbids
     npx tonto examples sales.tonto --axiom=soldSomething --write

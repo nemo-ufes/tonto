@@ -41,7 +41,7 @@ export async function standaloneProof(shared: LangiumSharedServices, { source, u
         if ('code' in read) return problem(read);
         const own = pathOf(source), isAxioms = source.endsWith('.axioms');
         const isHere = (_: unknown, { file, line, column }: Place) => !isAxioms || file === own && (!at || at.line === line && at.column === column), display = (file: string) => pathOf(file).split(/[\\/]/).at(-1)!;
-        const [prover, found] = await Promise.all([nameOf(program), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at }, { program, seconds, signal, exclusive })]);
+        const [prover, found] = await Promise.all([nameOf(program), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at, ...!at && { invariants: (place: Place) => isHere(undefined, place) } }, { program, seconds, signal, exclusive })]);
         return { found, prover, reasons: examples ? found.examples?.flatMap(one => examplesIn(one).map(({ what, shown }) => exampleText(what, shown, display, seconds, one.file)))
             : found.claims.map(claim => explained(claim, found.conflicts, display, seconds)) };
     } catch (error) {

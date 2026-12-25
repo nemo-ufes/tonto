@@ -426,6 +426,32 @@ describe('the tonto extension in VS Code', () => {
         rmSync(rules.fsPath);
     });
 
+    it('shows which invariants follow from others, and turns one into a conjecture', async () => {
+        const rules = vscode.Uri.file(path.join(workspace, 'repeats.axioms'));
+        writeFileSync(rules.fsPath, 'axioms repeats of hiring\n\ninvariant once: #Person.instances < 3\ninvariant twice: #Person.instances < 3\n');
+        const { document } = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
+        const lenses = async line => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).filter(({ range }) => range.start.line === line).map(({ command }) => command);
+        await eventually(async () => (await lenses(0)).length === 1, 15000, 'a lens on the header');
+        const [{ command, arguments: given }] = await lenses(0);
+        void vscode.commands.executeCommand(command, ...given);
+        await eventually(async () => (await lenses(3)).length === 2, 15000, 'the redundant invariant');
+        assert.match((await lenses(0))[0].title, /, 2 redundant invariants$/);
+        const [implied, examples] = await lenses(3);
+        assert.deepEqual([implied.title, examples.title], ['$(info) Follows from other axioms: show why', '$(beaker) Show examples']);
+        assert.equal(implied.tooltip, 'Follows from the invariant once (line 3).');
+        const hints = vscode.languages.getDiagnostics(rules).filter(d => d.message.startsWith('This follows'));
+        assert.deepEqual(hints.map(d => [d.range.start.line, d.severity]), [[2, vscode.DiagnosticSeverity.Hint], [3, vscode.DiagnosticSeverity.Hint]]);
+        const actions = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', rules, new vscode.Range(3, 0, 3, 0), 'quickfix');
+        const [turn, remove] = ['Turn into a conjecture, which is tested and constrains nothing', 'Remove the invariant'].map(title => actions.find(a => a.title === title));
+        assert.ok(turn && remove, actions.map(a => a.title).join());
+        await vscode.workspace.applyEdit(turn.edit);
+        assert.equal(document.lineAt(3).text, 'conjecture twice: #Person.instances < 3');
+        // What was found is about the text as it was.
+        assert.deepEqual((await lenses(2)).map(l => l.title), ['$(beaker) Show examples']);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        rmSync(rules.fsPath);
+    });
+
     it('shows an axiom by a state that satisfies it and one that breaks it', async () => {
         const rules = vscode.Uri.file(path.join(workspace, 'limits.axioms'));
         writeFileSync(rules.fsPath, 'axioms limits of hiring\n\ninvariant few: #Person.instances < 2\n');

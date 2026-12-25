@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { URI } from 'langium';
 import { NodeFileSystem } from 'langium/node';
+import { TextDocument } from 'vscode-languageserver-textdocument';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { spareInvariants } from '../src/lsp/spare-invariants.js';
 import { standaloneProof } from '../src/lsp/standalone-proof.js';
+import { applyEdits } from '../src/api.js';
 import { axiomsIn, conjecturesIn } from '../src/standalone-check.js';
 import { createTontoServices } from '../src/tonto-module.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
@@ -76,6 +79,35 @@ describe.skipIf(process.platform === 'win32')('an editor', () => {
         expect(found).toMatchObject({ claims: [], examples: [{ name: 'alike', kind: 'invariant', line: 2, satisfied: { verdict: 'undecided', doubt: 'time' }, broken: { verdict: 'undecided' } }] });
         expect(reasons).toEqual(['Whether a state gives it something to say is undecided. None was found in 1 second. More time may settle it.', 'Whether a state breaks it alone is undecided. None was found in 1 second. More time may settle it.']);
         expect((await ask('beliefs.axioms', { at: { line: 3, column: 1 }, examples: true })).found!.examples).toEqual([]);
+    });
+
+    test('can turn redundant invariants into conjectures or remove them, unless an error would be left', async () => {
+        const axioms = `axioms beliefs of hiring
+invariant alike: #Person.instances < 2
+context Person {
+    invariant: self = self
+    unique name
+}
+`;
+        const files: Record<string, string> = { 'hiring.tonto': hiring.replace('kind Person', 'kind Person { name: string }'), 'beliefs.axioms': axioms };
+        const spare = async (more: Record<string, string>, ...places: [number, number][]) => {
+            const { shared, folder } = await editor({ ...files, ...more }), source = URI.file(join(folder, 'beliefs.axioms')).toString();
+            const documents = Object.entries({ ...files, ...more }).filter(([name]) => !name.endsWith('.tonto')).map(([name, text]) => ({ source: URI.file(join(folder, name)).toString(), text }));
+            const repairs = await spareInvariants(shared, { places: places.map(([line, column]) => ({ source, line, column })), documents });
+            return Object.fromEntries(repairs.map(({ title, edits }) => [title, applyEdits(axioms, { textDocument: TextDocument.create('', '', 0, axioms) }, edits)]));
+        };
+        const turned = 'Turn into a conjecture, which is tested and constrains nothing';
+        expect(await spare({}, [2, 1])).toEqual({ [turned]: axioms.replace('invariant alike', 'conjecture alike'), 'Remove the invariant': axioms.replace(/invariant alike.*\n/, '') });
+        expect(await spare({}, [4, 5])).toEqual({ [turned]: axioms.replace('invariant:', 'conjecture:'), 'Remove the invariant': axioms.replace(/ {4}invariant:.*\n/, '') });
+        // A constraint has no form as a conjecture.
+        expect(await spare({}, [5, 5])).toEqual({ 'Remove the constraint': axioms.replace(/ {4}unique.*\n/, '') });
+        expect(Object.keys(await spare({}, [2, 1], [4, 5], [5, 5]))).toEqual(['Turn 2 redundant invariants into conjectures', 'Remove 3 redundant invariants']);
+        // A state can expect a violation of a conjecture, and not of something that is gone.
+        const state = (...names: string[]) => ({ 'odd.state': `state Odd of hiring {\n${names.map(name => `    individual ${name} instanceOf Person { name = "${name}" }\n`).join('')}    expect violation of alike\n}\n` });
+        expect(Object.keys(await spare(state('Ana', 'Bob'), [2, 1]))).toEqual([turned]);
+        // What was wrong before is no reason to refuse.
+        expect(Object.keys(await spare(state('Ana'), [2, 1]))).toEqual([turned]);
+        expect(await spare({}, [3, 1])).toEqual({});
     });
 
     test('is answered about what it shows, saved or not', async () => {

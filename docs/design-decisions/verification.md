@@ -462,3 +462,29 @@ report of a missing kind can surprise an author who takes the ontology for close
 points to the declaration that is missing, if one is.
 
 [Proving a conjecture](../logic-exports.md#5-proving-a-conjecture)
+
+## VER-18 A redundant invariant is pointed out, not reported as wrong
+
+**Accepted** · Extends [VER-16](#ver-16-a-prover-answers-proved-refuted-or-undecided)
+
+**Question.** An invariant can follow from other axioms, or from the declarations. It excludes
+nothing, yet a reader takes it for a rule of its own, and whoever changes the others has it to
+change too. What does a tool say about it?
+
+**Decision.** Say so only on request, with the axioms and declarations that it follows from and that
+none of them is superfluous. An editor shows it as a hint. Offer first to turn the invariant into a
+[conjecture](#ver-13-conjectures-are-written-beside-the-axioms), and then to remove it. If
+several are redundant, say which can go together.
+
+Do not list an invariant that follows only because one of its types can have no instance. Where the
+search ends without an answer, say that it is undecided, and never that the invariant is needed.
+
+**Reason.** Stating a consequence can be deliberate, so a warning would be wrong as often as right. A
+conjecture says the same without the claim to constrain, and a check of it fails if a
+later change of the axioms takes the consequence away. Of two invariants that say the same, each
+follows from the other, so a list of what is redundant is not a list of what can be removed.
+
+**Consequence.** Redundancy depends on all the axioms together. Leaving a file out of the list
+in the ontology header can make an invariant necessary that was not.
+
+[Invariants that say nothing new](../logic-exports.md#52-invariants-that-say-nothing-new)

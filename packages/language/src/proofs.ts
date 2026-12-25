@@ -62,7 +62,15 @@ export interface AxiomConflict {
 }
 
 /** An invariant that says nothing that does not follow from everything else. */
-export interface RedundantInvariant extends Place { name: string; uses: ProofStep[] }
+export interface RedundantInvariant extends Place {
+    name: string;
+    /** What it follows from. Nothing if it is true whatever the state is. */
+    uses: ProofStep[];
+    /** Whether nothing can satisfy its condition, so that it is true without saying anything. */
+    isIdle?: boolean;
+    /** Whether it has to stay if the other redundant ones go, which can all go together. */
+    stays?: boolean;
+}
 
 /** What a search for an example comes to: a state, what excludes one, or why it is undecided. */
 export interface ShownExample {
@@ -99,6 +107,8 @@ export interface ProvedOntology {
     undecidedTypes?: string[];
     /** The invariants that follow from everything else, if they were asked about. */
     redundant?: RedundantInvariant[];
+    /** Those of which that is not known. */
+    undecidedInvariants?: string[];
     /** The axioms with their examples, if they were asked about. */
     examples?: AxiomExamples[];
     /** For each formula that was given, a state in which it is true. */
@@ -175,7 +185,10 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
             return answer ? [{ name: question.name, ...placeOf(question.at), ...answer, uses: steps(answer.uses), ...conflict >= 0 && { conflict } }] : [];
         }),
         ...found.types && { undecidedTypes: found.types.undecided.map(({ claim }) => claim.name) },
-        ...found.redundant && { redundant: [...found.redundant].map(([claim, uses]) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses) })) },
+        ...found.invariants && {
+            redundant: found.invariants.redundant.map(({ claim, uses, ...how }) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses), ...how })),
+            undecidedInvariants: found.invariants.undecided.map(claim => claim.name)
+        },
         ...examples && { examples: found.examples.map(({ statement: { name, kind, at }, satisfied, broken }) => ({ name, kind, ...placeOf(at), satisfied: shown(satisfied), ...broken && { broken: shown(broken) } })) },
         ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) }
     };

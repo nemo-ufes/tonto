@@ -318,7 +318,7 @@ shows the statements that the proof uses, or opens the counterexample as a new
 state, or tells why there is neither. It disappears when the ontology or its axioms
 change, since it says nothing about the new text. If axioms exclude a type, **Why there can
 be no …** beside the verdict lists them, and each has a warning in **Problems** that links to the
-others. The output channel **tonto Proofs** has the whole answer, with the version of
+others. **Prove all** also finds the [invariants that say nothing new](#52-invariants-that-say-nothing-new). The output channel **tonto Proofs** has the whole answer, with the version of
 Vampire that gave it. While Vampire runs, **Proving with Vampire…** stands above the conjecture. If it
 is not installed, a message says so. Nothing else answers in its place.
 
@@ -365,12 +365,6 @@ to. It leaves out a total that nothing else mentions, since the evaluation adds 
 | A kind that the ontology does not declare | The conjecture is false only of an individual that is of no [ultimate sortal](instances-extension.md#37-identity-and-joint-classification) of this ontology, or of two types without a common subtype. No state of the ontology has one. An ontology that imports it could declare what is missing. |
 | Days and times | The counterexample has more days, or more times, than there are between two that the axioms name. |
 | Not confirmed | The evaluation of the state did not agree with the prover. |
-
-**Invariants that say nothing new.** With `--invariants`, the answer also lists each
-invariant that follows from the rest of the ontology as `redundant`, with what it follows
-from. Two that say the same are both listed, and only one of them can go.
-Whether to remove one is up to the author. It can state plainly what is otherwise
-a consequence of several others.
 
 ### 5.1 Which axioms are in conflict
 
@@ -424,6 +418,56 @@ something else then excludes the type too, and if the axioms calculate.
 
 With `--json`, each ontology has its `conflicts`, and a conjecture that says nothing has the index of
 the one that is the reason.
+
+### 5.2 Invariants that say nothing new
+
+An invariant can follow from the rest of the ontology. It then excludes no state that the others
+admit. With `--invariants`, `tonto prove` lists each one as `redundant`. Without the stray planets, the
+galaxies above could have these invariants:
+
+```tonto
+context Galaxy {
+    invariant systemStars: systems.stars subsets stars
+    invariant orbitedStars: systems.planets.orbitedStars subsets stars
+    invariant manyStars: #stars >= 2
+}
+```
+
+```text
+orbits.axioms:9:5  redundant  Galaxy.orbitedStars
+    Follows from the invariant ownStars (line 4) and the invariant systemStars (line 8).
+orbits.axioms:10:5  redundant  Galaxy.manyStars
+    Follows from the multiplicity [2..*] of Galaxy.stars (astronomy.tonto:10).
+Both redundant invariants can go together.
+```
+
+**What it follows from** is reduced as a conflict is, so none of the statements is superfluous. An
+invariant can also be true whatever a state says, as `all s: Star | s = s`, or say
+nothing, since nothing can satisfy its condition.
+
+**The last line tells which can go together.** Of two that say the same, each follows from the other,
+and one has to stay. The later one is taken to be the repetition.
+
+**Redundant is not wrong.** An invariant can state plainly what is otherwise a consequence of
+several others. Written as a [conjecture](relational-extension.md#2102-conjectures), it still does,
+each state still tests it, and `tonto prove` tells when it no longer follows. It then no
+longer gives the impression that it constrains something.
+
+**In the editor**, **Prove all** looks for them too. **Follows from other axioms: show why** above such an
+invariant lists what it follows from. In **Problems** it is no warning but a hint, which the
+editor underlines with a few dots. Its quick fixes are **Turn into a conjecture, which is tested and constrains
+nothing** and **Remove the invariant**, for this one or for all that can go together. Neither is offered where it would cause
+an error, as in a state with `expect violation of` an invariant that would be gone. A
+constraint such as `unique email` has no form as a conjecture and can only be removed.
+
+**What is not listed.** An invariant about a type that can have no instance follows from the
+[conflict](#51-which-axioms-are-in-conflict), which is what has to be corrected. An invariant such as
+`Style.instances = {Firm, Agency}` is not listed either, since the gUFO export and the plain OWL export read from it that nothing
+else is a `Style`. All invariants together have the time of one conjecture. If the axioms calculate, that may not be enough, and
+the answer says `Whether … follows from the others is undecided.` Such an invariant may or may not be needed.
+
+With `--json`, each ontology has `redundant`, with `uses` for each, `isIdle` if it says nothing and `stays` if it has to stay,
+and `undecidedInvariants`.
 
 ## 6. Showing an axiom by examples
 

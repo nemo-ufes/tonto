@@ -1,4 +1,4 @@
-import type { AxiomConflict, AxiomExamples, ProofReport, ProofStep, ProvedClaim, ProvedOntology, ShownExample } from './proofs.js';
+import type { AxiomConflict, AxiomExamples, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant, ShownExample } from './proofs.js';
 import type { Doubt } from './prove.js';
 import { enumerate } from './state/notices.js';
 
@@ -64,6 +64,20 @@ export function explained(claim: ProvedClaim, conflicts: readonly AxiomConflict[
         ...conflict && !(isShort && conflict.types.length) ? [excluded(conflict, display, file), remedy(conflict, missing === undefined ? 'something can satisfy it' : `there can be an instance of ${conflict.types[0].type}`)] : []].filter(Boolean).join('\n');
 }
 
+/** Why an invariant says nothing new. */
+export function explainedInvariant({ uses, isIdle, file }: RedundantInvariant, display: (file: string) => string): string {
+    const said = enumerate(uses.map(use => step(use, display, file)));
+    if (isIdle) return `It says nothing, since nothing can satisfy its condition.${uses.length ? ` ${excluded({ uses, types: [], cures: [] }, display, file)}` : ''}`;
+    return uses.length ? `Follows from ${said}.` : 'It is true whatever a state says.';
+}
+
+/** Which of several redundant invariants can go, since one of two that say the same is needed. */
+export function spared(redundant: readonly RedundantInvariant[]): string {
+    if (redundant.length < 2) return '';
+    const staying = redundant.filter(one => one.stays).map(one => one.name);
+    return staying.length ? `If the other redundant ones go, ${someOf(staying, 'and')} ${staying.length > 1 ? 'have' : 'has'} to stay.` : `${redundant.length > 2 ? `All ${redundant.length}` : 'Both'} redundant invariants can go together.`;
+}
+
 /** How many claims have each verdict, and how many hold only because nothing satisfies their condition. */
 export function tally(claims: readonly ProvedClaim[]): string[] {
     const idle = claims.filter(c => c.isIdle).length;
@@ -82,7 +96,7 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
         return state === undefined ? entry(one, verdict, reason) : entry(one, verdict, reason.replace(/\.$/, ':'), indent(state, '    '));
     };
     const about = (found: ProvedOntology) => {
-        const { ontology, consistency, conflicts, claims, undecidedTypes: undecided, redundant } = found;
+        const { ontology, consistency, conflicts, claims, undecidedTypes: undecided, redundant, undecidedInvariants = [] } = found;
         if (consistency === 'contradictory') return contradictory(found, display);
         const empty = conflicts.filter(c => c.types.length), none = [...new Set(empty.flatMap(emptyIn))];
         const heading = consistency === 'undecided' ? `Whether the axioms of ${ontology} are consistent is undecided. If they are not, a proof from them means nothing.`
@@ -93,8 +107,11 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
             undecided?.length ? `Whether there can be an instance of ${someOf(undecided)} is undecided.` : '',
             ...empty.map(one => entry({ ...one.types[0], name: one.types[0].type }, 'impossible', explainedConflict(one, display, one.types[0].file))),
             ...claims.map(one => claim(one, conflicts)),
-            ...(redundant ?? []).map(one => entry(one, 'redundant', from(one.uses, display, one.file))),
-            redundant && !redundant.length ? 'No invariant is known to follow from the others.' : '',
+            ...(redundant ?? []).map(one => entry(one, 'redundant', explainedInvariant(one, display))),
+            // Of what is said of an impossible type nothing is reported, although it follows.
+            redundant && !redundant.length && !undecidedInvariants.length && !empty.length ? 'No invariant follows from the others.' : '',
+            spared(redundant ?? []),
+            undecidedInvariants.length ? `Whether ${someOf(undecidedInvariants)} ${undecidedInvariants.length > 1 ? 'follow' : 'follows'} from the others is undecided.` : '',
             counts || 'There is no conjecture to prove.'
         ].filter(Boolean).join('\n');
     };
