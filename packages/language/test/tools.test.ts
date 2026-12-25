@@ -47,7 +47,17 @@ describe('the tools agents call, defined once for every host', () => {
     test('an empty folder cannot establish a valid saved model', async () => {
         const folder = mkdtempSync(join(tmpdir(), 'tonto-empty-'));
         const result = await runTool('tonto_validate', { paths: ['.'] }, hostFor(folder));
-        expect(result).toMatchObject({ isError: true, text: expect.stringContaining('No .tonto files') });
+        expect(result).toMatchObject({ isError: true, text: expect.stringContaining('No .tonto, .axioms or .state files') });
+    });
+
+    test('axioms and states are validated and formatted like a model', async () => {
+        const folder = mkdtempSync(join(tmpdir(), 'tonto-axioms-')), rules = 'axioms rules of shop\ninvariant: some Missing.instances\n';
+        writeFileSync(join(folder, 'shop.tonto'), 'ontology shop\nkind Person\n');
+        writeFileSync(join(folder, 'rules.axioms'), rules);
+        const saved = await runTool('tonto_validate', { paths: ['rules.axioms'] }, hostFor(folder));
+        expect(saved.text).toMatch(/rules\.axioms:2:17 {2}error {2}navigation-end-unresolved/);
+        expect((await runTool('tonto_validate', { source: rules }, hostFor(folder))).text).toMatch(/^2:17 {2}error {2}navigation-end-unresolved/);
+        expect((await runTool('tonto_format', { source: 'state Now of shop{}' }, hostFor(folder))).data).toEqual({ text: 'state Now of shop {}\n' });
     });
 
     test('answer in compact text, with the whole structure as data', async () => {

@@ -545,6 +545,19 @@ they must agree. Report `wrong-ontology` otherwise. A document with
 neither cannot be checked. Report `axioms-without-ontology`. See
 [REL-26](design-decisions/relational-language.md#rel-26-a-header-names-the-ontology).
 
+**Documents checked together.** The settings file of a workspace,
+`tonto.json`, lists the documents of axioms for each ontology.
+
+```json
+{ "axioms": { "bikeloans": ["lending.axioms", "inventory.axioms"] } }
+```
+
+Read the listed documents together, and check every state of the ontology
+with them. Paths are relative to the settings file. A document can be
+listed for one ontology. One that is not listed is a draft. Check it on
+its own, against the ontology in its header. See
+[REL-44](design-decisions/relational-language.md#rel-44-the-workspace-lists-the-axioms-checked-together).
+
 **Permanent individuals and facts.** Some individuals belong to the
 subject matter itself, whatever the state. A document of axioms can name
 them and state facts about them.
@@ -5082,8 +5095,7 @@ whether the author works in a text editor or a graphical modeler.
 1. Write the grammars of axioms and states, with shared fragments for
    names, literals and expressions. Leave the grammar of Tonto as it is.
    The preview has [both grammars](development.md#axioms-states-and-queries)
-   and reads them in its evaluator. The language server does not resolve
-   their names yet. Test
+   and reads them in its evaluator and its language server. Test
    document headers, untyped relation heads, typed auxiliary parameters, argument lists,
    lexical scope, context blocks, participant scope,
    keyword positions, adjacent axioms,
@@ -5123,7 +5135,7 @@ sections apply until these questions are resolved.
 |---|---|
 | Explicit possibilities (deferred) | How should [`possibility`](ontological-commitments.md#deferred-extension) fit future history and transition axioms? [VER-10](design-decisions/verification.md#ver-10-top-level-possibility-commitments) limits the proposed form to closed formulas at the top level. |
 | Inferring change constraints | Which further proofs of `const` or `addOnly` can a checker recognize for filtered paths and changing candidate domains (§§2.11, 8.7)? Consider [withdrawal of approval](cambridge-properties.md). |
-| Documents of axioms | How should a host persist the association with a structural model? A document can name its ontology in a header (§2.5.2). The VS Code preview uses explicit folder settings. A portable convention for discovery and any imports made by the document itself remain open. |
+| Documents of axioms | Should a document of axioms be able to import others? It can name its ontology in a header, and the settings of a workspace can list it for one (§2.5.2). How a published ontology says which axioms belong to it also remains open. |
 | Individuals in a `.tonto` file (deferred) | Should an ontology also be able to name individuals (§2.5.1)? Permanent individuals and facts belong in a document of axioms for now. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |

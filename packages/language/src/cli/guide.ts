@@ -204,7 +204,8 @@ The **workspace** is the folder whose \`.tonto\` files are loaded and checked
 together. It may hold several ontologies. \`tonto.json\` is its optional
 settings file: its folder is a workspace root, in the editor as on the
 command line, and its \`locations\` redirect import locations -- to a local
-copy of a dependency, say. It never says which files make an ontology.
+copy of a dependency, say. Its \`axioms\` list the \`.axioms\` files that are
+checked together for an ontology. It never says which files make an ontology.
 
 Builtin datatypes need no \`use\` or import. Checking never goes to the
 network: run \`tonto fetch\` first. \`tonto fetch --publication\` and

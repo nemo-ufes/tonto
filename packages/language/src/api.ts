@@ -32,6 +32,12 @@ import type { ModelFacts, ModelChange } from './model-diff.js';
 import { createReverseLookup } from './validation/incoming-relations.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
+import { ontologyNamed } from './lsp/standalone.js';
+import { checkStandaloneDocuments, standaloneFormat, type StandaloneFinding } from './standalone-check.js';
+import { formatStandalone } from './state/format.js';
+import { tokenize } from './state/parse.js';
+import type { Format } from './state/recovery.js';
+import { readSelections, type AxiomSelections } from './state/selection.js';
 import { replaceModelFiles, writeWorkspaceFiles } from './exports.js';
 import type { WorkspaceFileChange } from './exports.js';
 import { authoredOntologies, newPackageEdit, splitOneFileOntologyFiles } from './lsp/ontology-actions.js';
@@ -171,7 +177,12 @@ function holdsModels(directory: string): boolean {
     }
 }
 
-export function collectFiles(paths: string[]): string[] {
+export const collectFiles = (paths: string[]): string[] => collect(paths, /\.tonto$/);
+
+/** Every document of axioms and every state under the given paths. */
+export const collectStandaloneFiles = (paths: string[]): string[] => collect(paths, /\.(axioms|state)$/);
+
+function collect(paths: string[], wanted: RegExp): string[] {
     const found: string[] = [];
     const walk = (path: string, named: boolean): void => {
         let stats;
@@ -205,7 +216,7 @@ export function collectFiles(paths: string[]): string[] {
                     walk(join(path, entry), false);
                 }
             }
-        } else if (path.endsWith('.tonto')) {
+        } else if (wanted.test(path)) {
             found.push(canonicalPath(path));
         }
     };
@@ -445,6 +456,9 @@ export class TontoSession {
         if (name.trim() === '') {
             throw new Error('A held file needs a name.');
         }
+        if (standaloneFormat(source)) {
+            throw new Error('Only .tonto files are held, since no file imports axioms or a state. Validate the text itself.');
+        }
         return this.oneAtATime(async () => {
             await this.open();
             const uri = this.heldUri(name);
@@ -677,7 +691,8 @@ export class TontoSession {
      * two drafts of the same package must not collide with each other.
      */
     async validateText(source: string, name = 'draft'): Promise<Reported[]> {
-        return this.oneAtATime(() => this.readText(source, name));
+        const format = standaloneFormat(source);
+        return this.oneAtATime(() => format ? this.readStandaloneText(source, name, format) : this.readText(source, name));
     }
 
     private async readText(source: string, name: string): Promise<Reported[]> {
@@ -720,7 +735,56 @@ export class TontoSession {
 
     /** Fingerprint the text that was actually checked. A second disk read could see a later edit. */
     async validateSavedFiles(paths: string[]): Promise<SavedValidation> {
-        return this.oneAtATime(() => this.readFiles(paths));
+        return this.oneAtATime(async () => {
+            const { diagnostics, checked } = await this.readFiles(paths), standalone = await this.readStandaloneFiles(paths);
+            const all = { diagnostics: sorted([...diagnostics, ...standalone.diagnostics]), checked: [...checked, ...standalone.checked] };
+            // Some agent hosts omit tool results from their event streams.
+            if (validationChannel.hasSubscribers) validationChannel.publish(all.checked);
+            return all;
+        });
+    }
+
+    /** The axioms that each workspace of this session checks together. */
+    private selections(): AxiomSelections {
+        return readSelections(publicationWorkspace(this.services.shared).workspaceRoots);
+    }
+
+    /** The documents of axioms and the states among some files, once the ontologies are up to date. */
+    private async readStandaloneFiles(paths: string[]): Promise<SavedValidation> {
+        const files = [...new Set(collectStandaloneFiles(paths).map(path => this.spelled(path)))].sort();
+        const folders = paths.filter(path => statSync(path).isDirectory()).map(path => this.spelled(canonicalPath(path)));
+        const selections = this.selections();
+        const { findings, texts } = await checkStandaloneDocuments(this.services.shared, files.map(file => URI.file(file).toString()), selections,
+            source => readFileSync(URI.parse(source).fsPath, 'utf8'));
+        // The settings are part of a folder, and of what a document in it is checked with.
+        const problems = selections.problems.filter(({ source, unreadable }) => {
+            const root = dirname(URI.parse(source).fsPath);
+            return files.some(file => file.startsWith(root + sep)) || !unreadable && folders.some(folder => root === folder || root.startsWith(folder + sep));
+        });
+        return {
+            diagnostics: [...findings, ...problems.map((d): StandaloneFinding => ({ ...d, severity: 'error', endLine: d.line, endColumn: d.column + 1 }))]
+                .map(d => reportedAs(d, URI.parse(d.source).fsPath)),
+            checked: [...texts].map(([source, text]) => ({ file: URI.parse(source).fsPath, sha256: fingerprint(text) }))
+        };
+    }
+
+    /**
+     * Axioms or a state held as text. Under the header of a listed document,
+     * the text takes its place among the others.
+     */
+    private async readStandaloneText(text: string, name: string, format: Format): Promise<Reported[]> {
+        await this.open();
+        await this.syncWorkspace(new Set());
+        const selections = this.selections(), workspace = publicationWorkspace(this.services.shared);
+        const read = (source: string) => readFileSync(URI.parse(source).fsPath, 'utf8');
+        const [, title, , ontology] = tokenize('', text).map(t => t.text), scratchIn = (root: string) => `${root}/${encodeURIComponent(name)}.${format}`;
+        // Of several workspaces, the text is about the one that has its ontology.
+        const root = selections.roots.find(r => ontology && ontologyNamed(workspace, ontology, scratchIn(r)).unit) ?? selections.roots[0] ?? 'file://';
+        const listed = format === 'state' ? [] : selections.selected.filter(s => s.root === root && s.ontology === ontology)
+            .flatMap(s => s.files).filter(file => tokenize('', read(file))[1]?.text === title);
+        const source = listed.length === 1 ? listed[0] : scratchIn(root);
+        const { findings } = await checkStandaloneDocuments(this.services.shared, [source], selections, one => one === source ? text : read(one));
+        return sorted(findings.map(d => reportedAs(d, d.source === source ? name : URI.parse(d.source).fsPath)));
     }
 
     /** Split a saved one-file ontology into its ontology file and package file. */
@@ -1024,9 +1088,7 @@ export class TontoSession {
             new Set([...selected.units].flatMap(unit => [...closureOf(unit)].map(unit => unit.id))));
         const checked = selected.documents
             .filter(one => one.uri.scheme === 'file' && !this.knownAs(one.textDocument.uri))
-            .map(one => ({ file: one.uri.fsPath, sha256: createHash('sha256').update(one.textDocument.getText()).digest('hex') }));
-        // Some agent hosts omit tool results from their event streams.
-        if (validationChannel.hasSubscribers) validationChannel.publish(checked);
+            .map(one => ({ file: one.uri.fsPath, sha256: fingerprint(one.textDocument.getText()) }));
         return { diagnostics, checked };
     }
 
@@ -1089,6 +1151,8 @@ export class TontoSession {
     async fixText(
         source: string, name = 'draft', only?: ReadonlySet<string>
     ): Promise<{ text: string; applied: string[]; left: Reported[] }> {
+        // No rule for axioms or states has a repair.
+        if (standaloneFormat(source)) return { text: source, applied: [], left: await this.validateText(source, name) };
         return this.oneAtATime(() => this.repairText(source, name, only));
     }
 
@@ -1329,6 +1393,8 @@ export class TontoSession {
 
     /** The model laid out canonically, so two agents writing it agree. */
     async formatText(source: string, name = 'draft'): Promise<string> {
+        const format = standaloneFormat(source);
+        if (format) return formatStandalone(format, source) ?? source;
         return this.oneAtATime(() => this.withDocument(source, name, async document => {
             const edits = await this.services.Tonto.lsp.Formatter?.formatDocument(document, {
                 textDocument: { uri: document.textDocument.uri },
@@ -1642,6 +1708,11 @@ export class TontoSession {
                 });
             }
         }
-        return reported.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
+        return sorted(reported);
     }
 }
+
+const sorted = (reported: Reported[]) => reported.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
+const fingerprint = (text: string) => createHash('sha256').update(text).digest('hex');
+const reportedAs = ({ line, column, endLine, endColumn, severity, code, message }: StandaloneFinding, file: string): Reported =>
+    ({ file, line, column, endLine, endColumn, severity, code, message, fixes: [] });

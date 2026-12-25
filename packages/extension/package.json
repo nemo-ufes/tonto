@@ -279,13 +279,13 @@
                 "toolReferenceName": "tontoValidate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Validate a tonto model",
-                "modelDescription": "Run with paths after the last write finishes to verify saved files. Use source for drafts. Returns diagnostics with positions, codes and repair titles. Structured results include checked file hashes. Use tonto_rules for a code and tonto_apply for one local repair. With neither source nor paths, it is about the active tonto file, or else the open workspace. Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.",
+                "modelDescription": "Run with paths after the last write finishes to verify saved .tonto, .axioms and .state files. Use source for drafts. Returns diagnostics with positions, codes and repair titles. Structured results include checked file hashes. Use tonto_rules for a code and tonto_apply for one local repair. With neither source nor paths, it is about the active tonto file, or else the open workspace. Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "source": {
                             "type": "string",
-                            "description": "The model as text."
+                            "description": "The model, axioms or state as text."
                         },
                         "paths": {
                             "type": "array",
@@ -477,7 +477,7 @@
                     "properties": {
                         "source": {
                             "type": "string",
-                            "description": "The model as text."
+                            "description": "The model, axioms or state as text."
                         }
                     },
                     "required": [
@@ -886,19 +886,6 @@
                     "type": "boolean",
                     "default": true,
                     "markdownDescription": "When **New Ontology...** creates an ontology in a folder that has no agent setup, also set up Codex and Claude there: the tonto block in `AGENTS.md`, `CLAUDE.md`, the tonto MCP server in `.mcp.json` and `.codex/config.toml`, and Claude Code's hook that validates each edit in `.claude/settings.json`. A folder already set up is left as it is. Turn off if you do not use coding agents."
-                },
-                "tonto.axioms": {
-                    "type": "object",
-                    "scope": "resource",
-                    "default": {},
-                    "additionalProperties": {
-                        "type": "array",
-                        "items": {
-                            "type": "string"
-                        },
-                        "uniqueItems": true
-                    },
-                    "markdownDescription": "Axiom files selected per ontology, relative to the workspace folder. Use **Tonto: Select Axiom Files...** to choose them."
                 }
             }
         }

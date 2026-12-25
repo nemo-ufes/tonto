@@ -62,8 +62,8 @@ it first. Wait for the last write to finish and run
 `tonto check <workspace-root> --json` again. Check the saved changes against
 the intended constraints even if the diagnostics stayed the same. Do not call
 a model valid until the workspace check reports no errors or warnings.
-In Claude Code, a hook checks each `.tonto` file after it is
-edited; resolve its diagnostics before making further model edits.
+In Claude Code, a hook checks each `.tonto`, `.axioms` or `.state` file after
+it is edited; resolve its diagnostics before making further model edits.
 
 Use `tonto ast <file>` for exact structural questions. After ordinary
 diagnostics are resolved, `tonto check <workspace-root> --anti-patterns` adds

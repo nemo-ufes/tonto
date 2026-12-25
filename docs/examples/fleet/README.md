@@ -96,7 +96,20 @@ Borrower.instances = {Ana}
 MountainBike.fleetSize = 1
 ```
 
-The command selects the ontology, so the header is optional. A header
+If you check these files often, list them in a `tonto.json`. The
+[one of this folder](tonto.json) lists `fleet.axioms`, so both of these
+commands use it.
+
+```sh
+node packages/language/bin/tonto.js check $d
+node packages/language/bin/tonto.js evaluate $d/fleet.tonto $d/S1.state --query=Borrower.instances
+```
+
+The first checks names and types in all three files and prints one hint
+about the role `Borrower`. It does not evaluate the state. The second
+answers `Borrower.instances = {Ana}`.
+
+`evaluate` names the ontology, so the header is optional. A header
 must name that ontology. Both files, and the state, can use the name
 `Ana`. Each file keeps its own `let` bindings. A second
 definition of the same element is an error at both sites, even if one
@@ -237,14 +250,14 @@ the missing classification without guessing which one applies.
 ## Scope of the preview
 
 The command reads one ontology with its dependencies, one complete
-state and the axiom files you select. With `--at`, a simulator
+state and the axiom files that you pass or list. With `--at`, a simulator
 history supplies the population. The ontology and its dependencies are
 `.tonto` files, which contain no axioms, individuals or facts. The
 evaluator does not discover axiom files for imports.
 The [VS Code preview](../../editor-and-tooling.md#standalone-axioms-and-states-preview)
 checks `.axioms` and `.state` files against the ontology in the workspace.
-The `check` command and the publication tools read the `.tonto` files
-alone.
+`tonto check` does the same for a folder. The exports and the publication
+tools read the `.tonto` files alone.
 
 - Use local names, named individuals, state-local classifier
   headers, ordinary links and exact member facts. The preview checks

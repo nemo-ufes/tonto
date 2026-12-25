@@ -5,8 +5,8 @@ import { renderDiagnostics } from './tools.js';
 import { canonicalRealPath } from './utils/paths.js';
 
 /**
- * Claude Code's PostToolUse hook for tonto: after Claude edits a `.tonto`
- * file, the file is validated, and what is wrong goes back to Claude at once.
+ * Claude Code's PostToolUse hook for tonto: after Claude edits a `.tonto`,
+ * `.axioms` or `.state` file, the file is validated, and what is wrong goes back to Claude at once.
  *
  * "Validate after every edit" is in the agent instructions, and an agent can
  * forget an instruction -- late in a long session, or sure of an edit. A hook
@@ -46,7 +46,7 @@ export async function claudeHookAnswer(
     const { tool_name: tool, tool_input: input, cwd } = event as { tool_name?: unknown; tool_input?: { file_path?: unknown }; cwd?: unknown };
     if (typeof tool !== 'string' || !new RegExp(`^(${CLAUDE_HOOK_MATCHER})$`).test(tool)) return undefined;
     const given = input?.file_path;
-    if (typeof given !== 'string' || !given.endsWith('.tonto')) return undefined;
+    if (typeof given !== 'string' || !/\.(tonto|axioms|state)$/.test(given)) return undefined;
     const base = typeof cwd === 'string' ? cwd : project ?? process.cwd();
     const file = isAbsolute(given) ? given : resolve(base, given);
     if (!existsSync(file)) return undefined;

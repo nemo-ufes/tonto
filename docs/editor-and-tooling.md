@@ -80,7 +80,7 @@ state Monday of fleet {
 }
 ```
 
-1. Run **Tonto: Evaluate State**. With no axioms selected, the state
+1. Run **Tonto: Evaluate State**. With no axioms listed, the state
    satisfies the structural model. Both bicycles have a serial number.
 2. Run **Tonto: Select Axiom Files...** and choose `inventory.axioms`.
    Evaluate again. In **Problems**, the violation at `unique serial`
@@ -88,24 +88,27 @@ state Monday of fleet {
 3. Give Red a different serial number and evaluate again. There is no
    need to save first.
 
-The selection applies to states of `fleet` in this workspace folder.
-The command writes the following VS Code setting.
+The command writes the choice to `tonto.json`, in the root of the workspace.
 
 ```json
 {
-    "tonto.axioms": { "fleet": ["inventory.axioms"] }
+  "axioms": {
+    "fleet": ["inventory.axioms"]
+  }
 }
 ```
 
-Paths are relative to the folder. Selected files are checked together,
-including duplicate definitions. An
+It applies to every state of `fleet` in the workspace, in the editor and
+on the command line. Paths are relative to `tonto.json`. The listed files
+are checked together, including duplicate definitions. An
 [individual declared in one](relational-extension.md#252-documents-of-axioms)
 is offered by completion in the others and in the states. Each file keeps
 its own `let` bindings.
-An unselected axiom file with a header is checked on its own. A selected
-file can omit its header. If present, the header must agree with the
-selection. The ontology name must identify one authored ontology in the
-workspace. Packages and imports follow that ontology's declarations.
+A file that is not listed is checked on its own, and needs a header. In a
+listed file the header is optional. If present, it must name the ontology
+that the file is listed for. The ontology name must identify one authored
+ontology in the workspace. Packages and imports follow that ontology's
+declarations.
 
 Rename `serial` in any of the three files. The new name goes into every
 axiom and state of the workspace that uses it, open or not, and
@@ -113,19 +116,29 @@ axiom and state of the workspace that uses it, open or not, and
 some name another meaning is refused with the place where it would. So is
 one that starts in an axiom or a state while an error elsewhere hides what
 the old name means. If it starts in the ontology, it goes ahead and names
-the places it left. A selection in `tonto.axioms` keeps the old name of a
-renamed ontology.
+the places it left. Renaming an ontology also changes its name in
+`tonto.json`.
 
 **Format Document** normalizes the spacing and the indentation. It keeps
 your line breaks, and a line that continues a statement keeps its distance
 from the beginning. A document with a syntax error stays as it is.
 
 Editing checks the syntax, references and types in open documents and
-their selected axioms. It lists every error it can tell apart, at most one
+the axioms listed with them. It lists every error it can tell apart, at most one
 syntax error for each statement. Run **Evaluate State** to check completeness,
 multiplicities and the truth of invariants against one population.
 Reevaluate after edits. State-local classifiers are private to that
 state. Structural `.tonto` files keep their existing grammar.
+
+`tonto check .` makes the same checks for every `.axioms` and `.state` file
+of the folder, and so do `tonto_validate` and Claude Code's hook. None of
+them evaluates a state. `tonto evaluate` does, with the listed axioms unless
+you pass others with `--axioms`.
+
+```sh
+npx tonto check .
+npx tonto evaluate fleet.tonto Monday.state
+```
 
 The language server handles these buffers through `tonto/standalone` and
 the requests beside it in `packages/language/src/main.ts`. Hosts using the language package can call
@@ -201,7 +214,8 @@ and draft/review workflows over MCP.
 
 Run **Tonto: Set Up Codex and Claude in Workspace** to install project
 instructions and configure the bundled server. The extension also installs
-a Claude Code hook that checks each edited `.tonto` file immediately. See
+a Claude Code hook that checks each edited `.tonto`, `.axioms` or `.state`
+file immediately. See
 [installation.md](installation.md#3-use-the-codex-or-claude-code-extension)
 for the generated files and connection steps.
 

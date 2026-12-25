@@ -96,7 +96,7 @@ guides use, each for one thing.
 | Ontology import | A dependency on another ontology, by the location of its ontology file, under an alias | `import people from <people.tonto>` |
 | Import alias | The qualifier the importing author chooses for that ontology's names | `people.Person` |
 | Workspace | The folder whose `.tonto` files are loaded and checked together; it may hold several ontologies | a project folder |
-| `tonto.json` | A workspace's optional settings file. Its folder is a workspace root, in the editor as on the command line, and it holds that workspace's location mappings | `{ "locations": { … } }` |
+| `tonto.json` | A workspace's optional settings file. Its folder is a workspace root, in the editor as on the command line, and it holds that workspace's location mappings and the axioms checked with each ontology | `{ "locations": { … } }` |
 | Location mapping | A redirection of an import location to another one, such as a local copy | `"https://w3id.org/ufo-l/": "../ufol/"` |
 | Ontology IRI | The ontology's public identity | `https://example.org/shop` |
 | Namespace | The prefix used to mint its term IRIs | `https://example.org/shop#` |
@@ -439,7 +439,8 @@ are the folders it opens and, beneath them, every folder holding a
 or the command line reads it. Each workspace keeps its own location mappings
 (section 7.1) and its own retrieval cache (section 7.2), and its ontology
 names need only be distinct from each other. A `tonto.json` holds location
-mappings; it says nothing about which packages form an ontology.
+mappings and lists [axioms](relational-extension.md#252-documents-of-axioms);
+it says nothing about which packages form an ontology.
 
 A workspace MAY contain several ontology files. Each determines its own
 package set, public scope and namespace. Ontology files are independent
@@ -780,8 +781,7 @@ location, follows a dependency whose host moved, and settles which release of
 a namespace a model uses (section 8).
 
 Mappings are written in an optional `tonto.json` in the workspace's root
-directory. Mapping locations is all it does; it does not affect ownership
-(section 3):
+directory. They do not affect ownership (section 3):
 
 ```json
 {

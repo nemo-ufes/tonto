@@ -72,13 +72,17 @@ class Sessions {
     }
 }
 
+/** A model, its axioms or one of its states. */
+const isTonto = (document?: vscode.TextDocument): document is vscode.TextDocument =>
+    !!document && ['tonto', 'tonto-axioms', 'tonto-state'].includes(document.languageId);
+
 /** The active model is the least surprising default; otherwise use the open workspace. */
 function resolveTargets(): string[] {
     const active = vscode.window.activeTextEditor?.document;
-    if (active?.languageId === 'tonto' && active.uri.scheme === 'file') {
+    if (isTonto(active) && active.uri.scheme === 'file') {
         return [active.uri.fsPath];
     }
-    if (active?.languageId === 'tonto') {
+    if (isTonto(active)) {
         throw new ToolError('Save the untitled tonto file first, or provide its text as source.');
     }
     const folders = vscode.workspace.workspaceFolders?.map(folder => folder.uri.fsPath) ?? [];
@@ -96,7 +100,7 @@ function workspaceFor(targets: string[]): string[] {
 /** Draft text resolves imports against the active model when there is one. */
 function sourceWorkspace(): string[] {
     const active = vscode.window.activeTextEditor?.document;
-    if (active?.languageId === 'tonto' && active.uri.scheme === 'file' && existsSync(active.uri.fsPath)) {
+    if (isTonto(active) && active.uri.scheme === 'file' && existsSync(active.uri.fsPath)) {
         return [openModelRoot(active.uri.fsPath)];
     }
     return vscode.workspace.workspaceFolders?.map(folder => folder.uri.fsPath) ?? [];
@@ -127,7 +131,7 @@ function resolveWorkspacePath(given: string): string {
 /** File tools deliberately refuse to validate stale on-disk text. */
 function ensureSaved(targets: string[]): void {
     const dirty = vscode.workspace.textDocuments.filter(document => document.isDirty
-        && document.languageId === 'tonto'
+        && isTonto(document)
         && document.uri.scheme === 'file'
         && targets.some(target => isInside(target, document.uri.fsPath) || target === document.uri.fsPath));
     if (dirty.length > 0) {

@@ -96,6 +96,7 @@ export interface ToolDefinition {
 }
 
 const SOURCE: ToolParameter = { type: 'string', description: 'The model as text.' };
+const ANY_SOURCE: ToolParameter = { type: 'string', description: 'The model, axioms or state as text.' };
 const PATHS: ToolParameter = { type: 'array', items: { type: 'string' }, description: 'Files or directories, relative to the workspace, instead of source.' };
 const PUBLICATION: ToolParameter = { type: 'boolean', description: 'Check the unmapped publication closure, offline.' };
 const LOCATIONS: ToolParameter = { type: 'object', additionalProperties: { type: 'string' }, description: 'Location mappings, over the workspace\'s tonto.json.' };
@@ -216,13 +217,13 @@ export const TOOLS: readonly ToolDefinition[] = [
         name: 'tonto_validate',
         title: 'Validate a tonto model',
         progress: 'Validating the tonto model…',
-        description: host => 'Run with paths after the last write finishes to verify saved files. Use source for drafts. '
+        description: host => 'Run with paths after the last write finishes to verify saved .tonto, .axioms and .state files. Use source for drafts. '
             + 'Returns diagnostics with positions, codes and repair titles. Structured results include checked file hashes. '
             + 'Use tonto_rules for a code and tonto_apply for one local repair. '
             + (host.filesByDefault ? `With neither source nor paths, ${host.filesByDefault}. ` : '')
             + (host.antiPatterns === 'setting' ? 'Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.'
                 : `Anti-patterns (RelOver, RepRel, DepPhase and the rest) are ${host.antiPatterns ? '' : 'not '}reported here.`),
-        input: { type: 'object', properties: { source: SOURCE, paths: PATHS, publication: PUBLICATION, locations: LOCATIONS } },
+        input: { type: 'object', properties: { source: ANY_SOURCE, paths: PATHS, publication: PUBLICATION, locations: LOCATIONS } },
         run: async (input, host) => {
             const { source, files } = sourceOrFiles(input, host);
             const session = sessionFor(input, host, files);
@@ -230,7 +231,7 @@ export const TOOLS: readonly ToolDefinition[] = [
                 ? { diagnostics: await session.validateText(source), checked: [] }
                 : await session.validateSavedFiles(files!);
             if (source === undefined && checked.length === 0) {
-                throw new ToolError('No .tonto files found at the requested paths.');
+                throw new ToolError('No .tonto, .axioms or .state files found at the requested paths.');
             }
             const collisions = await session.heldSavedCollisions();
             const heldWarnings = heldCollisionWarning(collisions, host);
@@ -417,7 +418,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         progress: 'Formatting the tonto source…',
         description: () => 'Use before handing a model back, so its diffs stay small. Returns the model with indented bodies, '
             + 'normalized spacing and one declaration per line, keeping the author\'s blank lines. Never writes files.',
-        input: { type: 'object', properties: { source: SOURCE }, required: ['source'] },
+        input: { type: 'object', properties: { source: ANY_SOURCE }, required: ['source'] },
         run: async (input, host) => {
             const text = await host.session().formatText(required(input, 'source'));
             return { text: fenced(text), data: { text } };

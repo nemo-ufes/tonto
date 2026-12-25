@@ -1,0 +1,5 @@
+{
+  "axioms": {
+    "fleet": ["fleet.axioms"]
+  }
+}

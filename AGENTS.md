@@ -160,7 +160,8 @@ the words, and the four things to keep straight.
   **imported** (`import shop from <shop.tonto>`), by the location of their
   ontology file, and their names are written `shop.Customer`.
 - `tonto.json` is the workspace's optional settings file: its folder is the
-  workspace root, and its `locations` redirect import locations. Ontology
+  workspace root, its `locations` redirect import locations, and its `axioms`
+  list the `.axioms` files that are checked together for an ontology. Ontology
   headers and package declarations identify the members of each ontology.
 
 Relation names belong to their **source class**, whether written inside that
@@ -178,7 +179,7 @@ together, splitting a one-file ontology first. Split one without adding a
 package with the editor's *Split into an ontology file and package*
 refactoring, `tonto split <ontology-file>`, or MCP's `tonto_split`. Do none of
 these by hand. Do not create a `tonto.json` unless a location needs
-redirecting. Use *ontology file* and *one-file ontology* consistently.
+redirecting or axioms are to be checked together. Use *ontology file* and *one-file ontology* consistently.
 
 `tonto init` sets a folder up for Codex and Claude Code without the editor:
 the CLI's instructions in `AGENTS.md`, `CLAUDE.md` importing them, Claude
@@ -543,7 +544,7 @@ read; the whole structure goes in `data`.
 ### Claude Code's validation hook
 
 The agent setup also installs a PostToolUse hook in `.claude/settings.json`:
-after Claude Code edits a `.tonto` file, `packages/language/src/agent-hook.ts`
+after Claude Code edits a `.tonto`, `.axioms` or `.state` file, `packages/language/src/agent-hook.ts`
 validates it with the rest of its workspace and answers -- a block carrying
 the file's errors, context carrying its warnings, or nothing for a clean
 file. The extension bundles it as `out/tonto-hook.mjs` and stages it beside

@@ -6,6 +6,8 @@ import { publicationWorkspace } from './publication/workspace.js';
 import { DocumentState, URI } from 'langium';
 import { authoredOntologies, newPackageEdit } from './lsp/ontology-actions.js';
 import { standaloneSymbols, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
+import type { AxiomDocument } from './state/evaluate.js';
+import { readSelections } from './state/selection.js';
 import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
 
 const connection = createConnection(ProposedFeatures.all);
@@ -60,6 +62,9 @@ connection.onRequest('tonto/standalone', (request: StandaloneRequest) =>
     shared.workspace.WorkspaceLock.read(() => validateStandalone(publicationWorkspace(shared), request)));
 connection.onRequest('tonto/standaloneSymbols', (request: StandaloneRequest & { offset: number }) =>
     shared.workspace.WorkspaceLock.read(() => standaloneSymbols(publicationWorkspace(shared), request)));
+// The axioms that are checked together. An editor supplies the settings that it has not saved.
+connection.onRequest('tonto/axiomSelections', ({ unsaved }: { unsaved: AxiomDocument[] }) => shared.workspace.WorkspaceLock.read(() =>
+    readSelections(publicationWorkspace(shared).workspaceRoots, new Map(unsaved.map(d => [d.source, d.text])))));
 connection.onRequest('tonto/standaloneMeaning', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => standaloneMeaning(shared, request)));
 connection.onRequest('tonto/standaloneReferences', (request: StandaloneName & { includeDeclaration?: boolean }) =>

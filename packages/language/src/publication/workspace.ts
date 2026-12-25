@@ -267,6 +267,8 @@ export class PublicationWorkspace {
         return [...found].sort();
     }
 
+    get workspaceRoots(): readonly string[] { return this.roots; }
+
     /** The workspace root a document belongs to: the nearest one holding it, or the one that loaded it. */
     rootOf(document: LangiumDocument): string | undefined {
         const origin = this.origins.get(document.uri.toString());

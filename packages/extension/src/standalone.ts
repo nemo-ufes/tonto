@@ -1,19 +1,17 @@
 import * as vscode from 'vscode';
 import type { LanguageClient, Location, Range } from 'vscode-languageclient/node';
-import { formatStandalone, standaloneOntology } from 'tonto-language';
-import type { StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateResult } from 'tonto-language';
+import { formatStandalone, rootOf, selectionFor, standaloneOntology, withSelection } from 'tonto-language';
+import type { AxiomSelections, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateResult } from 'tonto-language';
 
 const selector = [{ scheme: 'file', language: 'tonto-axioms' }, { scheme: 'file', language: 'tonto-state' }];
 const standalone = (doc: vscode.TextDocument) => vscode.languages.match(selector, doc) > 0;
-const selections = (uri: vscode.Uri) => vscode.workspace.getConfiguration('tonto', uri).get<Record<string, string[]>>('axioms', {});
+const isSettings = (doc: vscode.TextDocument) => doc.uri.scheme === 'file' && doc.uri.path.endsWith('/tonto.json');
 const relative = (uri: vscode.Uri) => vscode.workspace.asRelativePath(uri, false).replaceAll('\\', '/');
 
-function requestFor(doc: vscode.TextDocument): StandaloneRequest {
-    const document = { source: doc.uri.toString(), text: doc.getText() };
-    const names = Object.entries(selections(doc.uri)).filter(([, files]) => files.includes(relative(doc.uri))).map(([name]) => name);
-    if (names.length > 1) throw new Error('Select ' + relative(doc.uri) + ' for just one ontology in tonto.axioms.');
-    return { document, ontology: names[0] };
-}
+/** The axioms that `tonto.json` lists to be checked together, also as it is while being edited. */
+const selectionsOf = (client: LanguageClient) => client.sendRequest<AxiomSelections>('tonto/axiomSelections', {
+    unsaved: vscode.workspace.textDocuments.filter(d => isSettings(d) && d.isDirty).map(d => ({ source: d.uri.toString(), text: d.getText() }))
+});
 
 /** The text of a file, which an open editor may hold without having saved it. */
 async function textOf(uri: vscode.Uri): Promise<string> {
@@ -21,47 +19,28 @@ async function textOf(uri: vscode.Uri): Promise<string> {
     return open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
 }
 
-async function withAxioms(doc: vscode.TextDocument): Promise<StandaloneRequest> {
-    const request = requestFor(doc);
-    const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
-    const name = request.ontology ?? standaloneOntology(request.document.text);
-    // An unselected draft can be checked independently, even when its
-    // header names the same ontology as a selected set of axioms.
-    if (!folder || !name || (!request.ontology && doc.languageId === 'tonto-axioms')) return request;
-    const files = selections(doc.uri);
-    const paths = Object.hasOwn(files, name) ? files[name] : [];
-    const axioms = await Promise.all([...new Set(paths)].map(async file => {
-        const uri = vscode.Uri.joinPath(folder.uri, file);
-        if (!file.endsWith('.axioms') || relative(uri) !== file || vscode.workspace.getWorkspaceFolder(uri)?.uri.toString() !== folder.uri.toString()) {
-            throw new Error('Use a workspace-relative .axioms path in tonto.axioms. Check ' + file + '.');
-        }
-        return { source: uri.toString(), text: await textOf(uri) };
-    }));
-    return { ...request, axioms };
+/** A document that is not listed is checked on its own, even when its header names the ontology of listed axioms. */
+async function withAxioms(doc: vscode.TextDocument, selections: AxiomSelections): Promise<StandaloneRequest> {
+    const document = { source: doc.uri.toString(), text: doc.getText() };
+    const selection = selectionFor(selections, document.source, standaloneOntology(document.text));
+    if (!selection) return { document };
+    const axioms = await Promise.all(selection.files.map(async source => ({ source, text: await textOf(vscode.Uri.parse(source)) })));
+    return { document, axioms, ...doc.languageId === 'tonto-axioms' ? { ontology: selection.ontology } : {} };
 }
 
 /** What a document is read with, to say what its names mean. */
-async function filesOf(doc: vscode.TextDocument): Promise<StandaloneFiles> {
-    // The problems view reports a selected file that cannot be read.
-    const { document, ontology, axioms = [] } = await withAxioms(doc).catch(() => requestFor(doc));
-    const name = ontology ?? standaloneOntology(document.text);
-    return { documents: [document, ...axioms.filter(a => a.source !== document.source)],
-        selected: name && axioms.length ? { [name]: axioms.map(a => a.source) } : {} };
+async function filesOf(client: LanguageClient, doc: vscode.TextDocument): Promise<StandaloneFiles> {
+    const selections = await selectionsOf(client), { document, axioms = [] } = await withAxioms(doc, selections);
+    return { documents: [document, ...axioms.filter(a => a.source !== document.source)], selections };
 }
 
 /** Every document of the workspace that can use a name. */
-async function allFiles(): Promise<StandaloneFiles> {
+async function allFiles(client: LanguageClient): Promise<StandaloneFiles> {
     const uris = [...await vscode.workspace.findFiles('**/*.{axioms,state}', '**/node_modules/**'),
         ...vscode.workspace.textDocuments.filter(standalone).map(d => d.uri)];
     const documents = await Promise.all([...new Map(uris.map(uri => [uri.toString(), uri])).values()]
         .map(async uri => ({ source: uri.toString(), text: await textOf(uri) })));
-    const selected: Record<string, string[]> = {};
-    for (const folder of vscode.workspace.workspaceFolders ?? []) {
-        for (const [name, paths] of Object.entries(selections(folder.uri))) {
-            selected[name] = [...selected[name] ?? [], ...paths.map(path => vscode.Uri.joinPath(folder.uri, path).toString())];
-        }
-    }
-    return { documents, selected };
+    return { documents, selections: await selectionsOf(client) };
 }
 
 const nameAt = (files: StandaloneFiles, doc: vscode.TextDocument, { line, character }: vscode.Position): StandaloneName =>
@@ -70,7 +49,7 @@ const nameAt = (files: StandaloneFiles, doc: vscode.TextDocument, { line, charac
 /** Rename a declaration of the ontology in the axioms and the states too. */
 export async function renameWithStandalone(client: LanguageClient, doc: vscode.TextDocument, position: vscode.Position, newName: string,
     token: vscode.CancellationToken, structural: () => Promise<vscode.WorkspaceEdit | null | undefined>): Promise<vscode.WorkspaceEdit | null | undefined> {
-    const [edit, files] = await Promise.all([structural(), allFiles()]);
+    const [edit, files] = await Promise.all([structural(), allFiles(client)]);
     if (!edit || !files.documents.length) return edit;
     const result = await client.sendRequest<StandaloneRename>('tonto/standaloneRename', { ...nameAt(files, doc, position), newName }, token);
     const others = await renamed(client, result);
@@ -90,20 +69,28 @@ async function renamed(client: LanguageClient, { edit, problem, left }: Standalo
 async function selectAxioms(client: LanguageClient): Promise<void> {
     const doc = vscode.window.activeTextEditor?.document;
     if (!doc) return;
-    const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
-    if (!folder) return;
-    const declared = standaloneOntology(doc.getText());
-    const name = declared ?? await vscode.window.showQuickPick(
-        (await client.sendRequest<{ name: string }[]>('tonto/ontologies')).map(o => o.name), { title: 'Ontology for the axioms' });
+    const selections = await selectionsOf(client), { roots, selected } = selections, root = rootOf(roots, doc.uri.toString());
+    if (!root) return;
+    const name = standaloneOntology(doc.getText()) ?? await vscode.window.showQuickPick(
+        (await client.sendRequest<{ name: string; uri: string }[]>('tonto/ontologies')).filter(o => rootOf(roots, o.uri) === root).map(o => o.name),
+        { title: 'Ontology for the axioms' });
     if (!name) return;
-    const config = vscode.workspace.getConfiguration('tonto', doc.uri);
-    const current = selections(doc.uri);
-    const paths = new Set(Object.hasOwn(current, name) ? current[name] : []);
-    const found = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.axioms'));
-    const selection = await vscode.window.showQuickPick([...new Set([...paths, ...found.map(relative)])].sort()
-        .map(label => ({ label, picked: paths.has(label) })), { canPickMany: true, title: 'Axioms of ' + name,
+    const folder = vscode.Uri.parse(root), picked = selected.find(s => s.root === root && s.ontology === name)?.files ?? [];
+    const found = (await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.axioms'), '**/node_modules/**'))
+        .map(uri => uri.toString()).filter(uri => rootOf(roots, uri) === root);
+    const label = (uri: string) => decodeURIComponent(uri.slice(root.length + 1));
+    const selection = await vscode.window.showQuickPick([...new Set([...picked, ...found])].sort()
+        .map(uri => ({ label: label(uri), picked: picked.includes(uri) })), { canPickMany: true, title: 'Axioms of ' + name,
         placeHolder: 'Choose the files to check together and use for states of ' + name });
-    if (selection) await config.update('axioms', { ...current, [name]: selection.map(item => item.label) }, vscode.ConfigurationTarget.WorkspaceFolder);
+    if (!selection) return;
+    const settings = vscode.Uri.joinPath(folder, 'tonto.json'), open = vscode.workspace.textDocuments.find(d => d.uri.toString() === settings.toString());
+    if (open?.isDirty && !await open.save()) return;
+    const before = await textOf(settings).catch(() => undefined);
+    try {
+        await vscode.workspace.fs.writeFile(settings, new TextEncoder().encode(withSelection(before, name, selection.map(item => item.label))));
+    } catch (error) {
+        void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+    }
 }
 
 function diagnostic(message: string, code: string, line = 1, column = 1, warning = false) {
@@ -119,7 +106,7 @@ function diagnostic(message: string, code: string, line = 1, column = 1, warning
  * a structural diagnostic and a violation in the state just evaluated. */
 export function registerStandalone(context: vscode.ExtensionContext, client: LanguageClient): void {
     const problems = vscode.languages.createDiagnosticCollection('tonto-standalone');
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.axioms');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.axioms,tonto.json}');
     // Editing one state leaves every other state's inputs unchanged.
     // A structural rebuild invalidates all snapshots, including imports.
     let checked = new Map<string, StateResult>();
@@ -136,10 +123,19 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             if (!group.some(other => d.range.isEqual(other.range) && other.code === d.code && other.message === d.message)) group.push(d);
             rows.set(source, group);
         };
-        let valid = false;
-        for (const doc of vscode.workspace.textDocuments.filter(standalone)) {
+        let valid = false, selections: AxiomSelections;
+        try {
+            selections = await selectionsOf(client);
+        } catch {
+            // The server stops, or has not started.
+            return false;
+        }
+        if (version !== revision) return false;
+        const open = vscode.workspace.textDocuments.filter(standalone);
+        for (const d of selections.problems) if (!d.unreadable || open.length) add(d.source, diagnostic(d.message, d.code, d.line, d.column));
+        for (const doc of open) {
             try {
-                const request = await withAxioms(doc);
+                const request = await withAxioms(doc, selections);
                 if (version !== revision) return false;
                 const snapshot = JSON.stringify(request);
                 // Following a violation into a previously closed axiom file
@@ -160,7 +156,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         problems.clear();
         for (const [source, diagnostics] of rows) problems.set(vscode.Uri.parse(source), diagnostics);
         if (evaluate) {
-            if (valid) void vscode.window.showInformationMessage(relative(evaluate.uri) + ' satisfies the selected axioms and structural constraints.');
+            if (valid) void vscode.window.showInformationMessage(relative(evaluate.uri) + ' satisfies the listed axioms and structural constraints.');
             else void vscode.commands.executeCommand('workbench.actions.view.problems');
         }
         return valid;
@@ -171,19 +167,17 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         clearTimeout(timer);
         timer = setTimeout(() => void refresh(), 180);
     };
-    const changed = (doc: vscode.TextDocument) => { if (standalone(doc)) schedule(); };
+    const changed = (doc: vscode.TextDocument) => { if (standalone(doc) || isSettings(doc)) schedule(); };
     const symbols = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) => {
         const range = doc.getWordRangeAtPosition(pos);
         const offset = doc.offsetAt(range?.start ?? pos);
-        // The problems view reports a selected file that cannot be read.
-        const request = await withAxioms(doc).catch(() => requestFor(doc));
+        const request = await withAxioms(doc, await selectionsOf(client));
         return client.sendRequest<StandaloneSymbol[]>('tonto/standaloneSymbols', { ...request, offset }, token);
     };
     const meaning = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) =>
-        client.sendRequest<StandaloneSymbol[]>('tonto/standaloneMeaning', nameAt(await filesOf(doc), doc, pos), token);
+        client.sendRequest<StandaloneSymbol[]>('tonto/standaloneMeaning', nameAt(await filesOf(client, doc), doc, pos), token);
     context.subscriptions.push(problems, watcher, watcher.onDidCreate(schedule), watcher.onDidDelete(schedule), watcher.onDidChange(schedule),
         client.onNotification('tonto/structureChanged', () => { checked.clear(); schedule(); }),
-        vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('tonto.axioms')) schedule(); }),
         vscode.workspace.onDidOpenTextDocument(changed), vscode.workspace.onDidCloseTextDocument(changed),
         vscode.workspace.onDidChangeTextDocument(e => changed(e.document)),
         { dispose() { revision++; clearTimeout(timer); } },
@@ -221,7 +215,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         // The editor joins what several providers find, so this one adds the axioms and states to the server's references.
         vscode.languages.registerReferenceProvider([...selector, { scheme: 'file', language: 'tonto' }], {
             async provideReferences(doc, pos, { includeDeclaration }, token) {
-                const files = await allFiles();
+                const files = await allFiles(client);
                 if (!files.documents.length) return [];
                 const found = await client.sendRequest<Location[]>('tonto/standaloneReferences', { ...nameAt(files, doc, pos), includeDeclaration }, token);
                 return client.protocol2CodeConverter.asReferences(found);
@@ -230,12 +224,12 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         vscode.languages.registerRenameProvider(selector, {
             async prepareRename(doc, pos, token) {
                 const found = await client.sendRequest<{ range: Range; placeholder: string } | { problem: string }>('tonto/standaloneRenameRange',
-                    nameAt(await filesOf(doc), doc, pos), token);
+                    nameAt(await filesOf(client, doc), doc, pos), token);
                 if ('problem' in found) throw new Error(found.problem);
                 return { range: client.protocol2CodeConverter.asRange(found.range), placeholder: found.placeholder };
             },
             async provideRenameEdits(doc, pos, newName, token) {
-                return renamed(client, await client.sendRequest<StandaloneRename>('tonto/standaloneRename', { ...nameAt(await allFiles(), doc, pos), newName }, token));
+                return renamed(client, await client.sendRequest<StandaloneRename>('tonto/standaloneRename', { ...nameAt(await allFiles(client), doc, pos), newName }, token));
             }
         }),
         vscode.languages.registerDocumentFormattingEditProvider(selector, {

@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
-import { collectFiles, workspaceRootOf, TontoSession } from '../api.js';
+import { collectFiles, collectStandaloneFiles, workspaceRootOf, TontoSession } from '../api.js';
 import { writeBeside, writeInto, writeSingleExport } from '../exports.js';
 import type { GufoDiagnostic, GufoResult } from '../gufo.js';
+import { URI } from 'langium';
 import { formatStandalone } from '../state/format.js';
 import { parseInput } from '../state/parse.js';
-import { StateError } from '../state/syntax.js';
+import { StateError, type StateDiagnostic } from '../state/syntax.js';
+import type { StateResult } from '../state/evaluate.js';
 import { article } from '../validation/wording.js';
 import { fetchSummary, parseLocations } from '../publication/workspace.js';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -64,9 +66,9 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
     // below: naming the files but leaving the workspace empty loaded nothing,
     // and the report then said `0 error` about files it had never read.
     const targets = paths.length > 0 ? paths : ['.'];
-    const files = collectFiles(targets);
+    const models = collectFiles(targets), files = [...models, ...collectStandaloneFiles(targets)];
     if (files.length === 0) {
-        process.stderr.write('no .tonto files found\n');
+        process.stderr.write('no .tonto, .axioms or .state files found\n');
         return 1;
     }
     // The model a file belongs to, not the file alone: half the checks read
@@ -89,13 +91,13 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
     let repaired: string[] = [];
     if (options.fix) {
         try {
-            repaired = await session.fixFiles(files, options.only);
+            repaired = await session.fixFiles(models, options.only);
         } catch (error) {
             process.stderr.write('tonto: could not apply repairs. ' + (error instanceof Error ? error.message : String(error)) + '\n');
             return 2;
         }
     }
-    const { diagnostics: reported, checked } = await session.validateSavedFiles(files);
+    const { diagnostics: reported, checked } = await session.validateSavedFiles(targets);
 
     const root = process.cwd();
     const near = (path: string): string => {
@@ -688,12 +690,15 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto evaluate <ontology.tonto> <history.json> --at=<position>
                              check simulator states through a zero-based position
     --axioms=<file.axioms>   definitions, invariants and permanent facts
-                             (repeatable)
+                             (repeatable); without one, those that tonto.json
+                             lists for the ontology
     --query=<expression>     evaluate a query (repeatable)
     --json                   machine-readable answers and diagnostics
 
-  tonto check [paths...]     validate .tonto files (a directory is searched,
-                             "-" reads the model from stdin)
+  tonto check [paths...]     validate .tonto, .axioms and .state files (a
+                             directory is searched, "-" reads one from stdin);
+                             the axioms that tonto.json lists for an ontology
+                             are checked together, and no state is evaluated
     --json                   machine-readable diagnostics, with every repair
                              (stdin --fix returns repaired text in "text")
     --fix[=<code,...>]       apply the repairs a rule forces; those that decide
@@ -713,7 +718,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              package file, using the editor's refactoring
     --workspace=<dir>        load this directory as the workspace
     --json                   return the ontology and package file paths
-  tonto format [path]        lay a model out canonically (stdin if no path)
+  tonto format [path]        lay a .tonto, .axioms or .state file out
+                             canonically (stdin if no path)
   tonto ast [path]           the parsed model as JSON
   tonto gufo [paths...]      export the ontologies of these files as
                              gUFO-aligned Turtle, to stdout unless written
@@ -784,6 +790,14 @@ async function unknownCodes(only: ReadonlySet<string>): Promise<string[]> {
     return [...only].filter(code => !known.has(code));
 }
 
+/** What the settings of its workspace list for the ontology of a file. */
+async function listedAxioms(path: string, text: string): Promise<{ axioms: string[]; diagnostics: StateDiagnostic[] }> {
+    const { readSelections } = await import('../state/selection.js');
+    const name = /^\s*ontology\s+(\w+)/m.exec(text)?.[1], { selected, problems } = readSelections([workspaceRootOf(path)]);
+    const near = (source: string) => relative(process.cwd(), URI.parse(source).fsPath);
+    return { axioms: (selected.find(s => s.ontology === name)?.files ?? []).map(near), diagnostics: problems.map(d => ({ ...d, source: near(d.source) })) };
+}
+
 async function evaluateCommand(args: string[]): Promise<number> {
     const files = args.filter(x => !x.startsWith('-'));
     const axioms = args.filter(x => x.startsWith('--axioms=')).map(x => x.slice(9));
@@ -801,10 +815,11 @@ async function evaluateCommand(args: string[]): Promise<number> {
         return 2;
     }
     const { evaluateHistory, evaluateState } = await import('../state/evaluate.js');
-    const input = readFileSync(files[1], 'utf8');
+    const input = readFileSync(files[1], 'utf8'), ontology = readFileSync(files[0], 'utf8');
+    const listed = axioms.length ? { axioms, diagnostics: [] } : await listedAxioms(files[0], ontology);
     const request = {
-        ontology: readFileSync(files[0], 'utf8'), ontologyPath: files[0],
-        axioms: axioms.map(source => ({ source, text: readFileSync(source, 'utf8') })), queries
+        ontology, ontologyPath: files[0],
+        axioms: listed.axioms.map(source => ({ source, text: readFileSync(source, 'utf8') })), queries
     };
     let history;
     if (at.length) {
@@ -815,7 +830,8 @@ async function evaluateCommand(args: string[]): Promise<number> {
             return 2;
         }
     }
-    const result = at.length
+    // With a listed file missing, a state that breaks its axioms would pass for valid.
+    const result: StateResult = listed.diagnostics.length ? { answers: [], diagnostics: listed.diagnostics } : at.length
         ? await evaluateHistory({ ...request, history, position: Number(at[0]) })
         : await evaluateState({ ...request, state: input });
     if (json) process.stdout.write(JSON.stringify(result, undefined, 2) + '\n');

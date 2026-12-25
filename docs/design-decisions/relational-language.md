@@ -668,8 +668,9 @@ are what its axioms are about.
 
 **Consequence.** A header that disagrees with the host is an error. The
 document's name adds no vocabulary. [REL-43](#rel-43-axioms-and-states-have-formats-of-their-own)
-gives these files the extension `.axioms`. How a host finds them, and
-imports of their own, remain open. The evaluator preview
+gives these files the extension `.axioms`.
+[REL-44](#rel-44-the-workspace-lists-the-axioms-checked-together) says how a
+host finds them. Imports of their own remain open. The evaluator preview
 reads the header and checks the ontology.
 
 [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Host model](../relational-extension.md#14-the-host-model) · [Open questions](../relational-extension.md#13-open-questions)
@@ -1247,3 +1248,30 @@ individuals in a `.tonto` file is
 evaluator preview reads the three formats.
 
 [Three formats](../relational-extension.md#251-three-formats) · [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [The fleet](../instances-extension.md#1-a-fleet-and-one-of-its-states)
+
+## REL-44 The workspace lists the axioms checked together
+
+**Accepted** · Extends [REL-26](#rel-26-a-header-names-the-ontology).
+
+**Question.** An ontology can have several documents of axioms, and a
+folder can also hold drafts and alternatives. Which of them apply to its
+states?
+
+**Decision.** Those that the workspace's `tonto.json` lists for the
+ontology, as in `{ "axioms": { "fleet": ["inventory.axioms"] } }`. The
+editor, the command line and the tools for agents read the same list. A
+document that is not listed is checked on its own.
+
+**Reason.** The header says which ontology a document is about. It does not
+say whether the document is in force. If every document in the folder
+applied, one unfinished draft would add errors to every state, and two
+alternative definitions of a role would be duplicates. The editor preview
+kept the choice in a setting of VS Code, so the command line could not know
+it. The folder of `tonto.json` already marks a workspace.
+
+**Consequence.** A state that uses an individual of a document that is not
+listed reports an unknown name. A listed file that is missing is an error,
+since the state might break an axiom in it. The list is a setting of the
+workspace. An importer of the ontology does not read it.
+
+[Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Open questions](../relational-extension.md#13-open-questions) · [Axioms and states in the editor](../editor-and-tooling.md#standalone-axioms-and-states-preview)

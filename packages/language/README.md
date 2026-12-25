@@ -54,8 +54,8 @@ tonto new package sales --in=shop  # a package file and its bundle entry
 
 `tonto init` sets a folder up for Codex and Claude Code with this CLI: the
 instructions in `AGENTS.md`, `CLAUDE.md` importing them, and a Claude Code
-hook that checks each edited `.tonto` file. In a folder with no model it also
-writes a one-file ontology named after the folder. It registers no MCP server.
+hook that checks each edited `.tonto`, `.axioms` or `.state` file. In a folder
+with no model it also writes a one-file ontology named after the folder. It registers no MCP server.
 
 ## Commands
 

@@ -18,7 +18,7 @@ Or run it in a project that pins it, with `npx tonto ...`.
 
 | Command | What it does |
 | --- | --- |
-| `tonto check [paths...]` | Validate `.tonto` files with their workspace. A directory is searched; `-` reads standard input. Exit status 1 on any error. |
+| `tonto check [paths...]` | Validate `.tonto`, `.axioms` and `.state` files with their workspace. A directory is searched; `-` reads standard input. Exit status 1 on any error. |
 | `--json` | Every diagnostic with its code, position, message and repairs as edits. |
 | `--fix[=<codes>]` | Apply the repairs a rule forces; with codes, only those rules, including repairs that decide something. |
 | `--anti-patterns` | Include the advisory anti-pattern rules. |

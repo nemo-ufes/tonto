@@ -6,6 +6,7 @@ import type { PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, expressionScope, type AxiomDocument, type ExpressionScope, type StateResult } from '../state/evaluate.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
 import { parseInput, tokenize, type Token } from '../state/parse.js';
+import { rootOf } from '../state/selection.js';
 import { fail, identifier, StateError } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
@@ -13,7 +14,7 @@ import { authoredOntologies } from './ontology-actions.js';
 
 export interface StandaloneRequest {
     document: AxiomDocument;
-    /** Supplied only for an explicitly selected axiom file. */
+    /** Supplied only for a document of axioms that is listed for an ontology. */
     ontology?: string;
     axioms?: AxiomDocument[];
     evaluate?: boolean;
@@ -26,10 +27,13 @@ export interface StandaloneSymbol {
     location?: { uri: string; line: number; character: number };
 }
 
-/** The one ontology of a name that the workspace declares. */
-export function ontologyNamed(workspace: PublicationWorkspace, name: string) {
-    const roots = authoredOntologies(workspace).filter(o => o.name === name);
-    return { count: roots.length, unit: roots.length === 1 ? workspace.units.find(u => u.root?.uri.toString() === roots[0].uri) : undefined };
+/** The one ontology of a name that the workspace of a document declares. A folder can hold several workspaces. */
+export function ontologyNamed(workspace: PublicationWorkspace, name: string, source: string) {
+    const roots = workspace.workspaceRoots.map(root => URI.file(root).toString()), root = rootOf(roots, source);
+    const all = authoredOntologies(workspace).filter(o => o.name === name), own = all.filter(o => rootOf(roots, o.uri) === root);
+    // A draft that a session holds is in no workspace, and is there for each of them.
+    const declared = own.length ? own : all.filter(o => !root || !rootOf(roots, o.uri));
+    return { count: declared.length, unit: declared.length === 1 ? workspace.units.find(u => u.root?.uri.toString() === declared[0].uri) : undefined };
 }
 
 function target(workspace: PublicationWorkspace, { document, ontology }: StandaloneRequest) {
@@ -39,10 +43,10 @@ function target(workspace: PublicationWorkspace, { document, ontology }: Standal
     if (!header && (state || !ontology)) {
         // Preserve the parser's precise location for an unfinished header.
         parseInput(state ? 'state' : 'axioms', document.text, document.source);
-        fail(tokens[0], 'axioms-without-ontology', 'Name the ontology with "axioms … of …" or select this file for an ontology.');
+        fail(tokens[0], 'axioms-without-ontology', 'Name the ontology with "axioms … of …", or list this file for an ontology in tonto.json.');
     }
     const name = ontology ?? header!.text;
-    const { count, unit } = ontologyNamed(workspace, name);
+    const { count, unit } = ontologyNamed(workspace, name, document.source);
     return unit ?? fail(header ?? tokens[0], count ? 'ambiguous-ontology' : 'unknown-ontology',
         count ? 'Several ontology files declare ' + name + '. Open a workspace with one declaration.'
             : 'No ontology file declares ' + name + ' in this workspace.');
@@ -68,7 +72,7 @@ export async function validateStandalone(workspace: PublicationWorkspace, reques
         const axioms = (request.axioms ?? []).filter(a => a.source !== document.source);
         if (!state) axioms.unshift(document);
         const result = await checkStandalone(model, axioms, state ? document.text : undefined, evaluate);
-        for (const d of [...result.diagnostics, ...result.warnings ?? []]) {
+        for (const d of [...result.diagnostics, ...result.warnings ?? [], ...result.information ?? [], ...result.hints ?? []]) {
             if (d.source === 'ontology') d.source = root.uri.toString();
             else if (d.source === 'state') d.source = document.source;
             else if (!/^\w+:\/\//.test(d.source)) d.source = URI.file(d.source).toString();

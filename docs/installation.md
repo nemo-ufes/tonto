@@ -103,7 +103,8 @@ agent chat to load newly added tools or parameters.
 A VS Code workspace is the folder in which tonto finds and checks `.tonto`
 files. It may contain several ontologies; each `ontology` header identifies
 one. No configuration file, package installation, or initialization command
-is required. The optional `tonto.json` sets workspace import locations.
+is required. The optional `tonto.json` sets workspace import locations and
+lists the axioms checked with each ontology.
 
 The quickest route is **Create an ontology** in the tonto walkthrough, or
 **Tonto: New Ontology...** from the Command Palette (or a folder's context
@@ -190,11 +191,11 @@ The command creates or updates five project files:
 - `AGENTS.md`: shared tonto modeling instructions for Codex and other agents;
 - `CLAUDE.md`: imports `AGENTS.md` for Claude Code;
 - `.mcp.json`: registers the bundled server with Claude Code;
-- `.claude/settings.json`: a hook that validates every `.tonto` file Claude
-  Code edits, right after the edit. Errors go back to Claude as the edit's
-  outcome, for it to repair before going on; warnings are added as context; a
-  clean file adds nothing. An instruction to validate can be forgotten in a long
-  session, and a hook cannot; and
+- `.claude/settings.json`: a hook that validates every `.tonto`, `.axioms`
+  or `.state` file Claude Code edits, right after the edit. Errors go back to
+  Claude as the edit's outcome, for it to repair before going on; warnings are
+  added as context; a clean file adds nothing. An instruction to validate can
+  be forgotten in a long session, and a hook cannot; and
 - `.codex/config.toml`: registers the same server with Codex, which has no
   such hook, so for Codex the instruction to validate is what remains.
 
@@ -285,9 +286,9 @@ tonto init my-ontology
 It writes instructions for the CLI in `AGENTS.md`, which Codex and Claude Code
 read; a `CLAUDE.md` that imports them; and a Claude Code hook in
 `.claude/settings.json` that runs `npx --no -- tonto hook` to check each
-`.tonto` file Claude edits. In a folder with no model yet it also writes a
-one-file ontology named after the folder (`--ontology=<name>` names it,
-`--no-ontology` skips it). It registers no MCP server. Existing files keep
+`.tonto`, `.axioms` or `.state` file Claude edits. In a folder with no model
+yet it also writes a one-file ontology named after the folder
+(`--ontology=<name>` names it, `--no-ontology` skips it). It registers no MCP server. Existing files keep
 their other content, and running it again changes nothing. If the folder was
 already set up with **Tonto: Set Up Codex and Claude in Workspace**, its
 instructions and hook are kept. `tonto new ontology <name>` and
@@ -410,7 +411,8 @@ O workspace do VS Code é a pasta em que o tonto encontra e verifica os
 arquivos `.tonto`. Ela pode conter várias ontologias; cada cabeçalho
 `ontology` identifica uma delas. Não é necessário criar um arquivo de
 configuração, instalar pacotes ou executar um comando de inicialização. O
-arquivo opcional `tonto.json` define os locais das importações no workspace.
+arquivo opcional `tonto.json` define os locais das importações no workspace e
+lista os axiomas verificados com cada ontologia.
 
 O caminho mais rápido é **Create an ontology** no roteiro do tonto, ou
 **Tonto: New Ontology...** na Paleta de Comandos (ou no menu de contexto de
@@ -501,8 +503,8 @@ O comando cria ou atualiza cinco arquivos do projeto:
   agentes;
 - `CLAUDE.md`: importa `AGENTS.md` para o Claude Code;
 - `.mcp.json`: registra o servidor incluído no VSIX no Claude Code;
-- `.claude/settings.json`: um hook que valida cada arquivo `.tonto` que o
-  Claude Code edita, logo após a edição. Os erros voltam ao Claude como
+- `.claude/settings.json`: um hook que valida cada arquivo `.tonto`,
+  `.axioms` ou `.state` que o Claude Code edita, logo após a edição. Os erros voltam ao Claude como
   resultado da edição, para que ele os repare antes de continuar; os avisos
   são acrescentados como contexto; um arquivo limpo não acrescenta nada. Uma
   instrução para validar pode ser esquecida numa sessão longa, e um hook não; e
@@ -594,7 +596,7 @@ tonto init minha-ontologia
 O comando escreve instruções para a linha de comando em `AGENTS.md`, lidas pelo
 Codex e pelo Claude Code; um `CLAUDE.md` que as importa; e um hook do Claude
 Code em `.claude/settings.json` que executa `npx --no -- tonto hook` para
-verificar cada arquivo `.tonto` editado pelo Claude. Em uma pasta ainda sem
+verificar cada arquivo `.tonto`, `.axioms` ou `.state` editado pelo Claude. Em uma pasta ainda sem
 modelo, escreve também uma ontologia de arquivo único com o nome da pasta
 (`--ontology=<nome>` define o nome; `--no-ontology` a omite). Nenhum servidor
 MCP é registrado. Arquivos existentes mantêm o restante de seu conteúdo, e

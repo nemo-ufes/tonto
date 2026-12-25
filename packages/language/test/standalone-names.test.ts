@@ -13,7 +13,9 @@ import { STEREOTYPES } from '../src/validation/stereotype-model.js';
 
 const uri = (name: string) => URI.file(join(process.cwd(), name)).toString();
 
-/** Files by name, of which some documents of axioms are selected for an ontology. */
+const root = URI.file(process.cwd()).toString();
+
+/** Files by name, of which some documents of axioms are listed for an ontology. */
 async function editor(files: Record<string, string>, selected: Record<string, string[]> = {}) {
     const { shared } = createTontoServices(EmptyFileSystem);
     const { workspace } = shared;
@@ -25,7 +27,9 @@ async function editor(files: Record<string, string>, selected: Record<string, st
     });
     await workspace.DocumentBuilder.build(structural, { validation: true });
     const documents = Object.entries(files).filter(([name]) => !name.endsWith('.tonto')).map(([name, text]) => ({ source: uri(name), text }));
-    const all = { documents, selected: Object.fromEntries(Object.entries(selected).map(([name, sources]) => [name, sources.map(uri)])) };
+    const settings = { source: uri('tonto.json'), line: 1, column: 1 };
+    const all = { documents, selections: { roots: [root], problems: [], selected: Object.entries(selected).map(([ontology, sources]) =>
+        ({ root, ontology, files: sources.map(uri), at: settings })) } };
     /** The place of a fragment, in which `§` marks the cursor. */
     const at = (name: string, fragment: string) => {
         const text = files[name], start = text.indexOf(fragment.replace('§', ''));
@@ -47,6 +51,8 @@ async function editor(files: Record<string, string>, selected: Record<string, st
             const { edit, problem, left } = await standaloneRename(shared, { ...at(name, fragment), newName });
             const changes = Object.entries(edit?.changes ?? {}).map(([source, edits]) => {
                 const file = basename(source);
+                // Only where the list stands for the ontology is in the settings here.
+                if (file === 'tonto.json') return [file, edits.map(e => e.newText).join()];
                 return [file, TextDocument.applyEdits(TextDocument.create('', '', 0, files[file]), edits)];
             });
             return problem ?? { ...Object.fromEntries(changes) as Record<string, string>, ...left ? { left: left.join() } : {} };
@@ -175,8 +181,8 @@ describe('renaming in axioms and states', () => {
             Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replaceAll('employers', 'companies')])));
         expect(await rename('Today.state', 'rank = §junior', 'novice')).toEqual({
             'hiring.tonto': hiring.replace('junior', 'novice'), 'Today.state': today.replace('junior', 'novice') });
-        expect(await rename('hiring.tonto', 'ontology §hiring', 'staffing')).toEqual(
-            Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replaceAll('hiring', 'staffing')])));
+        expect(await rename('hiring.tonto', 'ontology §hiring', 'staffing')).toEqual({ 'tonto.json': 'staffing',
+            ...Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replaceAll('hiring', 'staffing')])) });
     });
 
     test('an individual, a variable, a parameter and a "let"', async () => {

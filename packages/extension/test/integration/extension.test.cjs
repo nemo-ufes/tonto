@@ -110,7 +110,7 @@ describe('the tonto extension in VS Code', () => {
         assert.equal(document.isDirty, false);
     });
 
-    it('checks standalone files, navigates to the live ontology and evaluates only selected axioms', async () => {
+    it('checks standalone files, navigates to the live ontology and evaluates only the axioms that tonto.json lists', async () => {
         const axioms = vscode.Uri.file(path.join(workspace, 'staff.axioms'));
         const state = vscode.Uri.file(path.join(workspace, 'Today.state'));
         writeFileSync(axioms.fsPath, 'axioms staff of hiring\ninvariant staffed: some Missing.instances\n');
@@ -141,10 +141,32 @@ describe('the tonto extension in VS Code', () => {
         assert.ok(choices.items.some(item => item.label === 'Person'));
         await vscode.window.showTextDocument(docs[1]);
         assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true);
-        const config = vscode.workspace.getConfiguration('tonto', state);
-        await config.update('axioms', { hiring: ['staff.axioms'] }, vscode.ConfigurationTarget.WorkspaceFolder);
-        assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), false);
-        await eventually(() => has('invariant-violated'), 15000, 'state violation at the selected axiom');
+        const settings = vscode.Uri.file(path.join(workspace, 'tonto.json'));
+        const refused = () => vscode.languages.getDiagnostics(settings).some(d => codeOf(d) === 'publication-configuration');
+        writeFileSync(settings.fsPath, '{ "axioms": { "hiring": ["gone.axioms"] } }');
+        await eventually(refused, 15000, 'a listed file that is missing');
+        // The choice is the command's answer to this, and what it writes is what the command line reads.
+        await vscode.window.showTextDocument(docs[1]);
+        const choosing = vscode.commands.executeCommand('tonto.selectAxioms');
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        for (const step of ['quickOpenSelectNext', 'quickPickManyToggle', 'acceptSelectedQuickOpenItem']) await vscode.commands.executeCommand('workbench.action.' + step);
+        await choosing;
+        assert.deepEqual(JSON.parse(readFileSync(settings.fsPath, 'utf8')), { axioms: { hiring: ['staff.axioms'] } });
+        await eventually(() => !refused(), 15000, 'recheck of the saved settings');
+        const open = await vscode.workspace.openTextDocument(settings), broken = new vscode.WorkspaceEdit();
+        broken.replace(settings, new vscode.Range(open.positionAt(0), open.positionAt(open.getText().length)), '{ "axioms": 3 }');
+        await vscode.workspace.applyEdit(broken);
+        await eventually(refused, 15000, 'unsaved settings');
+        await vscode.window.showTextDocument(open);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        await eventually(() => !refused(), 15000, 'reverted settings');
+        await vscode.window.showTextDocument(docs[1]);
+        // The server also reloads the ontologies for new settings, which discards an evaluation from before.
+        await eventually(async () => {
+            const valid = await vscode.commands.executeCommand('tonto.evaluateState');
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            return valid === false && has('invariant-violated');
+        }, 15000, 'state violation at the listed axiom');
         const draft = vscode.Uri.file(path.join(workspace, 'draft.axioms'));
         writeFileSync(draft.fsPath, 'axioms draft of elsewhere\n');
         await vscode.workspace.openTextDocument(draft);
@@ -158,7 +180,7 @@ describe('the tonto extension in VS Code', () => {
         await vscode.window.showTextDocument(docs[1]);
         assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true);
         await vscode.commands.executeCommand('workbench.action.files.revert');
-        await config.update('axioms', undefined, vscode.ConfigurationTarget.WorkspaceFolder);
+        rmSync(settings.fsPath);
         await vscode.window.showTextDocument(docs[0]);
         await vscode.commands.executeCommand('workbench.action.files.revert');
     });
