@@ -17,9 +17,9 @@ invariant: all person: Person | #person.bikes <= 1
 invariant oneBikePerPerson: all person: Person | #person.bikes <= 1
 ```
 
-To check whether the original fleet already entails the limit, leave
-the ontology unchanged. The proposed verification layer would express
-the expectation as follows.
+To check whether the original fleet already entails the limit, write a
+[conjecture](relational-extension.md#2102-conjectures) in the same file. The
+ontology remains unchanged.
 
 ```tonto
 conjecture oneBikePerPerson: all person: Person | #person.bikes <= 1
@@ -29,9 +29,11 @@ conjecture oneBikePerPerson: all person: Person | #person.bikes <= 1
 loan for bike41. The resulting state is admissible in the original
 fleet and refutes the conjecture. With the invariant in force, the
 same state violates it. [VER-11](design-decisions/verification.md#ver-11-conjectures-belong-to-verification)
-keeps the conjecture out of the ontology. The evaluator preview can
-check the invariant and evaluate the formula as a query in each state.
-It does not prove conjectures.
+keeps the conjecture out of the ontology. The evaluator preview reports each
+valid state that refutes a conjecture. It proves none. Exported to
+[TPTP or Alloy](logic-exports.md), a conjecture becomes a question for a theorem
+prover, which looks for a proof, or for the Alloy Analyzer, which looks for a
+counterexample.
 
 ## Three different uses of one formula
 

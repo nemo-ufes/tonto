@@ -185,6 +185,12 @@ describe('the tonto extension in VS Code', () => {
         await eventually(() => !has('invariant-violated'), 15000, 'discard of the previous evaluation after an edit');
         await vscode.window.showTextDocument(docs[1]);
         assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true);
+        const believed = new vscode.WorkspaceEdit();
+        believed.insert(axioms, docs[0].positionAt(docs[0].getText().length), 'conjecture deserted: no Person.instances\n');
+        await vscode.workspace.applyEdit(believed);
+        await eventually(() => vscode.languages.getDiagnostics(state).some(d => codeOf(d) === 'conjecture-refuted' && d.severity === vscode.DiagnosticSeverity.Warning),
+            15000, 'a conjecture that the state refutes');
+        assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true, 'a state that refutes a conjecture is valid');
         await vscode.commands.executeCommand('workbench.action.files.revert');
         writeFileSync(hiring.fsPath, before);
         await vscode.window.showTextDocument(docs[0]);

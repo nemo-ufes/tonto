@@ -19,6 +19,9 @@ export interface Statement {
 /** The token after which something is missing. Unless it certainly is, only the next statement shows it. */
 export interface Cut { at: number; next?: Statement }
 
+/** The words that a formula follows, after a colon and perhaps a name. */
+export const conditions = ['invariant', 'conjecture'];
+
 /** After one of these tokens an expression or a fact can be complete. */
 const endsOperand = ({ text, closure }: Token) => closure || /^["')\]}\d]/.test(text) || isName(text) || ['true', 'false', 'self'].includes(text);
 
@@ -41,12 +44,12 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === ':') return 2;
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === 'violation' && word(i + 2) === 'of') return 3;
         if (format === 'state') return Object.hasOwn(STEREOTYPES, word(i)) && named(i) ? 2 : 0;
-        return word(i) === 'context' && named(i) ? 2 : word(i) === 'invariant' && word(i + 2) === ':' && named(i) ? 3 : 0;
+        return word(i) === 'context' && named(i) ? 2 : conditions.includes(word(i)) && word(i + 2) === ':' && named(i) ? 3 : 0;
     };
     const head = (i: number): number => {
         const known = keyword(i);
         if (known) return known;
-        if (format === 'axioms' && word(i) === 'invariant' && word(i + 1) === ':') return 2;
+        if (format === 'axioms' && conditions.includes(word(i)) && word(i + 1) === ':') return 2;
         if (format === 'axioms' && ['let', 'unique', 'disjoint', 'acyclic'].includes(word(i)) && named(i)) return 2;
         if (!isName(word(i))) return 0;
         let last = i;

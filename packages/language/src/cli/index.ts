@@ -689,7 +689,7 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              check a standalone state (experimental)
   tonto evaluate <ontology.tonto> <history.json> --at=<position>
                              check simulator states through a zero-based position
-    --axioms=<file.axioms>   definitions, invariants and permanent facts
+    --axioms=<file.axioms>   definitions, invariants, conjectures and facts
                              (repeatable); without one, those that the ontology
                              declares. Those of its imports
                              are read either way
@@ -699,8 +699,9 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto check [paths...]     validate .tonto, .axioms and .state files (a
                              directory is searched, "-" reads one from stdin);
                              the axioms that an ontology declares
-                             are checked together, and a state is evaluated
-                             only if it says what it expects
+                             are checked together; what a state violates is
+                             reported only if it says what it expects, and a
+                             conjecture that it refutes always
     --json                   machine-readable diagnostics, with every repair
                              (stdin --fix returns repaired text in "text")
     --fix[=<code,...>]       apply the repairs a rule forces; those that decide

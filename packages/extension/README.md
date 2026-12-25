@@ -86,6 +86,10 @@ A state can say what it should give, as in `expect: Adult.instances = {Ana}`,
 or what it should break, as in `expect violation of plausible`. It is then
 tested while you type, and by every `tonto check`.
 
+Write `conjecture oneBikeEach: #loans <= 1` in the axioms for what you believe
+follows from them. It constrains nothing, and a valid state that makes it false
+gets a warning. The exports to Alloy and TPTP ask about each conjecture.
+
 **Tonto: Export to Datalog...** writes the ontology with its axioms, or a state
 with its facts, as a program for the Datalog engine Soufflé. **Tonto: Export to
 Alloy...** writes a model for the Alloy Analyzer, which looks for situations

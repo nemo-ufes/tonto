@@ -57,7 +57,7 @@ describe('what completion proposes', () => {
     });
 
     test.each([
-        ['§', ['invariant', 'context', 'let', 'individual', 'no']],
+        ['§', ['invariant', 'conjecture', 'context', 'let', 'individual', 'no']],
         ['individual Bo §', ['instanceOf']],
         ['context Person { invariant: some home §', ['and', 'or', 'implies', 'iff', 'else']],
         ['invariant: all p: Person | p.home §', ['in', 'subsets', 'not', 'and', 'or', 'implies', 'iff', 'else']],
@@ -69,8 +69,8 @@ describe('what completion proposes', () => {
 
     test('a new line can begin another statement or go on with the last one', () => {
         const words = complete('context Person {\n    invariant: some home\n    §').filter(s => s.kind === 'keyword').map(s => s.label);
-        expect(words.slice(0, 5).sort()).toEqual(['acyclic', 'disjoint', 'invariant', 'let', 'unique']);
-        expect(words.slice(5)).toEqual(['and', 'or', 'implies', 'iff', 'else']);
+        expect(words.slice(0, 6).sort()).toEqual(['acyclic', 'conjecture', 'disjoint', 'invariant', 'let', 'unique']);
+        expect(words.slice(6)).toEqual(['and', 'or', 'implies', 'iff', 'else']);
     });
 
     test('the members of the context, and only the ends where a constraint takes ends', () => {

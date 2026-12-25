@@ -1,7 +1,7 @@
 import { AstUtils, GrammarAST } from 'langium';
 import { findNextFeatures } from 'langium/lsp';
 import { completionParser } from '../state/parse.js';
-import { statements, type Format } from '../state/recovery.js';
+import { conditions, statements, type Format } from '../state/recovery.js';
 import { isName, type Token } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
@@ -46,12 +46,12 @@ export interface Place {
 }
 
 /** Words that begin a statement of their own, and a value that could begin a fact. */
-const starters = ['context', 'invariant', 'let', 'unique', 'disjoint', 'acyclic', 'individual', 'no', 'expect'];
+const starters = ['context', ...conditions, 'let', 'unique', 'disjoint', 'acyclic', 'individual', 'no', 'expect'];
 const values = ['true', 'false', 'date', 'time', 'datetime'];
 /** Words that begin a formula, which no comparison takes on its right. */
 const formulas = ['not', 'all', 'some', 'no', 'one', 'let'];
 /** After one of these, a new name follows, or that of what the statement is about. */
-const introducing = ['axioms', 'state', 'context', 'individual', 'let', 'unique', 'disjoint', 'acyclic', 'invariant', 'expect'];
+const introducing = ['axioms', 'state', 'context', 'individual', 'let', 'unique', 'disjoint', 'acyclic', ...conditions, 'expect'];
 
 /** Where a list or a qualified name begins that goes on at the end of some tokens, given by the token before it. */
 function introducerOf(before: readonly Token[]): number {

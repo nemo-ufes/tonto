@@ -141,8 +141,8 @@ additional assumptions local to that test.
 
 Use an [`invariant`](#210-invariants) to impose a condition, with or
 without a name. A [`conjecture`](design-decisions/verification.md#ver-11-conjectures-belong-to-verification)
-states an expected consequence in the verification layer. Keep it
-outside the axiomatization (§2.5). A counterexample refutes the
+states an expected consequence. It is written among the axioms (§2.10.2)
+and is none of them. A counterexample refutes the
 conjecture and remains admissible under the ontology.
 
 An interpretation specifies which entities exist, which
@@ -437,8 +437,8 @@ Declarations, axioms and states are written in separate formats. See
 | Extension | What it holds | What it cannot hold |
 |---|---|---|
 | `.tonto` | Types, relations, attributes, generalization sets and their grounds | Conditions, equations, invariants, individuals and facts |
-| `.axioms` | Definitions, invariants, constraints, auxiliaries, and the individuals and facts that belong to every state | Declarations of types, relations, attributes or generalization sets |
-| `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants and constraints |
+| `.axioms` | Definitions, invariants, constraints, auxiliaries, and the individuals and facts that belong to every state. Also [conjectures](#2102-conjectures), which are no axioms | Declarations of types, relations, attributes or generalization sets |
+| `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants, constraints and conjectures |
 
 For example, the ontology declares `role Worker specializes Person`, a
 document of axioms adds `Worker iff …`, and a state says that Ana has an
@@ -457,15 +457,18 @@ Whether a `.tonto` file should also name individuals is a
 #### 2.5.2 Documents of axioms
 
 ```ebnf
-axiomatization   ::= axiomsHeader? (definition | invariantDecl | contextDecl
-                                    | auxiliary | individualDecl | fact)*
+axiomatization   ::= axiomsHeader? (definition | invariantDecl | conjectureDecl
+                                    | contextDecl | auxiliary | individualDecl
+                                    | fact)*
 axiomsHeader     ::= "axioms" name "of" name
 definition       ::= target "iff" condition
                    | target "(" name "," name ")" "iff" condition
 target           ::= head ("." member)*
 invariantDecl    ::= "invariant" name? ":" formula
+conjectureDecl   ::= "conjecture" name? ":" formula
 contextDecl      ::= "context" qualifiedName "{" contextItem* "}"
-contextItem      ::= name "=" setExpr | invariantDecl | memberConstraint | auxiliary
+contextItem      ::= name "=" setExpr | invariantDecl | conjectureDecl
+                   | memberConstraint | auxiliary
 memberConstraint ::= "unique" name ("," name)* | "disjoint" name ("," name)+
                    | "acyclic" name
 ```
@@ -478,8 +481,9 @@ Section 5.5 gives the shared expression grammar.
 An equation defines an attribute, or an association through an end
 (§2.6.1). Only a `context` block can contain one. Resolve
 its left side against the declaring classifier. It begins with the bare
-name of the member, so a member named `invariant` cannot have one. That
-word begins an invariant. Define its association by a predicate.
+name of the member, so a member named `invariant` or `conjecture` cannot
+have one. Either word begins a statement of its own. Define its association
+by a predicate.
 
 | Head | Target | Bindings |
 |---|---|---|
@@ -513,8 +517,8 @@ relation name is ambiguous, qualify it by its source, as in
 `Employee.worksFor(e, o) iff …` (§3.4). Neither participant is the
 implicit receiver. They have distinct variable names even for a
 self relation. They may denote the same entity unless the predicate
-or another axiom excludes it. Also qualify a relation named `invariant`,
-as in `Employee.invariant(x, y) iff …`. A relation can be named `self`
+or another axiom excludes it. Also qualify a relation named `invariant`
+or `conjecture`, as in `Employee.invariant(x, y) iff …`. A relation can be named `self`
 (§3.3), and `self(x, y) iff …` then defines it. No receiver can stand in
 the place of a head. `worksFor(e, o) iff …` binds names.
 `worksFor(e, o)` in a formula tests a pair (§5.6). See
@@ -1326,6 +1330,45 @@ the following answers by their form, without reasoning about formulas.
 The [surgery example](examples/surgery/README.md) runs these answers on two
 states. See [REL-22](design-decisions/relational-language.md#rel-22-unique-disjoint-and-acyclic).
 
+#### 2.10.2 Conjectures
+
+An author often believes that a condition follows from the axioms, and wants to
+know. State it as a conjecture. It has the form of an invariant and can
+stand wherever one can.
+
+```tonto
+context Person {
+    conjecture oneBikeEach: #loans <= 1
+}
+
+conjecture noBikeTwice: no l: Loan, m: Loan | l != m and l.bike = m.bike
+```
+
+A conjecture is checked like an invariant for its names and types. Its name is
+optional, and distinct from those of the invariants beside it. There
+the likeness ends. A conjecture constrains no state, defines nothing, and
+supports no conclusion about the ontology, such as the coverage of a
+generalization set. It is not part of the ontology in the gUFO export. See
+[VER-11](design-decisions/verification.md#ver-11-conjectures-belong-to-verification)
+and [VER-13](design-decisions/verification.md#ver-13-conjectures-are-written-beside-the-axioms).
+
+**What refutes it.** A state that satisfies every axiom and makes the formula
+false is a counterexample, reported as `conjecture-refuted`. The state remains
+valid. In the example, one person with two loans refutes
+`oneBikeEach`. If such a person is possible, the conjecture was wrong. If not, an
+axiom is missing, and replacing `conjecture` by `invariant` supplies it. A
+state that violates an axiom refutes nothing. A state can also
+[say that it is a counterexample](instances-extension.md#51-what-a-state-expects),
+as in `expect violation of oneBikeEach`.
+
+**What proves it.** No number of states does. `noBikeTwice` holds in all of
+them because each bicycle has at most one loan, and a theorem
+prover can show that. The [exports to languages of logic](logic-exports.md)
+hand each conjecture to such a tool as a question.
+
+**Imports.** The conjectures of an imported ontology stay behind. Whether they
+follow is a question for the ontology that states them.
+
 ### 2.11 Flags and subsetting on defined members
 
 For ordinary associations apply the [default for two intrinsically
@@ -1651,7 +1694,7 @@ axiom has to be able to refer to it.
 
 | Word | Where it stands | An element of that name |
 |---|---|---|
-| `invariant`, `context`, `let`, `individual` | Begin an axiom or a declaration | Preserve the name after `.`, before `iff`, and wherever a name is expected. Qualify a relation in a head, as in `Employee.invariant(x, y) iff …` (§2.5.2) |
+| `invariant`, `conjecture`, `context`, `let`, `individual` | Begin an axiom, a conjecture or a declaration | Preserve the name after `.`, before `iff`, and wherever a name is expected. Qualify a relation in a head, as in `Employee.invariant(x, y) iff …` (§2.5.2) |
 | `axioms`, `state` | Begin a header, before a name (§2.5.2) | Preserve the name elsewhere, including a relation defined by `axioms(x, y) iff …` |
 | `unique`, `acyclic`, `disjoint` | Begin a constraint in a context, before a name (§2.10.1) | Preserve the name elsewhere, including an attribute defined by `unique = …` |
 | `subsets` | Compares two sets in an expression (§5.1) | After `.` |
@@ -4010,7 +4053,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `constraint-member-repeated` | error | A `unique` or `disjoint` constraint names one member twice (§2.10.1) | Offer to remove the repetition where enough members remain. |
 | `disjoint-ends-related` | error | A `disjoint` constraint lists an end together with one that it subsets or redefines (§2.10.1) | The two ends and the path between them. |
 | `acyclic-end-required` | error | An `acyclic` constraint on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. Offer a minimum of zero and dropping the constraint, `batchSafe: false`. |
-| `invariant-name-duplicate` | error | Two invariants of one classifier share a name across its contexts, or two top-level invariants of one ontology do (§2.10) | Both declarations. Offer a free name, or none, `batchSafe: false`. |
+| `invariant-name-duplicate` | error | Two invariants or conjectures of one classifier share a name across its contexts, or two at the top level of one ontology do (§2.10) | Both declarations. Offer a free name, or none, `batchSafe: false`. |
 | `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4), or a set for one within a value (§5.4.2) | Explain that a set cannot determine the order. Offer removing `ordered`, `batchSafe: false`. |
 | `invalid-temporal-literal` | error | Invalid ISO 8601 value for the stated temporal type (§5.4) | Identify the type and offending literal. |
 | `membership-contradicts-definition` | error | Concrete: an asserted membership in a defined type or in a subtype of one, or a membership that a link requires at its end, disagrees with the definition (§§2.8, 2.9) | The entity, the classifier, any requiring link and the predicate's evaluated values. |
@@ -4045,6 +4088,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `comparative-not-supervenient` | error | Concrete: an undefined comparative relation separates two pairs with indiscernible aspects | The two pairs. |
 | `instance-of-redundant` | warning | An `instanceOf` entry is entailed by another entry through specialization (§3.1.1) | Name the entailing entry. Offer to remove the redundant one. |
 | `invariant-violated` | error | Concrete: a class or package invariant, or a constraint of §2.10.1, is false | The receiver or bound witnesses and relevant values. |
+| `conjecture-refuted` | warning | Concrete: a state or a history without any violation makes a conjecture false (§2.10.2) | The instances for which it is false. Offer to expect it in the state, `batchSafe: false`. |
 | `modal-analysis-unavailable` | information | A `mixin` with an `iff` clause whose form cannot establish semi-rigidity (§8.7) | Keep separate from ordinary type or relation errors. |
 
 When no interval can be inferred, defer the check to the population (§8.4.1).
@@ -4390,6 +4434,8 @@ checks on the result.
    A failed check cannot authorize further membership or links.
 5. Evaluate class and package invariants on the completed interpretation.
    Report the receiver or binding and the values that explain a failure.
+6. If nothing is wrong, evaluate the conjectures (§2.10.2). One that is
+   false is refuted. The interpretation remains admissible.
 
 ### 9.6 Interpretations and time
 
@@ -4566,7 +4612,8 @@ A verifier can ask whether the axioms admit any interpretation
 (**satisfiability**) or whether every admissible interpretation satisfies
 a proposed consequence (**entailment**). To challenge an entailment,
 look for an interpretation satisfying the axioms and falsifying the
-consequence. A state supplies one particular interpretation.
+consequence. A state supplies one particular interpretation. A
+[conjecture](#2102-conjectures) proposes such a consequence.
 
 For example, take §1 with Ana known to be a person with a contract.
 With only the invariant, an interpretation in which she is outside
@@ -4609,8 +4656,9 @@ legs and their runners establish `p in r.legs.runner`. A subsequent
 death cannot remove that pair. Before completion there is no pair.
 Reverse the same pairs for inverse navigation.
 
-This changes no permission in §8.7. Of the event relations fixed at
-completion, only participation currently admits an explicit predicate.
+This changes no permission in §8.7. Any relation fixed at the completion
+of an event can have a predicate, whatever its stereotype
+([REL-50](design-decisions/relational-language.md#rel-50-a-relation-of-any-stereotype-can-be-defined)).
 For an asserted link require the same timing and qualification and
 the supplied evidence of the link itself. Keep §3.1.2's current
 endpoint restriction for `@instantiation`.
@@ -4983,6 +5031,8 @@ models separately from the proposed syntax.
 | Top-level invariant using an unqualified member name | `navigation-end-unresolved` |
 | Two invariants of one class with one name | `invariant-name-duplicate` |
 | Two invariants of one class without a name, as in `invariant: #wheels = 3` | Accepted. A violation quotes the formula |
+| An invariant and a conjecture of one class with one name | `invariant-name-duplicate` |
+| `Child iff age < 18` and `Adult iff age > 18` in a complete set, with `invariant: age != 18` for every person | Coverage established. With `conjecture` in place of `invariant`, `defined-specifics-incomplete` |
 | `subkind Corolla (instanceOf ElectricCarModel) specializes Car` in §2.9 | Accepted. Entails `CarModel(Corolla)` and an electric powertrain |
 
 ### 11.4 Population checks and stereotypes
@@ -4991,6 +5041,8 @@ models separately from the proposed syntax.
 |---|---|
 | [Fleet with two bikes on loan to Ana](ontological-commitments.md#an-invariant-or-a-conjecture) and a conjectured limit of one | Valid state in the original fleet. Counterexample to the conjecture |
 | Same limit as a named or unnamed invariant | Both yield `invariant-violated` on that state |
+| A conjectured limit of one with a state that also violates a multiplicity | The violation alone. The state refutes nothing |
+| That fleet imported by another ontology | The conjecture stays behind. Its invariants come along |
 | Import the fleet with MultiBikeBorrower from §10 and limit everyone to one bicycle | The role becomes impossible to instantiate even though S1 still meets the bound |
 | Claimed total 12 with subtotal 8 and shipping cost 3 | Computed total 11 and `tuple-contradicts-definition` |
 | Claimed total `11.0` with subtotal 8 and shipping cost 3 | Agrees with the computed value. Exactly one total |
@@ -5128,7 +5180,7 @@ axioms. Allow the source locations to differ.
 | `total = subtotal + shippingCost` at the top level | Syntax error. An equation needs a context |
 | Two classifiers declare `total` | `context Order` selects the declaration on Order |
 | Two classes each declare a relation `has`, and `has(a, b) iff …` | `definition-target-ambiguous`. Offer both qualified heads |
-| `invariant(x, y) iff …` and `invariant = …` for a relation and an end of that name | Syntax errors. Accept `Employee.invariant(x, y) iff …` |
+| `invariant(x, y) iff …` and `invariant = …` for a relation and an end of that name, or the same with `conjecture` | Syntax errors. Accept `Employee.invariant(x, y) iff …` |
 | `age` in an equation in `context Person` and `Person.age` in a value expression | Resolve the former on the owner and navigate the classifier entity in the latter |
 | `context Relay { runners = legs.runner }` in place of the predicate in §7.8 | Same pairs, inverse navigation, dependencies, bounds and diagnostics |
 | `context Person { runners = … }` in §7.8 | `definition-target-unresolved`. Relay owns the end. Offer `context Relay` |

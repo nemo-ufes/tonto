@@ -21,7 +21,7 @@ import { stepped, type Bounds } from './intervals.js';
 import { Names, type NamedPlace } from './names.js';
 import { Notices, type Notify } from './notices.js';
 import { Partitions } from './partitions.js';
-import { change, insert, onPage, repair, similar, together, type Page } from './repairs.js';
+import { change, expected, insert, onPage, repair, similar, together, type Page } from './repairs.js';
 import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Evaluated, type Theory } from './theory.js';
@@ -62,13 +62,13 @@ export interface StateResult {
     answers: { query: string; result: string }[];
     /** The violations that the state says it is an example of. They are no errors. */
     expected?: StateDiagnostic[];
-    /** How many formulas the state expects to hold, once each of them does. */
+    /** How many formulas the state expects to hold and conjectures to be refuted, once each of them is. */
     tested?: number;
     /** The axioms that were read because an imported ontology has them. */
     imported?: string[];
 }
 
-/** Asking whether there is a value is a question and not a test. */
+/** Asking whether there is a value is a question and not a test. A conjecture should be true, so one that always is needs no other wording. */
 const asking = (notify: Notify): Notify => (severity, at, code, message) => {
     if (code !== 'presence-test-redundant') notify(severity, at, code, message);
 };
@@ -178,9 +178,12 @@ class Evaluator implements Evaluated {
     private readonly identities = new WeakMap<object, number>();
     private identified = 0;
     private readonly axiom: Report;
+    private readonly supposing: Report;
     private readonly observer?: Observer;
     // What a check that goes on after an error has to know about it.
     private readonly failed = new Set<Definition>();
+    /** The conjectures that are false here. That matters only if nothing is wrong. */
+    readonly refuted: StateDiagnostic[] = [];
     private readonly circular = new Set<Auxiliary>();
 
     constructor(private readonly schema: Schema, private readonly population: Population,
@@ -188,6 +191,7 @@ class Evaluator implements Evaluated {
         private readonly notify: Notify, private readonly staticOnly = false, private readonly inspect?: Inspect) {
         this.observer = schema.observer;
         this.axiom = this.reporting();
+        this.supposing = Object.assign(((...args) => strict(...args)) satisfies Report, { notify: asking(notify) });
     }
 
     /** Whether to keep where each variable is bound. */
@@ -876,16 +880,19 @@ class Evaluator implements Evaluated {
                 `${type}(${entity}) holds, but only ${claim.endpoint ? `the link ${claim.endpoint}` : `the claim ${claim.type}(${entity})`} makes ${entity} an instance of ${enumerate(claim.types)}. State that independently.`);
         }
         if (this.staticOnly) this.test(() => {});
-        for (const { owner, body, name, at, helpers } of this.schema.invariants) attempt(this.observer, () => {
-            const domain = owner ? this.instances(owner) : [];
-            for (const entity of domain.length ? domain : [undefined]) {
-                const context = { self: owner ? this.self(owner, entity) : undefined, helpers };
-                const holds = formula(at, this.run(body, context));
-                if (!this.staticOnly && !holds && (!owner || entity)) {
-                    issues.push({ source: at.source, line: at.line, column: at.column, code: 'invariant-violated',
-                        message: `${name} fails${entity ? ' for ' + entity : ''}.${this.compared(body, context, strict)}` });
-                }
+        for (const def of this.schema.invariants) attempt(this.observer, () => {
+            const { at: { source, line, column }, name } = def;
+            for (const { entity, found } of this.exceptions(def)) {
+                issues.push({ source, line, column, code: 'invariant-violated', message: `${name} fails${entity ? ' for ' + entity : ''}.${found}` });
             }
+        });
+        for (const def of this.schema.conjectures) attempt(this.observer, () => {
+            const { at: { source, line, column }, owner, name, unnamed } = def, exceptions = [...this.exceptions(def, this.supposing)], [first] = exceptions;
+            if (!first) return;
+            // One counterexample refutes it as much as many do.
+            const entities = exceptions.flatMap(({ entity }) => entity ?? []), shown = entities.length > 4 ? [...entities.slice(0, 3), `${entities.length - 3} more`] : entities;
+            this.refuted.push({ source, line, column, code: 'conjecture-refuted', message: `${name} is false${shown.length ? ' for ' + enumerate(shown) : ''}.${exceptions.length > 1 ? '' : first.found}` +
+                ' This state satisfies the axioms, so the conjecture does not follow from them.', remedy: unnamed ? undefined : expected(owner ? `${owner}.${name}` : name) });
         });
         if (this.staticOnly) return issues;
         for (const { source, slots } of this.schema.constraints) {
@@ -899,6 +906,15 @@ class Evaluator implements Evaluated {
             }
         }
         return issues;
+    }
+
+    /** The instances for which an invariant or a conjecture is false, or one exception without an instance if it is about none. */
+    private *exceptions({ owner, body, at, helpers }: Definition, report = this.axiom): Generator<{ entity?: string; found: string }> {
+        const domain = owner ? this.instances(owner) : [];
+        for (const entity of domain.length ? domain : [undefined]) {
+            const context = { self: owner ? this.self(owner, entity) : undefined, helpers }, holds = formula(at, this.run(body, context, report));
+            if (!this.staticOnly && !holds && (!owner || entity)) yield { entity, found: this.compared(body, context, strict) };
+        }
     }
 
     place(context: Context): Place {
@@ -1142,34 +1158,49 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
     const result = await evaluateOnce(request, staticOnly, imports, linked, { names, insight });
     // A state that says what it should give is a test, so a check runs it.
     // Whoever looks at any other state sees what the axioms make of it.
-    if (staticOnly && !result.found.diagnostics.length && (result.title || insight && 'state' in request)) {
+    // Whether it refutes a conjecture is worth knowing of any state, and is so only of a valid one.
+    if (staticOnly && !result.found.diagnostics.length && (result.isTest || result.hasConjectures || insight && 'state' in request)) {
         const evaluated: Findings = { names: names && [], insight: insight && new Insight() };
         const { found } = await evaluateOnce(request, false, imports, result.model, evaluated);
         const isNew = (n: NamedPlace) => !names!.some(other => other.source === n.source && other.line === n.line && other.column === n.column);
         names?.push(...evaluated.names!.filter(isNew));
         insight?.add(evaluated.insight!);
-        return result.title ? tested(result.found, result.title, found) : result.found;
+        if (result.isTest) return tested(result.found, result.title!, found);
+        const refuted = found.warnings?.filter(isRefutation) ?? [];
+        return refuted.length ? { ...result.found, warnings: [...result.found.warnings ?? [], ...refuted.map(d => within(d, result.title!))] } : result.found;
     }
     if (staticOnly || !result.stopped || 'history' in request) return result.found;
     const { found } = await evaluateOnce(request, true, imports, result.model);
     return found.diagnostics.length ? found : result.found;
 }
 
-/**
- * What a check says of a state that it has evaluated. Many states can violate
- * one invariant, so a violation found elsewhere is reported at the state.
- */
-function tested(read: StateResult, { source, line, column }: Location, found: StateResult): StateResult {
+const isRefutation = ({ code }: StateDiagnostic) => code === 'conjecture-refuted';
+
+/** Many states can violate one invariant or refute one conjecture, so what is found elsewhere is reported at the state. */
+const within = (d: StateDiagnostic, { source, line, column }: Location): StateDiagnostic => d.source === source ? d : { ...d, source, line, column };
+
+/** What a check says of a state that it has evaluated. */
+function tested(read: StateResult, title: Location, found: StateResult): StateResult {
     const together = (kind: 'warnings' | 'information' | 'hints') => {
-        const all = [...read[kind] ?? [], ...found[kind] ?? []];
+        const all = [...read[kind] ?? [], ...(found[kind] ?? []).map(d => isRefutation(d) ? within(d, title) : d)];
         return all.length ? { [kind]: [...new Map(all.map(d => [JSON.stringify(d), d])).values()] } : {};
     };
     return { ...found, ...together('warnings'), ...together('information'), ...together('hints'), diagnostics: found.diagnostics.map(d =>
-        d.source === source || !VIOLATIONS.has(d.code) ? d : { ...d, source, line, column }) };
+        VIOLATIONS.has(d.code) ? within(d, title) : d) };
 }
 
-/** The title of a state that has expectations is where a violation of it is reported. */
-interface Evaluation { found: StateResult; model?: Vocabulary; stopped?: boolean; title?: Location; theory?: () => Theory }
+interface Evaluation {
+    found: StateResult;
+    model?: Vocabulary;
+    stopped?: boolean;
+    /** Of a state, where a check reports what the axioms say of it. */
+    title?: Location;
+    /** Whether the state says what it expects. */
+    isTest?: boolean;
+    /** Whether the state could refute a conjecture. */
+    hasConjectures?: boolean;
+    theory?: () => Theory;
+}
 
 /**
  * The errors of each document from its beginning to its end. They are found in
@@ -1240,7 +1271,8 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         const repairs = remedy?.(pages).map(r => ({ ...r, edits: r.edits.map(e => ({ ...e, source: nameOf(e.source) })) }));
         return { ...d, source: nameOf(d.source), message: instant === undefined ? d.message : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {} };
     };
-    let violations: ExpectedViolations | undefined, title: Location | undefined;
+    let violations: ExpectedViolations | undefined;
+    const about: Pick<Evaluation, 'title' | 'isTest' | 'hasConjectures'> = {}, refuted: StateDiagnostic[] = [];
     const finish = (found: StateDiagnostic[], answers: StateResult['answers'] = []): StateResult => {
         const isExpected = (d: StateDiagnostic) => !!violations?.covers(d), diagnostics = found.filter(d => !isExpected(d)), expected = found.filter(isExpected);
         const result: StateResult = { diagnostics: (staticOnly ? inOrder(diagnostics, leading) : diagnostics).map(report), answers };
@@ -1248,7 +1280,8 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         instant = undefined;
         // What can be said of imported axioms is said where they are checked on their own.
         const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s, diagnostics).filter(d => !brought.has(d.source)).map(report));
-        if (warnings.length + doubts.length) result.warnings = [...warnings, ...doubts];
+        const unexpected = refuted.filter(d => !isExpected(d)).map(report);
+        if (warnings.length + unexpected.length + doubts.length) result.warnings = [...warnings, ...unexpected, ...doubts];
         if (information.length) result.information = information;
         if (hints.length) result.hints = hints;
         if (brought.size) result.imported = [...brought].map(label => files.get(label)!);
@@ -1321,8 +1354,10 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         }
         const texts = documents.map(({ text }, i) => [`axioms ${i + 1}`, text] as const);
         index = names && new Names('state' in request ? [...texts, ['state', request.state]] : texts, vocabulary.qualifiers);
-        if (state.expectations.length + state.violations.length) title = state.title;
+        about.title = state.title;
+        about.isTest = state.expectations.length + state.violations.length > 0;
         const schema = new Schema(vocabulary, state, axioms, notices.add, observer);
+        about.hasConjectures = 'state' in request && schema.conjectures.length > 0;
         violations = new ExpectedViolations(schema, state.violations);
         formulas = state.expectations;
         schema.checkBases();
@@ -1330,11 +1365,12 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         const refused = new Map<Definition, StateError>(), plans = endpointPlans(schema, staticOnly ? refused : undefined);
         const analysis = new Analysis(schema);
         for (const Check of [Checks, Partitions]) attempt(observer, () => { errors.push(...new Check(schema, analysis, notices.add).errors); });
-        if (errors.length && !staticOnly) return { found: finish(errors), model, stopped: true, title };
+        if (errors.length && !staticOnly) return { found: finish(errors), model, stopped: true, ...about };
         const history = 'history' in request ? new Timeline(schema, name, request.history) : undefined;
         const facts = [...axioms, state].flatMap(d => d.facts);
         const last = 'position' in request ? request.position : 0;
         let evaluator!: Evaluator, population!: Population;
+        const refutations = new Map<string, StateDiagnostic>();
         for (let i = 0; i <= last; i++) {
             if (history) instant = i;
             population = new Population(schema, history?.begin(i, facts) ?? facts, history);
@@ -1342,13 +1378,18 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             const issues = evaluator.check();
             history?.finish(population);
             violated.push(...errors, ...issues);
+            // A conjecture that fails at one position of a history needs no further counterexample.
+            for (const d of evaluator.refuted) {
+                const key = [d.source, d.line, d.column].join(' ');
+                if (!refutations.has(key)) refutations.set(key, instant === undefined ? d : { ...d, message: `At position ${instant}: ${d.message}` });
+            }
             if (staticOnly || violated.some(d => !violations!.covers(d))) {
                 // The names of what the state expects are known even so.
                 if (observer && !staticOnly) evaluator.test(() => {});
                 collect(schema, population);
                 const documents = new Map([...files].map(([label, file]) => [label, { file, imported: brought.has(label) }]));
                 const settled = population;
-                return { found: finish(violated), model, title, theory: () => new TheoryBuilder(schema, settled, evaluator, plans).build(documents, 'state' in request && !!request.state,
+                return { found: finish(violated), model, ...about, theory: () => new TheoryBuilder(schema, settled, evaluator, plans).build(documents, 'state' in request && !!request.state,
                     ('queries' in request ? request.queries ?? [] : []).map((text, i) => {
                         const expr = parseQuery(text, i, qualifications), result = evaluator.run(expr, {}, () => {});
                         return { text, expr, kind: typeof result === 'boolean' ? 'boolean' : result.kind, isFormula: typeof result === 'boolean' };
@@ -1364,18 +1405,21 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                 doubts.push({ source, line, column, code, message });
             }
         }) satisfies Report, { notify: asking(notices.add) });
-        const failed = [...violations!.absent(violated), ...evaluator.test(Object.assign((...found: Parameters<Report>) => doubt(...found), { notify: doubt.notify, settled: true }))];
+        // What breaks an axiom is no counterexample to what follows from them.
+        if (!violated.length) refuted.push(...refutations.values());
+        const failed = [...violations!.absent([...violated, ...refuted]), ...evaluator.test(Object.assign((...found: Parameters<Report>) => doubt(...found), { notify: doubt.notify, settled: true }))];
         collect(schema, population);
         const answers = ('queries' in request ? request.queries ?? [] : []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index, qualifications), {}, doubt))
         }));
         const found = finish([...violated, ...failed], answers);
-        return { found: formulas.length && !failed.length ? { ...found, tested: formulas.length } : found };
+        const count = formulas.length + violations!.refuted(refuted);
+        return { found: count && !failed.length ? { ...found, tested: count } : found };
     } catch (error) {
         if (!(error instanceof StateError)) throw error;
         tolerate(error);
         // An expected violation can end the evaluation before the other expectations are tested.
         const isExpected = !staticOnly && violations && errors.every(d => violations!.covers(d));
-        return { found: finish(isExpected ? [...errors, ...violations!.untested(errors, formulas)] : errors), model, stopped: true, title };
+        return { found: finish(isExpected ? [...errors, ...violations!.untested(errors, formulas)] : errors), model, stopped: true, ...about };
     }
 }

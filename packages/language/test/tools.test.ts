@@ -116,7 +116,7 @@ describe('the tools agents call, defined once for every host', () => {
             const host = hostFor(workspace());
             const expecting = (state: string, ...lines: string[]) => state.replace(/}\n$/, lines.map(line => `    ${line}\n`).join('') + '}\n');
             const good = await runTool('tonto_evaluate', { source: expecting(shop['good.state'], 'expect: Customer.instances = {Ana}', 'expect: no Bo.age') }, host);
-            expect(good.text).toBe('The state is valid. The 2 formulas that it expects hold. It was evaluated with rules.axioms.');
+            expect(good.text).toBe('The state is valid. Its 2 expectations hold. It was evaluated with rules.axioms.');
             const invalid = await runTool('tonto_evaluate', { source: expecting(wrong, 'expect violation of twoPeople') }, host);
             expect(invalid.text).toMatch(/^The state is invalid, as it expects to be\. It was evaluated with rules\.axioms\.\n\nExpected:\nrules\.axioms:4:5 {2}information {2}invariant-violated\n/);
             expect(invalid.data).toMatchObject({ valid: false, asExpected: true, diagnostics: [] });

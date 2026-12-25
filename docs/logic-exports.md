@@ -48,6 +48,10 @@ specializations, generalization sets, multiplicities, subsetting and
 redefinition, acyclic parthood and constitution, and the grounds of derived
 relations and historical roles.
 
+A [conjecture](relational-extension.md#2102-conjectures) is resolved like an
+invariant and kept apart from everything else. Each format asks about it and
+none assumes it.
+
 What a state says of a defined type or relation is a claim. It is never used
 as evidence for itself (instances-extension.md, 2.9).
 
@@ -85,6 +89,10 @@ everything. Each defined type, relation and attribute is printed as well, and
 | `#e` | `count`, over a relation that lists each value once. |
 | `parent+` | A recursive relation, `reaches_parent`. No other rule is recursive, since a circular definition is refused before. |
 
+If the axioms have conjectures, `refuted` lists each one that the facts refute,
+with the counterexample. It is empty while `violation` has anything but a failed
+expectation, since facts that break an axiom are no counterexample.
+
 An ontology without a state gives the same program with the individuals of the
 axioms only. Append facts to it, or load them with `.input` directives.
 
@@ -111,8 +119,11 @@ look for one:
 - `run example` finds a situation in which every condition holds.
 - `run Customer_possible` finds one that has a customer. Where there is none,
   the axioms and declarations exclude customers, or the scope is too small.
+- `check oneBikeEach_follows` looks for a counterexample to the conjecture
+  `oneBikeEach`. A conjecture without a name is `conjecture_1`, by its place
+  among them, with its formula in a comment.
 
-To test something that should follow from the axioms, add a command such as
+To test something else that should follow from the axioms, add a command such as
 
 ```alloy
 check { valid implies all p: Purchase | p.buyer in Customer } for 4 but 8 Thing, exactly 8 Number
@@ -123,7 +134,8 @@ axioms admit. Finding none is evidence within that scope and no proof.
 
 **A state** becomes a model with one instance, which has the facts of the state.
 `check everything_holds` tests it, and one command for each condition tells
-which of them fails. `run state` shows it. With `--query`, the functions
+which of them fails. For a conjecture, `check oneBikeEach_holds` finds the state
+if it is a counterexample. `run state` shows it. With `--query`, the functions
 `answer_1`, `answer_2` and so on hold the answers, and the evaluator of the
 window prints them.
 
@@ -183,25 +195,31 @@ eprover --auto -s question.p
 **An ontology** becomes axioms: what its declarations say, its definitions and
 its conditions. Nothing else is assumed. An individual that the axioms do not
 name can exist, and what is not said of one is unknown. A query that is true or
-false becomes the conjecture, and `Theorem` as an answer means that it holds in
-every state. One can also add a conjecture to the file:
+false becomes the goal, and `Theorem` as an answer means that it holds in
+every state. Without such a query the goal is that all conjectures of the axioms
+hold. Each has a name in the file, as in `oneBikeEach <=> …`, so if there is
+no proof, replace the goal by one name at a time to see which of them
+follow. `CounterSatisfiable` means that one does not. One can also write a
+goal by hand:
 
 ```tptp
 tff(goal, conjecture, ! [X: thing]: (customer(X) => person(X))).
 ```
 
-Without a conjecture a prover looks for a contradiction. `Unsatisfiable` means
+Without a goal a prover looks for a contradiction, so leave the last line out to
+ask for one. From axioms that contradict each other every conjecture follows. `Unsatisfiable` means
 that no state satisfies the axioms. To find out whether there can be a customer,
 ask for a proof that there is none, `! [X: thing]: ~ customer(X)`.
 
 **A state** determines everything: each type, relation and attribute has
 exactly the extension that the state gives it. Each condition has a name, as
-in `grownUp <=> …`, and the conjecture is that all of them hold. For a state
+in `grownUp <=> …`, and the goal is that all of them hold. A conjecture
+of the axioms has a name there too, and is not in the goal. For a state
 that violates one, a prover finds no proof, and most often runs until its time
-limit. Replace the conjecture by one of the names, or by its negation, to see
+limit. Replace the goal by one of the names, or by its negation, to see
 which. `tonto evaluate` says it at once. With `--query`, the predicates
 `answer_1`, `answer_2` and so on hold of the answers, and queries that are true
-or false replace the conjecture.
+or false replace the goal.
 
 | In the ontology and its axioms | In the problem |
 |---|---|

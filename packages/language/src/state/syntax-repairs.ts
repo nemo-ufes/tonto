@@ -1,4 +1,4 @@
-import { statements, type Format, type Statement } from './recovery.js';
+import { conditions, statements, type Format, type Statement } from './recovery.js';
 import { nearest, onPage, repair, type Page } from './repairs.js';
 import { comparisons, connectives, isName, navigation, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
@@ -26,7 +26,7 @@ const foreign: ReadonlyArray<readonly [written: string, ...meant: string[]]> = [
 const quantified: Readonly<Record<string, string>> = { forall: 'all', every: 'all', each: 'all', exists: 'some', any: 'some' };
 
 const keywords: Readonly<Record<Format, readonly string[]>> = {
-    axioms: ['axioms', 'of', 'invariant', 'context', 'let', 'individual', 'instanceOf', 'unique', 'disjoint', 'acyclic', 'self', 'true', 'false',
+    axioms: ['axioms', 'of', ...conditions, 'context', 'let', 'individual', 'instanceOf', 'unique', 'disjoint', 'acyclic', 'self', 'true', 'false',
         ...connectives, ...quantifiers, 'in', 'subsets'],
     state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', 'self', 'true', 'false', ...connectives, ...quantifiers, 'in', 'subsets']
 };
@@ -109,8 +109,8 @@ function* foreignOperators(text: string, tokens: readonly Token[], { suspects }:
 function* advised(text: string, format: Format, tokens: readonly Token[], i: number): Generator<Attempt> {
     const word = (j: number) => tokens[j]?.text ?? '', end = (j: number) => tokens[j].offset + tokens[j].text.length;
     if (format === 'state') {
-        const from = word(i) === 'invariant' ? i : i - 1, colon = word(from + 1) === ':' ? from + 1 : from + 2;
-        if (word(from) === 'invariant' && word(colon) === ':') yield { title: 'Write "expect: …"', changes: [{ from: tokens[from].offset, to: end(colon), text: 'expect:' }] };
+        const from = conditions.includes(word(i)) ? i : i - 1, colon = word(from + 1) === ':' ? from + 1 : from + 2;
+        if (conditions.includes(word(from)) && word(colon) === ':') yield { title: 'Write "expect: …"', changes: [{ from: tokens[from].offset, to: end(colon), text: 'expect:' }] };
     }
     // `worksFor(x: Person, y: Company) iff …`
     if (format === 'axioms' && word(i) === ':' && isName(word(i - 1))) {

@@ -126,7 +126,7 @@ export interface Domain {
 
 export interface Definition {
     at: Location;
-    kind: 'type' | 'attribute' | 'invariant' | 'relation';
+    kind: 'type' | 'attribute' | 'invariant' | 'conjecture' | 'relation';
     owner?: string;
     name: string;
     unnamed?: boolean;
@@ -147,7 +147,7 @@ export interface Constraint {
     members: Name[];
 }
 
-/** What `expect violation of` lists: the name of an invariant, or the code of a rule. */
+/** What `expect violation of` lists: the name of an invariant or a conjecture, or the code of a rule. */
 export interface Violation { at: Location; name?: string; code?: string }
 
 /** What to say of a `+` or `*` that repeats a step where another operand follows. */

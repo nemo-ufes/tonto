@@ -1,5 +1,5 @@
 import type { Inferred } from '../state/insight.js';
-import { statements } from '../state/recovery.js';
+import { conditions, statements } from '../state/recovery.js';
 import type { Token } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
@@ -56,11 +56,12 @@ const headers: Record<string, string> = {
     state: 'One situation to try the axioms on. What neither its facts nor the definitions give is not the case.',
     context: 'What follows in braces is about each instance of this type, `self`, whose members need no `self.` before them.',
     invariant: 'A condition that has to hold in every state, and within a context for every instance of its type.',
+    conjecture: 'A condition that should follow from the axioms. It adds nothing to them, and a state that satisfies them but not this one refutes it.',
     let: 'A name for an expression, to use it in others. It adds nothing to the ontology.',
     instanceOf: 'The types that it instantiates. Definitions can give it further ones.',
     specializes: 'The supertypes of a type that belongs to this state alone.',
     expect: 'What this state is an example of. Every check of it evaluates the state and says whether that is so.',
-    violation: 'The state is meant to break this. Any other violation is still an error.'
+    violation: 'The state is meant to break this, or to refute it if it is a conjecture. Any other violation is still an error.'
 };
 
 const before = (tokens: readonly Token[], i: number) => tokens[i - 1]?.text ?? '';
@@ -101,7 +102,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
         if ([')', '}', ']'].includes(text)) depth--;
         return !depth && ['=', 'iff'].includes(text);
     });
-    const isFormula = ['invariant', 'expect', 'let', ...Object.keys(constraints)].includes(head);
+    const isFormula = [...conditions, 'expect', 'let', ...Object.keys(constraints)].includes(head);
     // Nothing in a fact is an expression.
     if (!isFormula && (format === 'state' || (block ? tokens[block.from].text === 'individual' : tokens[sign]?.text !== 'iff'))) {
         return { '=': 'These are all the values.', in: 'This is one of the values. There can be others.', no: 'There is no value.' }[text];

@@ -2,12 +2,12 @@ import type { Kind } from './expressions.js';
 import { and, compare, not, or, some, walk, free, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Slot } from './schema.js';
 import { contentOf, Symbols, Untranslatable, type Omission, type Translation } from './symbols.js';
-import { kindsOf, sortedThings, type Rule, type Theory } from './theory.js';
+import { kindsOf, sortedThings, type Axiom, type Rule, type Theory } from './theory.js';
 
 const reserved = ['abs', 'and', 'as', 'autoinc', 'band', 'bnot', 'bor', 'brie', 'btree', 'bshl', 'bshr', 'bxor', 'cat', 'choice', 'comp', 'contains', 'count', 'decl', 'eqrel', 'false',
     'float', 'functor', 'include', 'inline', 'input', 'itof', 'itou', 'land', 'limitsize', 'lnot', 'lor', 'lxor', 'magic', 'match', 'max', 'mean', 'min', 'nil', 'number', 'ord', 'output',
     'overridable', 'override', 'plan', 'pragma', 'printsize', 'range', 'recursive_iteration_cnt', 'stateful', 'strlen', 'substr', 'sum', 'symbol', 'to_float', 'to_number', 'to_string',
-    'to_unsigned', 'true', 'type', 'unsigned', 'utof', 'utoi', 'violation', 'answer'];
+    'to_unsigned', 'true', 'type', 'unsigned', 'utof', 'utoi', 'violation', 'refuted', 'answer'];
 
 /** A condition in the body of a rule. Its variables get their names once the rule is complete. */
 interface Literal { pieces: readonly (string | Variable)[]; binds: readonly Variable[]; needs: readonly Variable[] }
@@ -73,7 +73,7 @@ class Datalog {
         const isWhole = (text: string) => /^-?\d{1,9}$/.test(text);
         if (given.links.some(({ slot, values }) => slot.kind === 'number' && !values.every(isWhole))) return false;
         if (this.schema.slots.some(s => s.kind === 'number' && !s.relation && [...s.data.values()].some(vs => ![...vs].every(isWhole)))) return false;
-        const formulas = [...this.theory.rules, ...this.theory.checks, ...this.theory.expectations, ...this.theory.queries].map(part => part.condition);
+        const formulas = [...this.theory.rules, ...this.theory.checks, ...this.theory.expectations, ...this.theory.conjectures, ...this.theory.queries].map(part => part.condition);
         for (const f of formulas) for (const part of walk(f)) {
             if (part.op === 'arithmetic' && part.operator === '/' || part.op === 'value' && part.kind === 'number' && !isWhole(part.text)) return false;
         }
@@ -427,16 +427,8 @@ class Datalog {
     }
 
     private checks(omitted: Omission[]): string[] {
-        const result: string[] = [];
-        for (const { code, name, at, variables, domain, condition } of [...this.theory.checks, ...this.theory.expectations]) {
-            try {
-                const head = [`violation(${this.quoted(code)}, ${this.quoted(name)}, `, ...this.witness(...variables.map((v): [Variable, Kind] => [v, v.kind])), ')'];
-                for (const body of this.bodies([domain, not(condition)], [])) result.push(this.written(head, body));
-            } catch (error) {
-                if (!(error instanceof Untranslatable)) throw error;
-                omitted.push({ at, name, reason: error.message });
-            }
-        }
+        const { checks, expectations } = this.theory;
+        const result = this.exceptions([...checks, ...expectations], ({ code, name }) => `violation(${this.quoted(code)}, ${this.quoted(name)}, `, omitted);
         // Everything has one ultimate sortal, which says what it is.
         const kind = this.helper('kinds', 'has_kind', 'x: symbol, t: symbol', name => this.theory.kinds.map(t => `${name}(x, ${this.quoted(t)}) :- ${this.relation(t)}(x).`));
         result.push(`violation("invalid-ultimate-sortal", "two ultimate sortals", x) :- ${kind}(x, t), ${kind}(x, u), t != u.`);
@@ -446,6 +438,31 @@ class Datalog {
             result.push(`violation("invalid-ultimate-sortal", "no ultimate sortal", x) :- ${individual}(x), !${kind}(x, _).`);
         }
         return result;
+    }
+
+    /** A rule for each way in which one of some conditions can fail, whose head begins as given and ends with the counterexample. */
+    private exceptions(axioms: readonly Axiom[], begin: (axiom: Axiom) => string, omitted: Omission[], given: readonly Literal[] = []): string[] {
+        const result: string[] = [];
+        for (const axiom of axioms) {
+            const { name, at, variables, domain, condition } = axiom;
+            try {
+                const head = [begin(axiom), ...this.witness(...variables.map((v): [Variable, Kind] => [v, v.kind])), ')'];
+                for (const body of this.bodies([domain, not(condition)], [])) result.push(this.written(head, [...body, ...given]));
+            } catch (error) {
+                if (!(error instanceof Untranslatable)) throw error;
+                omitted.push({ at, name, reason: error.message });
+            }
+        }
+        return result;
+    }
+
+    /** What breaks an axiom is no counterexample to what follows from them. */
+    private refutations(omitted: Omission[]): string[] {
+        const { conjectures } = this.theory;
+        if (!conjectures.length) return [];
+        const broken = this.helper('broken', 'broken', 'rule: symbol', name => [`${name}(r) :- violation(r, _, _), r != "expectation-failed".`]);
+        this.declared.set('refuted', 'conjecture: symbol, witness: symbol');
+        return this.exceptions(conjectures, ({ name }) => `refuted(${this.quoted(name)}, `, omitted, [{ pieces: [`!${broken}(_)`], binds: [], needs: [] }]);
     }
 
     private answers(omitted: Omission[]): string[] {
@@ -467,6 +484,7 @@ class Datalog {
         const omitted: Omission[] = [];
         const definitions = this.definitions(omitted), consequences = this.consequences();
         const facts = this.facts(), claims = this.claims(), checks = this.checks(omitted), answers = this.answers(omitted);
+        const refuted = this.refutations(omitted);
         const outputs = [...this.rules.values()].filter(r => !this.missing.has(this.keyOf(r.head))).map(r => `.output ${this.relation(r.head)}`);
         const section = (heading: string, lines: readonly string[]) => lines.length ? [`// ${heading}`, ...lines, ''] : [];
         const declarations = [...this.declared].map(([name, columns]) => `.decl ${name}(${columns})`);
@@ -477,8 +495,9 @@ class Datalog {
             ...section('Conditions that the rules use.', this.helpers),
             ...section('Facts.', facts),
             ...section('What is wrong. No other rule reads it.', [...claims, ...checks]),
+            ...section('Conjectures that the facts refute. Only facts without a violation do.', refuted),
             ...section('Answers.', answers),
-            '.output violation', ...outputs, ''].join('\n');
+            '.output violation', ...this.theory.conjectures.length ? ['.output refuted'] : [], ...outputs, ''].join('\n');
         return { text, omitted, ...this.numeral === 'float' && {
             approximated: { what: 'numbers' as const, where: 'Soufflé calculates decimals in binary floating point, so a program can find a difference where 0.1 + 0.2 is compared with 0.3, or miss one between long decimals. "tonto evaluate" calculates them exactly.' } } };
     }

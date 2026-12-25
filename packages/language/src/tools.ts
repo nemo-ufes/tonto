@@ -252,7 +252,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         progress: 'Evaluating the state…',
         description: host => 'Use to test axioms on an example, or to ask what holds in one. Evaluates one .state with the axioms that '
             + 'its ontology and its imports declare. Returns what the state violates, with the instances and values involved, or that it '
-            + 'is valid, and a result for each query. tonto_validate checks only names, syntax and types, and evaluates only states with expectations.'
+            + 'is valid, which conjectures it refutes, and a result for each query. tonto_validate checks only names, syntax and types, and evaluates only states with expectations or conjectures to refute.'
             + (host.filesByDefault ? ' With neither source nor path, it is about the active state.' : ''),
         input: {
             type: 'object',
@@ -283,7 +283,7 @@ export const TOOLS: readonly ToolDefinition[] = [
             const errors = diagnostics.filter(one => one.severity === 'error').length;
             const verdict = errors ? `${errors} error${errors === 1 ? '' : 's'}${queries.length ? ', so no query is answered' : ''}.`
                 : (expected.length ? 'The state is invalid, as it expects to be. ' : 'The state is valid. ')
-                    + (tested ? `${tested === 1 ? 'The formula' : `The ${tested} formulas`} that it expects ${tested === 1 ? 'holds' : 'hold'}. ` : '')
+                    + (tested ? tested === 1 ? 'Its expectation holds. ' : `Its ${tested} expectations hold. ` : '')
                     + 'It was evaluated ' + (axioms.length ? `with ${axioms.map(one => host.display(one)).join(', ')}.`
                     : `without axioms${files ? '' : ', since its ontology lists none'}.`);
             return {

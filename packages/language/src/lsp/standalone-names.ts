@@ -9,7 +9,7 @@ import { link, linkedVocabulary, type Vocabulary } from '../state/link.js';
 import { Insight, relocated } from '../state/insight.js';
 import type { NamedPlace, Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
-import { statements } from '../state/recovery.js';
+import { conditions, statements } from '../state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from '../state/selection.js';
 import { identifier, StateError, type StateDiagnostic } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
@@ -227,7 +227,7 @@ export function tokenAt({ source, text }: AxiomDocument, place: Place): { tokens
 /** What a name is that a document of axioms or a state declares. */
 export function kindOf(document: AxiomDocument, place: Place): string {
     const { tokens, index } = tokenAt(document, place), before = tokens[index - 1]?.text ?? '';
-    return ['let', 'individual', 'invariant', 'axioms', 'state'].includes(before) || Object.hasOwn(STEREOTYPES, before) ? before : 'variable';
+    return ['let', 'individual', ...conditions, 'axioms', 'state'].includes(before) || Object.hasOwn(STEREOTYPES, before) ? before : 'variable';
 }
 
 /** The name that would be renamed, or why it cannot be. */
@@ -282,7 +282,7 @@ export async function standaloneRename(shared: LangiumSharedServices, request: S
 function unreadable(found: Reading[], documents: AxiomDocument[], text: string, targets: Place[]): string[] {
     const [local] = targets.filter(t => !isStructural(t)), document = local && documents.find(d => d.source === local.source);
     // A variable is visible only within the statement that binds it.
-    const isBound = document && ['variable', 'invariant', 'axioms', 'state'].includes(kindOf(document, local));
+    const isBound = document && ['variable', ...conditions, 'axioms', 'state'].includes(kindOf(document, local));
     const places = found.filter(r => r.diagnostics.length && targets.some(t => covers(r, t))).flatMap(reading => {
         const known = new Set(reading.names.map(key));
         return own(reading).flatMap(d => {

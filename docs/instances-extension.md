@@ -924,10 +924,19 @@ state S2 of fleet {
 - A mistake in reading an axiom or a state is no violation, so
   `"syntax-error"` cannot be expected.
 
-A tool that only checks documents evaluates a state if it expects something,
-and no other state. An unexpected violation can lie at an
+A state can also be a counterexample to a
+[conjecture](relational-extension.md#2102-conjectures). Name the conjecture
+in the same place, as in `expect violation of oneBikeEach`. The state is valid
+then, and has to be, since only a state that satisfies the axioms shows that
+something does not follow from them. If it violates an axiom, report
+`expectation-not-tested`. If the conjecture holds in it, report
+`expected-violation-absent`.
+
+A tool that only checks documents evaluates a state if it expects something.
+An unexpected violation can lie at an
 invariant that many states share, so such a tool reports it at the name of
-the state.
+the state. If the axioms have conjectures, it evaluates every other state too,
+and reports only that it refutes one.
 
 ## 6. Acceptance cases
 
@@ -1100,5 +1109,5 @@ pairs unchanged.
 - **Concrete syntax and tooling.** Settle discovery
   and how to associate several documents with a state separately.
 - **Expectations.** An [expected violation](#51-what-a-state-expects) names
-  an invariant and not the instance that breaks it. A state cannot yet say that a formula has no value, or expect
+  an invariant or a conjecture and not the instance that breaks it. A state cannot yet say that a formula has no value, or expect
   something at one position of a history.

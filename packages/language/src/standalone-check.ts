@@ -27,8 +27,9 @@ export function standaloneFormat(text: string): Format | undefined {
 /**
  * Check documents of axioms and states by their URIs, as an editor does while
  * they are open. Axioms that are listed together are read together, whichever
- * of them is asked about. A state is evaluated only if it says what it
- * expects, since one that breaks an invariant can be the point of an example.
+ * of them is asked about. What a state violates is reported only if it says
+ * what it expects, since one that breaks an invariant can be the point of an
+ * example. Whether it refutes a conjecture is reported of any state.
  */
 export async function checkStandaloneDocuments(shared: LangiumSharedServices, sources: readonly string[], selections: AxiomSelections,
     read: (source: string) => string): Promise<{ findings: StandaloneFinding[]; texts: Map<string, string> }> {
@@ -55,7 +56,7 @@ export interface StandaloneAnswer {
     answers: StateResult['answers'];
     /** The violations that a state says it is an example of. */
     expected: StandaloneFinding[];
-    /** How many formulas a state expects to hold, once each of them does. */
+    /** How many formulas a state expects to hold and conjectures to be refuted, once each of them is. */
     tested: number;
     /** The axioms that were read because an imported ontology has them. */
     imported: string[];

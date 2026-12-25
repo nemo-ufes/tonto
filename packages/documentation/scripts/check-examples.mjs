@@ -22,14 +22,15 @@
  *
  * A block of ```axioms or ```state takes the same words, and is part of the
  * workspace of its group. Each state is evaluated too, with the axioms that
- * the ontology declares: "invalid" on a state says that it breaks one.
+ * the ontology declares: "invalid" on a state says that it breaks one, and
+ * "warns" that something else is said of it, such as a conjecture it refutes.
  * What the page shows of an evaluation is compared with what it gives:
  *
  *   ```json group=shop file=tonto.json
  *                               a file of the workspace, written as it is
  *   ```text group=shop evaluates=monday.state
  *                               each line is "<query> = <result>", or an error
- *                               as `tonto evaluate` prints it
+ *                               or a warning as `tonto evaluate` prints it
  *
  * A block with no `ontology` or `package` header is read as the body of a
  * one-file ontology, so a page can show three lines without the ceremony.
@@ -80,13 +81,14 @@ function blocks(text) {
 async function evaluation(session, folder, { meta }, results) {
     const state = meta.file ?? FILES.state;
     const shown = results.filter(one => one.meta.evaluates === state).flatMap(one => one.source.split('\n').filter(Boolean));
-    const [errors, answers] = [shown.filter(line => /^\S+:\d+:\d+ \[/.test(line)), shown.filter(line => !/^\S+:\d+:\d+ \[/.test(line))];
+    const isFinding = line => /^\S+:\d+:\d+ (warning )?\[/.test(line), [findings, answers] = [shown.filter(isFinding), shown.filter(line => !isFinding(line))];
     const { diagnostics, answers: given } = await session.evaluateState({ file: join(folder, state), queries: answers.map(line => line.slice(0, line.lastIndexOf(' = '))) });
-    const found = diagnostics.filter(one => one.severity === 'error')
-        .map(one => `${isAbsolute(one.file) ? relative(folder, one.file) : one.file}:${one.line}:${one.column} [${one.code}] ${one.message}`);
+    const said = (severity, word) => diagnostics.filter(one => one.severity === severity)
+        .map(one => `${isAbsolute(one.file) ? relative(folder, one.file) : one.file}:${one.line}:${one.column} ${word}[${one.code}] ${one.message}`);
+    const found = said('error', ''), all = [...found, ...said('warning', 'warning ')];
     if (meta.invalid ? !found.length : found.length) return meta.invalid ? 'is marked invalid, but the state is valid' : `is not a valid state\n    ${found.join('\n    ')}`;
-    const missing = [...errors.filter(line => !found.includes(line)), ...answers.filter(line => !given.some(one => `${one.query} = ${one.result}` === line))];
-    if (missing.length) return `is shown with results it does not have\n    ${missing.join('\n    ')}\n  but gives\n    ${[...found, ...given.map(one => `${one.query} = ${one.result}`)].join('\n    ')}`;
+    const missing = [...findings.filter(line => !all.includes(line)), ...answers.filter(line => !given.some(one => `${one.query} = ${one.result}` === line))];
+    if (missing.length) return `is shown with results it does not have\n    ${missing.join('\n    ')}\n  but gives\n    ${[...all, ...given.map(one => `${one.query} = ${one.result}`)].join('\n    ')}`;
 }
 
 const HEADER = /^\s*(ontology|package)\s/m;
@@ -132,7 +134,8 @@ for (const page of (await pages(content)).sort()) {
             }
             const reported = await session.validateFiles(files);
             const errors = reported.filter(item => item.severity === 'error');
-            const warnings = reported.filter(item => item.severity !== 'error');
+            const isMeant = item => written.some(one => one.language === 'state' && one.meta.warns && join(folder, one.meta.file ?? FILES.state) === item.file);
+            const warnings = reported.filter(item => item.severity !== 'error' && !isMeant(item));
             const first = group[0];
             const where = `${name}:${first.line}`;
             const describe = items => items.map(item => `    ${relative(folder, item.file)}:${item.line} ${item.code}: ${item.message}`).join('\n');

@@ -80,7 +80,7 @@ have in any state.
 | A path | Its type, the number of values that the [whole path can have](relational-extension.md#841-multiplicities-implied-by-definitions), as in `self.loans.books: Book [0..*]`, and which step can leave it without any. After a test such as `some dueOn and`, `dueOn` is `[1]`. |
 | A variable or `self` | The inferred type and what binds it. Where a test narrows the type, both types. |
 | A `let` | Its parameters, its result and its text. |
-| A type, an attribute or an end | Its declaration and documentation, and the axioms that define or constrain it, with links to them. A type also has the invariants of its supertypes. |
+| A type, an attribute or an end | Its declaration and documentation, and the axioms that define or constrain it, with links to them. A type also has the invariants and conjectures of its supertypes. |
 | A keyword or a sign | What it says, above all where a value is missing. |
 | A name in a state | What the state and its axioms give: the instances of a type, the types of an individual, and values that come from a definition or from the other end of a link. In a formula after `expect:`, the result of each part. |
 
@@ -118,7 +118,7 @@ is offered by completion in the others and in the states. Each file keeps
 its own `let` bindings.
 In `fleet.tonto`, hover on `serial` now also shows `unique serial`, with a
 link to its line. A type has the axiom that defines it and links to its
-invariants, with those that it inherits listed by supertype. An association
+invariants and conjectures, with those that it inherits listed by supertype. An association
 has what is said of either end. Unsaved changes count. The axioms are those
 that the ontology lists and those that its imports bring along. They are
 left out while the ontology has an error.
@@ -176,6 +176,11 @@ as in `expect: #Bicycle.instances = 2` or `expect violation of numbered`. The
 editor evaluates such a state while you type, and every check above does too.
 A violation that the state does not expect is reported at its name, since many
 states can break the same invariant.
+
+If the axioms have a [conjecture](relational-extension.md#2102-conjectures), any
+state can refute it. The editor and every check above look for that in each state, and
+report `conjecture-refuted` at the name of a valid one that does. The quick fix
+adds `expect violation of` with the name of the conjecture.
 
 ```sh
 npx tonto check .

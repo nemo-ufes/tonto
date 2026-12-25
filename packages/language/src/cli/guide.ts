@@ -544,6 +544,13 @@ An axiom has one of four forms:
   \`invariant: all p: Purchase | p.units > 0\`. In a context, \`unique a, b\`,
   \`disjoint a, b\` and \`acyclic e\` abbreviate common invariants.
 
+A \`conjecture\` is written like an invariant and is no axiom. It says what you
+believe follows from the axioms, as in
+\`conjecture oneBuyer: all p: Product | #p.purchases.buyer <= 1\`, and it constrains
+nothing. A valid state in which it is false refutes it: \`conjecture-refuted\`,
+a warning, says so at each check. Use one to find out whether an invariant is
+needed, and not to impose anything.
+
 Define each element at most once. Axioms and states reach only what has a
 name, so name the ends, as in \`(const buyer)\`. In a context, a bare name such
 as \`units\` is read from \`self\`, the instance in question. A path gives a set,
@@ -589,13 +596,16 @@ A state can say what it should give, and \`tonto check\` then evaluates it too.
 \`expect: F\` takes a formula that has to hold in it. A state that should not
 satisfy the axioms says which one it breaks, \`expect violation of soldSomething\`,
 or gives the code of a rule, \`expect violation of "multiplicity-violated"\`. That
-violation is then no error, and any other still is.
+violation is then no error, and any other still is. After the name of a
+conjecture, it says that this valid state refutes it.
 
 \`tonto datalog sales.tonto\` writes an ontology with its axioms as a program for
 the Datalog engine Soufflé, and \`tonto datalog monday.state\` one with the facts
 of a state. \`tonto alloy\` writes a model for the Alloy Analyzer, which looks for
 situations that the axioms admit. \`tonto tptp sales.tonto --query=F\` writes
-axioms for a theorem prover, which shows whether F holds in every state. For MCP
+axioms for a theorem prover, which shows whether F holds in every state. Without
+a query the prover is asked for the conjectures, and Alloy looks for a
+counterexample to each. For MCP
 these are \`tonto_translate\`. \`tonto gufo\` and \`tonto owl\` read the axioms
 too. A definition becomes part of the ontology where OWL can state
 it, and with \`--snapshot\` the SHACL shapes check a graph against every axiom.

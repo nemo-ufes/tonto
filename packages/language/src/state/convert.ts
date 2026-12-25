@@ -2,6 +2,7 @@ import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { chainApart, change, defaultApart, nearest, onPage, repair, withoutParameter } from './repairs.js';
+import { conditions } from './recovery.js';
 import { attached, attempt, emptyInput, fail, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
     type Location, type Name, type Observer, type Parameter, type Violation } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
@@ -12,7 +13,7 @@ const examples = { date: 'a date such as "2026-02-28"', time: 'a time such as "1
 const { findNodeForKeyword, findNodeForProperty, findNodesForProperty } = GrammarUtils;
 
 /** A relation with one of these names is defined under its source. A reader would otherwise take the head for something else. */
-const beginAxioms = ['invariant', 'context', 'let', 'individual'];
+const beginAxioms = [...conditions, 'context', 'let', 'individual'];
 
 /** One segment of a dotted name, or the segments that name a declaration of a package or an import. */
 interface Segment { text: string; qualifier: CstNode[]; node: CstNode }
@@ -269,9 +270,9 @@ export class Converter {
         return tokens.map(({ text, offset }, i) => (i && tokens[i - 1].end < offset ? ' ' : '') + text).join('');
     }
 
-    private invariant(node: ast.Invariant, owner?: string): void {
-        const start = this.at(node.$cstNode), at = node.name ? { ...start, written: { qualifier: [], parts: [this.name(node)] } } : start;
-        this.define({ at, kind: 'invariant', owner, unnamed: !node.name, name: node.name ?? `Invariant "${this.written(node.formula)}"`,
+    private proposition(node: ast.Invariant | ast.Conjecture, owner?: string): void {
+        const kind = ast.isInvariant(node) ? 'invariant' : 'conjecture', start = this.at(node.$cstNode), at = node.name ? { ...start, written: { qualifier: [], parts: [this.name(node)] } } : start;
+        this.define({ at, kind, owner, unnamed: !node.name, name: node.name ?? `${kind === 'invariant' ? 'Invariant' : 'Conjecture'} "${this.written(node.formula)}"`,
             body: this.expression(node.formula) });
     }
 
@@ -301,13 +302,13 @@ export class Converter {
     }
 
     private contextItem(item: ast.ContextItem, owner: string): void {
-        if (ast.isInvariant(item)) this.invariant(item, owner);
+        if (ast.isInvariant(item) || ast.isConjecture(item)) this.proposition(item, owner);
         else if (ast.isConstraint(item)) this.constraint(item, owner);
         else if (ast.isAuxiliary(item)) this.helpers.block!.auxiliaries.push(this.auxiliary(item));
         else {
             const at = this.at(item.$cstNode);
-            if (item.member === 'invariant') {
-                fail(at, 'syntax-error', `"invariant" begins an invariant here. Define the association by a predicate, as in "${owner}.r(x, y) iff …".`);
+            if (conditions.includes(item.member)) {
+                fail(at, 'syntax-error', `"${item.member}" begins ${item.member === 'invariant' ? 'an invariant' : 'a conjecture'} here. Define the association by a predicate, as in "${owner}.r(x, y) iff …".`);
             }
             this.define({ at, kind: 'attribute', owner, name: item.member, body: this.expression(item.value) });
         }
@@ -409,7 +410,7 @@ export class Converter {
             const { predicate, arguments: [argument] } = statement.head, name = this.dotted(predicate);
             fail(name, 'syntax-error', 'An attribute equation needs the context of the class that declares it. ' +
                 `Write "context … { ${name.text} = … }"${instead(this.participant(argument))}.`);
-        } else if (ast.isInvariant(statement)) this.invariant(statement);
+        } else if (ast.isInvariant(statement) || ast.isConjecture(statement)) this.proposition(statement);
         else if (ast.isContext(statement)) this.context(statement);
         else if (ast.isAuxiliary(statement)) this.helpers.document.push(this.auxiliary(statement));
         else if (ast.isConstraint(statement)) {

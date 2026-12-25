@@ -5,7 +5,7 @@ import type { Axiomatization, Query, StateDescription } from '../generated-axiom
 import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-messages.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { Converter, needsContext } from './convert.js';
-import { declaredIn, statements, suspects, type Statement } from './recovery.js';
+import { conditions, declaredIn, statements, suspects, type Statement } from './recovery.js';
 import { nearest, Page } from './repairs.js';
 import { syntaxRepairs } from './syntax-repairs.js';
 import { attached, attempt, comparisons, connectives, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Location, type Observer, type Remedy, type Token } from './syntax.js';
@@ -82,7 +82,7 @@ function operand(tokens: IToken[], before: number): number {
 }
 
 const factsOnly = 'A state gives facts. Write definitions and invariants in a document of axioms.';
-const expected = 'A state gives facts. Write an invariant in a document of axioms, or "expect: …" for what holds in this state.';
+const expected = (kind: string) => `A state gives facts. Write ${kind === 'invariant' ? 'an invariant' : 'a conjecture'} in a document of axioms, or "expect: …" for what holds in this state.`;
 const computesNothing = (operator: string) => `A fact gives values with "=" or "in", and computes nothing, so "${operator}" has no place here.`;
 
 /** What to say of a character that no token of the language begins with. */
@@ -164,7 +164,7 @@ function withoutKeyword(format: Format, tokens: IToken[], i: number): Advice | u
         if (!isType && keyword.image !== 'individual' || !isName(name.image) || tokens[at - 3]?.image === '.') continue;
         // Another statement can follow, even on the same line.
         if (!isName(other?.image) || other.startLine !== name.startLine || Object.hasOwn(STEREOTYPES, other.image) ||
-            ['instanceOf', 'specializes', 'of', 'individual', 'context', 'invariant', 'let'].includes(other.image) ||
+            ['instanceOf', 'specializes', 'of', 'individual', 'context', ...conditions, 'let'].includes(other.image) ||
             ['.', '=', '(', 'in', 'iff'].includes(tokens[at + 1]?.image)) continue;
         const [word] = nearest(other.image, [isType ? 'specializes' : 'instanceOf']);
         if (word) return { at, message: `Write "${word}" here, and not "${other.image}".` };
@@ -179,7 +179,7 @@ function inExpectation(tokens: IToken[], i: number): Advice | undefined {
     const [previous, before, first] = [1, 2, 3].map(n => tokens[i - n]?.image);
     if (previous === 'expect') return { at: i, message: 'Write "expect: some Ana.loans" for a formula that holds in this state, or "expect violation of …" for what it violates.' };
     return previous === 'violation' && before === 'expect' && first !== '.'
-        ? { at: i, message: 'Write "expect violation of …", with the names of invariants.' } : undefined;
+        ? { at: i, message: 'Write "expect violation of …", with the names of invariants or conjectures.' } : undefined;
 }
 
 /** Within an expression of any of the formats, or a value of a fact. */
@@ -216,8 +216,8 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0): Adv
     const top = brackets.length === (format === 'state' ? 1 : 0);
     const unclassified = format === 'query' ? undefined : withoutKeyword(format, tokens, i);
     if (unclassified) return unclassified;
-    if (format === 'state' && (word === 'iff' || top && ['invariant', 'context', 'let'].includes(previous!))) {
-        return { at: word === 'iff' ? i : i - 1, message: previous === 'invariant' ? expected : factsOnly };
+    if (format === 'state' && (word === 'iff' || top && [...conditions, 'context', 'let'].includes(previous!))) {
+        return { at: word === 'iff' ? i : i - 1, message: conditions.includes(previous!) ? expected(previous!) : factsOnly };
     }
     const introduced = format === 'state' ? inExpectation(tokens, i) : undefined;
     if (introduced) return introduced;

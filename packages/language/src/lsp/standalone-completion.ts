@@ -5,7 +5,7 @@ import { VIOLATIONS } from '../state/expectations.js';
 import { importedAxioms, importedNames, qualificationsOf, readImported, type ImportedAxioms } from '../state/imports.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
 import { parseInput, tokenize, type Token } from '../state/parse.js';
-import { statements } from '../state/recovery.js';
+import { conditions, statements } from '../state/recovery.js';
 import { identifier, isName, StateError, type Input, type Name } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
@@ -31,8 +31,8 @@ const fitting: Record<Role, SymbolKind[]> = {
 };
 
 /**
- * Blanks in place of the other invariants, which say nothing of the names at
- * the cursor and take time to read. The facts stay: a link can show which role
+ * Blanks in place of the other invariants and conjectures, which say nothing of
+ * the names at the cursor and take time to read. The facts stay: a link can show which role
  * an individual plays.
  */
 function relevantTo(source: string, text: string, offset: number): string {
@@ -42,7 +42,7 @@ function relevantTo(source: string, text: string, offset: number): string {
     let left = '', done = 0;
     for (const statement of found) {
         const [first, last] = [tokens[statement.from], tokens[statement.end - 1]], after = last.offset + last.text.length;
-        if (first.text !== 'invariant' || statement === current) continue;
+        if (!conditions.includes(first.text) || statement === current) continue;
         left += text.slice(done, first.offset) + text.slice(first.offset, after).replace(/[^\r\n]/g, ' ');
         done = after;
     }
@@ -95,13 +95,13 @@ function inTermsOf(model: Vocabulary, imported: ImportedAxioms[], own: AxiomDocu
 const locationOf = ({ source, line, column }: Pick<Name, 'source' | 'line' | 'column'>) => ({ uri: source, line: line - 1, character: column - 1 });
 const placed = (name: Name, kind: SymbolKind, word: string): StandaloneSymbol => ({ label: name.text, kind, detail: word + ' ' + name.text, location: locationOf(name) });
 
-/** The invariants that some axioms name, and the codes of the rules that have no name there. */
+/** The invariants and the conjectures that some axioms name, and the codes of the rules that have no name there. */
 function violationsOf(axioms: AxiomDocument[], imported: Name[]): StandaloneSymbol[] {
-    const invariants = axioms.flatMap(({ source, text }) => {
+    const named = axioms.flatMap(({ source, text }) => {
         const tokens = tokenize(source, text);
-        return tokens.filter((t, i) => tokens[i - 1]?.text === 'invariant' && tokens[i + 1]?.text === ':' && t.text !== ':').map(t => placed(t, 'invariant', 'invariant'));
+        return tokens.flatMap((t, i) => conditions.includes(tokens[i - 1]?.text) && tokens[i + 1]?.text === ':' && t.text !== ':' ? [placed(t, 'invariant', tokens[i - 1].text)] : []);
     });
-    return [...ranked(Rank.Declared, [...invariants, ...imported.map(n => placed(n, 'invariant', 'invariant'))]),
+    return [...ranked(Rank.Declared, [...named, ...imported.map(n => placed(n, 'invariant', 'invariant'))]),
         ...ranked(Rank.Qualified, words([...VIOLATIONS].map(code => `"${code}"`), 'Rule of the language', 'rule'))];
 }
 
@@ -403,7 +403,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
 }
 
 const everyWord = {
-    axioms: ['axioms', 'of', 'context', 'invariant', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
+    axioms: ['axioms', 'of', 'context', 'invariant', 'conjecture', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
         'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets'],
     state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES]
 };

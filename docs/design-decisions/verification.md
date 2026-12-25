@@ -278,8 +278,8 @@ existence across alternatives are settled.
 constrain the fleet or ask whether the fleet already entails the limit?
 
 **Decision.** Use `invariant` to impose the condition. Its name is
-optional. Use `conjecture` in the verification layer to state an
-expected consequence. Check it against the ontology without adding
+optional. Use `conjecture` to state an
+expected consequence. It belongs to verification. Check it against the ontology without adding
 it to the premises.
 
 **Reason.** Ana borrowing two bikes refutes the conjecture in the
@@ -314,3 +314,55 @@ for the deferred extension. A validation expectation adds no such
 commitment.
 
 [Deferred extension](../ontological-commitments.md#deferred-extension) · [Structural commitments](../language-design.md#possibility-and-the-defaults)
+
+## VER-13 Conjectures are written beside the axioms
+
+**Accepted** · Extends [VER-11](#ver-11-conjectures-belong-to-verification)
+and [REL-43](relational-language.md#rel-43-axioms-and-states-have-formats-of-their-own).
+
+**Question.** A conjecture is no commitment of the ontology. Where does an
+author write it: in a format of its own, in a state, or among the axioms?
+
+**Decision.** In a document of axioms, wherever an invariant can stand. The
+word `conjecture` marks it.
+
+**Reason.** A conjecture is about all admissible states, so none of
+them is its place. It is written while the axioms are, and speaks of the same
+types, contexts and auxiliaries. Its author may later impose it, which
+then takes one word: `invariant` in place of `conjecture`. A further format would add
+files to every ontology and separate a conjecture from what it is about.
+
+**Consequence.** What a document of axioms contains is no longer all part of the
+ontology. A checker keeps the conjectures apart as it reads them. They
+constrain no state, prove no coverage or disjointness, and are absent from the
+gUFO export and its shapes.
+
+[Conjectures](../relational-extension.md#2102-conjectures) · [Fleet example](../ontological-commitments.md#an-invariant-or-a-conjecture)
+
+## VER-14 A valid state refutes a conjecture
+
+**Provisional** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms).
+
+**Question.** Ana borrows two bikes in a state, and a conjecture says that
+nobody does. What should a tool say, and of which states?
+
+**Decision.** Report `conjecture-refuted`, a warning, if the state has no violation.
+The state remains valid. A state that violates an axiom is no counterexample.
+A check evaluates every state for this, including those that
+expect nothing. `expect violation of oneBikeEach` records the
+state as a counterexample, and the warning is then left out. The conjectures of an
+imported ontology are not read.
+
+**Reason.** A counterexample settles the question that the author asked, so it
+should be hard to miss. It is no error, since the ontology and the state are
+both as they should be. The two readings of `expect violation of` agree on what the
+author looks for: a state in which the formula is false. A second phrase
+for conjectures would have to change with each change from `conjecture` to
+`invariant`.
+
+**Consequence.** A conjecture that stays after its refutation keeps its warning
+at each state that refutes it, unless the state expects it. Reconsider the severity
+if authors keep refuted conjectures as a record, and the imports if they want to
+test the conjectures of an ontology against states of another.
+
+[What a state expects](../instances-extension.md#51-what-a-state-expects) · [Evaluation order](../relational-extension.md#95-evaluation-order)

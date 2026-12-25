@@ -58,6 +58,8 @@ export interface Theory {
     readonly checks: readonly Axiom[];
     /** What a state says that it is an example of. */
     readonly expectations: readonly Axiom[];
+    /** What should follow from everything else, which therefore says nothing of it. */
+    readonly conjectures: readonly Axiom[];
     /** The ultimate sortals, of which nothing has two. */
     readonly kinds: readonly string[];
     /** The document of each label in a location, and whether an imported ontology brings it along. */
@@ -112,10 +114,12 @@ export class TheoryBuilder {
         this.sets();
         this.associations();
         this.constraints();
-        this.invariants();
+        this.conditions(this.checks, schema.invariants, 'invariant-violated');
+        const conjectures: Axiom[] = [];
+        this.conditions(conjectures, schema.conjectures, 'conjecture-refuted');
         const expectations = schema.expectations.map(({ at, name, body, helpers }): Axiom =>
             ({ code: 'expectation-failed', name, at, variables: [], domain: TRUE, condition: this.resolver.formula(body, this.evaluated.place({ helpers })) }));
-        return { name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations,
+        return { name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations, conjectures,
             kinds: [...schema.classes].filter(([, c]) => isUltimateSortal(c.stereotype)).map(([name]) => name), documents,
             queries: queries.map(({ text, expr, kind, isFormula }) => {
                 const variable = this.resolver.fresh('value', kind);
@@ -326,13 +330,13 @@ export class TheoryBuilder {
         }
     }
 
-    private invariants(): void {
-        for (const def of this.schema.invariants) {
+    private conditions(to: Axiom[], definitions: readonly Definition[], code: string): void {
+        for (const def of definitions) {
             const { owner, name, at, body, helpers } = def;
             if (owner) {
                 const x = this.variable(owner);
-                this.axiom(this.checks, 'invariant-violated', name, at, [x], this.is(x, owner), this.read(body, owner, x, def));
-            } else this.axiom(this.checks, 'invariant-violated', name, at, [], TRUE, this.resolver.formula(body, this.evaluated.place({ helpers })));
+                this.axiom(to, code, name, at, [x], this.is(x, owner), this.read(body, owner, x, def));
+            } else this.axiom(to, code, name, at, [], TRUE, this.resolver.formula(body, this.evaluated.place({ helpers })));
         }
     }
 }

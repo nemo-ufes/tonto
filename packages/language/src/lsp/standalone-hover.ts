@@ -7,7 +7,7 @@ import type { AxiomDocument } from '../state/evaluate.js';
 import type { Inferred, Insight } from '../state/insight.js';
 import type { Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
-import { statements } from '../state/recovery.js';
+import { conditions, statements } from '../state/recovery.js';
 import { getEndCardinality } from '../utils/relations.js';
 import { formatBounds } from '../validation/cardinality-checks.js';
 import { writeMultiplicity } from '../validation/derivation-checks.js';
@@ -62,7 +62,7 @@ class Card {
         const targets = name?.targets ?? [], [local] = targets.filter(t => !isStructural(t)), localKind = local && this.kindAt(local);
         const own = targets.flatMap(t => isStructural(t) ? this.declared(t) : this.stated(t));
         // What a type is matters more than that its name denotes it.
-        const isShown = inferred && !inferred.isType && inferred.type !== 'nothing' && !['invariant', 'axioms', 'state'].includes(localKind ?? '');
+        const isShown = inferred && !inferred.isType && inferred.type !== 'nothing' && ![...conditions, 'axioms', 'state'].includes(localKind ?? '');
         const signature = isShown ? this.signature(inferred, token, local) : undefined, said = explained(tokens, index, formatOf(request.uri), inferred);
         const summary = [...signature ? [code(signature)] : [], ...localKind === 'variable' ? this.binding(local, inferred) : token.text === 'self' ? this.about(inferred) : said ? [said] : [],
             ...isShown ? this.notes(inferred, token, localKind) : []];

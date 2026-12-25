@@ -126,6 +126,8 @@ export class Schema {
     // The grounds of the historical roles that have a predicate of their own.
     readonly founded = new Map<Definition, Founding[]>();
     readonly invariants: Definition[] = [];
+    /** What should follow from the axioms. Nothing may rely on it. */
+    readonly conjectures: Definition[] = [];
     /** The formulas that the state expects to hold. */
     readonly expectations: readonly Definition[];
     readonly helpers: Helpers[];
@@ -236,7 +238,7 @@ export class Schema {
             const location = this.locations.get(type.text);
             if (location) observer?.resolved?.(type, type.text, [location]);
         }
-        const invariants = new Map<string, Location>();
+        const conditions = new Map<string, Definition>();
         for (const def of axioms.flatMap(d => d.definitions)) attempt(observer, () => {
             const { at, owner, name } = def;
             // The context has already been refused.
@@ -290,14 +292,15 @@ export class Schema {
                 this.refer(at, slot);
             } else {
                 if (!def.unnamed) {
-                    const key = owner ? owner + '.' + name : name;
-                    if (invariants.has(key)) {
-                        fail(at, 'invariant-name-duplicate', `Two invariants named ${key}.`, { previous: invariants.get(key), remedy: this.otherInvariantName(at, name) });
+                    const key = owner ? owner + '.' + name : name, previous = conditions.get(key);
+                    if (previous) {
+                        const both = previous.kind === def.kind ? `Two ${def.kind}s` : 'An invariant and a conjecture';
+                        fail(at, 'invariant-name-duplicate', `${both} named ${key}.`, { previous: previous.at, remedy: this.otherName(def) });
                     }
-                    invariants.set(key, at);
+                    conditions.set(key, def);
                     observer?.resolved?.(at, name, [at]);
                 }
-                this.invariants.push(def);
+                (def.kind === 'conjecture' ? this.conjectures : this.invariants).push(def);
             }
         });
         this.checkCategorizers();
@@ -1189,11 +1192,11 @@ export class Schema {
             this.slots.some(s => s.name === name));
     }
 
-    private otherInvariantName(at: Location, name: string): Remedy {
+    private otherName({ at, name, kind }: Definition): Remedy {
         return onPage(at, page => {
             const written = at.written!.parts[0], from = page.offset(written), end = from + name.length;
             const other = page.unused([2, 3, 4, 5].map(i => name + i));
-            return [repair(`Rename to "${other}"`, [page.edit(from, end, other)]), repair('Leave the name out', [page.edit(page.offset(at) + 'invariant'.length, end, '')])];
+            return [repair(`Rename to "${other}"`, [page.edit(from, end, other)]), repair('Leave the name out', [page.edit(page.offset(at) + kind.length, end, '')])];
         });
     }
 

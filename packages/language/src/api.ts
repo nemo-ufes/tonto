@@ -89,7 +89,7 @@ export interface EvaluatedState {
     answers: Array<{ query: string; result: string }>;
     /** The violations that the state says it is an example of. They are not among the diagnostics. */
     expected: Reported[];
-    /** How many formulas the state expects to hold, once each of them does. */
+    /** How many formulas the state expects to hold and conjectures to be refuted, once each of them is. */
     tested: number;
     /** The files of axioms that the state was evaluated with, those of imported ontologies among them. */
     axioms: string[];

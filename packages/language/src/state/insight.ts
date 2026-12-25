@@ -30,10 +30,10 @@ export interface Inferred extends Place {
 /** An axiom about something declared in the ontology, by the place where it begins. */
 export interface Stated extends Place {
     targets: Place[];
-    role: 'defined' | 'constrained' | 'invariant';
-    /** The name of an invariant that has one. */
+    role: 'defined' | 'constrained' | 'invariant' | 'conjecture';
+    /** The name of an invariant or a conjecture that has one. */
     name?: string;
-    /** The type that an invariant is about, and those that inherit it. */
+    /** The type that such a condition is about, and those that inherit it. */
     owner?: string;
     heirs?: Place[];
 }
@@ -137,9 +137,9 @@ function unionOf(schema: Schema, alternatives: readonly Receiver[]): string {
 /** The axioms that define or constrain what the ontology declares. */
 function statedIn(schema: Schema): Stated[] {
     const { vocabulary, definitions, locations, slots, orientations, constraints, lineage } = schema;
-    // The invariants of the nearest supertype come first.
-    const depth = ({ owner }: { owner?: string }) => lineage.get(owner ?? '')?.size ?? 0, invariants = [...schema.invariants].sort((a, b) => depth(b) - depth(a));
-    const heirs = new Map(invariants.map(i => [i.owner, [] as Place[]]));
+    // The conditions of the nearest supertype come first.
+    const depth = ({ owner }: { owner?: string }) => lineage.get(owner ?? '')?.size ?? 0, conditions = [...schema.invariants, ...schema.conjectures].sort((a, b) => depth(b) - depth(a));
+    const heirs = new Map(conditions.map(i => [i.owner, [] as Place[]]));
     for (const [type, above] of lineage) for (const other of above) if (other !== type) heirs.get(other)?.push(place(locations.get(type)!));
     const verbs = (slot: Slot) => [...orientations].flatMap(([relation, s]): Relation[] => s.forward === slot.forward ? [relation] : []);
     const declared = (...found: Slot[]) => found.flatMap(s => s.declarations).map(d => place(vocabulary.location(d)));
@@ -149,7 +149,7 @@ function statedIn(schema: Schema): Stated[] {
         ...schema.relations.flatMap(s => s.predicate ? [{ ...place(s.predicate.at), role: 'defined' as const,
             targets: [...declared(s, s.inverse!), ...verbs(s).map(r => place(vocabulary.location(r)))] }] : []),
         ...constraints.map(({ source, slots }) => ({ ...place(source.at), role: 'constrained' as const, targets: declared(...slots) })),
-        ...invariants.flatMap(({ at, owner, name, unnamed }) => owner && locations.has(owner)
-            ? [{ ...place(at), role: 'invariant' as const, targets: [place(locations.get(owner)!)], owner, heirs: heirs.get(owner), ...unnamed ? {} : { name } }] : [])
+        ...conditions.flatMap(({ at, kind, owner, name, unnamed }) => owner && locations.has(owner)
+            ? [{ ...place(at), role: kind === 'conjecture' ? 'conjecture' as const : 'invariant' as const, targets: [place(locations.get(owner)!)], owner, heirs: heirs.get(owner), ...unnamed ? {} : { name } }] : [])
     ];
 }

@@ -421,7 +421,7 @@ class Tptp {
 
     // Statements.
 
-    private statement(name: string, role: 'axiom' | 'conjecture', text: string, comment?: string): string {
+    private statement(name: string, role: 'axiom' | 'definition' | 'conjecture', text: string, comment?: string): string {
         const line = `tff(${this.titles.of(`statement ${this.titled++}`, name)}, ${role},`, body = lacks(text, / (&|\||=>|<=>) /) ? text : `(${text})`;
         return `${comment ? `% ${comment.replace(/\s+/g, ' ')}\n` : ''}${line}${line.length + body.length > 110 ? '\n    ' : ' '}${body}).`;
     }
@@ -616,6 +616,7 @@ class Tptp {
         for (const x of individuals) this.atom(x);
         const things = this.things(), definitions = this.definitions(), conditions = this.conditions();
         const asked: string[] = [], goals: string[] = [];
+        const conjectures = this.theory.conjectures.map((axiom, i) => ({ label: labelOf(axiom, i), name: axiom.name, text: this.axiomText(axiom) }));
         for (const [i, { text, variable, condition, holds }] of queries.entries()) {
             if (holds) { goals.push(this.fresh(() => this.formula(holds))); continue; }
             const name = this.declare('other', `answer ${i}`, `answer_${i + 1}`, this.predicate([variable.kind]));
@@ -626,6 +627,12 @@ class Tptp {
             const own = this.declare('other', `condition ${name} ${comment}`, name, '$o');
             if (!goals.length || !queries.some(q => q.holds)) goals.push(own);
             return this.statement(own, 'axiom', same(own, text), comment);
+        });
+        // A name that nothing else mentions adds nothing to the axioms, so none of these is a premise.
+        const supposed = conjectures.map(({ label, name, text }, i) => {
+            const own = this.declare('other', `conjecture ${i}`, label, '$o');
+            if (!isState && !queries.some(q => q.holds)) goals.push(own);
+            return this.statement(own, 'definition', same(own, text), name);
         });
         // Counts and closures can lead to more of them.
         const counting = this.counting(), closing = this.closing(), values = this.values(), naming = this.naming();
@@ -638,6 +645,7 @@ class Tptp {
             ...section(isState ? 'The state. What it says of something defined is checked below.' : 'What the declarations say, and what holds in every state.', things),
             ...section('Definitions.', definitions), ...section('Numbers of things.', counting), ...section('One or more steps.', closing),
             ...section(isState ? 'Conditions, each after the code of the rule that a state without it violates.' : 'Conditions that every state satisfies.', said),
+            ...section('What the conjectures say. Each has a name here and is no axiom.', supposed),
             ...section('Answers.', asked),
             ...goals.length ? section(isState && !queries.some(q => q.holds) ? 'That the state satisfies all of them.' : 'What is asked.', [this.statement('goal', 'conjecture', all(goals))]) : [], ''].join('\n').replace(/\n+$/, '\n') };
     }

@@ -68,12 +68,14 @@ describe.runIf(existsSync(jar)).concurrent('an Alloy model', () => {
     test('of an ontology shows what the axioms exclude and what they admit', async () => {
         const { text } = await model({
             ontology: 'ontology shop\nkind Person { age: number }\nrole Customer specializes Person\nrole Reseller specializes Person\nrelator Purchase {\n    @mediation (purchases) [*] -- bindsBuyer -- [1] (const buyer) Person\n    @mediation (sales) [*] -- bindsSeller -- [1] (const seller) Person\n    price: number\n}',
-            axioms: 'Customer iff some purchases\nReseller iff some purchases and no purchases\ncontext Purchase { invariant fair: buyer != seller invariant paid: price * 2 > 7 }'
+            axioms: 'Customer iff some purchases\nReseller iff some purchases and no purchases\ncontext Purchase { invariant fair: buyer != seller invariant paid: price * 2 > 7 }\nconjecture sellersBuy: all p: Purchase | some p.seller.purchases\nconjecture: all p: Purchase | p.buyer in Customer.instances'
         });
         const scope = text.slice(text.lastIndexOf(' for '));
         const checks = `check buyersAreCustomers { valid implies all p: Purchase | p.buyer in Customer and p.seller != p.buyer }${scope}\ncheck sellersAreCustomers { valid implies all p: Purchase | p.seller in Customer }${scope}\nrun cheap { valid and some p: Purchase | p.price < 4 }${scope}`;
         const [found] = await execute('shop', [`${text}\n${checks}`]);
-        expect(Object.fromEntries(found)).toEqual({ example: 'SAT', Person_possible: 'SAT', Customer_possible: 'SAT', Reseller_possible: 'UNSAT', Purchase_possible: 'SAT', buyersAreCustomers: 'UNSAT', sellersAreCustomers: 'SAT', cheap: 'UNSAT' });
+        expect(Object.fromEntries(found)).toEqual({ example: 'SAT', Person_possible: 'SAT', Customer_possible: 'SAT', Reseller_possible: 'UNSAT', Purchase_possible: 'SAT', buyersAreCustomers: 'UNSAT', sellersAreCustomers: 'SAT', cheap: 'UNSAT',
+            // A counterexample refutes a conjecture, and there is none to the other.
+            sellersBuy_follows: 'SAT', conjecture_2_follows: 'UNSAT' });
     }, 60_000);
 });
 

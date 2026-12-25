@@ -34,10 +34,10 @@ export class Contents {
     readonly fields: readonly Slot[];
 
     constructor(readonly theory: Theory) {
-        const { schema, rules, checks, expectations, queries, kinds, isState } = theory;
+        const { schema, rules, checks, expectations, conjectures, queries, kinds, isState } = theory;
         this.schema = schema;
         this.defined = new Set(rules.map(r => r.head));
-        const formulas = [...rules.flatMap(r => [r.domain, r.condition]), ...[...checks, ...expectations].flatMap(a => [a.domain, a.condition]), ...queries.map(q => q.condition)];
+        const formulas = [...rules.flatMap(r => [r.domain, r.condition]), ...[...checks, ...expectations, ...conjectures].flatMap(a => [a.domain, a.condition]), ...queries.map(q => q.condition)];
         for (const { head, variables: [x, v] } of rules) if (typeof head !== 'string') formulas.push({ op: 'link', slot: head, left: read(x), right: read(v) });
         this.formulas = formulas;
         this.quantities = new Quantities(schema, formulas);
@@ -159,6 +159,7 @@ export function labelOf({ code, name }: Axiom, i: number): string {
         case 'definition-exceeds-ground': return `${word}_grounded`;
         case 'redefinition-violated': return `${word}_redefined`;
         case 'expectation-failed': return `expected_${i + 1}`;
+        case 'conjecture-refuted': return name.startsWith('Conjecture "') ? `conjecture_${i + 1}` : word;
         default: return word;
     }
 }

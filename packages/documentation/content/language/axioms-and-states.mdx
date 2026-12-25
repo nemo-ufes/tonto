@@ -12,8 +12,7 @@ whether the axioms say what you mean, describe a situation in a `.state` file
 and evaluate it.
 
 <Note>
-Axioms and states are a preview. The notation can still change, and the
-exports leave them out. A `.tonto` file stays as it is: conditions and
+Axioms and states are a preview, and the notation can still change. A `.tonto` file stays as it is: conditions and
 individuals are never written in it.
 </Note>
 
@@ -232,8 +231,64 @@ no longer breaks `alreadyHeld`. For a rule of the language, give its code
 between quotation marks, as in `expect violation of "multiplicity-violated"`.
 
 `tonto check` evaluates every state that expects something, and so do
-`tonto_validate` and the editor while you type. States that expect nothing are
-only read.
+`tonto_validate` and the editor while you type. What a state violates is not
+reported if it expects nothing.
+
+## State what you believe follows
+
+Is one loan for each borrower a rule of this library, or does it follow from what
+you have already written? If you are not sure, write a **conjecture**. It looks like
+an invariant and constrains nothing. Add two of them to `lending.axioms`:
+
+```axioms group=library file=lending.axioms
+context Borrower {
+    conjecture oneLoanEach: #loans = 1
+}
+
+conjecture oneBorrowerPerBook: all b: Book | #{ p: Borrower | b in p.books } <= 1
+```
+
+In this state, Ana has two loans.
+
+```state warns group=library file=saturday.state
+state Saturday of library {
+    individual Ana instanceOf Person
+    individual copy1 instanceOf Book {
+        title = "Dom Casmurro"
+        acquiredOn = date "2024-03-12"
+    }
+    individual copy2 instanceOf Book {
+        title = "Vidas Secas"
+        acquiredOn = date "2026-05-04"
+    }
+    individual L1 instanceOf Loan {
+        borrower = Ana
+        book = copy1
+        lentOn = date "2026-05-29"
+        dueOn = date "2026-06-12"
+    }
+    individual L2 instanceOf Loan {
+        borrower = Ana
+        book = copy2
+        lentOn = date "2026-05-30"
+        dueOn = date "2026-06-13"
+    }
+}
+```
+
+The state is valid, so it is a counterexample. `conjecture-refuted` reports it as a
+warning:
+
+```text group=library evaluates=saturday.state
+lending.axioms:15:5 warning [conjecture-refuted] oneLoanEach is false for Ana. Found 2, expected 1. This state satisfies the axioms, so the conjecture does not follow from them.
+```
+
+Now decide. If two loans are fine, the conjecture was wrong: correct or remove it. If
+they are not, write `invariant` in place of `conjecture`. To keep the state as
+the known counterexample, add `expect violation of oneLoanEach` to it.
+
+No state refutes `oneBorrowerPerBook`, which is no proof. To get one, take the
+axioms [to another tool](#take-the-axioms-to-another-tool).
 
 ## Expressions
 
@@ -273,9 +328,9 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 
 | | Reads | Finds |
 | --- | --- | --- |
-| `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, and definitions that contradict the declarations |
+| `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, definitions that contradict the declarations, and valid states that refute a conjecture |
 | The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
-| `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition |
+| `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
 
 A state shows that the axioms allow a situation or exclude it. It proves
 nothing about the situations that you did not write.
@@ -292,15 +347,17 @@ tonto datalog friday.state --write
 souffle -D - friday.dl
 ```
 
-The program prints the borrowers and everything else that is defined, and a
-table `violation` with what the facts break.
+The program prints the borrowers and everything else that is defined, a
+table `violation` with what the facts break, and a table `refuted` with the
+conjectures that they refute.
 
 `tonto alloy library.tonto --write` writes `library.als`, a model for the
 [Alloy Analyzer](https://alloytools.org/). You do not need a state for it: open
 the file and execute `run example`, and Alloy draws a situation that the axioms
 admit. If it is one that you meant to exclude, an axiom is missing. The command
 `run Borrower_possible` looks for a situation with a borrower. If Alloy finds
-none, the axioms may be too strict.
+none, the axioms may be too strict. `check oneLoanEach_follows` looks for a
+counterexample to that conjecture.
 
 A theorem prover answers the opposite question: does something hold in every
 state that the axioms admit? `tonto tptp` writes them in
@@ -312,7 +369,9 @@ tonto tptp library.tonto --query='all l: Loan | Borrower(l.borrower)' > question
 vampire --mode casc question.p
 ```
 
-`Theorem` as an answer is a proof, for any number of loans and people.
+`Theorem` as an answer is a proof, for any number of loans and people. Without a
+query, the question is whether all of your conjectures follow, and replacing the
+last line of the file asks about one of them.
 
 In the editor, run **Tonto: Export to Datalog...**, **Tonto: Export to
 Alloy...** or **Tonto: Export to TPTP...** on the ontology or on the state. An

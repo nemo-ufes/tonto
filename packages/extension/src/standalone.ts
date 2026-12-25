@@ -215,7 +215,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             group.push(d);
             if (repairs || create) offered.set(source, [...offered.get(source) ?? [], { diagnostic: d, repairs: repairs ?? [], create }]);
         };
-        let valid = false, violated = false, selections: AxiomSelections;
+        let valid = false, violated = false, refuting = false, selections: AxiomSelections;
         try {
             selections = await selectionsOf(client);
         } catch {
@@ -245,6 +245,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
                 if (doc === evaluate) {
                     valid = !result.diagnostics.length && !isPartial;
                     violated = !!result.expected?.length;
+                    refuting = !!result.warnings?.some(d => d.code === 'conjecture-refuted');
                 }
                 const { Error, Warning, Information, Hint } = vscode.DiagnosticSeverity;
                 for (const [severity, found] of [[Error, result.diagnostics], [Warning, result.warnings], [Information, result.information], [Hint, result.hints]] as const) {
@@ -262,8 +263,8 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         for (const [source, diagnostics] of rows) problems.set(vscode.Uri.parse(source), diagnostics);
         if (evaluate) {
             if (valid) void vscode.window.showInformationMessage(relative(evaluate.uri) + (violated ? ' violates what it expects to violate, and nothing else.'
-                : ' satisfies the listed axioms and structural constraints.'));
-            else void vscode.commands.executeCommand('workbench.actions.view.problems');
+                : ' satisfies the listed axioms and structural constraints.') + (refuting ? ' It refutes a conjecture.' : ''));
+            if (!valid || refuting) void vscode.commands.executeCommand('workbench.actions.view.problems');
         }
         return valid;
     }

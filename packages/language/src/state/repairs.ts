@@ -424,6 +424,14 @@ export const contextual = (at: Location, owner: string): Remedy => onPage(at, pa
     return [repair(`Write "context ${owner} { ${member} = … }"`, [page.edit(offset, end, `context ${owner} {\n    ${member} = ${value}\n}`)])];
 });
 
+/** Keep a state as a known counterexample to a conjecture. */
+export const expected = (name: string): Remedy => pages => {
+    const page = pages.get('state'), last = page?.tokens.filter(t => t.text).at(-1);
+    if (!page || last?.text !== '}') return [];
+    const line = `expect violation of ${name}`, isAlone = /(^|[\r\n])[ \t]*$/.test(page.text.slice(0, last.offset));
+    return [repair(`Write "${line}"`, [page.edit(last.offset, last.offset, isAlone ? `    ${line}\n` : ` ${line} `)])];
+};
+
 /** A fact that gives all values of an attribute or an end gets those that other facts add. */
 export const completed = (at: Location, values: readonly string[]): Remedy => onPage(at, page => {
     const fact = page.find(at, ast.isValueFact), first = fact?.values[0]?.$cstNode;

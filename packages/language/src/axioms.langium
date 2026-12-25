@@ -12,7 +12,7 @@ interface Axiomatization {
     statements: Statement[]
 }
 
-type Statement = Definition | Invariant | Context | Auxiliary | Constraint | Individual | Fact;
+type Statement = Definition | Invariant | Conjecture | Context | Auxiliary | Constraint | Individual | Fact;
 
 type Definition = TypeDefinition | RelationDefinition | ParameterizedEquation;
 
@@ -39,12 +39,18 @@ interface Invariant {
     formula: Expression
 }
 
+/** What should follow from the axioms, and is none of them (docs/relational-extension.md, section 2.10.2). */
+interface Conjecture {
+    name?: string
+    formula: Expression
+}
+
 interface Context {
     type: DottedName
     items: ContextItem[]
 }
 
-type ContextItem = Equation | Invariant | Constraint | Auxiliary;
+type ContextItem = Equation | Invariant | Conjecture | Constraint | Auxiliary;
 
 /** `total = …`, for an attribute or an end of the context's type. */
 interface Equation {
@@ -68,7 +74,7 @@ entry Axiomatization returns Axiomatization:
 
 /** Definitions and facts begin alike, so one rule reads the name and the next token decides. */
 Statement returns Statement:
-    Invariant | Context | Auxiliary | Constraint | Individual | ValueLedFact
+    Invariant | Conjecture | Context | Auxiliary | Constraint | Individual | ValueLedFact
   | DottedName (
         {TypeDefinition.target=current} 'iff' condition=Expression
       | {ValueFact.slot=current} '=' ExactValue
@@ -84,12 +90,16 @@ Invariant returns Invariant:
     'invariant' name=MemberWord? ':' formula=Expression
 ;
 
+Conjecture returns Conjecture:
+    'conjecture' name=MemberWord? ':' formula=Expression
+;
+
 Context returns Context:
     'context' type=DottedName '{' items+=ContextItem* '}'
 ;
 
 ContextItem returns ContextItem:
-    Invariant | Constraint | Auxiliary | Equation
+    Invariant | Conjecture | Constraint | Auxiliary | Equation
 ;
 
 Equation returns Equation:

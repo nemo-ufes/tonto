@@ -200,7 +200,7 @@ Write `ontology sales axioms pricing, eligibility` to include `pricing.axioms`
 and `eligibility.axioms` beside the ontology file. In a bundled ontology,
 put the clause after the last bundle entry. Unlisted files are drafts.
 
-`tonto check` reads both, and `--fix` repairs both. It evaluates a state only if the state says what it
+`tonto check` reads both, and `--fix` repairs both. It reports what a state violates only if the state says what it
 expects, since one that breaks an invariant can be the point of an example.
 `tonto evaluate` and `tonto_evaluate` evaluate any state, with the axioms that
 the ontology declares and those that its imports bring along. An axiom that has only been checked may
@@ -211,11 +211,17 @@ the axioms again:
     expect: Customer.instances = {Ana}
     expect violation of soldSomething
 
+What you only believe to follow from the axioms goes in as a `conjecture`,
+written like an `invariant`. It constrains nothing. Each check looks for a
+state that satisfies the axioms and makes it false, and reports
+`conjecture-refuted`.
+
 `tonto datalog sales.tonto --write` exports an ontology with its axioms as a
 Soufflé program, `sales.dl`, and `tonto datalog monday.state` one that has the
 facts of a state. `tonto alloy` writes a model for the Alloy Analyzer, which
 looks for situations that the axioms admit, and `tonto tptp` axioms for a
-theorem prover, which shows that something holds in every state. What has no
+theorem prover, which shows that something holds in every state. Both ask about
+each `conjecture`. What has no
 counterpart there is reported as withheld (docs/logic-exports.md). `tonto gufo`
 and `tonto owl` read the axioms too: a definition becomes an
 `owl:equivalentClass` or a property chain where facts gathered over time

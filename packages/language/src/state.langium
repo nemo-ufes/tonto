@@ -24,7 +24,7 @@ interface ExpectedViolation {
     violations: Violation[]
 }
 
-/** The name of an invariant, or the code of a rule that has no name in the axioms. */
+/** The name of an invariant or a conjecture, or the code of a rule that has no name in the axioms. */
 interface Violation {
     invariant?: DottedName
     code?: string

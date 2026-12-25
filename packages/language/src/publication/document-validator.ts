@@ -14,7 +14,8 @@ import { applicableImports, ownerOf, publicationWorkspace } from './workspace.js
 function elsewhere(text: string, offset: number): string | undefined {
     const rest = text.slice(offset);
     if (/^(?:[\w.]+\s*(?:\([^()]*\)\s*)?)?\biff\b/.test(rest)) return 'Write a definition in an .axioms document, as in "Worker iff …".';
-    if (/^invariant\b/.test(rest) || /\binvariant\s+$/.test(text.slice(0, offset))) return 'Write an invariant in an .axioms document.';
+    const [condition] = /^(invariant|conjecture)\b/.exec(rest) ?? /\b(invariant|conjecture)(?=\s+$)/.exec(text.slice(0, offset)) ?? [];
+    if (condition) return `Write ${condition === 'invariant' ? 'an invariant' : 'a conjecture'} in an .axioms document.`;
     if (/^context\b/.test(rest)) return 'Write a context in an .axioms document.';
     if (/^individual\b/.test(rest)) return 'Declare an individual in an .axioms or a .state document.';
     return undefined;
