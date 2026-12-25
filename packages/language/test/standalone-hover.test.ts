@@ -254,6 +254,12 @@ describe('hover in axioms and states', () => {
         expect(await hover('Today.state', '§"multiplicity-violated"')).toContain('**rule** `multiplicity-violated`');
     });
 
+    test('a type has the invariants of its supertypes too, also one that the state declares', async () => {
+        const hover = await editor({ ...files, 'rules.axioms': rules + 'context Book { invariant thick: pages > 1 }\n' }, listed);
+        expect(await hover('rules.axioms', '§Borrower iff')).toContain('*invariants inherited from* `Person`: [few](/rules.axioms#L12)');
+        expect(await hover('Today.state', '§Comic')).toMatch(/\*invariants inherited from\* `Book`: .*\[thick\]/);
+    });
+
     test('literals, datatypes, individuals and headers', async () => {
         const hover = await editor(files, listed);
         expect(await hover('Today.state', '= §fiction')).toContain('Genre.fiction\n```\n\n*literals of* `Genre`: `fiction`, `science`');

@@ -3,7 +3,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import { isRelation } from '../generated/ast.js';
 import { closureOf, publicationWorkspace } from '../publication/workspace.js';
 import type { AxiomDocument } from '../state/evaluate.js';
-import type { Insight } from '../state/insight.js';
+import type { Insight, Stated } from '../state/insight.js';
 import type { Place } from '../state/names.js';
 import type { Token } from '../state/parse.js';
 import { statements, type Statement } from '../state/recovery.js';
@@ -33,13 +33,15 @@ export function written({ text }: AxiomDocument, tokens: readonly Token[], from:
     return shown.length > 10 ? [...shown.slice(0, 9), '…'].join('\n') : shown.join('\n');
 }
 
-/** The axioms that define or constrain declarations of the ontology, and the invariants of a type, unless `at` is in one of them. */
+/** The axioms that define or constrain declarations of the ontology, unless `at` is in one of them, and the invariants that a type has or inherits. */
 export function statedOn({ stated }: Insight, targets: readonly Place[], documentOf: (source: string) => AxiomDocument | undefined, at?: Place): string[] {
-    const wanted = new Set(targets.map(key)), all = stated.filter(s => !isStructural(s) && s.targets.some(t => wanted.has(key(t))));
+    const wanted = new Set(targets.map(key)), isAbout = (places: readonly Place[] = []) => places.some(p => wanted.has(key(p)));
+    const axioms = stated.filter(s => !isStructural(s)), all = axioms.filter(s => isAbout(s.targets));
     const document = at && documentOf(at.source), here = document && statementOf(document, at);
-    const invariants = all.filter(s => s.role === 'invariant').map(s => `[${s.name ?? 'line ' + s.line}](${locationOf(s)})`);
+    const named = (found: Stated[]) => found.map(s => `[${s.name ?? 'line ' + s.line}](${locationOf(s)})`);
+    const inherited = axioms.filter(s => isAbout(s.heirs)), owners = [...new Set(inherited.map(s => s.owner!))];
     const listed = (label: string, links: string[], most: number) =>
-        links.length ? [`*${label}*: ${links.slice(0, most).join(', ')}${links.length > most ? `, and ${links.length - most} more` : ''}`] : [];
+        links.length ? [`${label}: ${links.slice(0, most).join(', ')}${links.length > most ? `, and ${links.length - most} more` : ''}`] : [];
     const others = [...all.filter(s => s.role === 'defined'), ...all.filter(s => s.role === 'constrained')], quoted = others.splice(0, 4).flatMap(axiom => {
         const document = documentOf(axiom.source), statement = document && statementOf(document, axiom);
         if (!document || !statement) return [];
@@ -47,7 +49,9 @@ export function statedOn({ stated }: Insight, targets: readonly Place[], documen
         if (axiom.source === at?.source && here?.statement.from === from) return [];
         return [`*${axiom.role} in* ${linked(axiom)}\n${code(written(document, tokens, from, to), languageOf(axiom.source))}`];
     });
-    return [...quoted, ...listed('also in', others.map(linked), 8), ...listed('invariants', invariants, 8)];
+    return [...quoted, ...listed('*also in*', others.map(linked), 8), ...listed('*invariants*', named(all.filter(s => s.role === 'invariant')), 8),
+        // The internal name of a type that only an import reaches begins with its ontology.
+        ...owners.flatMap(owner => listed(`*invariants inherited from* \`${owner.replace(/^.*::/, '')}\``, named(inherited.filter(s => s.owner === owner)), 8))];
 }
 
 /**

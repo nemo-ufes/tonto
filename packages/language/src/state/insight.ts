@@ -33,7 +33,14 @@ export interface Stated extends Place {
     role: 'defined' | 'constrained' | 'invariant';
     /** The name of an invariant that has one. */
     name?: string;
+    /** The type that an invariant is about, and those that inherit it. */
+    owner?: string;
+    heirs?: Place[];
 }
+
+/** An axiom with its places written in another way. */
+export const relocated = (found: Stated, located: <T extends Place>(place: T) => T): Stated =>
+    ({ ...located(found), targets: found.targets.map(located), ...found.heirs ? { heirs: found.heirs.map(located) } : {} });
 
 /** What a state makes of a type or an individual that is declared at a place. */
 export interface Classified extends Place {
@@ -75,7 +82,7 @@ export class Insight {
         const located = <T extends Place>(found: T): T => ({ ...found, source: nameOf(found.source) });
         this.inferred = [...this.found.values()].flatMap(({ at, result, values }): Inferred[] => result === undefined ? [] : [{ ...located(at),
             ...typeof result === 'boolean' ? {} : describe(schema, result), ...population && values.size === 1 ? { value: [...values][0] } : {} }]);
-        this.stated = statedIn(schema).map(s => ({ ...located(s), targets: s.targets.map(located) }));
+        this.stated = statedIn(schema).map(s => relocated(s, located));
         this.classified = population ? [...schema.locations].map(([name, at]) => ({ ...located(place(at)),
             ...schema.classes.has(name) ? { instances: population.instances(name) } : {},
             ...population.types.has(name) ? { types: mostSpecific(schema, population.types.get(name)!), members: membersOf(schema, population, name) } : {} })) : [];
@@ -129,7 +136,11 @@ function unionOf(schema: Schema, alternatives: readonly Receiver[]): string {
 
 /** The axioms that define or constrain what the ontology declares. */
 function statedIn(schema: Schema): Stated[] {
-    const { vocabulary, definitions, locations, slots, orientations, constraints, invariants } = schema;
+    const { vocabulary, definitions, locations, slots, orientations, constraints, lineage } = schema;
+    // The invariants of the nearest supertype come first.
+    const depth = ({ owner }: { owner?: string }) => lineage.get(owner ?? '')?.size ?? 0, invariants = [...schema.invariants].sort((a, b) => depth(b) - depth(a));
+    const heirs = new Map(invariants.map(i => [i.owner, [] as Place[]]));
+    for (const [type, above] of lineage) for (const other of above) if (other !== type) heirs.get(other)?.push(place(locations.get(type)!));
     const verbs = (slot: Slot) => [...orientations].flatMap(([relation, s]): Relation[] => s.forward === slot.forward ? [relation] : []);
     const declared = (...found: Slot[]) => found.flatMap(s => s.declarations).map(d => place(vocabulary.location(d)));
     return [
@@ -139,6 +150,6 @@ function statedIn(schema: Schema): Stated[] {
             targets: [...declared(s, s.inverse!), ...verbs(s).map(r => place(vocabulary.location(r)))] }] : []),
         ...constraints.map(({ source, slots }) => ({ ...place(source.at), role: 'constrained' as const, targets: declared(...slots) })),
         ...invariants.flatMap(({ at, owner, name, unnamed }) => owner && locations.has(owner)
-            ? [{ ...place(at), role: 'invariant' as const, targets: [place(locations.get(owner)!)], ...unnamed ? {} : { name } }] : [])
+            ? [{ ...place(at), role: 'invariant' as const, targets: [place(locations.get(owner)!)], owner, heirs: heirs.get(owner), ...unnamed ? {} : { name } }] : [])
     ];
 }

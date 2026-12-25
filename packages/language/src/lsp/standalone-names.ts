@@ -6,7 +6,7 @@ import { isImport } from '../generated/ast.js';
 import { closureOf, publicationWorkspace, type OntologyUnit, type PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, type AxiomDocument } from '../state/evaluate.js';
 import { link, linkedVocabulary, type Vocabulary } from '../state/link.js';
-import { Insight } from '../state/insight.js';
+import { Insight, relocated } from '../state/insight.js';
 import type { NamedPlace, Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
 import { statements } from '../state/recovery.js';
@@ -76,7 +76,7 @@ async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument
     });
     if (insight) {
         insight.inferred = insight.inferred.map(located);
-        insight.stated = insight.stated.map(s => ({ ...located(s), targets: s.targets.map(located) }));
+        insight.stated = insight.stated.map(s => relocated(s, located));
         insight.classified = insight.classified.map(located);
     }
     return { ...group, model, imported, insight, diagnostics: diagnostics.map(located), names: [...headers, ...names]

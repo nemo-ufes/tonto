@@ -74,13 +74,14 @@ context Branch { acyclic parent }
 
 /** Everything after the card, which says what the declaration is. */
 const axioms = (text: string) => text.slice(text.search(/\n\n\*(defined in|constrained in|invariants)\*?/)).trim();
+const few = '[few](/rules.axioms#L6), [line 7](/rules.axioms#L7)', inherited = `*invariants inherited from* \`Person\`: ${few}`;
 const defined = '*defined in* [rules.axioms:3](/rules.axioms#L3)\n```tonto-axioms\nhasBorrowed(p, b) iff b in p.loans.books\n```';
 
 describe('the axioms in the hover of an ontology', () => {
     test.each([
-        ['a type', 'people.tonto', 'role §Borrower', '*defined in* [rules.axioms:2](/rules.axioms#L2)\n```tonto-axioms\nBorrower iff some loans\n```'],
-        ['the invariants of a type', 'people.tonto', 'kind §Person', '*invariants*: [few](/rules.axioms#L6), [line 7](/rules.axioms#L7)'],
-        ['a use in another file', 'lending.tonto', '(const borrower) §Person', '*invariants*: [few](/rules.axioms#L6), [line 7](/rules.axioms#L7)'],
+        ['a type', 'people.tonto', 'role §Borrower', '*defined in* [rules.axioms:2](/rules.axioms#L2)\n```tonto-axioms\nBorrower iff some loans\n```\n\n' + inherited],
+        ['the invariants of a type', 'people.tonto', 'kind §Person', '*invariants*: ' + few],
+        ['a use in another file', 'lending.tonto', '(const borrower) §Person', '*invariants*: ' + few],
         ['an attribute, from the second file', 'people.tonto', '§limit', '*defined in* [limits.axioms:2](/limits.axioms#L2)\n```tonto-axioms\nlimit = 10\n```'],
         ['a constraint', 'lending.tonto', '§isbn', '*constrained in* [rules.axioms:9](/rules.axioms#L9)\n```tonto-axioms\nunique isbn\n```'],
         ['a relation', 'lending.tonto', '-- §hasBorrowed', defined], ['its one end', 'lending.tonto', '(§readers)', defined], ['its other end', 'lending.tonto', '(§borrowed)', defined],
@@ -90,6 +91,22 @@ describe('the axioms in the hover of an ontology', () => {
         expect(axioms(text)).toBe(expected);
         // What the declaration is still comes first.
         expect(text).toMatch(/^\*\*(kind|role|attribute|relation|relation end)\*\*/);
+    });
+
+    test('the invariants of supertypes come after its own, those of the nearest first', async () => {
+        const hover = await editor({ ...files,
+            'people.tonto': files['people.tonto'] + 'category Agent of functional-complexes\nkind Company specializes Agent\nsubkind Bank specializes Company\nsubkind Shop specializes Company\n',
+            'limits.axioms': `context Agent { invariant acts: some types }
+context Bank { invariant pays: some types }
+context Company { invariant sells: some types invariant: some types }
+` });
+        expect(axioms(await hover('people.tonto', 'subkind §Bank'))).toBe(`*invariants*: [pays](/limits.axioms#L2)
+
+*invariants inherited from* \`Company\`: [sells](/limits.axioms#L3), [line 3](/limits.axioms#L3)
+
+*invariants inherited from* \`Agent\`: [acts](/limits.axioms#L1)`);
+        expect(await hover('people.tonto', 'subkind §Shop')).not.toContain('pays');
+        expect(axioms(await hover('people.tonto', 'category §Agent'))).toBe('*invariants*: [acts](/limits.axioms#L1)');
     });
 
     test('nothing is added where no axiom that the ontology lists says anything', async () => {
@@ -122,6 +139,15 @@ describe('the axioms in the hover of an ontology', () => {
         expect(await hover('school.tonto', 'library.§Person')).toMatch(/\*invariants\*: .*\[few\]\(\/rules\.axioms#L6\)/);
         expect(await hover('school.tonto', 'library.§Person')).toContain('[reads](/pupils.axioms#L2)');
         expect(await hover('people.tonto', 'kind §Person')).not.toContain('reads');
+        const pupil = await hover('school.tonto', 'role §Pupil');
+        expect(pupil).toContain('*invariants inherited from* `library.Person`: ');
+        for (const name of ['few', 'reads']) expect(pupil).toContain(`[${name}]`);
+    });
+
+    test('an ontology that is imported by an import has its types named without it', async () => {
+        const hover = await editor({ ...files, 'school.tonto': 'ontology school\nimport library from <library.tonto>\nrole Pupil specializes library.Person\n',
+            'city.tonto': 'ontology city\nimport school from <school.tonto>\nrole Commuter specializes school.Pupil\n' });
+        expect(axioms(await hover('city.tonto', 'role §Commuter'))).toBe(inherited);
     });
 
     test('a host that cannot read axioms shows the declaration', async () => {
