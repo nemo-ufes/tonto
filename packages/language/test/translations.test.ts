@@ -11,10 +11,10 @@ import { TRANSLATED_STATES } from './translations.fixture.js';
 
 const formats = Object.keys(TRANSLATIONS).filter(isTranslation);
 const shop = {
-    'shop.tonto': 'ontology shop\nkind Person { age: number }\nrole Customer specializes Person\nrelator Purchase {\n    @mediation (purchases) [*] -- bindsBuyer -- [1] (const buyer) Person\n    @mediation (sales) [*] -- bindsSeller -- [1] (const seller) Person\n}\n',
+    'shop.tonto': 'ontology shop axioms rules\nkind Person { age: number }\nrole Customer specializes Person\nrelator Purchase {\n    @mediation (purchases) [*] -- bindsBuyer -- [1] (const buyer) Person\n    @mediation (sales) [*] -- bindsSeller -- [1] (const seller) Person\n}\n',
     'rules.axioms': 'axioms rules of shop\nCustomer iff some purchases\ncontext Purchase { invariant fair: buyer != seller }\n',
     'monday.state': 'state Monday of shop {\n    individual Ana instanceOf Person { age = 30 }\n    individual Bo instanceOf Person { age = 41 }\n    individual P1 instanceOf Purchase { buyer = Ana seller = Bo }\n}\n',
-    'tonto.json': '{ "axioms": { "shop": ["rules.axioms"] } }'
+    'tonto.json': '{}'
 };
 
 function folder(files: Record<string, string>): string {
@@ -46,7 +46,7 @@ function hostFor(workspace: string): ToolHost {
 describe.each(formats)('the %s export', format => {
     const { extension, name } = TRANSLATIONS[format];
 
-    test('is of an ontology with the axioms that tonto.json lists, beside its ontology file', async () => {
+    test('is of an ontology with the axioms that the ontology lists, beside its ontology file', async () => {
         const root = folder(shop), session = new TontoSession({ workspace: root });
         const { files, diagnostics } = await session.translate(format, { files: [root] });
         expect(diagnostics.filter(d => d.severity === 'error')).toEqual([]);
@@ -54,7 +54,7 @@ describe.each(formats)('the %s export', format => {
         expect(files[0].content).toContain('fair');
         const without = await session.translate(format, { files: [join(root, 'shop.tonto')] }, { axioms: [] });
         expect(without.files[0].content).not.toContain('fair');
-        const text = await session.translate(format, { source: shop['shop.tonto'].replace('ontology shop', 'ontology market') });
+        const text = await session.translate(format, { source: shop['shop.tonto'].replace('ontology shop axioms rules', 'ontology market') });
         expect(text.files).toEqual([{ ontology: 'market', file: `market.${extension}`, content: expect.any(String), source: undefined }]);
     });
 
@@ -75,7 +75,7 @@ describe.each(formats)('the %s export', format => {
         };
         expect(await said({ 'rules.axioms': 'axioms rules of shop\nCustomer iff some sails' })).toEqual([0, ['rules.axioms:2 navigation-end-unresolved']]);
         expect(await said({ 'shop.tonto': shop['shop.tonto'].replace('role Customer specializes Person', 'role Customer specializes Persson') })).toEqual([0, ['shop.tonto:3 linking-error']]);
-        expect(await said({ 'tonto.json': '{ "axioms": { "shop": ["lost.axioms"] } }' })).toEqual([0, ['tonto.json:1 publication-configuration']]);
+        expect(await said({ 'shop.tonto': shop['shop.tonto'].replace('rules', 'lost') })).toEqual([0, ['shop.tonto:1 publication-configuration']]);
     });
 
     test('is written by its command', async () => {

@@ -160,8 +160,7 @@ the words, and the four things to keep straight.
   **imported** (`import shop from <shop.tonto>`), by the location of their
   ontology file, and their names are written `shop.Customer`.
 - `tonto.json` is the workspace's optional settings file: its folder is the
-  workspace root, its `locations` redirect import locations, and its `axioms`
-  list the `.axioms` files that are checked together for an ontology. Ontology
+  workspace root and its `locations` redirect import locations. Ontology
   headers and package declarations identify the members of each ontology.
 
 Relation names belong to their **source class**, whether written inside that
@@ -179,7 +178,7 @@ together, splitting a one-file ontology first. Split one without adding a
 package with the editor's *Split into an ontology file and package*
 refactoring, `tonto split <ontology-file>`, or MCP's `tonto_split`. Do none of
 these by hand. Do not create a `tonto.json` unless a location needs
-redirecting or axioms are to be checked together. Use *ontology file* and *one-file ontology* consistently.
+redirecting or the workspace needs an explicit root. Use *ontology file* and *one-file ontology* consistently.
 
 `tonto init` sets a folder up for Codex and Claude Code without the editor:
 the CLI's instructions in `AGENTS.md`, `CLAUDE.md` importing them, Claude
@@ -197,10 +196,14 @@ file, never in a `.tonto` file. A `.state` file describes one situation to try
 the axioms on. The guide's *Axioms and states* has the notation, with an
 example of each. Both formats are a preview.
 
+Write `ontology sales axioms pricing, eligibility` to include `pricing.axioms`
+and `eligibility.axioms` beside the ontology file. In a bundled ontology,
+put the clause after the last bundle entry. Unlisted files are drafts.
+
 `tonto check` reads both, and `--fix` repairs both. It evaluates a state only if the state says what it
 expects, since one that breaks an invariant can be the point of an example.
 `tonto evaluate` and `tonto_evaluate` evaluate any state, with the axioms that
-`tonto.json` lists for the ontology and those that its imports bring along. An axiom that has only been checked may
+the ontology declares and those that its imports bring along. An axiom that has only been checked may
 still say something other than what was meant, so write a state that should
 satisfy it and one that should not. Say so in them, and every later check tests
 the axioms again:

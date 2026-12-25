@@ -140,6 +140,19 @@ kind Person
 On a package these tags are ignored and reported as
 `ontology-tag-not-on-header`.
 
+## Axioms
+
+An ontology can include [axioms](/language/axioms-and-states/). Write
+`ontology shop axioms pricing, eligibility` to include `pricing.axioms` and
+`eligibility.axioms` beside the ontology file. With packages, put the clause
+after the last bundle entry.
+
+```tonto fragment
+ontology shop bundles
+    sales from <sales.tonto>
+axioms pricing, eligibility
+```
+
 ## The workspace
 
 Which files are loaded together, and what `tonto.json` may say, is on

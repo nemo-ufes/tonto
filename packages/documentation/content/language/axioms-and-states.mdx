@@ -23,7 +23,7 @@ The examples on this page are about a library that lends books.
 
 ```tonto group=library file=library.tonto
 /// Who borrows what from the library.
-ontology library
+ontology library axioms lending
 
 kind Person
 
@@ -122,17 +122,11 @@ borrower. That follows from the loan.
 
 ## Evaluate it
 
-List the axioms of each ontology in the workspace's `tonto.json`. They are
-then checked together and used for every state of that ontology. In VS Code,
-**Tonto: Select Axiom Files...** writes the list for you.
-
-```json group=library file=tonto.json
-{
-  "axioms": {
-    "library": ["lending.axioms"]
-  }
-}
-```
+The header `ontology library axioms lending` includes `lending.axioms`
+beside the ontology file. To include several files, separate their names
+with commas, as in `axioms lending, returns`. The clause follows the last
+bundle entry if there is one. **Tonto: Select Axiom Files...** edits the
+header for you. Save it before using the command line.
 
 In VS Code, open the state and run **Tonto: Evaluate State**. What it violates
 appears in **Problems**. From a terminal, you can also ask about the state
@@ -270,11 +264,9 @@ example, if `dueOn` were `[0..1]`, `lentOn < dueOn` would be reported as
 ### Axioms of an imported ontology
 
 An import brings the axioms along. Suppose that the ontology `university`
-imports `library`, and that the folder of `library` has the `tonto.json` from
-above. A state of `university` is then held to those axioms as well. It writes
+imports `library`. A state of `university` is then held to those axioms as well. It writes
 their names with the qualifier of the import, as in `library.Borrower.instances` or
-`expect violation of library.alreadyHeld`. An ontology that is
-retrieved from the web comes without its axioms, and an evaluation tells you so.
+`expect violation of library.alreadyHeld`. For a web import, `tonto fetch` retrieves the declared axiom files too.
 
 ## What checks what
 
@@ -291,7 +283,7 @@ nothing about the situations that you did not write.
 
 `tonto datalog library.tonto --write` writes `library.dl`, a program for the
 Datalog engine [Soufflé](https://souffle-lang.github.io/) with the axioms that
-`tonto.json` lists. Given a state, it writes a program with the facts of that
+its header lists. Given a state, it writes a program with the facts of that
 state:
 
 ```sh

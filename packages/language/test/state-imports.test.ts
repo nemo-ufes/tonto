@@ -23,9 +23,7 @@ function folder(files: Record<string, string>): string {
     }
     return root;
 }
-const settings = (axioms: Record<string, string[]>) => JSON.stringify({ axioms });
-
-const people = `ontology people
+const people = `ontology people axioms rules
 import org from <../org/org.tonto>
 enum Tier { Gold, Silver }
 kind Person { age: number  tier: Tier [0..1] }
@@ -55,13 +53,13 @@ Ana.age = 40
 order.age = 66`;
 
 const files = {
-    'org/org.tonto': 'ontology org\nkind Company { size: number }',
+    'org/org.tonto': 'ontology org axioms rules\nkind Company { size: number }',
     'org/rules.axioms': 'axioms rules of org\nindividual Acme instanceOf Company\nAcme.size = 3\ninvariant sized: all c: Company | c.size > 0',
-    'org/tonto.json': settings({ org: ['rules.axioms'] }),
+    'org/tonto.json': '{}',
     'people/people.tonto': people,
     'people/rules.axioms': peopleRules,
-    'people/tonto.json': settings({ people: ['rules.axioms'] }),
-    'shop/shop.tonto': `ontology shop
+    'people/tonto.json': '{}',
+    'shop/shop.tonto': `ontology shop axioms shop
 import people from <../people/people.tonto>
 kind Order { total: const number }
 role Customer specializes people.Person { tier: string [0..1] }
@@ -77,7 +75,7 @@ Adult iff total > 100
 invariant grown: all c in Customer.instances | people.Adult(c)
 order.total = 1000
 Ana.total = 1`,
-    'shop/tonto.json': settings({ shop: ['shop.axioms'] })
+    'shop/tonto.json': '{}'
 };
 
 const state = (...lines: string[]) => ['state Monday of shop {', ...lines, '}'].join('\n    ').replace(/\s+}$/, '\n}');
@@ -139,7 +137,7 @@ describe('the axioms of an imported ontology', () => {
 
     test('are read once each, and in a circle too', async () => {
         const { found, axioms, answers, messages } = await evaluate(state(...customer), {
-            'org/org.tonto': 'ontology org\nimport people from <../people/people.tonto>\nkind Company { size: number }\nrelation Company (runs) [*] -- leads -- [1] (leader) people.Person',
+            'org/org.tonto': 'ontology org axioms rules\nimport people from <../people/people.tonto>\nkind Company { size: number }\nrelation Company (runs) [*] -- leads -- [1] (leader) people.Person',
             'org/rules.axioms': 'axioms rules of org\nindividual Acme instanceOf Company\nAcme.size = 3\nAcme.leader = people.Ana'
         }, ['people.Ana.runs.leader']);
         expect(messages).toEqual([]);
@@ -149,11 +147,18 @@ describe('the axioms of an imported ontology', () => {
 });
 
 describe('imported axioms that cannot be read', () => {
+    test('a text with no location needs the declared companions supplied explicitly', async () => {
+        const request = { ontology: 'ontology people axioms rules\nkind Person', state: 'state Monday of people {}' };
+        expect((await evaluateState(request)).diagnostics).toMatchObject([{ source: 'ontology', code: 'publication-configuration' }]);
+        expect((await evaluateState({ ...request, axioms: 'invariant: some Person.instances' })).diagnostics)
+            .toMatchObject([{ code: 'invariant-violated' }]);
+    });
+
     test('are one error at the state that needs them', async () => {
         for (const [changes, file, line] of [
             [{ 'people/rules.axioms': peopleRules.replace('>= grown', '>= grwn') }, 'rules.axioms', 6],
             [{ 'people/rules.axioms': peopleRules + '\nAna.' }, 'rules.axioms', 17],
-            [{ 'people/tonto.json': settings({ people: ['rules.axioms', 'missing.axioms'] }) }, 'tonto.json', 1]
+            [{ 'people/people.tonto': people.replace('axioms rules', 'axioms rules, missing') }, 'people.tonto', 1]
         ] as const) {
             const { found, messages } = await evaluate(state(...customer), changes);
             expect(found).toEqual(['shop/monday.state:1 error imported-axioms-invalid']);
@@ -168,10 +173,10 @@ describe('imported axioms that cannot be read', () => {
     });
 
     test('do not matter if they are those of another ontology, or nothing lists them', async () => {
-        const other = await evaluate(state(...customer), { 'people/tonto.json': JSON.stringify({ axioms: { people: ['rules.axioms'], others: ['missing.axioms'] } }) });
+        const other = await evaluate(state(...customer), { 'people/other.tonto': 'ontology others axioms missing' });
         expect(other.found).toEqual([]);
         const none = await evaluate(state('individual Bo instanceOf people.Person { age = 200 }'),
-            { 'people/tonto.json': '{}', 'shop/shop.axioms': 'axioms sales of shop\nCustomer iff some orders' });
+            { 'people/people.tonto': people.replace(' axioms rules', ''), 'shop/shop.axioms': 'axioms sales of shop\nCustomer iff some orders' });
         expect([none.found, none.axioms]).toEqual([['shop/monday.state:2 error coverage-violated'], ['shop/shop.axioms', 'org/rules.axioms']]);
     });
 });
@@ -185,12 +190,10 @@ describe('a check', () => {
 
     test('reads what an editor has not saved', async () => {
         const root = folder(files), uri = (name: string) => URI.file(join(root, name)).toString();
-        const request = { ontology: files['shop/shop.tonto'], ontologyPath: join(root, 'shop/shop.tonto'), state: state('individual Bo instanceOf people.Person { age = 30 }') };
+        const request = { ontology: files['shop/shop.tonto'], ontologyPath: join(root, 'shop/shop.tonto'), axioms: [], state: state('individual Bo instanceOf people.Person { age = 30 }') };
         const codes = async (unsaved: Record<string, string>) => (await evaluateState({ ...request, unsaved: new Map(Object.entries(unsaved).map(([name, text]) => [uri(name), text])) })).diagnostics.map(d => d.code);
         expect(await codes({})).toEqual([]);
         expect(await codes({ 'people/rules.axioms': peopleRules.replace('< 150', '< 20') })).toEqual(['invariant-violated', 'invariant-violated', 'invariant-violated']);
-        expect(await codes({ 'people/tonto.json': settings({ people: ['new.axioms'] }) })).toEqual(['imported-axioms-invalid']);
-        expect(await codes({ 'people/tonto.json': settings({ people: ['new.axioms'] }), 'people/new.axioms': peopleRules })).toEqual([]);
     });
 });
 
@@ -215,8 +218,8 @@ describe('an importing ontology', () => {
         expect([types.found, types.tested]).toEqual([['people/people.tonto:11 warning higher-order-type-without-base'], 1]);
 
         const packaged = await evaluate(state('individual Bo instanceOf Person { age = 200 }').replace('Person', 'people.Person'), {
-            'people/people.tonto': 'ontology people bundles core from <core.tonto> work from <work.tonto>',
-            'people/core.tonto': people.replace('ontology people\nimport org from <../org/org.tonto>', 'package core in people').replace(/\nrelation Person \(employees.*/, ''),
+            'people/people.tonto': 'ontology people bundles core from <core.tonto> work from <work.tonto> axioms rules',
+            'people/core.tonto': people.replace('ontology people axioms rules\nimport org from <../org/org.tonto>', 'package core in people').replace(/\nrelation Person \(employees.*/, ''),
             'people/work.tonto': 'package work in people\nuse core\nkind Tool\nrelation Person (user) [*] -- uses -- [*] (tools) Tool',
             'people/rules.axioms': peopleRules + '\nindividual Hammer instanceOf Tool\nAna.tools = {Hammer}'
         }, ['people.Ana.tools', 'people.Hammer.user']);
@@ -232,10 +235,10 @@ describe('an importing ontology', () => {
         expect(outside.diagnostics.map(d => d.code)).toEqual(['invariant-violated']);
     });
 
-    test('reads the axioms beside a local copy of an ontology, and says when it has only a retrieved one', async () => {
+    test('reads the axioms beside a local copy of an ontology, and from the offline cache', async () => {
         const files = {
             'shop/shop.tonto': '/// @namespace https://example.org/shop#\nontology shop\nimport people from <https://example.org/people.tonto>\nkind Order',
-            'copy/people.tonto': '/// @namespace https://example.org/people#\nontology people\nkind Person { age: number }', 'copy/tonto.json': settings({ people: ['rules.axioms'] }),
+            'copy/people.tonto': '/// @namespace https://example.org/people#\nontology people axioms rules\nkind Person { age: number }', 'copy/tonto.json': '{}',
             'copy/rules.axioms': 'axioms rules of people\ninvariant young: all p: Person | p.age < 150', 'shop/monday.state': 'state Monday of shop { individual Bo instanceOf people.Person { age = 200 } }',
             'shop/tonto.json': JSON.stringify({ locations: { 'https://example.org/people.tonto': '../copy/people.tonto' } })
         };
@@ -244,23 +247,23 @@ describe('an importing ontology', () => {
             .map(d => `${relative(root, d.file).replaceAll('\\', '/')}:${d.line}:${d.column} ${d.severity} ${d.code}`);
         expect(await said(root)).toEqual(['copy/rules.axioms:2:1 error invariant-violated']);
 
-        // Nothing says which axioms belong to the ontology once it is retrieved.
+        // Fetch the same ontology and its companion without a mapping.
         writeFileSync(join(root, 'shop/tonto.json'), '{}');
-        vi.stubGlobal('fetch', async (url: string) => Object.defineProperty(new Response(files['copy/people.tonto']), 'url', { value: url }));
+        vi.stubGlobal('fetch', async (url: string) => Object.defineProperty(new Response(files[url.endsWith('.axioms') ? 'copy/rules.axioms' : 'copy/people.tonto']), 'url', { value: url }));
         try {
             await new TontoSession({ workspace: join(root, 'shop') }).fetch([join(root, 'shop')]);
         } finally {
             vi.unstubAllGlobals();
         }
-        expect(await said(join(root, 'shop'))).toEqual(['shop/shop.tonto:3:8 information imported-axioms-not-read']);
+        expect(await said(join(root, 'shop'))).toEqual([expect.stringContaining('rules.axioms:2:1 error invariant-violated')]);
         expect((await new TontoSession({ workspace: join(root, 'shop') }).validateSavedFiles([join(root, 'shop')])).diagnostics.filter(d => d.code.startsWith('imported'))).toEqual([]);
     });
 
     test('has a history held to the imported axioms at each position', async () => {
-        const root = folder({ ...files, 'shop/shop.axioms': 'axioms sales of shop\nCustomer iff some orders', 'org/tonto.json': '{}',
+        const root = folder({ ...files, 'shop/shop.axioms': 'axioms sales of shop\nCustomer iff some orders', 'org/org.tonto': files['org/org.tonto'].replace(' axioms rules', ''),
             'people/rules.axioms': peopleRules.split('\n').filter(l => !/^(Ana|order)\.|individual/.test(l)).join('\n') }), bo = (age: number) => ({ id: 'Bo', name: 'Bo', status: 'mutable', nature: 'endurant', classes: ['people::Person'], values: { age } });
         const at = (position: number, ...ages: number[]) => evaluateHistory({
-            ontology: files['shop/shop.tonto'], ontologyPath: join(root, 'shop/shop.tonto'), position,
+            ontology: files['shop/shop.tonto'], ontologyPath: join(root, 'shop/shop.tonto'), axioms: [], position,
             history: { states: ages.map(age => ({ individuals: { Bo: bo(age) }, types: {}, links: [] })) } as never, queries: ['people.Adult(Bo)']
         });
 const said = async (...given: Parameters<typeof at>) => {
@@ -281,7 +284,7 @@ describe('in an editor', () => {
         await workspace.DocumentBuilder.build([...workspace.LangiumDocuments.all], { validation: true });
         const standalone = Object.entries(all).filter(([name]) => /\.(axioms|state)$/.test(name)).map(([name, text]) => ({ source: uri(name), text }));
         const selected = ['org', 'people', 'shop'].map(ontology => ({ root: uri(ontology), ontology, files: [uri(`${ontology}/${ontology === 'shop' ? 'shop' : 'rules'}.axioms`)],
-            at: { source: uri(`${ontology}/tonto.json`), line: 1, column: 1 } }));
+            at: { source: uri(`${ontology}/${ontology}.tonto`), line: 1, column: 1 } }));
         const request = (name: string, fragment: string) => {
             const text = all[name], start = text.indexOf(fragment.replace('§', '')), position = TextDocument.create('', '', 0, text).positionAt(start + fragment.indexOf('§'));
             expect(start, fragment).toBeGreaterThan(-1);

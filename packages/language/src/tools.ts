@@ -251,7 +251,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         title: 'Evaluate a state',
         progress: 'Evaluating the state…',
         description: host => 'Use to test axioms on an example, or to ask what holds in one. Evaluates one .state with the axioms that '
-            + 'tonto.json lists for its ontology and for those it imports. Returns what the state violates, with the instances and values involved, or that it '
+            + 'its ontology and its imports declare. Returns what the state violates, with the instances and values involved, or that it '
             + 'is valid, and a result for each query. tonto_validate checks only names, syntax and types, and evaluates only states with expectations.'
             + (host.filesByDefault ? ' With neither source nor path, it is about the active state.' : ''),
         input: {
@@ -285,7 +285,7 @@ export const TOOLS: readonly ToolDefinition[] = [
                 : (expected.length ? 'The state is invalid, as it expects to be. ' : 'The state is valid. ')
                     + (tested ? `${tested === 1 ? 'The formula' : `The ${tested} formulas`} that it expects ${tested === 1 ? 'holds' : 'hold'}. ` : '')
                     + 'It was evaluated ' + (axioms.length ? `with ${axioms.map(one => host.display(one)).join(', ')}.`
-                    : `without axioms${files ? '' : ', since tonto.json lists none for its ontology'}.`);
+                    : `without axioms${files ? '' : ', since its ontology lists none'}.`);
             return {
                 text: [verdict, answers.map(({ query, result }) => `${query} = ${result}`).join('\n'),
                     expected.length ? `Expected:\n${renderDiagnostics(expected, host)}` : '',
@@ -749,7 +749,7 @@ function translateTool(): ToolDefinition {
         title: 'Export to a language of logic',
         progress: 'Translating the ontology and its axioms…',
         description: host => `Use to run an ontology and its axioms in another tool: ${formats.map(([, { purpose }]) => purpose).join('; ')}. `
-            + 'Returns one file per ontology, with the axioms that tonto.json lists for it, or per .state file, with its facts. '
+            + 'Returns one file per ontology, with the axioms that its header lists, or per .state file, with its facts. '
             + 'Whatever has no translation is reported. '
             + 'To evaluate a state, tonto_evaluate needs no other tool.'
             + (host.filesByDefault ? ` With neither source nor paths, ${host.filesByDefault}.` : ''),

@@ -121,7 +121,7 @@ describe('a check', () => {
 describe('the names in an expectation', () => {
     const folder = URI.file(process.cwd()).toString();
     const files = (text: string) => ({ documents: [{ source: `${folder}/rules.axioms`, text: axioms }, { source: `${folder}/Monday.state`, text }],
-        selections: { roots: [folder], selected: [{ root: folder, ontology: 'library', files: [`${folder}/rules.axioms`], at: { source: `${folder}/tonto.json`, line: 1, column: 1 } }], problems: [] } });
+        selections: { roots: [folder], selected: [{ root: folder, ontology: 'library', files: [`${folder}/rules.axioms`], at: { source: `${folder}/library.tonto`, line: 1, column: 1 } }], problems: [] } });
 
     test('are found and renamed, also where only a definition gives Ana her loans', async () => {
         const { shared } = createTontoServices(EmptyFileSystem);

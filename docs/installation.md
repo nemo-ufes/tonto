@@ -103,8 +103,8 @@ agent chat to load newly added tools or parameters.
 A VS Code workspace is the folder in which tonto finds and checks `.tonto`
 files. It may contain several ontologies; each `ontology` header identifies
 one. No configuration file, package installation, or initialization command
-is required. The optional `tonto.json` sets workspace import locations and
-lists the axioms checked with each ontology.
+is required. The optional `tonto.json` sets workspace import locations.
+Each ontology header lists its own axioms.
 
 The quickest route is **Create an ontology** in the tonto walkthrough, or
 **Tonto: New Ontology...** from the Command Palette (or a folder's context
@@ -411,8 +411,8 @@ O workspace do VS Code é a pasta em que o tonto encontra e verifica os
 arquivos `.tonto`. Ela pode conter várias ontologias; cada cabeçalho
 `ontology` identifica uma delas. Não é necessário criar um arquivo de
 configuração, instalar pacotes ou executar um comando de inicialização. O
-arquivo opcional `tonto.json` define os locais das importações no workspace e
-lista os axiomas verificados com cada ontologia.
+arquivo opcional `tonto.json` define os locais das importações no workspace.
+O cabeçalho de cada ontologia lista os seus axiomas.
 
 O caminho mais rápido é **Create an ontology** no roteiro do tonto, ou
 **Tonto: New Ontology...** na Paleta de Comandos (ou no menu de contexto de

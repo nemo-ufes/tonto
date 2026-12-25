@@ -81,7 +81,7 @@ const CASES: ReadonlyArray<readonly [string, string, string, Exclude<RuleCase['m
  { docs: ['package sales\nkind Order'], paths: ['orders.tonto'], focus: 0 }],
 ['publication-location', 'Publication', 'Checking is offline. Explicit document locations must be readable locally or already present in the workspace retrieval cache; run tonto fetch to retrieve them.',
  { docs: ['ontology client\nimport people from <https://example.org/not-cached.tonto>\nkind Visitor'], focus: 0 }],
-['publication-configuration', 'Publication', 'A workspace\'s settings file, `tonto.json` -- and the location mappings the CLI, API or MCP supply with `--locations` -- is read as data, never trusted to be well formed: a file that does not parse, or an entry whose key is not an absolute HTTP(S) URL, a key with a fragment, or a prefix key whose target does not end in "/", is reported at the workspace\'s first file and ignored, while the valid mappings beside it still apply. The files that its `axioms` list for an ontology are checked together, so an entry that is no `.axioms` file of the workspace, or that is listed for a second ontology, is reported where it is written.',
+['publication-configuration', 'Publication', 'A workspace\'s settings file, `tonto.json` -- and the location mappings the CLI, API or MCP supply with `--locations` -- is read as data, never trusted to be well formed: a file that does not parse, or an entry whose key is not an absolute HTTP(S) URL, a key with a fragment, or a prefix key whose target does not end in "/", is reported at the workspace\'s first file and ignored, while the valid mappings beside it still apply. Each name in an ontology header’s `axioms` clause must identify a distinct companion file beside the ontology file.',
  { docs: ['ontology client\nimport people from <https://example.org/people.tonto>\nkind Visitor'], focus: 0, locations: { 'example.org/people.tonto': 'people.tonto' } }],
 ['cross-ontology-package-use', 'Ontologies and packages', 'A "use" names a package of the using ontology. A package another ontology bundles is reached only by importing that ontology by location and qualifying its names with the alias. The message names the owning ontology and the location import to write, rather than reporting an unresolved name.',
  { docs: ['/// @namespace https://example.org/shop#\nontology shop bundles core from <core.tonto>', 'package core in shop\nkind Person', 'ontology client\npackage visits\nuse core\nkind Visitor'], paths: ['shop.tonto', 'core.tonto', 'client.tonto'], focus: 2 }],
@@ -466,7 +466,9 @@ function filesOf({ ontology, others, axioms, state, history, listed }: AxiomExam
     const named = (text: string, word: string, or: string) => new RegExp(`^${word} (\\w+)`, 'm').exec(text)?.[1] ?? or;
     const files = new Map([[`${named(ontology, 'ontology', 'model')}.tonto`, ontology], ...Object.entries(others ?? {})]);
     const rules = axioms === undefined ? undefined : `${named(axioms, 'axioms', 'rules')}.axioms`;
-    if (listed) files.set('tonto.json', `{ "axioms": { "${listed}": ["${rules}"] } }`);
+    if (listed) for (const [file, text] of files) {
+        if (file.endsWith('.tonto')) files.set(file, text.replace(`ontology ${listed}`, `ontology ${listed} axioms ${rules!.slice(0, -7)}`));
+    }
     if (rules) files.set(rules, axioms!);
     if (state !== undefined) files.set(`${named(state, 'state', 'Today')}.state`, state);
     if (history) files.set('history.json', historyText(history));
@@ -496,7 +498,7 @@ export async function checkAxiomExample({ shared }: ReturnType<typeof createTont
     const files = filesOf(example), uri = (name: string) => name.includes('://') ? name : `file:///rules/${n}/${name}`;
     const named = (kind: string) => [...files].filter(([name]) => name.endsWith(kind)).map(([name, text]) => ({ source: uri(name), text }));
     const { ontology, others, state, history, listed } = example;
-    // The settings can list them for an ontology that this one imports, which brings them along.
+    // The example can list them for an ontology that this one imports, which brings them along.
     const isImported = listed !== undefined && Object.values(others ?? {}).some(text => new RegExp(`^ontology ${listed}\\b`, 'm').test(text));
     const axioms = isImported ? [] : named('.axioms'), unsaved = isImported ? [...named('.axioms'), ...named('.json')] : [];
     let result: StateResult;

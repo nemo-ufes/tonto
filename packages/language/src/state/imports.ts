@@ -1,6 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { URI } from 'langium';
 import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, type ClassDeclaration, type Relation } from '../generated/ast.js';
 import { closureOf, type OntologyUnit } from '../publication/workspace.js';
 import { collectAncestors } from '../utils/generalizations.js';
@@ -10,13 +7,13 @@ import { kindOf } from './expressions.js';
 import { Vocabulary } from './link.js';
 import { parseInput, tokenize } from './parse.js';
 import { navigation } from './schema.js';
-import { readSelections, rootOf } from './selection.js';
+import { axiomPlace } from './selection.js';
 import { isName, type Auxiliary, type Constraint, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
 
 /** What an editor holds in place of some files, by their URIs. */
 export type Unsaved = ReadonlyMap<string, string>;
 
-/** The axioms that the workspace of an imported ontology lists for it. */
+/** The axioms that an imported ontology declares. */
 export interface ImportedAxioms {
     unit: OntologyUnit;
     documents: readonly AxiomDocument[];
@@ -24,32 +21,28 @@ export interface ImportedAxioms {
     problem?: StateDiagnostic;
 }
 
-/** The nearest folder with settings, which marks the workspace of a file. */
-function settingsAbove(file: string, boundary: string | undefined, unsaved: Unsaved): string | undefined {
-    for (let folder = dirname(file); ; folder = dirname(folder)) {
-        const path = join(folder, 'tonto.json');
-        if (unsaved.has(URI.file(path).toString()) || existsSync(path)) return folder;
-        if (folder === boundary || dirname(folder) === folder) return undefined;
-    }
-}
-
 /** What the imports of an ontology bring along, each after those that it imports itself. */
 export function importedAxioms({ root, publication }: Vocabulary, unsaved: Unsaved = new Map()): ImportedAxioms[] {
-    const roots = publication.workspaceRoots.map(path => URI.file(path).toString()), seen = new Set([root]), result: ImportedAxioms[] = [];
+    const seen = new Set([root]), result: ImportedAxioms[] = [];
     const visit = (unit: OntologyUnit): void => {
         for (const other of unit.dependencies) {
             if (seen.has(other)) continue;
             seen.add(other);
             visit(other);
-            const file = other.root?.uri;
-            if (!other.declaration || file?.scheme !== 'file') continue;
-            const boundary = rootOf(roots, file.toString()), folder = settingsAbove(file.fsPath, boundary && URI.parse(boundary).fsPath, unsaved);
-            if (!folder) continue;
-            const { selected, problems } = readSelections([folder], unsaved);
-            const problem = problems.find(p => p.ontology === undefined || p.ontology === other.name);
-            const files = selected.find(s => s.ontology === other.name)?.files ?? [];
-            if (!files.length && !problem) continue;
-            result.push({ unit: other, problem, documents: files.map(source => ({ source, text: unsaved.get(source) ?? readFileSync(URI.parse(source).fsPath, 'utf8') })) });
+            const { declaration, root } = other;
+            if (!root || !declaration?.axioms.length) continue;
+            const documents: AxiomDocument[] = [];
+            let problem: StateDiagnostic | undefined;
+            for (const [index, name] of declaration.axioms.entries()) {
+                try {
+                    if (declaration.axioms.indexOf(name) !== index) throw new Error(`List ${name} only once.`);
+                    documents.push(publication.axiomDocument(root, name, unsaved));
+                } catch (error) {
+                    problem = { ...axiomPlace(root.uri.toString(), declaration, index), code: 'publication-configuration', message: String(error) };
+                    break;
+                }
+            }
+            result.push({ unit: other, problem, documents });
         }
     };
     visit(root);

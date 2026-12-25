@@ -96,7 +96,7 @@ guides use, each for one thing.
 | Ontology import | A dependency on another ontology, by the location of its ontology file, under an alias | `import people from <people.tonto>` |
 | Import alias | The qualifier the importing author chooses for that ontology's names | `people.Person` |
 | Workspace | The folder whose `.tonto` files are loaded and checked together; it may hold several ontologies | a project folder |
-| `tonto.json` | A workspace's optional settings file. Its folder is a workspace root, in the editor as on the command line, and it holds that workspace's location mappings and the axioms checked with each ontology | `{ "locations": { … } }` |
+| `tonto.json` | A workspace's optional settings file. Its folder is a workspace root, in the editor as on the command line, and it holds that workspace's location mappings | `{ "locations": { … } }` |
 | Location mapping | A redirection of an import location to another one, such as a local copy | `"https://w3id.org/ufo-l/": "../ufol/"` |
 | Ontology IRI | The ontology's public identity | `https://example.org/shop` |
 | Namespace | The prefix used to mint its term IRIs | `https://example.org/shop#` |
@@ -439,8 +439,10 @@ are the folders it opens and, beneath them, every folder holding a
 or the command line reads it. Each workspace keeps its own location mappings
 (section 7.1) and its own retrieval cache (section 7.2), and its ontology
 names need only be distinct from each other. A `tonto.json` holds location
-mappings and lists [axioms](relational-extension.md#252-documents-of-axioms);
-it says nothing about which packages form an ontology.
+mappings. An ontology header can end with `axioms pricing, eligibility`.
+These [axioms](relational-extension.md#252-documents-of-axioms) travel with
+the ontology. Fetch resolves each name with the extension `.axioms` beside
+the ontology file, using its effective location after redirects.
 
 A workspace MAY contain several ontology files. Each determines its own
 package set, public scope and namespace. Ontology files are independent
@@ -809,9 +811,8 @@ same key.
   verification disables mappings throughout the closure (section 7.3).
 - Only the workspace's own mappings apply. Those of a dependency's
   `tonto.json` are never used: a dependency cannot redirect what its importer
-  loads, and a remote document still cannot cause a local file to be read. If
-  the dependency is a local folder, its list of
-  [axioms](relational-extension.md#252-documents-of-axioms) does apply.
+  loads, and a remote document still cannot cause a local file to be read. The
+  [axioms](relational-extension.md#252-documents-of-axioms) clause in the ontology header always applies.
 - Relative locations inside a mapped document resolve against the mapped
   location, so a local copy keeps its own layout.
 - When the target is a document in the workspace, the ontology it selects is

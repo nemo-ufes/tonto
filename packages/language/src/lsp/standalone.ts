@@ -22,7 +22,7 @@ export interface StandaloneRequest {
     evaluate?: boolean;
     /** Asked of a state that is evaluated. */
     queries?: readonly string[];
-    /** What an editor has not saved of the settings and axioms that an import can bring along. */
+    /** What an editor has not saved of the axioms that an import can bring along. */
     unsaved?: AxiomDocument[];
 }
 
@@ -63,7 +63,7 @@ export function target(workspace: PublicationWorkspace, { document, ontology }: 
         // Preserve the parser's precise location for an unfinished header.
         parseInput(state ? 'state' : 'axioms', document.text, document.source);
         const own = ontologiesBeside(workspace, document.source).slice(0, 5), title = titleOf(document.source);
-        fail(tokens[0], 'axioms-without-ontology', 'Name the ontology with "axioms … of …", or list this file for an ontology in tonto.json.',
+        fail(tokens[0], 'axioms-without-ontology', 'Name the ontology with "axioms … of …", or list this file in the ontology header.',
             { remedy: together(...own.map(name => insert(tokens[0], `axioms ${title} of ${name}\n\n`, `Write "axioms ${title} of ${name}"`))) });
     }
     const name = ontology ?? header!.text;

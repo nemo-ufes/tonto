@@ -9,7 +9,7 @@ export interface AxiomExample {
     state?: string;
     /** Checked through its last position. */
     history?: SimulationHistory;
-    /** The ontology that `tonto.json` lists the axioms for, which can be an imported one. */
+    /** The ontology that lists the axioms, which can be an imported one. */
     listed?: string;
 }
 
@@ -55,19 +55,16 @@ const state = (individuals: State['individuals'][string][], links: State['links'
  * has the smallest example that trips it, which `catalog()` checks.
  */
 export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, rationale: string, example: AxiomExample]> = [
-['axioms-without-ontology', NAMES, 'Axioms are about the types of one ontology, and nothing in this document says which. Begin with "axioms admissions of clinic", or list the file for the ontology in tonto.json.',
+['axioms-without-ontology', NAMES, 'Axioms are about the types of one ontology, and nothing in this document says which. Begin with "axioms admissions of clinic", or list the file in the ontology header.',
  { ontology: clinic, axioms: 'invariant admitted: some Patient.instances' }],
 ['unknown-ontology', NAMES, 'The header names an ontology that no ontology file of this workspace declares. Correct the name, or move the document into the workspace of its ontology.',
  { ontology: clinic, axioms: 'axioms admissions of hospital\ninvariant admitted: some Patient.instances' }],
 ['ambiguous-ontology', NAMES, 'Several ontology files of this workspace declare the ontology that the header names, so its types could be those of either. Give the ontologies distinct names, or put a tonto.json in the folder of one of them to make it a workspace of its own.',
  { ontology: clinic, others: { 'archive/clinic.tonto': 'ontology clinic\nkind Patient' }, axioms: 'axioms admissions of clinic\ninvariant admitted: some Patient.instances' }],
-['imported-axioms-invalid', NAMES, 'An import brings along the axioms that the tonto.json of the imported ontology lists for it. There is an error in them, so nothing can be concluded from them here either. Correct it in the file that the message names.',
+['imported-axioms-invalid', NAMES, 'An import brings along the axioms that the imported ontology declares. There is an error in them, so nothing can be concluded from them here either. Correct it in the file that the message names.',
  { ontology: '/// @namespace https://example.org/hiring#\nontology hiring\nimport people from <people.tonto>\nkind Company', others: { 'people.tonto': '/// @namespace https://example.org/people#\n' + people }, listed: 'people',
    axioms: 'axioms rules of people\ninvariant plausible: all p: Person | p.aeg < 150', state: 'state Monday of hiring {\n    individual Ana instanceOf people.Person { age = 200 }\n}' }],
-['imported-axioms-not-read', NAMES, 'An ontology that is retrieved from the web comes without its axioms, since nothing there says which files they are in. A state could therefore break one of them unnoticed. If the ontology has axioms, get a copy of its folder, and map the location to that copy under "locations" in tonto.json. This is only said when a state is evaluated.',
- { ontology: '/// @namespace https://example.org/hiring#\nontology hiring\nimport people from <https://example.org/people.tonto>\nkind Company', others: { 'https://example.org/people.tonto': '/// @namespace https://example.org/people#\n' + people },
-   state: 'state Monday of hiring {\n    individual Ana instanceOf people.Person { age = 200 }\n}' }],
-['wrong-ontology', NAMES, 'The document is listed for one ontology and its header names another. Correct the header, or move the entry in tonto.json to the ontology that the axioms are about.',
+['wrong-ontology', NAMES, 'The document is listed for one ontology and its header names another. Correct the header, or move the entry to the ontology that the axioms are about.',
  { ontology: clinic, listed: 'clinic', axioms: 'axioms admissions of hospital\ninvariant admitted: some Patient.instances' }],
 ['invalid-ontology', NAMES, 'The ontology has an error of its own, so what its names mean is not settled. Axioms and states are checked once "tonto check" finds no error in the ontology.',
  { ontology: 'ontology clinic\nkind Patient\nrole Inpatient', axioms: 'axioms admissions of clinic\ninvariant admitted: some Patient.instances' }],
@@ -75,7 +72,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: clinic, axioms: 'axioms admissions of clinic\ninvariant admitted some Patient.instances' }],
 ['duplicate-name', NAMES, 'An individual, a type, an enumeration and a datatype need distinct names, also across the axioms and the state that are checked together. An individual that the axioms name exists in every state, so a state uses it without declaring it again.',
  { ontology: clinic, axioms: 'axioms staff of clinic\nindividual Ana instanceOf Patient', state: 'state Monday of clinic {\n    individual Ana instanceOf Patient { name = "Ana" }\n}' }],
-['unresolved-reference', NAMES, 'Nothing with this name is visible here. In a state, an individual of the axioms is visible only if tonto.json lists those axioms, or "tonto evaluate" is given them. Axioms never see the individuals of a state.',
+['unresolved-reference', NAMES, 'Nothing with this name is visible here. In a state, an individual of the axioms is visible only if the ontology lists those axioms, or "tonto evaluate" is given them. Axioms never see the individuals of a state.',
  { ontology: clinic, state: 'state Monday of clinic {\n    individual Ana instanceOf Patient { name = "Ana" }\n    Bo.name = "Bo"\n}' }],
 ['expected-classifier', NAMES, 'After "instanceOf" and "context" comes the name of a class. This is the name of an individual, of a datatype or of an enumeration.',
  { ontology: hiring, axioms: 'axioms staff of hiring\nindividual Acme instanceOf Company\nindividual Ana instanceOf Acme' }],

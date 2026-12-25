@@ -228,7 +228,7 @@ const aboxes = [
 // a chain, and a definition and an invariant that only the shapes have.
 const axiomatic = {
     'work.tonto': `${header('work')}/// @namespace https://example.org/work#
-ontology work
+ontology work axioms work
 enum Level { junior, senior }
 datatype Money { amount: const number currency: const string }
 kind Person
@@ -262,7 +262,7 @@ individual job instanceOf Employment {
     remote = false
 }
 `,
-    'tonto.json': '{ "axioms": { "work": ["work.axioms"] } }'
+
 };
 
 let complete = false;

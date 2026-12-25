@@ -34,7 +34,7 @@ export interface StandaloneRename {
 }
 
 /** Documents that are checked together. The names of a state are also those of its axioms, which are read once. */
-interface Group { ontology: string; axioms: AxiomDocument[]; state?: AxiomDocument; selection?: AxiomSelection }
+interface Group { ontology: string; axioms: AxiomDocument[]; state?: AxiomDocument }
 interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[]; imported: string[] }
 
 const key = ({ source, line, column }: Place) => [line, column, source].join(' ');
@@ -45,7 +45,7 @@ const shown = ({ source, line }: Place) => `${decodeURIComponent(source.slice(so
 
 function groups({ documents, selections }: StandaloneFiles): Group[] {
     const listed = (selection?: AxiomSelection) => documents.filter(d => selection?.files.includes(d.source));
-    const together = selections.selected.map(selection => ({ ontology: selection.ontology, axioms: listed(selection), selection }));
+    const together = selections.selected.map(selection => ({ ontology: selection.ontology, axioms: listed(selection) }));
     const alone = documents.flatMap((document): Group[] => {
         const ontology = standaloneOntology(document.text), selection = selectionFor(selections, document.source, ontology);
         return !ontology || selection && !isState(document.source) ? []
@@ -240,8 +240,7 @@ export async function standaloneRename(shared: LangiumSharedServices, request: S
     if (refused) return { problem: refused };
     const targets = together(found, place ? [place] : name!.targets), changes: Record<string, TextEdit[]> = {};
     const uses = found.flatMap(r => r.names).filter(n => n.targets.some(t => targets.has(key(t))));
-    const settings = found.flatMap(({ model, selection }) => selection && targets.has(key(declarationOf(model.root.root!, model.root.declaration!))) ? [selection] : []);
-    if (structural && !uses.length && !settings.length) return {};
+    if (structural && !uses.length) return {};
     if (!identifier.test(newName)) return { problem: `"${newName}" is no name. A name has letters, digits and underscores, and begins with a letter or an underscore.` };
     const add = (source: string, edit: TextEdit) => {
         const edits = changes[source] ??= [];
@@ -254,9 +253,7 @@ export async function standaloneRename(shared: LangiumSharedServices, request: S
         for (const [source, edits] of Object.entries(edit.changes ?? {})) for (const e of edits) add(source, e);
     }
     for (const use of uses) add(use.source, { range: range(use, use.text.length), newText: newName });
-    // The settings list the axioms of an ontology by its name, which is within quotes there.
-    for (const { at, ontology } of settings) add(at.source, { range: range({ ...at, column: at.column + 1 }, ontology.length), newText: newName });
-    const left = unreadable(found, request.documents, uses[0]?.text ?? settings[0]?.ontology ?? name!.text, [...targets.values()]);
+    const left = unreadable(found, request.documents, uses[0]?.text ?? name!.text, [...targets.values()]);
     if (left.length && !structural) {
         return { problem: `An error leaves open what "${uses[0].text}" means in ${left.join(', ')}. Repair it first.` };
     }

@@ -63,18 +63,11 @@ import from the web:
 }
 ```
 
-It can also list the [axioms](/language/axioms-and-states/) that are checked
-together for an ontology. **Tonto: Select Axiom Files...** writes the list:
+List [axioms](/language/axioms-and-states/) in the ontology header.
+For example, `ontology clinic axioms appointments` includes
+`appointments.axioms` beside the ontology file.
 
-```json
-{
-  "axioms": {
-    "clinic": ["appointments.axioms"]
-  }
-}
-```
-
-It never says which files make up an ontology, and it carries no ontology
+`tonto.json` never says which files make up an ontology, and it carries no ontology
 metadata: version, license, creators and namespace are written above the
 ontology header. See [Reusing ontologies](/guides/reusing-ontologies/).
 

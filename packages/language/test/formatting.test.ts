@@ -61,6 +61,17 @@ async function parseErrors(source: string): Promise<number> {
 }
 
 describe('formatting', () => {
+    test('axioms follow the last bundle and remain on the header of a one-file ontology', async () => {
+        for (const header of ['ontology shop', 'ontology shop bundles core from <core.tonto>']) {
+            const source = header + ' axioms pricing,eligibility';
+            const once = await format(source);
+            expect(once.trim()).toBe(header.includes('bundles')
+                ? 'ontology shop bundles\n    core from <core.tonto>\naxioms pricing, eligibility'
+                : 'ontology shop axioms pricing, eligibility');
+            expect(await format(once)).toBe(once);
+        }
+    });
+
     beforeAll(async () => {
         await all.shared.workspace.WorkspaceManager.initializeWorkspace([]);
     });

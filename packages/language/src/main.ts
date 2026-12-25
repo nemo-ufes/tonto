@@ -63,9 +63,9 @@ connection.onRequest('tonto/standalone', (request: StandaloneRequest) =>
     shared.workspace.WorkspaceLock.read(() => validateStandalone(publicationWorkspace(shared), request)));
 connection.onRequest('tonto/standaloneSymbols', (request: StandaloneRequest & { offset: number }) =>
     shared.workspace.WorkspaceLock.read(() => standaloneSymbols(publicationWorkspace(shared), request)));
-// The axioms that are checked together. An editor supplies the settings that it has not saved.
+// The axioms that are checked together. An editor supplies unsaved axiom files.
 connection.onRequest('tonto/axiomSelections', ({ unsaved }: { unsaved: AxiomDocument[] }) => shared.workspace.WorkspaceLock.read(() =>
-    readSelections(publicationWorkspace(shared).workspaceRoots, new Map(unsaved.map(d => [d.source, d.text])))));
+    readSelections(publicationWorkspace(shared), new Map(unsaved.map(d => [d.source, d.text])))));
 connection.onRequest('tonto/standaloneMeaning', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => standaloneMeaning(shared, request)));
 connection.onRequest('tonto/standaloneReferences', (request: StandaloneName & { includeDeclaration?: boolean }) =>

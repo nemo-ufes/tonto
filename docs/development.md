@@ -77,7 +77,7 @@ ask whether to delete it, and a build waits for the answer.
 - `src/lsp/completion-place.ts` asks the parser what can follow at the
   cursor, reading only the statement there, and
   `src/lsp/standalone-completion.ts` names what fits.
-- `src/state/selection.ts` reads which axioms `tonto.json` lists, for the
+- `src/state/selection.ts` reads which axioms each ontology lists, for the
   command line, the agent tools and the editor alike.
   `src/standalone-check.ts` checks saved documents by those lists.
 - `src/state/imports.ts` finds the axioms of imported ontologies and restates

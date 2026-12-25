@@ -10,7 +10,7 @@ import type { Target } from './ontology-export.js';
 
 /**
  * The exports to languages of logic. Each is of an ontology together with the
- * axioms that `tonto.json` lists for it, or of a state, whose file has then
+ * axioms that its header lists, or of a state, whose file has then
  * its facts as well.
  */
 export function registerLogicExports(context: ExtensionContext): void {
