@@ -5,7 +5,7 @@ export { standaloneOntology } from './lsp/standalone.js';
 export type { StandaloneSymbol, StandaloneRequest } from './lsp/standalone.js';
 export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
 export { formatStandalone } from './state/format.js';
-export { readSelections, rootOf, selectionFor, withSelection } from './state/selection.js';
+export { readSelections, rootOf, selectionFor } from './state/selection.js';
 export type { AxiomSelection, AxiomSelections } from './state/selection.js';
 export { checkAxioms, evaluateHistory, evaluateState } from './state/evaluate.js';
 export type { AxiomDocument, AxiomRequest, HistoryRequest, StateRequest, StateResult } from './state/evaluate.js';
@@ -13,7 +13,7 @@ export { isTranslation, TRANSLATIONS, TRANSLATION_CONDITIONS } from './translati
 export type { TranslationName } from './translations.js';
 export type { SimulationHistory } from './state/simulator.js';
 export type { StateDiagnostic } from './state/syntax.js';
-export { TontoSession, collectFiles, collectStandaloneFiles, workspaceRootOf, applyEdits, ontologyNameProblem } from './api.js';
+export { TontoSession, collectFiles, collectStandaloneFiles, workspaceRootOf, applyEdits, withSelection, ontologyNameProblem } from './api.js';
 export { writeBeside, writeInto } from './exports.js';
 export type { ExportedFile, WrittenFile } from './exports.js';
 export type { ModelChange } from './model-diff.js';

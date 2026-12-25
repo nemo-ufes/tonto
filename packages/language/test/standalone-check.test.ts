@@ -2,10 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { TontoSession } from '../src/api.js';
+import { TontoSession, withSelection } from '../src/api.js';
 import { claudeHookAnswer } from '../src/agent-hook.js';
 import { run } from '../src/cli/index.js';
-import { readSelections, withSelection } from '../src/state/selection.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
 const fleet = `ontology fleet
@@ -22,7 +21,7 @@ function folder(files: Record<string, string>): string {
     }
     return root;
 }
-const settings = (axioms: unknown) => JSON.stringify({ axioms }, undefined, 2);
+const listedFleet = (...names: string[]) => withSelection(fleet, 'fleet', names);
 
 const within = (root: string, file: string) => relative(root, file).replaceAll('\\', '/');
 
@@ -51,7 +50,7 @@ describe('checking a folder with axioms and states', () => {
         const state = (name: string, serial: string, expected: string) => `state ${name} of fleet {\n    individual Red instanceOf Bicycle { serial = "A1" }\n`
             + `    individual Blue instanceOf Bicycle { serial = "${serial}" }\n    ${expected}\n}`;
         const root = folder({
-            'fleet.tonto': fleet, 'tonto.json': settings({ fleet: ['rules.axioms'] }),
+            'fleet.tonto': listedFleet('rules'),
             'rules.axioms': 'axioms rules of fleet\ncontext Bicycle { unique serial invariant numbered: serial != "" }',
             'silent.state': state('Silent', 'A1', ''),
             'good.state': state('Good', 'B2', 'expect: #Bicycle.instances = 2'),
@@ -62,7 +61,7 @@ describe('checking a folder with axioms and states', () => {
         expect(await said(root)).toEqual(['bad.state:1:7-10 error invariant-violated', 'outdated.state:4:25-33 error expected-violation-absent']);
     });
 
-    test('checks a document on its own unless the settings list it', async () => {
+    test('checks a document on its own unless the ontology lists it', async () => {
         const files = {
             'fleet.tonto': fleet,
             'people.axioms': 'axioms people of fleet\nindividual Ana instanceOf Person',
@@ -70,7 +69,7 @@ describe('checking a folder with axioms and states', () => {
             'Monday.state': 'state Monday of fleet { individual B1 instanceOf Bicycle { rider = Ana } }'
         };
         expect(await said(folder(files))).toEqual(['Monday.state:1:68-71 error unresolved-reference', 'rides.axioms:2:1-4 error unresolved-reference']);
-        const listed = folder({ ...files, 'tonto.json': settings({ fleet: ['people.axioms', 'rides.axioms'] }) });
+        const listed = folder({ ...files, 'fleet.tonto': listedFleet('people', 'rides') });
         expect(await said(listed)).toEqual([]);
         expect(await said(listed, 'rides.axioms')).toEqual([]);
         expect(await said(listed, 'Monday.state')).toEqual([]);
@@ -78,8 +77,7 @@ describe('checking a folder with axioms and states', () => {
 
     test('reads a listed document without a header, and a draft beside a finished set', async () => {
         const root = folder({
-            'fleet.tonto': fleet,
-            'tonto.json': settings({ fleet: ['rules.axioms'] }),
+            'fleet.tonto': listedFleet('rules'),
             'rules.axioms': 'invariant one: some Person.instances',
             'draft.axioms': 'axioms draft of fleet\ninvariant one: some Bicycle.instances',
             'lost.axioms': 'invariant: some Person.instances'
@@ -88,7 +86,7 @@ describe('checking a folder with axioms and states', () => {
     });
 
     test('does not evaluate a state', async () => {
-        const root = folder({ 'fleet.tonto': fleet, 'tonto.json': settings({ fleet: ['rules.axioms'] }),
+        const root = folder({ 'fleet.tonto': listedFleet('rules'),
             'rules.axioms': 'axioms rules of fleet\ninvariant busy: some Bicycle.instances', 'Empty.state': 'state Empty of fleet {}' });
         expect(await said(root)).toEqual([]);
     });
@@ -105,12 +103,12 @@ describe('checking a folder with axioms and states', () => {
         const version = (type: string) => ({ tonto: `ontology fleet\nkind ${type}`, axioms: `axioms rules of fleet\ninvariant: some ${type}.instances` });
         const [one, two] = [version('Bicycle'), version('Car')];
         const root = folder({ 'one/tonto.json': '{}', 'one/fleet.tonto': one.tonto, 'one/rules.axioms': one.axioms,
-            'two/tonto.json': settings({ fleet: ['rules.axioms'] }), 'two/fleet.tonto': two.tonto, 'two/rules.axioms': two.axioms });
+            'two/tonto.json': '{}', 'two/fleet.tonto': withSelection(two.tonto, 'fleet', ['rules']), 'two/rules.axioms': two.axioms });
         expect(await said(root)).toEqual([]);
     });
 
     test('checks a text as the document that it is a version of', async () => {
-        const root = folder({ 'fleet.tonto': fleet, 'tonto.json': settings({ fleet: ['people.axioms', 'rides.axioms'] }),
+        const root = folder({ 'fleet.tonto': listedFleet('people', 'rides'),
             'people.axioms': 'axioms people of fleet\nindividual Ana instanceOf Person', 'rides.axioms': 'axioms rides of fleet\nAna.bicycles = {}' });
         const session = new TontoSession({ workspace: root });
         const draft = async (text: string) => (await session.validateText(text)).map(d => `${relative(root, d.file)} ${d.line} ${d.code}`);
@@ -150,7 +148,7 @@ describe('where the ontology and the list come from', () => {
     });
 
     test('a folder is known by the name that it is asked for by', async () => {
-        const real = folder({ 'ws/fleet.tonto': fleet, 'ws/rules.axioms': 'individual Ana instanceOf Person', 'ws/tonto.json': settings({ fleet: ['rules.axioms'] }),
+        const real = folder({ 'ws/fleet.tonto': listedFleet('rules'), 'ws/rules.axioms': 'individual Ana instanceOf Person', 'ws/tonto.json': '{}',
             'ws/S.state': 'state S of fleet { Ana.bicycles = {} Bo.bicycles = {} }' });
         symlinkSync(join(real, 'ws'), join(real, 'link'), 'junction');
         const found = ['S.state:1:38-40 error unresolved-reference'];
@@ -165,63 +163,51 @@ describe('where the ontology and the list come from', () => {
             'inner/S.state': 'state S of fleet { Ana.bicycles = {} }' });
         const session = new TontoSession({ workspace: root }), codes = async () => (await session.validateSavedFiles([root])).diagnostics.map(d => d.code);
         expect(await codes()).toEqual(['unresolved-reference']);
-        writeFileSync(join(root, 'inner', 'tonto.json'), settings({ fleet: ['a.axioms'] }));
+        writeFileSync(join(root, 'inner', 'fleet.tonto'), listedFleet('a'));
         expect(await codes()).toEqual([]);
     });
 });
 
-describe('the axioms that tonto.json lists', () => {
-    const problems = (text: string, files: Record<string, string> = {}) => {
-        const root = folder({ ...files, 'tonto.json': text });
-        return readSelections([root]).problems.map(p => `${p.line}:${p.column} ${p.message}`);
-    };
-
-    test('are read past an entry with a problem, which is reported at its place', () => {
-        const files = { 'a.axioms': '', 'b.axioms': '', 'c.txt': '' };
-        expect(problems(`{
-  "locations": { "https://example.org/a.tonto": "a.tonto" },
-  "axioms": {
-    "one": ["a.axioms", "gone.axioms", "c.txt", 3, "../x.axioms"],
-    "two": "b.axioms",
-    "three": ["./b.axioms", "a.axioms"]
-  }
-}`, files)).toEqual([
-            '4:25 There is no file gone.axioms in this folder.',
-            '4:40 Give the path of an .axioms file in this folder, relative to tonto.json.',
-            '4:49 Give the path of an .axioms file in this folder, relative to tonto.json.',
-            '4:52 Give the path of an .axioms file in this folder, relative to tonto.json.',
-            '5:5 List the .axioms files of two in brackets, as in "two": ["prices.axioms"].',
-            '6:29 a.axioms is already listed for one. A document of axioms is about one ontology.']);
-        // Elsewhere the file is missing.
-        const spelling = ['darwin', 'win32'].includes(process.platform) ? /^1:23 The file is called a\.axioms\. / : /^1:23 There is no file A\.axioms /;
-        expect(problems('{ "axioms": { "one": ["A.axioms"] } }', files)).toEqual([expect.stringMatching(spelling)]);
-        expect(problems('{ "axioms": ["a.axioms"] }')).toEqual(['1:3 "axioms" gives the files of each ontology, as in { "axioms": { "shop": ["prices.axioms"] } }.']);
-        expect(problems('{ "axioms": ')).toEqual(['1:1 The axioms listed in tonto.json cannot be read, so each document is checked on its own.']);
-        expect(problems('{ "locations": {} }')).toEqual([]);
-        expect(problems('[]')).toEqual([]);
+describe('the axioms of an ontology header', () => {
+    test('edits both forms without touching the body or bundles', () => {
+        for (const text of [fleet, 'ontology fleet bundles\n    core from <core.tonto>\n']) {
+            const listed = withSelection(text, 'fleet', ['a.axioms', 'b.axioms']);
+            expect(listed).toContain('axioms a, b');
+            expect(withSelection(listed, 'fleet', [])).toBe(text);
+        }
+        expect(() => listedFleet('a/b.axioms')).toThrow();
     });
 
-    test('are written without a change to the other settings', () => {
-        const text = '{\n    "locations": {\n        "https://example.org/a.tonto": "a.tonto"\n    }\n}\n';
-        const listed = withSelection(text, 'fleet', ['a.axioms', 'b.axioms']);
-        expect(JSON.parse(listed)).toEqual({ ...JSON.parse(text), axioms: { fleet: ['a.axioms', 'b.axioms'] } });
-        expect(listed).toContain('\n    "axioms"');
-        expect(withSelection(listed, 'fleet', [])).toBe(text);
-        expect(withSelection(undefined, 'fleet', ['a.axioms'])).toBe('{\n  "axioms": {\n    "fleet": [\n      "a.axioms"\n    ]\n  }\n}\n');
-        expect(() => withSelection('{', 'fleet', [])).toThrow('Repair tonto.json first.');
+    test('reports missing or repeated companions and checks listed files with their ontology', async () => {
+        const root = folder({ 'fleet.tonto': listedFleet('a', 'a', 'b'), 'a.axioms': 'invariant: some Missing.instances' });
+        expect(await said(root, 'fleet.tonto')).toEqual(['a.axioms:1:17-24 error navigation-end-unresolved',
+            'fleet.tonto:1:26-27 error publication-configuration', 'fleet.tonto:1:29-30 error publication-configuration']);
     });
 
-    test('that cannot be used are an error of the folder that has them', async () => {
-        const root = folder({ 'fleet.tonto': fleet, 'tonto.json': settings({ fleet: ['gone.axioms'] }) });
-        expect(await said(root)).toEqual(['tonto.json:4:7-8 error publication-configuration']);
-        expect(await said(root, 'fleet.tonto')).toEqual([]);
+    test('the selection survives a split and applies when checking a package', async () => {
+        const root = folder({ 'fleet.tonto': listedFleet('rules'), 'rules.axioms': 'axioms rules of fleet\ninvariant: some Person.instances' });
+        const session = new TontoSession({ workspace: root });
+        await session.splitOntologyFile(join(root, 'fleet.tonto'));
+        expect(readFileSync(join(root, 'fleet.tonto'), 'utf8')).toContain('axioms rules');
+        expect(await said(root)).toEqual([]);
+        writeFileSync(join(root, 'rules.axioms'), 'invariant: some Missing.instances');
+        expect(await said(root, 'core.tonto')).toEqual(['rules.axioms:1:17-24 error navigation-end-unresolved']);
     });
 
-    test('are missed only where there are axioms or states', async () => {
-        const broken = { 'fleet.tonto': fleet, 'tonto.json': '{' }, reported = 'fleet.tonto:1:10-15 error publication-configuration';
-        expect(await said(folder(broken))).toEqual([reported]);
-        expect(await said(folder({ ...broken, 'S.state': 'state S of fleet {}' }))).toEqual([
-            reported, 'S.state:1:1-6 error invalid-ontology', 'tonto.json:1:1-2 error publication-configuration']);
+    test('a draft header is checked beside its saved companions', async () => {
+        const root = folder({ 'fleet.tonto': fleet });
+        const session = new TontoSession({ workspace: root });
+        expect(await session.validateText(listedFleet('missing'))).toMatchObject([{ file: 'draft', code: 'publication-configuration' }]);
+    });
+
+    test('an import alone requires the complete theory', async () => {
+        const root = folder({ 'fleet.tonto': listedFleet('missing'), 'shop.tonto': 'ontology shop\nimport fleet from <fleet.tonto>\nkind Shop' });
+        expect(await said(root, 'shop.tonto')).toContain('shop.tonto:1:1-9 error imported-axioms-invalid');
+    });
+
+    test('tells authors to migrate the old setting', async () => {
+        const root = folder({ 'fleet.tonto': fleet, 'tonto.json': '{"axioms":{"fleet":["a.axioms"]}}' });
+        expect(await said(root)).toEqual(['fleet.tonto:1:10-15 error publication-configuration']);
     });
 });
 
@@ -251,22 +237,22 @@ describe('the hosts of the check', () => {
     });
 
     test('tonto evaluate uses the listed axioms unless it is given others', async () => {
-        const root = folder({ 'fleet.tonto': fleet, 'tonto.json': settings({ fleet: ['rules.axioms'] }), 'none.axioms': '',
+        const root = folder({ 'fleet.tonto': listedFleet('rules'), 'none.axioms': '',
             'rules.axioms': 'axioms rules of fleet\ninvariant busy: some Bicycle.instances', 'Empty.state': 'state Empty of fleet {}' });
         const args = ['evaluate', join(root, 'fleet.tonto'), join(root, 'Empty.state')];
         expect(await tonto(...args)).toMatchObject({ code: 1, err: expect.stringContaining('rules.axioms:2:1 [invariant-violated]') });
         expect(await tonto(...args, '--axioms=' + join(root, 'none.axioms'))).toMatchObject({ code: 0, out: 'State valid.\n' });
         // Without the missing file, the state would pass for valid.
-        writeFileSync(join(root, 'tonto.json'), settings({ fleet: ['gone.axioms'] }));
-        expect(await tonto(...args)).toMatchObject({ code: 1, out: '', err: expect.stringMatching(/tonto\.json:4:7 \[publication-configuration] There is no file gone\.axioms/) });
-        expect(JSON.parse((await tonto(...args, '--json')).out)).toMatchObject({ diagnostics: [{ code: 'publication-configuration', line: 4 }] });
+        writeFileSync(join(root, 'fleet.tonto'), listedFleet('gone'));
+        expect(await tonto(...args)).toMatchObject({ code: 1, out: '', err: expect.stringMatching(/fleet\.tonto:1:23 \[publication-configuration] There is no file gone\.axioms/) });
+        expect(JSON.parse((await tonto(...args, '--json')).out)).toMatchObject({ diagnostics: [{ code: 'publication-configuration', line: 1 }] });
         // The same goes for a text that is not saved.
-        expect((await new TontoSession({ workspace: root }).validateText('state Later of fleet {}')).map(d => [within(root, d.file), d.code])).toEqual([['tonto.json', 'publication-configuration']]);
+        expect((await new TontoSession({ workspace: root }).validateText('state Later of fleet {}')).map(d => [within(root, d.file), d.code])).toEqual([['fleet.tonto', 'publication-configuration']]);
     });
 
     test('tonto evaluate finds the axioms of an ontology by any name that a header can have', async () => {
         for (const name of ['bike-fleet', 'förråd']) {
-            const root = folder({ 'model.tonto': `// ontology other\nontology ${name}\nkind Bicycle`, 'tonto.json': settings({ [name]: ['rules.axioms'] }),
+            const root = folder({ 'model.tonto': `// ontology other\nontology ${name} axioms rules\nkind Bicycle`,
                 'rules.axioms': `axioms rules of ${name}\ninvariant busy: some Bicycle.instances`, 'Empty.state': `state Empty of ${name} {}` });
             expect(await tonto('evaluate', join(root, 'model.tonto'), join(root, 'Empty.state'))).toMatchObject({ code: 1, err: expect.stringContaining('[invariant-violated]') });
         }

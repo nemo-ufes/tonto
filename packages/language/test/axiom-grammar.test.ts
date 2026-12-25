@@ -147,10 +147,11 @@ describe('the words of these formats are also names (relational-extension §3.3)
             '1:13 "invariant" begins an invariant here. Define the association by a predicate, as in "C.r(x, y) iff …".');
     });
 
-    test('Tonto has none of them as a new keyword', () => {
+    test('Only the header keyword is shared with Tonto', () => {
         const { TokenBuilder } = createTontoServices(EmptyFileSystem).Tonto.parser;
         const tonto = (TokenBuilder.buildTokens(TontoGrammar()) as { name: string }[]).map(t => t.name);
-        for (const word of ['axioms', 'state', 'context', 'invariant', 'let', 'iff', 'individual', 'unique', 'self', 'some']) {
+        expect(tonto).toContain('axioms');
+        for (const word of ['state', 'context', 'invariant', 'let', 'iff', 'individual', 'unique', 'self', 'some']) {
             expect(tonto).not.toContain(word);
         }
     });

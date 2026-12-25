@@ -356,10 +356,9 @@ describe('the command-line interface', () => {
 
     describe('its section on axioms and states', () => {
         const evaluated = async (queries: string[], { axioms = SAMPLE_AXIOMS, state = SAMPLE_STATE } = {}) => {
-            const folder = project(SAMPLE);
+            const folder = project(SAMPLE.replace('ontology sales', 'ontology sales axioms rules'));
             writeFileSync(join(folder, 'rules.axioms'), axioms);
             writeFileSync(join(folder, 'monday.state'), state);
-            writeFileSync(join(folder, 'tonto.json'), '{ "axioms": { "sales": ["rules.axioms"] } }');
             const session = new TontoSession({ workspace: folder });
             const checked = await session.validateFiles([folder]);
             const { answers, diagnostics } = await session.evaluateState({ file: join(folder, 'monday.state'), queries });

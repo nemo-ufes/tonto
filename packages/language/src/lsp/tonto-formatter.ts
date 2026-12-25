@@ -31,6 +31,8 @@ export class TontoFormatter extends AbstractFormatter {
             const formatter = this.getNodeFormatter(node);
             formatter.keyword('ontology').append(Formatting.oneSpace());
             formatter.keyword('bundles').prepend(Formatting.oneSpace());
+            formatter.keyword('axioms').prepend(node.bundled ? Formatting.newLine() : Formatting.oneSpace()).append(Formatting.oneSpace());
+            formatter.keywords(',').prepend(Formatting.noSpace()).append(Formatting.oneSpace());
             formatter.nodes(...node.bundles).prepend(Formatting.newLine()).prepend(Formatting.indent());
         } else if (isBundleEntry(node)) {
             this.getNodeFormatter(node).keyword('from').surround(Formatting.oneSpace());

@@ -48,10 +48,12 @@ interface Ontology {
     name: string
     bundled?: boolean
     bundles: BundleEntry[]
+    axioms: string[]
 }
 
 Ontology returns Ontology:
     'ontology' name=Name (bundled?='bundles' bundles+=BundleEntry*)?
+    ('axioms' axioms+=Name (',' axioms+=Name)*)?
 ;
 
 interface BundleEntry {

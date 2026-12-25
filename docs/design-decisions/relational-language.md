@@ -669,7 +669,7 @@ are what its axioms are about.
 **Consequence.** A header that disagrees with the host is an error. The
 document's name adds no vocabulary. [REL-43](#rel-43-axioms-and-states-have-formats-of-their-own)
 gives these files the extension `.axioms`.
-[REL-44](#rel-44-the-workspace-lists-the-axioms-checked-together) says how a
+[REL-44](#rel-44-the-ontology-lists-the-axioms-checked-together) says how a
 host finds them. Imports of their own remain open. The evaluator preview
 reads the header and checks the ontology.
 
@@ -1249,7 +1249,7 @@ evaluator preview reads the three formats.
 
 [Three formats](../relational-extension.md#251-three-formats) · [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [The fleet](../instances-extension.md#1-a-fleet-and-one-of-its-states)
 
-## REL-44 The workspace lists the axioms checked together
+## REL-44 The ontology lists the axioms checked together
 
 **Accepted** · Extends [REL-26](#rel-26-a-header-names-the-ontology).
 
@@ -1257,8 +1257,8 @@ evaluator preview reads the three formats.
 folder can also hold drafts and alternatives. Which of them apply to its
 states?
 
-**Decision.** Those that the workspace's `tonto.json` lists for the
-ontology, as in `{ "axioms": { "fleet": ["inventory.axioms"] } }`. The
+**Decision (amended 2026-12-25).** Those named in the ontology header,
+as in `ontology fleet axioms inventory` for the sibling `inventory.axioms`. The
 editor, the command line and the tools for agents read the same list. A
 document that is not listed is checked on its own.
 
@@ -1267,7 +1267,7 @@ say whether the document is in force. If every document in the folder
 applied, one unfinished draft would add errors to every state, and two
 alternative definitions of a role would be duplicates. The editor preview
 kept the choice in a setting of VS Code, so the command line could not know
-it. The folder of `tonto.json` already marks a workspace.
+it. The list moved from `tonto.json` to the ontology so it travels with the published theory.
 
 **Consequence.** A state that uses an individual of a document that is not
 listed reports an unknown name. A listed file that is missing is an error,
@@ -1397,14 +1397,14 @@ invariant about Ana could not.
 
 ## REL-49 An import brings the axioms along
 
-**Provisional** · Extends [REL-44](#rel-44-the-workspace-lists-the-axioms-checked-together).
+**Provisional** · Extends [REL-44](#rel-44-the-ontology-lists-the-axioms-checked-together).
 
 **Question.** `people` defines `Adult iff age >= 18` and `shop` imports
 `people`. A state of `shop` says that Bo is 30. Is Bo a `people.Adult`? Or
 does the importer have to list the axioms of `people` again?
 
 **Decision.** Bo is one. An import brings along the axioms that the
-`tonto.json` of the imported ontology lists for it, through any number of
+imported ontology declares, through any number of
 imports. They keep the meaning that they have in `people`. An importer writes
 the individuals and invariants of `people` with its qualifier, as in
 `people.Ana`.
@@ -1420,10 +1420,6 @@ says `order` for a person means no order of `shop`.
 **Consequence.** An error in the axioms of `people` keeps the states of `shop`
 from being evaluated, since a conclusion could depend on it. It is reported
 there once, and in detail where the axioms are. `--axioms` replaces the listed
-axioms of the evaluated ontology and leaves those of its imports. An
-ontology retrieved from the web consists of `.tonto` files, and nothing says
-which axioms belong to it. An evaluation points that out. To read its axioms,
-map its location to a local copy of its folder. Whether
-publication should include the axioms remains open.
+axioms of the evaluated ontology and leaves those of its imports. For a web import, `tonto fetch` caches the companion documents as well.
 
 [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Ownership](../relational-extension.md#254-ownership-and-uniqueness) · [Open questions](../relational-extension.md#13-open-questions)

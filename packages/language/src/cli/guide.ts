@@ -235,8 +235,7 @@ The **workspace** is the folder whose \`.tonto\` files are loaded and checked
 together. It may hold several ontologies. \`tonto.json\` is its optional
 settings file: its folder is a workspace root, in the editor as on the
 command line, and its \`locations\` redirect import locations -- to a local
-copy of a dependency, say. Its \`axioms\` list the \`.axioms\` files that are
-checked together for an ontology. It never says which files make an ontology.
+copy of a dependency, say. It never says which files make an ontology.
 
 Builtin datatypes need no \`use\` or import. Checking never goes to the
 network: run \`tonto fetch\` first. \`tonto fetch --publication\` and
@@ -573,8 +572,9 @@ one of them. A fact about something defined, such as \`P1.total = 8\`, is checke
 against the definition and supplies nothing. Individuals and facts that belong
 to every state go in the axioms.
 
-In \`tonto.json\`, \`{ "axioms": { "sales": ["rules.axioms"] } }\` lists the files
-that are checked together, and with every state. An ontology that imports
+Write \`ontology sales axioms rules\` to check \`rules.axioms\` beside the ontology
+file with every state. List several by name, as in \`axioms pricing, eligibility\`.
+In an ontology with packages the clause follows the last bundle entry. An ontology that imports
 \`sales\` gets these axioms too, and writes \`sales.Ana\` for their individual
 \`Ana\`. \`tonto check\` and MCP's
 \`tonto_validate\` check names, syntax and types. Only an evaluation tells

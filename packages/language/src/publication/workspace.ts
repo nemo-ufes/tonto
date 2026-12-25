@@ -15,6 +15,9 @@ export interface PublicationOptions {
     publication?: boolean;
 }
 
+// Tonto identifiers can contain / and #, which change how a URL resolves.
+export const validAxiomName = (name: string): boolean => !!name && !name.includes('/') && !name.includes('#');
+
 /** Bundles name source files of their own entry, not an independently located dependency. */
 export function relativeBundleLocation(location: string): boolean {
     const raw = location.slice(1, -1);
@@ -214,6 +217,9 @@ export class PublicationWorkspace {
                     this.configurationProblems.push({ root, message: `tonto.json cannot be read: ${error instanceof Error ? error.message : String(error)}. Its location mappings are ignored until it is fixed.` });
                     continue;
                 }
+                if (parsed && typeof parsed === 'object' && 'axioms' in parsed) {
+                    this.configurationProblems.push({ root, message: 'Move "axioms" from tonto.json to each ontology header. For rules.axioms beside sales.tonto, write "ontology sales axioms rules".' });
+                }
                 const locations = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as { locations?: unknown }).locations : parsed;
                 if (locations === undefined) continue;
                 if (!locations || typeof locations !== 'object' || Array.isArray(locations)) {
@@ -356,6 +362,19 @@ export class PublicationWorkspace {
             }
         }
         return [...substituted].sort();
+    }
+
+    /** Companions follow the same redirects, mappings and cache checks as bundles. */
+    axiomDocument(from: LangiumDocument, name: string, unsaved: ReadonlyMap<string, string>): { source: string; text: string } {
+        if (!validAxiomName(name)) throw new Error('Use a file name without a path or fragment.');
+        const { requested, mapped } = this.resolveLocation(`<${name}.axioms>`, from);
+        const uri = URI.parse(mapped), source = uri.toString();
+        if (uri.scheme === 'file') return { source, text: unsaved.get(source) ?? readFileSync(uri.fsPath, 'utf8') };
+        const entry = this.snapshotOf(this.rootOf(from)).entries[requested];
+        if (!entry || entry.mapped !== mapped || hash(entry.source) !== entry.sha256) {
+            throw new Error(`Cannot read <${requested}> from the cache. Run tonto fetch --refresh.`);
+        }
+        return { source, text: entry.source };
     }
 
     private load(location: string, from: LangiumDocument, node: AstNode): LangiumDocument<Model> | undefined {
@@ -752,14 +771,14 @@ export class PublicationWorkspace {
         const reached = new Set<string>();
         const seen = new Set<string>();
         const sources = new Map<string, { source: string; effective: string; entry?: CacheEntry }>();
-        const visit = async (requested: string, selector?: string): Promise<void> => {
+        const visit = async (requested: string, selector?: string, axioms = false): Promise<void> => {
             reached.add(requested);
             const mapped = this.mapped(requested, root);
             const loaded = sources.get(mapped);
             // Reuse this run's entry, not the first matching alias in the
             // previous snapshot, which may still contain the old revision.
             if (loaded?.entry) candidate.entries[requested] = { ...loaded.entry, requested };
-            const key = `${mapped}\n${selector ?? '*'}`;
+            const key = `${mapped}\n${axioms ? ':axioms' : selector ?? '*'}`;
             if (seen.has(key)) return;
             seen.add(key);
             let source: string;
@@ -784,6 +803,7 @@ export class PublicationWorkspace {
                 }
             }
             sources.set(mapped, { source, effective, entry: mapped.startsWith('file:') ? undefined : candidate.entries[requested] });
+            if (axioms) return;
             const parser = this.services.ServiceRegistry.all[0].parser.LangiumParser;
             const parsed = parser.parse<Model>(source);
             if (parsed.lexerErrors.length || parsed.parserErrors.length) throw new Error(`Cannot retrieve closure: <${requested}> has syntax errors.`);
@@ -791,6 +811,10 @@ export class PublicationWorkspace {
             const packages = selector === undefined ? model.packages : model.packages.filter(pkg => pkg.name === selector);
             if (selector !== undefined && (packages.length !== 1 || model.ontologies.length)) {
                 throw new Error(`Bundle "${selector}" must select exactly one package in <${requested}>.`);
+            }
+            for (const name of model.ontologies.flatMap(o => o.axioms)) {
+                if (!validAxiomName(name)) throw new Error('Use a file name without a path or fragment.');
+                await visit(new URL(name + '.axioms', effective).href, undefined, true);
             }
             const links = [...model.imports, ...packages.flatMap(pkg => pkg.imports), ...model.ontologies.flatMap(ontology => ontology.bundles)];
             for (const link of links) {

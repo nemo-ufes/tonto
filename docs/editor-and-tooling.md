@@ -88,18 +88,9 @@ state Monday of fleet {
 3. Give Red a different serial number and evaluate again. There is no
    need to save first.
 
-The command writes the choice to `tonto.json`, in the root of the workspace.
-
-```json
-{
-  "axioms": {
-    "fleet": ["inventory.axioms"]
-  }
-}
-```
-
-It applies to every state of `fleet` in the workspace, in the editor and
-on the command line. Paths are relative to `tonto.json`. The listed files
+The command edits the ontology header to read `ontology fleet axioms inventory`.
+Save the ontology file to make the same choice available on the command line.
+Companion files live beside the ontology file. The listed files
 are checked together, including duplicate definitions. An
 [individual declared in one](relational-extension.md#252-documents-of-axioms)
 is offered by completion in the others and in the states. Each file keeps
@@ -116,8 +107,7 @@ axiom and state of the workspace that uses it, open or not, and
 some name another meaning is refused with the place where it would. So is
 one that starts in an axiom or a state while an error elsewhere hides what
 the old name means. If it starts in the ontology, it goes ahead and names
-the places it left. Renaming an ontology also changes its name in
-`tonto.json`.
+the places it left.
 
 **Format Document** normalizes the spacing and the indentation. It keeps
 your line breaks, and a line that continues a statement keeps its distance
@@ -202,7 +192,7 @@ whether a stereotype or relation-end combination is admissible.
 `--write` writes the ontology's Turtle beside its ontology file. The editor
 provides **Tonto: Export to gUFO...** and **Tonto: Export to gUFO with Snapshot
 Layer...**. Export checks the complete ontology first, with the axioms that
-`tonto.json` lists for it. A definition that facts gathered over time can
+its header lists. A definition that facts gathered over time can
 establish [becomes part of the ontology](gufo-mapping.md#19-axioms), and the
 shapes of the snapshot layer check a graph against every axiom. The
 [gUFO mapping](gufo-mapping.md) specifies the output; the tonto source remains

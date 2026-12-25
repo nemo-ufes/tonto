@@ -4,7 +4,7 @@ terminal INT returns number: /[0-9]+/;
 terminal LOCATION: /<[^\s<>]+>/;
 
 /**
- * The relation-stereotype vocabulary, readmitted as ordinary names.
+ * Stereotypes written after @ and contextual module keywords, including axioms.
  *
  * These words are keywords only because a stereotype is written with them,
  * and a stereotype is always written after `@`. Nothing else in the language
@@ -19,7 +19,7 @@ terminal LOCATION: /<[^\s<>]+>/;
  * next one.
  */
 SoftKeyword returns string:
-    'begin' | 'end' | 'global' | 'from' | 'in' | 'use' |
+    'axioms' | 'begin' | 'end' | 'global' | 'from' | 'in' | 'use' |
     'material' | 'characterization' | 'mediation' | 'externalDependence' | 'comparative' |
     'componenthood' | 'membership' | 'subCollection' | 'subQuantity' | 'constitution' |
     'historicalDependence' | 'participation' | 'creation' | 'termination' | 'manifestation' |

@@ -44,7 +44,7 @@ describe('the stereotype vocabulary matches the grammar', () => {
         }
     });
 
-    test('the soft keywords are exactly the stereotypes written after "@"', () => {
+    test('the soft keywords are the @ stereotypes and compatible module keywords', () => {
         // They are soft precisely because a stereotype is always written after
         // `@`; a class stereotype begins a declaration and must stay reserved.
         // `begin` and `end` join them as the two property stereotypes, which
@@ -55,7 +55,7 @@ describe('the stereotype vocabulary matches the grammar', () => {
         const terminals = readFileSync(new URL('../src/grammar/terminals.langium', import.meta.url), 'utf8');
         const rule = /SoftKeyword returns string:([\s\S]*?);/.exec(terminals)![1];
         const soft = [...rule.matchAll(/'(\w+)'/g)].map(m => m[1]).sort();
-        expect(soft).toEqual([...RELATION_STEREOTYPES, ...TIME_POINT_STEREOTYPES, 'global', 'from', 'in', 'use'].sort());
+        expect(soft).toEqual([...RELATION_STEREOTYPES, ...TIME_POINT_STEREOTYPES, 'global', 'from', 'in', 'use', 'axioms'].sort());
     });
 });
 

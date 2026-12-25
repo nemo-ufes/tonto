@@ -8,9 +8,9 @@ const standalone = (doc: vscode.TextDocument) => vscode.languages.match(selector
 const isSettings = (doc: vscode.TextDocument) => doc.uri.scheme === 'file' && doc.uri.path.endsWith('/tonto.json');
 const relative = (uri: vscode.Uri) => vscode.workspace.asRelativePath(uri, false).replaceAll('\\', '/');
 
-/** The axioms that `tonto.json` lists to be checked together, also as it is while being edited. */
+/** The axioms that ontology headers list, including unsaved files. */
 const selectionsOf = (client: LanguageClient) => client.sendRequest<AxiomSelections>('tonto/axiomSelections', {
-    unsaved: vscode.workspace.textDocuments.filter(d => isSettings(d) && d.isDirty).map(d => ({ source: d.uri.toString(), text: d.getText() }))
+    unsaved: vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.isDirty).map(d => ({ source: d.uri.toString(), text: d.getText() }))
 });
 
 /** The text of a file, which an open editor may hold without having saved it. */
@@ -25,7 +25,7 @@ async function withAxioms(doc: vscode.TextDocument, selections: AxiomSelections)
     const selection = selectionFor(selections, document.source, standaloneOntology(document.text));
     const axioms = selection && await Promise.all(selection.files.map(async source => ({ source, text: await textOf(vscode.Uri.parse(source)) })));
     // The server finds the axioms that the imports of the ontology bring along, and reads what is saved of them.
-    const unsaved = vscode.workspace.textDocuments.filter(d => d.isDirty && d !== doc && d.uri.scheme === 'file' && (isSettings(d) || d.languageId === 'tonto-axioms'))
+    const unsaved = vscode.workspace.textDocuments.filter(d => d.isDirty && d !== doc && d.uri.scheme === 'file' && d.languageId === 'tonto-axioms')
         .map(d => ({ source: d.uri.toString(), text: d.getText() })).filter(d => !axioms?.some(a => a.source === d.source));
     if (!selection) return { document, unsaved };
     return { document, axioms, unsaved, ...doc.languageId === 'tonto-axioms' ? { ontology: selection.ontology } : {} };
@@ -34,7 +34,7 @@ async function withAxioms(doc: vscode.TextDocument, selections: AxiomSelections)
 /** What a document is read with, to say what its names mean. */
 async function filesOf(client: LanguageClient, doc: vscode.TextDocument): Promise<StandaloneFiles> {
     const selections = await selectionsOf(client), { document, axioms = [], unsaved = [] } = await withAxioms(doc, selections);
-    return { documents: [...new Map([...unsaved, ...axioms, document].map(d => [d.source, d])).values()].filter(d => !d.source.endsWith('.json')), selections };
+    return { documents: [...new Map([...unsaved, ...axioms, document].map(d => [d.source, d])).values()], selections };
 }
 
 /** Every document of the workspace that can use a name. */
@@ -74,23 +74,31 @@ async function selectAxioms(client: LanguageClient): Promise<void> {
     if (!doc) return;
     const selections = await selectionsOf(client), { roots, selected } = selections, root = rootOf(roots, doc.uri.toString());
     if (!root) return;
-    const name = standaloneOntology(doc.getText()) ?? await vscode.window.showQuickPick(
-        (await client.sendRequest<{ name: string; uri: string }[]>('tonto/ontologies')).filter(o => rootOf(roots, o.uri) === root).map(o => o.name),
-        { title: 'Ontology for the axioms' });
+    const ontologies = (await client.sendRequest<{ name: string; uri: string }[]>('tonto/ontologies'))
+        .filter(o => rootOf(roots, o.uri) === root);
+    const name = standaloneOntology(doc.getText()) ?? ontologies.find(o => o.uri === doc.uri.toString())?.name
+        ?? await vscode.window.showQuickPick(ontologies.map(o => o.name), { title: 'Ontology for the axioms' });
     if (!name) return;
-    const folder = vscode.Uri.parse(root), picked = selected.find(s => s.root === root && s.ontology === name)?.files ?? [];
-    const found = (await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.axioms'), '**/node_modules/**'))
-        .map(uri => uri.toString()).filter(uri => rootOf(roots, uri) === root);
-    const label = (uri: string) => decodeURIComponent(uri.slice(root.length + 1));
+    const targets = ontologies.filter(o => o.name === name);
+    if (targets.length !== 1) {
+        void vscode.window.showErrorMessage('Choose a uniquely named ontology in this workspace.');
+        return;
+    }
+    const target = vscode.Uri.parse(targets[0].uri), folder = vscode.Uri.joinPath(target, '..');
+    const picked = selected.find(s => s.at.source === target.toString())?.files ?? [];
+    const found = (await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '*.axioms'))).map(uri => uri.toString());
+    const label = (uri: string) => vscode.Uri.parse(uri).path.split('/').at(-1)!;
     const selection = await vscode.window.showQuickPick([...new Set([...picked, ...found])].sort()
         .map(uri => ({ label: label(uri), picked: picked.includes(uri) })), { canPickMany: true, title: 'Axioms of ' + name,
         placeHolder: 'Choose the files to check together and use for states of ' + name });
     if (!selection) return;
-    const settings = vscode.Uri.joinPath(folder, 'tonto.json'), open = vscode.workspace.textDocuments.find(d => d.uri.toString() === settings.toString());
-    if (open?.isDirty && !await open.save()) return;
-    const before = await textOf(settings).catch(() => undefined);
+    const document = await vscode.workspace.openTextDocument(target);
+    const before = document.getText();
     try {
-        await vscode.workspace.fs.writeFile(settings, new TextEncoder().encode(withSelection(before, name, selection.map(item => item.label))));
+        const after = withSelection(before, name, selection.map(item => item.label));
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(target, new vscode.Range(document.positionAt(0), document.positionAt(before.length)), after);
+        if (!await vscode.workspace.applyEdit(edit)) throw new Error('Could not edit the ontology header.');
     } catch (error) {
         void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
     }
@@ -135,8 +143,9 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         if (version !== revision) return false;
         const open = vscode.workspace.textDocuments.filter(standalone);
         // With a listed file missing, a state that breaks its axioms would pass for valid.
-        const settings = evaluate && `${rootOf(selections.roots, evaluate.uri.toString())}/tonto.json`, isPartial = selections.problems.some(d => d.source === settings);
-        for (const d of selections.problems) if (!d.unreadable || open.length) add(d.source, diagnostic(d.message, d.code, d.line, d.column));
+        const header = evaluate && selectionFor(selections, evaluate.uri.toString(), standaloneOntology(evaluate.getText()))?.at.source;
+        const isPartial = selections.problems.some(d => d.source === header);
+        for (const d of selections.problems) add(d.source, diagnostic(d.message, d.code, d.line, d.column));
         for (const doc of open) {
             try {
                 const request = await withAxioms(doc, selections);

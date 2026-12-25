@@ -1914,7 +1914,7 @@ mention terms whose labels the ontologies hold.
 What declarations cannot say is in the ontology's [axioms](relational-extension.md):
 when a person is a worker, which pairs a relation has, which combinations are
 impossible. Every export of this mapping reads the `.axioms` files that
-[`tonto.json` lists](relational-extension.md#252-documents-of-axioms) for the
+[the header lists](relational-extension.md#252-documents-of-axioms) for the
 ontology, and the plain OWL export writes the same without gUFO. With an
 error in them nothing is written, as with an error in the model. An ontology
 for which none are listed comes out as before.

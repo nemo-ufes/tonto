@@ -126,7 +126,7 @@ Relation names belong to their source class, so two classes may each have a
 
 | Legacy | Current |
 | --- | --- |
-| `tonto.json` describing the project: name, version, publisher, dependencies, `outFolder` | Optional `tonto.json` with `locations`, and `axioms` if you use them. Metadata is written above the ontology header: `@namespace`, `@version`, `@license`, `@creator`. |
+| `tonto.json` describing the project: name, version, publisher, dependencies, `outFolder` | Optional `tonto.json` with `locations`. List `axioms` in the ontology header. Metadata is written above the ontology header: `@namespace`, `@version`, `@license`, `@creator`. |
 | TPM (`tpm install`) cloning Git dependencies into `tonto_dependencies/` | `import` by location (a path or an `https://` URL), retrieved with `tonto fetch` into a workspace cache. See [Reusing ontologies](/guides/reusing-ontologies/). |
 | `tonto-cli validate`, with `--with-api` calling the OntoUML server | `tonto check`, entirely local, with stable codes and repairs |
 | `tonto-cli transform` (gUFO through OntoUML JSON and `ontouml-js`) | `tonto gufo`, a native mapping with a written specification |

@@ -8,12 +8,13 @@ import type { GufoOptions, GufoResult } from '../src/gufo.js';
 const folder = mkdtempSync(join(tmpdir(), 'tonto-axioms-gufo-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-/** A workspace with the axioms of each ontology listed in its settings. */
+/** A workspace with the axioms of each ontology listed in its header. */
 function workspace(files: Record<string, string>, axioms: Record<string, string[]>): string {
     const root = mkdtempSync(join(folder, 'ws-'));
-    for (const [name, text] of Object.entries({ ...files, 'tonto.json': JSON.stringify({ axioms }) })) {
+    for (const [name, text] of Object.entries(files)) {
         mkdirSync(dirname(join(root, name)), { recursive: true });
-        writeFileSync(join(root, name), text);
+        writeFileSync(join(root, name), text.replace(/^ontology (\w+)/m, (header, key) =>
+            header + ' axioms ' + axioms[key].map(file => file.slice(0, -7)).join(', ')));
     }
     return root;
 }

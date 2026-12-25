@@ -1,6 +1,7 @@
 import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
 import type { Relation } from '../generated/ast.js';
 import { importedAxioms, qualificationsOf, readImported, type ImportedAxioms, type Unsaved } from './imports.js';
+import { axiomPlace, readSelections } from './selection.js';
 import { link, Vocabulary } from './link.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
@@ -1138,7 +1139,21 @@ function inOrder(diagnostics: StateDiagnostic[], leading: ReadonlyMap<StateDiagn
 }
 
 /** The axioms that the imports of an ontology bring along, once each group of them has been checked on its own. */
-interface Imports { checked?: ImportedAxioms[] }
+interface Imports { checked?: ImportedAxioms[]; own?: readonly AxiomDocument[] }
+
+/** Resolve the root once for file-backed evaluations. Explicit documents, even an empty list, override it. */
+function declaredAxioms(model: Vocabulary, unsaved: Unsaved = new Map()): AxiomDocument[] {
+    const { root, publication } = model;
+    if (!root.declaration?.axioms.length || !root.root) return [];
+    const header = root.root.uri.toString();
+    if (root.root.uri.scheme !== 'file') {
+        fail(axiomPlace('ontology', root.declaration, 0), 'publication-configuration',
+            'Supply ontologyPath to resolve the declared .axioms files or pass their texts in axioms.');
+    }
+    const problem = readSelections(publication, unsaved).problems.find(p => p.source === header);
+    if (problem) throw new StateError(problem);
+    return root.declaration.axioms.map(name => publication.axiomDocument(root.root!, name, unsaved));
+}
 
 /**
  * An importing ontology can reuse a word of the ontology that it imports, so
@@ -1159,17 +1174,6 @@ async function checkImported(vocabulary: Vocabulary, at: Location, own: readonly
         fail(at, 'imported-axioms-invalid', `The axioms of ${unit.name} come with its import, and line ${error.line} of ${file} has an error. ${error.message}`);
     }
     return imported;
-}
-
-/** The first import that leads to each retrieved ontology, whose axioms nothing lists. */
-function* unreadImports({ aliases, qualifiers }: Vocabulary): Generator<[Location, string]> {
-    const seen = new Set<unknown>();
-    for (const [alias, unit] of aliases) for (const { root, name } of closureOf(unit)) {
-        if (!root || !['http', 'https'].includes(root.uri.scheme) || seen.has(root)) continue;
-        seen.add(root);
-        yield [qualifiers.get(alias)!, `If ${name} has axioms, this evaluation does not read them, since the ontology is retrieved from ${root.uri.toString(true)}. ` +
-            'To read them, map that location in tonto.json to a copy in a folder whose own tonto.json lists them.'];
-    }
 }
 
 async function evaluateOnce(request: AxiomRequest | TranslationRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, names?: NamedPlace[]): Promise<Evaluation> {
@@ -1213,7 +1217,8 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         // Link before adding state headers. A local type cannot repair the ontology.
         let vocabulary = model ??= await link(ontology, path);
         const { name } = vocabulary.root;
-        const documents = typeof request.axioms === 'string' ? [{ source: 'axioms', text: request.axioms }] : request.axioms ?? [];
+        const documents = typeof request.axioms === 'string' ? [{ source: 'axioms', text: request.axioms }]
+            : request.axioms ?? (imports.own ??= declaredAxioms(vocabulary, request.unsaved));
         const start = { source: 'state' in request ? 'state' : documents.length ? 'axioms 1' : 'ontology', line: 1, column: 1 };
         if (documents.length) files.set('axioms 1', documents[0].source);
         const imported = imports.checked ??= await checkImported(vocabulary, start, documents, request.unsaved), qualifications = qualificationsOf(vocabulary, imported);
@@ -1233,7 +1238,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             brought.add(label);
             return label;
         }));
-        if (!staticOnly) for (const [at, message] of unreadImports(vocabulary)) notices.add('information', at, 'imported-axioms-not-read', message);
+
         const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications, observer)
             : 'history' in request ? historyDeclarations(vocabulary, request.history, request.position) : emptyInput();
         // A state whose header cannot be read names no ontology either.

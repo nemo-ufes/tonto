@@ -6,7 +6,7 @@ import type { GufoDiagnostic, GufoResult } from '../gufo.js';
 import { URI } from 'langium';
 import { formatStandalone } from '../state/format.js';
 import { parseInput } from '../state/parse.js';
-import { StateError, type StateDiagnostic } from '../state/syntax.js';
+import { StateError } from '../state/syntax.js';
 import type { StateResult } from '../state/evaluate.js';
 import { isTranslation, TRANSLATIONS, type TranslationName } from '../translations.js';
 import { article } from '../validation/wording.js';
@@ -690,15 +690,15 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto evaluate <ontology.tonto> <history.json> --at=<position>
                              check simulator states through a zero-based position
     --axioms=<file.axioms>   definitions, invariants and permanent facts
-                             (repeatable); without one, those that tonto.json
-                             lists for the ontology. Those of its imports
+                             (repeatable); without one, those that the ontology
+                             declares. Those of its imports
                              are read either way
     --query=<expression>     evaluate a query (repeatable)
     --json                   machine-readable answers and diagnostics
 
   tonto check [paths...]     validate .tonto, .axioms and .state files (a
                              directory is searched, "-" reads one from stdin);
-                             the axioms that tonto.json lists for an ontology
+                             the axioms that an ontology declares
                              are checked together, and a state is evaluated
                              only if it says what it expects
     --json                   machine-readable diagnostics, with every repair
@@ -746,7 +746,7 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              ontology file with --write; takes the options
                              of tonto gufo but --direct-specializations
   tonto datalog [paths...]   export the ontologies of these files, together with
-                             the axioms that tonto.json lists for them, as a
+                             the axioms that their headers list, as a
                              Datalog program for Soufflé. For a .state file, the
                              program has its facts, and lists what they violate
     --write                  write <name>.dl beside each ontology file or state
@@ -811,15 +811,6 @@ async function unknownCodes(only: ReadonlySet<string>): Promise<string[]> {
     return [...only].filter(code => !known.has(code));
 }
 
-/** What the settings of its workspace list for the ontology of a file. */
-async function listedAxioms(path: string, text: string): Promise<{ axioms: string[]; diagnostics: StateDiagnostic[] }> {
-    const { readSelections } = await import('../state/selection.js'), { tokenize } = await import('../state/parse.js');
-    // A comment can come before the header, and a name can have a hyphen or an accent.
-    const tokens = tokenize(path, text), name = tokens[0].text === 'ontology' ? tokens[1].text : undefined;
-    const { selected, problems } = readSelections([workspaceRootOf(path)]);
-    return { axioms: (selected.find(s => s.ontology === name)?.files ?? []).map(near), diagnostics: problems.map(d => ({ ...d, source: near(d.source) })) };
-}
-
 /** The shortest path of a file that is named by its URI. */
 const near = (source: string): string => source.startsWith('file:') ? relative(process.cwd(), URI.parse(source).fsPath) : source;
 
@@ -841,10 +832,9 @@ async function evaluateCommand(args: string[]): Promise<number> {
     }
     const { evaluateHistory, evaluateState } = await import('../state/evaluate.js');
     const input = readFileSync(files[1], 'utf8'), ontology = readFileSync(files[0], 'utf8');
-    const listed = axioms.length ? { axioms, diagnostics: [] } : await listedAxioms(files[0], ontology);
     const request = {
         ontology, ontologyPath: files[0],
-        axioms: listed.axioms.map(source => ({ source, text: readFileSync(source, 'utf8') })), queries
+        axioms: axioms.length ? axioms.map(source => ({ source, text: readFileSync(source, 'utf8') })) : undefined, queries
     };
     let history;
     if (at.length) {
@@ -855,8 +845,7 @@ async function evaluateCommand(args: string[]): Promise<number> {
             return 2;
         }
     }
-    // With a listed file missing, a state that breaks its axioms would pass for valid.
-    const found: StateResult = listed.diagnostics.length ? { answers: [], diagnostics: listed.diagnostics } : at.length
+    const found: StateResult = at.length
         ? await evaluateHistory({ ...request, history, position: Number(at[0]) })
         : await evaluateState({ ...request, state: input });
     // The axioms that an import brings along are found by the evaluation itself, which names files by their URIs.

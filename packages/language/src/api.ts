@@ -10,7 +10,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { isAstNode } from 'langium';
 import type { TontoDocumentationProvider } from './documentation/tonto-documentation-provider.js';
 import type { LangiumDocument } from 'langium';
-import { AstUtils, DocumentState, EmptyFileSystem, URI } from 'langium';
+import { AstUtils, GrammarUtils, DocumentState, EmptyFileSystem, URI } from 'langium';
 import { NodeFileSystem } from 'langium/node';
 import { createTontoServices } from './tonto-module.js';
 import { claimLines, isBatchSafe } from './lsp/edit-batch.js';
@@ -39,7 +39,8 @@ import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, th
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
-import { readSelections, rootOf, selectionFor, type AxiomSelections } from './state/selection.js';
+import { validAxiomName } from './publication/workspace.js';
+import { problemsFor, readSelections, rootOf, selectionFor, type AxiomSelections } from './state/selection.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import type { StateDiagnostic } from './state/syntax.js';
 import { TRANSLATIONS, type TranslationName } from './translations.js';
@@ -328,6 +329,26 @@ function fileChanges(edit: WorkspaceEdit, documentOf: (uri: string) => LangiumDo
     return [...files.entries()].map(([uri, file]) => ({
         path: URI.parse(uri).fsPath, content: file.document.getText(), ...(file.created ? { createOnly: true } : { mustExist: true })
     }));
+}
+
+/** Edit only the selection in the ontology header, keeping the rest of the document intact. */
+export function withSelection(text: string, ontology: string, files: readonly string[]): string {
+    headerParser ??= createTontoServices(EmptyFileSystem).Tonto.parser.LangiumParser;
+    const parsed = headerParser.parse<Model>(text);
+    const header = parsed.value.ontologies.find(o => o.name === ontology);
+    if (!header?.$cstNode || parsed.parserErrors.length || parsed.lexerErrors.length) throw new Error('Repair the ontology file first.');
+    const names = files.map(file => file.replace(/\.axioms$/, ''));
+    const after = header.bundles.at(-1)?.$cstNode ?? GrammarUtils.findNodeForProperty(header.$cstNode, 'name')!;
+    if (!names.every(validAxiomName)) throw new Error('Choose files beside the ontology file without a path or fragment.');
+    const previous = text.slice(after.end, header.$cstNode.end);
+    if (/\/[*\/]/.test(previous)) throw new Error('Edit the axioms clause by hand to preserve its comments.');
+    const separator = header.bundled ? (text.includes('\r\n') ? '\r\n' : '\n') : ' ';
+    const next = text.slice(0, after.end) + (names.length ? separator + 'axioms ' + names.join(', ') : '') + text.slice(header.$cstNode.end);
+    const check = headerParser.parse<Model>(next);
+    if (check.parserErrors.length || check.lexerErrors.length || check.value.ontologies.find(o => o.name === ontology)?.axioms.join('\0') !== names.join('\0')) {
+        throw new Error('Each file name before .axioms must be a Tonto name.');
+    }
+    return next;
 }
 
 let headerParser: ReturnType<typeof createTontoServices>['Tonto']['parser']['LangiumParser'] | undefined;
@@ -723,6 +744,10 @@ export class TontoSession {
             const selected = publicationWorkspace(this.services.shared).selected([document]);
             const diagnostics = await this.report(selected.documents, name,
                 new Set([...selected.units].flatMap(unit => [...closureOf(unit)].map(unit => unit.id))));
+            if ((document.parseResult.value as Model).ontologies.some(o => o.axioms.length)) {
+                const companions = await this.readStandaloneFiles([], selected.units);
+                diagnostics.push(...companions.diagnostics.map(d => d.file === document.uri.fsPath ? { ...d, file: name } : d));
+            }
             if (!compare || diagnostics.some(one => one.severity === 'error')) return { diagnostics };
             const lookup = createReverseLookup(workspace.IndexManager, workspace.LangiumDocuments,
                 this.services.Tonto.workspace.AstNodeLocator);
@@ -750,7 +775,7 @@ export class TontoSession {
     /** Fingerprint the text that was actually checked. A second disk read could see a later edit. */
     async validateSavedFiles(paths: string[]): Promise<SavedValidation> {
         return this.oneAtATime(async () => {
-            const { diagnostics, checked } = await this.readFiles(paths), standalone = await this.readStandaloneFiles(paths);
+            const { diagnostics, checked, units } = await this.readFiles(paths), standalone = await this.readStandaloneFiles(paths, units);
             const all = { diagnostics: sorted([...diagnostics, ...standalone.diagnostics]), checked: [...checked, ...standalone.checked] };
             // Some agent hosts omit tool results from their event streams.
             if (validationChannel.hasSubscribers) validationChannel.publish(all.checked);
@@ -760,21 +785,28 @@ export class TontoSession {
 
     /** The axioms that each workspace of this session checks together. */
     private selections(): AxiomSelections {
-        return readSelections(publicationWorkspace(this.services.shared).workspaceRoots);
+        return readSelections(publicationWorkspace(this.services.shared));
     }
 
     /** The documents of axioms and the states among some files, once the ontologies are up to date. */
-    private async readStandaloneFiles(paths: string[]): Promise<SavedValidation> {
+    private async readStandaloneFiles(paths: string[], units: Set<OntologyUnit>): Promise<SavedValidation> {
         const files = [...new Set(collectStandaloneFiles(paths).map(path => this.spelled(path)))].sort();
-        const folders = paths.filter(path => statSync(path).isDirectory()).map(path => this.spelled(canonicalPath(path)));
         const selections = this.selections();
-        const { findings, texts } = await checkStandaloneDocuments(this.services.shared, files.map(file => URI.file(file).toString()), selections,
-            readSource);
-        // The settings are part of a folder, and of what a document in it is checked with.
-        const problems = selections.problems.filter(({ source, unreadable }) => {
-            const root = dirname(pathOf(source));
-            return files.some(file => file.startsWith(root + sep)) || !unreadable && folders.some(folder => root === folder || root.startsWith(folder + sep));
-        });
+        const targets = new Set([...units].map(unit => unit.root?.uri.toString()));
+        const selected = new Set(files.map(file => URI.file(file).toString()));
+        for (const s of selections.selected) if (targets.has(s.at.source)) {
+            for (const uri of s.files) selected.add(uri);
+        }
+        const sources = [...selected];
+        const { findings, texts } = await checkStandaloneDocuments(this.services.shared, sources, selections, readSource);
+        // An ontology with no companions can still depend on an invalid imported theory.
+        for (const unit of units) {
+            if (!unit.root || unit.declaration?.axioms.length || !hasImportedAxioms(unit)) continue;
+            const checked = await theoryOf(this.services.shared, unit.root, []);
+            findings.push(...checked.findings.filter(d => d.code === 'imported-axioms-invalid'));
+        }
+        const problems = selections.problems.filter(p => targets.has(p.source) || sources.some(source =>
+            selectionFor(selections, source, standaloneOntology(texts.get(source)!))?.at.source === p.source));
         return {
             diagnostics: [...findings, ...problems.map(asError)].map(d => reportedAs(d, pathOf(d.source))),
             checked: [...texts].map(([source, text]) => ({ file: pathOf(source), sha256: fingerprint(text) }))
@@ -795,7 +827,7 @@ export class TontoSession {
         const source = listed.length === 1 ? listed[0] : scratch;
         const { findings } = await checkStandaloneDocuments(this.services.shared, [source], selections, one => one === source ? text : readSource(one));
         // With a listed file missing, the text was checked with fewer axioms than its ontology has.
-        const problems = selections.problems.filter(d => d.source === `${root}/tonto.json`).map(asError);
+        const problems = problemsFor(selections, root, ontology).map(asError);
         return sorted([...findings, ...problems].map(d => reportedAs(d, d.source === source ? name : pathOf(d.source))));
     }
 
@@ -808,7 +840,7 @@ export class TontoSession {
 
     /**
      * Evaluates one state, saved or held as text, and answers queries about it.
-     * It is evaluated with the axioms that `tonto.json` lists for its ontology,
+     * It is evaluated with the axioms that its ontology declares,
      * unless others are given.
      */
     async evaluateState({ queries = [], ...given }: ({ file: string } | { source: string }) & { axioms?: readonly string[]; queries?: readonly string[] }): Promise<EvaluatedState> {
@@ -821,7 +853,7 @@ export class TontoSession {
             const axioms = given.axioms?.map(uri) ?? selectionFor(selections, source, ontology)?.files ?? [];
             const reported = (d: StandaloneFinding) => reportedAs(d, d.source === source && !file ? 'draft' : d.source.startsWith('query ') ? d.source : pathOf(d.source));
             // With a listed file missing, a state that breaks its axioms would pass for valid.
-            const settings = `${rootOf(selections.roots, source)}/tonto.json`, problems = given.axioms ? [] : selections.problems.filter(d => d.source === settings);
+            const problems = given.axioms ? [] : problemsFor(selections, rootOf(selections.roots, source), ontology);
             if (problems.length) return { diagnostics: problems.map(asError).map(reported), answers: [], expected: [], tested: 0, axioms: [] };
             const { findings, answers, expected, tested, imported } = await evaluateStandaloneState(this.services.shared, { source, text },
                 axioms.map(source => ({ source, text: readSource(source) })), queries);
@@ -831,7 +863,7 @@ export class TontoSession {
 
     /**
      * Exports ontologies to a language of logic together with the axioms that
-     * `tonto.json` lists for them, unless others are given. Of a state, the
+     * their headers list, unless others are given. Of a state, the
      * export has its facts as well, and answers the queries when it is run.
      */
     async translate(format: TranslationName, given: { files: readonly string[] } | { source: string },
@@ -1183,16 +1215,17 @@ export class TontoSession {
         for (const unit of units) {
             if (!unit.root) continue;
             const listed = listedAxioms(selections, unit.root.uri.toString(), unit.name);
-            if (!options.snapshot && !listed.axioms.length && !listed.problems.length) continue;
+            const imported = hasImportedAxioms(unit);
+            if (!options.snapshot && !listed.axioms.length && !listed.problems.length && !imported) continue;
             const { theory, findings } = listed.problems.length ? { theory: undefined, findings: listed.problems.map(asError) }
                 : await theoryOf(this.services.shared, unit.root, listed.axioms.map(source => ({ source, text: readSource(source) })));
             if (theory) theories.set(unit, theory);
-            else if (listed.axioms.length || listed.problems.length) problems.push(...findings.map(d => reportedAs(d, pathOf(d.source))));
+            else if (listed.axioms.length || listed.problems.length || findings.some(d => d.code === 'imported-axioms-invalid')) problems.push(...findings.map(d => reportedAs(d, pathOf(d.source))));
         }
         return { theories, problems: sorted(problems) };
     }
 
-    private async readFiles(paths: string[]): Promise<SavedValidation> {
+    private async readFiles(paths: string[]): Promise<SavedValidation & { units: Set<OntologyUnit> }> {
         await this.open();
         const wanted = new Set(this.collect(paths));
         await this.syncWorkspace(wanted);
@@ -1204,7 +1237,7 @@ export class TontoSession {
         const checked = selected.documents
             .filter(one => one.uri.scheme === 'file' && !this.knownAs(one.textDocument.uri))
             .map(one => ({ file: one.uri.fsPath, sha256: fingerprint(one.textDocument.getText()) }));
-        return { diagnostics, checked };
+        return { diagnostics, checked, units: selected.units };
     }
 
     /**
@@ -1830,14 +1863,15 @@ export class TontoSession {
 /** What an export is of, with the name of its file. */
 type Subject = ({ root: LangiumDocument } | { state: AxiomDocument }) & { name: string; ontology: string | undefined };
 
+const hasImportedAxioms = (unit: OntologyUnit) => [...closureOf(unit)].some(other => other !== unit && other.declaration?.axioms.length);
 const sorted = (reported: Reported[]) => reported.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
 const fingerprint = (text: string) => createHash('sha256').update(text).digest('hex');
-const pathOf = (source: string) => URI.parse(source).fsPath;
+const pathOf = (source: string) => source.startsWith('file:') ? URI.parse(source).fsPath : source;
 const readSource = (source: string) => readFileSync(pathOf(source), 'utf8');
-/** The axioms that the settings of a workspace list for an ontology. With one of them missing, an export would lack it and not say so. */
+/** The axioms that an ontology declares. With one of them missing, an export would lack it and not say so. */
 function listedAxioms({ roots, selected, problems }: AxiomSelections, source: string, ontology: string | undefined): { axioms: readonly string[]; problems: readonly StateDiagnostic[] } {
     const root = rootOf(roots, source);
-    return { axioms: selected.find(s => s.root === root && s.ontology === ontology)?.files ?? [], problems: problems.filter(d => d.source === `${root}/tonto.json`) };
+    return { axioms: selected.find(s => s.root === root && s.ontology === ontology)?.files ?? [], problems: problemsFor({ roots, selected, problems }, root, ontology) };
 }
 
 const asError = (d: StateDiagnostic): StandaloneFinding => ({ ...d, severity: 'error', endLine: d.line, endColumn: d.column + 1 });

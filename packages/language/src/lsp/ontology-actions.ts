@@ -367,7 +367,7 @@ function splitEdit(
     const body = model.packages.find(isOntologyBody);
     if (!ontology?.$cstNode || !ontology.name || !body?.$cstNode || model.ontologies.length > 1 || ontology.bundled
         || model.packages.length > 1 || document.uri.scheme !== 'file') return undefined;
-    const header = ontology.$cstNode.range;
+    const header = GrammarUtils.findNodeForProperty(ontology.$cstNode, 'name')!.range;
     const folder = dirname(document.uri.fsPath);
     const taken = (name: string): boolean => existsSync(join(folder, `${name}.tonto`)) || name === ontology.name
         || reserved.includes(name) || open(URI.file(join(folder, name + '.tonto')));
@@ -379,14 +379,16 @@ function splitEdit(
     const rest = text.slice(ontology.$cstNode.end).replace(/^[ \t]*\r?\n/, '').replace(/^(\s*\r?\n)+/, '').trimEnd();
     const content = [`package ${name} in ${ontology.name}`, rest].join(eol + eol) + eol;
     const bundles = [`${name} from <${name}.tonto>`, ...more].map(line => `${eol}    ${line}`).join('');
-    const ontologyText = text.slice(0, document.textDocument.offsetAt(header.end)) + ` bundles${bundles}${eol}`;
+    const before = document.textDocument.offsetAt(header.end);
+    const suffix = ontology.axioms.length ? eol + text.slice(before, ontology.$cstNode.end).trimStart() : '';
+    const ontologyText = text.slice(0, before) + ` bundles${bundles}${suffix}${eol}`;
     const edit: WorkspaceEdit = {
         documentChanges: [
             { kind: 'create', uri: target, options: { overwrite: false, ignoreIfExists: false } },
             { textDocument: { uri: target, version: null }, edits: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: content }] },
             { textDocument: { uri: document.textDocument.uri, version: document.textDocument.version }, edits: [{
                 range: { start: header.end, end: document.textDocument.positionAt(text.length) },
-                newText: ` bundles${bundles}${eol}`
+                newText: ` bundles${bundles}${suffix}${eol}`
             }] }
         ]
     };

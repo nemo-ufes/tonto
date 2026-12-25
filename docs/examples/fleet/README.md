@@ -96,9 +96,7 @@ Borrower.instances = {Ana}
 MountainBike.fleetSize = 1
 ```
 
-If you check these files often, list them in a `tonto.json`. The
-[one of this folder](tonto.json) lists `fleet.axioms`, so both of these
-commands use it.
+The header in [fleet.tonto](fleet.tonto) includes `fleet.axioms`, so both commands use it.
 
 ```sh
 node packages/language/bin/tonto.js check $d
@@ -254,11 +252,10 @@ state and the axiom files that you pass or list. With `--at`, a simulator
 history supplies the population. The ontology and its dependencies are
 `.tonto` files, which contain no axioms, individuals or facts. The evaluator
 also reads [the axioms of each imported ontology](../../relational-extension.md#252-documents-of-axioms)
-that the `tonto.json` in the folder of that ontology lists.
+that its header lists.
 The [VS Code preview](../../editor-and-tooling.md#standalone-axioms-and-states-preview)
 checks `.axioms` and `.state` files against the ontology in the workspace.
-`tonto check` does the same for a folder. The exports and the publication
-tools read the `.tonto` files alone.
+`tonto check` does the same for a folder. The exports read the declared axioms too.
 
 - Use local names, named individuals, state-local classifier
   headers, ordinary links and exact member facts. The preview checks

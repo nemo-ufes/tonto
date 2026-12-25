@@ -9,7 +9,7 @@ const examples = [...spec.matchAll(/```tonto\n([\s\S]*?)```/g)].map(m => m[1]);
 function example(head: string): string {
     const source = examples.find(block => block.startsWith(head));
     if (!source) throw new Error('Missing example ' + head);
-    const name = /^ontology (\w+)\n/.exec(source)?.[1];
+    const name = /^ontology (\w+)\b/.exec(source)?.[1];
     const header = new RegExp(`^axioms \\w+ of ${name}\\n`);
     return source + (examples.find(block => header.test(block))?.replace(header, '') ?? '');
 }

@@ -48,7 +48,7 @@ loans, including Bo's empty set. The role now needs its own definition.
 The ontology declares the types and relations.
 
 ```tonto
-ontology fleet
+ontology fleet axioms fleet
 
 kind Person
 

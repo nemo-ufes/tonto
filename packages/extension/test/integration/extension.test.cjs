@@ -110,7 +110,7 @@ describe('the tonto extension in VS Code', () => {
         assert.equal(document.isDirty, false);
     });
 
-    it('checks standalone files, navigates to the live ontology and evaluates only the axioms that tonto.json lists', async () => {
+    it('checks standalone files, navigates to the live ontology and evaluates only the axioms that the ontology lists', async () => {
         const axioms = vscode.Uri.file(path.join(workspace, 'staff.axioms'));
         const state = vscode.Uri.file(path.join(workspace, 'Today.state'));
         writeFileSync(axioms.fsPath, 'axioms staff of hiring\ninvariant staffed: some Missing.instances\n');
@@ -141,9 +141,10 @@ describe('the tonto extension in VS Code', () => {
         assert.ok(choices.items.some(item => item.label === 'Person'));
         await vscode.window.showTextDocument(docs[1]);
         assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true);
-        const settings = vscode.Uri.file(path.join(workspace, 'tonto.json'));
-        const refused = () => vscode.languages.getDiagnostics(settings).some(d => codeOf(d) === 'publication-configuration');
-        writeFileSync(settings.fsPath, '{ "axioms": { "hiring": ["gone.axioms"] } }');
+        const settings = hiring;
+        const before = readFileSync(hiring.fsPath, 'utf8');
+        const refused = () => vscode.languages.getDiagnostics(hiring).some(d => codeOf(d) === 'publication-configuration');
+        writeFileSync(hiring.fsPath, before.replace('ontology hiring', 'ontology hiring axioms gone'));
         await eventually(refused, 15000, 'a listed file that is missing');
         await vscode.window.showTextDocument(docs[1]);
         assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), false, 'a state is not valid without the listed axioms');
@@ -153,17 +154,18 @@ describe('the tonto extension in VS Code', () => {
         await new Promise(resolve => setTimeout(resolve, 1500));
         for (const step of ['quickOpenSelectNext', 'quickPickManyToggle', 'acceptSelectedQuickOpenItem']) await vscode.commands.executeCommand('workbench.action.' + step);
         await choosing;
-        assert.deepEqual(JSON.parse(readFileSync(settings.fsPath, 'utf8')), { axioms: { hiring: ['staff.axioms'] } });
-        await eventually(() => !refused(), 15000, 'recheck of the saved settings');
         const open = await vscode.workspace.openTextDocument(settings), broken = new vscode.WorkspaceEdit();
-        broken.replace(settings, new vscode.Range(open.positionAt(0), open.positionAt(open.getText().length)), '{ "axioms": 3 }');
+        assert.equal(open.getText(), before.replace('ontology hiring', 'ontology hiring axioms staff'));
+        await open.save();
+        await eventually(() => !refused(), 15000, 'recheck of the saved header');
+        broken.replace(settings, new vscode.Range(open.positionAt(0), open.positionAt(open.getText().length)), before.replace('ontology hiring', 'ontology hiring axioms gone'));
         await vscode.workspace.applyEdit(broken);
-        await eventually(refused, 15000, 'unsaved settings');
+        await eventually(refused, 15000, 'unsaved header');
         await vscode.window.showTextDocument(open);
         await vscode.commands.executeCommand('workbench.action.files.revert');
-        await eventually(() => !refused(), 15000, 'reverted settings');
+        await eventually(() => !refused(), 15000, 'reverted header');
         await vscode.window.showTextDocument(docs[1]);
-        // The server also reloads the ontologies for new settings, which discards an evaluation from before.
+        // The server also reloads the ontologies for a changed header, which discards an evaluation from before.
         await eventually(async () => {
             const valid = await vscode.commands.executeCommand('tonto.evaluateState');
             await new Promise(resolve => setTimeout(resolve, 1000));
@@ -182,7 +184,7 @@ describe('the tonto extension in VS Code', () => {
         await vscode.window.showTextDocument(docs[1]);
         assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), true);
         await vscode.commands.executeCommand('workbench.action.files.revert');
-        rmSync(settings.fsPath);
+        writeFileSync(hiring.fsPath, before);
         await vscode.window.showTextDocument(docs[0]);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         // With axioms in front, an export is still of the model.
@@ -193,7 +195,7 @@ describe('the tonto extension in VS Code', () => {
     it('holds a state to the axioms of an imported ontology, saved or not', async () => {
         const uriOf = name => vscode.Uri.file(path.join(workspace, 'parks', name));
         const files = {
-            'trees/trees.tonto': 'ontology trees\nkind Tree { height: number }\n', 'trees/tonto.json': '{ "axioms": { "trees": ["growth.axioms"] } }',
+            'trees/trees.tonto': 'ontology trees axioms growth\nkind Tree { height: number }\n', 'trees/tonto.json': '{}',
             'trees/growth.axioms': 'axioms growth of trees\nindividual Oldest instanceOf Tree\nOldest.height = 90\ninvariant tallest: all t: Tree | t.height < 120\n',
             'parks.tonto': 'ontology parks\nimport trees from <trees/trees.tonto>\nkind Park\n',
             'Spring.state': 'state Spring of parks {\n    individual Oak instanceOf trees.Tree { height = 100 }\n    expect: trees.Oldest.height = 90\n}\n'

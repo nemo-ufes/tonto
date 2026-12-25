@@ -22,7 +22,7 @@
  *
  * A block of ```axioms or ```state takes the same words, and is part of the
  * workspace of its group. Each state is evaluated too, with the axioms that
- * the group's tonto.json lists: "invalid" on a state says that it breaks one.
+ * the ontology declares: "invalid" on a state says that it breaks one.
  * What the page shows of an evaluation is compared with what it gives:
  *
  *   ```json group=shop file=tonto.json

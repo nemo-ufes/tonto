@@ -202,9 +202,8 @@ describe('the MCP server', () => {
 
     test('evaluates a state of its workspace', async () => {
         const workspace = mkdtempSync(join(tmpdir(), 'tonto-mcp-state-'));
-        writeFileSync(join(workspace, 'shop.tonto'), 'ontology shop\nkind Person\n');
+        writeFileSync(join(workspace, 'shop.tonto'), 'ontology shop axioms rules\nkind Person\n');
         writeFileSync(join(workspace, 'rules.axioms'), 'axioms rules of shop\ninvariant open: some Person.instances\n');
-        writeFileSync(join(workspace, 'tonto.json'), '{ "axioms": { "shop": ["rules.axioms"] } }');
         writeFileSync(join(workspace, 'monday.state'), 'state Monday of shop {\n    individual Ana instanceOf Person\n}\n');
         const client = await connected(workspace);
         try {

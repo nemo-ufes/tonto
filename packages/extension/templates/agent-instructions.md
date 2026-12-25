@@ -70,7 +70,7 @@ answer.
 What declarations cannot say, such as exactly when a person is a customer or
 which combinations are impossible, goes in an `.axioms` file, never in a
 `.tonto` file. A `.state` file describes one situation. The guide's *Axioms and
-states* gives the notation. List the axioms in `tonto.json`. `tonto_validate`
+states* gives the notation. List companion files in the ontology header, as in `ontology sales axioms rules` for `rules.axioms`. `tonto_validate`
 checks names, syntax and types; to find out whether a state satisfies the
 axioms, use `tonto_evaluate`. Evaluate a state that should satisfy a new axiom
 and one that should not. Write axioms only when they were asked for or the

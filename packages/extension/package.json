@@ -329,7 +329,7 @@
                 "toolReferenceName": "tontoEvaluate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Evaluate a state",
-                "modelDescription": "Use to test axioms on an example, or to ask what holds in one. Evaluates one .state with the axioms that tonto.json lists for its ontology and for those it imports. Returns what the state violates, with the instances and values involved, or that it is valid, and a result for each query. tonto_validate checks only names, syntax and types, and evaluates only states with expectations. With neither source nor path, it is about the active state.",
+                "modelDescription": "Use to test axioms on an example, or to ask what holds in one. Evaluates one .state with the axioms that its ontology and its imports declare. Returns what the state violates, with the instances and values involved, or that it is valid, and a result for each query. tonto_validate checks only names, syntax and types, and evaluates only states with expectations. With neither source nor path, it is about the active state.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -801,7 +801,7 @@
                 "toolReferenceName": "tontoTranslate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Export to a language of logic",
-                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state. Returns one file per ontology, with the axioms that tonto.json lists for it, or per .state file, with its facts. Whatever has no translation is reported. To evaluate a state, tonto_evaluate needs no other tool. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state. Returns one file per ontology, with the axioms that its header lists, or per .state file, with its facts. Whatever has no translation is reported. To evaluate a state, tonto_evaluate needs no other tool. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

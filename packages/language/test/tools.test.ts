@@ -75,12 +75,12 @@ describe('the tools agents call, defined once for every host', () => {
 
     describe('evaluate a state', () => {
         const shop = {
-            'shop.tonto': 'ontology shop\nkind Person {\n    age: number [0..1]\n}\nrole Customer specializes Person\nrelator Purchase {\n'
+            'shop.tonto': 'ontology shop axioms rules\nkind Person {\n    age: number [0..1]\n}\nrole Customer specializes Person\nrelator Purchase {\n'
                 + '    @mediation (purchases) [1..*] -- [1] (const buyer) Customer\n    @mediation [*] -- [1] (const seller) Person\n}\n',
             'rules.axioms': 'axioms rules of shop\nCustomer iff some purchases\ncontext Purchase {\n    invariant twoPeople: buyer != seller\n}\n',
             'good.state': 'state Good of shop {\n    individual Ana instanceOf Person\n    individual Bo instanceOf Person\n'
                 + '    individual P1 instanceOf Purchase { buyer = Ana seller = Bo }\n}\n',
-            'tonto.json': '{ "axioms": { "shop": ["rules.axioms"] } }'
+            'tonto.json': '{}'
         };
         const wrong = shop['good.state'].replace('seller = Bo', 'seller = Ana');
         function workspace(changes: Partial<Record<keyof typeof shop | 'other.axioms', string | undefined>> = {}): string {
@@ -89,7 +89,7 @@ describe('the tools agents call, defined once for every host', () => {
             return folder;
         }
 
-        test('with the axioms that tonto.json lists, and answer queries about it', async () => {
+        test('with the axioms that the ontology lists, and answer queries about it', async () => {
             const host = hostFor(workspace()), queries = ['Customer.instances', 'Customer(Bo)', 'Bo.age > 17'];
             const saved = await runTool('tonto_evaluate', { path: 'good.state', queries }, host);
             expect(saved.text).toMatch(/^The state is valid\. It was evaluated with rules\.axioms\.\n\nCustomer\.instances = \{Ana\}\nCustomer\(Bo\) = false\nBo\.age > 17 = false\n\nquery 3:1:8 {2}warning {2}operand-may-be-absent\n/);
@@ -129,14 +129,14 @@ describe('the tools agents call, defined once for every host', () => {
             expect((await runTool('tonto_evaluate', { path: 'good.state', axioms: ['other.axioms'] }, host)).text).toContain('other.axioms:2:20  error  invariant-violated');
             expect((await runTool('tonto_evaluate', { source: wrong, axioms: ['other.axioms'] }, host)).text).toBe('The state is valid. It was evaluated with other.axioms.');
             expect((await runTool('tonto_evaluate', { source: wrong, axioms: [] }, host)).text).toBe('The state is valid. It was evaluated without axioms.');
-            expect((await runTool('tonto_evaluate', { source: wrong }, hostFor(workspace({ 'tonto.json': undefined })))).text)
-                .toBe('The state is valid. It was evaluated without axioms, since tonto.json lists none for its ontology.');
+            expect((await runTool('tonto_evaluate', { source: wrong }, hostFor(workspace({ 'shop.tonto': shop['shop.tonto'].replace(' axioms rules', '') })))).text)
+                .toBe('The state is valid. It was evaluated without axioms, since its ontology lists none.');
         });
 
         test('only when each listed file can be read', async () => {
-            const host = hostFor(workspace({ 'tonto.json': '{ "axioms": { "shop": ["rules.axioms", "lost.axioms"] } }' }));
+            const host = hostFor(workspace({ 'shop.tonto': shop['shop.tonto'].replace('axioms rules', 'axioms rules, lost') }));
             expect((await runTool('tonto_evaluate', { path: 'good.state', queries: ['Customer.instances'] }, host)).text)
-                .toMatch(/^1 error, so no query is answered\.\n\ntonto\.json:1:40 {2}error {2}publication-configuration\n.*lost\.axioms/);
+                .toMatch(/^1 error, so no query is answered\.\n\nshop\.tonto:1:29 {2}error {2}publication-configuration\n.*lost\.axioms/);
             expect((await runTool('tonto_evaluate', { path: 'good.state', axioms: ['rules.axioms'] }, host)).data).toMatchObject({ valid: true });
         });
 

@@ -74,7 +74,7 @@ the ontology also changes the axioms and states that use it, and **Format
 Document** works in both. In the state editor, run
 **Tonto: Select Axiom Files...** to choose the axioms for that ontology,
 then **Tonto: Evaluate State** to check the population. Violations appear
-in **Problems**. The choice is saved in the workspace's `tonto.json`, so
+in **Problems**. The choice is written in the ontology header, so
 `tonto check` and `tonto evaluate` use it too, and so does the
 `tonto_evaluate` tool that agents call. Axiom files that are not
 listed there remain independent drafts.
