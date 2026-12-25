@@ -18,10 +18,11 @@ import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { Insight } from './insight.js';
 import { stepped, type Bounds } from './intervals.js';
+import { Emptiness } from './emptiness.js';
 import { Names, type NamedPlace } from './names.js';
-import { Notices, type Notify } from './notices.js';
+import { enumerate, Notices, type Notify } from './notices.js';
 import { Partitions } from './partitions.js';
-import { change, expected, insert, onPage, repair, similar, together, type Page } from './repairs.js';
+import { change, expected, insert, onPage, ranging, repair, similar, together, type Page } from './repairs.js';
 import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Evaluated, type Theory } from './theory.js';
@@ -87,7 +88,6 @@ function* arithmetic(expr: Expression): Generator<Location> {
     for (const arg of expr.args) yield* arithmetic(arg);
 }
 
-const enumerate = (items: string[]) => items.length < 2 ? items.join() : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
 // A variable may have the name of an individual, so mark its paths.
 const variable = (name?: string) => name && name !== 'self' ? '?' + name : 'self';
@@ -716,6 +716,10 @@ class Evaluator implements Evaluated {
                 if (literals) return { ...values(this.schema.kindOfType(type), literals.map(l => `${type}.${l}`)), constant: true };
                 if (this.schema.isDatatype(type)) fail(at, 'binding-over-datatype',
                     `${type} is a datatype, whose values cannot be listed. Name the values, as in "x in ages".`);
+                const [head] = type.split('.');
+                if (!this.schema.namesClassifier(at, type) && (head === 'self' || bindings.has(head) || implicit(head) || reusable(head))) {
+                    fail(at, 'expected-classifier', `Only a type follows ":", and ${type} stands for values. Write "in ${type}" for each of them.`, { remedy: ranging(at, type) });
+                }
                 this.schema.classifier(at, type);
                 return this.navigate(at, this.named(at, type), 'instances');
             },
@@ -1264,6 +1268,8 @@ const headerOf = (at: Location, name: string) => onPage(at, page => {
 
 async function evaluateOnce(request: AxiomRequest | TranslationRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, { names, insight }: Findings = {}): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
+    // The axioms of an imported ontology are checked for errors alone.
+    const isImported = !!imports.checked;
     let instant: number | undefined;
     const files = new Map<string, string>(), brought = new Set<string>();
     const pages = new Map<string, Page>(), nameOf = (source: string) => files.get(source) ?? source;
@@ -1388,12 +1394,16 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                 if (observer && !staticOnly) evaluator.test(() => {});
                 collect(schema, population);
                 const documents = new Map([...files].map(([label, file]) => [label, { file, imported: brought.has(label) }]));
-                const settled = population;
-                return { found: finish(violated), model, ...about, theory: () => new TheoryBuilder(schema, settled, evaluator, plans).build(documents, 'state' in request && !!request.state,
-                    ('queries' in request ? request.queries ?? [] : []).map((text, i) => {
+                const settled = population, theory = (queries: readonly string[] = []) => new TheoryBuilder(schema, settled, evaluator, plans).build(documents, 'state' in request && !!request.state,
+                    queries.map((text, i) => {
                         const expr = parseQuery(text, i, qualifications), result = evaluator.run(expr, {}, () => {});
                         return { text, expr, kind: typeof result === 'boolean' ? 'boolean' : result.kind, isFormula: typeof result === 'boolean' };
-                    })) };
+                    }));
+                // It is said of the axioms, and not of each state or history that is checked with them.
+                if (staticOnly && texts.length && !isImported && !violated.length && !('state' in request || 'history' in request)) {
+                    new Emptiness(theory(), at => texts.some(([label]) => label === at.source), notices.add);
+                }
+                return { found: finish(violated), model, ...about, theory: () => theory('queries' in request ? request.queries : undefined) };
             }
         }
         instant = undefined;

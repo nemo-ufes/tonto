@@ -133,6 +133,12 @@ export const similar = (at: Location, written: string, names: () => Iterable<str
 export const insert = (at: Location, text: string, title: string, batchSafe = false): Remedy =>
     onPage(at, page => [repair(title, [page.edit(page.offset(at), page.offset(at), text)], batchSafe)]);
 
+/** A variable that ranges over the values of an expression, and not over the instances of a type. */
+export const ranging = (at: Location, path: string): Remedy => onPage(at, page => {
+    const index = page.index(at), [variable, sign] = page.tokens.slice(Math.max(0, index - 2), index);
+    return [sign?.text === ':' ? repair(`Write "${variable.text} in ${path}"`, [page.edit(variable.offset + variable.text.length, page.offset(at), ' in ')]) : undefined];
+});
+
 /** What an operator, a test or an application at a place is. */
 const operatorOf = (node: ast.BinaryExpression) => findNodeForProperty(node.$cstNode, node.negated ? 'negated' : 'operator');
 const comparisonAt = (page: Page, at: Location) => page.find(at, ast.isBinaryExpression, operatorOf);

@@ -2575,7 +2575,7 @@ A binding gives a variable one of two domains.
 
 | Binding | Domain |
 |---|---|
-| `x: T` | `T.instances` for a classifier, or the declared literals of an enumeration. Reject built-in and user-defined datatypes with `binding-over-datatype` |
+| `x: T` | `T.instances` for a classifier, or the declared literals of an enumeration. Reject built-in and user-defined datatypes with `binding-over-datatype`, and a path with `expected-classifier` |
 | `x in E` | The distinct values of the set expression `E`, which may be entities, classifiers or datatype values |
 
 Both bindings are available in every form.
@@ -4088,6 +4088,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `comparative-not-supervenient` | error | Concrete: an undefined comparative relation separates two pairs with indiscernible aspects | The two pairs. |
 | `instance-of-redundant` | warning | An `instanceOf` entry is entailed by another entry through specialization (§3.1.1) | Name the entailing entry. Offer to remove the redundant one. |
 | `invariant-violated` | error | Concrete: a class or package invariant, or a constraint of §2.10.1, is false | The receiver or bound witnesses and relevant values. |
+| `type-always-empty` | warning | The axioms exclude every instance of a type (§10.1) | The type, the axioms and declarations that exclude its instances, and the types that then have none either. Offer no edit. |
 | `conjecture-refuted` | warning | Concrete: a state or a history without any violation makes a conjecture false (§2.10.2) | The instances for which it is false. Offer to expect it in the state, `batchSafe: false`. |
 | `modal-analysis-unavailable` | information | A `mixin` with an `iff` clause whose form cannot establish semi-rigidity (§8.7) | Keep separate from ordinary type or relation errors. |
 
@@ -4702,6 +4703,36 @@ bounded search, the scope of each domain. Finding no counterexample
 within a bound proves nothing outside it. An acyclic dependency graph
 establishes an evaluation order alone.
 
+### 10.1 Types without possible instances
+
+Every type must be able to have instances. Axioms can exclude them all without
+their author noticing. Suppose that a disjoint set divides planets into
+`TerrestrialPlanet`, `GasGiant` and `IceGiant`, and that ice giants are defined as
+follows.
+
+```tonto
+IceGiant iff not GasGiant(self)
+```
+
+The definition makes every terrestrial planet an ice giant, and the disjoint
+set forbids that. No planet can be terrestrial. Report this as
+`type-always-empty`.
+
+A checker finds such a case without a search over states. It reads every axiom
+that concerns all instances of a type as a statement about one individual, and
+adds what the ontology declares of it: specializations, ultimate
+sortals, generalization sets and multiplicities. If the statements exclude that
+the individual instantiates the type, no state has an instance of it. This
+reasoning uses connectives and counts. It performs no arithmetic and compares no
+second individual, so a type of which nothing is reported can still be empty.
+
+Name the axioms and declarations that the conclusion needs, and report it at
+one of the axioms. Leave out the subtypes of an empty type. A type
+whose mandatory end requires an instance of an empty one is empty as well, so
+mention it in the same report. A conjecture is no premise. If the
+declarations suffice without any axiom, the report belongs to the checks of the
+ontology ([VER-15](design-decisions/verification.md#ver-15-a-type-that-the-axioms-leave-empty-is-a-warning)).
+
 ## 11. Conformance tests
 
 Test the logical consequences, evaluation results and diagnostics. Each row assumes the necessary
@@ -5021,6 +5052,7 @@ models separately from the proposed syntax.
 | `units+` on an attribute | `closure-not-repeatable` |
 | `powertrain = electric`, `powertrain` of an enumeration type | Bare literal resolved by the expected type |
 | `{ d: date \| … }`, `all a: Address \| …` | `binding-over-datatype` |
+| `all c: cars \| …` for an end `cars` | `expected-classifier`. Offer `c in cars` |
 | `all c: Color \| …` over an enumeration | Accepted |
 | `Address { city = "Rome" street = "Sete" } = Address { street = "Sete" city = "Rome" }` | True. The attributes have no order |
 | `Address { street = "Sete" }` where `city` is mandatory | `multiplicity-violated` |
@@ -5032,6 +5064,9 @@ models separately from the proposed syntax.
 | Two invariants of one class with one name | `invariant-name-duplicate` |
 | Two invariants of one class without a name, as in `invariant: #wheels = 3` | Accepted. A violation quotes the formula |
 | An invariant and a conjecture of one class with one name | `invariant-name-duplicate` |
+| `IceGiant iff not GasGiant(self)` with the disjoint `TerrestrialPlanet`, `GasGiant` and `IceGiant` | `type-always-empty` for `TerrestrialPlanet`, naming the definition and the disjoint set. None with `and not TerrestrialPlanet(self)` added |
+| `invariant: #stars < 2` for galaxies with `[2..*]` stars, each star in a galaxy | `type-always-empty` for `Galaxy`, with `Star` as a consequence |
+| `conjecture: no IceGiant.instances` | No `type-always-empty`. A conjecture excludes nothing |
 | `Child iff age < 18` and `Adult iff age > 18` in a complete set, with `invariant: age != 18` for every person | Coverage established. With `conjecture` in place of `invariant`, `defined-specifics-incomplete` |
 | `subkind Corolla (instanceOf ElectricCarModel) specializes Car` in §2.9 | Accepted. Entails `CarModel(Corolla)` and an electric powertrain |
 

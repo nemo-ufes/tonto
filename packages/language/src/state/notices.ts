@@ -3,6 +3,8 @@ import type { Location, Remedy, StateDiagnostic } from './syntax.js';
 /** Findings that leave the model usable. An error ends the evaluation instead. */
 export type Severity = 'warning' | 'information' | 'hint';
 
+export const enumerate = (items: readonly string[]): string => items.length < 2 ? items.join() : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
 export type Notify = (severity: Severity, at: Location, code: string, message: string, remedy?: Remedy) => void;
 
 /**

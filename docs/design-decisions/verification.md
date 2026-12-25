@@ -365,3 +365,30 @@ at each state that refutes it, unless the state expects it. To test the
 conjectures of an imported ontology, write states of that ontology.
 
 [What a state expects](../instances-extension.md#51-what-a-state-expects) · [Evaluation order](../relational-extension.md#95-evaluation-order)
+
+## VER-15 A type that the axioms leave empty is a warning
+
+**Provisional** · Extends [VER-01](#ver-01-separate-the-judgments-a-checker-can-make)
+and [VER-09](#ver-09-refinements-preserve-possibility-commitments).
+
+**Question.** Planets are terrestrial, gas giants or ice giants, and nothing is two of
+them. An author defines an ice giant as a planet that is no gas giant. No planet
+can then be terrestrial. Is that an error, and what should find it?
+
+**Decision.** Report `type-always-empty`, a warning, at the axiom, with the
+other axioms and declarations that it takes. The check reasons about one
+individual, by connectives and counts. It leaves the rest to a prover or a
+search for examples.
+
+**Reason.** The finding holds for every state, so it is worth making on each
+check, while the author still has the axiom in mind. Every type must be able to
+have instances, which would make it an error. It is a warning because
+the axioms can still be evaluated, and a state that has no
+terrestrial planet satisfies them. An error would withhold the evaluation, and
+with it the states that help to find what is wrong.
+
+**Consequence.** Silence does not establish that a type can have instances.
+A contradiction between two amounts, or one that involves a second individual, is
+not reported. Reconsider the severity if authors overlook the warning.
+
+[Types without possible instances](../relational-extension.md#101-types-without-possible-instances)

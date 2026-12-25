@@ -86,6 +86,10 @@ describe('what people write by mistake', () => {
         ['Person.age = #(Person.cars & Car.instances) // so far', 'Write "context Person { age = … }"', 'context Person {\n    age = #(cars & Car.instances)\n} // so far'],
         ['Person.name = "Ana"', 'Write "context Person { name = … }"', 'context Person {\n    name = "Ana"\n}'],
         ['Person.size = Person.size', 'Write "context Person { size = … }"', 'context Person {\n    size = size\n}'],
+        // A type follows ":", and what gives values follows "in".
+        ['context Person { invariant a: all c: cars | SportsCar(c) }', 'Write "c in cars"', 'context Person { invariant a: all c in cars | SportsCar(c) }'],
+        ['invariant a: all p: Person | some c : p.cars | SportsCar(c)', 'Write "c in p.cars"', 'invariant a: all p: Person | some c in p.cars | SportsCar(c)'],
+        ['context Person { invariant a: #{ c: self.cars | SportsCar(c) } < 2 }', 'Write "c in self.cars"', 'context Person { invariant a: #{ c in self.cars | SportsCar(c) } < 2 }'],
         // Misspelled words and names.
         ['individual Herbie instanceof Car', 'Change to "instanceOf"', 'individual Herbie instanceOf Car'],
         ['invarient ok: some Person.instances', 'Change to "invariant"', 'invariant ok: some Person.instances'],

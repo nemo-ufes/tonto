@@ -551,6 +551,10 @@ nothing. A valid state in which it is false refutes it: \`conjecture-refuted\`,
 a warning, says so at each check. Use one to find out whether an invariant is
 needed, and not to impose anything.
 
+\`type-always-empty\` warns that the axioms leave a type without any possible
+instance, and names those that do. Correct one of them. The check looks at one
+individual at a time, so its silence is no proof that a type can have instances.
+
 Define each element at most once. Axioms and states reach only what has a
 name, so name the ends, as in \`(const buyer)\`. In a context, a bare name such
 as \`units\` is read from \`self\`, the instance in question. A path gives a set,
