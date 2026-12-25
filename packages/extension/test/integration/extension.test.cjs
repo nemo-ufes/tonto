@@ -391,7 +391,10 @@ describe('the tonto extension in VS Code', () => {
             for (const [name, text] of Object.entries(files)) {
                 assert.equal((await vscode.workspace.openTextDocument(uriOf(name))).getText(), text.replaceAll('Bicycle', 'Bike'), name);
             }
-            await eventually(() => ['inventory.axioms', 'Monday.state'].every(n => !vscode.languages.getDiagnostics(uriOf(n)).length), 15000, 'no error after the rename');
+            // The hint about "some bike.serial" gives the new name once the files have been checked again.
+            const found = () => ['inventory.axioms', 'Monday.state'].flatMap(n => vscode.languages.getDiagnostics(uriOf(n)));
+            await eventually(() => found().some(d => d.message.includes('Bike.serial')) && !found().some(d => d.severity === vscode.DiagnosticSeverity.Error),
+                15000, 'no error after the rename');
         });
 
         it('refuses a rename that would change a meaning, and says why', async () => {
