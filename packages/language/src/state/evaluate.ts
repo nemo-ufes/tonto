@@ -1188,7 +1188,9 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
         return await evaluateControlled(request, staticOnly, linked, findings, imports);
     } catch (error) {
         if (!(error instanceof EvaluationInterrupted)) throw error;
-        return { diagnostics: [], answers: [], incomplete: error.message };
+        // Whatever can be found without evaluating anything is as true as before.
+        const found = findings.budget?.canceled?.() ? { diagnostics: [] } : (await evaluateOnce(request, true, imports, linked)).found;
+        return { ...found, answers: [], incomplete: error.message };
     }
 }
 

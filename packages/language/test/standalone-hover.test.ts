@@ -33,6 +33,18 @@ async function editor(files: Record<string, string>, listed: Record<string, stri
     };
 }
 
+test('a state that takes too long to evaluate has no values, and says so', async () => {
+    const people = Array.from({ length: 200 }, (_, i) => `    individual p${i} instanceOf Person`).join('\n');
+    const files = (invariant: string) => ({ 'crowd.tonto': 'ontology crowd axioms rules\nkind Person', 'rules.axioms': `axioms rules of crowd\ninvariant same: ${invariant}`,
+        'S.state': `state S of crowd {\n${people}\n    expect: some Person.instances\n}` });
+    const slow = await (await editor(files('all p, q, r: Person | p = q or p != q or r = p'), { crowd: ['rules.axioms'] }))('S.state', 'some Person.§instances');
+    expect(slow).toContain('This state takes too long to evaluate while you edit, so no value is shown.');
+    expect(slow).not.toContain('In this state');
+    const quick = await (await editor(files('all p: Person | p = p'), { crowd: ['rules.axioms'] }))('S.state', 'some Person.§instances');
+    expect(quick).toContain('In this state: `{p0');
+    expect(quick).not.toContain('takes too long');
+});
+
 const library = `/// Lending books.
 ontology library axioms rules
 enum Genre { fiction, science }

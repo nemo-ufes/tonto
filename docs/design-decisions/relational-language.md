@@ -1079,7 +1079,8 @@ Should the comma form exclude that pair?
 more variables from one domain and still tests a self-pair. Do not hint
 for `some`. Offer `a != b implies (F)` under `all` and `a != b and (F)`
 under `no`, and the reading that keeps the self-pairs. Apply neither.
-Under `one`, offer no edit.
+Under `one`, offer no edit. Do not hint when equal values decide the
+formula by themselves, as in `a.badge = b.badge implies a = b`.
 
 When `one` already excludes the self-pair and exchanging the names leaves
 the remainder unchanged, hint with `one-counts-ordered-pairs` and offer

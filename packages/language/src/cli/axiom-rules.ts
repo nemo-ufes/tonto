@@ -76,7 +76,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: clinic, state: 'state Monday of clinic {\n    individual Ana instanceOf Patient { name = "Ana" }\n    Bo.name = "Bo"\n}' }],
 ['expected-classifier', NAMES, 'After "instanceOf" and "context" comes the name of a class. This is the name of an individual, of a datatype or of an enumeration. A variable also takes a class after ":", as in "all p: Person". For the values of a path, write "all c in cars".',
  { ontology: hiring, axioms: 'axioms staff of hiring\nindividual Acme instanceOf Company\nindividual Ana instanceOf Acme' }],
-['navigation-end-unresolved', NAMES, 'A path goes from an entity to an attribute or to the named end of an association, and the type that the path has reached has none with this name. A bare name can also be a variable, an individual or a type, and there is none of those either.',
+['navigation-end-unresolved', NAMES, 'A path goes from an entity to an attribute or to the named end of an association, and the type that the path has reached has none with this name. A bare name can also be a variable, an individual or a type, and there is none of those either. A fact gives a type to one individual, as in "Employee(Ana)", and not a set of instances to a type.',
  { ontology: hiring, axioms: 'axioms staff of hiring\ninvariant employed: all p in Person.instances | some p.employer' }],
 ['navigation-by-relation-name', NAMES, 'A path takes the name of an end, such as "employers", which says what it leads to. The verb between the ends names the association as a whole and tests a pair, as in "worksFor(p, c)".',
  { ontology: hiring, axioms: 'axioms staff of hiring\ninvariant employed: all p in Person.instances | some p.worksFor' }],
@@ -123,7 +123,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
    axioms: 'axioms owners of pets\nDogOwner iff pets subsets Dog.instances' }],
 ['presence-test-redundant', VALUES, 'The multiplicity, or a test before this one, already says that there is a value. Remove the test or the default. If the value can be missing, correct the multiplicity.',
  { ontology: products, axioms: 'axioms prices of shop\ncontext Product {\n    invariant positive: some price and price > 0\n}' }],
-['quantifier-includes-diagonal', VALUES, 'Two variables over one set also stand for the same value, so each player is compared with itself here. Add "a != b implies" after "all", or "a != b and" after "no".',
+['quantifier-includes-diagonal', VALUES, 'Two variables over one set also stand for the same value, so each player is compared with itself here. Add "a != b implies" after "all", or "a != b and" after "no". Nothing is reported if equal values satisfy the formula anyway, as in "a.shirtNumber = b.shirtNumber implies a = b".',
  { ontology: team, axioms: 'axioms rules of sports\ncontext Team {\n    invariant numbered: all a, b in players | a.shirtNumber != b.shirtNumber\n}' }],
 ['one-counts-ordered-pairs', VALUES, '"one" counts combinations of values, and (a, b) and (b, a) are two of them. If exchanging the names changes nothing, no pair can be the only one. Count the values instead, as in "#players = 2".',
  { ontology: team, axioms: 'axioms rules of sports\ncontext Team {\n    invariant doubles: one a, b in players | a != b\n}' }],
@@ -290,7 +290,7 @@ kind Team {
 subkind YouthTeam specializes Team {
     [*] -- fieldsJunior -- [*] (juniors redefines players) Player specializes fields
 }`, axioms: 'axioms squads of sports\nfieldsJunior(t, p) iff p in t.players and p.age < 21', state: 'state Season of sports {\n    individual Colts instanceOf YouthTeam\n    individual Ana instanceOf Player { age = 19 }\n    individual Bo instanceOf Player { age = 23 }\n    fields(Colts, Ana)\n    fields(Colts, Bo)\n}' }],
-['invalid-ultimate-sortal', STATES, 'Every individual has one ultimate sortal, such as a kind, which says what it is. The types given here lead to none, to several, or leave a choice. Name the kind.',
+['invalid-ultimate-sortal', STATES, 'Every individual has one ultimate sortal, such as a kind, which says what it is. The types given here lead to none, to several, or leave a choice. Name the kind. An instance of a type of types, such as a product model, is a type itself, so a state declares it as one, as in "subkind Compact (instanceOf CarModel) specializes Car".',
  { ontology: 'ontology shop\ncategory Customer of functional-complexes\nkind Person specializes Customer\nkind Company specializes Customer', state: 'state Monday of shop {\n    individual Ana instanceOf Customer\n}' }],
 ['incompatible-classifications', STATES, 'Nothing can be an instance of both types, because their natures differ or the ontology keeps them apart. Remove one of the two.',
  { ontology: 'ontology clinic\nkind Patient\ncategory Incident of events\nevent Fall specializes Incident', state: 'state Monday of clinic {\n    individual Ana instanceOf Patient, Incident\n}' }],

@@ -328,8 +328,9 @@ consistent.
 Automatic state evaluation has a 100 ms work budget. If it runs out, the
 editor keeps the static diagnostics and shows `evaluation-incomplete` instead
 of treating the state or its expectations as satisfied. **Evaluate State**
-allows five seconds. If that also runs out, use `tonto evaluate` for an
-unrestricted evaluation. These are cooperative limits on evaluation, not
+allows five seconds, and also keeps the static diagnostics. If that runs
+out too, use `tonto evaluate` for an unrestricted evaluation. A hover then
+says that it shows no values. These are cooperative limits on evaluation, not
 on parsing or structural checking; the language server still performs the
 work in its own process. Editing cancels superseded requests.
 

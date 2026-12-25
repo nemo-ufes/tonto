@@ -382,7 +382,7 @@ export async function prove({ consistency, questions, types, invariants, example
         }),
         ...types ? [prover.possible(types).then(found => { possible = found; })] : [],
         ...(invariants ?? []).map(async ({ claim, problems }) => {
-            const found = await Promise.all(problems.map(problem => prover.follows(problem, Math.min(seconds, 5))));
+            const found = await Promise.all(problems.map(problem => prover.follows(problem, seconds)));
             if (found.every(uses => uses)) redundant.set(claim, distinct(found.flatMap(uses => uses!)));
         })
     ]), exemplified = Promise.all(examples.map(async ({ statement, satisfied, broken }): Promise<Exemplified> => {

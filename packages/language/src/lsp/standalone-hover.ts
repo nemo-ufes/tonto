@@ -102,6 +102,7 @@ class Card {
         if (given && !isVariable) result.push(`Always has a value here, because ${given}.`);
         if (instances) result.push(`Its instances are of type ${quoted(instances)}.`);
         if (value !== undefined && !isVariable && !this.isLiteral(token)) result.push(type ? `In this state: ${quoted(shortened(value))}` : `${value === 'true' ? 'True' : 'False'} in this state.`);
+        if (this.reading?.incomplete && !isVariable && !this.isLiteral(token)) result.push('This state takes too long to evaluate while you edit, so no value is shown.');
         return result;
     }
 

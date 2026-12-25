@@ -69,6 +69,17 @@ describe('interactive evaluation limits', () => {
         expect(result.hints?.some(d => d.code === 'presence-test-redundant')).toBe(true);
     });
 
+    test('what is wrong whatever the state says is reported beside an evaluation that did not end', async () => {
+        const model = await link(ontology), late = { source: 'rules.axioms', text: rules[0].text + '\ninvariant hinted: all p: Person | some p.types' };
+        const result = await checkStandalone(model, [late], state, { evaluate: true, queries: ['#Person.instances'], budget: { steps: 100 } });
+        expect(result.incomplete).toBeDefined();
+        expect(result.answers).toEqual([]);
+        expect(result.hints?.map(d => d.code)).toContain('presence-test-redundant');
+        const wrong = await checkStandalone(model, [{ ...late, text: rules[0].text + '\ninvariant wrong: some p: Person | p.missing = 3' }], state, { evaluate: true, budget: { steps: 100 } });
+        expect(wrong.incomplete).toBeDefined();
+        expect(wrong.diagnostics.map(d => d.code)).toEqual(['navigation-end-unresolved']);
+    });
+
     test('cancellation and an expired deadline cannot return answers', async () => {
         const model = await link(ontology);
         for (const budget of [{ canceled: () => true }, { milliseconds: 0 }]) {

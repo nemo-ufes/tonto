@@ -2661,13 +2661,16 @@ reading that keeps the self-pairs. Apply neither. For `no`, offer
 `(x, x)` counts as a combination, and excluding it does not produce an
 unordered pair.
 
-Suppress the hint when the body already keeps `(x, x)` out of the
-combinations being tested. Under `all`, that is a top-level implication
-whose antecedent is `a != b` or `not (a = b)`, or has it as a top-level
-conjunct. Under `no` and `one`, it is a top-level conjunct of that form.
-With more than two names on one domain, every two of them must be kept
-apart. A top-level `a != b` under `all` does
-not suppress the hint. Do not search for an equivalent formula.
+Suppress the hint when `a = b` alone decides the body, whatever the rest
+of it says: when it makes the body true under `all`, or false under `no`
+and `one`. The pair `(x, x)` then changes nothing. Read this off the
+connectives, taking `a = b` for true and any other atomic formula for
+unknown. So `a != b implies F` needs no hint under `all`, and neither do
+the uniqueness axiom `a.badge = b.badge implies a = b` and `a = b or F`.
+Under `no` and `one`, `a != b and F` needs none. With more than two names
+on one domain, this must hold of every two of them. A top-level `a != b`
+under `all` does not suppress the hint, since `(x, x)` makes it false. Do
+not search for an equivalent formula.
 
 When `one` binds two variables from the same domain and the body already
 excludes `(x, x)`, hint with `one-counts-ordered-pairs` if the remainder
@@ -4027,7 +4030,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 
 | Code | Severity | Condition | Detail and repair |
 |---|---|---|---|
-| `navigation-end-unresolved` | error | Unknown end or use of `self` or implicit navigation where no receiver is in scope | Receiver type and available ends. A near name is offered as `Change to "…"`. For a member of a type that a test establishes for `self`, offer the explicit `self.` form (§3.4). For a fact, name the types that have the member and offer the missing classification, as in `Adult(Ana)`, `batchSafe: false`. If the entity is itself such a type, offer the equation in its context. |
+| `navigation-end-unresolved` | error | Unknown end or use of `self` or implicit navigation where no receiver is in scope | Receiver type and available ends. A near name is offered as `Change to "…"`. For a member of a type that a test establishes for `self`, offer the explicit `self.` form (§3.4). For a fact, name the types that have the member and offer the missing classification, as in `Adult(Ana)`, `batchSafe: false`. For `Adult.instances = {Ana}` or `Ana.types = {Adult}`, offer `Adult(Ana)`, or an `expect:` in front if that is known already. If the entity is itself such a type, offer the equation in its context. |
 | `navigation-by-relation-name` | error | A relation's verb name used as a navigation step | Offer the appropriate named end if available. |
 | `member-navigated-from-classifier` | error | A member of a classifier's instances navigated from the classifier entity (`Person.employers`) | Offer `Person.instances.employers`. |
 | `path-head-hides-member` | warning | A namespace hides a member of the implicit `self` at a path head (§3.4) | Name both readings. Offer the explicit `self.` form. |

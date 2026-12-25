@@ -500,6 +500,30 @@ export const declared = (at: Location, name: string, type: string): Remedy => on
 export const claimed = (at: Location, name: string, type: string): Remedy => onPage(at, page => isWritable(name) && isWritable(type)
     ? preceded(page, at, `Add "${type}(${name})"`, `${type}(${name})`) : []);
 
+/** These facts in place of the statement that something is in. */
+export const asserted = (at: Location, facts: readonly string[]): Remedy => onPage(at, page => {
+    const statement = outermost(page, at);
+    if (!ast.isValueFact(statement) && !ast.isMemberFact(statement) || !facts.every(isWritable)) return [];
+    const { offset, end } = statement.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0];
+    return [repair(`Write ${facts.slice(0, 2).map(f => `"${f}"`).join(', ')}${facts.length > 2 ? ', …' : ''}`, [page.edit(offset, end, facts.join('\n' + indent))])];
+});
+
+/** A fact that reads as the formula of a test. */
+export const prefixed = (at: Location, words: string): Remedy => onPage(at, page => {
+    const statement = outermost(page, at);
+    if (!ast.isValueFact(statement) && !ast.isMemberFact(statement)) return [];
+    const { offset, text } = statement.$cstNode!;
+    return [repair(`Write "${words}${text.replace(/\s+/g, ' ')}"`, [page.edit(offset, offset, words)])];
+});
+
+/** An individual that has to be a type. The header of a type has no body, so what it has comes after it. */
+export const asType = (at: Location, name: string, stereotype: string, general: string): Remedy => onPage(at, page => {
+    const node = outermost(page, at);
+    if (at.source !== 'state' || !ast.isIndividual(node) || node.name !== name || node.types.length !== 1 || !node.facts.every(f => ast.isValueFact(f) && f.slot.segments.length === 1)) return [];
+    const { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0], header = `${stereotype} ${name} (instanceOf ${node.types[0].segments.join('.')}) specializes ${general}`;
+    return [repair(`Write "${header}"`, [page.edit(offset, end, [header, ...node.facts.map(f => `${name}.${f.$cstNode!.text}`)].join('\n' + indent))])];
+});
+
 /** A fact about a type that was meant for each of its instances. */
 export const contextual = (at: Location, owner: string): Remedy => onPage(at, page => {
     const fact = outermost(page, at);

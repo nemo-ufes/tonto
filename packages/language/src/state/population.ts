@@ -1,7 +1,7 @@
 import { findCycle } from '../utils/relation-graph.js';
-import { isUltimateSortal } from '../validation/stereotype-model.js';
+import { canSpecializeByStereotype, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
 import { checkOrders, Identity } from './identity.js';
-import { claimed, classified, completed, contextual, declared, declassified, together } from './repairs.js';
+import { asserted, asType, claimed, classified, completed, contextual, declared, declassified, prefixed, together } from './repairs.js';
 import { attempt, fail, isName, type Fact, type Ground, type Location, type Remedy, type StateDiagnostic } from './syntax.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
@@ -51,7 +51,12 @@ export class Population {
         const unclassified = new Set<string>();
         for (const fact of facts) {
             const known = attempt(observer, () => {
-                if (fact.kind === 'membership') this.classify(fact.at, fact.entity, fact.type, undefined, fact.terms);
+                if (fact.kind === 'membership') {
+                    // An individual that was meant as a type is told so where it is declared.
+                    const isMisdeclared = unclassified.has(fact.type) && !schema.classes.has(fact.type);
+                    if (isMisdeclared) fail(fact.at, 'expected-classifier', `${fact.type} is an individual, and only a type has instances.`, { consequent: true });
+                    this.classify(fact.at, fact.entity, fact.type, undefined, fact.terms);
+                }
                 if (fact.kind === 'pair') {
                     const slot = schema.association(fact.at, fact.name);
                     const [left, right] = [[slot.inverse!, fact.left], [slot, fact.right]].map(([side, value], i) =>
@@ -100,8 +105,8 @@ export class Population {
             });
             if (next.length === pending.length) {
                 for (const fact of next) attempt(observer, () => {
-                    const { entity, member } = fact, at = fact.terms?.[1] ?? fact.at, { hint, remedy } = this.missing(fact, at);
-                    fail(at, 'navigation-end-unresolved', `No member ${member} on ${entity}.${hint}`,
+                    const { entity, member } = fact, at = fact.terms?.[1] ?? fact.at, { hint, remedy, said = `No member ${member} on ${entity}.` } = this.missing(fact, at);
+                    fail(at, 'navigation-end-unresolved', said + hint,
                         { consequent: unclassified.has(entity), remedy: together(remedy, schema.memberNear(at, this.types.get(entity) ?? new Set(), member)) });
                 });
                 break;
@@ -112,9 +117,11 @@ export class Population {
     }
 
     /** Who has the member that something lacks, and what to write if that was meant. */
-    private missing({ entity, member, terms }: Fact & { kind: 'slot' }, at: Location): { hint: string; remedy?: Remedy } {
+    private missing(fact: Fact & { kind: 'slot' }, at: Location): { hint: string; remedy?: Remedy; said?: string } {
+        const { entity, member, terms } = fact;
         const { schema } = this, known = this.types.get(entity) ?? new Set<string>(), hint = schema.unnamedEnd(known, member);
         if (hint || this.history) return { hint };
+        if (member === 'types' || member === 'instances' && schema.classes.has(entity)) return this.derived(fact, at);
         const declaring = schema.declaring(at, member), above = schema.lineage.get(entity), inherited = declaring.find(type => above?.has(type));
         if (inherited) {
             const isEquation = inherited === entity && schema.isOwn(at, entity) && !schema.slots.some(s => s.owner === entity && s.name === member && s.ordered);
@@ -128,6 +135,21 @@ export class Population {
         const place = schema.locations.get(entity)!, isInBody = terms?.[0].line === place.line && terms[0].column === place.column && place.source === 'state' && at.source === 'state';
         return { hint: ` Instances of ${types.join(' or ')} have it. If ${entity} is one, say so, as in "${types[0]}(${entity})".`,
             remedy: isInBody ? classified(place, () => types, schema.types) : together(...types.map(type => claimed(at, entity, type))) };
+    }
+
+    /** `Customer.instances = {Ana}` and `Ana.types = {Customer}` say of a whole set what is a fact about each of its elements. */
+    private derived({ entity, member, values }: Fact & { kind: 'slot' }, at: Location): { hint: string; remedy?: Remedy; said: string } {
+        const { schema } = this, isState = !at.source.startsWith('axioms');
+        const pairs = values.map(v => member === 'types' ? [entity, String(v)] : [String(v), entity]);
+        const isEvery = (test: (name: string, type: string) => boolean) => pairs.length > 0 && pairs.every(([name, type]) => test(name, type));
+        const isKnown = isEvery((name, type) => this.has(name, type)), [[name, type] = []] = pairs;
+        const isPossible = isEvery((name, type) => schema.locations.has(name) && schema.classes.has(type) && this.identity.admits(name, type, [...this.types.get(name) ?? []]));
+        const test = isState ? 'expect' : 'invariant';
+        return {
+            said: member === 'types' ? 'The types of something follow from what is said of it.' : `The instances of ${entity} follow from what is said of each of them.`,
+            hint: `${pairs.length ? ` Write "${type}(${name})"${isState ? ` or "individual ${name} instanceOf ${type}"` : ''}.` : ''} To test the whole set, write "${test}: ${entity}.${member} = …".`,
+            remedy: isKnown ? prefixed(at, `${test}: `) : isPossible ? asserted(at, pairs.map(([name, type]) => `${type}(${name})`)) : undefined
+        };
     }
 
     /** What the facts say of defined types and relations, and which sets they say are complete: for a translation to check. */
@@ -177,7 +199,12 @@ export class Population {
         if (!endpoint) this.given.memberships.push({ at, entity, type, automatic: !!this.identity.automatic.get(entity)?.has(type) });
         for (const parent of this.schema.lineage.get(type)!) {
             if (!this.schema.acceptsLevel(parent, this.schema.classes.has(entity))) {
-                fail(at, 'invalid-ultimate-sortal', `${entity} cannot instantiate ${parent} at this level.`);
+                const written = this.schema.acceptsLevel(type, this.schema.classes.has(entity)) ? parent : type;
+                if (this.schema.classes.has(entity)) fail(at, 'invalid-ultimate-sortal',
+                    `${written} classifies individuals, and ${entity} is a type.${this.schema.lineage.get(entity)!.has(written) ? '' : ` If each of its instances is an instance of ${written}, let ${entity} specialize ${written} where it is declared.`}`);
+                const { stereotype, general } = this.asSpecialization(type), attribute = this.schema.slots.find(s => s.name && !s.relation && this.schema.lineage.get(type)!.has(s.owner));
+                fail(at, 'invalid-ultimate-sortal', `The instances of ${written} are types, and ${entity} is declared as an individual. ${at.source.startsWith('axioms') ? 'In the ontology, write' : 'Write'} "${stereotype} ${entity} (instanceOf ${type}) specializes ${general ?? '…'}"` +
+                    `${attribute ? `, and what it has in a fact of its own, as in "${entity}.${attribute.name} = …"` : ''}.`, { remedy: general ? asType(at, entity, stereotype, general) : undefined });
             }
             for (const base of this.schema.bases.get(parent) ?? []) {
                 const power = this.schema.classes.get(parent)!.isPowerType;
@@ -195,6 +222,16 @@ export class Population {
                 support.set(parent, [...support.get(parent) ?? [], { at, type, endpoint }]);
             }
         }
+    }
+
+    /** How a state declares another instance of a type of types: as a type that specializes the one whose instances they classify. */
+    private asSpecialization(type: string): { stereotype: string; general?: string } {
+        const { bases, classes, lineage, groups } = this.schema, [general, ...others] = new Set([...lineage.get(type)!].flatMap(t => [...bases.get(t) ?? []]));
+        const above = general ? classes.get(general)!.stereotype : undefined;
+        const stereotype = above && isSortal(above) ? ['subkind', above].find(s => canSpecializeByStereotype(s, above)) : undefined;
+        // All the instances of an enumerated categorizer are there already.
+        const isFree = stereotype && !others.length && isName(general) && !groups.some(g => g.enumerated && g.categorizer && lineage.get(type)!.has(g.categorizer));
+        return isFree ? { stereotype, general } : { stereotype: stereotype ?? 'subkind' };
     }
 
     /** A claim about a defined type, if nothing else puts the entity in its domain (relational-extension.md, 2.9). */

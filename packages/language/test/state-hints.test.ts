@@ -46,7 +46,11 @@ describe('a value paired with itself (relational-extension §6)', () => {
         'all a: Person, b: Person | knows(a, b)',
         'all c: Case, a, b in c.staff | knows(a, b)',
         'all a, b, c in staff | a != b and b != c implies knows(a, c)',
-        'no a, b in staff | a != b or knows(a, b)'
+        'no a, b in staff | a != b or knows(a, b)',
+        'all a, b in staff | knows(a, b) implies a = b and some a.pet',
+        'all a, b, c in staff | knows(a, b) and knows(b, c) implies a = b',
+        'all a, b in staff | knows(a, b) iff a = b',
+        'no a, b in staff | knows(a, b) and a = b'
     ])('%s', async formula => { expect(await inCase(formula)).toEqual(diagonal); });
 
     test.each([
@@ -55,6 +59,13 @@ describe('a value paired with itself (relational-extension §6)', () => {
         'all a, b in staff | a != b and knows(a, b) implies knows(b, a)',
         'all a, b, c in staff | a != b and b != c and a != c implies knows(a, c)',
         'no a, b in staff | a != b and knows(a, b)',
+        // Whoever is compared with itself is the same.
+        'all a, b in staff | a.badge = b.badge and some a.badge and some b.badge implies a = b',
+        'all a, b in staff | a = b or not knows(a, b)',
+        'all a, b in staff | knows(a, b) implies a = b or knows(b, a)',
+        'all a, b in staff | not (a != b and knows(a, b))',
+        'no a, b in staff | not (a = b or knows(a, b))',
+        'all a, b, c in staff | knows(a, b) and knows(a, c) implies a = b or a = c or b = c',
         'some a, b in staff | knows(a, b)',
         'some x, y in staff | x != y',
         'all a: Person, c: Case | a in c.staff',

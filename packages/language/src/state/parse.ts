@@ -323,11 +323,11 @@ function meantBy(format: Format, text: string, found: readonly Statement[], at: 
  */
 function unlike(format: Format, value: AstNode, text: string): number | undefined {
     const arrow = misread(text);
-    if (arrow || format !== 'state') return arrow?.offset;
-    const item = (value as StateDescription).items.find(i => i.$type === 'StateType' ? !Object.hasOwn(STEREOTYPES, i.stereotype)
-        : i.$type === 'ValueFact' && i.slot.segments.length === 1 && i.values.some(v => v.$type === 'GroundDatum'));
-    return item?.$cstNode?.offset;
+    return arrow || format !== 'state' ? arrow?.offset : unlikeItem(value)?.offset;
 }
+
+const unlikeItem = (value: AstNode) => (value as StateDescription).items?.find(i => i.$type === 'StateType' ? i.name && !Object.hasOwn(STEREOTYPES, i.stereotype)
+    : i.$type === 'ValueFact' && i.slot?.segments.length === 1 && i.values.some(v => v.$type === 'GroundDatum'))?.$cstNode;
 
 /** Parse, and say what is wrong at the first syntax error. */
 function parse<T extends AstNode>(format: Format, text: string): { value: T; error?: SyntaxError } {
@@ -347,7 +347,11 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
     const tokens = parser.Lexer.tokenize(text).tokens, { found } = format === 'query' ? { found: [] } : statements(format, tokenize('', text).slice(0, -1));
     const upTo = (offset: number) => tokens.filter(t => t.startOffset <= offset).length - 1;
     const isLexical = lexical && (!first || lexical.offset <= first.offset);
-    const reached = upTo(strange ?? (isLexical ? lexical.offset : first.offset)), meant = !tokens.length ? undefined : meantBy(format, text, found, Math.max(reached, 0));
+    const reached = upTo(strange ?? (isLexical ? lexical.offset : first.offset));
+    // `Ana instanceOf Customer` begins like a type named "instanceOf". What follows it is then misread too,
+    // and the parser stops only there, at a statement that has nothing wrong with it.
+    const misled = strange === undefined && format === 'state' ? unlikeItem(value) : undefined, cause = misled && upTo(misled.offset);
+    const meant = !tokens.length ? undefined : cause !== undefined && cause < reached && meantBy(format, text, found, cause) || meantBy(format, text, found, Math.max(reached, 0));
     if (meant) return { value, error: { ...place(meant.at), message: meant.said, token: reached, suspects: [meant.statement], meant } };
     const arrow = misread(text);
     if (arrow && isTotal(arrow.name) && upTo(arrow.offset) <= reached) return { value, error: { ...place(arrow.offset), message: noTotal(arrow.name), token: reached, suspects: suspects(found, reached).slice(-1), isFinal: true } };

@@ -215,12 +215,12 @@ club.tonto:6:9  impossible  Membership
 
     test('lists an invariant that says nothing new if it is asked to', async () => {
         const root = folder({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ninvariant buyersAreAdults: all p: Purchase | p.buyer.age >= 18\ninvariant several: all p: Purchase | p.copies > 0` });
-        const { ontologies: [{ redundant }] } = await new TontoSession({ workspace: root }).prove([root], { invariants: true });
+        const { ontologies: [{ redundant }] } = await new TontoSession({ workspace: root }).prove([root], { invariants: true, seconds: 30 });
         // Each of the first two follows from the other, since every customer has bought something.
         expect(redundant!.map(({ name, uses }) => [name, uses.map(u => u.label)])).toEqual([
             ['adult', expect.arrayContaining(['the invariant buyersAreAdults'])], ['buyersAreAdults', expect.arrayContaining(['the invariant adult'])]]);
         expect((await tonto('prove', root)).out).not.toContain('redundant');
-        expect((await tonto('prove', root, '--invariants')).out).toMatch(/rules\.axioms:6:1 {2}redundant {2}buyersAreAdults\n {4}From the invariant adult \(line 3\)[^\n]*\n1 proved, 1 refuted, 2 redundant\n$/);
+        expect((await tonto('prove', root, '--invariants', '--time=30')).out).toMatch(/rules\.axioms:6:1 {2}redundant {2}buyersAreAdults\n {4}From the invariant adult \(line 3\)[^\n]*\n1 proved, 1 refuted, 2 redundant\n$/);
         expect((await runTool('tonto_prove', { paths: ['.'], invariants: true, conjectures: ['grown'] }, host(folder(shop)))).text).toMatch(/\nNo invariant is known to follow from the others\.\n1 proved$/);
     });
 
