@@ -21,9 +21,11 @@ export class Vocabulary {
     /** Where each qualifier is declared, which is a package or the alias of an import. */
     readonly qualifiers = new Map<string, Location>();
     readonly packages: Package[];
+    /** The imported ontologies whose names can be written, by the alias of each import. */
+    readonly aliases = new Map<string, OntologyUnit>();
     private readonly prefixes = new Map<OntologyUnit, string>();
 
-    constructor(readonly root: OntologyUnit, publication: PublicationWorkspace, statePackage?: string) {
+    constructor(readonly root: OntologyUnit, readonly publication: PublicationWorkspace, statePackage?: string) {
         const units = [...closureOf(root)];
         this.packages = units.flatMap(unit => unit.packages);
         this.prefixes.set(root, '');
@@ -33,6 +35,7 @@ export class Vocabulary {
             const target = publication.imported.get(imp);
             if (!target || !imp.alias) continue;
             this.namespaces.add(imp.alias);
+            this.aliases.set(imp.alias, target);
             this.qualifiers.set(imp.alias, this.location(imp, 'alias'));
             if (!this.prefixes.has(target)) this.prefixes.set(target, imp.alias + '.');
             for (const pkg of target.packages) this.expose(pkg, imp.alias);
@@ -60,8 +63,11 @@ export class Vocabulary {
     }
 
     key(node: AstNode & { name?: string }): string {
-        return this.prefixes.get(ownerOf(node)!)! + node.name!;
+        return this.prefixOf(ownerOf(node)!) + node.name!;
     }
+
+    /** What the names of an ontology begin with here. */
+    prefixOf(unit: OntologyUnit): string { return this.prefixes.get(unit)!; }
 
     location(node: AstNode, property = 'name'): Location {
         const doc = AstUtils.getDocument(node);

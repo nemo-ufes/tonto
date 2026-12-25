@@ -5,10 +5,11 @@ import { isAttribute, isClassDeclaration, isDatatype, isEnumeration, isEnumLiter
 import { ownerOf, type PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, expressionScope, type AxiomDocument, type ExpressionScope, type StateResult } from '../state/evaluate.js';
 import { VIOLATIONS } from '../state/expectations.js';
+import { importedAxioms, importedNames, qualificationsOf, readImported, type ImportedAxioms, type Unsaved } from '../state/imports.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
 import { parseInput, tokenize, type Token } from '../state/parse.js';
 import { rootOf } from '../state/selection.js';
-import { fail, identifier, StateError } from '../state/syntax.js';
+import { fail, identifier, StateError, type Input, type Name } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
 import { STEREOTYPES, SUGGESTED_CLASS_STEREOTYPES } from '../validation/stereotype-model.js';
@@ -23,7 +24,11 @@ export interface StandaloneRequest {
     evaluate?: boolean;
     /** Asked of a state that is evaluated. */
     queries?: readonly string[];
+    /** What an editor has not saved of the settings and axioms that an import can bring along. */
+    unsaved?: AxiomDocument[];
 }
+
+export const unsavedOf = ({ unsaved = [] }: Pick<StandaloneRequest, 'unsaved'>): Unsaved => new Map(unsaved.map(d => [d.source, d.text]));
 
 export interface StandaloneSymbol {
     label: string;
@@ -76,7 +81,7 @@ export async function validateStandalone(workspace: PublicationWorkspace, reques
         const state = document.source.endsWith('.state');
         const axioms = (request.axioms ?? []).filter(a => a.source !== document.source);
         if (!state) axioms.unshift(document);
-        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries });
+        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries, unsaved: unsavedOf(request) });
         for (const d of [...result.diagnostics, ...result.warnings ?? [], ...result.information ?? [], ...result.hints ?? [], ...result.expected ?? []]) {
             if (d.source === 'ontology') d.source = root.uri.toString();
             else if (d.source === 'state') d.source = document.source;
@@ -136,19 +141,19 @@ const words = (names: string[], detail: string) => names.map(label => ({ label, 
 /** Prefer the whole formula. In particular, a guard on the right of
  * an implication can narrow a variable in the antecedent. While typing,
  * complete just the missing name and any unmatched delimiters. */
-function scopeAtCursor(model: Vocabulary, document: AxiomDocument, others: AxiomDocument[], before: Token[], offset: number): ExpressionScope | undefined {
-    const { source, text } = document;
+function scopeAtCursor(model: Vocabulary, document: AxiomDocument, others: AxiomDocument[], imported: ImportedAxioms[], before: Token[], offset: number): ExpressionScope | undefined {
+    const { source, text } = document, qualifications = qualificationsOf(model, imported);
     const read = (source: string, text: string) => {
         try {
             const isState = source.endsWith('.state');
             // Only this label gives the state its own names.
-            return parseInput(isState ? 'state' : 'axioms', text, isState ? 'state' : source, model.qualifications);
+            return parseInput(isState ? 'state' : 'axioms', text, isState ? 'state' : source, qualifications);
         } catch (error) {
             if (error instanceof StateError) return undefined;
             throw error;
         }
     };
-    const named = others.flatMap(o => read(o.source, o.text) ?? []);
+    const named = [...others.flatMap(o => read(o.source, o.text) ?? []), ...inTermsOf(model, imported, others)];
     const prefix = text.slice(0, offset);
     const cursor = tokenize(source, prefix).at(-1)!;
     // Facts have no expressions, and a state can have many of them.
@@ -169,6 +174,16 @@ function scopeAtCursor(model: Vocabulary, document: AxiomDocument, others: Axiom
     return undefined;
 }
 
+/** Imported axioms with an error are reported elsewhere, and offer nothing here. */
+function inTermsOf(model: Vocabulary, imported: ImportedAxioms[], own: AxiomDocument[]): Input[] {
+    try {
+        return readImported(model, imported, own);
+    } catch (error) {
+        if (error instanceof StateError) return [];
+        throw error;
+    }
+}
+
 /** Whether `expect violation of` still needs a name here. After a complete one, the next statement can begin. */
 function needsViolation(before: Token[]): boolean {
     let i = before.length - 1;
@@ -177,14 +192,17 @@ function needsViolation(before: Token[]): boolean {
     return before[i].text === 'of' && before[i - 1]?.text === 'violation' && before[i - 2]?.text === 'expect';
 }
 
+const placed = ({ source, line, column, text }: Name, word: string): StandaloneSymbol =>
+    ({ label: text, detail: word + ' ' + text, location: { uri: source, line: line - 1, character: column - 1 } });
+
 /** The invariants that some axioms name, and the codes of the rules that have no name there. */
-function violationsOf(axioms: AxiomDocument[]): StandaloneSymbol[] {
+function violationsOf(axioms: AxiomDocument[], imported: Name[]): StandaloneSymbol[] {
     const invariants = axioms.flatMap(({ source, text }) => {
         const tokens = tokenize(source, text);
         return tokens.filter((t, i) => tokens[i - 1]?.text === 'invariant' && tokens[i + 1]?.text === ':' && t.text !== ':')
             .map((t): StandaloneSymbol => ({ label: t.text, detail: 'invariant ' + t.text, location: { uri: source, line: t.line - 1, character: t.column - 1 } }));
     });
-    return [...invariants, ...words([...VIOLATIONS].map(code => `"${code}"`), 'Rule of the language')];
+    return [...invariants, ...imported.map(n => placed(n, 'invariant')), ...words([...VIOLATIONS].map(code => `"${code}"`), 'Rule of the language')];
 }
 
 export function standaloneSymbols(workspace: PublicationWorkspace, request: StandaloneRequest & { offset: number }): StandaloneSymbol[] {
@@ -197,25 +215,29 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         return workspace.units.filter(u => u.declaration && u.root?.uri.scheme === 'file')
             .map(u => named(u.declaration!, u.name, 'ontology ' + u.name));
     }
-    if (state && needsViolation(before)) return violationsOf(others);
     const symbols: StandaloneSymbol[] = words(['of', 'individual', 'instanceOf', ...state ? ['state', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES] : ['axioms', 'context', 'invariant', 'let', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
             'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets']], 'Tonto keyword');
     let model: Vocabulary;
     let scope: ExpressionScope | undefined;
+    let imported: ImportedAxioms[] = [];
+    const isViolation = state && needsViolation(before);
     try {
         const root = target(workspace, request);
         // A broken structural document can still offer its declarations.
         try {
             model = linkedVocabulary(workspace, root.root!);
-            scope = scopeAtCursor(model, document, others, before, offset);
+            imported = importedAxioms(model, unsavedOf(request));
+            if (!isViolation) scope = scopeAtCursor(model, document, others, imported, before, offset);
         } catch (error) {
             if (!(error instanceof StateError)) throw error;
             model = new Vocabulary(root, workspace);
         }
     } catch (error) {
-        if (error instanceof StateError) return symbols;
+        if (error instanceof StateError) return isViolation ? violationsOf(others, []) : symbols;
         throw error;
     }
+    if (isViolation) return violationsOf(others, importedNames(model, imported, 'invariant'));
+    const qualifications = qualificationsOf(model, imported);
     const classes = new Map<string, ClassDeclaration>(), datatypes = new Map<string, Datatype>();
     const members: { owner: string; target: string; symbol: StandaloneSymbol; attribute?: boolean }[] = [];
     const relation = (rel: Relation) => {
@@ -252,8 +274,15 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     const qualifiedAt = (tokens: Token[], i: number) => {
         let name = tokens[i]?.text;
         for (let j = i + 1; tokens[j]?.text === '.'; j += 2) name += '.' + tokens[j + 1].text;
-        return model.qualifications.get(name) ?? name;
+        return qualifications.get(name) ?? name;
     };
+    for (const name of importedNames(model, imported, 'individual')) {
+        // The key is what a second alias for the same ontology leads to as well.
+        symbols.push(placed({ ...name, text: qualifications.get(name.text)! }, 'individual'));
+        const tokens = tokenize(name.source, imported.flatMap(i => i.documents).find(d => d.source === name.source)!.text);
+        const at = tokens.findIndex(t => t.line === name.line && t.column === name.column), type = tokens[at + 1]?.text === 'instanceOf' ? tokens[at + 2]?.text : undefined;
+        if (type) bindings.set(qualifications.get(name.text)!, qualifications.get(`${name.text.slice(0, name.text.indexOf('.'))}.${type}`) ?? type);
+    }
     for (const { source, text } of [document, ...others]) {
         const tokens = tokenize(source, text);
         for (const [i, { text: keyword }] of tokens.entries()) {
@@ -290,7 +319,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         if (t.offset >= offset) continue;
         if (['context', 'instanceOf'].includes(t.text)) blockOwner = qualifiedAt(tokens, i + 1);
         if (t.text === '{') {
-            const name = nameBefore(tokens, i), datatype = model.qualifications.get(name) ?? name;
+            const name = nameBefore(tokens, i), datatype = qualifications.get(name) ?? name;
             blocks.push(blockOwner ?? (datatypes.has(datatype) ? datatype : blocks.at(-1)));
             blockOwner = undefined;
         }
@@ -313,20 +342,21 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         const first = path.shift() ?? '';
         const prefix = [first, ...path].join('.') + '.';
         const qualified = symbols.filter(s => s.label.startsWith(prefix)).map(s => ({ ...s, label: s.label.slice(prefix.length) }));
-        for (const [key, name] of model.qualifications) {
+        for (const [key, name] of qualifications) {
             const symbol = symbols.find(s => s.label === name);
             if (key.startsWith(prefix) && symbol) qualified.push({ ...symbol, label: key.slice(prefix.length) });
         }
         if (qualified.length) return [...new Map(qualified.map(s => [s.label, s])).values()];
         // Nothing follows the name of a datatype: its values cannot be listed.
-        if (datatypes.has(model.qualifications.get(prefix.slice(0, -1)) ?? prefix.slice(0, -1))) return [];
+        if (datatypes.has(qualifications.get(prefix.slice(0, -1)) ?? prefix.slice(0, -1))) return [];
         let type = first === 'self' ? context : bindings.get(first) ?? (classes.has(first) ? first : undefined);
         if (model.namespaces.has(first)) {
             let key = first;
             while (path.length && !type) {
                 key += '.' + path.shift();
-                type = model.qualifications.get(key);
+                type = qualifications.get(key);
             }
+            type = type && bindings.get(type) || type;
         }
         if (!type && context) type = of(context).find(m => m.symbol.label === first)?.target;
         for (const step of path) {

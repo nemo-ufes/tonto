@@ -7,7 +7,7 @@
  */
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 
@@ -188,6 +188,43 @@ describe('the tonto extension in VS Code', () => {
         // With axioms in front, an export is still of the model.
         const exported = await invoke('tonto_gufo');
         assert.match(exported, /owl:Ontology/, exported);
+    });
+
+    it('holds a state to the axioms of an imported ontology, saved or not', async () => {
+        const uriOf = name => vscode.Uri.file(path.join(workspace, 'parks', name));
+        const files = {
+            'trees/trees.tonto': 'ontology trees\nkind Tree { height: number }\n', 'trees/tonto.json': '{ "axioms": { "trees": ["growth.axioms"] } }',
+            'trees/growth.axioms': 'axioms growth of trees\nindividual Oldest instanceOf Tree\nOldest.height = 90\ninvariant tallest: all t: Tree | t.height < 120\n',
+            'parks.tonto': 'ontology parks\nimport trees from <trees/trees.tonto>\nkind Park\n',
+            'Spring.state': 'state Spring of parks {\n    individual Oak instanceOf trees.Tree { height = 100 }\n    expect: trees.Oldest.height = 90\n}\n'
+        };
+        for (const [name, text] of Object.entries(files)) {
+            mkdirSync(path.dirname(uriOf(name).fsPath), { recursive: true });
+            writeFileSync(uriOf(name).fsPath, text);
+        }
+        const state = uriOf('Spring.state'), growth = uriOf('trees/growth.axioms');
+        const has = (uri, code) => vscode.languages.getDiagnostics(uri).some(d => codeOf(d) === code);
+        const shown = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(state));
+        const evaluated = expected => eventually(async () => {
+            await vscode.window.showTextDocument(shown.document);
+            return await vscode.commands.executeCommand('tonto.evaluateState') === expected;
+        }, 15000, `an evaluation that is ${expected}`);
+        await evaluated(true);
+        const targets = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', state, new vscode.Position(2, 20));
+        assert.deepEqual(targets.map(t => `${path.basename(t.uri.fsPath)}:${t.range.start.line}`), ['growth.axioms:1']);
+        const doc = await vscode.workspace.openTextDocument(growth), lower = new vscode.WorkspaceEdit();
+        const limit = doc.getText().split('\n')[3].indexOf('120');
+        lower.replace(growth, new vscode.Range(3, limit, 3, limit + 3), '95');
+        await vscode.workspace.applyEdit(lower);
+        // The state says what it expects, so a change of an axiom is a reason to evaluate it again.
+        await eventually(() => has(state, 'invariant-violated'), 15000, 'a violation of an unsaved axiom');
+        await vscode.window.showTextDocument(doc);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        await eventually(() => !has(state, 'invariant-violated'), 15000, 'the reverted axiom');
+        writeFileSync(growth.fsPath, files['trees/growth.axioms'].replace('120', '80'));
+        await eventually(() => has(state, 'invariant-violated'), 15000, 'a violation of an axiom that changed on disk');
+        await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+        rmSync(uriOf('.').fsPath, { recursive: true });
     });
 
     it('shows the hints of axioms, and underlines the whole name with a problem', async () => {

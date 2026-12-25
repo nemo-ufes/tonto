@@ -559,6 +559,24 @@ listed for one ontology. One that is not listed is a draft. Check it on
 its own, against the ontology in its header. See
 [REL-44](design-decisions/relational-language.md#rel-44-the-workspace-lists-the-axioms-checked-together).
 
+**Axioms of imported ontologies.** An import brings along the axioms that
+the `tonto.json` of the imported ontology lists for it, and those of the
+ontologies that it imports itself. If `people` has the axiom `Adult iff age >= 18`
+and `shop` imports `people`, then a state of `shop` in which Bo is 30
+classifies Bo as a `people.Adult`.
+
+Read these axioms as `people` means them, also where `shop` uses the same
+word for something else. They cannot name anything that `shop` adds. The
+documents of `shop` write the individual `Ana` of `people` as `people.Ana`,
+and its invariant `plausible` as `people.plausible`.
+
+Check the axioms of each imported ontology on their own first. Report an
+error in them, or in their list, once in each document or state that depends
+on them (`imported-axioms-invalid`). An ontology that is retrieved from
+the web comes without axioms. Say so when a state is evaluated
+(`imported-axioms-not-read`). See
+[REL-49](design-decisions/relational-language.md#rel-49-an-import-brings-the-axioms-along).
+
 **Permanent individuals and facts.** Some individuals belong to the
 subject matter itself, whatever the state. A document of axioms can name
 them and state facts about them.
@@ -625,7 +643,8 @@ ontology. A definition can target only an element owned by that ontology.
 A qualifier, an alias, a context or a local subtype cannot transfer
 ownership. Invariants and auxiliaries may reference any visible
 vocabulary. A local invariant about imported instances belongs to the
-importing ontology. Imported definitions keep their original meaning.
+importing ontology. Imported definitions keep their original meaning and
+apply to the individuals of the importing ontology too (§2.5.2).
 
 Each element has **at most one explicit definition** across all
 documents. Report `definition-duplicate` at both
@@ -3963,6 +3982,8 @@ mandatory.
 | `relation-participant-unused` | warning | A relation predicate never uses one of its named participants (§2.5.2) | Name the participant. Explain that the relation then holds with every entity at that end, or with none. |
 | `wrong-ontology` | error | The header of a document of axioms or a state names a different ontology from the one supplied by the host (§2.5.2) | Show both names. |
 | `axioms-without-ontology` | error | A document of axioms has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. |
+| `imported-axioms-invalid` | error | The axioms that an import brings along have an error, or their list has one (§2.5.2) | Name the ontology, the file and the line, with the error itself. |
+| `imported-axioms-not-read` | information | A state is evaluated and an imported ontology is retrieved from the web (§2.5.2) | Name its location. Explain how to map it to a local copy with its axioms. |
 | `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse. Also two operands, or an argument and its predicate, that can have no value in common (§5.1) | Expected and actual type, with the expression path. For two operands, name the two types and say whether their kinds or their natures differ. |
 | `predicate-unresolved` | error | No visible predicate of the requested name and arity (§3.5) | Identify the name and expected kind. If a declaration of the other kind exists, show its argument count. |
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
@@ -5110,6 +5131,8 @@ axioms. Allow the source locations to differ.
 | `axioms lending of bikeloans` before the first axiom | The document belongs to `bikeloans`. `lending` is not a name in scope |
 | The same header with a host that supplies `fleet` | `wrong-ontology` |
 | No header, with and without an ontology from the host | Accepted, and `axioms-without-ontology` |
+| `people` has `Adult iff age >= 18`. A state of `shop`, which imports it and has a subkind `Adult` of its own, gives Bo the age 30 | Bo is a `people.Adult` and no `Adult` |
+| The same with an unknown name in the axioms of `people` | `imported-axioms-invalid` once at the state |
 | A header after an axiom, or two headers | Syntax error |
 | A name declared by two packages of the ontology | Ambiguous until qualified by its package |
 | Explicit participant types in a structural definition head | Syntax error. Infer them from the declaration. Require types in parameterized `let` declarations |
@@ -5233,7 +5256,7 @@ sections apply until these questions are resolved.
 |---|---|
 | Explicit possibilities (deferred) | How should [`possibility`](ontological-commitments.md#deferred-extension) fit future history and transition axioms? [VER-10](design-decisions/verification.md#ver-10-top-level-possibility-commitments) limits the proposed form to closed formulas at the top level. |
 | Inferring change constraints | Which further proofs of `const` or `addOnly` can a checker recognize for filtered paths and changing candidate domains (§§2.11, 8.7)? Consider [withdrawal of approval](cambridge-properties.md). |
-| Documents of axioms | Should a document of axioms be able to import others? It can name its ontology in a header, and the settings of a workspace can list it for one (§2.5.2). How a published ontology says which axioms belong to it also remains open. |
+| Documents of axioms | Should a document of axioms be able to import others? It can name its ontology in a header, and the settings of a workspace can list it for one (§2.5.2). An import brings along the axioms that the folder of the imported ontology lists. How an ontology that is retrieved from the web says which axioms belong to it remains open. |
 | Individuals in a `.tonto` file (deferred) | Should an ontology also be able to name individuals (§2.5.1)? Permanent individuals and facts belong in a document of axioms for now. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |

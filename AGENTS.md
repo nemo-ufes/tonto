@@ -200,7 +200,7 @@ example of each. Both formats are a preview.
 `tonto check` reads both. It evaluates a state only if the state says what it
 expects, since one that breaks an invariant can be the point of an example.
 `tonto evaluate` and `tonto_evaluate` evaluate any state, with the axioms that
-`tonto.json` lists for the ontology. An axiom that has only been checked may
+`tonto.json` lists for the ontology and those that its imports bring along. An axiom that has only been checked may
 still say something other than what was meant, so write a state that should
 satisfy it and one that should not. Say so in them, and every later check tests
 the axioms again:

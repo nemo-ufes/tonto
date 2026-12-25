@@ -1,6 +1,7 @@
 import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
 import type { Relation } from '../generated/ast.js';
-import { link, type Vocabulary } from './link.js';
+import { importedAxioms, qualificationsOf, readImported, type ImportedAxioms, type Unsaved } from './imports.js';
+import { link, Vocabulary } from './link.js';
 import { Population } from './population.js';
 import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
@@ -8,6 +9,7 @@ import { Analysis, Change } from './analysis.js';
 import { Checks } from './checks.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { ExpectedViolations, VIOLATIONS } from './expectations.js';
+import { closureOf } from '../publication/workspace.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
@@ -33,6 +35,8 @@ export interface StateRequest {
     /** A single anonymous document, or separately scoped documents with diagnostic labels. */
     axioms?: string | readonly AxiomDocument[];
     queries?: readonly string[];
+    /** What an editor holds in place of the files that the imports of the ontology bring along, by their URIs. */
+    unsaved?: Unsaved;
 }
 
 export type AxiomRequest = Omit<StateRequest, 'state' | 'queries'>;
@@ -52,6 +56,8 @@ export interface StateResult {
     expected?: StateDiagnostic[];
     /** How many formulas the state expects to hold, once each of them does. */
     tested?: number;
+    /** The axioms that were read because an imported ontology has them. */
+    imported?: string[];
 }
 
 /** Asking whether there is a value is a question and not a test. */
@@ -106,7 +112,7 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
         const contains = (expr: Expression): boolean => here(expr.at) || expr.args.some(contains) ||
             !!expr.domains?.some(d => d.values && contains(d.values));
         const quiet = () => {};
-        const named = others.map(({ individuals, facts }) => ({ ...emptyInput(), individuals, facts }));
+        const named = others.map(({ individuals, facts, imported }) => ({ ...emptyInput(), individuals, facts, imported }));
         // A typo elsewhere must not prevent the inspection of this expression.
         // Linking the types of a state takes time, and what uses them stays unresolved here.
         const [state, axioms] = input.title ? [{ ...input, classifiers: [], supertypes: [] }, []] : [emptyInput(), [input]];
@@ -394,10 +400,6 @@ class Evaluator {
             path, candidate: candidate ? owner : undefined };
     }
 
-    private isMember(types: Set<string>, name: string): boolean {
-        return navigation.includes(name) || this.schema.slots.some(s => s.name === name && types.has(s.owner));
-    }
-
     // The paths from `self` that the condition of a defined type tests for.
     private condition(type: string): Set<string> {
         let paths = this.conditions.get(type);
@@ -454,7 +456,7 @@ class Evaluator {
     private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values {
         if (subject.kind !== 'entity') {
             subject = this.schema.withOwners(subject);
-            if (navigation.includes(name) || subject.kind !== 'data' && !subject.alternatives.some(r => this.isMember(r.types, name))) {
+            if (navigation.includes(name) || subject.kind !== 'data' && !subject.alternatives.some(r => this.schema.isMember(at, r.types, name))) {
                 mismatch(at, `${name} requires an entity.`);
             }
         }
@@ -517,8 +519,8 @@ class Evaluator {
                 bases.map(b => ({ types: new Set(), bases: name === 'subtypes' ? b : new Set() }))), lack };
         }
         for (const { types, bases = [], former = [] } of subject.alternatives) {
-            const general = [...bases].find(b => this.isMember(this.schema.lineage.get(b)!, name));
-            if (general && !this.isMember(new Set([...types, ...former]), name)) fail(at, 'member-navigated-from-classifier',
+            const general = [...bases].find(b => this.schema.isMember(at, this.schema.lineage.get(b)!, name));
+            if (general && !this.schema.isMember(at, new Set([...types, ...former]), name)) fail(at, 'member-navigated-from-classifier',
                 `${name} belongs to the instances of ${general} and not to the type itself. Write ${subject.path ?? '…'}.instances.${name}.`);
         }
         const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
@@ -616,14 +618,14 @@ class Evaluator {
 
     private scope({ self, sites, helpers, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {
         const implicit = (name: string) => !!self && !bindings.has(name) && name !== 'self' &&
-            this.isMember(self.alternatives[0].types, name);
+            this.schema.isMember({ source: helpers?.source }, self.alternatives[0].types, name);
         // A block adds its own auxiliaries to those of the document. They read
         // the `self` of the block and none of the variables bound where used.
         const reusable = (name: string): Auxiliary & Helper | undefined => {
             const block = helpers?.block?.auxiliaries.find(a => a.name === name);
             const auxiliary = block ?? helpers?.document.find(a => a.name === name);
             if (auxiliary && this.circular.has(auxiliary)) fail(auxiliary.at, 'definition-cycle', `Circular "let" through ${name}.`, undefined, true);
-            return auxiliary && { ...auxiliary, scope: this.scope(block ? { self, helpers } : { helpers: { document: helpers!.document } }) };
+            return auxiliary && { ...auxiliary, scope: this.scope(block ? { self, helpers } : { helpers: { source: helpers!.source, document: helpers!.document } }) };
         };
         const extend = (at: Location, name: string, value: Values | Deferred | Helper) => {
             if (bindings.has(name) || name === 'self' || reusable(name)) {
@@ -715,7 +717,7 @@ class Evaluator {
                 const kind = kindOf(name);
                 if (kind !== 'entity') return { ...values(kind, [name], [], true), constant: true };
                 if (self && name === 'self') return self;
-                const namespace = this.schema.vocabulary.namespaces.has(name);
+                const namespace = this.schema.isNamespace(at, name);
                 if (self && implicit(name)) {
                     if (namespace) this.hiddenMember(at, name);
                     const hidden = this.schema.declared(at, name);
@@ -1043,9 +1045,9 @@ export function checkAxioms(request: AxiomRequest): Promise<StateResult> {
 
 /** Reuse the server's linked structural documents under its workspace lock. */
 export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string,
-    { evaluate = false, queries, names }: { evaluate?: boolean; queries?: readonly string[]; names?: NamedPlace[] } = {}): Promise<StateResult> {
+    { evaluate = false, queries, names, unsaved }: { evaluate?: boolean; queries?: readonly string[]; names?: NamedPlace[]; unsaved?: Unsaved } = {}): Promise<StateResult> {
     const file = model.root.root!;
-    return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms,
+    return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms, unsaved,
         ...state === undefined ? {} : { state, queries } }, !evaluate || state === undefined, model, names);
 }
 
@@ -1055,17 +1057,18 @@ export function checkHistory(model: Vocabulary, request: Omit<HistoryRequest, 'o
 }
 
 /** An evaluation ends at its first error, so a static check then looks for all of them. */
-async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary, names?: NamedPlace[]): Promise<StateResult> {
-    const result = await evaluateOnce(request, staticOnly, linked, names);
+async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary, names?: NamedPlace[],
+    imports: Imports = {}): Promise<StateResult> {
+    const result = await evaluateOnce(request, staticOnly, imports, linked, names);
     // A state that says what it should give is a test, so a check runs it.
     if (staticOnly && result.title && !result.found.diagnostics.length) {
-        const evaluated: NamedPlace[] = [], { found } = await evaluateOnce(request, false, result.model, names && evaluated);
+        const evaluated: NamedPlace[] = [], { found } = await evaluateOnce(request, false, imports, result.model, names && evaluated);
         const isNew = (n: NamedPlace) => !names!.some(other => other.source === n.source && other.line === n.line && other.column === n.column);
         names?.push(...evaluated.filter(isNew));
         return tested(result.found, result.title, found);
     }
     if (staticOnly || !result.stopped || 'history' in request) return result.found;
-    const { found } = await evaluateOnce(request, true, result.model);
+    const { found } = await evaluateOnce(request, true, imports, result.model);
     return found.diagnostics.length ? found : result.found;
 }
 
@@ -1095,10 +1098,45 @@ function inOrder(diagnostics: StateDiagnostic[], leading: ReadonlyMap<StateDiagn
     return [...diagnostics].sort((a, b) => { const [x, y] = [place(a), place(b)]; return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
 }
 
-async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, linked?: Vocabulary, names?: NamedPlace[]): Promise<Evaluation> {
+/** The axioms that the imports of an ontology bring along, once each group of them has been checked on its own. */
+interface Imports { checked?: ImportedAxioms[] }
+
+/**
+ * An importing ontology can reuse a word of the ontology that it imports, so
+ * an error in the axioms of the latter is found in its own terms. Everything
+ * after that can take for granted that each name in them means something.
+ */
+async function checkImported(vocabulary: Vocabulary, at: Location, own: readonly AxiomDocument[], unsaved?: Unsaved): Promise<ImportedAxioms[]> {
+    const imported = importedAxioms(vocabulary, unsaved), all = [...imported, { unit: vocabulary.root, documents: own }];
+    for (const { unit, documents, problem } of imported) {
+        const { uri, textDocument } = unit.root!, reach = closureOf(unit);
+        const checked = all.filter(other => other.unit !== unit && reach.has(other.unit));
+        const error = problem ?? (await evaluateInput({ ontology: textDocument.getText(), ontologyPath: uri.fsPath, axioms: documents },
+            true, new Vocabulary(unit, vocabulary.publication), undefined, { checked })).diagnostics
+            // In a circle of imports, those of the other ontologies are found where these are checked.
+            .find(d => d.source === 'ontology' || documents.some(({ source }) => source === d.source));
+        if (!error) continue;
+        const file = decodeURIComponent((error.source === 'ontology' ? uri.path : error.source).split(/[\\/]/).at(-1)!);
+        fail(at, 'imported-axioms-invalid', `The axioms of ${unit.name} come with its import, and line ${error.line} of ${file} has an error. ${error.message}`);
+    }
+    return imported;
+}
+
+/** The first import that leads to each retrieved ontology, whose axioms nothing lists. */
+function* unreadImports({ aliases, qualifiers }: Vocabulary): Generator<[Location, string]> {
+    const seen = new Set<unknown>();
+    for (const [alias, unit] of aliases) for (const { root, name } of closureOf(unit)) {
+        if (!root || !['http', 'https'].includes(root.uri.scheme) || seen.has(root)) continue;
+        seen.add(root);
+        yield [qualifiers.get(alias)!, `If ${name} has axioms, this evaluation does not read them, since the ontology is retrieved from ${root.uri.toString(true)}. ` +
+            'To read them, map that location in tonto.json to a copy in a folder whose own tonto.json lists them.'];
+    }
+}
+
+async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, names?: NamedPlace[]): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
     let instant: number | undefined;
-    const files = new Map<string, string>();
+    const files = new Map<string, string>(), brought = new Set<string>();
     const report = (d: StateDiagnostic) => ({ ...d, source: files.get(d.source) ?? d.source,
         message: instant === undefined ? d.message : `At position ${instant}: ${d.message}` });
     let violations: ExpectedViolations | undefined, title: Location | undefined;
@@ -1107,10 +1145,12 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
         const result: StateResult = { diagnostics: (staticOnly ? inOrder(diagnostics, leading) : diagnostics).map(report), answers };
         if (expected.length) result.expected = expected.map(report);
         instant = undefined;
-        const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s, diagnostics).map(report));
+        // What can be said of imported axioms is said where they are checked on their own.
+        const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s, diagnostics).filter(d => !brought.has(d.source)).map(report));
         if (warnings.length + doubts.length) result.warnings = [...warnings, ...doubts];
         if (information.length) result.information = information;
         if (hints.length) result.hints = hints;
+        if (brought.size) result.imported = [...brought].map(label => files.get(label)!);
         return result;
     };
     const violated: StateDiagnostic[] = [];
@@ -1133,8 +1173,11 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
         const { ontology, ontologyPath: path } = request;
         // Link before adding state headers. A local type cannot repair the ontology.
         let vocabulary = model ??= await link(ontology, path);
-        const { qualifications, root: { name } } = vocabulary;
+        const { name } = vocabulary.root;
         const documents = typeof request.axioms === 'string' ? [{ source: 'axioms', text: request.axioms }] : request.axioms ?? [];
+        const start = { source: 'state' in request ? 'state' : documents.length ? 'axioms 1' : 'ontology', line: 1, column: 1 };
+        if (documents.length) files.set('axioms 1', documents[0].source);
+        const imported = imports.checked ??= await checkImported(vocabulary, start, documents, request.unsaved), qualifications = qualificationsOf(vocabulary, imported);
         const axioms = documents.map(({ source, text }, i) => {
             // A file named "state" must not get the state's visibility.
             const label = `axioms ${i + 1}`;
@@ -1145,6 +1188,13 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
             }
             return input;
         });
+        axioms.push(...readImported(vocabulary, imported, documents, source => {
+            const label = `axioms ${files.size + 1}`;
+            files.set(label, source);
+            brought.add(label);
+            return label;
+        }));
+        if (!staticOnly) for (const [at, message] of unreadImports(vocabulary)) notices.add('information', at, 'imported-axioms-not-read', message);
         const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications, observer)
             : 'history' in request ? historyDeclarations(vocabulary, request.history, request.position) : emptyInput();
         // A state whose header cannot be read names no ontology either.

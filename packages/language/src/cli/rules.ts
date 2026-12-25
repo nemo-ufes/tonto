@@ -492,11 +492,14 @@ function historyText(history: SimulationHistory): string {
  * state or a history through the evaluation that `tonto evaluate` makes.
  */
 async function axiomRule({ shared }: ReturnType<typeof createTontoServices>, n: number, rule: Omit<RuleCase, 'model'>, example: AxiomExample): Promise<Rule> {
-    const files = filesOf(example), uri = (name: string) => `file:///rules/${n}/${name}`;
+    const files = filesOf(example), uri = (name: string) => name.includes('://') ? name : `file:///rules/${n}/${name}`;
     const named = (kind: string) => [...files].filter(([name]) => name.endsWith(kind)).map(([name, text]) => ({ source: uri(name), text }));
-    const { ontology, state, history } = example, axioms = named('.axioms');
+    const { ontology, others, state, history, listed } = example;
+    // The settings can list them for an ontology that this one imports, which brings them along.
+    const isImported = listed !== undefined && Object.values(others ?? {}).some(text => new RegExp(`^ontology ${listed}\\b`, 'm').test(text));
+    const axioms = isImported ? [] : named('.axioms'), unsaved = isImported ? [...named('.axioms'), ...named('.json')] : [];
     let result: StateResult;
-    if (state !== undefined) result = await evaluateState({ ontology, axioms, state });
+    if (state !== undefined && !others) result = await evaluateState({ ontology, axioms, state });
     else {
         const built = named('.tonto').map(({ source, text }) => shared.workspace.LangiumDocumentFactory.fromString(text, URI.parse(source)));
         for (const document of built) shared.workspace.LangiumDocuments.addDocument(document);
@@ -504,7 +507,8 @@ async function axiomRule({ shared }: ReturnType<typeof createTontoServices>, n: 
         await shared.workspace.DocumentBuilder.build(built, { validation: true });
         result = history
             ? await checkHistory(linkedVocabulary(publicationWorkspace(shared), built[0]), { axioms, history, position: history.states.length - 1 })
-            : await validateStandalone(publicationWorkspace(shared), { document: axioms[0], axioms, ontology: example.listed });
+            : await validateStandalone(publicationWorkspace(shared), state === undefined ? { document: axioms[0], axioms, ontology: listed }
+                : { document: named('.state')[0], axioms, unsaved, evaluate: true });
         await shared.workspace.DocumentBuilder.update([], built.map(document => document.uri));
     }
     const found: Array<[string, StateDiagnostic[]]> = [['error', result.diagnostics], ['warning', result.warnings ?? []], ['information', result.information ?? []], ['hint', result.hints ?? []]];

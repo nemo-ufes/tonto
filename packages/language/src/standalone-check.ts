@@ -53,6 +53,8 @@ export interface StandaloneAnswer {
     expected: StandaloneFinding[];
     /** How many formulas a state expects to hold, once each of them does. */
     tested: number;
+    /** The axioms that were read because an imported ontology has them. */
+    imported: string[];
 }
 
 /** Evaluate one state with some axioms, and answer queries about it if nothing is wrong. */
@@ -72,17 +74,19 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
     // What an ontology says of itself decides whether its axioms can be read.
     if (needed.size) await shared.workspace.DocumentBuilder.build([...needed], { validation: true });
     const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [];
+    const brought = new Set<string>();
     let holding = 0;
     for (const request of requests) {
-        const { diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0 } = await validateStandalone(workspace, request);
+        const { diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0, imported = [] } = await validateStandalone(workspace, request);
         answered.push(...answers);
+        for (const source of imported) brought.add(source);
         violated.push(...expected.map((d): StandaloneFinding => ({ ...d, severity: 'information', ...endOf(d, texts.get(d.source)) })));
         holding += tested;
         for (const [severity, all] of [['error', diagnostics], ['warning', warnings], ['information', information], ['hint', hints]] as const) {
             for (const d of all) found.set(JSON.stringify([d.source, d.line, d.column, d.code, d.message]), { ...d, severity, ...endOf(d, texts.get(d.source)) });
         }
     }
-    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding };
+    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, imported: [...brought] };
 }
 
 function endOf({ line, column }: StateDiagnostic, text = ''): { endLine: number; endColumn: number } {

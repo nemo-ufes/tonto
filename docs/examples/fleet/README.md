@@ -252,8 +252,9 @@ the missing classification without guessing which one applies.
 The command reads one ontology with its dependencies, one complete
 state and the axiom files that you pass or list. With `--at`, a simulator
 history supplies the population. The ontology and its dependencies are
-`.tonto` files, which contain no axioms, individuals or facts. The
-evaluator does not discover axiom files for imports.
+`.tonto` files, which contain no axioms, individuals or facts. The evaluator
+also reads [the axioms of each imported ontology](../../relational-extension.md#252-documents-of-axioms)
+that the `tonto.json` in the folder of that ontology lists.
 The [VS Code preview](../../editor-and-tooling.md#standalone-axioms-and-states-preview)
 checks `.axioms` and `.state` files against the ontology in the workspace.
 `tonto check` does the same for a folder. The exports and the publication

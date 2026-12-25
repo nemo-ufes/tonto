@@ -267,6 +267,15 @@ Where a value is optional, an axiom has to say what holds without it. For
 example, if `dueOn` were `[0..1]`, `lentOn < dueOn` would be reported as
 `operand-may-be-absent`. Write `some dueOn implies lentOn < dueOn`.
 
+### Axioms of an imported ontology
+
+An import brings the axioms along. Suppose that the ontology `university`
+imports `library`, and that the folder of `library` has the `tonto.json` from
+above. A state of `university` is then held to those axioms as well. It writes
+their names with the qualifier of the import, as in `library.Borrower.instances` or
+`expect violation of library.alreadyHeld`. An ontology that is
+retrieved from the web comes without its axioms, and an evaluation tells you so.
+
 ## What checks what
 
 | | Reads | Finds |

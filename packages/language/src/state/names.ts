@@ -10,18 +10,24 @@ const place = ({ source, line, column }: Place): Place => ({ source, line, colum
 const key = ({ source, line, column }: Place) => [line, column, source].join(' ');
 
 /** A key such as `registry.Company` or `Powertrain.electric` ends with the name itself. */
-const simple = (name: string) => name.slice(name.lastIndexOf('.') + 1);
+const simple = (name: string) => name.slice(Math.max(name.lastIndexOf('.'), name.lastIndexOf(':')) + 1);
 
 /** What each name in some documents refers to, as a static check finds out. */
 export class Names {
     private readonly found = new Map<string, NamedPlace>();
     private readonly tokens = new Map<string, Name>();
+    private readonly sources = new Set<string>();
 
     constructor(documents: Iterable<readonly [source: string, text: string]>, private readonly qualifiers: ReadonlyMap<string, Location>) {
-        for (const [source, text] of documents) for (const token of tokenize(source, text)) this.tokens.set(key(token), token);
+        for (const [source, text] of documents) {
+            this.sources.add(source);
+            for (const token of tokenize(source, text)) this.tokens.set(key(token), token);
+        }
     }
 
     readonly add: NonNullable<Observer['resolved']> = (at, name, targets, owner) => {
+        // Imported axioms are read under the names of their own ontology.
+        if (!this.sources.has(at.source)) return;
         const token = this.tokens.get(key(at));
         const { qualifier, parts }: Written = at.written ?? { qualifier: [], parts: token ? [token] : [] };
         const last = parts.at(-1);

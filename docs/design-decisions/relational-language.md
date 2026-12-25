@@ -1271,8 +1271,8 @@ it. The folder of `tonto.json` already marks a workspace.
 
 **Consequence.** A state that uses an individual of a document that is not
 listed reports an unknown name. A listed file that is missing is an error,
-since the state might break an axiom in it. The list is a setting of the
-workspace. An importer of the ontology does not read it.
+since the state might break an axiom in it. An ontology that imports this one
+uses the same list ([REL-49](#rel-49-an-import-brings-the-axioms-along)).
 
 [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Open questions](../relational-extension.md#13-open-questions) · [Axioms and states in the editor](../editor-and-tooling.md#standalone-axioms-and-states-preview)
 
@@ -1394,3 +1394,36 @@ computed, so it can use the members that Ana has as a customer, which an
 invariant about Ana could not.
 
 [What a state expects](../instances-extension.md#51-what-a-state-expects) · [Evaluating a state](../instances-extension.md#5-evaluating-a-state)
+
+## REL-49 An import brings the axioms along
+
+**Provisional** · Extends [REL-44](#rel-44-the-workspace-lists-the-axioms-checked-together).
+
+**Question.** `people` defines `Adult iff age >= 18` and `shop` imports
+`people`. A state of `shop` says that Bo is 30. Is Bo a `people.Adult`? Or
+does the importer have to list the axioms of `people` again?
+
+**Decision.** Bo is one. An import brings along the axioms that the
+`tonto.json` of the imported ontology lists for it, through any number of
+imports. They keep the meaning that they have in `people`. An importer writes
+the individuals and invariants of `people` with its qualifier, as in
+`people.Ana`.
+
+**Reason.** The definition of `Adult` belongs to `people`, and `shop` cannot
+give another. Without it, `shop` had to classify Bo by hand and could
+contradict `people` unnoticed. A list in `shop` would repeat what `people`
+already decides, and would go out of date with it. The words of the two
+ontologies can differ in meaning, so the axioms of `people` are checked by
+themselves and then read under qualified names. A document of `people` that
+says `order` for a person means no order of `shop`.
+
+**Consequence.** An error in the axioms of `people` keeps the states of `shop`
+from being evaluated, since a conclusion could depend on it. It is reported
+there once, and in detail where the axioms are. `--axioms` replaces the listed
+axioms of the evaluated ontology and leaves those of its imports. An
+ontology retrieved from the web consists of `.tonto` files, and nothing says
+which axioms belong to it. An evaluation points that out. To read its axioms,
+map its location to a local copy of its folder. Whether
+publication should include the axioms remains open.
+
+[Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Ownership](../relational-extension.md#254-ownership-and-uniqueness) · [Open questions](../relational-extension.md#13-open-questions)

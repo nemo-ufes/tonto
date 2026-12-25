@@ -1,7 +1,7 @@
 import type { AstNode } from 'langium';
 import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isGeneralizationSet, isRelation, type Attribute, type Cardinality, type ClassDeclaration, type Relation, type RelationEndTarget } from '../generated/ast.js';
 import { BUILTIN_DATATYPE_NAMES } from '../workspace/builtin-datatypes.js';
-import { ownerOf } from '../publication/workspace.js';
+import { closureOf, ownerOf, type OntologyUnit } from '../publication/workspace.js';
 import type { Vocabulary } from './link.js';
 import { getRelationSource } from '../utils/relations.js';
 import { collectAncestors, directSupertypes } from '../utils/generalizations.js';
@@ -129,10 +129,16 @@ export class Schema {
     private readonly valueTypes = new Map<string, Set<string>>([...BUILTIN_DATATYPE_NAMES].map(name => [name, new Set([name])]));
     /** The declarations of the datatypes, the enumerations and their literals. */
     private readonly values = new Map<string, AstNode>();
+    /** The labels of imported axioms, with what their documents can name. The others can name everything. */
+    private readonly origins = new Map<string, { unit: OntologyUnit; reach: ReadonlySet<OntologyUnit>; namespaces: ReadonlySet<string> }>();
 
     constructor(readonly vocabulary: Vocabulary, state: Input, axioms: Input[], private readonly notify: Notify, readonly observer?: Observer) {
         this.helpers = axioms.flatMap(d => d.helpers);
         this.expectations = state.expectations;
+        for (const { imported } of axioms) if (imported) {
+            const unit = [...closureOf(vocabulary.root)].find(u => u.id === imported.unit)!;
+            this.origins.set(imported.source, { unit, reach: closureOf(unit), namespaces: imported.namespaces });
+        }
         const named = [...axioms, state];
         const declarations = vocabulary.packages.flatMap(p => p.declarations);
         // An answer lists what the ontology declares before what a state adds.
@@ -404,7 +410,10 @@ export class Schema {
     /** The value that a name stands for where one of an enumeration is expected. */
     literal(kind: Kind | undefined, name: string): string | undefined {
         const type = kind?.startsWith('enum ') ? kind.slice(5) : undefined;
-        return type && this.enumerations.get(type)?.includes(name) ? `${type}.${name}` : undefined;
+        if (!type) return undefined;
+        // Imported axioms can write `Gold` for this literal and for a type, which is `shop.Gold` here.
+        const prefix = type.slice(0, type.lastIndexOf('.') + 1), literal = prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
+        return this.enumerations.get(type)?.includes(literal) ? `${type}.${literal}` : undefined;
     }
 
     /** Enumerations that have a literal of this name, for advice where none is expected. */
@@ -516,7 +525,7 @@ export class Schema {
 
     private requireOwnership(node: AstNode, at: Location): void {
         const owner = ownerOf(node)!;
-        if (owner !== this.vocabulary.root) fail(at, 'definition-not-owned',
+        if (owner !== this.ontologyAt(at)) fail(at, 'definition-not-owned',
             `This declaration belongs to ${owner.name}. Define it there, or write a local invariant.`);
     }
 
@@ -631,11 +640,12 @@ export class Schema {
 
     /** The declaration that a `let` would hide, looked up as the `let` is. */
     hidden({ at, name, parameters }: Auxiliary, members?: Set<string>): string | undefined {
-        if (this.vocabulary.namespaces.has(name)) return `the namespace ${name}`;
+        if (this.isNamespace(at, name)) return `the namespace ${name}`;
         if (parameters) {
-            return this.classes.has(name) ? `the type ${name}` : [...this.orientations.keys()].some(r => r.name && this.vocabulary.key(r) === name) ? `the relation ${name}` : undefined;
+            return this.classes.has(name) && this.sees(at, this.classes.get(name)!) ? `the type ${name}`
+                : [...this.orientations.keys()].some(r => r.name && this.vocabulary.key(r) === name && this.sees(at, r)) ? `the relation ${name}` : undefined;
         }
-        const [member] = members ? this.named(members, name) : [];
+        const [member] = members ? this.named(members, name).filter(s => this.seesMember(at, s)) : [];
         if (member) return `${member.owner}.${name}`;
         return this.visible(at, name) ? `the declaration ${name}` : undefined;
     }
@@ -894,7 +904,7 @@ export class Schema {
         const source = getRelationSource(r)!, target = r.target!.ref!;
         const left = this.nameOf(source), right = this.nameOf(target);
         const value = [source, target].find(isDatatype), def = value && definitions.find(d => d.kind === 'relation' &&
-            [r.name, `${left}.${r.name}`].includes(d.name) && (!d.owner || d.owner === left));
+            [ownerOf(r) ? this.vocabulary.key(r as Relation & { name: string }) : r.name, `${left}.${r.name}`].includes(d.name) && (!d.owner || d.owner === left));
         if (def) fail(def.at, 'relation-definition-over-datatype',
             `${r.name} has the datatype ${this.nameOf(value!)} at one end, so a predicate could relate an entity to infinitely many values. ` +
             `Name that end and give it an equation, as in "context ${value === target ? left : right} { ${(value === target ? r.targetMeta : r.sourceMeta)?.name ?? 'values'} = … }".`);
@@ -912,10 +922,40 @@ export class Schema {
         return forward;
     }
 
-    /** An axiom cannot name the individuals of one state. A query and a step of a history can. */
+    /**
+     * An axiom cannot name the individuals of one state. A query and a step of
+     * a history can. The axioms of an imported ontology cannot name what the
+     * importing one adds, even if a variable of theirs has the same name.
+     */
     private visible(at: Location, name: string): Location | undefined {
-        const location = this.locations.get(name);
-        return location?.source === 'state' && at.source.startsWith('axioms') ? undefined : location;
+        const location = this.locations.get(name), type = this.classes.get(name);
+        if (!location || location.source === 'state' && at.source.startsWith('axioms')) return undefined;
+        const origin = this.origins.get(at.source);
+        return !origin || (type ? this.sees(at, type) : origin.reach.has(this.ontologyAt(location))) ? location : undefined;
+    }
+
+    /** The ontology whose document this is in. */
+    private ontologyAt({ source }: Location): OntologyUnit {
+        return this.origins.get(source)?.unit ?? this.vocabulary.root;
+    }
+
+    private sees({ source }: { source: string }, declaration: AstNode): boolean {
+        const origin = this.origins.get(source);
+        return !origin || origin.reach.has(ownerOf(declaration)!);
+    }
+
+    /** An importing ontology can add an end to an imported class. */
+    private seesMember(at: { source: string }, { declarations }: Slot): boolean {
+        return !declarations.length || declarations.some(d => this.sees(at, d));
+    }
+
+    isMember(at: { source?: string }, types: ReadonlySet<string>, name: string): boolean {
+        return navigation.includes(name) || this.slots.some(s => s.name === name && types.has(s.owner) && this.seesMember({ source: at.source ?? '' }, s));
+    }
+
+    /** Whether this name qualifies others at this place. */
+    isNamespace({ source }: Location, name: string): boolean {
+        return (this.origins.get(source) ?? this.vocabulary).namespaces.has(name);
     }
 
     entity(at: Location, name: string, code = 'unresolved-reference'): Location {
@@ -946,7 +986,7 @@ export class Schema {
     /** Declarations that a member of the same name keeps a path from starting with. */
     declared(at: Location, name: string): string | undefined {
         return this.visible(at, name) ? `the ${this.classes.has(name) ? 'type' : 'individual'} ${name}`
-            : this.enumerations.has(name) ? `the enumeration ${name}` : undefined;
+            : this.enumerations.has(name) && this.sees(at, this.values.get(name)!) ? `the enumeration ${name}` : undefined;
     }
 
     /** The value of `Powertrain.electric`, if its first name is an enumeration. */
@@ -969,7 +1009,7 @@ export class Schema {
     }
 
     checkVariable(at: Location, name: string): void {
-        if (this.vocabulary.namespaces.has(name)) fail(at, 'bound-variable-names-namespace',
+        if (this.isNamespace(at, name)) fail(at, 'bound-variable-names-namespace',
             `${name} names a package or an imported ontology. Choose another variable name.`);
     }
 

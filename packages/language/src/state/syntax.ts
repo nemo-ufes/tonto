@@ -82,6 +82,8 @@ export interface Auxiliary {
 
 /** The reusable auxiliaries that an axiom can see, in whatever order they are written. */
 export interface Helpers {
+    /** The label of their document, if an imported ontology brings it along. */
+    source?: string;
     document: Auxiliary[];
     block?: { owner: string; auxiliaries: Auxiliary[] };
 }
@@ -168,6 +170,8 @@ export interface Input {
     violations: Violation[];
     /** What is declared in statements that cannot be read. */
     lost: string[];
+    /** For the axioms of an imported ontology, their label, that ontology, and the qualifiers that they can use. */
+    imported?: { source: string; unit: string; namespaces: ReadonlySet<string> };
 }
 
 export const identifier = new RegExp('^' + TontoTerminals.ID.source + '$');

@@ -690,7 +690,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              check simulator states through a zero-based position
     --axioms=<file.axioms>   definitions, invariants and permanent facts
                              (repeatable); without one, those that tonto.json
-                             lists for the ontology
+                             lists for the ontology. Those of its imports
+                             are read either way
     --query=<expression>     evaluate a query (repeatable)
     --json                   machine-readable answers and diagnostics
 
@@ -796,9 +797,11 @@ async function listedAxioms(path: string, text: string): Promise<{ axioms: strin
     // A comment can come before the header, and a name can have a hyphen or an accent.
     const tokens = tokenize(path, text), name = tokens[0].text === 'ontology' ? tokens[1].text : undefined;
     const { selected, problems } = readSelections([workspaceRootOf(path)]);
-    const near = (source: string) => relative(process.cwd(), URI.parse(source).fsPath);
     return { axioms: (selected.find(s => s.ontology === name)?.files ?? []).map(near), diagnostics: problems.map(d => ({ ...d, source: near(d.source) })) };
 }
+
+/** The shortest path of a file that is named by its URI. */
+const near = (source: string): string => source.startsWith('file:') ? relative(process.cwd(), URI.parse(source).fsPath) : source;
 
 async function evaluateCommand(args: string[]): Promise<number> {
     const files = args.filter(x => !x.startsWith('-'));
@@ -833,9 +836,14 @@ async function evaluateCommand(args: string[]): Promise<number> {
         }
     }
     // With a listed file missing, a state that breaks its axioms would pass for valid.
-    const result: StateResult = listed.diagnostics.length ? { answers: [], diagnostics: listed.diagnostics } : at.length
+    const found: StateResult = listed.diagnostics.length ? { answers: [], diagnostics: listed.diagnostics } : at.length
         ? await evaluateHistory({ ...request, history, position: Number(at[0]) })
         : await evaluateState({ ...request, state: input });
+    // The axioms that an import brings along are found by the evaluation itself, which names files by their URIs.
+    const located = (key: 'diagnostics' | 'expected' | 'warnings' | 'information' | 'hints') =>
+        found[key] && { [key]: found[key].map(d => ({ ...d, source: near(d.source) })) };
+    const result: StateResult = { ...found, ...located('diagnostics'), ...located('expected'), ...located('warnings'), ...located('information'), ...located('hints'),
+        ...found.imported && { imported: found.imported.map(near) } };
     if (json) process.stdout.write(JSON.stringify(result, undefined, 2) + '\n');
     else {
         const { warnings = [], information = [], hints = [], expected = [], tested } = result;

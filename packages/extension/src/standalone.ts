@@ -23,15 +23,18 @@ async function textOf(uri: vscode.Uri): Promise<string> {
 async function withAxioms(doc: vscode.TextDocument, selections: AxiomSelections): Promise<StandaloneRequest> {
     const document = { source: doc.uri.toString(), text: doc.getText() };
     const selection = selectionFor(selections, document.source, standaloneOntology(document.text));
-    if (!selection) return { document };
-    const axioms = await Promise.all(selection.files.map(async source => ({ source, text: await textOf(vscode.Uri.parse(source)) })));
-    return { document, axioms, ...doc.languageId === 'tonto-axioms' ? { ontology: selection.ontology } : {} };
+    const axioms = selection && await Promise.all(selection.files.map(async source => ({ source, text: await textOf(vscode.Uri.parse(source)) })));
+    // The server finds the axioms that the imports of the ontology bring along, and reads what is saved of them.
+    const unsaved = vscode.workspace.textDocuments.filter(d => d.isDirty && d !== doc && d.uri.scheme === 'file' && (isSettings(d) || d.languageId === 'tonto-axioms'))
+        .map(d => ({ source: d.uri.toString(), text: d.getText() })).filter(d => !axioms?.some(a => a.source === d.source));
+    if (!selection) return { document, unsaved };
+    return { document, axioms, unsaved, ...doc.languageId === 'tonto-axioms' ? { ontology: selection.ontology } : {} };
 }
 
 /** What a document is read with, to say what its names mean. */
 async function filesOf(client: LanguageClient, doc: vscode.TextDocument): Promise<StandaloneFiles> {
-    const selections = await selectionsOf(client), { document, axioms = [] } = await withAxioms(doc, selections);
-    return { documents: [document, ...axioms.filter(a => a.source !== document.source)], selections };
+    const selections = await selectionsOf(client), { document, axioms = [], unsaved = [] } = await withAxioms(doc, selections);
+    return { documents: [...new Map([...unsaved, ...axioms, document].map(d => [d.source, d])).values()].filter(d => !d.source.endsWith('.json')), selections };
 }
 
 /** Every document of the workspace that can use a name. */
@@ -175,6 +178,11 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         clearTimeout(timer);
         timer = setTimeout(() => void refresh(), 180);
     };
+    // A document can depend on this file through an import, and a request says nothing of the text that the server reads.
+    const replaced = (uri: vscode.Uri) => {
+        if (!vscode.workspace.textDocuments.some(d => d.uri.toString() === uri.toString())) checked.clear();
+        schedule();
+    };
     const changed = (doc: vscode.TextDocument) => { if (standalone(doc) || isSettings(doc)) schedule(); };
     const symbols = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) => {
         const range = doc.getWordRangeAtPosition(pos);
@@ -184,10 +192,14 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
     };
     const meaning = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) =>
         client.sendRequest<StandaloneSymbol[]>('tonto/standaloneMeaning', nameAt(await filesOf(client, doc), doc, pos), token);
-    context.subscriptions.push(problems, watcher, watcher.onDidCreate(schedule), watcher.onDidDelete(schedule), watcher.onDidChange(schedule),
+    context.subscriptions.push(problems, watcher, watcher.onDidCreate(replaced), watcher.onDidDelete(replaced), watcher.onDidChange(replaced),
         client.onNotification('tonto/structureChanged', () => { checked.clear(); schedule(); }),
         vscode.workspace.onDidOpenTextDocument(changed), vscode.workspace.onDidCloseTextDocument(changed),
-        vscode.workspace.onDidChangeTextDocument(e => changed(e.document)),
+        vscode.workspace.onDidChangeTextDocument(e => {
+            // An open document that follows its file has nothing unsaved that would tell the two texts apart.
+            if (e.contentChanges.length && !e.document.isDirty && standalone(e.document)) checked.clear();
+            changed(e.document);
+        }),
         { dispose() { revision++; clearTimeout(timer); } },
         vscode.commands.registerCommand('tonto.selectAxioms', () => selectAxioms(client)),
         vscode.commands.registerCommand('tonto.evaluateState', () => {

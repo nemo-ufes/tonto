@@ -15,6 +15,8 @@ export interface AxiomSelection {
 }
 
 export interface SettingsProblem extends StateDiagnostic {
+    /** The ontology whose list has the problem, if it has only that one. */
+    ontology?: string;
     /** Nothing in the settings can be read. The check of the ontologies says so too, so this matters only beside axioms or states. */
     unreadable?: true;
 }
@@ -76,7 +78,9 @@ export function readSelections(folders: readonly string[], unsaved: ReadonlyMap<
     for (const [i, folder] of folders.entries()) {
         const path = join(folder, settings), source = uri(path), text = unsaved.get(source) ?? (existsSync(path) ? readFileSync(path, 'utf8') : undefined);
         if (text === undefined) continue;
-        const report = (at: Location, message: string) => { problems.push({ ...at, code: 'publication-configuration', message }); };
+        const report = (at: Location, message: string, ontology?: string) => {
+            problems.push({ ...at, code: 'publication-configuration', message, ...ontology === undefined ? {} : { ontology } });
+        };
         let parsed: unknown;
         try {
             parsed = JSON.parse(text);
@@ -94,7 +98,7 @@ export function readSelections(folders: readonly string[], unsaved: ReadonlyMap<
         }
         for (const [ontology, listed] of Object.entries(lists)) {
             if (!Array.isArray(listed)) {
-                report(at('axioms', ontology), `List the .axioms files of ${ontology} in brackets, as in "${ontology}": ["prices.axioms"].`);
+                report(at('axioms', ontology), `List the .axioms files of ${ontology} in brackets, as in "${ontology}": ["prices.axioms"].`, ontology);
                 continue;
             }
             const files: string[] = [];
@@ -103,15 +107,15 @@ export function readSelections(folders: readonly string[], unsaved: ReadonlyMap<
                 const other = selected.find(s => s.files.includes(uri(file)));
                 const real = relative(canonicalRealPath(folder), canonicalRealPath(file));
                 if (typeof name !== 'string' || !name.endsWith('.axioms') || isAbsolute(name) || isAbsolute(from) || from.startsWith('..' + sep)) {
-                    report(here, `Give the path of an .axioms file in this folder, relative to ${settings}.`);
-                } else if (!existsSync(file)) {
-                    report(here, `There is no file ${name} in this folder.`);
+                    report(here, `Give the path of an .axioms file in this folder, relative to ${settings}.`, ontology);
+                } else if (!unsaved.has(uri(file)) && !existsSync(file)) {
+                    report(here, `There is no file ${name} in this folder.`, ontology);
                 } else if (real !== from && real.toLowerCase() === from.toLowerCase()) {
-                    report(here, `The file is called ${real.split(sep).join('/')}. Write it the same way, since other systems tell the two apart.`);
+                    report(here, `The file is called ${real.split(sep).join('/')}. Write it the same way, since other systems tell the two apart.`, ontology);
                 } else if (rootOf(roots, uri(file)) !== roots[i]) {
-                    report(here, `${name} belongs to a workspace of its own, since a folder above it has another ${settings}.`);
+                    report(here, `${name} belongs to a workspace of its own, since a folder above it has another ${settings}.`, ontology);
                 } else if (other) {
-                    report(here, `${name} is already listed for ${other.ontology}. A document of axioms is about one ontology.`);
+                    report(here, `${name} is already listed for ${other.ontology}. A document of axioms is about one ontology.`, ontology);
                 } else if (!files.includes(uri(file))) files.push(uri(file));
             }
             selected.push({ root: roots[i], ontology, files, at: at('axioms', ontology) });

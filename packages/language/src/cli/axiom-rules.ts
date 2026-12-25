@@ -3,13 +3,13 @@ import type { SimulationHistory } from '../state/simulator.js';
 /** The files of an example about axioms or states. The problem can be in any of them. */
 export interface AxiomExample {
     ontology: string;
-    /** Further `.tonto` files, by their paths. */
+    /** Further `.tonto` files, by their paths or by the locations that they are retrieved from. */
     others?: Record<string, string>;
     axioms?: string;
     state?: string;
     /** Checked through its last position. */
     history?: SimulationHistory;
-    /** The ontology that `tonto.json` lists the axioms for. */
+    /** The ontology that `tonto.json` lists the axioms for, which can be an imported one. */
     listed?: string;
 }
 
@@ -61,6 +61,12 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: clinic, axioms: 'axioms admissions of hospital\ninvariant admitted: some Patient.instances' }],
 ['ambiguous-ontology', NAMES, 'Several ontology files of this workspace declare the ontology that the header names, so its types could be those of either. Give the ontologies distinct names, or put a tonto.json in the folder of one of them to make it a workspace of its own.',
  { ontology: clinic, others: { 'archive/clinic.tonto': 'ontology clinic\nkind Patient' }, axioms: 'axioms admissions of clinic\ninvariant admitted: some Patient.instances' }],
+['imported-axioms-invalid', NAMES, 'An import brings along the axioms that the tonto.json of the imported ontology lists for it. There is an error in them, so nothing can be concluded from them here either. Correct it in the file that the message names.',
+ { ontology: '/// @namespace https://example.org/hiring#\nontology hiring\nimport people from <people.tonto>\nkind Company', others: { 'people.tonto': '/// @namespace https://example.org/people#\n' + people }, listed: 'people',
+   axioms: 'axioms rules of people\ninvariant plausible: all p: Person | p.aeg < 150', state: 'state Monday of hiring {\n    individual Ana instanceOf people.Person { age = 200 }\n}' }],
+['imported-axioms-not-read', NAMES, 'An ontology that is retrieved from the web comes without its axioms, since nothing there says which files they are in. A state could therefore break one of them unnoticed. If the ontology has axioms, get a copy of its folder, and map the location to that copy under "locations" in tonto.json. This is only said when a state is evaluated.',
+ { ontology: '/// @namespace https://example.org/hiring#\nontology hiring\nimport people from <https://example.org/people.tonto>\nkind Company', others: { 'https://example.org/people.tonto': '/// @namespace https://example.org/people#\n' + people },
+   state: 'state Monday of hiring {\n    individual Ana instanceOf people.Person { age = 200 }\n}' }],
 ['wrong-ontology', NAMES, 'The document is listed for one ontology and its header names another. Correct the header, or move the entry in tonto.json to the ontology that the axioms are about.',
  { ontology: clinic, listed: 'clinic', axioms: 'axioms admissions of hospital\ninvariant admitted: some Patient.instances' }],
 ['invalid-ontology', NAMES, 'The ontology has an error of its own, so what its names mean is not settled. Axioms and states are checked once "tonto check" finds no error in the ontology.',

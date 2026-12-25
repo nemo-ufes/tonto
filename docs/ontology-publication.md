@@ -807,9 +807,11 @@ same key.
   before roots are deduplicated, so two imports that map to one document share
   one ontology instance. This is the development resolution model; publication
   verification disables mappings throughout the closure (section 7.3).
-- Only the workspace's own mappings apply. A `tonto.json` published beside a
-  dependency is never read: a dependency cannot redirect what its importer
-  loads, and a remote document still cannot cause a local file to be read.
+- Only the workspace's own mappings apply. Those of a dependency's
+  `tonto.json` are never used: a dependency cannot redirect what its importer
+  loads, and a remote document still cannot cause a local file to be read. If
+  the dependency is a local folder, its list of
+  [axioms](relational-extension.md#252-documents-of-axioms) does apply.
 - Relative locations inside a mapped document resolve against the mapped
   location, so a local copy keeps its own layout.
 - When the target is a document in the workspace, the ontology it selects is

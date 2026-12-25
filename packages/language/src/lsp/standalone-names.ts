@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { AstUtils, CstUtils, GrammarUtils, TextDocument, URI, type AstNode, type LangiumDocument } from 'langium';
 import type { LangiumServices, LangiumSharedServices } from 'langium/lsp';
 import type { Location, Position, Range, TextEdit, WorkspaceEdit } from 'vscode-languageserver';
@@ -33,7 +34,7 @@ export interface StandaloneRename {
 
 /** Documents that are checked together. The names of a state are also those of its axioms, which are read once. */
 interface Group { ontology: string; axioms: AxiomDocument[]; state?: AxiomDocument; selection?: AxiomSelection }
-interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[] }
+interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[]; imported: string[] }
 
 const key = ({ source, line, column }: Place) => [line, column, source].join(' ');
 const range = ({ line, column }: Place, length: number): Range =>
@@ -60,9 +61,9 @@ function declarationOf(document: LangiumDocument, node: AstNode): Place {
 }
 
 /** What the names of a group refer to. A static check says so, in whatever it can read. */
-async function read(model: Vocabulary, group: Group): Promise<Reading> {
+async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument[]): Promise<Reading> {
     const root = model.root.root!, names: NamedPlace[] = [];
-    const { diagnostics } = await checkStandalone(model, group.axioms, group.state?.text, { names });
+    const { diagnostics, imported = [] } = await checkStandalone(model, group.axioms, group.state?.text, { names, unsaved: new Map(all.map(d => [d.source, d.text])) });
     const uri = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? group.state!.source
         : /^\w+:\/\//.test(source) ? source : URI.file(source).toString();
     const located = <T extends Place>(place: T): T => ({ ...place, source: uri(place.source) });
@@ -71,7 +72,7 @@ async function read(model: Vocabulary, group: Group): Promise<Reading> {
         const tokens = tokenize(source, text), header = standaloneHeader(tokens);
         return header ? [{ ...tokens[1], targets: [tokens[1]] }, { ...header, targets: [declarationOf(root, model.root.declaration!)] }] : [];
     });
-    return { ...group, model, diagnostics: diagnostics.map(located), names: [...headers, ...names]
+    return { ...group, model, imported, diagnostics: diagnostics.map(located), names: [...headers, ...names]
         .map(name => located({ ...name, targets: name.targets.map(located) })).filter(name => sources.has(name.source)) };
 }
 
@@ -93,7 +94,7 @@ async function readings(shared: LangiumSharedServices, files: StandaloneFiles, u
             }
         }
         const model = models.get(root);
-        if (model) result.push(await read(model, group));
+        if (model) result.push(await read(model, group, files.documents));
     }
     return result;
 }
@@ -176,13 +177,19 @@ export async function standaloneMeaning(shared: LangiumSharedServices, request: 
     return name.targets.flatMap(target => {
         const location = { uri: target.source, line: target.line - 1, character: target.column - 1 };
         if (!isStructural(target)) {
-            const document = request.documents.find(d => d.source === target.source);
+            const document = request.documents.find(d => d.source === target.source) ?? saved(target.source);
             return document ? [{ label: name.text, detail: `${kindOf(document, target)} ${name.text}`, location }] : [];
         }
         const node = declarations.node(target), model = found[0].model;
         const symbol = node && structuralSymbol(model, node);
         return symbol ? [{ ...symbol, location }] : [];
     });
+}
+
+/** Axioms that came with an import, which an editor does not send along. */
+function saved(source: string): AxiomDocument | undefined {
+    const path = URI.parse(source).fsPath;
+    return existsSync(path) ? { source, text: readFileSync(path, 'utf8') } : undefined;
 }
 
 /** Whatever has this name, for a statement or an ontology with an error. */
@@ -274,9 +281,9 @@ function unreadable(found: Reading[], documents: AxiomDocument[], text: string, 
 }
 
 /** Whether a document could name something. */
-function covers({ model, axioms, state }: Reading, { source }: Place): boolean {
+function covers({ model, axioms, state, imported }: Reading, { source }: Place): boolean {
     const structure = [...closureOf(model.root)].flatMap(u => [...u.root ? [u.root] : [], ...u.packages.map(p => AstUtils.getDocument(p))]);
-    return axioms.some(a => a.source === source) || state?.source === source || structure.some(d => d.uri.toString() === source);
+    return axioms.some(a => a.source === source) || imported.includes(source) || state?.source === source || structure.some(d => d.uri.toString() === source);
 }
 
 /** The first thing that some edits would change besides the name. */
@@ -304,9 +311,9 @@ async function changed(found: Reading[], documents: AxiomDocument[], changes: Re
             return `The name ${newName} causes an error in the ontology. ${error.message}`;
         }
         const model = models.get(reading.model)!;
-        const edited = documents.filter(d => changes[d.source] && [...reading.axioms, reading.state].includes(d));
+        const edited = documents.filter(d => changes[d.source] && ([...reading.axioms, reading.state].includes(d) || reading.imported.includes(d.source)));
         if (model === reading.model && !edited.length) continue;
-        const after = await read(model, { ontology: reading.ontology, axioms: reading.axioms.map(renamed), state: reading.state && renamed(reading.state) });
+        const after = await read(model, { ontology: reading.ontology, axioms: reading.axioms.map(renamed), state: reading.state && renamed(reading.state) }, documents.map(renamed));
         const known = new Set(reading.diagnostics.map(d => d.code + ' ' + key(moved(d))));
         const error = after.diagnostics.find(d => !known.has(d.code + ' ' + key(d)));
         if (error) return `With the name ${newName}, there is an error in ${shown(error)}. ${error.message}`;

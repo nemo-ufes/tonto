@@ -72,6 +72,9 @@ ask whether to delete it, and a build waits for the answer.
 - `src/state/selection.ts` reads which axioms `tonto.json` lists, for the
   command line, the agent tools and the editor alike.
   `src/standalone-check.ts` checks saved documents by those lists.
+- `src/state/imports.ts` finds the axioms of imported ontologies and restates
+  them in the names of the importing one, so `Person` becomes `people.Person`.
+  Each group of them has first been checked on its own, in its own names.
 - `src/state/format.ts` lays out axioms and states. It declines when its
   result would read as other tokens.
 - `src/cli/axiom-rules.ts` has the entry that `tonto rules` gives for each

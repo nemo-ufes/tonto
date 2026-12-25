@@ -80,7 +80,7 @@ export interface EvaluatedState {
     expected: Reported[];
     /** How many formulas the state expects to hold, once each of them does. */
     tested: number;
-    /** The files of axioms that the state was evaluated with. */
+    /** The files of axioms that the state was evaluated with, those of imported ontologies among them. */
     axioms: string[];
 }
 
@@ -814,9 +814,9 @@ export class TontoSession {
             // With a listed file missing, a state that breaks its axioms would pass for valid.
             const settings = `${rootOf(selections.roots, source)}/tonto.json`, problems = given.axioms ? [] : selections.problems.filter(d => d.source === settings);
             if (problems.length) return { diagnostics: problems.map(asError).map(reported), answers: [], expected: [], tested: 0, axioms: [] };
-            const { findings, answers, expected, tested } = await evaluateStandaloneState(this.services.shared, { source, text },
+            const { findings, answers, expected, tested, imported } = await evaluateStandaloneState(this.services.shared, { source, text },
                 axioms.map(source => ({ source, text: readSource(source) })), queries);
-            return { diagnostics: sorted(findings.map(reported)), answers, expected: expected.map(reported), tested, axioms: axioms.map(pathOf) };
+            return { diagnostics: sorted(findings.map(reported)), answers, expected: expected.map(reported), tested, axioms: [...axioms, ...imported].map(pathOf) };
         });
     }
 

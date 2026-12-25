@@ -33,9 +33,12 @@ export class ExpectedViolations {
     }
 
     private invariant(schema: Schema, at: Location, name: string): Expected {
-        const named = schema.invariants.filter(i => !i.unnamed);
-        const found = named.filter(i => name === (i.owner ? `${i.owner}.${i.name}` : i.name)), matches = found.length ? found : named.filter(i => i.name === name);
         const qualified = ({ owner, name }: Definition) => owner ? `${owner}.${name}` : name;
+        // The class can be left out, and the qualifier of an imported ontology cannot.
+        const short = ({ owner = '', name }: Definition) => /^(.*(\.|::))?/.exec(owner)![0] + name;
+        // Nothing here can name what only an imported ontology imports.
+        const named = schema.invariants.filter(i => !i.unnamed && !qualified(i).includes('::'));
+        const found = named.filter(i => name === qualified(i)), matches = found.length ? found : named.filter(i => name === short(i));
         if (matches.length !== 1) {
             fail(at, 'expected-violation-unresolved', matches.length ? `Several invariants are named ${name}. Write ${matches.map(qualified).join(' or ')}.`
                 : `No invariant is named ${name}.` + (named.length ? ` The axioms name ${named.map(qualified).join(', ')}.` : ' The axioms of this state name none.') +

@@ -574,7 +574,9 @@ against the definition and supplies nothing. Individuals and facts that belong
 to every state go in the axioms.
 
 In \`tonto.json\`, \`{ "axioms": { "sales": ["rules.axioms"] } }\` lists the files
-that are checked together, and with every state. \`tonto check\` and MCP's
+that are checked together, and with every state. An ontology that imports
+\`sales\` gets these axioms too, and writes \`sales.Ana\` for their individual
+\`Ana\`. \`tonto check\` and MCP's
 \`tonto_validate\` check names, syntax and types. Only an evaluation tells
 whether a state satisfies the axioms:
 \`tonto evaluate sales.tonto monday.state --query=Customer.instances\`, or

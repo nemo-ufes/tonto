@@ -134,6 +134,8 @@ state. Structural `.tonto` files keep their existing grammar.
 of the folder, and so do `tonto_validate` and Claude Code's hook. `tonto evaluate`
 evaluates a state, with the listed axioms unless
 you pass others with `--axioms`. Agents do the same with `tonto_evaluate`.
+The [axioms of imported ontologies](relational-extension.md#252-documents-of-axioms)
+are read as well, also where another folder holds them.
 
 A state can also [say what it expects](instances-extension.md#51-what-a-state-expects),
 as in `expect: #Bicycle.instances = 2` or `expect violation of numbered`. The
