@@ -256,8 +256,11 @@ so that a prover can go from a count to the things and back.
 **Paths of any length.** No first-order axioms can say that `parent+` has the
 pairs with a path and no others. The problem of an ontology says that every
 path counts, that paths join, and that each begins and ends with a step.
-Whatever a prover derives from that holds. A situation that it finds as a
-counterexample can have a path that never arrives, and
+That what holds of each step can hold of every path takes a proof by induction,
+which no prover finds by itself. The problem has an axiom of that form for whatever an
+invariant says of one step, as in "a parent is older", and for whatever a
+conjecture says of a path. Whatever a prover derives from all this holds. A
+situation that it finds as a counterexample can have a path that never arrives, and
 `tptp-closures-approximated` says so. Where the axioms only exclude cycles, as
 `acyclic parent` does, nothing is lost. For a state the pairs are exact.
 
@@ -275,19 +278,34 @@ tonto prove shop.tonto --query='all p: Purchase | Customer(p.buyer)'
 [Vampire](https://vprover.github.io/), and say what follows from its axioms:
 
 ```text
-The axioms of shop are consistent.
+The axioms of shop are consistent, and every type can have instances.
 rules.axioms:4:1  proved  grown
     From the invariant adult (line 3).
 rules.axioms:5:1  refuted  onePurchase
-    The axioms admit a situation in which it is false.
+    The axioms admit a state in which it is false:
+        state OnePurchaseFails of shop {
+            individual customer1 instanceOf Person {
+                age = 18
+            }
+            individual product1 instanceOf Product
+            individual purchase1 instanceOf Purchase {
+                buyer = customer1
+                product = product1
+            }
+            individual purchase2 instanceOf Purchase {
+                buyer = customer1
+                product = product1
+            }
+            expect violation of onePurchase
+        }
 1 proved, 1 refuted
 ```
 
 Vampire is a separate program, which `brew install vampire` installs. The
 command looks for `vampire` on the path. The environment variable `VAMPIRE`
-can name another file. The exit status is 0 if the axioms are consistent and
-everything asked about is proved, 1 if not, and 2 if the question could not be asked,
-as without Vampire. `--time` gives the seconds for each question, 10 if absent, and
+can name another file. The exit status is 0 if the axioms are consistent, no type
+is impossible and everything asked about is proved, 1 if not, and 2 if the question
+could not be asked, as without Vampire. `--time` gives the seconds for each question, 10 if absent, and
 `--json` the whole answer.
 
 **The axioms come first.** Anything follows from axioms that contradict each
@@ -296,6 +314,14 @@ that there is none. A contradiction is reported with the axioms that it takes, a
 conjecture is examined. If neither is found, the answer says that a proof
 may mean nothing.
 
+**Types without instances come next.** The command looks for situations in which
+the types have instances, or a proof that one of them can have none. Such a type is
+reported as `impossible`, with the axioms and declarations that exclude it. This finds
+what [`type-always-empty`](relational-extension.md#101-types-without-possible-instances)
+does not: a contradiction between two amounts, or one that involves other individuals.
+All types together have the time of one conjecture. With `--conjecture` or `--query`,
+only those are examined.
+
 **Proved** means that the conjecture holds in every state, whatever its size. The
 answer names the axioms and declarations that the proof uses. Another proof may use
 others. A conjecture such as `all p: Person | p.age > 3 and p.age < 2
@@ -303,21 +329,32 @@ implies …` also holds, since nobody satisfies its condition. The answer then a
 it says nothing.
 
 **Refuted** means that the axioms admit a finite situation in which the
-conjecture is false. Vampire looks for one at the same time as for a proof. To
-see it, write a state that shows it, or use [Alloy](#3-alloy).
+conjecture is false. Vampire looks for one at the same time as for a proof. It
+describes the situation without names or values, so `tonto prove` writes a state for it,
+leaves out what the example does not need, and evaluates it. The conjecture is
+refuted if the state satisfies the axioms and makes it false, as `tonto evaluate`
+would find. Save the state beside the axioms, and every later check tests it.
+
+If the axioms calculate, as in `total = price * copies`, the search has a list of numbers to
+try: those in the axioms, their neighbors, and a few others that the calculations lead
+to. It leaves out a total that nothing else mentions, since the evaluation adds it.
 
 **Undecided** is everything else, with the reason:
 
 | Reason | What it means |
 |---|---|
 | No answer in the time given | More time may settle it. |
-| The axioms calculate | The search for a situation knows the order of numbers and no arithmetic. It leaves out a total such as `total = price * 2` if nothing else mentions the attribute. Any other calculation keeps it from starting, and only a proof is possible. |
+| The axioms calculate | None of the numbers that were tried gives a counterexample. Others might. |
 | No finite counterexample | Only a situation with infinitely many things could be one. |
-| Paths of any length | The counterexample can have a [path that never arrives](#4-tptp). |
-| Days and times | The search knows the order of the dates in the axioms and not how many days lie between them. Between two that are close it can place a day that does not exist. |
+| A kind that the ontology does not declare | The conjecture is false only of an individual that is of no [ultimate sortal](instances-extension.md#37-identity-and-joint-classification) of this ontology, or of two types without a common subtype. No state of the ontology has one. An ontology that imports it could declare what is missing. |
+| Days and times | The counterexample has more days, or more times, than there are between two that the axioms name. |
+| Not confirmed | The evaluation of the state did not agree with the prover. |
 
-The last two matter only where a counterexample was found. A proof about paths, dates or numbers
-counts.
+**Invariants that say nothing new.** With `--invariants`, the answer also lists each
+invariant that follows from the rest of the ontology as `redundant`, with what it follows
+from. Two that say the same are both listed, and only one of them can go.
+Whether to remove one is up to the author. It can state plainly what is otherwise
+a consequence of several others.
 
 ## 6. Tests
 
@@ -331,4 +368,5 @@ distribution, or install the application in the usual place on macOS. For TPTP,
 
 `test/prove-worlds.test.ts` compares `tonto prove` with an enumeration. It writes
 random axioms and conjectures, and works out by itself in which worlds of one or two things
-they hold. A conjecture that is false in one of those has to be refuted.
+they hold. A conjecture that is false in one of those has to be refuted, with a state that
+the evaluation confirms.

@@ -188,7 +188,7 @@ and `tonto_prove` ask one, if Vampire is installed.
 Axioms can also exclude every instance of a type. The editor and `tonto check`
 then report `type-always-empty` at one of them and name the others. They
 [look at one individual at a time](relational-extension.md#101-types-without-possible-instances),
-so a type can be empty without a report.
+so a type can be empty without a report. `tonto prove` looks at whole states.
 
 ```sh
 npx tonto check .

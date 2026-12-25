@@ -758,7 +758,8 @@ function proveTool(): ToolDefinition {
         title: 'Prove conjectures',
         progress: 'Asking the theorem prover…',
         description: host => 'Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. '
-            + 'Checks first that the axioms do not contradict each other. Then reports each as proved, with the axioms and declarations that the proof uses, as refuted, or as undecided. '
+            + 'Reports each as proved, with the axioms and declarations that the proof uses, as refuted, with a state in which it is false, or as undecided. '
+            + 'Reports too if the axioms contradict each other, and which types they leave without any possible instance. '
             + 'Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {
@@ -767,6 +768,7 @@ function proveTool(): ToolDefinition {
                 paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto files, or .axioms files for their own conjectures, relative to the workspace.' },
                 conjectures: { type: 'array', items: { type: 'string' }, description: 'Only the conjectures with these names.' },
                 queries: { type: 'array', items: { type: 'string' }, description: 'Formulas to prove instead, e.g. all p: Purchase | Customer(p.buyer).' },
+                invariants: { type: 'boolean', description: 'Also list each invariant that follows from the others.' },
                 seconds: { type: 'integer', minimum: 1, description: `How long to try each, up to ${LONGEST}. 10 unless given.` }
             }
         },
@@ -778,7 +780,7 @@ function proveTool(): ToolDefinition {
             if (state !== undefined) throw new ToolError(`A state is evaluated and not proved. Use tonto_evaluate for ${host.display(state)}.`);
             let report: ProofReport;
             try {
-                report = await host.session(files).prove(files, { conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), seconds });
+                report = await host.session(files).prove(files, { conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), invariants: flag(input, 'invariants'), seconds });
             } catch (error) {
                 if (error instanceof ProveError) throw new ToolError(error.message);
                 throw error;

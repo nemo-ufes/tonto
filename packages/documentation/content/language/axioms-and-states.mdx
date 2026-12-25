@@ -299,9 +299,33 @@ tonto prove library.tonto
 ```
 
 ```text
-The axioms of library are consistent.
+The axioms of library are consistent, and every type can have instances.
 lending.axioms:15:5  refuted  Borrower.oneLoanEach
-    The axioms admit a situation in which it is false.
+    The axioms admit a state in which it is false:
+        state OneLoanEachFails of library {
+            individual book1 instanceOf Book {
+                title = "A"
+                acquiredOn = date "2026-01-02"
+            }
+            individual book2 instanceOf Book {
+                title = "B"
+                acquiredOn = date "2026-01-02"
+            }
+            individual borrower1 instanceOf Person
+            individual loan1 instanceOf Loan {
+                borrower = borrower1
+                book = book1
+                lentOn = date "2026-01-02"
+                dueOn = date "2026-01-03"
+            }
+            individual loan2 instanceOf Loan {
+                borrower = borrower1
+                book = book2
+                lentOn = date "2026-01-02"
+                dueOn = date "2026-01-03"
+            }
+            expect violation of oneLoanEach
+        }
 lending.axioms:18:1  proved  oneBorrowerPerBook
     From the definition of Borrower.books (library.tonto:25) and the multiplicity [0..1] at the Borrower end of borrows (library.tonto:25).
 1 proved, 1 refuted
@@ -309,8 +333,13 @@ lending.axioms:18:1  proved  oneBorrowerPerBook
 
 The first line matters. From axioms that contradict each other everything
 follows, so `tonto prove` looks for a contradiction first and reports the axioms that
-it takes. A conjecture that is neither proved nor refuted in ten seconds is
+it takes. It also names each type that no state can have an instance of.
+
+A refuted conjecture comes with a state like the one you wrote above. Save it as a `.state`
+file to keep it. A conjecture that is neither proved nor refuted in ten seconds is
 `undecided`, with the reason. `--time=60` gives it longer.
+
+Add `--invariants` to list the invariants that already follow from the others.
 
 To ask about something in passing, add
 `--query='all l: Loan | Borrower(l.borrower)'`. Agents use `tonto_prove`.
@@ -318,7 +347,9 @@ To ask about something in passing, add
 ### A type that nothing can be
 
 One mistake is reported without a state or a prover. If the axioms exclude every instance of a
-type, `type-always-empty` names the type and the axioms that do so.
+type, `type-always-empty` names the type and the axioms that do so. This check looks at one individual
+at a time. `tonto prove` finds the types that become impossible because of other individuals
+or of amounts.
 
 ## Expressions
 
@@ -361,7 +392,7 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 | `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, definitions that contradict the declarations, and valid states that refute a conjecture |
 | The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
-| `tonto prove`, `tonto_prove`, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, and whether each conjecture follows |
+| `tonto prove`, `tonto_prove`, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, and whether each conjecture follows |
 
 A state shows that the axioms allow a situation or exclude it. It proves
 nothing about the situations that you did not write. A proof covers them all, and says

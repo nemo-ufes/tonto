@@ -1,12 +1,13 @@
 import { causeOf, ONE_NATURE, ONE_SORTAL, type Cause } from './causes.js';
 import { Contents, labelOf } from './contents.js';
 import type { Kind } from './expressions.js';
-import { all as every, alternatives, and, conjuncts, free, isVariable, keyOf, mentions, some, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
-import { compareNumbers, fractionOf } from './numbers.js';
+import { inductionsOf } from './induction.js';
+import { all as every, alternatives, and, conjuncts, free, isVariable, keyOf, mentions, read, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { calculate, compareNumbers, fractionOf } from './numbers.js';
 import { kindOfTerm } from './quantities.js';
 import type { Schema, Slot } from './schema.js';
 import { contentOf, lacks, plain, Symbols, Untranslatable, type Translation } from './symbols.js';
-import { compareTemporal } from './temporal.js';
+import { compareTemporal, shiftTemporal } from './temporal.js';
 import { kindsOf, sortedThings, type Axiom, type Theory } from './theory.js';
 
 const sorts: Partial<Record<Kind, string>> = { entity: 'thing', number: 'number', string: 'text', boolean: 'truth', date: 'date', time: 'time', datetime: 'moment', data: 'value' };
@@ -14,6 +15,10 @@ const calculations: Record<string, string> = { '+': '$sum', '-': '$difference', 
 const comparisons: Partial<Record<Comparison, string>> = { '<': '$less', '<=': '$lesseq', '>': '$greater', '>=': '$greatereq' };
 
 const [truth, falsehood] = ['$true', '$false'];
+/** The largest number of things that a search with a list of numbers can count. */
+const MOST = 4;
+/** The spelling under which a number is a constant. */
+const plainNumber = (text?: string) => text === undefined ? '' : fractionOf(text).join('/').replace(/\/1$/, '');
 /** A formula as an operand of a connective, a negation or a quantifier. */
 const unit = (text: string): string => lacks(text, / (&|\||=>|<=>) /) ? text : `(${text})`;
 
@@ -70,16 +75,22 @@ class Tptp {
     private readonly origins = new Map<string, Cause>();
 
     /**
-     * A search for finite models cannot have the rationals. With `isFinite`, numbers are a sort with an order,
-     * which says all of it where they are only compared: between any two of them there is room for more.
+     * A search for finite models cannot have the rationals. In a problem for one, `order` makes numbers a sort
+     * with an order, which says all of it where they are only compared: between any two of them there is room for
+     * more. Where the axioms calculate, a list gives the only numbers that there are, with a table for each
+     * operation. A result outside the list is `beyond` it, and no attribute has that as its value.
      */
-    constructor(private readonly theory: Theory, private readonly isFinite = false) {
+    constructor(private readonly theory: Theory, private readonly numbers: 'rational' | 'order' | readonly string[] = 'rational') {
         this.contents = new Contents(theory);
         this.schema = theory.schema;
         this.pairs = this.contents.pairs();
     }
 
     // Names. Each is declared as it is given, and what it stands for is said beside it if it reads otherwise.
+
+    private get isFinite(): boolean {
+        return this.numbers !== 'rational';
+    }
 
     private declare(part: keyof Tptp['declarations'], key: string, wanted: string, signature: string, original = wanted): string {
         if (this.symbols.isGiven(key)) return this.symbols.of(key);
@@ -90,8 +101,14 @@ class Tptp {
 
     private sort(kind: Kind): string {
         if (kind === 'number' && !this.isFinite) return '$rat';
-        const name = kind.startsWith('enum ') ? kind.slice(5) : sorts[kind]!;
-        return this.declare('sort', `sort ${kind}`, name, '$tType');
+        const isNew = !this.symbols.isGiven(`sort ${kind}`), name = this.declare('sort', `sort ${kind}`, kind.startsWith('enum ') ? kind.slice(5) : sorts[kind]!, '$tType');
+        // A situation with more colors than there are is none.
+        if (isNew && this.isFinite) for (const literal of this.literals(kind) ?? []) this.constant(kind, literal);
+        return name;
+    }
+
+    private beyond(): string {
+        return this.declare('value', 'beyond', 'beyond', this.sort('number'));
     }
 
     private predicate(kinds: readonly Kind[]): string {
@@ -116,9 +133,8 @@ class Tptp {
     private constant(kind: Kind, text: string): string {
         if (kind === 'entity') return this.atom(text);
         if (kind === 'number') {
-            const fraction = fractionOf(text).join('/');
-            if (!this.isFinite) return fraction;
-            text = fraction.replace(/\/1$/, '');
+            if (!this.isFinite) return fractionOf(text).join('/');
+            text = plainNumber(text);
         }
         const known = this.constants.get(kind) ?? new Map<string, string>();
         this.constants.set(kind, known);
@@ -176,12 +192,20 @@ class Tptp {
             case 'variable': return this.nameOf(t.variable);
             case 'entity': return this.atom(t.name);
             case 'value': return isWhole ? t.text : this.constant(t.kind, t.text);
-            case 'count': return isWhole ? this.count(t) : `$to_rat(${this.count(t)})`;
-            case 'arithmetic':
-                if (this.isFinite) throw new Untranslatable('it calculates');
-                return `${calculations[t.operator]}(${t.args.map(arg => this.term(arg)).join(', ')})`;
+            case 'count': return isWhole || this.isFinite ? this.count(t) : `$to_rat(${this.count(t)})`;
+            case 'arithmetic': return `${this.operation(t.operator)}(${t.args.map(arg => this.term(arg)).join(', ')})`;
         }
     }
+
+    private operation(operator: string): string {
+        if (!this.isFinite) return calculations[operator];
+        if (this.numbers === 'order') throw new Untranslatable('it calculates');
+        const number = this.sort('number'), name = this.declare('other', `operation ${operator}`, calculations[operator].slice(1), `(${number} * ${number}) > ${number}`);
+        this.operations.set(operator, name);
+        return name;
+    }
+
+    private readonly operations = new Map<string, string>();
 
     private formula(f: Formula): string {
         switch (f.op) {
@@ -200,8 +224,7 @@ class Tptp {
                     if (g.op === 'some' && !variables.includes(g.variable)) { variables.push(g.variable); conjuncts(g.body).forEach(open); } else parts.push(g);
                 };
                 open(f);
-                const names = variables.map(v => this.bound(v));
-                return quantified('?', names, this.formula(and(...parts)));
+                return this.isFinite ? this.once(variables, parts) : quantified('?', variables.map(v => this.bound(v)), this.formula(and(...parts)));
             }
             case 'all': return this.each([f.variable], f.args[0], f.args[1]);
             case 'compare': return this.compared(f.operator, f.left, f.right);
@@ -213,6 +236,21 @@ class Tptp {
             case 'specializes': return `${this.specializes()}(${this.term(f.specific)}, ${this.term(f.general)})`;
             case 'reach': return `${this.closure(f.slots)}(${this.term(f.left)}, ${this.term(f.right)})`;
         }
+    }
+
+    /**
+     * That there are such values, where one that is read twice, as the size in
+     * "size * 2 <= 3 - size", is one variable. A search tries every combination
+     * of values for the variables of a formula.
+     */
+    private once(variables: readonly Variable[], parts: readonly Formula[]): string {
+        const first = new Map<string, Variable>();
+        for (const part of parts) if (part.op === 'link' && part.slot.bounds.upper === 1 && part.right.op === 'variable' && variables.includes(part.right.variable)) {
+            const { slot, left, right: { variable } } = part, key = `${this.schema.slots.indexOf(slot)} ${keyOf(left)}`, known = first.get(key);
+            if (known && known !== variable) return this.once(variables.filter(v => v !== variable), parts.map(p => substitute(p, variable, read(known))));
+            first.set(key, variable);
+        }
+        return quantified('?', variables.map(v => this.bound(v)), this.formula(and(...parts)));
     }
 
     /** Where an attribute of a value has exactly one value, that this is the one leaves no other to exclude. */
@@ -248,7 +286,7 @@ class Tptp {
                 if (text) return text;
             }
         }
-        const isWhole = kind === 'number' && [left, right].some(t => t.op === 'count') && [left, right].every(t => t.op === 'count' || t.op === 'value' && /^-?\d+$/.test(t.text));
+        const isWhole = kind === 'number' && !this.isFinite && [left, right].some(t => t.op === 'count') && [left, right].every(t => t.op === 'count' || t.op === 'value' && /^-?\d+$/.test(t.text));
         const [a, b] = [left, right].map(t => this.term(t, isWhole));
         if (operator === '=' || operator === '!=') return a === b ? operator === '=' ? truth : falsehood : `${a} ${operator} ${b}`;
         if (kind === 'number' && !this.isFinite) return `${comparisons[operator]}(${a}, ${b})`;
@@ -300,9 +338,9 @@ class Tptp {
 
     /** A number of things as a function of whatever it depends on. */
     private count({ variable, body }: Term & { op: 'count' }): string {
-        if (this.isFinite) throw new Untranslatable('it calculates');
+        if (this.numbers === 'order') throw new Untranslatable('it calculates');
         const parameters = [...free(body)].filter(v => v !== variable), key = `count ${parameters.map(p => p.kind).join()} ${keyOf(body, [...parameters, variable])}`, isNew = !this.symbols.isGiven(key);
-        const name = this.declare('other', key, `number_of_${variable.name}`, `${this.domainOf(parameters)}$int`);
+        const name = this.declare('other', key, `number_of_${variable.name}`, `${this.domainOf(parameters)}${this.isFinite ? this.sort('number') : '$int'}`);
         if (isNew) this.counts.push({ name, parameters, variable, body });
         return this.applied(name, parameters.map(p => this.nameOf(p)));
     }
@@ -345,6 +383,12 @@ class Tptp {
         for (const { name, parameters, variable, body } of this.counts) {
             const add = (label: string, make: () => string) => lines.push(this.statement(`${name}_${label}`, 'axiom', this.fresh(make)));
             const values = this.theory.isState ? this.candidates(variable, body) : undefined, own = () => parameters.map(p => this.nameOf(p)), bound = () => parameters.map(p => this.bound(p));
+            if (this.isFinite) {
+                const count: Term & { op: 'count' } = { op: 'count', variable, body }, says = (value: string) => `${this.applied(name, own())} = ${value}`;
+                for (let n = 0; n <= MOST; n++) add(`is_${n}`, () => quantified('!', bound(), implied(this.counted('=', count, [BigInt(n), 1n])!, says(this.constant('number', String(n))))));
+                add('is_more', () => quantified('!', bound(), implied(this.counted('>', count, [BigInt(MOST), 1n])!, says(this.beyond()))));
+                continue;
+            }
             if (values) {
                 const share = this.declare('other', `share ${name}`, `${name}_share`, `${this.domainOf([...parameters, variable])}$int`);
                 if (values.length) add('share', () => {
@@ -383,7 +427,7 @@ class Tptp {
         return name;
     }
 
-    private closing(): string[] {
+    private closing(inductions: ReadonlyMap<string, readonly string[]>): string[] {
         const { isState } = this.theory, lines: string[] = [];
         for (const { name, slots } of this.closures) {
             const kind = slots ? this.contents.ownerKind(slots[0]) : 'entity', sort = this.sort(kind), [x, y, z] = ['X', 'Y', 'Z'], both = [`${x}: ${sort}`, `${y}: ${sort}`], middle = `${z}: ${sort}`;
@@ -394,6 +438,15 @@ class Tptp {
                 add('path', quantified('!', [...both, middle], implied(`${name}(${x}, ${y}) & ${name}(${y}, ${z})`, `${name}(${x}, ${z})`)));
                 // Where nothing but a cycle is excluded, it does not matter which other pairs there are.
                 if (!this.isFollowed(slots)) continue;
+                for (const text of inductions.get(name) ?? []) add('induction', text);
+                if (this.isFinite) {
+                    // Each step comes nearer to the end. Among finitely many things that cannot go on forever, so the path arrives.
+                    const nearer = this.declare('other', `nearer ${name}`, `${name}_nearer`, this.predicate([kind, kind, kind])), last = `W: ${sort}`;
+                    add('nearer_irreflexive', quantified('!', both, `~ ${nearer}(${y}, ${x}, ${x})`));
+                    add('nearer_transitive', quantified('!', [...both, middle, last], implied(`${nearer}(${y}, ${x}, ${z}) & ${nearer}(${y}, ${z}, W)`, `${nearer}(${y}, ${x}, W)`)));
+                    add('arrives', quantified('!', both, implied(`${name}(${x}, ${y})`, any([step(x, y), quantified('?', [middle], all([step(x, z), `${name}(${z}, ${y})`, `${nearer}(${y}, ${z}, ${x})`]))]))));
+                    continue;
+                }
                 this.isApproximated = true;
                 add('first', quantified('!', both, implied(`${name}(${x}, ${y})`, any([step(x, y), quantified('?', [middle], all([step(x, z), `${name}(${z}, ${y})`]))]))));
                 add('last', quantified('!', both, implied(`${name}(${x}, ${y})`, any([step(x, y), quantified('?', [middle], all([`${name}(${x}, ${z})`, step(z, y)]))]))));
@@ -426,6 +479,17 @@ class Tptp {
     }
 
     private isApproximated = false;
+
+    /** What a proof about paths needs to know of them. A search for a situation has the paths themselves. */
+    private inductions(): Map<string, string[]> {
+        const { checks, conjectures, queries, isState } = this.theory, found = new Map<string, string[]>();
+        if (isState || this.isFinite) return found;
+        const asked = queries.flatMap(({ holds }) => holds ? [{ variables: [], domain: and(), condition: holds }] : []);
+        for (const { name, slots } of this.closures) if (slots && this.isFollowed(slots)) {
+            found.set(name, inductionsOf([...conjectures, ...asked, ...checks], slots).map(f => this.fresh(() => this.formula(f))));
+        }
+        return found;
+    }
 
     /** Whether an axiom asks for more of a closure than to have no cycle. */
     private isFollowed(slots?: readonly Slot[]): boolean {
@@ -605,21 +669,46 @@ class Tptp {
     /** What keeps the names of an ontology apart, and what each sort with a few values or an order says. */
     private naming(): string[] {
         const { schema, contents: { things, hasTypes }, theory: { isState, kinds } } = this, lines: string[] = [];
-        const add = (name: string, text: string, cause?: Cause) => lines.push(this.statement(name, 'axiom', text, undefined, cause)), distinct = (name: string, names: readonly string[]) => { if (names.length > 1) add(name, `$distinct(${names.join(', ')})`); };
+        const add = (name: string, text: string, cause?: Cause) => lines.push(this.statement(name, 'axiom', text, undefined, cause)), distinct = (name: string, names: readonly string[]) => {
+            // Vampire crashes when it prints a finite model of ten names that are said to be distinct in one word.
+            if (names.length > 1) add(name, this.isFinite ? all(names.flatMap((a, i) => names.slice(i + 1).map(b => `${a} != ${b}`))) : `$distinct(${names.join(', ')})`);
+        };
+        // Between two days that are close to each other there are few, so each of them has a name.
+        if (!isState && this.earlier.has('date')) for (const day of [...this.constants.get('date')?.keys() ?? []]) {
+            const after: string[] = [];
+            for (let next = shiftTemporal(day, 1); next && after.length < 7; next = shiftTemporal(next, 1)) {
+                if (this.constants.get('date')!.has(next)) { for (const one of after) this.constant('date', one); break; }
+                after.push(next);
+            }
+        }
         const named = [...things, ...!isState && !this.isFinite && !hasTypes && kinds.length > 1 ? kinds : []];
         distinct('different_things', named.map(x => this.atom(x)));
         // What makes two values one could tell two of these apart no better than their order.
         for (const [kind, known] of this.constants) if (kind !== 'data') {
-            const sort = this.sort(kind), names = [...known.values()];
+            const sort = this.sort(kind), isListed = kind === 'number' && Array.isArray(this.numbers), names = [...known.values(), ...isListed ? [this.beyond()] : []];
             distinct(`different_${sort}`, names);
-            if (this.literals(kind)) add(`every_${sort}`, `! [X: ${sort}]: (${any(names.map(name => `X = ${name}`))})`);
+            if (this.literals(kind) || isListed) add(`every_${sort}`, `! [X: ${sort}]: (${any(names.map(name => `X = ${name}`))})`);
         }
         for (const [kind, before] of this.earlier) {
-            const sort = this.sort(kind), known = [...this.constants.get(kind) ?? []].sort(([a], [b]) => kind === 'number' ? compareNumbers(a, b) : compareTemporal(a, b)).map(([, name]) => name);
+            const sort = this.sort(kind), values = [...this.constants.get(kind) ?? []].sort(([a], [b]) => kind === 'number' ? compareNumbers(a, b) : compareTemporal(a, b)), known = values.map(([, name]) => name);
+            if (kind === 'number' && Array.isArray(this.numbers)) known.push(this.beyond());
             add(`${before}_irreflexive`, `! [X: ${sort}]: ~ ${before}(X, X)`);
             add(`${before}_transitive`, `! [X: ${sort}, Y: ${sort}, Z: ${sort}]: ((${before}(X, Y) & ${before}(Y, Z)) => ${before}(X, Z))`);
             add(`${before}_total`, `! [X: ${sort}, Y: ${sort}]: (${before}(X, Y) | X = Y | ${before}(Y, X))`);
             if (known.length > 1) add(`${before}_known`, all(known.slice(1).map((name, i) => `${before}(${known[i]}, ${name})`)));
+            if (isState) continue;
+            for (const [i, [value, name]] of values.entries()) {
+                if (kind === 'date' && values[i + 1]?.[0] === shiftTemporal(value, 1)) add(`no_${sort}_between`, `! [X: ${sort}]: ~ (${before}(${name}, X) & ${before}(X, ${known[i + 1]}))`);
+                if (kind === 'time' && /"00:00:00Z?"/.test(value)) add(`no_${sort}_before`, `! [X: ${sort}]: ~ ${before}(X, ${name})`);
+            }
+        }
+        for (const [operator, name] of this.operations) {
+            const beyond = this.beyond(), known = [...this.constants.get('number')!], result = (a: string, b: string) => this.constants.get('number')!.get(plainNumber(calculate(operator, a, b))) ?? beyond;
+            add(`${name}_table`, all(known.flatMap(([a, x]) => known.map(([b, y]) => `${name}(${x}, ${y}) = ${result(a, b)}`))));
+            add(`${name}_beyond`, `! [X: ${this.sort('number')}]: (${name}(X, ${beyond}) = ${beyond} & ${name}(${beyond}, X) = ${beyond})`);
+        }
+        if (Array.isArray(this.numbers)) for (const slot of this.contents.fields) if (slot.kind === 'number') {
+            add(`${this.field(slot)}_listed`, `! [X: ${this.sort(this.contents.ownerKind(slot))}]: ~ ${this.field(slot)}(X, ${this.beyond()})`);
         }
         const natures = [...this.natures.keys()], { theory } = this;
         if (isState) for (const nature of natures) {
@@ -629,14 +718,11 @@ class Tptp {
         return lines;
     }
 
-    /**
-     * Values whose order leaves less room in fact than a problem says: there is no day between two that follow
-     * one another, and no time before midnight. Nothing that is derived is wrong, but a model of it can be.
-     */
-    private isCrowded(): boolean {
-        const values = (kind: Kind) => this.earlier.has(kind) ? [...this.constants.get(kind)?.keys() ?? []].map(text => contentOf(kind, text)) : [];
-        const days = values('date').map(text => Date.parse(text) / 86_400_000).sort((a, b) => a - b);
-        return days.some((day, i) => i > 0 && day - days[i - 1] < 366) || values('time').some(text => /^00:00:00Z?$/.test(text));
+    private names(): Names {
+        return {
+            type: name => this.type(name), field: slot => this.field(slot), sort: kind => this.sort(kind),
+            entities: new Map(this.contents.things.map(x => [x, this.atom(x)])), constants: this.constants, orders: this.earlier
+        };
     }
 
     write(title: string): TptpProblem {
@@ -645,6 +731,7 @@ class Tptp {
         for (const name of schema.classes.keys()) this.type(name);
         for (const slot of fields) this.field(slot);
         for (const x of individuals) this.atom(x);
+        if (Array.isArray(this.numbers)) for (const n of this.numbers) this.constant('number', n);
         const things = this.things(), definitions = this.definitions(), conditions = this.conditions();
         const asked: string[] = [], goals: string[] = [];
         const conjectures = this.theory.conjectures.map((axiom, i) => ({ label: labelOf(axiom, i), name: axiom.name, text: this.axiomText(axiom) }));
@@ -666,10 +753,10 @@ class Tptp {
             return this.statement(own, 'definition', same(own, text), name);
         });
         // Counts and closures can lead to more of them.
-        const counting = this.counting(), closing = this.closing(), values = this.values(), naming = this.naming();
+        const inductions = this.inductions(), counting = this.counting(), closing = this.closing(inductions), values = this.values(), naming = this.naming();
         const section = (heading: string, lines: readonly string[]) => lines.length ? [`% ${heading}`, ...lines, ''] : [];
         const { sort, type, field, entity, value, other } = this.declarations;
-        return { origins: this.origins, isCrowded: this.isCrowded(), omitted: [], ...this.isApproximated && { approximated: { what: 'closures' as const, where: 'Paths of any length, as in `parent+`, are described by what follows from them. What a prover derives holds, but a situation that it finds as a counterexample may have a path that never arrives.' } }, text: [title, '',
+        return { origins: this.origins, names: this.names(), omitted: [], ...this.isApproximated && { approximated: { what: 'closures' as const, where: 'Paths of any length, as in `parent+`, are described by what follows from them. What a prover derives holds, but a situation that it finds as a counterexample may have a path that never arrives.' } }, text: [title, '',
             ...section('What there is.', sort), ...section('Types.', type), ...section('Relations and attributes.', field), ...section('Things that have a name.', entity), ...section('Values.', value),
             ...section(isState ? 'What the conditions, the answers and the axioms use.' : 'What the axioms use.', other),
             ...section('Different names, and the order of the values that have one.', naming), ...section('Values with attributes. Two with the same attributes are one.', values),
@@ -685,8 +772,20 @@ class Tptp {
 export interface TptpProblem extends Translation {
     /** What each statement that has a source stands for, by its name in the text. */
     readonly origins: ReadonlyMap<string, Cause>;
-    /** Whether a model can have a day or a time that there is not. */
-    readonly isCrowded: boolean;
+    readonly names: Names;
+}
+
+/** How a problem calls what an ontology and its axioms speak of, for whoever reads a model of it. */
+export interface Names {
+    type(name: string): string;
+    /** A relation in its canonical direction, or an attribute. */
+    field(slot: Slot): string;
+    sort(kind: Kind): string;
+    readonly entities: ReadonlyMap<string, string>;
+    /** The values of each kind that have a name, by their text. */
+    readonly constants: ReadonlyMap<Kind, ReadonlyMap<string, string>>;
+    /** The predicate that says which of two values is less or earlier, for each kind whose values are compared. */
+    readonly orders: ReadonlyMap<Kind, string>;
 }
 
 /** The axioms of an ontology, or a state with them, as a problem for a theorem prover. */
@@ -694,10 +793,13 @@ export function tptpOf(theory: Theory, title: string): TptpProblem {
     return new Tptp(theory).write(title);
 }
 
-/** The same for a search for finite models, or nothing if the axioms calculate. */
-export function finiteOf(theory: Theory, title: string): TptpProblem | undefined {
+/**
+ * The same for a search for finite models, whose numbers are only compared. Where the axioms calculate, those
+ * in the list are all that there are, and there is no problem without a list.
+ */
+export function finiteOf(theory: Theory, title: string, numbers?: readonly string[]): TptpProblem | undefined {
     try {
-        return new Tptp(theory, true).write(title);
+        return new Tptp(theory, numbers ?? 'order').write(title);
     } catch (error) {
         if (error instanceof Untranslatable) return undefined;
         throw error;

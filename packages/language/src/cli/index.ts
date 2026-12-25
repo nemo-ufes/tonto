@@ -770,11 +770,15 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              --write; --query=<formula> is what to prove
   tonto prove [paths...]     ask the theorem prover Vampire, which has to be
                              installed, whether the conjectures follow from the
-                             axioms: each is proved, refuted or undecided.
+                             axioms: each is proved, refuted, with a state in
+                             which it is false, or undecided. Reports types that
+                             the axioms leave without any possible instance.
                              A .axioms file stands for its own conjectures.
-                             Exits 0 if all of them are proved
+                             Exits 0 if all of them are proved and no type is
+                             impossible
     --conjecture=<name>      only this one (repeatable)
     --query=<formula>        prove this instead (repeatable)
+    --invariants             also list the invariants that follow from the others
     --time=<seconds>         how long to try each, 10 unless given
     --axioms=<file.axioms>   use these axioms instead of the listed ones
                              (repeatable)
@@ -943,23 +947,28 @@ async function translateCommand(format: TranslationName, args: string[]): Promis
 async function proveCommand(args: string[]): Promise<number> {
     const valued = (flag: string) => args.filter(x => x.startsWith(flag + '=')).map(x => x.slice(flag.length + 1));
     const paths = args.filter(x => !x.startsWith('-')), axioms = valued('--axioms'), queries = valued('--query'), conjectures = valued('--conjecture'), time = valued('--time'), workspace = valued('--workspace');
-    const json = args.includes('--json'), seconds = Number(time[0] ?? 10);
-    if (args.length !== paths.length + axioms.length + queries.length + conjectures.length + time.length + workspace.length + Number(json) || time.length > 1 || workspace.length > 1 ||
+    const json = args.includes('--json'), invariants = args.includes('--invariants'), seconds = Number(time[0] ?? 10);
+    if (args.length !== paths.length + axioms.length + queries.length + conjectures.length + time.length + workspace.length + Number(json) + Number(invariants) || time.length > 1 || workspace.length > 1 ||
         [axioms, queries, conjectures, workspace].some(all => all.includes('')) || !Number.isInteger(seconds) || seconds < 1 || paths.some(path => path.endsWith('.state')) || axioms.length && paths.some(path => path.endsWith('.axioms'))) {
         process.stderr.write('Usage: tonto prove [<ontology.tonto> | <file.axioms> ...] [--conjecture=<name> ...] [--query=<formula> ...] [--axioms=<file.axioms> ...] ' +
-            '[--time=<seconds>] [--workspace=<dir>] [--json]\n');
+            '[--invariants] [--time=<seconds>] [--workspace=<dir>] [--json]\n');
         return 2;
     }
     const targets = paths.length ? paths : ['.'], root = process.cwd();
     const session = new TontoSession({ workspace: workspace.length ? resolve(workspace[0]) : [...new Set(targets.map(target => workspaceRootOf(target)))] });
     const display = (file: string) => isAbsolute(file) && !relative(root, file).startsWith('..') ? relative(root, file) : file;
     let report: ProofReport;
+    // An interrupted command ends in the usual way, which stops the prover with it.
+    const interrupted = () => process.exit(130), signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+    for (const signal of signals) process.once(signal, interrupted);
     try {
-        report = await session.prove(targets, { axioms: axioms.length ? axioms : undefined, queries, conjectures: conjectures.length ? conjectures : undefined, seconds });
+        report = await session.prove(targets, { axioms: axioms.length ? axioms : undefined, queries, conjectures: conjectures.length ? conjectures : undefined, invariants, seconds });
     } catch (error) {
         if (!(error instanceof ProveError)) throw error;
         process.stderr.write(`tonto: ${error.message}\n`);
         return 2;
+    } finally {
+        for (const signal of signals) process.off(signal, interrupted);
     }
     if (json) process.stdout.write(JSON.stringify(report, undefined, 2) + '\n');
     else {

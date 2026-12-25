@@ -411,7 +411,7 @@ one as
   nothing can satisfy its condition,
 - `refuted`, if the axioms admit a finite situation in which it is false,
 - `undecided`, with the reason, in every other case. That includes a situation that
-  may be none, because it relies on a path that never arrives or on a day that does not exist.
+  may be none ([VER-17](#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms)).
 
 The commands name no prover in their options or answers.
 
@@ -421,9 +421,43 @@ situation that satisfies part of it can violate the rest. A contradiction proves
 everything, so a proof is worth nothing until it is excluded. A state is finite, so a
 situation that needs infinitely many things is no counterexample.
 
-**Consequence.** A conjecture that is plainly wrong can stay undecided, as where the
-axioms calculate. The answer names the reason, and a state that shows the
-counterexample settles it. Another prover, or a search made for tonto, can replace
+**Consequence.** A conjecture that is plainly wrong can stay undecided, as where a
+calculation needs numbers that no search tried. The answer names the reason, and a state
+that shows the counterexample settles it. Another prover, or a search made for tonto, can replace
 the present one without a change to what the answers mean.
 
 [Proving a conjecture](../logic-exports.md#5-proving-a-conjecture) · [Conjectures](../relational-extension.md#2102-conjectures)
+
+## VER-17 A counterexample is a state that an evaluation confirms
+
+**Provisional** · Refines [VER-16](#ver-16-a-prover-answers-proved-refuted-or-undecided).
+The answer for an individual without a declared kind could change.
+
+**Question.** What a search is told of numbers, days and paths is a description of them. A
+situation that fits the description can still be impossible. And a prover knows that an
+ontology is open: that something is an `Agent` does not make it a `Person`
+or an `Organization`, though those are the only kinds of agent that the ontology
+declares. When is a conjecture refuted, and by what?
+
+**Decision.** Write the situation as a state of the ontology, and evaluate it. The
+conjecture is refuted if the state satisfies every axiom and makes the conjecture false. Show
+the state, without what the example does not need.
+
+A state has to [settle the ultimate sortal](../instances-extension.md#37-identity-and-joint-classification)
+of each individual, and a common subtype where its types need one. If only a situation without them
+makes the conjecture false, report it as `undecided` with that reason, and not as `proved`.
+
+**Reason.** A state can be read, corrected, saved and checked again. The word of a prover
+cannot. The evaluation decides what a state means everywhere else, so an answer that
+disagreed with it would be wrong for the author.
+
+An ontology that imports this one can declare another kind of agent. A proof that relied on
+there being none would fail there, though nothing in this ontology changed. A `complete`
+generalization set is how an author says that there are no others, and with
+it the conjecture is proved.
+
+**Consequence.** Every refuted conjecture comes with a test that later checks repeat. The
+report of a missing kind can surprise an author who takes the ontology for closed. It
+points to the declaration that is missing, if one is.
+
+[Proving a conjecture](../logic-exports.md#5-proving-a-conjecture)

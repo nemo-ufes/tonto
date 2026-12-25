@@ -801,7 +801,7 @@
                 "toolReferenceName": "tontoProve",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Prove conjectures",
-                "modelDescription": "Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. Checks first that the axioms do not contradict each other. Then reports each as proved, with the axioms and declarations that the proof uses, as refuted, or as undecided. Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. Reports each as proved, with the axioms and declarations that the proof uses, as refuted, with a state in which it is false, or as undecided. Reports too if the axioms contradict each other, and which types they leave without any possible instance. Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -825,6 +825,10 @@
                                 "type": "string"
                             },
                             "description": "Formulas to prove instead, e.g. all p: Purchase | Customer(p.buyer)."
+                        },
+                        "invariants": {
+                            "type": "boolean",
+                            "description": "Also list each invariant that follows from the others."
                         },
                         "seconds": {
                             "type": "integer",

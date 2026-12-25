@@ -552,12 +552,13 @@ a warning, says so at each check. Use one to find out whether an invariant is
 needed, and not to impose anything. That no state refutes it proves nothing.
 \`tonto prove sales.tonto\`, or \`tonto_prove\`, asks the theorem prover Vampire, if it
 is installed. The answer for each conjecture is \`proved\`, with the axioms that the
-proof uses, \`refuted\` or \`undecided\`. If the axioms contradict each other,
-it says so instead, since anything follows from those.
+proof uses, \`refuted\`, with a state in which it is false, or \`undecided\`. If the axioms
+contradict each other, it says so instead, since anything follows from those.
 
 \`type-always-empty\` warns that the axioms leave a type without any possible
 instance, and names those that do. Correct one of them. The check looks at one
 individual at a time, so its silence is no proof that a type can have instances.
+\`tonto prove\` looks at whole states, and names each type that none can have an instance of.
 
 Define each element at most once. Axioms and states reach only what has a
 name, so name the ends, as in \`(const buyer)\`. In a context, a bare name such

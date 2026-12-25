@@ -9,17 +9,20 @@ import { example, ontology } from './prove.random.js';
 const isInstalled = spawnSync(process.env.VAMPIRE ?? 'vampire', ['--version']).status === 0;
 
 // What is false in a world of one or two things has a counterexample that the prover finds, and none has a proof.
-describe.runIf(isInstalled)('the prover agrees with every small world', () => {
-    test.each([0, 1, 2, 3, 4, 5].map(i => i * 10))('from seed %i', async from => {
-        for (let seed = from; seed < from + 10; seed++) {
+describe.runIf(isInstalled).concurrent('the prover agrees with every small world', () => {
+    test.each([0, 20, 40])('from seed %i', { timeout: 90_000 }, async from => {
+        for (let seed = from; seed < from + 20; seed++) {
             const { axioms, claims } = example(seed), root = mkdtempSync(join(tmpdir(), 'tonto-worlds-'));
             writeFileSync(join(root, 'letters.tonto'), ontology);
             writeFileSync(join(root, 'rules.axioms'), axioms);
-            const { ontologies: [{ claims: found, consistency }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 1 });
+            const { ontologies: [{ claims: found, consistency }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 2 });
             if (consistency !== 'consistent') continue;
             for (const { name, isFalse } of claims) {
-                const { verdict } = found.find(claim => claim.name === name)!;
-                if (verdict !== 'refuted') expect({ seed, name, verdict, isFalse: isFalse(1) || isFalse(2) }).toEqual({ seed, name, verdict, isFalse: false });
+                const { verdict, doubt, state } = found.find(claim => claim.name === name)!;
+                // What the prover describes and what the evaluator makes of it are the same situation.
+                expect({ seed, name, isUnconfirmed: doubt === 'unconfirmed' }).toEqual({ seed, name, isUnconfirmed: false });
+                if (verdict === 'refuted') expect({ seed, name, state }).toEqual({ seed, name, state: expect.stringContaining('expect violation of') });
+                else expect({ seed, name, verdict, isFalse: isFalse(1) || isFalse(2) }).toEqual({ seed, name, verdict, isFalse: false });
             }
         }
     });

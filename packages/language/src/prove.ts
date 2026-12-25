@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { delimiter, join } from 'node:path';
 import type { Cause } from './state/causes.js';
-import type { Problem, Question } from './state/questions.js';
+import type { Claim, Problem, Question, Search, Types } from './state/questions.js';
 
 /** What is known of a claim about an ontology. A refuted one is false in some situation that the axioms admit. */
 export type Verdict = 'proved' | 'refuted' | 'undecided';
@@ -12,12 +12,16 @@ export type Verdict = 'proved' | 'refuted' | 'undecided';
 export type Doubt =
     /** The time ran out. */
     | 'time'
-    /** The time ran out, and the axioms calculate, so nothing could look for a situation in which it is false. */
+    /** The time ran out. The axioms calculate, and no counterexample was found with the few numbers that were tried. */
     | 'calculation'
     /** It has no proof, and no finite situation in which it is false was found. */
     | 'infinite'
-    /** It is false of paths or dates as the problem describes them, which is not all that holds of them. */
-    | 'paths' | 'dates';
+    /** The only counterexample that was found has something for which the ontology declares no kind, or no common subtype. One that imports it could. */
+    | 'kinds'
+    /** The only counterexample that was found needs more days, or more times, than there are between two that the axioms name. */
+    | 'dates'
+    /** A counterexample was found, and an evaluation of it did not agree. */
+    | 'unconfirmed';
 
 export interface Answer {
     readonly verdict: Verdict;
@@ -26,13 +30,25 @@ export interface Answer {
     readonly doubt?: Doubt;
     /** Whether nothing can satisfy the condition of a claim that is proved. */
     readonly isIdle?: boolean;
+    /** A state in which a refuted claim is false, unless a state has no way to say it. */
+    readonly state?: string;
     readonly milliseconds: number;
+}
+
+/** Which types can have instances. */
+export interface Possible {
+    /** The types that can have none, and the types below each of them, which then cannot either. */
+    readonly impossible: readonly { readonly claim: Claim; readonly below: readonly string[]; readonly uses: readonly Cause[] }[];
+    readonly undecided: readonly { readonly claim: Claim; readonly doubt: Doubt }[];
 }
 
 export interface Answers {
     /** Whether the axioms contradict each other, in which case everything follows from them and no claim is examined. */
     readonly consistency: { readonly verdict: 'consistent' | 'contradictory' | 'undecided'; readonly uses: readonly Cause[] };
     readonly answers: ReadonlyMap<Question, Answer>;
+    readonly types?: Possible;
+    /** The invariants that follow from everything else, with what each of them follows from. */
+    readonly redundant?: ReadonlyMap<Claim, readonly Cause[]>;
 }
 
 /** Why nothing can be proved: there is no prover, it cannot read a problem, or the question is none. */
@@ -62,67 +78,214 @@ export function findVampire(environment: NodeJS.ProcessEnv = process.env): strin
 }
 
 /** What one run says: the statements of a proof, that there is a model, or neither. */
-type Outcome = { op: 'proof'; from: readonly string[] } | { op: 'model' } | { op: 'nothing'; isRefused: boolean };
+type Outcome = { op: 'proof'; from: readonly string[] } | { op: 'model'; output: string } | { op: 'nothing' };
+
+const running = new Set<ChildProcess>(), stopAll = () => running.forEach(stop);
+
+/**
+ * Stop a run with every process that it started. The prover has one for each
+ * strategy that it tries, and one that outlives the first would go on forever,
+ * since only the first keeps the time.
+ */
+function stop(child: ChildProcess): void {
+    if (process.platform === 'win32' || child.pid === undefined) { child.kill('SIGKILL'); return; }
+    try {
+        process.kill(-child.pid, 'SIGKILL');
+    } catch {
+        // All of them have ended.
+    }
+}
 
 /** Run the prover on a text that it reads from its input. It stops by itself when its time is up, and `signal` stops it before. */
 function run(program: string, options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<Outcome> {
     return new Promise((resolve, reject) => {
-        const child = spawn(program, [...options, '-t', String(seconds)], { stdio: ['pipe', 'pipe', 'pipe'], signal }), output: Buffer[] = [];
-        const late = setTimeout(() => child.kill(), (seconds + 5) * 1000);
+        if (signal.aborted) { resolve({ op: 'nothing' }); return; }
+        // A group of its own, so that all of it can be stopped.
+        const child = spawn(program, [...options, '-t', `${Math.ceil(seconds * 10)}d`], { stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' }), output: Buffer[] = [];
+        if (!process.listeners('exit').includes(stopAll)) process.on('exit', stopAll);
+        running.add(child);
+        const halt = () => stop(child), late = setTimeout(halt, (seconds + 1) * 1000);
+        signal.addEventListener('abort', halt, { once: true });
+        const ended = () => { clearTimeout(late); running.delete(child); signal.removeEventListener('abort', halt); };
+        child.on('exit', halt);
         for (const stream of [child.stdout, child.stderr]) stream.on('data', (data: Buffer) => output.push(data));
         // It can end before it has read everything.
         child.stdin.on('error', () => {});
         child.stdin.end(text);
         child.on('error', error => {
-            clearTimeout(late);
-            if (signal.aborted) resolve({ op: 'nothing', isRefused: false });
-            else reject(new ProveError(`Vampire could not be started: ${error.message}`));
+            ended();
+            reject(new ProveError(`Vampire could not be started: ${error.message}`));
         });
         child.on('close', () => {
-            clearTimeout(late);
+            ended();
             const said = Buffer.concat(output).toString('utf8'), status = /SZS status (\w+)/.exec(said)?.[1];
             if (status === 'Theorem' || status === 'Unsatisfiable' || status === 'ContradictoryAxioms') {
                 resolve({ op: 'proof', from: [...said.matchAll(/\bfile\('[^']*',\s*'?(\w+)'?\)/g)].map(match => match[1]) });
-            } else if (status === 'CounterSatisfiable' || status === 'Satisfiable') resolve({ op: 'model' });
+            } else if (status === 'CounterSatisfiable' || status === 'Satisfiable') resolve({ op: 'model', output: said });
             else if (!signal.aborted && !status && /parse error|Parser exception|User error/i.test(said)) {
                 reject(new ProveError(`Vampire could not read the problem. It says: ${/.*(?:parse error|User error).*/i.exec(said)?.[0].replace(/^%\s*/, '') ?? 'Parser exception'}`));
-            } else resolve({ op: 'nothing', isRefused: /Inappropriate/.test(said) });
+            } else resolve({ op: 'nothing' });
         });
     });
 }
 
-type Decision = { op: 'proof'; uses: readonly Cause[]; usesGoal: boolean } | { op: 'model' } | { op: 'nothing'; doubt: Doubt };
-
 /**
- * Look for a proof and for a finite model at the same time, since only one of
- * them exists and nothing tells which. A search for a proof seldom ends where there
- * is none, and a model that needs infinitely many things is no situation.
+ * What an evaluator makes of a situation that the prover describes: a state in
+ * which the claim is false, or why it settles nothing. A situation that has no
+ * state still counts if the search for it was exact. `shown` are the types that a state has instances of.
  */
-async function ask(program: string, { text, finite, origins, doubt }: Problem, seconds: number): Promise<Decision> {
-    const stop = new AbortController();
-    const proving = run(program, ['--mode', 'casc', '-p', 'tptp'], text, seconds, stop.signal);
-    const searching = finite === undefined ? Promise.resolve<Outcome>({ op: 'nothing', isRefused: true }) : run(program, ['-sa', 'fmb', '-p', 'off'], finite, seconds, stop.signal);
-    try {
-        const settled = (isProof: boolean) => (outcome: Outcome) => outcome.op === (isProof ? 'proof' : 'model') ? outcome : new Promise<never>(() => {});
-        const first = await Promise.race([proving.then(settled(true)), searching.then(settled(false)), Promise.all([proving, searching])]);
-        const [proof, model] = Array.isArray(first) ? first : first.op === 'proof' ? [first, undefined] : [undefined, first];
-        if (proof?.op === 'proof') {
-            const uses = [...new Set(proof.from)].flatMap(name => origins.get(name) ?? []);
-            return { op: 'proof', uses, usesGoal: !proof.from.length || proof.from.includes('goal') };
+export type Examine = (output: string, search: Search, claim?: Claim) => Promise<{ readonly state?: string; readonly shown?: ReadonlySet<string>; readonly doubt?: undefined } | { readonly doubt: Doubt }>;
+
+type Decision = { op: 'proof'; from: readonly string[]; uses: readonly Cause[]; usesGoal: boolean } | { op: 'model'; state?: string } | { op: 'nothing'; doubt: Doubt };
+
+const PROOF = ['--mode', 'casc', '-p', 'tptp'],
+    // Without the last option it leaves out what defines something that nothing else mentions, and to print the
+    // model it then works that out from every combination of values, which can take longer than any search.
+    MODEL = ['-sa', 'fmb', '-fmbes', 'contour', '-p', 'on', '-updr', 'off'];
+
+/** Asks a prover about the problems of one ontology. */
+class Prover {
+    /** The types of which some state has an instance. */
+    readonly shown = new Set<string>();
+    /** What a proof rests on that has no use for the question, and would prove its opposite as well. */
+    contradiction?: readonly Cause[];
+    private busy = 0;
+    private readonly waiting: (() => void)[] = [];
+
+    constructor(private readonly program: string, private readonly seconds: number, private readonly parallel: number, private readonly examine: Examine) {}
+
+    /** Not more than a few at a time. Each takes two processes. */
+    private async inTurn<T>(work: () => Promise<T>): Promise<T> {
+        if (this.busy >= this.parallel) await new Promise<void>(resolve => this.waiting.push(resolve));
+        else this.busy++;
+        try {
+            return await work();
+        } finally {
+            const next = this.waiting.shift();
+            if (next) next(); else this.busy--;
         }
-        if (model?.op === 'model') return doubt ? { op: 'nothing', doubt } : { op: 'model' };
-        return { op: 'nothing', doubt: proof?.op === 'model' ? 'infinite' : model?.op === 'nothing' && model.isRefused ? 'calculation' : 'time' };
-    } finally {
-        stop.abort();
-        // Neither is left behind, whichever ended the wait.
-        await Promise.allSettled([proving, searching]);
+    }
+
+    /**
+     * Look for a proof and for a finite model at the same time, since only one of
+     * them exists and nothing tells which. A search for a proof seldom ends where there
+     * is none, and a model that needs infinitely many things is no situation.
+     */
+    ask(problem: Problem, claim?: Claim, most = this.seconds, end = Infinity): Promise<Decision> {
+        return this.inTurn(async () => {
+            const start = performance.now(), until = Math.min(start + most * 1000, end), seconds = (until - start) / 1000;
+            if (seconds < 0.1) return { op: 'nothing', doubt: 'time' };
+            const { text, origins, searches } = problem, stop = new AbortController();
+            const proving = run(this.program, PROOF, text, seconds, stop.signal);
+            const examining = (async (): Promise<{ state?: string; doubt?: Doubt } | undefined> => {
+                let last: { state?: string; doubt?: Doubt } | undefined;
+                for (const search of searches) {
+                    const left = (until - performance.now()) / 1000, outcome = left > 0 ? await run(this.program, MODEL, search.text, left * search.share, stop.signal) : undefined;
+                    if (outcome?.op !== 'model') continue;
+                    // That something is possible needs no example, unless the search could be wrong about it.
+                    const found = search.isExact && (!claim || claim.types) ? {} : await this.examine(outcome.output, search, claim);
+                    if (found.doubt) { last ??= found; continue; }
+                    last = found;
+                    found.shown?.forEach(type => this.shown.add(type));
+                    break;
+                }
+                return last;
+            })();
+            try {
+                const never = new Promise<never>(() => {});
+                const first = await Promise.race([
+                    proving.then(outcome => outcome.op === 'proof' ? outcome : never),
+                    examining.then(found => found && !found.doubt ? { op: 'model' as const, state: found.state } : never),
+                    Promise.all([proving, examining])
+                ]);
+                if (!Array.isArray(first)) {
+                    if (first.op === 'model') return first;
+                    const uses = [...new Set(first.from)].flatMap(name => origins.get(name) ?? []);
+                    return { op: 'proof', from: first.from, uses, usesGoal: !first.from.length || first.from.includes('goal') };
+                }
+                const [proof, found] = first;
+                return { op: 'nothing', doubt: found?.doubt ?? (searches[0].doubt === 'calculation' ? 'calculation' : proof.op === 'model' ? 'infinite' : 'time') };
+            } finally {
+                stop.abort();
+                // Neither is left behind, whichever ended the wait.
+                await Promise.allSettled([proving, examining]);
+            }
+        });
+    }
+
+    /** What a goal follows from, if it has a proof. Why it has none is of no interest. */
+    follows({ text, origins, searches: [search] }: Problem, seconds: number): Promise<readonly Cause[] | undefined> {
+        return this.inTurn(async () => {
+            const stop = new AbortController(), proving = run(this.program, PROOF, text, seconds, stop.signal);
+            const searching = search.isExact ? run(this.program, MODEL, search.text, seconds, stop.signal) : new Promise<never>(() => {});
+            const first = await Promise.race([proving, searching.then(outcome => outcome.op === 'model' ? outcome : proving)]);
+            stop.abort();
+            await Promise.allSettled(search.isExact ? [proving, searching] : [proving]);
+            return first.op === 'proof' ? [...new Set(first.from)].flatMap(name => origins.get(name) ?? []) : undefined;
+        });
+    }
+
+    async possible({ claims, lineageOf, together }: Types): Promise<Possible> {
+        // All of these questions together have the time of one conjecture.
+        const known = new Set<string>(), impossible = new Map<string, readonly Cause[]>(), undecided: { claim: Claim; doubt: Doubt }[] = [], until = performance.now() + this.seconds * 1000;
+        const claimOf = new Map(claims.map(claim => [claim.name, claim])), isBelow = (type: string) => [...lineageOf(type)].some(t => t !== type && impossible.has(t));
+        const isOpen = ({ name }: Claim) => !known.has(name) && !impossible.has(name) && !isBelow(name);
+
+        /** Find out about a few types with one situation, or else about each of them. */
+        const settle = async (types: string[]): Promise<void> => {
+            while (types.length) {
+                const found = await this.ask(together(types), { ...claimOf.get(types[0])!, types }, 3, until), [first, ...others] = types;
+                if (found.op === 'model') {
+                    // What is possible for a type is so for every type above it.
+                    for (const type of types) for (const one of lineageOf(type)) known.add(one);
+                    return;
+                }
+                const to = found.op === 'proof' ? types.filter((_, i) => found.from.includes(`some_${i}`)) : [];
+                if (found.op === 'proof' && to.length < 2) {
+                    if (!to.length) { this.contradiction = found.uses; return; }
+                    impossible.set(to[0], found.uses);
+                    types = types.filter(type => type !== to[0]);
+                    continue;
+                }
+                if (!others.length) {
+                    if (found.op === 'nothing') undecided.push({ claim: claimOf.get(first)!, doubt: found.doubt });
+                    return;
+                }
+                // Some of them exclude each other, or there are too many at a time.
+                const apart = to.length ? [to[0]] : types.slice(types.length >> 1);
+                await settle(apart);
+                types = types.filter(type => !apart.includes(type));
+            }
+        };
+
+        const lowest = claims.filter(({ name }) => !claims.some(other => other.name !== name && lineageOf(other.name).has(name))).map(c => c.name);
+        await Promise.all(Array.from({ length: Math.ceil(lowest.length / GROUP) }, (_, i) => settle(lowest.slice(i * GROUP, (i + 1) * GROUP))));
+        // The most general first, since nothing below an impossible type needs to be asked about.
+        const asked = new Set(undecided.map(u => u.claim)), rest = () => claims.filter(claim => isOpen(claim) && !asked.has(claim)).slice(0, this.parallel);
+        for (let next = rest(); next.length; next = rest()) await Promise.all(next.map(claim => { asked.add(claim); return settle([claim.name]); }));
+        const highest = claims.filter(c => impossible.has(c.name) && !isBelow(c.name)).sort((a, b) => a.at.source.localeCompare(b.at.source) || a.at.line - b.at.line || a.at.column - b.at.column);
+        return {
+            impossible: highest.map(claim => ({ claim, uses: distinct(impossible.get(claim.name)!), below: claims.map(c => c.name).filter(name => name !== claim.name && lineageOf(name).has(claim.name)) })),
+            undecided: undecided.filter(({ claim }) => !known.has(claim.name) && !isBelow(claim.name))
+        };
     }
 }
+
+/** How many types one situation should have an instance of. With more, it is harder to find than several smaller ones. */
+const GROUP = 8;
 
 /** What a proof rests on, each once, and what an author wrote as an axiom first. */
 function distinct(uses: readonly Cause[]): Cause[] {
     const found = new Map(uses.filter(u => u.label).map(u => [`${u.label} ${u.at?.source} ${u.at?.line}`, u]));
     return [...found.values()].sort((a, b) => Number(!!b.form) - Number(!!a.form) || (a.at?.source ?? '').localeCompare(b.at?.source ?? '') || (a.at?.line ?? 0) - (b.at?.line ?? 0));
+}
+
+/** What to find out about the axioms of one ontology. */
+export interface Plan {
+    readonly consistency: Problem;
+    readonly questions: readonly Question[];
+    readonly types?: Types;
+    readonly invariants?: readonly { readonly claim: Claim; readonly problems: readonly Problem[] }[];
 }
 
 export interface ProveOptions {
@@ -131,29 +294,37 @@ export interface ProveOptions {
     readonly seconds: number;
     /** Whether some state is known to satisfy the axioms. */
     readonly isConsistent: boolean;
+    readonly examine: Examine;
     /** How many claims are examined at a time. Each takes two processes. */
     readonly parallel?: number;
 }
 
 /** Decide each question as far as the prover can. */
-export async function prove(consistency: Problem, questions: readonly Question[], { program, seconds, isConsistent, parallel }: ProveOptions): Promise<Answers> {
+export async function prove({ consistency, questions, types, invariants }: Plan, { program, seconds, isConsistent, examine, parallel }: ProveOptions): Promise<Answers> {
     const contradictory = (uses: readonly Cause[]): Answers => ({ consistency: { verdict: 'contradictory', uses: distinct(uses) }, answers: new Map() });
-    const first = isConsistent ? undefined : await ask(program, consistency, seconds);
-    if (first?.op === 'proof') return contradictory(first.uses);
-    const answers = new Map<Question, Answer>(), left = [...questions];
-    let contradiction: readonly Cause[] | undefined;
-    const work = async () => {
-        for (let question = left.shift(); question && !contradiction; question = left.shift()) {
-            const start = performance.now(), found = await ask(program, question.problem, seconds);
-            // A proof that has no use for the claim would prove its opposite as well.
-            if (found.op === 'proof' && !found.usesGoal && first) { contradiction = found.uses; return; }
-            const isIdle = found.op === 'proof' && question.idle && (await ask(program, question.idle, Math.min(seconds, 2))).op === 'proof', milliseconds = Math.round(performance.now() - start);
-            answers.set(question, found.op === 'proof' ? { verdict: 'proved', uses: distinct(found.uses), ...isIdle && { isIdle }, milliseconds }
-                : found.op === 'model' ? { verdict: 'refuted', uses: [], milliseconds } : { verdict: 'undecided', uses: [], doubt: found.doubt, milliseconds });
-        }
-    };
     // Half of the processors are left for whatever else the computer does.
-    await Promise.all(Array.from({ length: Math.min(questions.length, parallel ?? Math.max(1, Math.min(4, availableParallelism() >> 2))) }, work));
-    if (contradiction) return contradictory(contradiction);
-    return { consistency: { verdict: !first || first.op === 'model' ? 'consistent' : 'undecided', uses: [] }, answers };
+    const prover = new Prover(program, seconds, parallel ?? Math.max(1, Math.min(4, availableParallelism() >> 2)), examine);
+    const first = isConsistent ? undefined : await prover.ask(consistency);
+    if (first?.op === 'proof') return contradictory(first.uses);
+    const answers = new Map<Question, Answer>(), redundant = new Map<Claim, readonly Cause[]>();
+    let possible: Possible | undefined;
+    await Promise.all([
+        ...questions.map(async question => {
+            const start = performance.now(), found = await prover.ask(question.problem, question);
+            if (found.op === 'proof' && !found.usesGoal && first) { prover.contradiction = found.uses; return; }
+            const isIdle = found.op === 'proof' && question.idle && !!await prover.follows(question.idle, Math.min(seconds, 2)), milliseconds = Math.round(performance.now() - start);
+            answers.set(question, found.op === 'proof' ? { verdict: 'proved', uses: distinct(found.uses), ...isIdle && { isIdle }, milliseconds }
+                : found.op === 'model' ? { verdict: 'refuted', uses: [], ...found.state !== undefined && { state: found.state }, milliseconds } : { verdict: 'undecided', uses: [], doubt: found.doubt, milliseconds });
+        }),
+        ...types ? [prover.possible(types).then(found => { possible = found; })] : [],
+        ...(invariants ?? []).map(async ({ claim, problems }) => {
+            const found = await Promise.all(problems.map(problem => prover.follows(problem, Math.min(seconds, 5))));
+            if (found.every(uses => uses)) redundant.set(claim, distinct(found.flatMap(uses => uses!)));
+        })
+    ]);
+    if (prover.contradiction && first) return contradictory(prover.contradiction);
+    // A counterexample to something else can be the first state that shows one.
+    if (possible) possible = { ...possible, undecided: possible.undecided.filter(({ claim }) => !prover.shown.has(claim.name)) };
+    return { consistency: { verdict: !first || first.op === 'model' ? 'consistent' : 'undecided', uses: [] }, answers, ...possible && { types: possible },
+        ...invariants && { redundant: new Map(invariants.flatMap(({ claim }) => redundant.has(claim) ? [[claim, redundant.get(claim)!]] : [])) } };
 }

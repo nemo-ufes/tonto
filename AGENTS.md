@@ -223,13 +223,17 @@ no prover has checked.
 This asks the theorem prover Vampire, a separate program (`brew install
 vampire`). It first establishes that the axioms do not contradict each other,
 since anything follows from those that do. Then each conjecture is `proved`,
-with the axioms that the proof uses, `refuted`, or `undecided`, with the reason. An
-undecided one is neither: say so, and do not take it for proved
-(docs/logic-exports.md, section 5).
+with the axioms that the proof uses, `refuted`, with a state in which it is
+false, or `undecided`, with the reason. An undecided one is neither: say so, and
+do not take it for proved (docs/logic-exports.md, section 5). A state that refutes a
+conjecture is worth saving beside the axioms if the conjecture was wrong. It also
+names each type that no state can have an instance of, and with `--invariants`
+each invariant that follows from the others.
 
 A type that the axioms leave without any possible instance is reported as
 `type-always-empty`, with the axioms and declarations that exclude them. The
-check looks at one individual at a time, so its silence proves nothing.
+check looks at one individual at a time, so its silence proves nothing. `tonto
+prove` looks at whole states.
 
 `tonto datalog sales.tonto --write` exports an ontology with its axioms as a
 Soufflé program, `sales.dl`, and `tonto datalog monday.state` one that has the

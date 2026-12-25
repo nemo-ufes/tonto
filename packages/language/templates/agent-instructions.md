@@ -91,11 +91,13 @@ An `invariant` says what must hold. A `conjecture` says what you believe to foll
 from the axioms, and constrains nothing. A check reports a state that refutes one.
 It proves none, so never describe a conjecture as proved because the check is
 silent. `tonto prove <ontology-file>` asks the theorem prover Vampire, and answers
-`proved`, `refuted` or `undecided` for each, or that the axioms contradict each
-other. Report an undecided one as such. If Vampire is not installed, tell the user
-what it is for, and install it only if they agree. To see a counterexample, write a
-state that shows it, or use `tonto alloy <ontology-file>`, which prints the axioms
-for the Alloy Analyzer. Read what it says was not translated before you rely on a
+`proved`, `refuted`, with a state in which it is false, or `undecided` for each, or
+that the axioms contradict each other. Report an undecided one as such. It also names
+the types that the axioms leave without any possible instance. Show the user the
+state that refutes a conjecture, and ask whether such a state should be possible. If
+Vampire is not installed, tell the user what it is for, and install it only if they
+agree. `tonto alloy <ontology-file>` prints the axioms for the Alloy Analyzer, which
+looks for situations too. Read what it says was not translated before you rely on a
 result. Ask the user before you add an exported file to the workspace.
 
 ### Imports and exports

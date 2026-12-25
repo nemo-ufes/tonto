@@ -45,7 +45,8 @@ import { problemsFor, readSelections, rootOf, selectionFor, type AxiomSelections
 import type { AxiomDocument } from './state/evaluate.js';
 import type { StateDiagnostic } from './state/syntax.js';
 import type { Cause } from './state/causes.js';
-import { claimsOf, consistencyOf, questionOf, type Claim } from './state/questions.js';
+import { claimsOf, consistencyOf, invariantsOf, questionOf, typesOf, type Claim } from './state/questions.js';
+import { Examination } from './examination.js';
 import { findVampire, prove, ProveError, type Doubt, type Verdict } from './prove.js';
 import { TRANSLATIONS, type TranslationName } from './translations.js';
 import { replaceModelFiles, writeWorkspaceFiles } from './exports.js';
@@ -89,8 +90,24 @@ export interface ProvedClaim {
     doubt?: Doubt;
     /** Whether nothing can satisfy its condition, so that it is true without saying anything. */
     isIdle?: boolean;
+    /** A state in which it is false, as the text of a .state file. */
+    state?: string;
     milliseconds: number;
 }
+
+/** A type that the axioms leave without any possible instance. */
+export interface ImpossibleType {
+    type: string;
+    file: string;
+    line: number;
+    column: number;
+    uses: ProofStep[];
+    /** The types that specialize it, which can have none either. */
+    below: string[];
+}
+
+/** An invariant that says nothing that does not follow from everything else. */
+export interface RedundantInvariant { name: string; file: string; line: number; column: number; uses: ProofStep[] }
 
 export interface ProofReport { ontologies: ProvedOntology[]; diagnostics: Reported[] }
 
@@ -102,6 +119,10 @@ export interface ProvedOntology {
     consistency: 'consistent' | 'contradictory' | 'undecided';
     contradiction: ProofStep[];
     claims: ProvedClaim[];
+    /** The types that can have no instances, and those of which that is not known. Absent if only some claims were asked about. */
+    types?: { impossible: ImpossibleType[]; undecided: string[] };
+    /** The invariants that follow from everything else, if they were asked about. */
+    redundant?: RedundantInvariant[];
 }
 
 export interface ProveRequest {
@@ -111,6 +132,8 @@ export interface ProveRequest {
     queries?: readonly string[];
     /** Only the conjectures with these names. Without any, all of them, or none if there are queries. */
     conjectures?: readonly string[];
+    /** Whether to look for invariants that follow from everything else as well. */
+    invariants?: boolean;
     /** How long to look at each. */
     seconds?: number;
 }
@@ -978,22 +1001,28 @@ export class TontoSession {
         if (diagnostics.length) return { ontologies: [], diagnostics: sorted(diagnostics) };
         const ontologies: ProvedOntology[] = [];
         // A prover needs nothing but the text of its problems, so other requests go on meanwhile.
-        for (const { ontology, file, fileOf, consistency: problem, questions, isConsistent } of posed) {
+        for (const { ontology, file, fileOf, plan, isConsistent, examination } of posed) {
             const steps = (uses: readonly Cause[]): ProofStep[] => uses.map(({ label, at }) => ({ label: label!, ...at && { file: fileOf(at.source), line: at.line, column: at.column } }));
-            const { consistency, answers } = await prove(problem, questions, { program, seconds, isConsistent });
+            const place = ({ name, at }: Claim) => ({ name, file: fileOf(at.source), line: at.line, column: at.column });
+            const { consistency, answers, types, redundant } = await prove(plan, { program, seconds, isConsistent, examine: (output, problem, claim) => this.oneAtATime(() => examination.of(output, problem, claim)) });
             ontologies.push({
                 ontology, file, consistency: consistency.verdict, contradiction: steps(consistency.uses),
-                claims: questions.flatMap(question => {
-                    const { name, at } = question, answer = answers.get(question);
-                    return answer ? [{ name, file: fileOf(at.source), line: at.line, column: at.column, ...answer, uses: steps(answer.uses) }] : [];
-                })
+                claims: plan.questions.flatMap(question => {
+                    const answer = answers.get(question);
+                    return answer ? [{ ...place(question), ...answer, uses: steps(answer.uses) }] : [];
+                }),
+                ...types && { types: {
+                    impossible: types.impossible.map(({ claim, uses, below }) => { const { name: type, ...at } = place(claim); return { type, ...at, uses: steps(uses), below: [...below] }; }),
+                    undecided: types.undecided.map(({ claim }) => claim.name)
+                } },
+                ...redundant && { redundant: [...redundant].map(([claim, uses]) => ({ ...place(claim), uses: steps(uses) })) }
             });
         }
         return { ontologies, diagnostics: [] };
     }
 
     /** What to ask about each ontology, or the errors that make its axioms unreadable. */
-    private async questions(paths: readonly string[], { axioms, queries = [], conjectures }: ProveRequest) {
+    private async questions(paths: readonly string[], { axioms, queries = [], conjectures, invariants }: ProveRequest) {
         await this.open();
         const { shared } = this.services, workspace = publicationWorkspace(shared), uriOf = (path: string) => URI.file(this.spelled(canonicalPath(path))).toString();
         const isAxioms = (path: string) => path.endsWith('.axioms'), models = paths.filter(path => !isAxioms(path)), wanted = new Set(models.length ? this.collect([...models]) : []);
@@ -1015,13 +1044,13 @@ export class TontoSession {
             else fail((await checkStandaloneDocuments(shared, [source], selections, readSource)).findings);
         }
 
-        const theories: { subject: typeof subjects[number]; theory: Theory; isConsistent: boolean }[] = [];
+        const theories: { subject: typeof subjects[number]; theory: Theory; isConsistent: boolean; examination: Examination }[] = [];
         for (const subject of subjects) {
             const { root, name } = subject, texts = subject.axioms.map(source => ({ source, text: readSource(source) }));
             await shared.workspace.DocumentBuilder.build(workspace.selected([root]).documents, { validation: true });
             const { theory, findings } = await theoryOf(shared, root, texts, queries);
             fail(findings);
-            if (theory) theories.push({ subject, theory, isConsistent: await admitsNothing(shared, root, name, texts) });
+            if (theory) theories.push({ subject, theory, isConsistent: await admitsNothing(shared, root, name, texts), examination: new Examination(shared, theory, root.uri.toString(), texts) });
         }
         if (diagnostics.length) return { posed: [], diagnostics };
 
@@ -1033,10 +1062,15 @@ export class TontoSession {
         const isAsked = (claim: Claim) => claim.isQuery || (conjectures ? conjectures.some(name => isNamed(claim, name)) : !queries.length);
         return {
             diagnostics,
-            posed: theories.map(({ subject: { root, name, only }, theory, isConsistent }) => {
+            posed: theories.map(({ subject: { root, name, only }, theory, isConsistent, examination }) => {
                 const fileOf = (source: string) => pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source);
-                return { ontology: name, file: pathOf(root.uri.toString()), fileOf, isConsistent, consistency: consistencyOf(theory),
-                    questions: claimsOf(theory).filter(claim => isAsked(claim) && (!only || claim.isQuery || fileOf(claim.at.source) === pathOf(only))).map(claim => questionOf(theory, claim)) };
+                const isHere = (at: { source: string }) => only ? fileOf(at.source) === pathOf(only) : !theory.documents.get(at.source)?.imported;
+                return { ontology: name, file: pathOf(root.uri.toString()), fileOf, isConsistent, examination, plan: {
+                    consistency: consistencyOf(theory),
+                    questions: claimsOf(theory).filter(claim => isAsked(claim) && (claim.isQuery || isHere(claim.at))).map(claim => questionOf(theory, claim)),
+                    ...!conjectures && !queries.length && { types: typesOf(theory) },
+                    ...invariants && { invariants: invariantsOf(theory, isHere) }
+                } };
             })
         };
     }

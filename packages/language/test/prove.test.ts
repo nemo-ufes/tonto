@@ -72,11 +72,33 @@ afterEach(() => { vi.unstubAllEnvs(); });
 
 describe.runIf(isInstalled)('the prover', () => {
     test('proves what follows and refutes what does not', async () => {
-        const root = folder(shop), report = `The axioms of shop are consistent.
+        const root = folder(shop), report = `The axioms of shop are consistent, and every type can have instances.
 rules.axioms:4:1  proved  grown
     From the invariant adult (line 3).
 rules.axioms:5:1  refuted  onePurchase
-    The axioms admit a situation in which it is false.
+    The axioms admit a state in which it is false:
+        state OnePurchaseFails of shop {
+            individual customer1 instanceOf Person {
+                age = 18
+                spent = 18
+            }
+            individual product1 instanceOf Product {
+                price = 18
+            }
+            individual purchase1 instanceOf Purchase {
+                buyer = customer1
+                product = product1
+                copies = 18
+                total = 18
+            }
+            individual purchase2 instanceOf Purchase {
+                buyer = customer1
+                product = product1
+                copies = 18
+                total = 18
+            }
+            expect violation of onePurchase
+        }
 1 proved, 1 refuted`;
         const at = (file: string) => join(root, file);
         vi.spyOn(process, 'cwd').mockReturnValue(root);
@@ -89,9 +111,13 @@ rules.axioms:5:1  refuted  onePurchase
             expect(JSON.parse((await tonto('prove', at('shop.tonto'), '--json')).out)).toMatchObject({
                 diagnostics: [], ontologies: [{ ontology: 'shop', file: at('shop.tonto'), consistency: 'consistent', contradiction: [], claims: [
                     { name: 'grown', file: at('rules.axioms'), line: 4, column: 1, verdict: 'proved', uses: [{ label: 'the invariant adult', file: at('rules.axioms'), line: 3 }] },
-                    { name: 'onePurchase', verdict: 'refuted', uses: [] }
-                ] }]
+                    { name: 'onePurchase', verdict: 'refuted', uses: [], state: expect.stringContaining('state OnePurchaseFails of shop {') }
+                ], types: { impossible: [], undecided: [] } }]
             });
+            // A query is about itself, and not about the ontology.
+            const query = await tonto('prove', at('shop.tonto'), '--query=all c: Customer | c.age > 18');
+            expect(query).toMatchObject({ code: 1, out: expect.stringMatching(/^The axioms of shop are consistent\.\nquery 1 {2}refuted {2}all c: Customer \| c\.age > 18\n[^\n]*\n {8}\/\/ False here: all c: Customer \| c\.age > 18\n {8}state Counterexample of shop \{/) });
+            expect(query.out).not.toContain('expect');
         } finally {
             vi.mocked(process.cwd).mockRestore();
         }
@@ -137,11 +163,136 @@ conjecture impossible: all p: Person | p.age > 3 and p.age < 2 implies some p.pa
 conjecture calculated: all p: Person | p.weight * 2 = p.weight + p.weight
 conjecture lighter: all p: Person | p.weight + 1 < p.age` }, [], 1)).toEqual({
             grandparents: ['the invariant older', 'the multiplicity [1] of Person.age'],
-            adjacent: 'dates',
+            adjacent: [],
             impossible: ['the multiplicity [1] of Person.age', 'idle'],
             calculated: ['the multiplicity [1] of Person.weight'],
-            lighter: 'calculation'
+            lighter: 'refuted'
         });
+    });
+
+    test('names the types that no state can have an instance of, and why', async () => {
+        const root = folder({
+            'club.tonto': `ontology club axioms rules
+kind Person { age: number }
+subkind Child specializes Person
+role Member specializes Person
+subkind Guest specializes Person
+relator Membership {
+    @mediation [1..*] -- [1] (const member) Member
+    @mediation [*] -- [1..*] (const sponsors) Person
+}`,
+            'rules.axioms': `axioms rules of club
+context Child { invariant young: age < 12 }
+context Member { invariant grown: age >= 18 }
+context Membership { invariant forChildren: Child(member) }
+context Guest { invariant modest: age * 2 < 100 }`
+        });
+        const { code, out } = await tonto('prove', root, '--time=5');
+        expect(code).toBe(1);
+        expect(out.replaceAll(`${relative(process.cwd(), root)}/`, '').replaceAll(`${root}/`, '')).toBe(`The axioms of club are consistent, but no state can have an instance of Member or Membership.
+club.tonto:4:6  impossible  Member
+    From the invariant young (rules.axioms:2), the invariant grown (rules.axioms:3), the invariant forChildren (rules.axioms:4), the multiplicity [1] of Person.age (line 2) and the multiplicity [1..*] at the Membership end of Membership.member (line 7).
+club.tonto:6:9  impossible  Membership
+    From the invariant young (rules.axioms:2), the invariant grown (rules.axioms:3), the invariant forChildren (rules.axioms:4) and the multiplicity [1] of Person.age (line 2).
+2 impossible types
+`);
+        const { ontologies: [{ types }] } = await new TontoSession({ workspace: root }).prove([root], { conjectures: [] });
+        expect(types).toBeUndefined();
+    });
+
+    test('says once that whatever specializes an impossible type is impossible too', async () => {
+        const root = folder({
+            'zoo.tonto': 'ontology zoo axioms rules\nkind Animal { legs: number }\nsubkind Bird specializes Animal\nsubkind Penguin specializes Bird\nsubkind Snake specializes Animal',
+            'rules.axioms': 'axioms rules of zoo\ninvariant two: all b: Bird | b.legs = 2\ninvariant four: all a: Animal | not Snake(a) implies a.legs = 4\ninvariant apart: no b: Bird | Snake(b)'
+        });
+        const { ontologies: [{ types }] } = await new TontoSession({ workspace: root }).prove([root]);
+        expect(types).toMatchObject({ impossible: [{ type: 'Bird', line: 3, below: ['Penguin'] }], undecided: [] });
+        expect((await tonto('prove', root)).out).toContain('\n    The same holds for what specializes it: Penguin.\n');
+    });
+
+    test('lists an invariant that says nothing new if it is asked to', async () => {
+        const root = folder({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ninvariant buyersAreAdults: all p: Purchase | p.buyer.age >= 18\ninvariant several: all p: Purchase | p.copies > 0` });
+        const { ontologies: [{ redundant }] } = await new TontoSession({ workspace: root }).prove([root], { invariants: true });
+        // Each of the first two follows from the other, since every customer has bought something.
+        expect(redundant!.map(({ name, uses }) => [name, uses.map(u => u.label)])).toEqual([
+            ['adult', expect.arrayContaining(['the invariant buyersAreAdults'])], ['buyersAreAdults', expect.arrayContaining(['the invariant adult'])]]);
+        expect((await tonto('prove', root)).out).not.toContain('redundant');
+        expect((await tonto('prove', root, '--invariants')).out).toMatch(/rules\.axioms:6:1 {2}redundant {2}buyersAreAdults\n {4}From the invariant adult \(line 3\)[^\n]*\n1 proved, 1 refuted, 2 redundant\n$/);
+        expect((await runTool('tonto_prove', { paths: ['.'], invariants: true, conjectures: ['grown'] }, host(folder(shop)))).text).toMatch(/\nNo invariant is known to follow from the others\.\n1 proved$/);
+    });
+
+    test('follows paths of any length', async () => {
+        const family = {
+            'family.tonto': `ontology family axioms rules
+kind Person { age: number }
+subkind Royal specializes Person
+relation Person [*] -- isChildOf -- [0..2] (parents) Person
+category Component of functional-complexes { owner: string }
+@componenthood relation Component (whole) [0..1] <>-- hasPart -- [*] (parts) Component`,
+            'rules.axioms': `axioms rules of family
+context Person {
+    invariant older: all p in parents | p.age > age
+    invariant bloodline: Royal(self) implies parents subsets Royal.instances
+}
+context Component { invariant sameOwner: all p in parts | p.owner = owner }
+conjecture ancestorsOlder: all p: Person, a in p.parents+ | a.age > p.age
+conjecture ownAncestor: no p: Person | p in p.parents+
+conjecture royalAncestors: all p: Royal | p.parents+ subsets Royal.instances
+conjecture deepOwner: all c: Component, p in c.parts+ | p.owner = c.owner
+conjecture upward: all c: Component, w in c.whole+ | w.owner = c.owner
+conjecture younger: all p: Person, a in p.parents+ | a.age < p.age
+conjecture childless: all r: Royal, p: Person | r in p.parents+ implies Royal(p)`
+        };
+        const age = 'the multiplicity [1] of Person.age', owner = 'the multiplicity [1] of Component.owner';
+        expect(await verdicts(family)).toEqual({
+            ancestorsOlder: ['the invariant older', age], ownAncestor: ['the invariant older', age], royalAncestors: ['the invariant bloodline'],
+            deepOwner: ['the invariant sameOwner', owner], upward: ['the invariant sameOwner', owner], younger: 'refuted', childless: 'refuted'
+        });
+    });
+
+    test('has every individual of a counterexample be of a kind, and says so where the ontology has none', async () => {
+        const root = folder({
+            'parties.tonto': `ontology parties axioms rules
+category Agent of functional-complexes
+kind Person specializes Agent
+kind Organization specializes Agent
+category Insurable of functional-complexes
+subkind InsuredPerson specializes Person, Insurable
+kind Car`,
+            'rules.axioms': `axioms rules of parties
+conjecture people: all a: Agent | Person(a)
+conjecture agents: all a: Agent | Person(a) or Organization(a)
+conjecture insured: all p: Person | Insurable(p) implies InsuredPerson(p)
+conjecture cars: no c: Car | Insurable(c)`
+        });
+        const { ontologies: [{ claims, types }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 2 });
+        expect(claims.map(({ name, verdict, doubt }) => [name, doubt ?? verdict])).toEqual([['people', 'refuted'], ['agents', 'kinds'], ['insured', 'kinds'], ['cars', 'kinds']]);
+        expect(claims[0].state).toContain('individual organization1 instanceOf Organization\n');
+        expect(types).toEqual({ impossible: [], undecided: [] });
+    });
+
+    test('calculates in a counterexample, with numbers that fit', async () => {
+        const root = folder({ ...shop, 'rules.axioms': `axioms rules of shop
+Customer iff some purchases
+context Purchase {
+    total = copies * product.price
+    invariant several: copies >= 1
+    invariant discounted: some paid implies paid = total * 0.9
+}
+conjecture notBelowPrice: all p: Purchase | p.total >= p.product.price
+conjecture cheap: all p: Purchase | p.total < 10
+conjecture noLoss: all p: Purchase | some p.paid implies p.paid >= p.product.price` });
+        const session = new TontoSession({ workspace: root }), { ontologies: [{ claims }] } = await session.prove([root]);
+        const at = (text: string, name: string) => Number(new RegExp(`${name} = (-?[\\d.]+)`).exec(text)![1]);
+        const [below, dear, loss] = claims.map(({ state }) => state!);
+        expect(at(below, 'copies') * at(below, 'price')).toBeLessThan(at(below, 'price'));
+        expect(at(dear, 'copies') * at(dear, 'price')).toBeGreaterThanOrEqual(10);
+        expect(at(loss, 'paid')).toBeCloseTo(at(loss, 'copies') * at(loss, 'price') * 0.9);
+        // What the prover calls a counterexample is one for the evaluator too, which the state expects.
+        for (const { name, state } of claims) {
+            const { diagnostics, tested } = await session.evaluateState({ source: state!, queries: [] });
+            expect({ name, tested, messages: diagnostics.map(d => d.message) }).toEqual({ name, tested: 1, messages: [] });
+        }
     });
 
     test('leaves a total out of the search for a counterexample if nothing else mentions it', async () => {
@@ -153,7 +304,7 @@ ${more}` });
         // Where something depends on it, a situation without it would be no evidence.
         expect(await verdicts(totals('invariant modest: all c: Customer | c.spent < 3'), [], 1)).toEqual({ grown: ['the invariant adult'], onePurchase: 'calculation' });
         // A divisor that may be zero leaves the attribute without a value.
-        expect(await verdicts({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ncontext Purchase { paid = 1 / copies }` }, [], 1)).toMatchObject({ onePurchase: 'calculation' });
+        expect(await verdicts({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ncontext Purchase { paid = 1 / copies }` }, [], 3)).toMatchObject({ onePurchase: 'refuted' });
     });
 });
 
@@ -198,6 +349,29 @@ describe.skipIf(process.platform === 'win32')('an answer', () => {
         expect(await ask({ conjectures: ['onePurchase'] })).toEqual([['onePurchase', 'undecided', 'time']]);
     });
 
+    test('that is a model without a state that shows it settles nothing', async () => {
+        const model = (person: string) => `echo "% SZS status CounterSatisfiable for problem
+% SZS output start FiniteModel for problem
+tff(declare_thing1,type,fmb_thing_1:thing).
+tff(predicate_person,axiom,
+           ${person}person(fmb_thing_1)
+).
+% SZS output end FiniteModel for problem"`;
+        const files = { 'people.tonto': 'ontology people axioms rules\nkind Person', 'rules.axioms': 'axioms rules of people\nconjecture nobody: no Person.instances' };
+        pretend({ model: model('') });
+        expect(await ask({}, files)).toEqual([['nobody', 'refuted']]);
+        pretend({ model: model('~') });
+        expect(await ask({}, files)).toEqual([['nobody', 'undecided', 'unconfirmed']]);
+    });
+
+    test('ends every process that looked for it', async () => {
+        const program = pretend({ proof: 'sleep 60 & echo $! > "$0.worker"; wait', model: 'until [ -s "$0.worker" ]; do sleep 0.02; done; echo "% SZS status CounterSatisfiable for problem"' });
+        expect(await ask({ conjectures: ['onePurchase'] })).toEqual([['onePurchase', 'refuted']]);
+        const worker = Number(readFileSync(`${program}.worker`, 'utf8'));
+        expect(worker).toBeGreaterThan(1);
+        await vi.waitFor(() => { expect(() => process.kill(worker, 0)).toThrow('ESRCH'); }, 2000);
+    });
+
     test('that is a complaint about the problem is passed on', async () => {
         pretend({ proof: 'echo "% Parsing Error on line 3: parse error"; exit 4' });
         await expect(ask()).rejects.toThrow(/^Vampire could not read the problem\. It says: Parsing Error on line 3/);
@@ -223,7 +397,10 @@ describe.skipIf(process.platform === 'win32')('an answer', () => {
     });
 
     test('is none where there is no conjecture', async () => {
+        pretend({ model: 'echo "% SZS status Satisfiable for problem"' });
+        const root = folder({ 'shop.tonto': 'ontology shop\nkind Person' });
+        expect(await tonto('prove', root)).toEqual({ code: 0, out: 'The axioms of shop are consistent, and every type can have instances.\nThere is no conjecture to prove.\n', err: '' });
         pretend({});
-        expect(await tonto('prove', folder({ 'shop.tonto': 'ontology shop\nkind Person' }))).toEqual({ code: 0, out: 'The axioms of shop are consistent.\nThere is no conjecture to prove.\n', err: '' });
+        expect((await tonto('prove', root)).out).toBe('The axioms of shop are consistent.\nWhether there can be an instance of Person is undecided.\nThere is no conjecture to prove.\n');
     });
 });

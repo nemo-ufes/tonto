@@ -227,3 +227,4 @@ are local to each topic and imply no chronology.
 | VER-14 | [A valid state refutes a conjecture](verification.md#ver-14-a-valid-state-refutes-a-conjecture) | Accepted |
 | VER-15 | [A type that the axioms leave empty is a warning](verification.md#ver-15-a-type-that-the-axioms-leave-empty-is-a-warning) | Accepted |
 | VER-16 | [A prover answers proved, refuted or undecided](verification.md#ver-16-a-prover-answers-proved-refuted-or-undecided) | Accepted |
+| VER-17 | [A counterexample is a state that an evaluation confirms](verification.md#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms) | Provisional |

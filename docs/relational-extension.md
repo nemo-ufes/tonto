@@ -1364,7 +1364,8 @@ as in `expect violation of oneBikeEach`.
 **What proves it.** No number of states does. `noBikeTwice` holds in all of
 them because each bicycle has at most one loan, and a theorem
 prover can show that. [`tonto prove`](logic-exports.md#5-proving-a-conjecture) asks
-one, and says which axioms and declarations the proof uses. A proof from axioms that
+one, and says which axioms and declarations the proof uses, or gives a state that refutes
+the conjecture. A proof from axioms that
 contradict each other establishes nothing, so it settles that first.
 
 **Imports.** The conjectures of an imported ontology stay behind. Whether they
@@ -4726,6 +4727,8 @@ sortals, generalization sets and multiplicities. If the statements exclude that
 the individual instantiates the type, no state has an instance of it. This
 reasoning uses connectives and counts. It performs no arithmetic and compares no
 second individual, so a type of which nothing is reported can still be empty.
+A theorem prover does both, and [`tonto prove`](logic-exports.md#5-proving-a-conjecture)
+reports each type that no state can have an instance of.
 
 Name the axioms and declarations that the conclusion needs, and report it at
 one of the axioms. Leave out the subtypes of an empty type. A type
