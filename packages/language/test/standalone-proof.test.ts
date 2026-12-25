@@ -63,10 +63,10 @@ describe.skipIf(process.platform === 'win32')('an editor', () => {
         const { ask, folder } = await editor({ 'hiring.tonto': hiring, 'beliefs.axioms': beliefs });
         const one = await ask('beliefs.axioms', { at: { line: 3, column: 1 } });
         expect(one).toMatchObject({ found: { ontology: 'hiring', consistency: 'consistent', claims: [{ name: 'employeesArePeople', verdict: 'proved', file: join(folder, 'beliefs.axioms'), line: 3 }] }, reasons: ['From the invariant alike (line 2).'] });
-        expect(one.found).not.toHaveProperty('types');
+        expect(one.found).not.toHaveProperty('undecidedTypes');
         expect((await ask('beliefs.axioms', { at: { line: 5, column: 5 } })).found!.claims.map(c => [c.name, c.line])).toEqual([['Conjecture "no Person.instances"', 5]]);
         // An ontology is asked about with the axioms that it lists.
-        for (const name of ['beliefs.axioms', 'hiring.tonto']) expect(await ask(name)).toMatchObject({ found: { claims: [{ line: 3 }, { line: 5 }], types: {} } });
+        for (const name of ['beliefs.axioms', 'hiring.tonto']) expect(await ask(name)).toMatchObject({ found: { claims: [{ line: 3 }, { line: 5 }], undecidedTypes: expect.any(Array) } });
         expect(await ask('beliefs.axioms', { at: { line: 4, column: 1 } })).toMatchObject({ found: { claims: [] } });
     });
 

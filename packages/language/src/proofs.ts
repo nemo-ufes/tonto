@@ -18,7 +18,11 @@ import { pathOf } from './utils/paths.js';
 export interface Place { file: string; line: number; column: number }
 
 /** A statement that a proof rests on, and where it is written unless it is a rule of the language. */
-export interface ProofStep extends Partial<Place> { label: string }
+export interface ProofStep extends Partial<Place> {
+    label: string;
+    /** Whether an author wrote it as an axiom. The others are declarations of an ontology, and rules of the language. */
+    isAxiom?: boolean;
+}
 
 export interface ProvedClaim extends Place {
     /** The name of a conjecture, or its formula. */
@@ -29,6 +33,10 @@ export interface ProvedClaim extends Place {
     doubt?: Doubt;
     /** Whether nothing can satisfy its condition, so that it is true without saying anything. */
     isIdle?: boolean;
+    /** The type of which its condition needs an instance, if that is why. */
+    missing?: string;
+    /** The conflict that makes it say nothing, by its place in the list. */
+    conflict?: number;
     /** A state in which it is false, as the text of a .state file. */
     state?: string;
     milliseconds: number;
@@ -37,9 +45,20 @@ export interface ProvedClaim extends Place {
 /** A type that the axioms leave without any possible instance. */
 export interface ImpossibleType extends Place {
     type: string;
-    uses: ProofStep[];
     /** The types that specialize it, which can have none either. */
     below: string[];
+}
+
+/** Statements that no state satisfies together, or none that has an instance of some types. */
+export interface AxiomConflict {
+    /** The statements, each of which is needed for the conflict as far as is known. What an author wrote as an axiom comes first. */
+    uses: ProofStep[];
+    /** The types that can have no instance: first the one that the statements exclude, and then those that need it. */
+    types: ImpossibleType[];
+    /** Or else the conjecture whose condition they keep from being satisfied. */
+    conjecture?: string;
+    /** The axioms of which it is known to be enough to leave out one, for the first of the types to have an instance. */
+    cures: ProofStep[];
 }
 
 /** An invariant that says nothing that does not follow from everything else. */
@@ -73,10 +92,11 @@ export interface ProvedOntology {
     file: string;
     /** Of contradictory axioms no claim is examined, since everything follows from them. */
     consistency: 'consistent' | 'contradictory' | 'undecided';
-    contradiction: ProofStep[];
+    /** What excludes what. Axioms that contradict each other are one conflict, about no type. */
+    conflicts: AxiomConflict[];
     claims: ProvedClaim[];
-    /** The types that can have no instances, and those of which that is not known. Absent if only some claims were asked about. */
-    types?: { impossible: ImpossibleType[]; undecided: string[] };
+    /** The types of which it is not known whether they can have instances. Absent if only some claims were asked about. */
+    undecidedTypes?: string[];
     /** The invariants that follow from everything else, if they were asked about. */
     redundant?: RedundantInvariant[];
     /** The axioms with their examples, if they were asked about. */
@@ -134,27 +154,27 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
     const placeOf = ({ source, line, column }: Location): Place => ({ file: pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source), line, column });
     const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
     const isOwn = ({ source }: Location) => !theory.documents.get(source)?.imported;
-    const steps = (uses: readonly Cause[]): ProofStep[] => uses.map(({ label, at }) => ({ label: label!, ...at && placeOf(at) }));
+    const steps = (uses: readonly Cause[]): ProofStep[] => uses.map(({ label, at, form }) => ({ label: label!, ...at && placeOf(at), ...form && { isAxiom: true } }));
     const shown = ({ verdict, state, message, uses, doubt }: Found): ShownExample => ({ verdict, ...state !== undefined && { state }, ...message !== undefined && { message }, uses: steps(uses), ...doubt && { doubt } });
     const questions = isSituation ? [] : claims.filter(claim => (claim.isQuery || isOwn(claim.at)) && isAsked(claim, placeOf(claim.at))).map(claim => questionOf(theory, claim));
-    const plan = {
-        consistency: consistencyOf(theory), questions,
-        ...types && { types: typesOf(theory) },
+    const consistency = consistencyOf(theory), plan = {
+        consistency, questions, types: typesOf(theory, consistency), isEveryType: types,
         ...invariants && { invariants: invariantsOf(theory, at => isOwn(at) && invariants(placeOf(at))) },
         ...examples && { examples: examplesOf(theory, statements.filter(s => isOwn(s.at) && examples(s, placeOf(s.at))).sort(byPlace)) },
         ...isSituation && { situations: situationsOf(theory) }
     };
     const found = await prove(plan, { ...options, isConsistent, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)) });
     return {
-        ontology: theory.name, file: pathOf(root.uri.toString()), consistency: found.consistency.verdict, contradiction: steps(found.consistency.uses),
+        ontology: theory.name, file: pathOf(root.uri.toString()), consistency: found.consistency,
+        conflicts: found.conflicts.map(({ uses, types, claim, cures }) => ({
+            uses: steps(uses), types: types.map(({ claim, below }) => ({ type: claim.name, ...placeOf(claim.at), below: [...below] })), ...claim && { conjecture: claim.name }, cures: steps(cures)
+        })),
         claims: questions.flatMap(question => {
             const answer = found.answers.get(question);
-            return answer ? [{ name: question.name, ...placeOf(question.at), ...answer, uses: steps(answer.uses) }] : [];
+            const conflict = found.conflicts.findIndex(({ types, claim }) => claim === question || types.some(({ claim, below }) => claim.name === answer?.missing || below.includes(answer?.missing ?? '')));
+            return answer ? [{ name: question.name, ...placeOf(question.at), ...answer, uses: steps(answer.uses), ...conflict >= 0 && { conflict } }] : [];
         }),
-        ...found.types && { types: {
-            impossible: found.types.impossible.map(({ claim, uses, below }) => ({ type: claim.name, ...placeOf(claim.at), uses: steps(uses), below: [...below] })),
-            undecided: found.types.undecided.map(({ claim }) => claim.name)
-        } },
+        ...found.types && { undecidedTypes: found.types.undecided.map(({ claim }) => claim.name) },
         ...found.redundant && { redundant: [...found.redundant].map(([claim, uses]) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses) })) },
         ...examples && { examples: found.examples.map(({ statement: { name, kind, at }, satisfied, broken }) => ({ name, kind, ...placeOf(at), satisfied: shown(satisfied), ...broken && { broken: shown(broken) } })) },
         ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) }

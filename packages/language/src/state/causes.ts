@@ -4,6 +4,9 @@ import type { Location } from './syntax.js';
 /** A statement that a conclusion rests on, as a message names it. Whoever knows the taxonomy needs no label for a specialization. */
 export interface Cause { at?: Location; label?: string; isDefinitionOf?: string; form?: 'definition' | 'invariant' | 'constraint' }
 
+/** Tells the statement that two causes speak of. A statement can have several consequences, each written on its own. */
+export const statementOf = ({ label, at }: Cause): string => `${label} ${at?.source} ${at?.line}`;
+
 export const ONE_SORTAL: Cause = { label: 'the rule that nothing has two ultimate sortals' };
 export const ONE_NATURE: Cause = { label: 'the rule that nothing has two natures' };
 

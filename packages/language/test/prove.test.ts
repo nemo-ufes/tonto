@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TontoSession } from '../src/api.js';
 import { AXIOM_PATTERNS, axiomPatternFiles } from '../src/cli/axiom-patterns.js';
 import { run } from '../src/cli/index.js';
-import { findVampire, ProveError } from '../src/prove.js';
+import { findVampire, nameOf, ProveError } from '../src/prove.js';
 import { runTool, ToolError, type ToolHost } from '../src/tools.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
@@ -110,10 +110,10 @@ rules.axioms:5:1  refuted  onePurchase
                 code: 0, out: expect.stringMatching(/\nquery 1 {2}proved {2}some Purchase\.instances implies some Customer\.instances\n {4}From /)
             });
             expect(JSON.parse((await tonto('prove', at('shop.tonto'), '--json')).out)).toMatchObject({
-                diagnostics: [], ontologies: [{ ontology: 'shop', file: at('shop.tonto'), consistency: 'consistent', contradiction: [], claims: [
+                diagnostics: [], ontologies: [{ ontology: 'shop', file: at('shop.tonto'), consistency: 'consistent', conflicts: [], claims: [
                     { name: 'grown', file: at('rules.axioms'), line: 4, column: 1, verdict: 'proved', uses: [{ label: 'the invariant adult', file: at('rules.axioms'), line: 3 }] },
                     { name: 'onePurchase', verdict: 'refuted', uses: [], state: expect.stringContaining('state OnePurchaseFails of shop {') }
-                ], types: { impossible: [], undecided: [] } }]
+                ], undecidedTypes: [] }]
             });
             // A query is about itself, and not about the ontology.
             const query = await tonto('prove', at('shop.tonto'), '--query=all c: Customer | c.age > 18');
@@ -149,7 +149,7 @@ rules.axioms:5:1  refuted  onePurchase
         const root = folder({ 'shop.tonto': shop['shop.tonto'], 'rules.axioms': 'axioms rules of shop\ninvariant someone: some Person.instances\ninvariant nobody: no Person.instances\nconjecture rich: some Product.instances' });
         const { code, out } = await tonto('prove', root);
         expect(code).toBe(1);
-        expect(out).toMatch(/^The axioms of shop contradict each other, so everything would follow from them\. No state satisfies the invariant someone \([^)]*rules\.axioms:2\) and the invariant nobody \([^)]*rules\.axioms:3\)\.\n$/);
+        expect(out).toMatch(/^The axioms of shop contradict each other, so everything would follow from them\. No state satisfies the invariant someone \([^)]*rules\.axioms:2\) and the invariant nobody \([^)]*rules\.axioms:3\)\.\nIf either of the two axioms is left out, the rest is consistent\.\n$/);
     });
 
     test('says what it cannot tell, and what says nothing', async () => {
@@ -190,17 +190,82 @@ context Guest { invariant modest: age * 2 < 100 }`
         });
         const { code, out } = await tonto('prove', root, '--time=5');
         expect(code).toBe(1);
-        expect(out.replaceAll(`${relative(process.cwd(), root)}/`, '').replaceAll(`${root}/`, '')
-            // Not every proof has a use for this one.
-            .replace(', the multiplicity [1] of Membership.member (line 7)', '')).toBe(`The axioms of club are consistent, but no state can have an instance of Member or Membership.
-club.tonto:4:6  impossible  Member
-    From the invariant young (rules.axioms:2), the invariant grown (rules.axioms:3), the invariant forChildren (rules.axioms:4), the multiplicity [1] of Person.age (line 2) and the multiplicity [1..*] at the Membership end of Membership.member (line 7).
-club.tonto:6:9  impossible  Membership
-    From the invariant young (rules.axioms:2), the invariant grown (rules.axioms:3), the invariant forChildren (rules.axioms:4) and the multiplicity [1] of Person.age (line 2).
-2 impossible types
-`);
-        const { ontologies: [{ types }] } = await new TontoSession({ workspace: root }).prove([root], { conjectures: [] });
-        expect(types).toBeUndefined();
+        // With amounts the search is not exact, so either of the two can come first, with a declaration more.
+        const [heading, entry, excluded, then, count] = out.replaceAll(`${relative(process.cwd(), root)}/`, '').replaceAll(`${root}/`, '').split('\n'), [first, other] = /impossible {2}Member$/.test(entry) ? ['Member', 'Membership'] : ['Membership', 'Member'];
+        expect(heading).toBe(`The axioms of club are consistent only without an instance of ${first} or ${other}.`);
+        expect(entry).toBe(`club.tonto:${{ Member: '4:6', Membership: '6:9' }[first]}  impossible  ${first}`);
+        expect(excluded).toMatch(/^ {4}Excluded by the invariant young \(rules\.axioms:2\), the invariant grown \(rules\.axioms:3\), the invariant forChildren \(rules\.axioms:4\)(,| and) the multiplicity \[1\] of Person\.age \(line 2\).* together\.$/);
+        expect([then, count]).toEqual([`    Then there can be no instance of ${other} either.`, '2 impossible types']);
+        const { ontologies: [{ conflicts, undecidedTypes }] } = await new TontoSession({ workspace: root }).prove([root], { conjectures: [] });
+        expect({ conflicts, undecidedTypes }).toEqual({ conflicts: [], undecidedTypes: undefined });
+    });
+
+    test('reduces a conflict to the axioms that it takes, and says which conjectures say nothing because of it', async () => {
+        const files = {
+            'astronomy.tonto': `ontology astronomy axioms rules
+kind Galaxy {
+    @componenthood [1] <>-- [2..*] (stars) Star
+    @componenthood [1] <>-- [0..*] (systems) PlanetarySystem
+}
+kind PlanetarySystem {
+    @componenthood [0..1] <>-- [1..*] (stars) Star
+    @componenthood [1] <>-- [1..*] (planets) Planet
+}
+kind Star
+kind Planet
+subkind GasGiant specializes Planet
+relation Planet [0..*] -- orbits -- [1..*] (orbitedStars) Star
+kind Comet { length: number }`,
+            'rules.axioms': `axioms rules of astronomy
+context Galaxy {
+    invariant within: systems.stars subsets stars
+    invariant elsewhere: not systems.planets.orbitedStars subsets stars
+}
+context PlanetarySystem { invariant ownStars: planets.orbitedStars subsets stars }
+invariant long: all c: Comet | c.length > 10
+conjecture oneGalaxy: all g: GasGiant | one x: Galaxy | g in x.systems.planets
+conjecture short: all c: Comet | c.length < 5 implies some Galaxy.instances
+conjecture never: all c: Comet | c.length < 5 and c.length > 6 implies some Star.instances
+conjecture tail: all c: Comet | c.length > 9`
+        };
+        const root = folder(files), session = new TontoSession({ workspace: root }), axioms = ['the invariant within', 'the invariant elsewhere', 'the invariant ownStars'];
+        const { ontologies: [{ conflicts, claims }] } = await session.prove([root]), of = (name: string) => claims.find(c => c.name === name)!;
+        const said = conflicts.map(({ uses, types, conjecture, cures }) => ({ axioms: uses.filter(u => u.isAxiom).map(u => u.label), types: types.flatMap(t => [t.type, ...t.below]).sort(), conjecture, cures: cures.map(c => c.label) }));
+        expect(said).toEqual([
+            { axioms, types: ['Galaxy', 'GasGiant', 'Planet', 'PlanetarySystem', 'Star'], conjecture: undefined, cures: axioms },
+            { axioms: ['the invariant long'], types: [], conjecture: 'short', cures: ['the invariant long'] },
+            { axioms: [], types: [], conjecture: 'never', cures: [] }
+        ]);
+        expect(claims.map(({ name, isIdle, missing }) => [name, !!isIdle, missing])).toEqual([['oneGalaxy', true, 'GasGiant'], ['short', true, undefined], ['never', true, undefined], ['tail', false, undefined]]);
+        expect(conflicts[of('oneGalaxy').conflict!].types.length).toBeGreaterThan(0);
+        expect(conflicts[of('short').conflict!].conjecture).toBe('short');
+        const { out } = await tonto('prove', root);
+        expect(out).toContain('oneGalaxy\n    It says nothing, since no state can have an instance of GasGiant.\n');
+        expect(out).toMatch(/short\n {4}It says nothing, since nothing can satisfy its condition\.\n {4}Excluded by the invariant long \(line 7\)[^\n]*\.\n {4}If the invariant long is left out, something can satisfy it\.\n/);
+        expect(out).toMatch(/\n5 impossible types, 4 proved \(3 say nothing\)\n$/);
+        // One conjecture on its own is explained too, without asking about every type.
+        const alone = await tonto('prove', root, '--conjecture=oneGalaxy');
+        expect(alone.out).toMatch(/^The axioms of astronomy are consistent only without an instance of GasGiant\.\n[^\n]*impossible {2}GasGiant\n {4}Excluded by the invariant within \([^)]*\), the invariant elsewhere \([^)]*\), the invariant ownStars \([^)]*\)[^\n]*together\.\n {4}If any one of the 3 axioms is left out, there can be an instance of GasGiant\.\n/);
+        expect(alone.out).toMatch(/\n1 impossible type, 1 proved \(which says nothing\)\n$/);
+    });
+
+    test('keeps apart what has nothing to do with each other, and finds what declarations exclude alone', async () => {
+        const conflictsOf = async (files: Record<string, string>) => {
+            const root = folder(files), { ontologies: [{ conflicts }] } = await new TontoSession({ workspace: root }).prove([root]);
+            return conflicts.map(({ uses, types, cures }) => [types.flatMap(t => [t.type, ...t.below]).sort().join(), uses.map(u => u.label.replace('the invariant ', '')).join(), cures.length]).sort();
+        };
+        expect(await conflictsOf({
+            'park.tonto': `ontology park axioms rules
+kind Person
+subkind Visitor specializes Person
+subkind Guide specializes Person
+kind Tree
+relation Person -- planted -- [*] (trees) Tree
+relation Person -- cut -- [*] (logs) Tree`,
+            'rules.axioms': `axioms rules of park
+context Visitor { invariant plants: some trees  invariant leaves: no trees }
+context Guide { invariant cuts: some logs  invariant spares: no logs  invariant many: #trees > 2 }`
+        })).toEqual([['Guide', 'cuts,spares', 2], ['Visitor', 'plants,leaves', 2]]);
     });
 
     test('says once that whatever specializes an impossible type is impossible too', async () => {
@@ -208,9 +273,10 @@ club.tonto:6:9  impossible  Membership
             'zoo.tonto': 'ontology zoo axioms rules\nkind Animal { legs: number }\nsubkind Bird specializes Animal\nsubkind Penguin specializes Bird\nsubkind Snake specializes Animal',
             'rules.axioms': 'axioms rules of zoo\ninvariant two: all b: Bird | b.legs = 2\ninvariant four: all a: Animal | not Snake(a) implies a.legs = 4\ninvariant apart: no b: Bird | Snake(b)'
         });
-        const { ontologies: [{ types }] } = await new TontoSession({ workspace: root }).prove([root]);
-        expect(types).toMatchObject({ impossible: [{ type: 'Bird', line: 3, below: ['Penguin'] }], undecided: [] });
-        expect((await tonto('prove', root)).out).toContain('\n    The same holds for what specializes it: Penguin.\n');
+        const { ontologies: [{ conflicts, undecidedTypes }] } = await new TontoSession({ workspace: root }).prove([root]);
+        expect(conflicts).toMatchObject([{ types: [{ type: 'Bird', line: 3, below: ['Penguin'] }], cures: [{ line: 2 }, { line: 3 }, { line: 4 }] }]);
+        expect(undecidedTypes).toEqual([]);
+        expect((await tonto('prove', root)).out).toContain('\n    Then there can be no instance of Penguin either.\n');
     });
 
     test('lists an invariant that says nothing new if it is asked to', async () => {
@@ -268,10 +334,10 @@ conjecture agents: all a: Agent | Person(a) or Organization(a)
 conjecture insured: all p: Person | Insurable(p) implies InsuredPerson(p)
 conjecture cars: no c: Car | Insurable(c)`
         });
-        const { ontologies: [{ claims, types }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 2 });
+        const { ontologies: [{ claims, conflicts, undecidedTypes }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 2 });
         expect(claims.map(({ name, verdict, doubt }) => [name, doubt ?? verdict])).toEqual([['people', 'refuted'], ['agents', 'kinds'], ['insured', 'kinds'], ['cars', 'kinds']]);
         expect(claims[0].state).toContain('individual organization1 instanceOf Organization\n');
-        expect(types).toEqual({ impossible: [], undecided: [] });
+        expect({ conflicts, undecidedTypes }).toEqual({ conflicts: [], undecidedTypes: [] });
     });
 
     test('calculates in a counterexample, with numbers that fit', async () => {
@@ -315,8 +381,8 @@ describe.skipIf(!isInstalled)('the patterns for axioms', () => {
     test('have axioms that leave every type possible, and conjectures that follow', async () => {
         const reports = await Promise.all(AXIOM_PATTERNS.filter(({ axioms }) => axioms.includes('conjecture') || axioms.includes('invariant')).map(async pattern => {
             const root = folder(Object.fromEntries(axiomPatternFiles(pattern).map(({ file, text }) => [file, text])));
-            const { ontologies: [{ consistency, claims, types }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 5 });
-            return { name: pattern.name, consistency, impossible: types!.impossible.map(t => t.type), unproved: claims.filter(c => c.verdict !== 'proved').map(c => c.name) };
+            const { ontologies: [{ consistency, claims, conflicts }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 5 });
+            return { name: pattern.name, consistency, impossible: conflicts.flatMap(c => c.types.map(t => t.type)), unproved: claims.filter(c => c.verdict !== 'proved').map(c => c.name) };
         }));
         expect(reports.length).toBeGreaterThan(5);
         for (const { name, ...found } of reports) expect(found, name).toEqual({ consistency: 'consistent', impossible: [], unproved: [] });
@@ -390,6 +456,16 @@ tff(predicate_person,axiom,
     test('that is a complaint about the problem is passed on', async () => {
         pretend({ proof: 'echo "% Parsing Error on line 3: parse error"; exit 4' });
         await expect(ask()).rejects.toThrow(/^Vampire could not read the problem\. It says: Parsing Error on line 3/);
+    });
+
+    test('has a prover with a name and a version, if it gives one', async () => {
+        const named = (says: string) => {
+            const program = join(folder({ vampire: `#!/bin/sh\n${says}\n` }), 'vampire');
+            chmodSync(program, 0o755);
+            return nameOf(program);
+        };
+        expect(await named('echo "Vampire 5.1.2 (Release build, commit )"; echo "CaDiCaL: cadical-2.1.3"')).toBe('Vampire 5.1.2');
+        expect(await named('echo "Unknown option"; exit 1')).toBeUndefined();
     });
 
     test('is asked only for what can have one', async () => {

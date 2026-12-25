@@ -61,16 +61,21 @@ an association. The axioms of imported ontologies count too. An axiom file that
 no header lists is a draft and is left out.
 
 With [Vampire](https://vprover.github.io/) installed, **Prove** above a
-conjecture asks whether it follows from the axioms. The answer takes its place:
+conjecture asks whether it follows from the axioms. **Proving with Vampire…** stands there while
+it runs, and the answer then takes its place:
 
 - **Proved** shows the axioms and declarations that the proof uses.
 - **Refuted** opens a state in which the conjecture is false. Save it to keep
   it as a test of the axioms.
 - **Undecided** gives the reason, and offers to try longer.
+- **Says nothing** means that nothing can satisfy its condition, and shows the axioms that
+  exclude it.
 
 An edit of the ontology or of its axioms removes the answers. **Prove all** above the
 header also finds axioms that contradict each other, and types that can have no
-instance. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture).
+instance. **Why there can be no …** then lists the axioms that exclude the type together, and
+**Problems** has a warning at each. The output channel **tonto Proofs** has the whole answer and the
+version of Vampire. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture).
 
 **Show examples** above an invariant opens a state that satisfies it and one that breaks
 it and nothing else. Above a definition, it opens a state with an instance or a value of

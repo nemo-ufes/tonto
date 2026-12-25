@@ -21,11 +21,15 @@ writeFileSync(join(workspace, 'hiring.tonto'), 'ontology hiring\n\nkind Person\n
 const userData = mkdtempSync(join(tmpdir(), 'tonto-ud-'));
 // Stands for the theorem prover, which few computers have. What a real one says is tested in the language package.
 // It proves the first of the conjectures of the test, has a person who refutes the second, and is still at work on the third.
-// Two people break the invariant "few", for which one is not enough.
+// Two people break the invariant "few", for which one is not enough. No person satisfies both "tall" and "small", and nothing else is wrong with either.
 const programs = mkdtempSync(join(tmpdir(), 'tonto-programs-')), prover = join(programs, 'vampire');
 writeFileSync(prover, `#!/bin/sh
 case "$1 $(cat)" in
 *endless*) exec sleep 60;;
+--version*) echo "Vampire 5.0.0 (stand-in)";;
+--mode*"tff(tall,"*"tff(small,"*"person(X))"*) echo "% SZS status Unsatisfiable for problem"; echo "tff(f1,axiom,(p),file('problem',tall)). tff(f2,axiom,(q),file('problem',small)). tff(f3,axiom,(r),file('problem',some_0)).";;
+*"tff(tall,"*"tff(small,"*"person(X))"*) exit 1;;
+--mode*"tff(tall,"*"people <=> ! [E: thing]: ~ employee(E)"*) echo "% SZS status Theorem for problem"; echo "tff(f1,axiom,(p),file('problem',small)). tff(f2,conjecture,(q),file('problem',goal)).";;
 --mode*"=> person(E))"*) echo "% SZS status Theorem for problem"; echo "tff(f1,axiom,(p),file('problem',employee_specializes)). tff(f2,conjecture,(q),file('problem',goal)).";;
 --mode*) exit 1;;
 *"conjecture, few)"*) echo "% SZS status CounterSatisfiable for problem

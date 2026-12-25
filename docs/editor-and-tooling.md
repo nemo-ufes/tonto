@@ -204,7 +204,9 @@ Axioms can also exclude every instance of a type. The editor and `tonto check`
 then report `type-always-empty` at one of them and name the others. They
 [look at one individual at a time](relational-extension.md#101-types-without-possible-instances),
 so a type can be empty without a report. `tonto prove` looks at whole states, as
-does **Prove all** above the header of the axioms, which reports such a type in **Problems**.
+does **Prove all** above the header of the axioms. Both name the smallest set of axioms and declarations that
+[exclude the type together](logic-exports.md#51-which-axioms-are-in-conflict). The editor reports it in
+**Problems** at each of those axioms, and **Why there can be no …** above the header lists them.
 
 To see what an axiom says, click **Show examples** above it. Vampire then finds a state that
 satisfies it, and for an invariant also one that breaks it and nothing else, and the editor

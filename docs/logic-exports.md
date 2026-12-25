@@ -316,17 +316,22 @@ from the ontology too. The question is about the texts as they are on the
 screen, saved or not. The verdict then takes the place of **Prove**, and a click on it
 shows the statements that the proof uses, or opens the counterexample as a new
 state, or tells why there is neither. It disappears when the ontology or its axioms
-change, since it says nothing about the new text.
+change, since it says nothing about the new text. If axioms exclude a type, **Why there can
+be no …** beside the verdict lists them, and each has a warning in **Problems** that links to the
+others. The output channel **tonto Proofs** has the whole answer, with the version of
+Vampire that gave it. While Vampire runs, **Proving with Vampire…** stands above the conjecture. If it
+is not installed, a message says so. Nothing else answers in its place.
 
 **The axioms come first.** Anything follows from axioms that contradict each
 other. The command therefore looks for a state that satisfies them, or a proof
-that there is none. A contradiction is reported with the axioms that it takes, and no
-conjecture is examined. If neither is found, the answer says that a proof
+that there is none. A contradiction is reported with the axioms that it takes, as a
+[conflict](#51-which-axioms-are-in-conflict), and no conjecture is examined. If neither is found, the answer says that a proof
 may mean nothing.
 
 **Types without instances come next.** The command looks for situations in which
 the types have instances, or a proof that one of them can have none. Such a type is
-reported as `impossible`, with the axioms and declarations that exclude it. This finds
+reported as `impossible`, with the
+[axioms and declarations that exclude it](#51-which-axioms-are-in-conflict). This finds
 what [`type-always-empty`](relational-extension.md#101-types-without-possible-instances)
 does not: a contradiction between two amounts, or one that involves other individuals.
 All types together have the time of one conjecture. With `--conjecture` or `--query`,
@@ -335,8 +340,8 @@ only those are examined.
 **Proved** means that the conjecture holds in every state, whatever its size. The
 answer names the axioms and declarations that the proof uses. Another proof may use
 others. A conjecture such as `all p: Person | p.age > 3 and p.age < 2
-implies …` also holds, since nobody satisfies its condition. The answer then adds that
-it says nothing.
+implies …` also holds, since nobody satisfies its condition. The answer then is that
+it says nothing, and why.
 
 **Refuted** means that the axioms admit a finite situation in which the
 conjecture is false. Vampire looks for one at the same time as for a proof. It
@@ -366,6 +371,59 @@ invariant that follows from the rest of the ontology as `redundant`, with what i
 from. Two that say the same are both listed, and only one of them can go.
 Whether to remove one is up to the author. It can state plainly what is otherwise
 a consequence of several others.
+
+### 5.1 Which axioms are in conflict
+
+Axioms can be consistent for no better reason than that a state may be empty. Here a planet
+orbits only stars of its own system, and those are stars of its galaxy. The last invariant says of
+each galaxy that one of its planets orbits a star elsewhere:
+
+```tonto
+axioms orbits of astronomy
+
+context PlanetarySystem {
+    invariant ownStars: planets.orbitedStars subsets stars
+}
+
+context Galaxy {
+    invariant systemStars: systems.stars subsets stars
+    invariant strayPlanets: not systems.planets.orbitedStars subsets stars
+}
+
+conjecture nearby: all g: Galaxy, p: Planet | p in g.systems.planets implies p.orbitedStars subsets g.stars
+```
+
+No galaxy satisfies all three, so whatever is said of every galaxy holds. The answer says which
+statements are in conflict:
+
+```text
+The axioms of astronomy are consistent only without an instance of Galaxy or PlanetarySystem.
+astronomy.tonto:9:6  impossible  Galaxy
+    Excluded by the invariant ownStars (orbits.axioms:4), the invariant systemStars (orbits.axioms:8) and the invariant strayPlanets (orbits.axioms:9) together.
+    Then there can be no instance of PlanetarySystem either.
+    If any one of the 3 axioms is left out, there can be an instance of Galaxy.
+orbits.axioms:12:1  proved  nearby
+    It says nothing, since no state can have an instance of Galaxy.
+2 impossible types, 1 proved (which says nothing)
+```
+
+**None of the statements is superfluous.** A proof can go through more than it needs. `tonto
+prove` therefore leaves out one statement after the other, and keeps out those without which there
+still is a proof. What remains is a minimal unsatisfiable core. If the time runs out, or the
+axioms calculate, a statement stays unless a proof without it was found. There can be other such sets, as
+when two axioms say the same.
+
+**One mistake is reported once.** Types that are impossible because of the same axioms share
+an entry. The first is the one that takes the fewest statements to exclude. The others need an
+instance of an impossible type, as each planetary system here needs its galaxy.
+
+**The last line tells what would resolve it.** For each axiom of the conflict, Vampire looks for a
+state that satisfies all the others and has an instance of the type. The line names the axioms for which there is
+one. Which of them is wrong is up to the author. The line is missing if none is enough, since
+something else then excludes the type too, and if the axioms calculate.
+
+With `--json`, each ontology has its `conflicts`, and a conjecture that says nothing has the index of
+the one that is the reason.
 
 ## 6. Showing an axiom by examples
 

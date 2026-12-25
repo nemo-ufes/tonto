@@ -334,7 +334,9 @@ lending.axioms:18:1  proved  oneBorrowerPerBook
 
 The first line matters. From axioms that contradict each other everything
 follows, so `tonto prove` looks for a contradiction first and reports the axioms that
-it takes. It also names each type that no state can have an instance of.
+it takes. It also names each type that no state can have an instance of, with the axioms that
+exclude it together, and none that the conflict does not need. A conjecture about such a type is
+`proved` and says nothing, and the answer says so.
 
 A refuted conjecture comes with a state like the one you wrote above. Save it as a `.state`
 file to keep it. A conjecture that is neither proved nor refuted in ten seconds is
@@ -414,7 +416,16 @@ describe it: `--where='some b: Borrower | b.bookCount > 1'`. Agents use `tonto_e
 One mistake is reported without a state or a prover. If the axioms exclude every instance of a
 type, `type-always-empty` names the type and the axioms that do so. This check looks at one individual
 at a time. `tonto prove` finds the types that become impossible because of other individuals
-or of amounts.
+or of amounts. For each, it names the smallest set of axioms and declarations that exclude it, and the axioms
+of which leaving out one would be enough:
+
+```text
+The axioms of astronomy are consistent only without an instance of Galaxy or PlanetarySystem.
+astronomy.tonto:9:6  impossible  Galaxy
+    Excluded by the invariant ownStars (orbits.axioms:4), the invariant systemStars (orbits.axioms:8) and the invariant strayPlanets (orbits.axioms:9) together.
+    Then there can be no instance of PlanetarySystem either.
+    If any one of the 3 axioms is left out, there can be an instance of Galaxy.
+```
 
 ## Expressions
 

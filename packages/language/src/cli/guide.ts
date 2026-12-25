@@ -566,7 +566,8 @@ invariants follow from the others or say nothing. \`--axiom=<name>\` asks about 
 \`type-always-empty\` warns that the axioms leave a type without any possible
 instance, and names those that do. Correct one of them. The check looks at one
 individual at a time, so its silence is no proof that a type can have instances.
-\`tonto prove\` looks at whole states, and names each type that none can have an instance of.
+\`tonto prove\` looks at whole states. It names each type that none can have an instance of, and the
+axioms that exclude it together, each of which the conflict needs.
 
 Define each element at most once. Axioms and states reach only what has a
 name, so name the ends, as in \`(const buyer)\`. In a context, a bare name such

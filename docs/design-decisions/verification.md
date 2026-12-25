@@ -404,16 +404,18 @@ everything that is known of dates, of amounts and of paths of any length. What m
 report?
 
 **Decision.** Settle first whether the axioms contradict each other. If they do,
-report that with the axioms involved, and examine no conjecture. Otherwise report each
-one as
+report that with the axioms involved, and examine no conjecture. Leave out of them what
+the contradiction does not need. Do the same for each type that the axioms leave without a possible
+instance. Otherwise report each conjecture as
 
-- `proved`, with the axioms and declarations that the proof uses, and with a remark if
-  nothing can satisfy its condition,
+- `proved`, with the axioms and declarations that the proof uses, or with what keeps its
+  condition from being satisfied if nothing can satisfy it,
 - `refuted`, if the axioms admit a finite situation in which it is false,
 - `undecided`, with the reason, in every other case. That includes a situation that
   may be none ([VER-17](#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms)).
 
-The commands name no prover in their options or answers.
+The commands name no prover in their options or answers. An editor names the one that it asks,
+since whoever clicks **Prove** should know what runs.
 
 **Reason.** The two answers are claims about every state, and an author changes axioms
 because of them. A proof from part of what is known is still a proof. A

@@ -1,5 +1,5 @@
 import { amountsFor } from './amounts.js';
-import type { Cause } from './causes.js';
+import { statementOf, type Cause } from './causes.js';
 import { completing } from './completeness.js';
 import { and, FALSE, keyOf, not, read, TRUE, type Formula, type Variable } from './logic.js';
 import type { Statement } from './examples.js';
@@ -22,6 +22,7 @@ export interface Search {
     readonly text: string;
     /** How the text calls what the ontology speaks of. */
     readonly names: Names;
+    readonly origins: ReadonlyMap<string, Cause>;
     /** Whether every situation that it admits is one that the axioms admit, so that finding one is enough. */
     readonly isExact: boolean;
     /** What an evaluator that does not confirm a situation leaves in doubt. */
@@ -58,12 +59,14 @@ export interface Question extends Claim {
     readonly problem: Problem;
     /** That nothing satisfies its condition, in which case it holds without saying anything. */
     readonly idle?: Problem;
+    /** The types that its condition needs an instance of. */
+    readonly needs: readonly string[];
 }
 
 /** With `isClaim`, a counterexample is wanted that is a state of the ontology. Whether something is possible at all is up to the ontologies that import it too. */
 function problemOf(theory: Theory, isClaim = false): Problem {
     const { text, names, origins } = tptpOf(theory, ''), reduced = withoutTotals(theory), open = finiteOf(reduced, ''), searches: Search[] = [];
-    const add = ({ text, names }: TptpProblem, isExact: boolean, doubt: Search['doubt'], share: number) => searches.push({ text, names, isExact, doubt, share });
+    const add = ({ text, names, origins }: TptpProblem, isExact: boolean, doubt: Search['doubt'], share: number) => searches.push({ text, names, origins, isExact, doubt, share });
     const whole = isClaim || !open ? { ...reduced, checks: [...reduced.checks, ...completing(reduced)] } : reduced;
     // If the axioms calculate, a search knows a few numbers only.
     if (!open) for (const [i, numbers] of amountsFor(reduced).entries()) add(finiteOf(whole, '', numbers)!, false, 'calculation', i ? 1 : 1 / 4);
@@ -72,6 +75,24 @@ function problemOf(theory: Theory, isClaim = false): Problem {
         add(open, !isClaim, 'kinds', 1);
     }
     return { text, names, origins, searches };
+}
+
+/**
+ * The same problem without some statements of the author. What a statement has no
+ * label for is no choice of anyone's, as that whatever is of a type is of those above it.
+ */
+export function leavingOut(problem: Problem, isOut: (cause: Cause) => boolean): Problem {
+    const rest = <T extends Pick<Problem, 'text' | 'origins'>>(one: T): T => ({ ...one, text: one.text.replace(/^tff\((\w+), axiom,[^]*?\)\.\n/gm, (all, name: string) => {
+        const cause = one.origins.get(name);
+        return cause?.label && isOut(cause) ? '' : all;
+    }) });
+    return { ...rest(problem), searches: problem.searches.map(rest) };
+}
+
+/** The same with only these of them. */
+export function keeping(problem: Problem, causes: readonly Cause[]): Problem {
+    const kept = new Set(causes.map(statementOf));
+    return leavingOut(problem, cause => !kept.has(statementOf(cause)));
 }
 
 /** That nothing satisfies the condition under which an axiom says something, or nothing if it has none. */
@@ -109,8 +130,8 @@ function queryClaim(name: string, index: number, condition: Formula): Claim {
 }
 
 export function questionOf(theory: Theory, claim: Claim): Question {
-    const idle = idleOf(claim.axiom);
-    return { ...claim, problem: about(theory, claim.axiom, true), ...idle && { idle: about(theory, idle) } };
+    const idle = idleOf(claim.axiom), given = idle?.domain, needs = (given?.op === 'and' ? given.args : given ? [given] : []).flatMap(f => f.op === 'instance' && f.of.op === 'variable' ? [f.type] : []);
+    return { ...claim, problem: about(theory, claim.axiom, true), ...idle && { idle: about(theory, idle) }, needs: [...new Set(needs)] };
 }
 
 /** What to ask about the types of an ontology, each of which should be able to have instances. */
@@ -123,11 +144,9 @@ export interface Types {
     together(types: readonly string[]): Problem;
 }
 
-export function typesOf(theory: Theory): Types {
+export function typesOf(theory: Theory, consistency: Problem): Types {
     const { schema } = theory, lineageOf = (type: string) => schema.lineage.get(type)!, x: Variable = { id: -1, name: 'x', kind: 'entity' };
     const names = [...schema.classes.keys()].sort((a, b) => lineageOf(a).size - lineageOf(b).size);
-    // The same problem for each question, with a line more. An ontology can have hundreds of types.
-    const problem = consistencyOf(theory);
     const more = (text: string, names: Names, types: readonly string[]) => text + types.map((type, i) => `tff(some_${i}, axiom, ? [X: ${names.sort('entity')}]: ${names.type(type)}(X)).\n`).join('');
     return {
         lineageOf,
@@ -135,7 +154,8 @@ export function typesOf(theory: Theory): Types {
             const at = schema.placeOf(type), domain: Formula = { op: 'instance', of: read(x), type };
             return { name: type, types: [type], isNamed: true, isQuery: false, at, axiom: { code: 'type-always-empty', name: type, at, variables: [x], domain, condition: FALSE } };
         }),
-        together: types => ({ ...problem, text: more(problem.text, problem.names, types), searches: problem.searches.map(search => ({ ...search, text: more(search.text, search.names, types) })) })
+        // The same problem for each question, with a line more. An ontology can have hundreds of types.
+        together: types => ({ ...consistency, text: more(consistency.text, consistency.names, types), searches: consistency.searches.map(search => ({ ...search, text: more(search.text, search.names, types) })) })
     };
 }
 

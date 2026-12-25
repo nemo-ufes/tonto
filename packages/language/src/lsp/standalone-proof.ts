@@ -2,7 +2,7 @@ import { URI } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
 import { examplesIn, exampleText, explained } from '../proof-report.js';
 import { premisesOf, proofsOf, type Place, type Premises, type ProvedOntology } from '../proofs.js';
-import { findVampire, ProveError } from '../prove.js';
+import { findVampire, nameOf, ProveError } from '../prove.js';
 import { publicationWorkspace } from '../publication/workspace.js';
 import type { AxiomDocument } from '../state/evaluate.js';
 import { problemsFor, readSelections, rootOf, selectionFor } from '../state/selection.js';
@@ -27,6 +27,8 @@ export interface StandaloneProof {
     found?: ProvedOntology;
     /** For each claim, what its verdict rests on. For each example of an axiom, what its state shows, or why there is none. */
     reasons?: string[];
+    /** Who found it, with its version. */
+    prover?: string;
     problem?: { message: string; at?: Place; isProverMissing?: boolean };
 }
 
@@ -39,9 +41,9 @@ export async function standaloneProof(shared: LangiumSharedServices, { source, u
         if ('code' in read) return problem(read);
         const own = pathOf(source), isAxioms = source.endsWith('.axioms');
         const isHere = (_: unknown, { file, line, column }: Place) => !isAxioms || file === own && (!at || at.line === line && at.column === column), display = (file: string) => pathOf(file).split(/[\\/]/).at(-1)!;
-        const found = await proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at }, { program, seconds, signal, exclusive });
-        return { found, reasons: examples ? found.examples?.flatMap(one => examplesIn(one).map(({ what, shown }) => exampleText(what, shown, display, seconds, one.file)))
-            : found.claims.map(claim => explained(claim, display, seconds)) };
+        const [prover, found] = await Promise.all([nameOf(program), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at }, { program, seconds, signal, exclusive })]);
+        return { found, prover, reasons: examples ? found.examples?.flatMap(one => examplesIn(one).map(({ what, shown }) => exampleText(what, shown, display, seconds, one.file)))
+            : found.claims.map(claim => explained(claim, found.conflicts, display, seconds)) };
     } catch (error) {
         if (error instanceof StateError) return problem(error.diagnostic);
         if (error instanceof ProveError) return { problem: { message: error.message, isProverMissing: error.isMissing } };

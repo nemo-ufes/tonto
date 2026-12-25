@@ -6,8 +6,8 @@ export type { StandaloneMeaning, StandaloneRequest, StandaloneSymbol } from './l
 export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
 export type { StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
 export { axiomsIn, conjecturesIn } from './standalone-check.js';
-export { exampleText, examplesIn, renderExamples, renderProofs } from './proof-report.js';
-export type { AxiomExamples, ShownExample, ImpossibleType, Place, ProofReport, ProofStep, ProvedClaim, ProvedOntology } from './proofs.js';
+export { emptyIn, exampleText, examplesIn, explainedConflict, renderExamples, renderProofs, someOf, tally } from './proof-report.js';
+export type { AxiomConflict, AxiomExamples, ShownExample, ImpossibleType, Place, ProofReport, ProofStep, ProvedClaim, ProvedOntology } from './proofs.js';
 export { formatStandalone } from './state/format.js';
 export { readSelections, rootOf, selectionFor } from './state/selection.js';
 export type { AxiomSelection, AxiomSelections } from './state/selection.js';

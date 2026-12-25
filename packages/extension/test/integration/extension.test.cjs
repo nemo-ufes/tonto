@@ -381,13 +381,49 @@ describe('the tonto extension in VS Code', () => {
         await vscode.workspace.applyEdit(further);
         assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove', '4 Prove']);
         const running = press(4);
-        await eventually(async () => (await titles()).includes('4 Proving…'), 5000, 'the running proof');
+        await eventually(async () => (await titles()).includes('4 Proving with Vampire…'), 5000, 'the running proof');
         await vscode.commands.executeCommand('tonto.stopProving');
         await running;
         assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove', '4 Prove']);
         await vscode.window.showTextDocument(doc);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(beliefs.fsPath);
+    });
+
+    it('shows which axioms leave a type without any possible instance', async () => {
+        const rules = vscode.Uri.file(path.join(workspace, 'heights.axioms'));
+        writeFileSync(rules.fsPath, 'axioms heights of hiring\n\ninvariant tall: all p: Person | Employee(p)\ninvariant small: no Employee.instances\ninvariant other: #Employee.instances < 9\nconjecture people: all e: Employee | Person(e)\n');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
+        const header = async (line = 0) => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).filter(({ range }) => range.start.line === line).map(({ command }) => command);
+        await eventually(async () => (await header()).length === 1, 15000, 'a lens on the header');
+        const [{ title, tooltip, command, arguments: given }] = await header();
+        assert.equal(title, '$(play) Prove all');
+        assert.match(tooltip, /^Ask the theorem prover Vampire /);
+        void vscode.commands.executeCommand(command, ...given);
+        const [whole, why] = await eventually(async () => { const all = await header(); return all.some(l => l.title.startsWith('$(warning)')) && all; }, 15000, 'the conflict');
+        assert.match(whole.title, /^\$\(warning\) The axioms are consistent only without an instance of /);
+        assert.match(why.title, /^\$\(search\) Why there can be no (Person|Employee)$/);
+        assert.match(why.tooltip, /^Excluded by the invariant tall \(heights\.axioms:3\) and the invariant small \(heights\.axioms:4\) together\./);
+        const found = vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty');
+        assert.deepEqual(found.map(d => d.range.start.line), [2, 3]);
+        assert.match(found[0].message, /^No state can have an instance of (Person|Employee) because of this together with the invariant small\./);
+        assert.deepEqual(found[0].relatedInformation.map(({ location }) => location.range.start.line), [3]);
+        const [people] = await header(5);
+        assert.equal(people.title, '$(warning) Says nothing: there can be no instance of Employee, show why');
+        assert.match(people.tooltip, /^It says nothing, since no state can have an instance of Employee\.\nExcluded by the invariant /);
+        // The same axioms are not reported again for the conjecture alone.
+        await vscode.commands.executeCommand('tonto.proveConjecture', rules, new vscode.Position(5, 0));
+        assert.equal(vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty').length, 2);
+        // A click lists both statements, and an edit takes everything back.
+        await vscode.commands.executeCommand(why.command, ...why.arguments);
+        await vscode.commands.executeCommand('closeReferenceSearch');
+        const edit = new vscode.WorkspaceEdit();
+        edit.delete(rules, new vscode.Range(4, 0, 5, 0));
+        await vscode.workspace.applyEdit(edit);
+        assert.deepEqual((await header()).map(l => l.title), ['$(play) Prove all']);
+        assert.deepEqual(vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty' && d.message.includes('because of this')), []);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        rmSync(rules.fsPath);
     });
 
     it('shows an axiom by a state that satisfies it and one that breaks it', async () => {

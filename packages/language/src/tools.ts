@@ -765,7 +765,7 @@ function proveTool(): ToolDefinition {
         progress: 'Asking the theorem prover…',
         description: host => 'Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. '
             + 'Reports each as proved, with the axioms and declarations that the proof uses, as refuted, with a state in which it is false, or as undecided. '
-            + 'Reports too if the axioms contradict each other, and which types they leave without any possible instance. '
+            + 'Reports too the axioms, and only those, that contradict each other or leave a type without any possible instance. '
             + 'Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {

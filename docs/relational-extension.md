@@ -4740,7 +4740,8 @@ the individual instantiates the type, no state has an instance of it. This
 reasoning uses connectives and counts. It performs no arithmetic and compares no
 second individual, so a type of which nothing is reported can still be empty.
 A theorem prover does both, and [`tonto prove`](logic-exports.md#5-proving-a-conjecture)
-reports each type that no state can have an instance of.
+reports each type that no state can have an instance of, and
+[why](logic-exports.md#51-which-axioms-are-in-conflict).
 
 Name the axioms and declarations that the conclusion needs, and report it at
 one of the axioms. Leave out the subtypes of an empty type. A type
