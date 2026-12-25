@@ -131,6 +131,8 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         }
         if (version !== revision) return false;
         const open = vscode.workspace.textDocuments.filter(standalone);
+        // With a listed file missing, a state that breaks its axioms would pass for valid.
+        const settings = evaluate && `${rootOf(selections.roots, evaluate.uri.toString())}/tonto.json`, isPartial = selections.problems.some(d => d.source === settings);
         for (const d of selections.problems) if (!d.unreadable || open.length) add(d.source, diagnostic(d.message, d.code, d.line, d.column));
         for (const doc of open) {
             try {
@@ -144,7 +146,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
                 const result = previous ?? await client.sendRequest<StateResult>('tonto/standalone', { ...request, evaluate: doc === evaluate });
                 next.set(snapshot, result);
                 if (doc === evaluate) {
-                    valid = !result.diagnostics.length;
+                    valid = !result.diagnostics.length && !isPartial;
                     violated = !!result.expected?.length;
                 }
                 const { Error, Warning, Information, Hint } = vscode.DiagnosticSeverity;

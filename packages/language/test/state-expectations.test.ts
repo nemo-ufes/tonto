@@ -161,6 +161,11 @@ describe('completion in an expectation', () => {
         expect(offered('expect violation of §').slice(0, 4)).toEqual(['adult', 'named', 'quiet', '"invariant-violated"']);
         expect(offered('expect violation of quiet, §')).toContain('adult');
         expect(offered('Bo.§')).not.toContain('adult');
+        // After a complete name, the next statement can begin.
+        const next = offered('expect violation of quiet §');
+        expect(next).toEqual(expect.arrayContaining(['individual', 'expect', 'Ana']));
+        expect(next).not.toContain('adult');
+        expect(offered('role Volunteer specializes Person individual Cy instanceOf §')).toEqual(expect.arrayContaining(['Volunteer', 'role', 'Person']));
     });
 });
 

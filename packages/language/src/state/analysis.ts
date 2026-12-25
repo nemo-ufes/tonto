@@ -254,7 +254,7 @@ export class Analysis {
     private member({ types }: Value, name: string): Slot {
         if (name.startsWith(' end ')) return this.schema.slots[Number(name.slice(5))];
         const named = this.schema.slots.filter(s => s.name === name);
-        const inherited = named.filter(s => types.some(r => r.types.has(s.owner)));
+        const inherited = [...new Set(types.flatMap(r => this.schema.named(r.types, name)))];
         const narrower = named.filter(s => types.some(r => [...r.types].some(t => this.schema.lineageOf(s.owner).has(t))));
         const [slot, ...others] = inherited.length ? inherited : narrower.length ? narrower : named;
         if (!slot || others.length) throw new Unknown();
@@ -325,7 +325,7 @@ export class Analysis {
         const type = this.entity(name!), [{ types }] = type.types;
         const readings = args.map((arg, i) => {
             if (this.isFormula(arg)) return this.formula(arg, context);
-            const value = this.value(arg, context), field = this.schema.slots.find(s => s.name === attributes[i]?.text && types.has(s.owner));
+            const value = this.value(arg, context), [field] = attributes[i] ? this.schema.named(types, attributes[i].text) : [];
             if (field?.bounds.lower && !value.lower) type.lower = 0;
             return still(value, at, 'the value changes with its attributes');
         });

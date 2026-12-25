@@ -1726,9 +1726,11 @@ Offer the form with `self.`. If the test counted, adding it to one
 operand could change what a name in the other operand denotes.
 
 For later steps, look up the member on the receiver's static type.
-Report `short-reference-ambiguous` for unrelated inherited ends with
-the same name. This proposal adds no syntax for qualifying such ends
-inside an expression.
+Where a subclass declares an inherited name again, as in
+`(members subsets Group.members)`, the nearest declaration is
+meant, as in the ontology itself. Report `short-reference-ambiguous`
+for unrelated inherited ends with the same name. This proposal adds no
+syntax for qualifying such ends inside an expression.
 
 ### 3.5 Resolving a predicate
 

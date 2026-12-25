@@ -785,7 +785,9 @@ export class TontoSession {
             .flatMap(s => s.files).filter(file => tokenize('', readSource(file))[1]?.text === title);
         const source = listed.length === 1 ? listed[0] : scratch;
         const { findings } = await checkStandaloneDocuments(this.services.shared, [source], selections, one => one === source ? text : readSource(one));
-        return sorted(findings.map(d => reportedAs(d, d.source === source ? name : pathOf(d.source))));
+        // With a listed file missing, the text was checked with fewer axioms than its ontology has.
+        const problems = selections.problems.filter(d => d.source === `${root}/tonto.json`).map(asError);
+        return sorted([...findings, ...problems].map(d => reportedAs(d, d.source === source ? name : pathOf(d.source))));
     }
 
     /** Where a text without a file stands. Of several workspaces, it is about the one that has its ontology. */

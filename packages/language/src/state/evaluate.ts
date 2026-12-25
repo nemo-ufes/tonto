@@ -132,8 +132,7 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
                 const types = receiver.alternatives.map(r => r.types);
                 for (const slot of schema.slots) {
                     if (!slot.name || !types.every(t => t.has(slot.owner)) || !readable(analysis.changeOf(slot).change)) continue;
-                    if (schema.slots.some(other => other !== slot && other.name === slot.name && types.some(t => t.has(other.owner)))) continue;
-                    members.push(slot);
+                    if (types.every(t => schema.named(t, slot.name!).every(other => other === slot))) members.push(slot);
                 }
                 const classifier = receiver.alternatives.every(r => r.bases);
                 if (receiver.kind === 'entity') steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives, receiver.path))));
@@ -155,6 +154,8 @@ class Evaluator {
     private readonly done = new Set<Definition>();
     private readonly built = new Set<Slot>();
     private readonly conditions = new Map<string, Set<string>>();
+    /** The members that every instance of a type has, by their paths. */
+    private readonly mandatory = new Map<string, string[]>();
     private readonly identities = new WeakMap<object, number>();
     private identified = 0;
     private readonly axiom: Report;
@@ -420,8 +421,10 @@ class Evaluator {
     // same name is the one case where the name could mean the other member.
     private implied(type: string): Set<string> {
         const lineage = this.schema.lineageOf(type) ?? new Set<string>();
-        return new Set([...[...lineage].flatMap(t => [...this.condition(t)]),
-            ...this.schema.slots.filter(s => s.name && lineage.has(s.owner) && this.schema.least(s) > 0).map(s => 'self.' + s.name)]);
+        const present = this.mandatory.get(type) ?? this.schema.slots.filter(s => s.name && lineage.has(s.owner) && this.schema.least(s) > 0 &&
+            this.schema.named(lineage, s.name).includes(s)).map(s => 'self.' + s.name);
+        this.mandatory.set(type, present);
+        return new Set([...[...lineage].flatMap(t => [...this.condition(t)]), ...present]);
     }
 
     // What the type of a variable already guarantees about paths from it.

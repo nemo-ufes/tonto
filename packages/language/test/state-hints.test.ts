@@ -379,7 +379,21 @@ ${facts} }`;
     test('a member with two unrelated declarations is ambiguous', async () => {
         const { diagnostics } = await evaluateState({ ontology: 'ontology o kind A category B of functional-complexes { code: number } category C of functional-complexes { code: number } subkind D specializes A, B, C',
             state: 'state S of o {}', queries: ['D.instances.code'] });
-        expect(diagnostics).toMatchObject([{ code: 'short-reference-ambiguous' }]);
+        expect(diagnostics).toMatchObject([{ code: 'short-reference-ambiguous', message: 'code could be B.code or C.code, and a path cannot say which. Give one of them another name in the ontology.' }]);
+    });
+
+    test('a member that a subclass declares again is the one of the subclass', async () => {
+        const model = `ontology sports
+kind Person { code: string [0..1] }
+subkind Athlete specializes Person { code: string }
+collective Group { @membership [*] <>-- [*] (members) Person }
+subkind Club specializes Group { @membership [*] <>-- [1..*] (members subsets Group.members) Athlete }`;
+        const facts = (member: string) => `state S of sports { individual a instanceOf Athlete { code = "A" } individual b instanceOf Person individual c instanceOf Club { members = ${member} } }`;
+        const axioms = 'context Club { invariant coded: all m in members | m.code != "" }\ncontext Group { invariant: some members }';
+        const { diagnostics, answers } = await evaluateState({ ontology: model, axioms, state: facts('a'), queries: ['c.members', 'Club.instances.members.code', 'a.code'] });
+        expect([diagnostics, answers?.map(a => a.result)]).toEqual([[], ['{a}', '{"A"}', '"A"']]);
+        // A member of a club is an athlete, who has a code.
+        expect((await evaluateState({ ontology: model, state: facts('b') })).diagnostics.map(d => d.message)).toEqual(['b.code requires [1], found {}.']);
     });
 
     test('a violated invariant about a literal says what was found', async () => {

@@ -792,8 +792,10 @@ async function unknownCodes(only: ReadonlySet<string>): Promise<string[]> {
 
 /** What the settings of its workspace list for the ontology of a file. */
 async function listedAxioms(path: string, text: string): Promise<{ axioms: string[]; diagnostics: StateDiagnostic[] }> {
-    const { readSelections } = await import('../state/selection.js');
-    const name = /^\s*ontology\s+(\w+)/m.exec(text)?.[1], { selected, problems } = readSelections([workspaceRootOf(path)]);
+    const { readSelections } = await import('../state/selection.js'), { tokenize } = await import('../state/parse.js');
+    // A comment can come before the header, and a name can have a hyphen or an accent.
+    const tokens = tokenize(path, text), name = tokens[0].text === 'ontology' ? tokens[1].text : undefined;
+    const { selected, problems } = readSelections([workspaceRootOf(path)]);
     const near = (source: string) => relative(process.cwd(), URI.parse(source).fsPath);
     return { axioms: (selected.find(s => s.ontology === name)?.files ?? []).map(near), diagnostics: problems.map(d => ({ ...d, source: near(d.source) })) };
 }

@@ -635,7 +635,7 @@ export class Schema {
         if (parameters) {
             return this.classes.has(name) ? `the type ${name}` : [...this.orientations.keys()].some(r => r.name && this.vocabulary.key(r) === name) ? `the relation ${name}` : undefined;
         }
-        const member = members && this.slots.find(s => s.name === name && members.has(s.owner));
+        const [member] = members ? this.named(members, name) : [];
         if (member) return `${member.owner}.${name}`;
         return this.visible(at, name) ? `the declaration ${name}` : undefined;
     }
@@ -1001,7 +1001,8 @@ export class Schema {
     private repeatable(slot: Slot): boolean {
         const types = this.lineageOf(slot.target);
         if (!slot.relation || !types.has(slot.owner)) return false;
-        return !slot.name || this.slots.filter(s => s.name === slot.name && types.has(s.owner)).length === 1;
+        const named = slot.name ? this.named(types, slot.name) : [slot];
+        return named.length === 1 && named[0] === slot;
     }
 
     requireRepeatable(at: Location, slot: Slot, advice = ''): void {
@@ -1043,15 +1044,24 @@ export class Schema {
         return slot ? ` An end is not called by its type. ${this.namingOf(slot)}` : '';
     }
 
+    /**
+     * What a member can be on an instance of some types. A subclass that
+     * declares the name again means its own end, as in the ontology itself.
+     */
+    named(types: ReadonlySet<string>, name: string): Slot[] {
+        const found = this.slots.filter(s => s.name === name && types.has(s.owner));
+        return found.length < 2 ? found : found.filter(s => !found.some(other => other.owner !== s.owner && this.lineageOf(other.owner).has(s.owner)));
+    }
+
     member(at: Location, types: Set<string>, name: string, former?: Set<string>): Slot {
         if (name.startsWith(' end ')) return this.slots[Number(name.slice(5))];
-        const matches = this.slots.filter(s => s.name === name && types.has(s.owner));
+        const matches = this.named(types, name);
         if (!matches.length && former && former !== types) return this.member(at, former, name);
         const verb = matches.length ? undefined : [...this.orientations].find(([r, slot]) => r.name === name && types.has(slot.owner));
         if (verb) fail(at, 'navigation-by-relation-name', `${name} is the name of a relation, and a path takes the name of an end. ` +
             (verb[1].name ? `Write ${verb[1].name}.` : `Name the end at ${verb[1].target}, or write ${name}(x, y).`));
         if (matches.length > 1) fail(at, 'short-reference-ambiguous',
-            `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}. Restrict the path to instances of one of them, as in "…[${matches[0].owner}].${name}".`);
+            `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}, and a path cannot say which. Give one of them another name in the ontology.`);
         if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.${this.unnamedEnd(types, name)}`);
         this.refer(at, matches[0]);
         return matches[0];

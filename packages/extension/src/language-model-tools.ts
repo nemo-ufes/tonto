@@ -40,8 +40,8 @@ function editorHost(sessions: Sessions, version: string): ToolHost {
     return {
         ...VSCODE_CAPABILITIES,
         version,
-        files(paths) {
-            const targets = paths ? paths.map(resolveWorkspacePath) : resolveTargets();
+        files(paths, only) {
+            const targets = paths ? paths.map(resolveWorkspacePath) : resolveTargets(only);
             ensureSaved(workspaceFor(targets));
             return targets;
         },
@@ -77,10 +77,11 @@ const isTonto = (document?: vscode.TextDocument): document is vscode.TextDocumen
     !!document && ['tonto', 'tonto-axioms', 'tonto-state'].includes(document.languageId);
 
 /** The active model is the least surprising default; otherwise use the open workspace. */
-function resolveTargets(): string[] {
+function resolveTargets(only?: 'models'): string[] {
     const active = vscode.window.activeTextEditor?.document;
     if (isTonto(active) && active.uri.scheme === 'file') {
-        return [active.uri.fsPath];
+        // Axioms and states are about the ontologies of their workspace.
+        return [only && active.languageId !== 'tonto' ? openModelRoot(active.uri.fsPath) : active.uri.fsPath];
     }
     if (isTonto(active)) {
         throw new ToolError('Save the untitled tonto file first, or provide its text as source.');

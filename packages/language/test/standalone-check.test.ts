@@ -260,6 +260,16 @@ describe('the hosts of the check', () => {
         writeFileSync(join(root, 'tonto.json'), settings({ fleet: ['gone.axioms'] }));
         expect(await tonto(...args)).toMatchObject({ code: 1, out: '', err: expect.stringMatching(/tonto\.json:4:7 \[publication-configuration] There is no file gone\.axioms/) });
         expect(JSON.parse((await tonto(...args, '--json')).out)).toMatchObject({ diagnostics: [{ code: 'publication-configuration', line: 4 }] });
+        // The same goes for a text that is not saved.
+        expect((await new TontoSession({ workspace: root }).validateText('state Later of fleet {}')).map(d => [within(root, d.file), d.code])).toEqual([['tonto.json', 'publication-configuration']]);
+    });
+
+    test('tonto evaluate finds the axioms of an ontology by any name that a header can have', async () => {
+        for (const name of ['bike-fleet', 'förråd']) {
+            const root = folder({ 'model.tonto': `// ontology other\nontology ${name}\nkind Bicycle`, 'tonto.json': settings({ [name]: ['rules.axioms'] }),
+                'rules.axioms': `axioms rules of ${name}\ninvariant busy: some Bicycle.instances`, 'Empty.state': `state Empty of ${name} {}` });
+            expect(await tonto('evaluate', join(root, 'model.tonto'), join(root, 'Empty.state'))).toMatchObject({ code: 1, err: expect.stringContaining('[invariant-violated]') });
+        }
     });
 
     test('the hook of Claude Code reads axioms and states', async () => {

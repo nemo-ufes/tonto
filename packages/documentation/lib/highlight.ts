@@ -28,7 +28,7 @@ const STANDALONE = new Set([
   "axioms", "state", "context", "individual", "invariant", "let", "iff", "unique", "acyclic", "some", "no", "all", "one", "not", "and",
   "or", "implies", "else", "self", "expect", "violation",
 ])
-const isStandalone = (source: string) => /^(axioms|state) \w+ of \w+/m.test(source)
+const isStandalone = (source: string) => /^(axioms|state) [^\s{]+ of [^\s{]+/m.test(source)
 
 export function tokenize(source: string, standalone = isStandalone(source)): Token[] {
   const tokens: Token[] = []

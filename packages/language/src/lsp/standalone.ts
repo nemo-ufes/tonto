@@ -11,6 +11,7 @@ import { rootOf } from '../state/selection.js';
 import { fail, identifier, StateError } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
+import { STEREOTYPES, SUGGESTED_CLASS_STEREOTYPES } from '../validation/stereotype-model.js';
 import { authoredOntologies } from './ontology-actions.js';
 
 export interface StandaloneRequest {
@@ -168,11 +169,12 @@ function scopeAtCursor(model: Vocabulary, document: AxiomDocument, others: Axiom
     return undefined;
 }
 
-/** Whether the last statement so far is `expect violation of`, with the names after it. */
-function inExpectedViolation(before: Token[]): boolean {
+/** Whether `expect violation of` still needs a name here. After a complete one, the next statement can begin. */
+function needsViolation(before: Token[]): boolean {
     let i = before.length - 1;
-    while (i > 0 && (before[i].text === ',' || [',', '.', 'of'].includes(before[i - 1].text)) && before[i].text !== 'of') i--;
-    return before[i]?.text === 'of' && before[i - 1]?.text === 'violation' && before[i - 2]?.text === 'expect';
+    if (![',', '.', 'of'].includes(before[i]?.text)) return false;
+    while (i > 0 && before[i].text !== 'of' && (before[i].text === ',' || before[i].text === '.' || [',', '.', 'of'].includes(before[i - 1].text))) i--;
+    return before[i].text === 'of' && before[i - 1]?.text === 'violation' && before[i - 2]?.text === 'expect';
 }
 
 /** The invariants that some axioms name, and the codes of the rules that have no name there. */
@@ -195,8 +197,8 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         return workspace.units.filter(u => u.declaration && u.root?.uri.scheme === 'file')
             .map(u => named(u.declaration!, u.name, 'ontology ' + u.name));
     }
-    if (state && inExpectedViolation(before)) return violationsOf(others);
-    const symbols: StandaloneSymbol[] = words(['of', 'individual', 'instanceOf', ...state ? ['state', 'specializes', 'subkind', 'expect', 'violation'] : ['axioms', 'context', 'invariant', 'let', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
+    if (state && needsViolation(before)) return violationsOf(others);
+    const symbols: StandaloneSymbol[] = words(['of', 'individual', 'instanceOf', ...state ? ['state', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES] : ['axioms', 'context', 'invariant', 'let', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
             'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets']], 'Tonto keyword');
     let model: Vocabulary;
     let scope: ExpressionScope | undefined;
@@ -257,7 +259,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         for (const [i, { text: keyword }] of tokens.entries()) {
             const at = tokens[i + 1];
             if (!at || !identifier.test(at.text) || at.text === 'iff' || ['.', '@'].includes(tokens[i - 1]?.text)) continue;
-            if (keyword !== 'individual' && !(state && source === document.source && keyword === 'subkind')) continue;
+            if (keyword !== 'individual' && !(state && source === document.source && Object.hasOwn(STEREOTYPES, keyword))) continue;
             symbols.push({ label: at.text, detail: keyword + ' ' + at.text, location: { uri: source, line: at.line - 1, character: at.column - 1 } });
             if (tokens[i + 2]?.text === 'instanceOf') bindings.set(at.text, qualifiedAt(tokens, i + 3));
         }

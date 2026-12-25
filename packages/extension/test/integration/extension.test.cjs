@@ -145,6 +145,8 @@ describe('the tonto extension in VS Code', () => {
         const refused = () => vscode.languages.getDiagnostics(settings).some(d => codeOf(d) === 'publication-configuration');
         writeFileSync(settings.fsPath, '{ "axioms": { "hiring": ["gone.axioms"] } }');
         await eventually(refused, 15000, 'a listed file that is missing');
+        await vscode.window.showTextDocument(docs[1]);
+        assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), false, 'a state is not valid without the listed axioms');
         // The choice is the command's answer to this, and what it writes is what the command line reads.
         await vscode.window.showTextDocument(docs[1]);
         const choosing = vscode.commands.executeCommand('tonto.selectAxioms');
@@ -183,6 +185,9 @@ describe('the tonto extension in VS Code', () => {
         rmSync(settings.fsPath);
         await vscode.window.showTextDocument(docs[0]);
         await vscode.commands.executeCommand('workbench.action.files.revert');
+        // With axioms in front, an export is still of the model.
+        const exported = await invoke('tonto_gufo');
+        assert.match(exported, /owl:Ontology/, exported);
     });
 
     it('shows the hints of axioms, and underlines the whole name with a problem', async () => {

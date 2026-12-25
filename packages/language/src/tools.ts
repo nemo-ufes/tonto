@@ -68,9 +68,10 @@ export interface ToolHost extends ToolCapabilities {
     /**
      * The files a call is about. Given paths, the host resolves them; given
      * none, it supplies its default -- the editor's active model -- or
-     * refuses with a `ToolError` saying what to give.
+     * refuses with a `ToolError` saying what to give. A tool that reads
+     * only models asks for one: the active file can be a state.
      */
-    files(paths: string[] | undefined): string[];
+    files(paths: string[] | undefined, only?: 'models'): string[];
     /** The session that answers about these files, or about text when there are none. */
     session(files?: string[]): TontoSession;
     /** A session checking the unmapped publication model, or with these mappings. */
@@ -176,13 +177,13 @@ function mappings(input: Record<string, unknown>, key: string): Record<string, s
 }
 
 /** Text or files, never both: both is a caller who thinks the answer covers the files too. */
-function sourceOrFiles(input: Record<string, unknown>, host: ToolHost): { source?: string; files?: string[] } {
+function sourceOrFiles(input: Record<string, unknown>, host: ToolHost, only?: 'models'): { source?: string; files?: string[] } {
     const source = string(input, 'source');
     const paths = strings(input, 'paths');
     if (source !== undefined && paths?.length) {
         throw new ToolError('Give either source or paths, not both: text and files are two questions, and only the text would be answered.');
     }
-    return source !== undefined ? { source } : { files: host.files(paths?.length ? paths : undefined) };
+    return source !== undefined ? { source } : { files: host.files(paths?.length ? paths : undefined, only) };
 }
 
 /** The session a call with these options uses: the host's own, unless it asks for publication or mappings. */
@@ -775,7 +776,7 @@ function exportTool(alignment: ExportAlignment): ToolDefinition {
             const write = flag(input, 'write') === true;
             const outDir = string(input, 'outDir');
             if (write && outDir !== undefined) throw new ToolError('Give write or outDir, not both.');
-            const { source, files } = sourceOrFiles(input, host);
+            const { source, files } = sourceOrFiles(input, host, 'models');
             const writing = write || outDir !== undefined;
             if (writing && source !== undefined) throw new ToolError('Writing an export needs saved files as paths, not source text.');
             const root = writing ? host.workspaceRoot(files) : undefined;

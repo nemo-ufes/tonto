@@ -234,6 +234,13 @@ describe('the tools agents call, defined once for every host', () => {
         expect(TOOLS.find(tool => tool.name === 'tonto_owl')!.input.properties).not.toHaveProperty('directSpecializations');
     });
 
+    test('ask the host for the files of the model where only those can be exported', async () => {
+        const asked: unknown[] = [];
+        const host: ToolHost = { ...hostFor(), files(paths, only) { asked.push([paths, only]); throw new ToolError('No files.'); } };
+        for (const tool of ['tonto_gufo', 'tonto_owl', 'tonto_validate']) await runTool(tool, {}, host);
+        expect(asked).toEqual([[undefined, 'models'], [undefined, 'models'], [undefined, undefined]]);
+    });
+
     test('fence the model text they return, so the text cannot end the fence', async () => {
         const formatted = await runTool('tonto_format', { source: 'ontology shop\n/// ```\nkind Person' }, hostFor());
         expect(formatted.text.startsWith('````tonto\n')).toBe(true);
