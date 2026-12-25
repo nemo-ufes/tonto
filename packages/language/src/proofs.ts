@@ -2,12 +2,14 @@ import type { LangiumDocument } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
 import type { Reported } from './api.js';
 import { Examination } from './examination.js';
-import { prove, type Doubt, type ProveOptions, type Verdict } from './prove.js';
+import { prove, type Doubt, type Found, type ProveOptions, type Verdict } from './prove.js';
 import { admitsNothing, theoryOf, type StandaloneFinding } from './standalone-check.js';
 import type { Cause } from './state/causes.js';
 import type { AxiomDocument } from './state/evaluate.js';
+import { statementsOf, type Statement } from './state/examples.js';
 import type { Unsaved } from './state/imports.js';
-import { claimsOf, consistencyOf, invariantsOf, questionOf, typesOf, type Claim } from './state/questions.js';
+import { claimsOf, consistencyOf, examplesOf, invariantsOf, questionOf, situationsOf, typesOf, type Claim } from './state/questions.js';
+import type { Schema } from './state/schema.js';
 import type { Location } from './state/syntax.js';
 import type { Theory } from './state/theory.js';
 import { pathOf } from './utils/paths.js';
@@ -43,6 +45,28 @@ export interface ImpossibleType extends Place {
 /** An invariant that says nothing that does not follow from everything else. */
 export interface RedundantInvariant extends Place { name: string; uses: ProofStep[] }
 
+/** What a search for an example comes to: a state, what excludes one, or why it is undecided. */
+export interface ShownExample {
+    verdict: Found['verdict'];
+    /** The text of a .state file, unless no state can say what was found. */
+    state?: string;
+    /** What an evaluation of the state reports, if it breaks an invariant. */
+    message?: string;
+    uses: ProofStep[];
+    doubt?: Doubt;
+}
+
+/** What an axiom says, shown by states. */
+export interface AxiomExamples extends Place {
+    name: string;
+    /** No state breaks a definition, which only says what is computed. */
+    kind: 'invariant' | 'definition';
+    /** A state that satisfies all the axioms and of which this one says something. */
+    satisfied: ShownExample;
+    /** A state that breaks this invariant and no other axiom. */
+    broken?: ShownExample;
+}
+
 /** What a prover found of the conjectures of one ontology. */
 export interface ProvedOntology {
     ontology: string;
@@ -55,6 +79,10 @@ export interface ProvedOntology {
     types?: { impossible: ImpossibleType[]; undecided: string[] };
     /** The invariants that follow from everything else, if they were asked about. */
     redundant?: RedundantInvariant[];
+    /** The axioms with their examples, if they were asked about. */
+    examples?: AxiomExamples[];
+    /** For each formula that was given, a state in which it is true. */
+    situations?: (ShownExample & { formula: string })[];
 }
 
 export interface ProofReport { ontologies: ProvedOntology[]; diagnostics: Reported[] }
@@ -64,6 +92,8 @@ export interface Premises {
     readonly root: LangiumDocument;
     readonly theory: Theory;
     readonly claims: readonly Claim[];
+    /** The axioms that can have examples, if they are wanted. */
+    readonly statements: readonly Statement[];
     /** Whether the axioms are known not to contradict each other. */
     readonly isConsistent: boolean;
     readonly examination: Examination;
@@ -71,11 +101,14 @@ export interface Premises {
 
 /** Read the axioms of an ontology whose documents have been built. The caller holds the lock of the workspace. */
 export async function premisesOf(shared: LangiumSharedServices, root: LangiumDocument, name: string, axioms: AxiomDocument[], queries: readonly string[] = [],
-    unsaved?: Unsaved): Promise<{ premises?: Premises; findings: StandaloneFinding[] }> {
-    const { theory, findings } = await theoryOf(shared, root, axioms, queries, unsaved);
+    { unsaved, isExemplified }: { unsaved?: Unsaved; isExemplified?: boolean } = {}): Promise<{ premises?: Premises; findings: StandaloneFinding[] }> {
+    let statements: Statement[] = [];
+    // What an example of an axiom has to show is a query about the ontology.
+    const further = (schema: Schema) => (statements = statementsOf(schema)).flatMap(s => s.wanted.map(w => w.formula)).filter((formula, i, all) => all.indexOf(formula) === i);
+    const { theory, findings } = await theoryOf(shared, root, axioms, queries, unsaved, isExemplified ? further : undefined);
     if (!theory) return { findings };
     const examination = new Examination(shared, theory, root.uri.toString(), axioms, unsaved);
-    return { findings, premises: { root, theory, claims: claimsOf(theory), isConsistent: await admitsNothing(shared, root, name, axioms, unsaved), examination } };
+    return { findings, premises: { root, theory, claims: claimsOf(theory), statements, isConsistent: await admitsNothing(shared, root, name, axioms, unsaved), examination } };
 }
 
 export interface Inquiry {
@@ -85,6 +118,10 @@ export interface Inquiry {
     types?: boolean;
     /** Which invariants of these documents follow from everything else. */
     invariants?: (place: Place) => boolean;
+    /** Which axioms to look for examples of. */
+    examples?: (statement: Statement, place: Place) => boolean;
+    /** Whether a state is wanted in which each query is true, and not whether it always is. */
+    isSituation?: boolean;
 }
 
 /**
@@ -92,16 +129,20 @@ export interface Inquiry {
  * so the workspace is free meanwhile, and `exclusive` takes its lock for each
  * evaluation of a situation that the prover describes.
  */
-export async function proofsOf({ root, theory, claims, isConsistent, examination }: Premises, { isAsked, types, invariants }: Inquiry,
+export async function proofsOf({ root, theory, claims, statements, isConsistent, examination }: Premises, { isAsked, types, invariants, examples, isSituation }: Inquiry,
     { exclusive, ...options }: Pick<ProveOptions, 'program' | 'seconds' | 'signal'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
     const placeOf = ({ source, line, column }: Location): Place => ({ file: pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source), line, column });
+    const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
     const isOwn = ({ source }: Location) => !theory.documents.get(source)?.imported;
     const steps = (uses: readonly Cause[]): ProofStep[] => uses.map(({ label, at }) => ({ label: label!, ...at && placeOf(at) }));
-    const questions = claims.filter(claim => (claim.isQuery || isOwn(claim.at)) && isAsked(claim, placeOf(claim.at))).map(claim => questionOf(theory, claim));
+    const shown = ({ verdict, state, message, uses, doubt }: Found): ShownExample => ({ verdict, ...state !== undefined && { state }, ...message !== undefined && { message }, uses: steps(uses), ...doubt && { doubt } });
+    const questions = isSituation ? [] : claims.filter(claim => (claim.isQuery || isOwn(claim.at)) && isAsked(claim, placeOf(claim.at))).map(claim => questionOf(theory, claim));
     const plan = {
         consistency: consistencyOf(theory), questions,
         ...types && { types: typesOf(theory) },
-        ...invariants && { invariants: invariantsOf(theory, at => isOwn(at) && invariants(placeOf(at))) }
+        ...invariants && { invariants: invariantsOf(theory, at => isOwn(at) && invariants(placeOf(at))) },
+        ...examples && { examples: examplesOf(theory, statements.filter(s => isOwn(s.at) && examples(s, placeOf(s.at))).sort(byPlace)) },
+        ...isSituation && { situations: situationsOf(theory) }
     };
     const found = await prove(plan, { ...options, isConsistent, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)) });
     return {
@@ -114,6 +155,8 @@ export async function proofsOf({ root, theory, claims, isConsistent, examination
             impossible: found.types.impossible.map(({ claim, uses, below }) => ({ type: claim.name, ...placeOf(claim.at), uses: steps(uses), below: [...below] })),
             undecided: found.types.undecided.map(({ claim }) => claim.name)
         } },
-        ...found.redundant && { redundant: [...found.redundant].map(([claim, uses]) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses) })) }
+        ...found.redundant && { redundant: [...found.redundant].map(([claim, uses]) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses) })) },
+        ...examples && { examples: found.examples.map(({ statement: { name, kind, at }, satisfied, broken }) => ({ name, kind, ...placeOf(at), satisfied: shown(satisfied), ...broken && { broken: shown(broken) } })) },
+        ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) }
     };
 }

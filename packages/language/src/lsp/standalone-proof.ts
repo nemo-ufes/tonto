@@ -1,6 +1,6 @@
 import { URI } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
-import { explained } from '../proof-report.js';
+import { examplesIn, exampleText, explained } from '../proof-report.js';
 import { premisesOf, proofsOf, type Place, type Premises, type ProvedOntology } from '../proofs.js';
 import { findVampire, ProveError } from '../prove.js';
 import { publicationWorkspace } from '../publication/workspace.js';
@@ -17,30 +17,31 @@ export interface StandaloneProofRequest {
     unsaved: AxiomDocument[];
     /** Only the conjecture that begins there. */
     at?: { line: number; column: number };
+    /** Whether examples are wanted of the axiom that begins there, and no proof. */
+    examples?: boolean;
     seconds: number;
 }
 
 /** What a prover found, with each claim in words, or what keeps it from being asked. */
 export interface StandaloneProof {
     found?: ProvedOntology;
-    /** For each claim, what its verdict rests on. */
+    /** For each claim, what its verdict rests on. For each example of an axiom, what its state shows, or why there is none. */
     reasons?: string[];
     problem?: { message: string; at?: Place; isProverMissing?: boolean };
 }
 
 /** Asks a prover about the texts as an editor holds them. The lock of the workspace is free while the prover runs. */
-export async function standaloneProof(shared: LangiumSharedServices, { source, unsaved, at, seconds }: StandaloneProofRequest, signal?: AbortSignal): Promise<StandaloneProof> {
+export async function standaloneProof(shared: LangiumSharedServices, { source, unsaved, at, examples, seconds }: StandaloneProofRequest, signal?: AbortSignal): Promise<StandaloneProof> {
     const exclusive = <T>(work: () => Promise<T>) => shared.workspace.WorkspaceLock.read(work), problem = (d: StateDiagnostic): StandaloneProof =>
         ({ problem: { message: d.message, at: { file: pathOf(d.source), line: d.line, column: d.column } } });
     try {
-        const program = findVampire(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text]))));
+        const program = findVampire(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text])), examples));
         if ('code' in read) return problem(read);
         const own = pathOf(source), isAxioms = source.endsWith('.axioms');
-        const found = await proofsOf(read, {
-            isAsked: (_, { file, line, column }) => !isAxioms || file === own && (!at || at.line === line && at.column === column),
-            types: !at
-        }, { program, seconds, signal, exclusive });
-        return { found, reasons: found.claims.map(claim => explained(claim, file => pathOf(file).split(/[\\/]/).at(-1)!, seconds)) };
+        const isHere = (_: unknown, { file, line, column }: Place) => !isAxioms || file === own && (!at || at.line === line && at.column === column), display = (file: string) => pathOf(file).split(/[\\/]/).at(-1)!;
+        const found = await proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at }, { program, seconds, signal, exclusive });
+        return { found, reasons: examples ? found.examples?.flatMap(one => examplesIn(one).map(({ what, shown }) => exampleText(what, shown, display, seconds, one.file)))
+            : found.claims.map(claim => explained(claim, display, seconds)) };
     } catch (error) {
         if (error instanceof StateError) return problem(error.diagnostic);
         if (error instanceof ProveError) return { problem: { message: error.message, isProverMissing: error.isMissing } };
@@ -48,7 +49,7 @@ export async function standaloneProof(shared: LangiumSharedServices, { source, u
     }
 }
 
-async function premisesFor(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>): Promise<Premises | StateDiagnostic> {
+async function premisesFor(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>, isExemplified?: boolean): Promise<Premises | StateDiagnostic> {
     const workspace = publicationWorkspace(shared), selections = readSelections(workspace, unsaved);
     const read = (uri: string): AxiomDocument => ({ source: uri, text: unsaved.get(uri) ?? workspace.fileSystem.readFileSync(URI.parse(uri)) });
     const unitOf = () => {
@@ -62,6 +63,6 @@ async function premisesFor(shared: LangiumSharedServices, source: string, unsave
     const [missing] = problemsFor(selections, rootOf(selections.roots, header), name);
     if (missing) return missing;
     const isDraft = source.endsWith('.axioms') && !listed.includes(source);
-    const { premises, findings } = await premisesOf(shared, root!, name, (isDraft ? [source] : listed).map(read), [], unsaved);
+    const { premises, findings } = await premisesOf(shared, root!, name, (isDraft ? [source] : listed).map(read), [], { unsaved, isExemplified });
     return premises ?? findings.find(d => d.severity === 'error')!;
 }

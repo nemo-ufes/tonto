@@ -3,7 +3,8 @@ import { accessSync, constants, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { delimiter, join } from 'node:path';
 import type { Cause } from './state/causes.js';
-import type { Claim, Problem, Question, Search, Types } from './state/questions.js';
+import type { Statement } from './state/examples.js';
+import type { Claim, Examples, Problem, Question, Search, Sought, Types } from './state/questions.js';
 
 /** What is known of a claim about an ontology. A refuted one is false in some situation that the axioms admit. */
 export type Verdict = 'proved' | 'refuted' | 'undecided';
@@ -42,6 +43,21 @@ export interface Possible {
     readonly undecided: readonly { readonly claim: Claim; readonly doubt: Doubt }[];
 }
 
+/** What a search for an example comes to. There is none if the axioms exclude it. */
+export interface Found {
+    readonly verdict: 'found' | 'none' | 'undecided';
+    /** The example, unless a state has no way to say it. */
+    readonly state?: string;
+    /** What an evaluation of the state reports, if it breaks an invariant. */
+    readonly message?: string;
+    /** What excludes one. */
+    readonly uses: readonly Cause[];
+    readonly doubt?: Doubt;
+}
+
+/** The examples of an axiom. No state breaks a definition. */
+export interface Exemplified { readonly statement: Statement; readonly satisfied: Found; readonly broken?: Found }
+
 export interface Answers {
     /** Whether the axioms contradict each other, in which case everything follows from them and no claim is examined. */
     readonly consistency: { readonly verdict: 'consistent' | 'contradictory' | 'undecided'; readonly uses: readonly Cause[] };
@@ -49,6 +65,8 @@ export interface Answers {
     readonly types?: Possible;
     /** The invariants that follow from everything else, with what each of them follows from. */
     readonly redundant?: ReadonlyMap<Claim, readonly Cause[]>;
+    readonly examples: readonly Exemplified[];
+    readonly situations: readonly { readonly claim: Claim; readonly found: Found }[];
 }
 
 /** Why nothing can be proved: there is no prover, which `isMissing` says, it cannot read a problem, or the question is none. */
@@ -136,9 +154,10 @@ function run(program: string, options: readonly string[], text: string, seconds:
  * which the claim is false, or why it settles nothing. A situation that has no
  * state still counts if the search for it was exact. `shown` are the types that a state has instances of.
  */
-export type Examine = (output: string, search: Search, claim?: Claim) => Promise<{ readonly state?: string; readonly shown?: ReadonlySet<string>; readonly doubt?: undefined } | { readonly doubt: Doubt }>;
+export type Examine = (output: string, search: Search, claim?: Claim) => Promise<Shown & { readonly shown?: ReadonlySet<string>; readonly doubt?: undefined } | { readonly doubt: Doubt }>;
+interface Shown { readonly state?: string; readonly message?: string }
 
-type Decision = { op: 'proof'; from: readonly string[]; uses: readonly Cause[]; usesGoal: boolean } | { op: 'model'; state?: string } | { op: 'nothing'; doubt: Doubt };
+type Decision = { op: 'proof'; from: readonly string[]; uses: readonly Cause[]; usesGoal: boolean } | { op: 'model' } & Shown | { op: 'nothing'; doubt: Doubt };
 
 const PROOF = ['--mode', 'casc', '-p', 'tptp'],
     // Without the last option it leaves out what defines something that nothing else mentions, and to print the
@@ -182,8 +201,8 @@ class Prover {
             if (seconds < 0.1) return { op: 'nothing', doubt: 'time' };
             const { text, origins, searches } = problem, stop = new AbortController(), signal = this.ended(stop);
             const proving = run(this.program, PROOF, text, seconds, signal);
-            const examining = (async (): Promise<{ state?: string; doubt?: Doubt } | undefined> => {
-                let last: { state?: string; doubt?: Doubt } | undefined;
+            const examining = (async (): Promise<Shown & { doubt?: Doubt } | undefined> => {
+                let last: Shown & { doubt?: Doubt } | undefined;
                 for (const search of searches) {
                     const left = (until - performance.now()) / 1000, outcome = left > 0 ? await run(this.program, MODEL, search.text, left * search.share, signal) : undefined;
                     if (outcome?.op !== 'model') continue;
@@ -200,7 +219,7 @@ class Prover {
                 const never = new Promise<never>(() => {});
                 const first = await Promise.race([
                     proving.then(outcome => outcome.op === 'proof' ? outcome : never),
-                    examining.then(found => found && !found.doubt ? { op: 'model' as const, state: found.state } : never),
+                    examining.then(found => found && !found.doubt ? { op: 'model' as const, state: found.state, message: found.message } : never),
                     Promise.all([proving, examining])
                 ]);
                 if (!Array.isArray(first)) {
@@ -228,6 +247,41 @@ class Prover {
             await Promise.allSettled(search.isExact ? [proving, searching] : [proving]);
             return first.op === 'proof' ? [...new Set(first.from)].flatMap(name => origins.get(name) ?? []) : undefined;
         });
+    }
+
+    /**
+     * Look for a state that shows something, or else for one that shows less.
+     * The search has no more than a few seconds where another state would do as well.
+     */
+    async example(all: readonly Sought[]): Promise<Found> {
+        let doubt: Doubt | undefined, unwritten: Found | undefined, uses: readonly Cause[] = [];
+        for (const { claim, problem, isNeeded } of all) {
+            const found = await this.ask(problem(), claim, isNeeded ? this.seconds : Math.min(this.seconds, 3));
+            if (found.op === 'model') {
+                const { state, message } = found;
+                if (state !== undefined) return { verdict: 'found', state, message, uses: [] };
+                unwritten ??= { verdict: 'found', uses: [] };
+            } else if (found.op === 'nothing') doubt ??= found.doubt;
+            else {
+                uses = found.uses;
+                if (!found.usesGoal) this.contradiction ??= uses;
+                if (isNeeded || !found.usesGoal) return { verdict: 'none', uses: distinct(uses) };
+            }
+        }
+        return unwritten ?? (doubt ? { verdict: 'undecided', uses: [], doubt } : { verdict: 'none', uses: distinct(uses) });
+    }
+
+    /** Each thing that an invariant says can be broken. If all of them follow from the other axioms, so does the invariant. */
+    async violation(all: readonly Sought[]): Promise<Found> {
+        let undecided: Found | undefined;
+        const uses: Cause[] = [];
+        for (const sought of all) {
+            const found = await this.example([sought]);
+            if (found.verdict === 'found' && found.state !== undefined) return found;
+            if (found.verdict === 'none') uses.push(...found.uses);
+            else if (undecided?.verdict !== 'found') undecided = found;
+        }
+        return undecided ?? { verdict: 'none', uses: distinct(uses) };
     }
 
     async possible({ claims, lineageOf, together }: Types): Promise<Possible> {
@@ -291,6 +345,8 @@ export interface Plan {
     readonly questions: readonly Question[];
     readonly types?: Types;
     readonly invariants?: readonly { readonly claim: Claim; readonly problems: readonly Problem[] }[];
+    readonly examples?: readonly Examples[];
+    readonly situations?: readonly Sought[];
 }
 
 export interface ProveOptions {
@@ -307,8 +363,8 @@ export interface ProveOptions {
 }
 
 /** Decide each question as far as the prover can. */
-export async function prove({ consistency, questions, types, invariants }: Plan, { program, seconds, isConsistent, examine, parallel, signal }: ProveOptions): Promise<Answers> {
-    const contradictory = (uses: readonly Cause[]): Answers => ({ consistency: { verdict: 'contradictory', uses: distinct(uses) }, answers: new Map() });
+export async function prove({ consistency, questions, types, invariants, examples = [], situations = [] }: Plan, { program, seconds, isConsistent, examine, parallel, signal }: ProveOptions): Promise<Answers> {
+    const contradictory = (uses: readonly Cause[]): Answers => ({ consistency: { verdict: 'contradictory', uses: distinct(uses) }, answers: new Map(), examples: [], situations: [] });
     // Half of the processors are left for whatever else the computer does.
     const prover = new Prover(program, seconds, parallel ?? Math.max(1, Math.min(4, availableParallelism() >> 2)), examine, signal);
     const first = isConsistent ? undefined : await prover.ask(consistency);
@@ -316,7 +372,7 @@ export async function prove({ consistency, questions, types, invariants }: Plan,
     if (first?.op === 'proof') return contradictory(first.uses);
     const answers = new Map<Question, Answer>(), redundant = new Map<Claim, readonly Cause[]>();
     let possible: Possible | undefined;
-    await Promise.all([
+    const decided = Promise.all([
         ...questions.map(async question => {
             const start = performance.now(), found = await prover.ask(question.problem, question);
             if (found.op === 'proof' && !found.usesGoal && first) { prover.contradiction = found.uses; return; }
@@ -329,11 +385,15 @@ export async function prove({ consistency, questions, types, invariants }: Plan,
             const found = await Promise.all(problems.map(problem => prover.follows(problem, Math.min(seconds, 5))));
             if (found.every(uses => uses)) redundant.set(claim, distinct(found.flatMap(uses => uses!)));
         })
-    ]);
+    ]), exemplified = Promise.all(examples.map(async ({ statement, satisfied, broken }): Promise<Exemplified> => {
+        const [holds, fails] = await Promise.all([prover.example(satisfied), broken && prover.violation(broken)]);
+        return { statement, satisfied: holds, ...fails && { broken: fails } };
+    })), shown = Promise.all(situations.map(async sought => ({ claim: sought.claim, found: await prover.example([sought]) })));
+    await Promise.all([decided, exemplified, shown]);
     signal?.throwIfAborted();
     if (prover.contradiction && first) return contradictory(prover.contradiction);
     // A counterexample to something else can be the first state that shows one.
     if (possible) possible = { ...possible, undecided: possible.undecided.filter(({ claim }) => !prover.shown.has(claim.name)) };
-    return { consistency: { verdict: !first || first.op === 'model' ? 'consistent' : 'undecided', uses: [] }, answers, ...possible && { types: possible },
+    return { consistency: { verdict: !first || first.op === 'model' ? 'consistent' : 'undecided', uses: [] }, answers, examples: await exemplified, situations: await shown, ...possible && { types: possible },
         ...invariants && { redundant: new Map(invariants.flatMap(({ claim }) => redundant.has(claim) ? [[claim, redundant.get(claim)!]] : [])) } };
 }

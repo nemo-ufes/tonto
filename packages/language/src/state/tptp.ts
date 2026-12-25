@@ -721,6 +721,7 @@ class Tptp {
     private names(): Names {
         return {
             type: name => this.type(name), field: slot => this.field(slot), sort: kind => this.sort(kind),
+            ...this.contents.hasTypes && { levels: { instance: this.instanceOf(), specializes: this.specializes() } },
             entities: new Map(this.contents.things.map(x => [x, this.atom(x)])), constants: this.constants, orders: this.earlier
         };
     }
@@ -781,6 +782,8 @@ export interface Names {
     /** A relation in its canonical direction, or an attribute. */
     field(slot: Slot): string;
     sort(kind: Kind): string;
+    /** The predicates for what is an instance of a type and what specializes it, where types are among the things. */
+    readonly levels?: { readonly instance: string; readonly specializes: string };
     readonly entities: ReadonlyMap<string, string>;
     /** The values of each kind that have a name, by their text. */
     readonly constants: ReadonlyMap<Kind, ReadonlyMap<string, string>>;

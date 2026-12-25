@@ -27,7 +27,7 @@ import { meaningOf } from './idioms.js';
 import { change, expected, insert, onPage, ranging, readAsPath, repair, restated, similar, together, type Page } from './repairs.js';
 import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
-import { TheoryBuilder, type Evaluated, type Theory } from './theory.js';
+import { TheoryBuilder, type Asked, type Evaluated, type Theory } from './theory.js';
 import { pageOf, parseInput, parseQuery } from './parse.js';
 import { attempt, emptyInput, fail, navigation, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
 
@@ -1140,14 +1140,17 @@ export function checkAxioms(request: AxiomRequest): Promise<StateResult> {
     return evaluateInput(request, true);
 }
 
+/** More queries about an ontology, which depend on what its axioms say. Those that cannot be read are left out. */
+export type Further = (schema: Schema) => readonly string[];
+
 /**
  * The axioms in first-order logic, for a translation, with the facts of a
  * state if there is one. Axioms with an error have no meaning to translate.
  */
-export async function resolveAxioms(request: TranslationRequest, linked?: Vocabulary): Promise<{ found: StateResult; theory?: Theory }> {
+export async function resolveAxioms(request: TranslationRequest, linked?: Vocabulary, further?: Further): Promise<{ found: StateResult; theory?: Theory }> {
     const { found, theory } = await evaluateOnce(request, true, {}, linked);
     try {
-        return { found, theory: found.diagnostics.length ? undefined : theory?.() };
+        return { found, theory: found.diagnostics.length ? undefined : theory?.(further) };
     } catch (error) {
         if (!(error instanceof StateError)) throw error;
         return { found: { ...found, diagnostics: [error.diagnostic] } };
@@ -1217,7 +1220,7 @@ interface Evaluation {
     isTest?: boolean;
     /** Whether the state could refute a conjecture. */
     hasConjectures?: boolean;
-    theory?: () => Theory;
+    theory?: (further?: Further) => Theory;
 }
 
 /**
@@ -1408,16 +1411,24 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                 if (observer && !staticOnly) evaluator.test(() => {});
                 collect(schema, population);
                 const documents = new Map([...files].map(([label, file]) => [label, { file, imported: brought.has(label) }]));
-                const settled = population, theory = (queries: readonly string[] = []) => new TheoryBuilder(schema, settled, evaluator, plans).build(documents, 'state' in request && !!request.state,
-                    queries.map((text, i) => {
-                        const expr = parseQuery(text, i, qualifications), result = evaluator.run(expr, {}, () => {});
-                        return { text, expr, kind: typeof result === 'boolean' ? 'boolean' : result.kind, isFormula: typeof result === 'boolean' };
-                    }));
+                const settled = population, asked = (text: string, i: number): Asked => {
+                    const expr = parseQuery(text, i, qualifications), result = evaluator.run(expr, {}, () => {});
+                    return { text, expr, kind: typeof result === 'boolean' ? 'boolean' : result.kind, isFormula: typeof result === 'boolean' };
+                };
+                const theory = (queries: readonly string[] = [], further?: Further) => new TheoryBuilder(schema, settled, evaluator, plans).build(documents, 'state' in request && !!request.state,
+                    [...queries.map(asked), ...(further?.(schema) ?? []).flatMap((text, i) => {
+                        try {
+                            return [{ ...asked(text, queries.length + i), optional: true }];
+                        } catch (error) {
+                            if (!(error instanceof StateError)) throw error;
+                            return [];
+                        }
+                    })]);
                 // It is said of the axioms, and not of each state or history that is checked with them.
                 if (staticOnly && texts.length && !isImported && !violated.length && !('state' in request || 'history' in request)) {
                     new Emptiness(theory(), at => texts.some(([label]) => label === at.source), notices.add);
                 }
-                return { found: finish(violated), model, ...about, theory: () => theory('queries' in request ? request.queries : undefined) };
+                return { found: finish(violated), model, ...about, theory: further => theory('queries' in request ? request.queries : undefined, further) };
             }
         }
         instant = undefined;

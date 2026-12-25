@@ -348,6 +348,67 @@ To ask about something in passing, add
 In VS Code, click **Prove** above a conjecture. The answer appears there, with
 the counterexample a click away.
 
+### See what an axiom says
+
+An axiom without errors can still say something other than what you meant. Vampire can also
+show you. For each invariant, `tonto examples` finds a state that satisfies it and one that breaks
+it and nothing else:
+
+```sh
+tonto examples library.tonto --axiom=dueLater
+```
+
+```text
+lending.axioms:12:5  Loan.dueLater
+    This state satisfies it:
+        state DueLaterHolds of library {
+            individual book1 instanceOf Book {
+                title = "A"
+                acquiredOn = date "2026-01-02"
+            }
+            individual borrower1 instanceOf Person
+            individual loan1 instanceOf Loan {
+                borrower = borrower1
+                book = book1
+                lentOn = date "2026-01-02"
+                dueOn = date "2026-01-03"
+            }
+            expect: some l: Loan | some l.lentOn and some l.dueOn
+        }
+    This state breaks it and nothing else. dueLater fails for loan1, where lentOn = date "2026-01-02" and dueOn = date "2026-01-02":
+        state DueLaterFails of library {
+            individual book1 instanceOf Book {
+                title = "A"
+                acquiredOn = date "2026-01-02"
+            }
+            individual borrower1 instanceOf Person
+            individual loan1 instanceOf Loan {
+                borrower = borrower1
+                book = book1
+                lentOn = date "2026-01-02"
+                dueOn = date "2026-01-02"
+            }
+            expect violation of dueLater
+        }
+```
+
+The second state is worth a thought. A book lent for a few hours is due on the day it was lent, and
+this invariant forbids that. If the library lends books that way, write `lentOn <= dueOn`.
+
+- If a state that satisfies the axioms has something that should be impossible, an axiom is
+  missing.
+- If a state that breaks an invariant has something that should be allowed, the invariant is too
+  strong.
+
+A definition such as that of `Borrower` gets one state, with someone who is a borrower and someone who
+is not. If no state breaks an invariant, it follows from the others, and the answer names
+them. If nothing can meet its condition, it says nothing.
+
+Without `--axiom`, the command shows every axiom. With `--write`, it saves the states beside the axioms.
+Each says what it expects, so every later check tests it. To find out whether something is possible,
+describe it: `--where='some b: Borrower | b.bookCount > 1'`. Agents use `tonto_examples`. In VS Code, click
+**Show examples** above an axiom.
+
 ### A type that nothing can be
 
 One mistake is reported without a state or a prover. If the axioms exclude every instance of a
@@ -397,6 +458,7 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 | The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
 | `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, and whether each conjecture follows |
+| `tonto examples`, `tonto_examples`, **Show examples**, with Vampire installed | The axioms, for every possible state | A state that satisfies each axiom, and one that breaks it and nothing else, for you to judge |
 
 For axioms that come up often, such as uniqueness within a whole or periods that do
 not overlap, see the [patterns](/modeling/patterns/#axioms-definitions).

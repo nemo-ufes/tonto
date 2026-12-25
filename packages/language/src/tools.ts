@@ -11,7 +11,7 @@ import { conjecturesIn, standaloneFormat, unprovedText } from './standalone-chec
 import { writeBeside, writeInto } from './exports.js';
 import type { ExportedFile, WrittenFile } from './exports.js';
 import type { ExportAlignment } from './gufo.js';
-import { renderProofs } from './proof-report.js';
+import { renderExamples, renderProofs } from './proof-report.js';
 import { ProveError } from './prove.js';
 import { isTranslation, TRANSLATIONS } from './translations.js';
 
@@ -688,6 +688,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     },
     exportTool('gufo'),
     exportTool('plain-owl'),
+    examplesTool(),
     proveTool(),
     translateTool(),
     {
@@ -776,24 +777,62 @@ function proveTool(): ToolDefinition {
                 seconds: { type: 'integer', minimum: 1, description: `How long to try each, up to ${LONGEST}. 10 unless given.` }
             }
         },
-        run: async (input, host) => {
-            const paths = strings(input, 'paths'), seconds = integer(input, 'seconds') ?? 10;
-            if (seconds < 1 || seconds > LONGEST) throw new ToolError(`Give seconds as a whole number from 1 to ${LONGEST}.`);
-            if (!paths?.length && !host.filesByDefault) throw new ToolError('Give the paths of .tonto or .axioms files, or "." for the workspace.');
-            const files = host.files(paths?.length ? paths : undefined), state = files.find(file => file.endsWith('.state'));
-            if (state !== undefined) throw new ToolError(`A state is evaluated and not proved. Use tonto_evaluate for ${host.display(state)}.`);
-            let report: ProofReport;
-            try {
-                report = await host.session(files).prove(files, { conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), invariants: flag(input, 'invariants'), seconds });
-            } catch (error) {
-                if (error instanceof ProveError) throw new ToolError(error.message);
-                throw error;
+        run: (input, host) => askProver(input, host, 'Nothing was proved.',
+            (session, files, seconds) => session.prove(files, { conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), invariants: flag(input, 'invariants'), seconds }), renderProofs)
+    };
+}
+
+/** How many axioms one answer shows by examples. Each has some fifty lines. */
+const SHOWN = 12;
+
+function examplesTool(): ToolDefinition {
+    return {
+        name: 'tonto_examples',
+        title: 'Show axioms by examples',
+        progress: 'Looking for states that show what the axioms say…',
+        description: host => 'Use after writing or changing axioms, to see whether they say what was meant. For each invariant, finds a state that satisfies it and one that breaks only it, '
+            + 'and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. '
+            + 'With where, finds a state in which a formula is true. Needs the theorem prover Vampire.'
+            + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
+        input: {
+            type: 'object',
+            properties: {
+                paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto files, or .axioms files for their own axioms.' },
+                names: { type: 'array', items: { type: 'string' }, description: 'Only these invariants, or what definitions are of.' },
+                where: { type: 'array', items: { type: 'string' }, description: 'Formulas instead, e.g. some p: Purchase | p.total = 0.' },
+                seconds: { type: 'integer', minimum: 1, description: `How long to look for each, up to ${LONGEST}.` }
             }
-            if (report.diagnostics.length) return { isError: true, text: `Nothing was proved.\n\n${renderDiagnostics(report.diagnostics, host)}`, data: { ...report } };
-            if (!report.ontologies.length) throw new ToolError('No ontology was found at the requested paths.');
-            return { text: renderProofs(report, file => host.display(file), seconds), data: { ...report } };
+        },
+        run: (input, host) => {
+            const names = strings(input, 'names');
+            return askProver(input, host, 'Nothing was looked for.', (session, files, seconds) => session.examples(files, { names: names?.length ? names : undefined, where: strings(input, 'where'), seconds }),
+                ({ ontologies }, display, seconds) => {
+                    const left = names?.length ? [] : ontologies.flatMap(({ examples = [] }) => examples.slice(SHOWN)).map(e => e.name);
+                    const text = renderExamples({ ontologies: left.length ? ontologies.map(o => ({ ...o, examples: o.examples?.slice(0, SHOWN) })) : ontologies }, display, seconds);
+                    return left.length ? `${text}\n\nNot shown here, and to be asked for by names: ${left.join(', ')}.` : text;
+                });
         }
     };
+}
+
+/** What the tools that need a theorem prover have in common. */
+async function askProver(input: Record<string, unknown>, host: ToolHost, failure: string, ask: (session: TontoSession, files: string[], seconds: number) => Promise<ProofReport>,
+    say: (report: ProofReport, display: (file: string) => string, seconds: number) => string): Promise<ToolResult> {
+    const paths = strings(input, 'paths'), seconds = integer(input, 'seconds') ?? 10;
+    if (seconds < 1 || seconds > LONGEST) throw new ToolError(`Give seconds as a whole number from 1 to ${LONGEST}.`);
+    if (!paths?.length && !host.filesByDefault) throw new ToolError('Give the paths of .tonto or .axioms files, or "." for the workspace.');
+    const files = host.files(paths?.length ? paths : undefined), state = files.find(file => file.endsWith('.state'));
+    if (state !== undefined) throw new ToolError(`A state is evaluated and not proved. Use tonto_evaluate for ${host.display(state)}.`);
+    let report: ProofReport;
+    try {
+        report = await ask(host.session(files), files, seconds);
+    } catch (error) {
+        if (error instanceof ProveError) throw new ToolError(error.message);
+        throw error;
+    }
+    if (report.diagnostics.length) return { isError: true, text: `${failure}\n\n${renderDiagnostics(report.diagnostics, host)}`, data: { ...report } };
+    if (!report.ontologies.length) throw new ToolError('No ontology was found at the requested paths.');
+    return { text: say(report, file => host.display(file), seconds), data: { ...report } };
 }
 
 /** The exports to languages of logic, which differ for a caller only in the language. */

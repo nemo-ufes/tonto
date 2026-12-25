@@ -801,6 +801,45 @@
                 }
             },
             {
+                "name": "tonto_examples",
+                "displayName": "Show axioms by examples",
+                "toolReferenceName": "tontoExamples",
+                "canBeReferencedInPrompt": true,
+                "userDescription": "Show axioms by examples",
+                "modelDescription": "Use after writing or changing axioms, to see whether they say what was meant. For each invariant, finds a state that satisfies it and one that breaks only it, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Needs the theorem prover Vampire. Without paths, it is about the active tonto file, or else the open workspace.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "paths": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Saved .tonto files, or .axioms files for their own axioms."
+                        },
+                        "names": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Only these invariants, or what definitions are of."
+                        },
+                        "where": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Formulas instead, e.g. some p: Purchase | p.total = 0."
+                        },
+                        "seconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "How long to look for each, up to 60."
+                        }
+                    }
+                }
+            },
+            {
                 "name": "tonto_prove",
                 "displayName": "Prove conjectures",
                 "toolReferenceName": "tontoProve",

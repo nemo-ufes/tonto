@@ -99,6 +99,12 @@ axioms contradict each other or leave a type without any possible instance. In a
 terminal `tonto prove` does the same, and agents have `tonto_prove`. The exports to Alloy and TPTP
 ask about each conjecture too.
 
+Vampire also shows what an axiom says. **Show examples** above an invariant opens a state that
+satisfies it and one that breaks it and nothing else. Above a definition it opens a state with an
+instance or a value of it. Read them to find out whether the axiom says what you meant, and save
+those that are worth keeping as tests. In a terminal `tonto examples` does the same, and agents
+have `tonto_examples`.
+
 **Tonto: Export to Datalog...** writes the ontology with its axioms, or a state
 with its facts, as a program for the Datalog engine Soufflé. **Tonto: Export to
 Alloy...** writes a model for the Alloy Analyzer, which looks for situations

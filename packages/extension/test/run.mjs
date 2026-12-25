@@ -21,12 +21,22 @@ writeFileSync(join(workspace, 'hiring.tonto'), 'ontology hiring\n\nkind Person\n
 const userData = mkdtempSync(join(tmpdir(), 'tonto-ud-'));
 // Stands for the theorem prover, which few computers have. What a real one says is tested in the language package.
 // It proves the first of the conjectures of the test, has a person who refutes the second, and is still at work on the third.
+// Two people break the invariant "few", for which one is not enough.
 const programs = mkdtempSync(join(tmpdir(), 'tonto-programs-')), prover = join(programs, 'vampire');
 writeFileSync(prover, `#!/bin/sh
 case "$1 $(cat)" in
 *endless*) exec sleep 60;;
 --mode*"=> person(E))"*) echo "% SZS status Theorem for problem"; echo "tff(f1,axiom,(p),file('problem',employee_specializes)). tff(f2,conjecture,(q),file('problem',goal)).";;
 --mode*) exit 1;;
+*"conjecture, few)"*) echo "% SZS status CounterSatisfiable for problem
+% SZS output start FiniteModel for problem
+tff(declare_thing1,type,fmb_thing_1:thing).
+tff(declare_thing2,type,fmb_thing_2:thing).
+tff(predicate_person,axiom,
+           person(fmb_thing_1)
+         & person(fmb_thing_2)
+).
+% SZS output end FiniteModel for problem";;
 *) echo "% SZS status CounterSatisfiable for problem
 % SZS output start FiniteModel for problem
 tff(declare_thing1,type,fmb_thing_1:thing).

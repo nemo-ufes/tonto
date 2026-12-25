@@ -206,6 +206,11 @@ then report `type-always-empty` at one of them and name the others. They
 so a type can be empty without a report. `tonto prove` looks at whole states, as
 does **Prove all** above the header of the axioms, which reports such a type in **Problems**.
 
+To see what an axiom says, click **Show examples** above it. Vampire then finds a state that
+satisfies it, and for an invariant also one that breaks it and nothing else, and the editor
+opens them beside the axioms. [`tonto examples`](logic-exports.md#6-showing-an-axiom-by-examples) and
+`tonto_examples` do this for all the axioms of an ontology.
+
 ```sh
 npx tonto check .
 npx tonto evaluate fleet.tonto Monday.state
@@ -286,10 +291,10 @@ Layer...**. The [plain OWL mapping](owl-mapping.md) says how it differs.
 
 ## Agent tools
 
-`packages/language/src/tools.ts` defines twenty-four tools once. The extension
+`packages/language/src/tools.ts` defines twenty-five tools once. The extension
 exposes them as VS Code language-model tools and through its bundled local MCP
 server for Codex and Claude Code. They cover the guide, validation, the
-evaluation of states, rules, patterns, completion, repairs, formatting, AST,
+evaluation of states, proofs and examples of axioms, rules, patterns, completion, repairs, formatting, AST,
 structural review, edit comparison, held draft files, new ontologies and
 packages, dependency retrieval, and gUFO export. Four resources and two
 prompts provide the reading and draft/review workflows over MCP.

@@ -5,7 +5,7 @@ import { URI } from 'langium';
 import { NodeFileSystem } from 'langium/node';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { standaloneProof } from '../src/lsp/standalone-proof.js';
-import { conjecturesIn } from '../src/standalone-check.js';
+import { axiomsIn, conjecturesIn } from '../src/standalone-check.js';
 import { createTontoServices } from '../src/tonto-module.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
@@ -24,7 +24,7 @@ async function editor(files: Record<string, string>, proves = '=> person(E))') {
     await shared.workspace.DocumentBuilder.build(shared.workspace.LangiumDocuments.all.toArray(), { validation: true });
     return {
         folder, shared,
-        ask: (name: string, { unsaved = {}, ...given }: { unsaved?: Record<string, string>; at?: { line: number; column: number } } = {}, signal?: AbortSignal) =>
+        ask: (name: string, { unsaved = {}, ...given }: { unsaved?: Record<string, string>; at?: { line: number; column: number }; examples?: boolean } = {}, signal?: AbortSignal) =>
             standaloneProof(shared, { source: uri(name), unsaved: Object.entries(unsaved).map(([one, text]) => ({ source: uri(one), text })), seconds: 1, ...given }, signal)
     };
 }
@@ -33,6 +33,27 @@ test('each conjecture is found where it begins', () => {
     expect(conjecturesIn(beliefs)).toEqual([{ line: 3, column: 1 }, { line: 5, column: 5 }]);
     // Also beside an error, and not where a name is only like the word.
     expect(conjecturesIn('axioms a of b\ninvariant conjecture: 1 +\nconjecture other: true')).toEqual([{ line: 3, column: 1 }]);
+});
+
+test('each axiom that examples can show is found where it begins', () => {
+    const text = `axioms a of b
+Employee iff some jobs
+paid(p, o) iff some j: Job | j.staff = p
+Ana.age = 3
+individual Ana instanceOf Person { age = 4 }
+let old(p: Person) iff p.age > 90
+conjecture c: true
+context Person {
+    let young = age < 9
+    invariant adult: age > 17
+    invariant: age < 200
+    total = 1 + 2
+    unique email, name
+    acyclic parents
+}
+unique(p) iff p.age = 1
+invariant last: true`;
+    expect(axiomsIn(text).map(({ line, column }) => `${line}:${column}`)).toEqual(['2:1', '3:1', '10:5', '11:5', '12:5', '13:5', '14:5', '16:1', '17:1']);
 });
 
 describe.skipIf(process.platform === 'win32')('an editor', () => {
@@ -47,6 +68,14 @@ describe.skipIf(process.platform === 'win32')('an editor', () => {
         // An ontology is asked about with the axioms that it lists.
         for (const name of ['beliefs.axioms', 'hiring.tonto']) expect(await ask(name)).toMatchObject({ found: { claims: [{ line: 3 }, { line: 5 }], types: {} } });
         expect(await ask('beliefs.axioms', { at: { line: 4, column: 1 } })).toMatchObject({ found: { claims: [] } });
+    });
+
+    test('asks for the examples of one axiom by its place, and is told why there is none', async () => {
+        const { ask } = await editor({ 'hiring.tonto': hiring, 'beliefs.axioms': beliefs }, 'nothing of this');
+        const { found, reasons } = await ask('beliefs.axioms', { at: { line: 2, column: 1 }, examples: true });
+        expect(found).toMatchObject({ claims: [], examples: [{ name: 'alike', kind: 'invariant', line: 2, satisfied: { verdict: 'undecided', doubt: 'time' }, broken: { verdict: 'undecided' } }] });
+        expect(reasons).toEqual(['Whether a state gives it something to say is undecided. None was found in 1 second. More time may settle it.', 'Whether a state breaks it alone is undecided. None was found in 1 second. More time may settle it.']);
+        expect((await ask('beliefs.axioms', { at: { line: 3, column: 1 }, examples: true })).found!.examples).toEqual([]);
     });
 
     test('is answered about what it shows, saved or not', async () => {

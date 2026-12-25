@@ -555,6 +555,14 @@ is installed. The answer for each conjecture is \`proved\`, with the axioms that
 proof uses, \`refuted\`, with a state in which it is false, or \`undecided\`. If the axioms
 contradict each other, it says so instead, since anything follows from those.
 
+To see what the axioms say, let Vampire give examples. \`tonto examples sales.tonto\`, or
+\`tonto_examples\`, finds for each invariant a state that satisfies it and one that breaks
+it and nothing else, and for each definition a state with an instance or a value of it. If one of
+the first kind has something that should be impossible, an axiom is missing. If one of the second kind has
+something that should be allowed, the invariant is too strong. The answer also says which
+invariants follow from the others or say nothing. \`--axiom=<name>\` asks about one,
+\`--where=<formula>\` asks for a state in which a formula is true, and \`--write\` saves the states as tests.
+
 \`type-always-empty\` warns that the axioms leave a type without any possible
 instance, and names those that do. Correct one of them. The check looks at one
 individual at a time, so its silence is no proof that a type can have instances.

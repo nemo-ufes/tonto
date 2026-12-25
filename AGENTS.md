@@ -235,6 +235,16 @@ conjecture is worth saving beside the axioms if the conjecture was wrong. It als
 names each type that no state can have an instance of, and with `--invariants`
 each invariant that follows from the others.
 
+    npx tonto examples sales.tonto               # what each axiom allows and forbids
+    npx tonto examples sales.tonto --axiom=soldSomething --write
+
+This finds, also with Vampire, a state that satisfies each invariant and one that breaks it
+and nothing else, and a state with an instance or a value of each definition. Read them after
+writing or changing axioms: something impossible in a state that satisfies them all means that
+an axiom is missing, and something acceptable in one that breaks an invariant means that this is
+too strong. `--write` saves them beside the axioms as tests, and `--where=<formula>` asks for a state in
+which a formula is true (docs/logic-exports.md, section 6).
+
 A type that the axioms leave without any possible instance is reported as
 `type-always-empty`, with the axioms and declarations that exclude them. The
 check looks at one individual at a time, so its silence proves nothing. `tonto
@@ -309,7 +319,7 @@ place.
 
 `packages/mcp` exposes the same things as tools. They are defined once, in
 `packages/language/src/tools.ts`, and VS Code's language-model tools are the
-same twenty-four. Start it with a workspace
+same twenty-five. Start it with a workspace
 directory if the model has `import`s:
 
     npx tonto-mcp /path/to/models
@@ -341,6 +351,7 @@ protocol at all.
 | `tonto_ast` | the parsed model as JSON, `///` documentation included |
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
 | `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
+| `tonto_examples` | for each axiom, a state that satisfies it and one that breaks only it, or a state in which a formula is true; needs Vampire |
 | `tonto_prove` | whether each conjecture of an ontology, or a formula, holds in every state that the axioms admit; needs Vampire |
 | `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog, Alloy, TPTP |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |

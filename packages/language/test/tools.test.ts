@@ -43,8 +43,9 @@ describe('the tools agents call, defined once for every host', () => {
         // is tonto_gufo's: its description says only how it differs. Again
         // from 13,500 for tonto_evaluate, a question no other tool answers, and
         // from 14,300 for tonto_translate, which is one tool for every language,
-        // and from 16,000 for tonto_prove, which says what holds in every state.
-        expect(declared.length).toBeLessThan(17_000);
+        // from 16,000 for tonto_prove, which says what holds in every state, and
+        // from 17,000 for tonto_examples, which shows what the axioms allow.
+        expect(declared.length).toBeLessThan(18_000);
     });
 
     test('are the ones that the documents count and list', () => {

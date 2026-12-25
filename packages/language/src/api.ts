@@ -43,6 +43,7 @@ import { validAxiomName } from './publication/workspace.js';
 import { problemsFor, readSelections, rootOf, selectionFor, type AxiomSelections } from './state/selection.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import type { StateDiagnostic } from './state/syntax.js';
+import type { Statement } from './state/examples.js';
 import type { Claim } from './state/questions.js';
 import type { Theory } from './state/theory.js';
 import { premisesOf, proofsOf, type Inquiry, type Place, type Premises, type ProofReport, type ProvedOntology } from './proofs.js';
@@ -85,6 +86,13 @@ export interface ProveRequest {
     invariants?: boolean;
     /** How long to look at each. */
     seconds?: number;
+}
+
+export interface ExampleRequest extends Pick<ProveRequest, 'axioms' | 'seconds'> {
+    /** Only the axioms with these names: an invariant, or the type, attribute or relation that a definition is of. Without any, all of them, or none if there are formulas. */
+    names?: readonly string[];
+    /** Formulas, for each of which a state is wanted in which it is true. */
+    where?: readonly string[];
 }
 
 export interface SavedValidation {
@@ -946,7 +954,19 @@ export class TontoSession {
      * conjectures, with the axioms that are listed beside it.
      */
     async prove(paths: readonly string[], request: ProveRequest = {}): Promise<ProofReport> {
-        const program = findVampire(), { seconds = 10 } = request, { posed, diagnostics } = await this.oneAtATime(() => this.questions(paths, request));
+        return this.asked(request, () => this.questions(paths, request));
+    }
+
+    /**
+     * Looks for states that show what the axioms of some ontologies say: for
+     * each axiom one that satisfies all of them, and one that breaks only it.
+     */
+    async examples(paths: readonly string[], { axioms, seconds, names, where = [] }: ExampleRequest = {}): Promise<ProofReport> {
+        return this.asked({ seconds }, () => this.questions(paths, { axioms, queries: where, examples: { names: names ?? (where.length ? [] : undefined) } }));
+    }
+
+    private async asked({ seconds = 10 }: ProveRequest, questions: () => ReturnType<TontoSession['questions']>): Promise<ProofReport> {
+        const program = findVampire(), { posed, diagnostics } = await this.oneAtATime(questions);
         if (diagnostics.length) return { ontologies: [], diagnostics: sorted(diagnostics) };
         const ontologies: ProvedOntology[] = [];
         // A prover needs nothing but the text of its problems, so other requests go on meanwhile.
@@ -955,7 +975,7 @@ export class TontoSession {
     }
 
     /** What to ask about each ontology, or the errors that make its axioms unreadable. */
-    private async questions(paths: readonly string[], { axioms, queries = [], conjectures, invariants }: ProveRequest) {
+    private async questions(paths: readonly string[], { axioms, queries = [], conjectures, invariants, examples }: ProveRequest & { examples?: Pick<ExampleRequest, 'names'> }) {
         await this.open();
         const { shared } = this.services, workspace = publicationWorkspace(shared), uriOf = (path: string) => URI.file(this.spelled(canonicalPath(path))).toString();
         const isAxioms = (path: string) => path.endsWith('.axioms'), models = paths.filter(path => !isAxioms(path)), wanted = new Set(models.length ? this.collect([...models]) : []);
@@ -980,11 +1000,23 @@ export class TontoSession {
         const read: { premises: Premises; only?: string }[] = [];
         for (const { root, name, axioms, only } of subjects) {
             await shared.workspace.DocumentBuilder.build(workspace.selected([root]).documents, { validation: true });
-            const { premises, findings } = await premisesOf(shared, root, name, axioms.map(source => ({ source, text: readSource(source) })), queries);
+            const { premises, findings } = await premisesOf(shared, root, name, axioms.map(source => ({ source, text: readSource(source) })), queries, { isExemplified: !!examples });
             fail(findings);
             if (premises) read.push({ premises, only: only && pathOf(only) });
         }
         if (diagnostics.length) return { posed: [], diagnostics };
+
+        const isHere = (only: string | undefined, { file }: Place) => !only || file === only;
+        if (examples) {
+            const { names } = examples, statements = read.flatMap(({ premises }) => premises.statements), isMeant = ({ name }: Statement, given: string) => [name, name.slice(name.lastIndexOf('.') + 1)].includes(given);
+            const unknown = names?.find(given => !statements.some(s => isMeant(s, given)));
+            if (unknown !== undefined) throw new ProveError(`No axiom is named ${unknown}.${statements.length ? ` The names are ${statements.map(s => s.name).join(', ')}.` : ''}`);
+            const open = read[0]?.premises.theory.queries.find(query => !query.derived && !query.holds);
+            if (open) throw new ProveError(`A state makes a formula true, and ${open.text} gives values. Write what should be the case, as in "some ${open.text}".`);
+            return { diagnostics, posed: read.map(({ premises, only }): { premises: Premises; inquiry: Inquiry } => ({ premises, inquiry: {
+                isAsked: () => false, isSituation: true, examples: (statement, place) => isHere(only, place) && (!names || names.some(given => isMeant(statement, given)))
+            } })) };
+        }
 
         const claims = read.flatMap(({ premises }) => premises.claims), isNamed = (claim: Claim, name: string) => claim.isNamed && [claim.name, claim.name.slice(claim.name.lastIndexOf('.') + 1)].includes(name);
         const unknown = conjectures?.find(name => !claims.some(claim => isNamed(claim, name))), known = claims.filter(c => c.isNamed).map(c => c.name);
@@ -994,11 +1026,10 @@ export class TontoSession {
         return {
             diagnostics,
             posed: read.map(({ premises, only }) => {
-                const isHere = ({ file }: Place) => !only || file === only;
                 const inquiry: Inquiry = {
-                    isAsked: (claim, place) => claim.isQuery || isHere(place) && (conjectures ? conjectures.some(name => isNamed(claim, name)) : !queries.length),
+                    isAsked: (claim, place) => claim.isQuery || isHere(only, place) && (conjectures ? conjectures.some(name => isNamed(claim, name)) : !queries.length),
                     types: !conjectures && !queries.length,
-                    ...invariants && { invariants: isHere }
+                    ...invariants && { invariants: (place: Place) => isHere(only, place) }
                 };
                 return { premises, inquiry };
             })

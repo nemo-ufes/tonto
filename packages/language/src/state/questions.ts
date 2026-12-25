@@ -1,7 +1,8 @@
 import { amountsFor } from './amounts.js';
 import type { Cause } from './causes.js';
 import { completing } from './completeness.js';
-import { and, FALSE, keyOf, read, TRUE, type Formula, type Variable } from './logic.js';
+import { and, FALSE, keyOf, not, read, TRUE, type Formula, type Variable } from './logic.js';
+import type { Statement } from './examples.js';
 import type { Location } from './syntax.js';
 import type { Axiom, Theory } from './theory.js';
 import { withoutTotals } from './totals.js';
@@ -40,6 +41,16 @@ export interface Claim {
     readonly axiom: Axiom;
     /** Of the claim that these types have no instances at the same time. */
     readonly types?: readonly string[];
+    /** Of the claim that there is no example of something. The state that refutes it is one. */
+    readonly example?: Example;
+}
+
+/** A state to look for, in which a formula is true, or in which an invariant is false and everything else is as it should be. */
+export interface Example {
+    readonly title: string;
+    readonly isBroken?: boolean;
+    /** What the state should say that a definition gives. */
+    readonly gives?: Statement['gives'];
 }
 
 /** A claim with what a prover is asked about it. */
@@ -88,11 +99,13 @@ export function claimsOf({ schema, conjectures, queries }: Theory): Claim[] {
     return [
         ...schema.conjectures.map(({ owner, name, unnamed, at }) =>
             ({ name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}`, isNamed: !unnamed, isQuery: false, at, axiom: axiomAt.get(at) ?? { ...always, name, at } })),
-        ...queries.flatMap(({ text, holds }, i) => {
-            const at = { source: `query ${i + 1}`, line: 1, column: 1 };
-            return holds ? [{ name: text, isNamed: false, isQuery: true, at, axiom: { code: 'conjecture-refuted', name: text, at, variables: [], domain: TRUE, condition: holds } }] : [];
-        })
+        ...queries.flatMap(({ text, holds, derived }, i) => holds && !derived ? [queryClaim(text, i, holds)] : [])
     ];
+}
+
+function queryClaim(name: string, index: number, condition: Formula): Claim {
+    const at = { source: `query ${index + 1}`, line: 1, column: 1 };
+    return { name, isNamed: false, isQuery: true, at, axiom: { code: 'conjecture-refuted', name, at, variables: [], domain: TRUE, condition } };
 }
 
 export function questionOf(theory: Theory, claim: Claim): Question {
@@ -126,15 +139,64 @@ export function typesOf(theory: Theory): Types {
     };
 }
 
-/** For each invariant of these documents, whether it follows from everything else. One statement can say several things. */
+const placeOf = ({ source, line, column }: Location) => JSON.stringify([source, line, column]);
+
+/** What each invariant says, by its place. One statement can say several things. */
+function saidOf({ checks }: Theory): Map<string, Axiom[]> {
+    const said = new Map<string, Axiom[]>();
+    for (const axiom of checks) if (axiom.code === 'invariant-violated') said.set(placeOf(axiom.at), [...said.get(placeOf(axiom.at)) ?? [], axiom]);
+    return said;
+}
+
+const without = (theory: Theory, axioms: readonly Axiom[]): Theory => ({ ...theory, checks: theory.checks.filter(a => !axioms.includes(a)) });
+
+/** For each invariant of these documents, whether it follows from everything else. */
 export function invariantsOf(theory: Theory, isAsked: (at: Location) => boolean): { claim: Claim; problems: Problem[] }[] {
-    const groups = new Map<string, Axiom[]>();
-    for (const axiom of theory.checks) if (axiom.code === 'invariant-violated' && isAsked(axiom.at)) {
-        const key = JSON.stringify([axiom.at.source, axiom.at.line, axiom.at.column]);
-        groups.set(key, [...groups.get(key) ?? [], axiom]);
-    }
-    return [...groups.values()].map(axioms => {
-        const [axiom] = axioms, rest = { ...theory, checks: theory.checks.filter(a => !axioms.includes(a)) };
+    return [...saidOf(theory).values()].filter(([axiom]) => isAsked(axiom.at)).map(axioms => {
+        const [axiom] = axioms, rest = without(theory, axioms);
         return { claim: { name: axiom.name, isNamed: true, isQuery: false, at: axiom.at, axiom }, problems: axioms.map(a => about(rest, a)) };
     });
+}
+
+/** A state to look for, by the claim that there is none. */
+export interface Sought {
+    readonly claim: Claim;
+    /** Worked out when it is asked, since most examples are found with the first of several problems. */
+    readonly problem: () => Problem;
+    /** Whether an axiom says nothing if there is no such state. */
+    readonly isNeeded: boolean;
+}
+
+/** The states that would show what an axiom says. */
+export interface Examples {
+    readonly statement: Statement;
+    /** One in which it says something and everything is as it should be, the most telling first. */
+    readonly satisfied: readonly Sought[];
+    /** One that it alone excludes, for each of the things that an invariant says. */
+    readonly broken?: readonly Sought[];
+}
+
+/** An example of each statement. The theory has to have what they want among its queries. */
+export function examplesOf(theory: Theory, statements: readonly Statement[]): Examples[] {
+    const said = saidOf(theory), asked = new Map(theory.queries.flatMap((query, i) => query.derived && query.holds ? [[query.text, queryClaim(query.text, i, not(query.holds))]] : []));
+    return statements.map(statement => {
+        const { at, name, kind, isNamed, title, wanted, gives } = statement, axioms = said.get(placeOf(at)) ?? [], rest = without(theory, axioms);
+        return {
+            statement,
+            satisfied: wanted.flatMap(({ formula, isNeeded }) => {
+                const claim = asked.get(formula), example = { title: kind === 'invariant' ? `${title}Holds` : `${title}Example`, gives };
+                return claim ? [{ claim: { ...claim, example }, problem: () => about(theory, claim.axiom, true), isNeeded }] : [];
+            }),
+            ...kind === 'invariant' && { broken: axioms.map(axiom => ({
+                claim: { name, isNamed, isQuery: false, at, axiom, example: { title: `${title}Fails`, isBroken: true } }, problem: () => about(rest, axiom, true), isNeeded: true
+            })) }
+        };
+    });
+}
+
+/** A state in which a formula is true, for each that was asked about. */
+export function situationsOf(theory: Theory): Sought[] {
+    return theory.queries.flatMap(({ text, holds, derived }, i, { length }) => holds && !derived ? [queryClaim(text, i, not(holds))].map(claim => ({
+        claim: { ...claim, example: { title: length > 1 && i ? `Example_${i + 1}` : 'Example' } }, problem: () => about(theory, claim.axiom, true), isNeeded: true
+    })) : []);
 }

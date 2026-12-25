@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { conjecturesIn, renderProofs } from 'tonto-language';
+import { axiomsIn, conjecturesIn, examplesIn, renderExamples, renderProofs } from 'tonto-language';
 import type { ProofStep, ProvedClaim, ProvedOntology, StandaloneProof, StandaloneProofRequest } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -8,8 +8,8 @@ import { count, displayPath } from './ontology-export.js';
 /** What was found for the conjecture at one place, or for all the axioms of a document. */
 interface Finding { ontology: ProvedOntology; claim?: ProvedClaim; reason?: string; seconds: number }
 
-/** One question to the prover, which is of one conjecture if it has a place. */
-interface Run { uri: vscode.Uri; at?: vscode.Position; stop: vscode.CancellationTokenSource }
+/** One question to the prover, which is of one conjecture if it has a place, or for examples of one axiom. */
+interface Run { uri: vscode.Uri; at?: vscode.Position; examples?: boolean; stop: vscode.CancellationTokenSource }
 
 const SECONDS = 10, LONGER = 60;
 const languages = ['tonto', 'tonto-axioms'];
@@ -40,18 +40,21 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         changed.fire();
     }
 
-    async function prove(uri: vscode.Uri, at?: vscode.Position, seconds = SECONDS): Promise<Finding | undefined> {
-        const run: Run = { uri, at, stop: new vscode.CancellationTokenSource() }, { token } = run.stop;
+    const prove = (uri: vscode.Uri, at?: vscode.Position, seconds = SECONDS) => inTurn({ uri, at }, 'Nothing was proved', run => ask(run, seconds));
+    const exemplify = (uri: vscode.Uri, at: vscode.Position, seconds = SECONDS) => inTurn({ uri, at, examples: true }, 'No example was found', run => showExamples(run, seconds));
+
+    async function inTurn<T>(question: Omit<Run, 'stop'>, failure: string, work: (run: Run) => Promise<T | undefined>): Promise<T | undefined> {
+        const run: Run = { ...question, stop: new vscode.CancellationTokenSource() }, { token } = run.stop;
         runs.add(run);
         changed.fire();
         // One question after the other. Each keeps several processors busy.
-        const asked = last.then(() => token.isCancellationRequested ? undefined : ask(run, seconds));
+        const asked = last.then(() => token.isCancellationRequested ? undefined : work(run));
         last = asked.catch(() => undefined);
         try {
             const found = await asked;
             return token.isCancellationRequested ? undefined : found;
         } catch (error) {
-            if (!token.isCancellationRequested) void vscode.window.showErrorMessage(`Nothing was proved: ${error instanceof Error ? error.message : String(error)}`);
+            if (!token.isCancellationRequested) void vscode.window.showErrorMessage(`${failure}: ${error instanceof Error ? error.message : String(error)}`);
             return undefined;
         } finally {
             runs.delete(run);
@@ -60,15 +63,42 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         }
     }
 
-    async function ask({ uri, at, stop }: Run, seconds: number): Promise<Finding | undefined> {
+    /** What the prover says, unless something is wrong, which is then shown. */
+    async function answer({ uri, at, examples, stop }: Run, seconds: number): Promise<{ ontology: ProvedOntology; reasons: string[] } | undefined> {
         const request: StandaloneProofRequest = {
-            source: uri.toString(), seconds, ...at && { at: { line: at.line + 1, column: at.character + 1 } },
+            source: uri.toString(), seconds, examples, ...at && { at: { line: at.line + 1, column: at.character + 1 } },
             unsaved: vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.isDirty && d.uri.scheme === 'file').map(d => ({ source: d.uri.toString(), text: d.getText() }))
         };
         const { found, reasons = [], problem } = await client.sendRequest<StandaloneProof>('tonto/standaloneProof', request, stop.token);
         if (stop.token.isCancellationRequested) return undefined;
         if (problem) { void explain(problem); return undefined; }
-        const ontology = found!, whole: Finding = { ontology, seconds };
+        return { ontology: found!, reasons };
+    }
+
+    /** The states that show what an axiom says, each in an editor of its own, and why there is none where one is missing. */
+    async function showExamples(run: Run, seconds: number): Promise<void> {
+        const answered = await answer(run, seconds);
+        if (!answered) return;
+        const { ontology, reasons } = answered, [axiom] = ontology.examples ?? [];
+        output.clear();
+        output.appendLine(renderExamples({ ontologies: [ontology] }, displayPath, seconds));
+        const shown = axiom ? examplesIn(axiom).map(({ shown }) => shown) : [], missing = reasons.filter((_, i) => shown[i]?.state === undefined);
+        for (const { state } of shown) if (state !== undefined) await openState(state, run.uri, true);
+        if (axiom && !missing.length) return;
+        const isUndecided = shown.some(s => s.verdict === 'undecided') && seconds < LONGER, [more, details] = [`Try for ${LONGER} Seconds`, 'Show Details'];
+        const message = axiom ? `${axiom.name}: ${missing.join(' ')}` : ontology.consistency === 'contradictory' ? 'The axioms contradict each other, so no state satisfies them.' : 'There is no axiom here that a state could show.';
+        // The answer can come much later, when the prover has long been free.
+        void vscode.window.showInformationMessage(message, ...isUndecided ? [more] : [], details).then(choice => {
+            if (choice === more) return exemplify(run.uri, run.at!, LONGER);
+            if (choice === details) output.show(true);
+            return undefined;
+        });
+    }
+
+    async function ask(run: Run, seconds: number): Promise<Finding | undefined> {
+        const { uri, at } = run, answered = await answer(run, seconds);
+        if (!answered) return undefined;
+        const { ontology, reasons } = answered, whole: Finding = { ontology, seconds };
         for (const [i, claim] of ontology.claims.entries()) findings.set(keyOf(uriOf(claim.file), positionOf(claim)), { ontology, claim, reason: reasons[i], seconds });
         if (at && !ontology.claims.length) findings.set(keyOf(uri, at), whole);
         if (!at) {
@@ -144,13 +174,17 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
 
     function lensesOf(document: vscode.TextDocument): vscode.CodeLens[] {
         const { uri } = document, places = conjecturesIn(document.getText()).map(positionOf), first = /\S/.exec(document.getText().replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, comment => comment.replace(/\S/g, ' ')));
+        const working = (place: vscode.Position, title: string) => [new vscode.CodeLens(new vscode.Range(place, place), { title: `$(loading~spin) ${title}`, command: '' }), new vscode.CodeLens(new vscode.Range(place, place), { title: 'Stop', command: 'tonto.stopProving' })];
+        const isAbout = (run: Run) => run.uri.toString() === uri.toString();
+        const example = (at: vscode.Position): vscode.CodeLens[] => [...runs].some(run => isAbout(run) && run.examples && run.at?.isEqual(at)) ? working(at, 'Looking for examples…')
+            : [new vscode.CodeLens(new vscode.Range(at, at), { title: '$(beaker) Show examples', tooltip: 'Find a state that satisfies this axiom, and one that breaks it and nothing else', command: 'tonto.showExamples', arguments: [uri, at] })];
         const lens = (at: vscode.Position | undefined, title: string): vscode.CodeLens[] => {
             const place = at ?? document.positionAt(first?.index ?? 0), range = new vscode.Range(place, place), finding = findings.get(keyOf(uri, at));
-            const isRunning = [...runs].some(run => run.uri.toString() === uri.toString() && (!run.at || at && run.at.isEqual(at)));
-            if (isRunning) return [new vscode.CodeLens(range, { title: '$(loading~spin) Proving…', command: '' }), new vscode.CodeLens(range, { title: 'Stop', command: 'tonto.stopProving' })];
+            const isRunning = [...runs].some(run => isAbout(run) && !run.examples && (!run.at || at && run.at.isEqual(at)));
+            if (isRunning) return working(place, 'Proving…');
             return [new vscode.CodeLens(range, finding ? { ...verdict(finding), command: 'tonto.showProof', arguments: [uri, at] } : { title: `$(play) ${title}`, command: at ? 'tonto.proveConjecture' : 'tonto.proveConjectures', arguments: [uri, at] })];
         };
-        return [...lens(undefined, places.length ? 'Prove all' : 'Check consistency'), ...places.flatMap(at => lens(at, 'Prove'))];
+        return [...lens(undefined, places.length ? 'Prove all' : 'Check consistency'), ...places.flatMap(at => lens(at, 'Prove')), ...axiomsIn(document.getText()).map(positionOf).flatMap(example)];
     }
 
     /** All conjectures of a document of axioms, or of the ontology that a file belongs to. */
@@ -175,6 +209,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         vscode.languages.registerCodeLensProvider({ scheme: 'file', language: 'tonto-axioms' }, { onDidChangeCodeLenses: changed.event, provideCodeLenses: lensesOf }),
         vscode.commands.registerCommand('tonto.proveConjectures', proveAll),
         vscode.commands.registerCommand('tonto.proveConjecture', async (uri: vscode.Uri, at: vscode.Position) => { await prove(uri, at); }),
+        vscode.commands.registerCommand('tonto.showExamples', async (uri: vscode.Uri, at: vscode.Position) => { await exemplify(uri, at); }),
         vscode.commands.registerCommand('tonto.showProof', show),
         vscode.commands.registerCommand('tonto.stopProving', stopAll),
         // Saving changes no text.
@@ -185,18 +220,19 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         })));
 }
 
-/** A counterexample as a document that was not saved, beside the axioms. Saving it keeps it as a test of them. */
-async function openState(text: string, axioms: vscode.Uri): Promise<void> {
+/** A counterexample or an example as a document that was not saved, beside the axioms. Saving it keeps it as a test of them. */
+async function openState(text: string, axioms: vscode.Uri, preserveFocus = false): Promise<void> {
+    const place = { viewColumn: vscode.ViewColumn.Beside, preserveFocus, preview: false };
     const name = /^state\s+(\S+)/m.exec(text)?.[1] ?? 'Counterexample', open = vscode.workspace.textDocuments;
     for (let i = 1; ; i++) {
         const file = vscode.Uri.joinPath(axioms, '..', `${name}${i === 1 ? '' : i}.state`), uri = file.with({ scheme: 'untitled' });
         const shown = open.find(d => [file.toString(), uri.toString()].includes(d.uri.toString()));
-        if (shown?.getText() === text) return void await vscode.window.showTextDocument(shown, vscode.ViewColumn.Beside);
+        if (shown?.getText() === text) return void await vscode.window.showTextDocument(shown, place);
         if (shown || await exists(file)) continue;
         const document = await vscode.workspace.openTextDocument(uri), edit = new vscode.WorkspaceEdit();
         edit.insert(uri, new vscode.Position(0, 0), text);
         await vscode.workspace.applyEdit(edit);
-        return void await vscode.window.showTextDocument(document, vscode.ViewColumn.Beside);
+        return void await vscode.window.showTextDocument(document, place);
     }
 }
 

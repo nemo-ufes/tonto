@@ -1,3 +1,4 @@
+import { isAntiRigid, isUltimateSortal } from '../validation/stereotype-model.js';
 import { Contents } from './contents.js';
 import type { Kind } from './expressions.js';
 import { calculate, compareNumbers, fractionOf } from './numbers.js';
@@ -30,7 +31,15 @@ export type Obstacle =
     | 'words';
 
 interface Link { readonly slot: Slot; readonly left: string; readonly right: string }
-interface Thing { readonly element: string; readonly types: readonly string[]; readonly label: string }
+interface Thing {
+    readonly element: string;
+    readonly types: readonly string[];
+    readonly label: string;
+    /** The types among them that only the state introduces, by their elements. */
+    readonly further: readonly string[];
+    /** Of a type that the state introduces: what it specializes, among the types of the ontology and among those of the state. */
+    readonly introduced?: { readonly stereotype: string; readonly above: readonly string[]; readonly further: readonly string[] };
+}
 
 /** What a state can leave out and still be the example that it is. */
 export type Part = Thing | Link;
@@ -83,21 +92,37 @@ export class Situation {
     }
 
     private findThings(): Thing[] {
-        const { schema } = this.theory, { defined } = this.contents, found: Thing[] = [];
-        for (const element of this.model.elements.get(this.names.sort('entity')) ?? []) {
-            const types = this.typesOf(element), given = this.lowest(types.filter(t => !defined.has(t)));
-            if (!types.length) continue;
-            const isNamed = this.named.has(element);
-            // A state can introduce a type, which this does not try to.
-            if (!isNamed && (!given.length || types.some(t => schema.bases.has(t)))) { this.obstacles.add('words'); continue; }
-            found.push({ element, types: given, label: this.lowest(types)[0] });
+        const { schema } = this.theory, { defined } = this.contents, { levels } = this.names, found: Thing[] = [], elements = this.model.elements.get(this.names.sort('entity')) ?? [];
+        const [instances, below] = levels ? [this.holds(levels.instance), this.holds(levels.specializes)] : [[], []], byElement = new Map(elements.map(e => [e, this.typesOf(e)]));
+        // Something above the individuals that the ontology does not name is a type that the state introduces.
+        const own = new Set(elements.filter(e => !this.named.has(e) && (byElement.get(e)!.some(t => schema.bases.has(t)) || instances.some(([, type]) => type === e) || below.some(([type]) => type === e))));
+        const above = (element: string) => below.filter(([type, general]) => type === element && general !== element).map(([, general]) => general);
+        /** Those types of the state that no other one of them specializes. */
+        const nearest = (types: readonly string[]) => types.filter(t => own.has(t) && !types.some(other => other !== t && own.has(other) && above(other).includes(t)));
+        for (const element of elements) {
+            const types = byElement.get(element)!, given = this.lowest(types.filter(t => !defined.has(t))), isOwn = own.has(element);
+            if (!types.length && !isOwn) continue;
+            const general = isOwn ? this.lowest(above(element).flatMap(e => this.named.get(e) ?? [])) : [], stereotype = isOwn ? this.stereotypeOf(general) : undefined;
+            if (!this.named.has(element) && !given.length || isOwn && !stereotype) { this.obstacles.add('words'); continue; }
+            found.push({
+                element, types: given, label: this.lowest(types)[0], further: nearest(instances.flatMap(([x, type]) => x === element ? [type] : [])),
+                ...stereotype && { introduced: { stereotype, above: general, further: nearest(above(element)) } }
+            });
         }
-        const order = [...schema.classes.keys()];
-        return found.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+        const order = [...schema.classes.keys()], depth = ({ introduced, element }: Thing) => introduced ? above(element).length - elements.length : 0;
+        return found.sort((a, b) => depth(a) - depth(b) || order.indexOf(a.label) - order.indexOf(b.label));
+    }
+
+    /** What to declare a type as that specializes these, whose instances have a kind already. */
+    private stereotypeOf(above: readonly string[]): string | undefined {
+        const { classes, lineage } = this.theory.schema, stereotypes = above.map(t => classes.get(t)!.stereotype);
+        return above.some(t => [...lineage.get(t)!].some(g => isUltimateSortal(classes.get(g)!.stereotype))) ? stereotypes.find(isAntiRigid) ?? 'subkind' : undefined;
     }
 
     private findLinks(): Link[] {
-        const { defined, fields } = this.contents, things = new Set([...this.things.map(t => t.element), ...this.named.keys()]), found: Link[] = [];
+        const { defined, fields } = this.contents, things = new Set([...this.things.map(t => t.element), ...this.named.keys()]), found: Link[] = [], further = new Map(this.things.map(t => [t.element, t.further]));
+        // That something instantiates a type is said where it is declared, and what follows from that is not said again.
+        const isDeclared = (slot: Slot, x: string, type: string) => slot.relation?.stereotype === 'instantiation' && this.isImplied(type, further.get(x) ?? []);
         for (const slot of fields) if (!defined.has(slot)) {
             // What a more specific relation says need not be said again.
             const said = new Set([...slot.specifics, ...slot.inverse?.specifics ?? []].filter(s => !defined.has(s.forward)).flatMap(specific => {
@@ -107,10 +132,16 @@ export class Situation {
             const isThere = (kind: Kind, element: string) => kind !== 'entity' || things.has(element);
             for (const [left, right] of this.holds(this.names.field(slot))) {
                 if (this.contents.ownerKind(slot) === 'data' && !slot.relation) continue;
-                if (!said.has(`${left} ${right}`) && isThere(this.contents.ownerKind(slot), left) && isThere(slot.kind, right)) found.push({ slot, left, right });
+                if (!said.has(`${left} ${right}`) && !isDeclared(slot, left, right) && isThere(this.contents.ownerKind(slot), left) && isThere(slot.kind, right)) found.push({ slot, left, right });
             }
         }
         return found;
+    }
+
+    /** Whether one of some types that the state introduces is this one or specializes it. */
+    private isImplied(type: string, further: readonly string[]): boolean {
+        const { levels } = this.names;
+        return further.some(own => own === type || !!levels && this.holds(levels.specializes).some(([a, b]) => a === own && b === type));
     }
 
     // Values.
@@ -197,8 +228,8 @@ export class Situation {
     write(header: string, last: string, without: ReadonlySet<Part> = new Set()): string {
         const things = this.things.filter(t => !without.has(t)), names = new Map(this.named), counts = new Map<string, number>();
         const { schema } = this.theory, taken = new Set([...schema.locations.keys(), ...schema.slots.flatMap(s => s.name ?? [])]);
-        for (const { element, label } of things) if (!names.has(element)) {
-            const word = label.slice(label.lastIndexOf('.') + 1), base = word[0].toLowerCase() + word.slice(1) + (/\d$/.test(word) ? '_' : '');
+        for (const { element, label, introduced } of things) if (!names.has(element)) {
+            const word = label.slice(label.lastIndexOf('.') + 1), base = (introduced ? word[0].toUpperCase() : word[0].toLowerCase()) + word.slice(1) + (/\d$/.test(word) ? '_' : '');
             let n = (counts.get(base) ?? 0) + 1;
             while (taken.has(base + n)) n++;
             counts.set(base, n);
@@ -221,11 +252,18 @@ export class Situation {
             fact.values.push(side.value);
         }
         const written = (element: string, prefix = '') => [...facts.get(element) ?? []].map(([name, { values, isOne }]) => `${prefix}${name} = ${isOne && values.length === 1 ? values[0] : `{${values.join(', ')}}`}`);
-        const lines = things.flatMap(({ element, types }) => {
-            const name = names.get(element)!, known = this.named.has(element) ? this.contents.typesOf(name) : undefined;
-            if (known) return types.filter(t => !known.some(k => schema.lineage.get(k)!.has(t))).map(t => `${t}(${name})`);
+        const present = new Map(things.map(t => [t.element, t])), elementOf = new Map([...this.named].map(([element, name]) => [name, element]));
+        /** Types of the ontology and of the state by their names, without those that others among them imply. */
+        const together = (types: readonly string[], further: readonly string[]) => {
+            const own = further.filter(e => present.has(e));
+            return [...types.filter(t => !elementOf.has(t) || !this.isImplied(elementOf.get(t)!, own)), ...own.map(e => names.get(e)!)];
+        };
+        const lines = things.flatMap(({ element, types, further, introduced }) => {
+            const name = names.get(element)!, known = this.named.has(element) ? this.contents.typesOf(name) : undefined, all = together(types, further);
+            if (known) return all.filter(t => !known.some(k => schema.lineage.get(k)!.has(t))).map(t => `${t}(${name})`);
+            if (introduced) return [`${introduced.stereotype} ${name} (instanceOf ${all.join(', ')}) specializes ${together(introduced.above, introduced.further).join(', ')}`, ...written(element, `${name}.`)];
             const own = written(element);
-            return [`individual ${name} instanceOf ${types.join(', ')}${own.length ? ` {\n${own.join('\n')}\n}` : ''}`];
+            return [`individual ${name} instanceOf ${all.join(', ')}${own.length ? ` {\n${own.join('\n')}\n}` : ''}`];
         });
         for (const [element, name] of this.named) lines.push(...written(element, `${name}.`));
         return `${header} {\n${[...lines, ...claims, last].filter(Boolean).join('\n')}\n}\n`;

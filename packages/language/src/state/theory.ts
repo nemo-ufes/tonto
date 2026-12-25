@@ -10,7 +10,7 @@ import { all, and, compare, FALSE, iff, not, number, or, read, some, TRUE, walk,
 import type { Population } from './population.js';
 import { link, reach, Resolver, type Checked, type Place } from './resolve.js';
 import type { Founding, MaterialPath, Schema, Slot } from './schema.js';
-import type { Definition, Expression, Location } from './syntax.js';
+import { StateError, type Definition, type Expression, type Location } from './syntax.js';
 
 /** What determines the instances of a type, the pairs of a relation or the values of an attribute, and nothing else does. */
 export interface Rule {
@@ -43,8 +43,8 @@ export interface Axiom {
     readonly end?: string;
 }
 
-/** A question, as the condition for a value to be in its answer. One that is true or false has itself as `holds`. */
-export interface Query { readonly text: string; readonly variable: Variable; readonly condition: Formula; readonly holds?: Formula }
+/** A question, as the condition for a value to be in its answer. One that is true or false has itself as `holds`, and one that nobody wrote is `derived`. */
+export interface Query { readonly text: string; readonly variable: Variable; readonly condition: Formula; readonly holds?: Formula; readonly derived?: boolean }
 
 /** The resolved axioms of an ontology, for a translation into another language of logic. */
 export interface Theory {
@@ -68,6 +68,9 @@ export interface Theory {
     readonly documents: ReadonlyMap<string, { file: string; imported: boolean }>;
     readonly queries: readonly Query[];
 }
+
+/** An expression that has been checked, whose value a query asks for. One that is `optional` is left out if it has an error. */
+export interface Asked { text: string; expr: Expression; kind: Kind; isFormula: boolean; optional?: boolean }
 
 export interface Context { self?: Values; bindings?: ReadonlyMap<string, Values>; helpers?: Definition['helpers'] }
 
@@ -106,7 +109,7 @@ export class TheoryBuilder {
         this.resolver = new Resolver(schema, evaluated);
     }
 
-    build(documents: Theory['documents'], isState: boolean, queries: readonly { text: string; expr: Expression; kind: Kind; isFormula: boolean }[] = []): Theory {
+    build(documents: Theory['documents'], isState: boolean, queries: readonly Asked[] = []): Theory {
         const { schema } = this;
         for (const [name, def] of schema.definitions) this.defineType(name, def);
         for (const slot of schema.relations) this.defineRelation(slot);
@@ -123,10 +126,19 @@ export class TheoryBuilder {
             ({ code: 'expectation-failed', name, at, variables: [], domain: TRUE, condition: this.resolver.formula(body, this.evaluated.place({ helpers })) }));
         return { name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations, conjectures,
             kinds: [...schema.classes].filter(([, c]) => isUltimateSortal(c.stereotype)).map(([name]) => name), documents,
-            queries: queries.map(({ text, expr, kind, isFormula }) => {
-                const variable = this.resolver.fresh('value', kind);
-                return { text, variable, condition: this.resolver.member(read(variable), expr, this.evaluated.place({})), ...isFormula && { holds: this.resolver.formula(expr, this.evaluated.place({})) } };
+            queries: queries.flatMap(query => {
+                try {
+                    return [this.query(query)];
+                } catch (error) {
+                    if (!query.optional || !(error instanceof StateError)) throw error;
+                    return [];
+                }
             }) };
+    }
+
+    private query({ text, expr, kind, isFormula, optional }: Asked): Query {
+        const variable = this.resolver.fresh('value', kind), place = () => this.evaluated.place({});
+        return { text, variable, condition: this.resolver.member(read(variable), expr, place()), ...isFormula && { holds: this.resolver.formula(expr, place()) }, ...optional && { derived: true } };
     }
 
     private variable(type: string, name = type.slice(type.lastIndexOf('.') + 1).toLowerCase()): Variable {

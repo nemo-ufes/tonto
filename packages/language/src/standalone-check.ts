@@ -2,7 +2,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import { DocumentState, URI, type LangiumDocument } from 'langium';
 import { ontologyNamed, standaloneOntology, target, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 import { publicationWorkspace } from './publication/workspace.js';
-import { resolveAxioms, type AxiomDocument, type StateResult } from './state/evaluate.js';
+import { resolveAxioms, type AxiomDocument, type Further, type StateResult } from './state/evaluate.js';
 import type { Unsaved } from './state/imports.js';
 import { linkedVocabulary } from './state/link.js';
 import { tokenize } from './state/parse.js';
@@ -29,6 +29,23 @@ export function conjecturesIn(text: string): { line: number; column: number }[] 
     const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text;
     return statements('axioms', tokens).found.filter(({ from }) => word(from) === 'conjecture' && [word(from + 1), word(from + 2)].includes(':'))
         .map(({ from }) => ({ line: tokens[from].line, column: tokens[from].column }));
+}
+
+/** Where a document of axioms has one that states can show by examples: an invariant, or the definition of a type, a relation or an attribute. */
+export function axiomsIn(text: string): { line: number; column: number }[] {
+    const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text, { found } = statements('axioms', tokens);
+    const isInContext = (from: number) => found.some(s => word(s.from) === 'context' && s.from < from && from < s.end);
+    const isAxiom = (from: number): boolean => {
+        const first = word(from)!, next = word(from + 1)!;
+        if (first === 'invariant' && [next, word(from + 2)].includes(':')) return true;
+        if (['unique', 'disjoint', 'acyclic'].includes(first) && /^[\p{L}_]/u.test(next ?? '') && next !== 'iff') return true;
+        if (['conjecture', 'let', 'individual', 'context'].includes(first) && /^[\p{L}_:]/u.test(next ?? '') && next !== 'iff') return false;
+        let last = from + 1;
+        while (word(last) === '.') last += 2;
+        if (word(last) === '(') last = tokens.findIndex((t, i) => i > last && t.text === ')') + 1;
+        return word(last) === 'iff' || word(last) === '=' && isInContext(from);
+    };
+    return found.filter(({ from }) => isAxiom(from)).map(({ from }) => ({ line: tokens[from].line, column: tokens[from].column }));
 }
 
 /** No check proves a conjecture, and one that reports nothing could be taken for a proof. */
@@ -120,7 +137,7 @@ export async function translateStandalone(shared: LangiumSharedServices, format:
 
 /** The axioms of an ontology whose documents have been built, with questions about it. */
 export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocument, axioms: readonly AxiomDocument[], queries: readonly string[] = [],
-    unsaved?: Unsaved): Promise<{ theory?: Theory; findings: StandaloneFinding[] }> {
+    unsaved?: Unsaved, further?: Further): Promise<{ theory?: Theory; findings: StandaloneFinding[] }> {
     const ontology = root.uri.toString(), text = root.textDocument.getText(), texts = new Map([[ontology, text], ...axioms.map(({ source, text }) => [source, text] as const),
         ...queries.map((query, i) => [`query ${i + 1}`, query] as const)]);
     const located = (d: StateDiagnostic): StandaloneFinding => {
@@ -128,7 +145,7 @@ export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocum
         return { ...d, source, severity: 'error', ...endOf(d, texts.get(source)) };
     };
     try {
-        const { found, theory } = await resolveAxioms({ ontology: text, ontologyPath: root.uri.fsPath, axioms: [...axioms], queries, unsaved }, linkedVocabulary(publicationWorkspace(shared), root));
+        const { found, theory } = await resolveAxioms({ ontology: text, ontologyPath: root.uri.fsPath, axioms: [...axioms], queries, unsaved }, linkedVocabulary(publicationWorkspace(shared), root), further);
         return { theory, findings: found.diagnostics.map(located) };
     } catch (error) {
         if (!(error instanceof StateError)) throw error;

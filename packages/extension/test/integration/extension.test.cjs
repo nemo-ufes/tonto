@@ -372,6 +372,30 @@ describe('the tonto extension in VS Code', () => {
         rmSync(beliefs.fsPath);
     });
 
+    it('shows an axiom by a state that satisfies it and one that breaks it', async () => {
+        const rules = vscode.Uri.file(path.join(workspace, 'limits.axioms'));
+        writeFileSync(rules.fsPath, 'axioms limits of hiring\n\ninvariant few: #Person.instances < 2\n');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
+        const lenses = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).map(({ range, command }) => ({ line: range.start.line, ...command }));
+        await eventually(async () => (await lenses()).length === 2, 15000, 'a lens on the header and on the invariant');
+        const { title, command, arguments: given } = (await lenses())[1];
+        assert.equal(title, '$(beaker) Show examples');
+        await vscode.commands.executeCommand(command, ...given);
+        const states = () => ['FewHolds.state', 'FewFails.state'].flatMap(name => vscode.workspace.textDocuments.find(d => path.basename(d.uri.path) === name) ?? []);
+        await eventually(() => states().length === 2, 5000, `both states, and not ${vscode.workspace.textDocuments.map(d => d.uri)}`);
+        const [holds, fails] = states().map(d => d.getText());
+        assert.match(holds, /^state FewHolds of hiring \{\n {4}individual \w+ instanceOf Person\n {4}expect: some Person\.instances\n\}/);
+        assert.equal(fails.match(/instanceOf Person/g).length, 2);
+        assert.match(fails, /expect violation of few/);
+        // The axioms keep the focus, since there is more than one state to look at.
+        assert.equal(vscode.window.activeTextEditor.document.uri.toString(), rules.toString());
+        for (const { uri } of states()) {
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+        }
+        rmSync(rules.fsPath);
+    });
+
     it('inserts a pattern for axioms, with the names of its ontology to replace', async () => {
         const rules = vscode.Uri.file(path.join(workspace, 'booking.axioms'));
         writeFileSync(rules.fsPath, 'axioms booking of hiring\n\n');

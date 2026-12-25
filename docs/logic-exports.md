@@ -27,7 +27,8 @@ state, and agents have `tonto_translate`. All of them follow the
 
 To check a state, `tonto evaluate` needs no other tool. To find out whether the
 conjectures of an ontology hold in every state, [`tonto prove`](#5-proving-a-conjecture)
-runs a prover and reads its answer. An export is for
+runs a prover and reads its answer, and [`tonto examples`](#6-showing-an-axiom-by-examples) lets it
+find states that show what each axiom says. An export is for
 running the axioms on data that lives elsewhere, for searching for states or
 proofs, and for comparing the evaluator with an independent engine.
 
@@ -339,7 +340,8 @@ it says nothing.
 
 **Refuted** means that the axioms admit a finite situation in which the
 conjecture is false. Vampire looks for one at the same time as for a proof. It
-describes the situation without names or values, so `tonto prove` writes a state for it,
+describes the situation without names or values, so `tonto prove` writes a state for it, with
+the types of types that it needs,
 leaves out what the example does not need, and evaluates it. The conjecture is
 refuted if the state satisfies the axioms and makes it false, as `tonto evaluate`
 would find. Save the state beside the axioms, and every later check tests it.
@@ -365,7 +367,69 @@ from. Two that say the same are both listed, and only one of them can go.
 Whether to remove one is up to the author. It can state plainly what is otherwise
 a consequence of several others.
 
-## 6. Tests
+## 6. Showing an axiom by examples
+
+```sh
+tonto examples shop.tonto
+tonto examples shop.tonto --axiom=adult
+tonto examples shop.tonto --where='some p: Purchase | p.total > 100'
+```
+
+An axiom that has been checked may still say something other than what was meant. `tonto
+examples`, and `tonto_examples` for agents, show what it says. For each invariant, Vampire
+looks for a state that satisfies it, and for one that breaks it and nothing else:
+
+```text
+rules.axioms:3:20  Customer.adult
+    This state satisfies it:
+        state AdultHolds of shop {
+            individual customer1 instanceOf Person {
+                age = 18
+            }
+            …
+            expect: some c: Customer | some c.age
+        }
+    This state breaks it and nothing else. adult fails for customer1, where age = 17:
+        state AdultFails of shop {
+            individual customer1 instanceOf Person {
+                age = 17
+            }
+            …
+            expect violation of adult
+        }
+```
+
+Read both. If the first has something that should be impossible, an axiom is missing. If the
+second has something that should be allowed, the axiom is too strong. A definition gets one state,
+with an instance or a value of what it defines, and if possible with something that could
+have been one and is not.
+
+Each state is evaluated, as a counterexample to a conjecture is, and has no more in it than it
+needs. It says what it expects. With `--write`, each is saved as a `.state` file beside the
+axioms, and every later check tests it. A file that is there already is left as it is.
+
+**What a state that satisfies an invariant has to show.** An empty state satisfies most of them.
+The state therefore has something that the invariant is about. For
+`all l: Loan | some l.returnedOn implies …`, that is a loan that was returned. For `unique email`, it
+is two people with an email address. If there is no such state, a simpler one is given that still meets the
+condition of the invariant. If nothing can meet that, the invariant says nothing, and the
+answer says so, with the axioms and declarations that prevent it.
+
+**An invariant that nothing breaks** follows from the other axioms and the declarations. The
+answer names those that it follows from. That is what `tonto prove --invariants` reports as `redundant`.
+
+**With `--where`**, the command looks for a state that satisfies the axioms and in which a formula is
+true, or says why there is none. Use it to ask whether something is possible, as `tonto prove --query` asks
+whether something is necessary.
+
+The searches have the limits of [section 5](#5-proving-a-conjecture). `--time` gives the seconds
+for each state, 10 if absent. The exit status is 0 if every state was found, 1 if not, and 2 if
+the question could not be asked.
+
+**In the editor**, **Show examples** above an invariant or a definition opens the states beside it. They are not
+saved. Save one to keep it.
+
+## 7. Tests
 
 `test/translations.fixture.ts` holds states that together use every form of
 the resolved formulas and break every rule that an export carries over. For

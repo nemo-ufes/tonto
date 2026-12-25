@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { collectFiles, collectStandaloneFiles, workspaceRootOf, TontoSession } from '../api.js';
 import type { ProofReport } from '../proofs.js';
@@ -10,7 +10,7 @@ import { parseInput } from '../state/parse.js';
 import { StateError } from '../state/syntax.js';
 import type { StateResult } from '../state/evaluate.js';
 import { ProveError } from '../prove.js';
-import { isAllProved, renderProofs } from '../proof-report.js';
+import { examplesIn, isAllProved, isAllShown, renderExamples, renderProofs } from '../proof-report.js';
 import { conjecturesIn, standaloneFormat, unprovedText } from '../standalone-check.js';
 import { isTranslation, TRANSLATIONS, type TranslationName } from '../translations.js';
 import { article } from '../validation/wording.js';
@@ -785,6 +785,22 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              (repeatable)
     --workspace=<dir>        load this directory as the workspace
     --json                   the verdicts, with the axioms of each proof
+  tonto examples [paths...]  show what the axioms say: for each invariant, a state
+                             that satisfies it and one that breaks it and nothing
+                             else, and for each definition, a state with an
+                             instance or a value of it. The states are found with
+                             Vampire, and each is evaluated. A .axioms file stands
+                             for its own axioms. Exits 0 if every state was found
+    --axiom=<name>           only this one: an invariant, or what a definition is
+                             of (repeatable)
+    --where=<formula>        a state in which this is true instead (repeatable)
+    --write                  save each as a .state file beside the axioms, if
+                             there is none of that name
+    --time=<seconds>         how long to look for each, 10 unless given
+    --axioms=<file.axioms>   use these axioms instead of the listed ones
+                             (repeatable)
+    --workspace=<dir>        load this directory as the workspace
+    --json                   the states, and why there is none
   tonto explain <a> <b>      may a stereotype specialize another? what does an
                              association relate? -- answered from the tables
   tonto patterns [name]      the patterns for models, each a model that validates,
@@ -947,14 +963,16 @@ async function translateCommand(format: TranslationName, args: string[]): Promis
 }
 
 /** `tonto prove`, whose exit status says whether everything follows. */
-async function proveCommand(args: string[]): Promise<number> {
-    const valued = (flag: string) => args.filter(x => x.startsWith(flag + '=')).map(x => x.slice(flag.length + 1));
-    const paths = args.filter(x => !x.startsWith('-')), axioms = valued('--axioms'), queries = valued('--query'), conjectures = valued('--conjecture'), time = valued('--time'), workspace = valued('--workspace');
-    const json = args.includes('--json'), invariants = args.includes('--invariants'), seconds = Number(time[0] ?? 10);
-    if (args.length !== paths.length + axioms.length + queries.length + conjectures.length + time.length + workspace.length + Number(json) + Number(invariants) || time.length > 1 || workspace.length > 1 ||
-        [axioms, queries, conjectures, workspace].some(all => all.includes('')) || !Number.isInteger(seconds) || seconds < 1 || paths.some(path => path.endsWith('.state')) || axioms.length && paths.some(path => path.endsWith('.axioms'))) {
-        process.stderr.write('Usage: tonto prove [<ontology.tonto> | <file.axioms> ...] [--conjecture=<name> ...] [--query=<formula> ...] [--axioms=<file.axioms> ...] ' +
-            '[--invariants] [--time=<seconds>] [--workspace=<dir>] [--json]\n');
+/** What the commands that ask a theorem prover have in common. The usage is shown for anything else. */
+async function askProver(args: string[], { usage, lists, switches }: { usage: string; lists: readonly string[]; switches: readonly string[] },
+    ask: (session: TontoSession, paths: string[], given: (list: string) => string[] | undefined, isOn: (flag: string) => boolean, seconds: number) => Promise<ProofReport>,
+    say: (report: ProofReport, display: (file: string) => string, isOn: (flag: string) => boolean, seconds: number) => number): Promise<number> {
+    const valued = (flag: string) => args.filter(x => x.startsWith(`--${flag}=`)).map(x => x.slice(flag.length + 3)), isOn = (flag: string) => args.includes(`--${flag}`);
+    const paths = args.filter(x => !x.startsWith('-')), given = new Map([...lists, 'axioms', 'time', 'workspace'].map(flag => [flag, valued(flag)])), workspace = given.get('workspace')!, time = given.get('time')!;
+    const known = [...given.values()].reduce((sum, all) => sum + all.length, 0) + [...switches, 'json'].filter(isOn).length, seconds = Number(time[0] ?? 10);
+    if (args.length !== paths.length + known || time.length > 1 || workspace.length > 1 || [...given.values()].some(all => all.includes('')) || !Number.isInteger(seconds) || seconds < 1 ||
+        paths.some(path => path.endsWith('.state')) || given.get('axioms')!.length && paths.some(path => path.endsWith('.axioms'))) {
+        process.stderr.write(`Usage: ${usage}\n`);
         return 2;
     }
     const targets = paths.length ? paths : ['.'], root = process.cwd();
@@ -965,7 +983,7 @@ async function proveCommand(args: string[]): Promise<number> {
     const interrupted = () => process.exit(130), signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
     for (const signal of signals) process.once(signal, interrupted);
     try {
-        report = await session.prove(targets, { axioms: axioms.length ? axioms : undefined, queries, conjectures: conjectures.length ? conjectures : undefined, invariants, seconds });
+        report = await ask(session, targets, list => given.get(list)!.length ? given.get(list) : undefined, isOn, seconds);
     } catch (error) {
         if (!(error instanceof ProveError)) throw error;
         process.stderr.write(`tonto: ${error.message}\n`);
@@ -973,13 +991,49 @@ async function proveCommand(args: string[]): Promise<number> {
     } finally {
         for (const signal of signals) process.off(signal, interrupted);
     }
-    if (json) process.stdout.write(JSON.stringify(report, undefined, 2) + '\n');
+    if (isOn('json')) process.stdout.write(JSON.stringify(report, undefined, 2) + '\n');
     else {
         for (const d of report.diagnostics) process.stderr.write(`${display(d.file)}:${d.line}:${d.column} ${d.severity} [${d.code}] ${d.message}\n`);
-        if (report.ontologies.length) process.stdout.write(renderProofs(report, display, seconds) + '\n');
-        else if (!report.diagnostics.length) process.stderr.write('no ontology found\n');
+        if (!report.ontologies.length && !report.diagnostics.length) process.stderr.write('no ontology found\n');
     }
+    return say(report, display, isOn, seconds);
+}
+
+const proveCommand = (args: string[]): Promise<number> => askProver(args, {
+    usage: 'tonto prove [<ontology.tonto> | <file.axioms> ...] [--conjecture=<name> ...] [--query=<formula> ...] [--axioms=<file.axioms> ...] [--invariants] [--time=<seconds>] [--workspace=<dir>] [--json]',
+    lists: ['conjecture', 'query'], switches: ['invariants']
+}, (session, paths, given, isOn, seconds) => session.prove(paths, { axioms: given('axioms'), queries: given('query'), conjectures: given('conjecture'), invariants: isOn('invariants'), seconds }),
+(report, display, isOn, seconds) => {
+    if (!isOn('json') && report.ontologies.length) process.stdout.write(renderProofs(report, display, seconds) + '\n');
     return isAllProved(report) ? 0 : 1;
+});
+
+const examplesCommand = (args: string[]): Promise<number> => askProver(args, {
+    usage: 'tonto examples [<ontology.tonto> | <file.axioms> ...] [--axiom=<name> ...] [--where=<formula> ...] [--axioms=<file.axioms> ...] [--write] [--time=<seconds>] [--workspace=<dir>] [--json]',
+    lists: ['axiom', 'where'], switches: ['write']
+}, (session, paths, given, _, seconds) => session.examples(paths, { axioms: given('axioms'), names: given('axiom'), where: given('where'), seconds }),
+(report, display, isOn, seconds) => {
+    if (!isOn('json') && report.ontologies.length) process.stdout.write(renderExamples(report, display, seconds) + '\n');
+    let isWritten = true;
+    if (isOn('write')) for (const { file, examples = [], situations = [] } of report.ontologies) {
+        const states = [...examples.flatMap(one => examplesIn(one).map(({ shown }) => ({ beside: one.file, state: shown.state }))), ...situations.map(({ state }) => ({ beside: file, state }))];
+        for (const { beside, state } of states) if (state !== undefined) isWritten = saveState(state, dirname(beside), display) && isWritten;
+    }
+    return isWritten && isAllShown(report) ? 0 : 1;
+});
+
+/** Save a state under its name. One that is there already can have become a test of its own, so it stays. */
+function saveState(text: string, folder: string, display: (file: string) => string): boolean {
+    const file = join(folder, `${/^state\s+(\S+)/m.exec(text)![1]}.state`);
+    try {
+        writeFileSync(file, text, { flag: 'wx' });
+        process.stderr.write(`wrote ${display(file)}\n`);
+        return true;
+    } catch (error) {
+        const isThere = (error as NodeJS.ErrnoException).code === 'EEXIST';
+        process.stderr.write(isThere ? `${display(file)} is there already and was left as it is\n` : `tonto: ${display(file)} could not be written: ${(error as Error).message}\n`);
+        return isThere;
+    }
 }
 
 async function dispatch(argv: string[]): Promise<number> {
@@ -996,6 +1050,7 @@ async function dispatch(argv: string[]): Promise<number> {
     }
     if (command === 'evaluate') return evaluateCommand(rest);
     if (command === 'prove') return proveCommand(rest);
+    if (command === 'examples') return examplesCommand(rest);
     if (command !== undefined && isTranslation(command)) return translateCommand(command, rest);
     if (command === 'fetch') {
         const flags = rest.filter(argument => argument.startsWith('--'));
