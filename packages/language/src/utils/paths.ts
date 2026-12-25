@@ -19,6 +19,9 @@ export function canonicalPath(path: string): string {
     return URI.file(isAbsolute(path) ? normalize(path) : resolve(path)).fsPath;
 }
 
+/** The file that a URI names. What was retrieved from elsewhere keeps its location. */
+export const pathOf = (source: string): string => source.startsWith('file:') ? URI.parse(source).fsPath : source;
+
 /** Bundle and import locations are URL references. Only directory separators stay literal. */
 export function relativeLocation(fromFile: string, target: string): string {
     return relative(dirname(fromFile), target).split(sep).map(encodeURIComponent).join('/');

@@ -184,6 +184,11 @@
                 "command": "tonto.evaluateState",
                 "title": "Evaluate State",
                 "category": "Tonto"
+            },
+            {
+                "command": "tonto.proveConjectures",
+                "title": "Prove Conjectures",
+                "category": "Tonto"
             }
         ],
         "walkthroughs": [
@@ -987,6 +992,10 @@
                 {
                     "command": "tonto.evaluateState",
                     "when": "editorLangId == tonto-state"
+                },
+                {
+                    "command": "tonto.proveConjectures",
+                    "when": "(editorLangId == tonto || editorLangId == tonto-axioms) && resourceScheme == file"
                 }
             ],
             "editor/context": [
@@ -1034,6 +1043,11 @@
                     "command": "tonto.exportTptp",
                     "when": "(editorLangId == tonto || editorLangId == tonto-state) && resourceScheme == file",
                     "group": "navigation@16"
+                },
+                {
+                    "command": "tonto.proveConjectures",
+                    "when": "(editorLangId == tonto || editorLangId == tonto-axioms) && resourceScheme == file",
+                    "group": "navigation@17"
                 }
             ]
         },

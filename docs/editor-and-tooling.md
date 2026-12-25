@@ -183,12 +183,14 @@ report `conjecture-refuted` at the name of a valid one that does. The quick fix
 adds `expect violation of` with the name of the conjecture. No check proves a conjecture. The
 summary of `tonto check` and the answer of `tonto_validate` say how many there are
 that no prover has checked. [`tonto prove`](logic-exports.md#5-proving-a-conjecture)
-and `tonto_prove` ask one, if Vampire is installed.
+and `tonto_prove` ask one, if Vampire is installed, and so does **Prove** above each
+conjecture in the editor.
 
 Axioms can also exclude every instance of a type. The editor and `tonto check`
 then report `type-always-empty` at one of them and name the others. They
 [look at one individual at a time](relational-extension.md#101-types-without-possible-instances),
-so a type can be empty without a report. `tonto prove` looks at whole states.
+so a type can be empty without a report. `tonto prove` looks at whole states, as
+does **Prove all** above the header of the axioms, which reports such a type in **Problems**.
 
 ```sh
 npx tonto check .

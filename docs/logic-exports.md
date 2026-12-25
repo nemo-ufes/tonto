@@ -308,6 +308,15 @@ is impossible and everything asked about is proved, 1 if not, and 2 if the quest
 could not be asked, as without Vampire. `--time` gives the seconds for each question, 10 if absent, and
 `--json` the whole answer.
 
+**In the editor**, **Prove** above a conjecture asks about that one, and **Prove
+all** above the header of the axioms asks about all of them, about contradictions
+and about types without instances. **Tonto: Prove Conjectures** does the latter
+from the ontology too. The question is about the texts as they are on the
+screen, saved or not. The verdict then takes the place of **Prove**, and a click on it
+shows the statements that the proof uses, or opens the counterexample as a new
+state, or tells why there is neither. It disappears when the ontology or its axioms
+change, since it says nothing about the new text.
+
 **The axioms come first.** Anything follows from axioms that contradict each
 other. The command therefore looks for a state that satisfies them, or a proof
 that there is none. A contradiction is reported with the axioms that it takes, and no

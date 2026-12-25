@@ -83,9 +83,11 @@ export const consistencyOf = (theory: Theory): Problem => problemOf({ ...theory,
 
 /** The conjectures of an ontology, and each query about it that is true or false. */
 export function claimsOf({ schema, conjectures, queries }: Theory): Claim[] {
+    // One that is true whatever the state is has no axiom, so the two lists differ.
+    const axiomAt = new Map(conjectures.map(axiom => [axiom.at, axiom])), always = { code: 'conjecture-refuted', variables: [], domain: TRUE, condition: TRUE };
     return [
-        ...schema.conjectures.map(({ owner, name, unnamed, at }, i) =>
-            ({ name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}`, isNamed: !unnamed, isQuery: false, at, axiom: conjectures[i] })),
+        ...schema.conjectures.map(({ owner, name, unnamed, at }) =>
+            ({ name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}`, isNamed: !unnamed, isQuery: false, at, axiom: axiomAt.get(at) ?? { ...always, name, at } })),
         ...queries.flatMap(({ text, holds }, i) => {
             const at = { source: `query ${i + 1}`, line: 1, column: 1 };
             return holds ? [{ name: text, isNamed: false, isQuery: true, at, axiom: { code: 'conjecture-refuted', name: text, at, variables: [], domain: TRUE, condition: holds } }] : [];

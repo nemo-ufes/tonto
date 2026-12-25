@@ -1,0 +1,67 @@
+import { URI } from 'langium';
+import type { LangiumSharedServices } from 'langium/lsp';
+import { explained } from '../proof-report.js';
+import { premisesOf, proofsOf, type Place, type Premises, type ProvedOntology } from '../proofs.js';
+import { findVampire, ProveError } from '../prove.js';
+import { publicationWorkspace } from '../publication/workspace.js';
+import type { AxiomDocument } from '../state/evaluate.js';
+import { problemsFor, readSelections, rootOf, selectionFor } from '../state/selection.js';
+import { StateError, type StateDiagnostic } from '../state/syntax.js';
+import { pathOf } from '../utils/paths.js';
+import { target } from './standalone.js';
+
+export interface StandaloneProofRequest {
+    /** A document of axioms, whose own conjectures are asked about, or a file of an ontology. */
+    source: string;
+    /** What an editor has not saved of any document of axioms. */
+    unsaved: AxiomDocument[];
+    /** Only the conjecture that begins there. */
+    at?: { line: number; column: number };
+    seconds: number;
+}
+
+/** What a prover found, with each claim in words, or what keeps it from being asked. */
+export interface StandaloneProof {
+    found?: ProvedOntology;
+    /** For each claim, what its verdict rests on. */
+    reasons?: string[];
+    problem?: { message: string; at?: Place; isProverMissing?: boolean };
+}
+
+/** Asks a prover about the texts as an editor holds them. The lock of the workspace is free while the prover runs. */
+export async function standaloneProof(shared: LangiumSharedServices, { source, unsaved, at, seconds }: StandaloneProofRequest, signal?: AbortSignal): Promise<StandaloneProof> {
+    const exclusive = <T>(work: () => Promise<T>) => shared.workspace.WorkspaceLock.read(work), problem = (d: StateDiagnostic): StandaloneProof =>
+        ({ problem: { message: d.message, at: { file: pathOf(d.source), line: d.line, column: d.column } } });
+    try {
+        const program = findVampire(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text]))));
+        if ('code' in read) return problem(read);
+        const own = pathOf(source), isAxioms = source.endsWith('.axioms');
+        const found = await proofsOf(read, {
+            isAsked: (_, { file, line, column }) => !isAxioms || file === own && (!at || at.line === line && at.column === column),
+            types: !at
+        }, { program, seconds, signal, exclusive });
+        return { found, reasons: found.claims.map(claim => explained(claim, file => pathOf(file).split(/[\\/]/).at(-1)!, seconds)) };
+    } catch (error) {
+        if (error instanceof StateError) return problem(error.diagnostic);
+        if (error instanceof ProveError) return { problem: { message: error.message, isProverMissing: error.isMissing } };
+        throw error;
+    }
+}
+
+async function premisesFor(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>): Promise<Premises | StateDiagnostic> {
+    const workspace = publicationWorkspace(shared), selections = readSelections(workspace, unsaved);
+    const read = (uri: string): AxiomDocument => ({ source: uri, text: unsaved.get(uri) ?? workspace.fileSystem.readFileSync(URI.parse(uri)) });
+    const unitOf = () => {
+        if (source.endsWith('.axioms')) return target(workspace, { document: read(source), ontology: selectionFor(selections, source)?.ontology });
+        const document = shared.workspace.LangiumDocuments.getDocument(URI.parse(source)), [unit] = document ? workspace.selected([document]).units : [];
+        if (!unit?.root) throw new ProveError('No ontology has this file. Begin it with "ontology …", or list its package in an ontology file.');
+        return unit;
+    };
+    const { root, name } = unitOf(), header = root!.uri.toString(), listed = selections.selected.find(s => s.at.source === header)?.files ?? [];
+    // Without one of the listed files, a conjecture could fail for no other reason.
+    const [missing] = problemsFor(selections, rootOf(selections.roots, header), name);
+    if (missing) return missing;
+    const isDraft = source.endsWith('.axioms') && !listed.includes(source);
+    const { premises, findings } = await premisesOf(shared, root!, name, (isDraft ? [source] : listed).map(read), [], unsaved);
+    return premises ?? findings.find(d => d.severity === 'error')!;
+}

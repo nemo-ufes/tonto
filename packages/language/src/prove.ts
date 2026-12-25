@@ -51,8 +51,10 @@ export interface Answers {
     readonly redundant?: ReadonlyMap<Claim, readonly Cause[]>;
 }
 
-/** Why nothing can be proved: there is no prover, it cannot read a problem, or the question is none. */
-export class ProveError extends Error {}
+/** Why nothing can be proved: there is no prover, which `isMissing` says, it cannot read a problem, or the question is none. */
+export class ProveError extends Error {
+    constructor(message: string, readonly isMissing = false) { super(message); }
+}
 
 /** Where Homebrew and a manual installation put it. An editor that was not started from a shell does not have these on its path. */
 const usual = process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'];
@@ -70,10 +72,10 @@ export function findVampire(environment: NodeJS.ProcessEnv = process.env): strin
     const { VAMPIRE: given, PATH = '' } = environment;
     if (given) {
         if (isProgram(given)) return given;
-        throw new ProveError(`The environment variable VAMPIRE names ${given}, which is no program.`);
+        throw new ProveError(`The environment variable VAMPIRE names ${given}, which is no program.`, true);
     }
     const found = [...PATH.split(delimiter).filter(Boolean), ...usual].map(folder => join(folder, process.platform === 'win32' ? 'vampire.exe' : 'vampire')).find(isProgram);
-    if (!found) throw new ProveError('A proof needs the theorem prover Vampire, which was not found. Install it, as with "brew install vampire" or from https://vprover.github.io, or name its program in the environment variable VAMPIRE.');
+    if (!found) throw new ProveError('A proof needs the theorem prover Vampire, which was not found. Install it, as with "brew install vampire" or from https://vprover.github.io, or name its program in the environment variable VAMPIRE.', true);
     return found;
 }
 
@@ -152,7 +154,7 @@ class Prover {
     private busy = 0;
     private readonly waiting: (() => void)[] = [];
 
-    constructor(private readonly program: string, private readonly seconds: number, private readonly parallel: number, private readonly examine: Examine) {}
+    constructor(private readonly program: string, private readonly seconds: number, private readonly parallel: number, private readonly examine: Examine, private readonly signal?: AbortSignal) {}
 
     /** Not more than a few at a time. Each takes two processes. */
     private async inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -166,6 +168,9 @@ class Prover {
         }
     }
 
+    /** Ends a question on its own, or with all of them. */
+    private readonly ended = (stop: AbortController): AbortSignal => this.signal ? AbortSignal.any([this.signal, stop.signal]) : stop.signal;
+
     /**
      * Look for a proof and for a finite model at the same time, since only one of
      * them exists and nothing tells which. A search for a proof seldom ends where there
@@ -175,12 +180,12 @@ class Prover {
         return this.inTurn(async () => {
             const start = performance.now(), until = Math.min(start + most * 1000, end), seconds = (until - start) / 1000;
             if (seconds < 0.1) return { op: 'nothing', doubt: 'time' };
-            const { text, origins, searches } = problem, stop = new AbortController();
-            const proving = run(this.program, PROOF, text, seconds, stop.signal);
+            const { text, origins, searches } = problem, stop = new AbortController(), signal = this.ended(stop);
+            const proving = run(this.program, PROOF, text, seconds, signal);
             const examining = (async (): Promise<{ state?: string; doubt?: Doubt } | undefined> => {
                 let last: { state?: string; doubt?: Doubt } | undefined;
                 for (const search of searches) {
-                    const left = (until - performance.now()) / 1000, outcome = left > 0 ? await run(this.program, MODEL, search.text, left * search.share, stop.signal) : undefined;
+                    const left = (until - performance.now()) / 1000, outcome = left > 0 ? await run(this.program, MODEL, search.text, left * search.share, signal) : undefined;
                     if (outcome?.op !== 'model') continue;
                     // That something is possible needs no example, unless the search could be wrong about it.
                     const found = search.isExact && (!claim || claim.types) ? {} : await this.examine(outcome.output, search, claim);
@@ -216,8 +221,8 @@ class Prover {
     /** What a goal follows from, if it has a proof. Why it has none is of no interest. */
     follows({ text, origins, searches: [search] }: Problem, seconds: number): Promise<readonly Cause[] | undefined> {
         return this.inTurn(async () => {
-            const stop = new AbortController(), proving = run(this.program, PROOF, text, seconds, stop.signal);
-            const searching = search.isExact ? run(this.program, MODEL, search.text, seconds, stop.signal) : new Promise<never>(() => {});
+            const stop = new AbortController(), signal = this.ended(stop), proving = run(this.program, PROOF, text, seconds, signal);
+            const searching = search.isExact ? run(this.program, MODEL, search.text, seconds, signal) : new Promise<never>(() => {});
             const first = await Promise.race([proving, searching.then(outcome => outcome.op === 'model' ? outcome : proving)]);
             stop.abort();
             await Promise.allSettled(search.isExact ? [proving, searching] : [proving]);
@@ -297,14 +302,17 @@ export interface ProveOptions {
     readonly examine: Examine;
     /** How many claims are examined at a time. Each takes two processes. */
     readonly parallel?: number;
+    /** Ends every run, and rejects the promise of the answers. */
+    readonly signal?: AbortSignal;
 }
 
 /** Decide each question as far as the prover can. */
-export async function prove({ consistency, questions, types, invariants }: Plan, { program, seconds, isConsistent, examine, parallel }: ProveOptions): Promise<Answers> {
+export async function prove({ consistency, questions, types, invariants }: Plan, { program, seconds, isConsistent, examine, parallel, signal }: ProveOptions): Promise<Answers> {
     const contradictory = (uses: readonly Cause[]): Answers => ({ consistency: { verdict: 'contradictory', uses: distinct(uses) }, answers: new Map() });
     // Half of the processors are left for whatever else the computer does.
-    const prover = new Prover(program, seconds, parallel ?? Math.max(1, Math.min(4, availableParallelism() >> 2)), examine);
+    const prover = new Prover(program, seconds, parallel ?? Math.max(1, Math.min(4, availableParallelism() >> 2)), examine, signal);
     const first = isConsistent ? undefined : await prover.ask(consistency);
+    signal?.throwIfAborted();
     if (first?.op === 'proof') return contradictory(first.uses);
     const answers = new Map<Question, Answer>(), redundant = new Map<Claim, readonly Cause[]>();
     let possible: Possible | undefined;
@@ -322,6 +330,7 @@ export async function prove({ consistency, questions, types, invariants }: Plan,
             if (found.every(uses => uses)) redundant.set(claim, distinct(found.flatMap(uses => uses!)));
         })
     ]);
+    signal?.throwIfAborted();
     if (prover.contradiction && first) return contradictory(prover.contradiction);
     // A counterexample to something else can be the first state that shows one.
     if (possible) possible = { ...possible, undecided: possible.undecided.filter(({ claim }) => !prover.shown.has(claim.name)) };

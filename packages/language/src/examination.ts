@@ -2,6 +2,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import type { Examine } from './prove.js';
 import { evaluateStandaloneState, type StandaloneFinding } from './standalone-check.js';
 import type { AxiomDocument } from './state/evaluate.js';
+import type { Unsaved } from './state/imports.js';
 import { formatStandalone } from './state/format.js';
 import type { Claim, Search } from './state/questions.js';
 import { Situation, type Part } from './state/situation.js';
@@ -16,7 +17,8 @@ const PATIENCE = 400;
  * decides whether a state is valid. So a counterexample counts if a state shows it.
  */
 export class Examination {
-    constructor(private readonly shared: LangiumSharedServices, private readonly theory: Theory, private readonly source: string, private readonly axioms: AxiomDocument[]) {}
+    constructor(private readonly shared: LangiumSharedServices, private readonly theory: Theory, private readonly source: string,
+        private readonly axioms: AxiomDocument[], private readonly unsaved?: Unsaved) {}
 
     /** The caller holds the lock of the workspace. */
     readonly of: Examine = async (output: string, search: Search, claim?: Claim) => {
@@ -46,7 +48,7 @@ export class Examination {
     }
 
     private evaluate(text: string, title: string, queries: readonly string[] = []) {
-        return evaluateStandaloneState(this.shared, { source: this.source.replace(/[^/]*$/, `${title}.state`), text }, this.axioms, queries);
+        return evaluateStandaloneState(this.shared, { source: this.source.replace(/[^/]*$/, `${title}.state`), text }, this.axioms, queries, this.unsaved);
     }
 
     /** Whether a state satisfies the axioms and makes a claim false. */

@@ -6,7 +6,7 @@
  *
  * On Linux without a display, run it under `xvfb-run -a`.
  */
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,24 @@ const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-vscode-')));
 writeFileSync(join(workspace, 'hiring.tonto'), 'ontology hiring\n\nkind Person\nrole Employee specializes Person\n');
 
 const userData = mkdtempSync(join(tmpdir(), 'tonto-ud-'));
+// Stands for the theorem prover, which few computers have. What a real one says is tested in the language package.
+// It proves the first of the conjectures of the test, has a person who refutes the second, and is still at work on the third.
+const programs = mkdtempSync(join(tmpdir(), 'tonto-programs-')), prover = join(programs, 'vampire');
+writeFileSync(prover, `#!/bin/sh
+case "$1 $(cat)" in
+*endless*) exec sleep 60;;
+--mode*"=> person(E))"*) echo "% SZS status Theorem for problem"; echo "tff(f1,axiom,(p),file('problem',employee_specializes)). tff(f2,conjecture,(q),file('problem',goal)).";;
+--mode*) exit 1;;
+*) echo "% SZS status CounterSatisfiable for problem
+% SZS output start FiniteModel for problem
+tff(declare_thing1,type,fmb_thing_1:thing).
+tff(predicate_person,axiom,
+           person(fmb_thing_1)
+).
+% SZS output end FiniteModel for problem";;
+esac
+`);
+chmodSync(prover, 0o755);
 try {
     await runTests({
         // Set this to an installed VS Code executable to run offline; otherwise
@@ -26,7 +44,7 @@ try {
         vscodeExecutablePath: process.env.VSCODE_EXECUTABLE_PATH,
         extensionDevelopmentPath: resolve(here, '..'),
         extensionTestsPath: resolve(here, 'integration', 'index.cjs'),
-        extensionTestsEnv: { TONTO_TEST_WORKSPACE: workspace },
+        extensionTestsEnv: { TONTO_TEST_WORKSPACE: workspace, VAMPIRE: prover },
         // A user-data folder of its own, and short: VS Code's IPC socket is
         // made in it, and a socket path over 103 characters cannot be bound.
         launchArgs: [workspace, `--user-data-dir=${userData}`,
@@ -36,5 +54,5 @@ try {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
 } finally {
-    for (const folder of [workspace, userData]) rmSync(folder, { recursive: true, force: true });
+    for (const folder of [workspace, userData, programs]) rmSync(folder, { recursive: true, force: true });
 }

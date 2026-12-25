@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { collectFiles, collectStandaloneFiles, workspaceRootOf, TontoSession, type ProofReport } from '../api.js';
+import { collectFiles, collectStandaloneFiles, workspaceRootOf, TontoSession } from '../api.js';
+import type { ProofReport } from '../proofs.js';
 import { writeBeside, writeInto, writeSingleExport, type WrittenFile } from '../exports.js';
 import type { GufoDiagnostic, GufoResult } from '../gufo.js';
 import { URI } from 'langium';
@@ -151,7 +152,7 @@ async function checkStdin(options: CheckOptions): Promise<number> {
         const counts = Object.fromEntries(SEVERITY
             .map(name => [name, reported.filter(entry => entry.severity === name).length]));
         process.stdout.write(JSON.stringify({ ...(fixed ? { text: fixed.text } : {}),
-            diagnostics: reported, summary: { files: 1, ...counts, unprovedConjectures: standaloneFormat(source) === 'axioms' ? conjecturesIn(source) : 0 } }, undefined, 2) + '\n');
+            diagnostics: reported, summary: { files: 1, ...counts, unprovedConjectures: standaloneFormat(source) === 'axioms' ? conjecturesIn(source).length : 0 } }, undefined, 2) + '\n');
     } else if (fixed) {
         process.stdout.write(fixed.text);
     } else {

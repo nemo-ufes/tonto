@@ -331,6 +331,47 @@ describe('the tonto extension in VS Code', () => {
         for (const uri of [stock, depot]) rmSync(uri.fsPath);
     });
 
+    it('proves the conjectures of axioms as they are written, and shows why above each', async () => {
+        const beliefs = vscode.Uri.file(path.join(workspace, 'beliefs.axioms'));
+        writeFileSync(beliefs.fsPath, 'axioms beliefs of hiring\n\nconjecture employeesArePeople: all e: Employee | Person(e)\nconjecture: all e: Employee | Person(e)\n');
+        const doc = await vscode.workspace.openTextDocument(beliefs);
+        await vscode.window.showTextDocument(doc, { preview: false });
+        const lenses = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', beliefs)).map(({ range, command }) => ({ line: range.start.line, ...command }));
+        const titles = async () => (await lenses()).map(({ line, title }) => `${line} ${title.replace(/^\$\(\S+\) /, '')}`);
+        const press = async line => { const { command, arguments: given } = (await lenses()).find(l => l.line === line); await vscode.commands.executeCommand(command, ...given); };
+        await eventually(async () => (await lenses()).length === 3, 15000, 'a lens on the header and on each conjecture');
+        assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove']);
+        // Neither the document nor the ontology is saved for this.
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(beliefs, new vscode.Range(3, 0, 4, 0), 'conjecture nobody: no Person.instances\n');
+        await vscode.workspace.applyEdit(edit);
+        await press(2);
+        assert.deepEqual(await titles(), ['0 Prove all', '2 Proved', '3 Prove']);
+        assert.match((await lenses())[1].tooltip, /^No axiom is needed for it\./);
+        await press(3);
+        assert.deepEqual(await titles(), ['0 Prove all', '2 Proved', '3 Refuted: show counterexample']);
+        await press(3);
+        const shown = await eventually(() => vscode.window.activeTextEditor?.document.uri.scheme === 'untitled' && vscode.window.activeTextEditor.document, 5000, 'the counterexample');
+        assert.equal(path.basename(shown.uri.path), 'NobodyFails.state');
+        assert.equal(shown.languageId, 'tonto-state');
+        assert.match(shown.getText(), /^state NobodyFails of hiring \{\n {4}individual \w+ instanceOf Person\n {4}expect violation of nobody\n\}/);
+        await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+        assert.equal(existsSync(path.join(workspace, 'NobodyFails.state')), false);
+        // A verdict is about the texts as they were.
+        const further = new vscode.WorkspaceEdit();
+        further.insert(beliefs, new vscode.Position(4, 0), 'conjecture endless: all e: Employee | Person(e)\n');
+        await vscode.workspace.applyEdit(further);
+        assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove', '4 Prove']);
+        const running = press(4);
+        await eventually(async () => (await titles()).includes('4 Proving…'), 5000, 'the running proof');
+        await vscode.commands.executeCommand('tonto.stopProving');
+        await running;
+        assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove', '4 Prove']);
+        await vscode.window.showTextDocument(doc);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        rmSync(beliefs.fsPath);
+    });
+
     describe('names that the ontology shares with axioms and states', () => {
         const files = {
             'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider { age: number [0..1] }\nrelation Rider -- rides -- [*] (bicycles) Bicycle\n',

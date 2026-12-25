@@ -1,9 +1,9 @@
-import type { LangiumDocument } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
-import { URI } from 'langium';
+import { DocumentState, URI, type LangiumDocument } from 'langium';
 import { ontologyNamed, standaloneOntology, target, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 import { publicationWorkspace } from './publication/workspace.js';
 import { resolveAxioms, type AxiomDocument, type StateResult } from './state/evaluate.js';
+import type { Unsaved } from './state/imports.js';
 import { linkedVocabulary } from './state/link.js';
 import { tokenize } from './state/parse.js';
 import { statements, type Format } from './state/recovery.js';
@@ -24,10 +24,11 @@ export function standaloneFormat(text: string): Format | undefined {
     return (first.text === 'axioms' || first.text === 'state') && name ? first.text : undefined;
 }
 
-/** How many conjectures a document of axioms states, also one with an error elsewhere. */
-export function conjecturesIn(text: string): number {
+/** Where a document of axioms states its conjectures, also one with an error elsewhere. */
+export function conjecturesIn(text: string): { line: number; column: number }[] {
     const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text;
-    return statements('axioms', tokens).found.filter(({ from }) => word(from) === 'conjecture' && [word(from + 1), word(from + 2)].includes(':')).length;
+    return statements('axioms', tokens).found.filter(({ from }) => word(from) === 'conjecture' && [word(from + 1), word(from + 2)].includes(':'))
+        .map(({ from }) => ({ line: tokens[from].line, column: tokens[from].column }));
 }
 
 /** No check proves a conjecture, and one that reports nothing could be taken for a proof. */
@@ -73,10 +74,10 @@ export interface StandaloneAnswer {
 
 /** Evaluate one state with some axioms, and answer queries about it if nothing is wrong. */
 export async function evaluateStandaloneState(shared: LangiumSharedServices, state: AxiomDocument, axioms: AxiomDocument[],
-    queries: readonly string[]): Promise<StandaloneAnswer> {
+    queries: readonly string[], unsaved: Unsaved = new Map()): Promise<StandaloneAnswer> {
     const texts = new Map([state, ...axioms].map(({ source, text }) => [source, text]));
     for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
-    return answer(shared, [{ document: state, axioms, evaluate: true, queries }], texts);
+    return answer(shared, [{ document: state, axioms, evaluate: true, queries, unsaved: [...unsaved].map(([source, text]) => ({ source, text })) }], texts);
 }
 
 export interface StandaloneTranslation {
@@ -118,7 +119,8 @@ export async function translateStandalone(shared: LangiumSharedServices, format:
 }
 
 /** The axioms of an ontology whose documents have been built, with questions about it. */
-export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocument, axioms: readonly AxiomDocument[], queries: readonly string[] = []): Promise<{ theory?: Theory; findings: StandaloneFinding[] }> {
+export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocument, axioms: readonly AxiomDocument[], queries: readonly string[] = [],
+    unsaved?: Unsaved): Promise<{ theory?: Theory; findings: StandaloneFinding[] }> {
     const ontology = root.uri.toString(), text = root.textDocument.getText(), texts = new Map([[ontology, text], ...axioms.map(({ source, text }) => [source, text] as const),
         ...queries.map((query, i) => [`query ${i + 1}`, query] as const)]);
     const located = (d: StateDiagnostic): StandaloneFinding => {
@@ -126,7 +128,7 @@ export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocum
         return { ...d, source, severity: 'error', ...endOf(d, texts.get(source)) };
     };
     try {
-        const { found, theory } = await resolveAxioms({ ontology: text, ontologyPath: root.uri.fsPath, axioms: [...axioms], queries }, linkedVocabulary(publicationWorkspace(shared), root));
+        const { found, theory } = await resolveAxioms({ ontology: text, ontologyPath: root.uri.fsPath, axioms: [...axioms], queries, unsaved }, linkedVocabulary(publicationWorkspace(shared), root));
         return { theory, findings: found.diagnostics.map(located) };
     } catch (error) {
         if (!(error instanceof StateError)) throw error;
@@ -135,9 +137,9 @@ export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocum
 }
 
 /** Whether the axioms hold where there is nothing but the individuals that they name. If so, they do not contradict each other. */
-export async function admitsNothing(shared: LangiumSharedServices, root: LangiumDocument, name: string, axioms: AxiomDocument[]): Promise<boolean> {
+export async function admitsNothing(shared: LangiumSharedServices, root: LangiumDocument, name: string, axioms: AxiomDocument[], unsaved?: Unsaved): Promise<boolean> {
     const source = root.uri.toString().replace(/[^/]*$/, 'Nothing.state');
-    return !(await evaluateStandaloneState(shared, { source, text: `state Nothing of ${name} {}` }, axioms, [])).findings.some(d => d.severity === 'error');
+    return !(await evaluateStandaloneState(shared, { source, text: `state Nothing of ${name} {}` }, axioms, [], unsaved)).findings.some(d => d.severity === 'error');
 }
 
 async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>): Promise<StandaloneAnswer> {
@@ -146,8 +148,9 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
         const unit = ontology === undefined ? undefined : ontologyNamed(workspace, ontology, document.source).unit;
         if (unit) for (const one of workspace.selected([unit.root!]).documents) needed.add(one);
     }
-    // What an ontology says of itself decides whether its axioms can be read.
-    if (needed.size) await shared.workspace.DocumentBuilder.build([...needed], { validation: true });
+    // What an ontology says of itself decides whether its axioms can be read. In a language server that is known already, and it announces every build.
+    const unread = [...needed].filter(d => d.state < DocumentState.Validated);
+    if (unread.length) await shared.workspace.DocumentBuilder.build(unread, { validation: true });
     const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [];
     const brought = new Set<string>();
     let holding = 0;

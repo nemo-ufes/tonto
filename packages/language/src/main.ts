@@ -1,6 +1,6 @@
 import { startLanguageServer } from 'langium/lsp';
 import { NodeFileSystem } from 'langium/node';
-import { createConnection, ProposedFeatures } from 'vscode-languageserver/node';
+import { createConnection, LSPErrorCodes, ProposedFeatures, ResponseError } from 'vscode-languageserver/node';
 import { createTontoServices } from './tonto-module.js';
 import { axiomsAbout } from './lsp/stated-axioms.js';
 import type { TontoHoverProvider } from './lsp/tonto-hover-provider.js';
@@ -12,6 +12,7 @@ import { validateStandalone, type StandaloneRequest } from './lsp/standalone.js'
 import type { AxiomDocument } from './state/evaluate.js';
 import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
+import { standaloneProof, type StandaloneProofRequest } from './lsp/standalone-proof.js';
 import { standaloneHover } from './lsp/standalone-hover.js';
 import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
 
@@ -74,6 +75,18 @@ connection.onRequest('tonto/axiomSelections', ({ unsaved }: { unsaved: AxiomDocu
     setCompanionBuffers(workspace, buffers);
     return readSelections(workspace, buffers);
 }));
+connection.onRequest('tonto/standaloneProof', async (request: StandaloneProofRequest, token) => {
+    // An editor cancels when a text that was read changes, and the prover then has to stop.
+    const stop = new AbortController(), listener = token.onCancellationRequested(() => stop.abort());
+    try {
+        return await standaloneProof(shared, request, stop.signal);
+    } catch (error) {
+        if (!stop.signal.aborted) throw error;
+        return new ResponseError(LSPErrorCodes.RequestCancelled, 'The proof was stopped.');
+    } finally {
+        listener.dispose();
+    }
+});
 connection.onRequest('tonto/standaloneHover', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => standaloneHover(shared, request)));
 connection.onRequest('tonto/standaloneMeaning', (request: StandaloneName) =>

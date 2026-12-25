@@ -1,0 +1,81 @@
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { URI } from 'langium';
+import { NodeFileSystem } from 'langium/node';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { standaloneProof } from '../src/lsp/standalone-proof.js';
+import { conjecturesIn } from '../src/standalone-check.js';
+import { createTontoServices } from '../src/tonto-module.js';
+import { canonicalRealPath } from '../src/utils/paths.js';
+
+const hiring = 'ontology hiring axioms beliefs\n\nkind Person\nrole Employee specializes Person\n';
+const beliefs = 'axioms beliefs of hiring\ninvariant alike: all a: Employee, b: Employee | Person(a) and Person(b)\nconjecture employeesArePeople: all e: Employee | Person(e)\ncontext Person {\n    conjecture: no Person.instances\n}\n';
+
+/** Asks as an editor does, whose texts can differ from the files. `proves` is what the prover has to find in a problem to prove it. */
+async function editor(files: Record<string, string>, proves = '=> person(E))') {
+    const folder = canonicalRealPath(mkdtempSync(join(tmpdir(), 'tonto-proof-'))), program = join(folder, 'vampire');
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
+    writeFileSync(program, `#!/bin/sh\ncase "$1 $(cat)" in --mode*'${proves}'*) echo "% SZS status Theorem"; echo "tff(f1,axiom,(p),file('p',alike)).";; *endless*) exec sleep 60;; esac\n`);
+    chmodSync(program, 0o755);
+    vi.stubEnv('VAMPIRE', program);
+    const { shared } = createTontoServices(NodeFileSystem), uri = (name: string) => URI.file(join(folder, name)).toString();
+    await shared.workspace.WorkspaceManager.initializeWorkspace([{ name: 'model', uri: URI.file(folder).toString() }]);
+    await shared.workspace.DocumentBuilder.build(shared.workspace.LangiumDocuments.all.toArray(), { validation: true });
+    return {
+        folder, shared,
+        ask: (name: string, { unsaved = {}, ...given }: { unsaved?: Record<string, string>; at?: { line: number; column: number } } = {}, signal?: AbortSignal) =>
+            standaloneProof(shared, { source: uri(name), unsaved: Object.entries(unsaved).map(([one, text]) => ({ source: uri(one), text })), seconds: 1, ...given }, signal)
+    };
+}
+
+test('each conjecture is found where it begins', () => {
+    expect(conjecturesIn(beliefs)).toEqual([{ line: 3, column: 1 }, { line: 5, column: 5 }]);
+    // Also beside an error, and not where a name is only like the word.
+    expect(conjecturesIn('axioms a of b\ninvariant conjecture: 1 +\nconjecture other: true')).toEqual([{ line: 3, column: 1 }]);
+});
+
+describe.skipIf(process.platform === 'win32')('an editor', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    test('asks about one conjecture by its place, or about all of them and the types', async () => {
+        const { ask, folder } = await editor({ 'hiring.tonto': hiring, 'beliefs.axioms': beliefs });
+        const one = await ask('beliefs.axioms', { at: { line: 3, column: 1 } });
+        expect(one).toMatchObject({ found: { ontology: 'hiring', consistency: 'consistent', claims: [{ name: 'employeesArePeople', verdict: 'proved', file: join(folder, 'beliefs.axioms'), line: 3 }] }, reasons: ['From the invariant alike (line 2).'] });
+        expect(one.found).not.toHaveProperty('types');
+        expect((await ask('beliefs.axioms', { at: { line: 5, column: 5 } })).found!.claims.map(c => [c.name, c.line])).toEqual([['Conjecture "no Person.instances"', 5]]);
+        // An ontology is asked about with the axioms that it lists.
+        for (const name of ['beliefs.axioms', 'hiring.tonto']) expect(await ask(name)).toMatchObject({ found: { claims: [{ line: 3 }, { line: 5 }], types: {} } });
+        expect(await ask('beliefs.axioms', { at: { line: 4, column: 1 } })).toMatchObject({ found: { claims: [] } });
+    });
+
+    test('is answered about what it shows, saved or not', async () => {
+        const { ask, shared } = await editor({ 'hiring.tonto': hiring, 'beliefs.axioms': beliefs, 'draft.axioms': 'axioms draft of hiring\n' }), announced = vi.fn();
+        shared.workspace.DocumentBuilder.onBuildPhase(6, announced);
+        expect((await ask('beliefs.axioms', { unsaved: { 'beliefs.axioms': 'axioms beliefs of hiring\nconjecture other: true' } })).found!.claims.map(c => c.name)).toEqual(['other']);
+        expect((await ask('hiring.tonto', { unsaved: { 'beliefs.axioms': 'axioms beliefs of hiring\nconjecture other: true' } })).found!.claims.map(c => c.name)).toEqual(['other']);
+        // A draft stands on its own.
+        expect((await ask('draft.axioms', { unsaved: { 'draft.axioms': 'axioms draft of hiring\nconjecture mine: true' } })).found!.claims.map(c => c.name)).toEqual(['mine']);
+        // Nothing was built, which an editor would take for a change of the ontology.
+        expect(announced).not.toHaveBeenCalled();
+    });
+
+    test('is told what keeps a conjecture from being asked', async () => {
+        const { ask, folder } = await editor({ 'hiring.tonto': hiring.replace('beliefs', 'beliefs, gone'), 'beliefs.axioms': beliefs, 'sales.tonto': 'ontology sales\nkind Product', 'stray.axioms': 'axioms stray of nowhere', 'lost.tonto': 'package lost\nkind Lost' });
+        expect(await ask('beliefs.axioms')).toEqual({ problem: { message: expect.stringContaining('gone.axioms'), at: { file: join(folder, 'hiring.tonto'), line: 1, column: 33 } } });
+        expect(await ask('stray.axioms')).toEqual({ problem: { message: 'No ontology file declares nowhere in this workspace.', at: { file: join(folder, 'stray.axioms'), line: 1, column: 17 } } });
+        expect(await ask('sales.tonto')).toMatchObject({ found: { ontology: 'sales', claims: [] } });
+        expect(await ask('stray.axioms', { unsaved: { 'stray.axioms': 'axioms stray of sales\nconjecture wrong: some Missing.instances' } })).toEqual({ problem: { message: expect.stringContaining('Missing'), at: { file: join(folder, 'stray.axioms'), line: 2, column: 24 } } });
+        expect(await ask('lost.tonto')).toEqual({ problem: { message: expect.stringMatching(/^No ontology has this file\./), isProverMissing: false } });
+        vi.stubEnv('VAMPIRE', join(folder, 'missing'));
+        expect(await ask('sales.tonto')).toMatchObject({ problem: { isProverMissing: true } });
+    });
+
+    test('can stop the prover', async () => {
+        const { ask } = await editor({ 'hiring.tonto': hiring, 'beliefs.axioms': 'axioms beliefs of hiring\nconjecture endless: true' }, 'nothing of this'), stop = new AbortController(), start = performance.now();
+        const asked = ask('beliefs.axioms', {}, stop.signal);
+        setTimeout(() => stop.abort(), 300);
+        await expect(asked).rejects.toThrow('aborted');
+        expect(performance.now() - start).toBeLessThan(900);
+    });
+});

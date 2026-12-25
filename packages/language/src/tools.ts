@@ -1,4 +1,5 @@
-import type { ProofReport, Reported, TontoSession } from './api.js';
+import type { Reported, TontoSession } from './api.js';
+import type { ProofReport } from './proofs.js';
 import { explainText } from './cli/index.js';
 import { guide } from './cli/guide.js';
 import { catalog as patternCatalog, missingPattern } from './cli/patterns.js';
@@ -243,7 +244,7 @@ export const TOOLS: readonly ToolDefinition[] = [
             const { source, files } = sourceOrFiles(input, host);
             const session = sessionFor(input, host, files);
             const { diagnostics, checked, unprovedConjectures } = source !== undefined
-                ? { diagnostics: await session.validateText(source), checked: [], unprovedConjectures: standaloneFormat(source) === 'axioms' ? conjecturesIn(source) : 0 }
+                ? { diagnostics: await session.validateText(source), checked: [], unprovedConjectures: standaloneFormat(source) === 'axioms' ? conjecturesIn(source).length : 0 }
                 : await session.validateSavedFiles(files!);
             if (source === undefined && checked.length === 0) {
                 throw new ToolError('No .tonto, .axioms or .state files found at the requested paths.');

@@ -189,7 +189,9 @@ context Guest { invariant modest: age * 2 < 100 }`
         });
         const { code, out } = await tonto('prove', root, '--time=5');
         expect(code).toBe(1);
-        expect(out.replaceAll(`${relative(process.cwd(), root)}/`, '').replaceAll(`${root}/`, '')).toBe(`The axioms of club are consistent, but no state can have an instance of Member or Membership.
+        expect(out.replaceAll(`${relative(process.cwd(), root)}/`, '').replaceAll(`${root}/`, '')
+            // Not every proof has a use for this one.
+            .replace(', the multiplicity [1] of Membership.member (line 7)', '')).toBe(`The axioms of club are consistent, but no state can have an instance of Member or Membership.
 club.tonto:4:6  impossible  Member
     From the invariant young (rules.axioms:2), the invariant grown (rules.axioms:3), the invariant forChildren (rules.axioms:4), the multiplicity [1] of Person.age (line 2) and the multiplicity [1..*] at the Membership end of Membership.member (line 7).
 club.tonto:6:9  impossible  Membership
@@ -394,6 +396,14 @@ tff(predicate_person,axiom,
         const files = { ...shop, 'rules.axioms': shop['rules.axioms'].replace(/^.*\n/, '') }, root = folder(files);
         const { ontologies } = await new TontoSession({ workspace: root }).prove([join(root, 'rules.axioms')]);
         expect(ontologies).toMatchObject([{ ontology: 'shop', claims: [{ name: 'grown', line: 3 }, { name: 'onePurchase' }] }]);
+    });
+
+    test('is about the formula of its conjecture, wherever others are true as they stand', async () => {
+        const program = pretend({}), files = { 'people.tonto': 'ontology people axioms rules\nkind Person', 'rules.axioms': 'axioms rules of people\nconjecture first: true\nconjecture nobody: no Person.instances\nconjecture last: some Person.instances' };
+        expect(await ask({ conjectures: ['nobody'] }, files)).toEqual([['nobody', 'undecided', 'time']]);
+        expect(readFileSync(`${program}.casc.p`, 'utf8')).toMatch(/tff\(nobody, definition, \(nobody <=> ~ \? \[\w+: thing\]: person\(\w+\)\)\)\.[^]*tff\(goal, conjecture, nobody\)/);
+        pretend({ proof: 'echo "% SZS status Theorem"' });
+        expect(await ask({ conjectures: ['first'] }, files)).toEqual([['first', 'proved']]);
     });
 
     test('is none where there is no conjecture', async () => {

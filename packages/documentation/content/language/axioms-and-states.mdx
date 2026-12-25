@@ -344,6 +344,9 @@ Add `--invariants` to list the invariants that already follow from the others.
 To ask about something in passing, add
 `--query='all l: Loan | Borrower(l.borrower)'`. Agents use `tonto_prove`.
 
+In VS Code, click **Prove** above a conjecture. The answer appears there, with
+the counterexample a click away.
+
 ### A type that nothing can be
 
 One mistake is reported without a state or a prover. If the axioms exclude every instance of a
@@ -392,7 +395,7 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 | `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, definitions that contradict the declarations, and valid states that refute a conjecture |
 | The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
-| `tonto prove`, `tonto_prove`, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, and whether each conjecture follows |
+| `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, and whether each conjecture follows |
 
 A state shows that the axioms allow a situation or exclude it. It proves
 nothing about the situations that you did not write. A proof covers them all, and says
