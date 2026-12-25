@@ -750,7 +750,7 @@ function translateTool(): ToolDefinition {
         progress: 'Translating the ontology and its axioms…',
         description: host => `Use to run an ontology and its axioms in another tool: ${formats.map(([, { purpose }]) => purpose).join('; ')}. `
             + 'Returns one file per ontology, with the axioms that tonto.json lists for it, or per .state file, with its facts. '
-            + 'Whatever has no translation is reported. With paths, write puts each file beside its source, and outDir puts them in one directory. '
+            + 'Whatever has no translation is reported. '
             + 'To evaluate a state, tonto_evaluate needs no other tool.'
             + (host.filesByDefault ? ` With neither source nor paths, ${host.filesByDefault}.` : ''),
         input: {

@@ -46,7 +46,8 @@ cat draft.tonto | tonto check - --json --workspace=.
 | --- | --- |
 | `tonto datalog <paths...>` | An ontology with its axioms as a program for [Soufflé](https://souffle-lang.github.io/). For a `.state` file, the program has its facts and lists what they violate. See [Take the axioms to another tool](/language/axioms-and-states/#take-the-axioms-to-another-tool). |
 | `tonto alloy <paths...>` | The same as a model for the [Alloy Analyzer](https://alloytools.org/), which looks for situations that the axioms admit. |
-| `--write` | Write `<name>.dl` or `<name>.als` beside the ontology file or the state. `--out=<file>` and `--out-dir=<dir>` write elsewhere. |
+| `tonto tptp <paths...>` | The same as a problem for a theorem prover such as [Vampire](https://vprover.github.io/). `--query` with a formula asks whether it holds in every state. |
+| `--write` | Write `<name>.dl`, `<name>.als` or `<name>.p` beside the ontology file or the state. `--out=<file>` and `--out-dir=<dir>` write elsewhere. |
 | `--query=<expression>` | Answer this in the exported file too. Repeat it for more queries. |
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
 

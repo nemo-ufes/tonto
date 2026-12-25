@@ -9,12 +9,15 @@ For OWL and SHACL, see [axioms in the gUFO export](gufo-mapping.md#19-axioms).
 |---|---|---|
 | [Datalog](#2-datalog) | `shop.dl` | A Soufflé program that computes what follows from the facts and lists what they violate. |
 | [Alloy](#3-alloy) | `shop.als` | A model for the Alloy Analyzer, which finds situations that the axioms admit and counterexamples to what one expects of them. |
+| [TPTP](#4-tptp) | `shop.p` | A problem for a theorem prover such as Vampire or E, which shows that something follows from the axioms in every state. |
 
 ```sh
 tonto datalog shop.tonto --write        # shop.dl beside shop.tonto
 tonto datalog monday.state --write      # monday.dl, with the facts of the state
 tonto datalog monday.state --query=Customer.instances
 tonto alloy shop.tonto --write          # shop.als
+tonto tptp shop.tonto --write           # shop.p
+tonto tptp shop.tonto --query='all p: Purchase | Customer(p.buyer)'
 ```
 
 `--axioms=<file.axioms>` replaces the listed axioms, and `--out` and
@@ -49,12 +52,13 @@ relations and historical roles.
 What a state says of a defined type or relation is a claim. It is never used
 as evidence for itself (instances-extension.md, 2.9).
 
-Two conditions are reported, under the name of the format.
+These conditions are reported, under the name of the format.
 
 | Code | Severity | Meaning |
 |---|---|---|
 | `datalog-axiom-withheld` | warning | An axiom has no counterpart in the language. The message says which and why. Any axiom that depends on it is withheld too, and has a message of its own. |
 | `datalog-numbers-approximated` | information | The numbers of the language can differ from those of the axioms, which are exact. |
+| `tptp-closures-approximated` | information | Paths of any length, as in `parent+`, are described in part. |
 
 ## 2. Datalog
 
@@ -164,11 +168,85 @@ their order. The commands of an ontology look at no more things than their scope
 says. It is chosen so that every type can have an instance as far as the
 multiplicities say.
 
-## 4. Tests
+## 4. TPTP
+
+The problem is in the typed first-order form of
+[TPTP](https://tptp.org/), TFF, which most theorem provers read. It was tested
+with [Vampire](https://vprover.github.io/) 5.1 and
+[E](https://www.eprover.org/) 3.2.
+
+```sh
+tonto tptp shop.tonto --query='all p: Purchase | Customer(p.buyer)' > question.p
+vampire --mode casc question.p
+eprover --auto -s question.p
+```
+
+**An ontology** becomes axioms: what its declarations say, its definitions and
+its conditions. Nothing else is assumed. An individual that the axioms do not
+name can exist, and what is not said of one is unknown. A query that is true or
+false becomes the conjecture, and `Theorem` as an answer means that it holds in
+every state. One can also add a conjecture to the file:
+
+```tptp
+tff(goal, conjecture, ! [X: thing]: (customer(X) => person(X))).
+```
+
+Without a conjecture a prover looks for a contradiction. `Unsatisfiable` means
+that no state satisfies the axioms. To find out whether there can be a customer,
+ask for a proof that there is none, `! [X: thing]: ~ customer(X)`.
+
+**A state** determines everything: each type, relation and attribute has
+exactly the extension that the state gives it. Each condition has a name, as
+in `grownUp <=> …`, and the conjecture is that all of them hold. For a state
+that violates one, a prover finds no proof, and most often runs until its time
+limit. Replace the conjecture by one of the names, or by its negation, to see
+which. `tonto evaluate` says it at once. With `--query`, the predicates
+`answer_1`, `answer_2` and so on hold of the answers, and queries that are true
+or false replace the conjecture.
+
+| In the ontology and its axioms | In the problem |
+|---|---|
+| A type | A predicate, `customer(X)`. |
+| A relation, an attribute | A predicate of two arguments, `bindsBuyer(X, Y)` or `person_age(X, Y)`. |
+| A nature | A predicate, `functional_complexes(X)`. No two natures have an instance in common. |
+| An ultimate sortal | An axiom such as `person(X) => ultimate_sortal(X) = person_type`, so that nothing has two. |
+| A definition | An equivalence, `customer(X) <=> …`. |
+| An invariant, a multiplicity, a generalization set | An axiom, after a comment with the code of its rule. |
+| `#e` | A bound such as `#e >= 2` says that there are two different ones. Any other count is a function, `number_of_loans(X)`. |
+| `parent+` | A predicate, `parent_plus(X, Y)`. |
+| An individual | A constant, `ana`. Different names are different things. |
+| A type as a thing | A constant, `mountain_type`, with the predicates `instance_of` and `specializes`. |
+| A datatype with attributes | A predicate on the sort `value`. Two values with the same attributes are one. |
+| A string, a date, a literal of an enumeration | A constant, `text_Oslo`, of a sort with that name. Dates and times have an order, `earlier_date`. |
+
+Words begin in lower case in TPTP, where a capital marks a variable. A comment
+beside a declaration gives the original name if it differs.
+
+**Numbers** are the rationals of TPTP, `$rat`, so 0.1 is `1/10` and
+calculations are exact. They need a prover that calculates, such as Vampire. E
+does not know the order of numbers, and refuses a file in which something is
+calculated or a count is a function.
+
+**Counts** are exact too. In a state the function adds up what the condition
+selects. In an ontology an axiom numbers what is counted from one to that many,
+so that a prover can go from a count to the things and back.
+
+**Paths of any length.** No first-order axioms can say that `parent+` has the
+pairs with a path and no others. The problem of an ontology says that every
+path counts, that paths join, and that each begins and ends with a step.
+Whatever a prover derives from that holds. A situation that it finds as a
+counterexample can have a path that never arrives, and
+`tptp-closures-approximated` says so. Where the axioms only exclude cycles, as
+`acyclic parent` does, nothing is lost. For a state the pairs are exact.
+
+As in the other formats, the values of an `ordered` attribute are a set.
+
+## 5. Tests
 
 `test/translations.fixture.ts` holds states that together use every form of
 the resolved formulas and break every rule that an export carries over. For
 each of them, an export has to find the violations and answers that
 `evaluateState` finds. The comparison runs the engine, so it is skipped where
 that is not installed. For Alloy, set `ALLOY_JAR` to the JAR of its
-distribution, or install the application in the usual place on macOS.
+distribution, or install the application in the usual place on macOS. For TPTP,
+`VAMPIRE` and `EPROVER` name the provers if they are not on the `PATH`.

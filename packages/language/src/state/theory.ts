@@ -41,8 +41,8 @@ export interface Axiom {
     readonly at: Location;
 }
 
-/** A question, as the condition for a value to be in its answer. */
-export interface Query { readonly text: string; readonly variable: Variable; readonly condition: Formula }
+/** A question, as the condition for a value to be in its answer. One that is true or false has itself as `holds`. */
+export interface Query { readonly text: string; readonly variable: Variable; readonly condition: Formula; readonly holds?: Formula }
 
 /** The resolved axioms of an ontology, for a translation into another language of logic. */
 export interface Theory {
@@ -102,7 +102,7 @@ export class TheoryBuilder {
         this.resolver = new Resolver(schema, evaluated);
     }
 
-    build(documents: Theory['documents'], isState: boolean, queries: readonly { text: string; expr: Expression; kind: Kind }[] = []): Theory {
+    build(documents: Theory['documents'], isState: boolean, queries: readonly { text: string; expr: Expression; kind: Kind; isFormula: boolean }[] = []): Theory {
         const { schema } = this;
         for (const [name, def] of schema.definitions) this.defineType(name, def);
         for (const slot of schema.relations) this.defineRelation(slot);
@@ -117,9 +117,9 @@ export class TheoryBuilder {
             ({ code: 'expectation-failed', name, at, variables: [], domain: TRUE, condition: this.resolver.formula(body, this.evaluated.place({ helpers })) }));
         return { name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations,
             kinds: [...schema.classes].filter(([, c]) => isUltimateSortal(c.stereotype)).map(([name]) => name), documents,
-            queries: queries.map(({ text, expr, kind }) => {
+            queries: queries.map(({ text, expr, kind, isFormula }) => {
                 const variable = this.resolver.fresh('value', kind);
-                return { text, variable, condition: this.resolver.member(read(variable), expr, this.evaluated.place({})) };
+                return { text, variable, condition: this.resolver.member(read(variable), expr, this.evaluated.place({})), ...isFormula && { holds: this.resolver.formula(expr, this.evaluated.place({})) } };
             }) };
     }
 

@@ -211,8 +211,10 @@ the authored model.
 `npx tonto datalog model.tonto` exports an ontology together with its axioms
 to [Datalog](logic-exports.md#2-datalog), and of a state with its facts.
 `npx tonto alloy model.tonto` writes a model for the
-[Alloy Analyzer](logic-exports.md#3-alloy). In the editor these are **Tonto:
-Export to Datalog...** and **Tonto: Export to Alloy...**.
+[Alloy Analyzer](logic-exports.md#3-alloy), and `npx tonto tptp model.tonto`
+axioms for a [theorem prover](logic-exports.md#4-tptp). In the editor these are
+**Tonto: Export to Datalog...**, **Tonto: Export to Alloy...** and **Tonto:
+Export to TPTP...**.
 
 `npx tonto owl model.tonto` is the plain OWL export: the same ontology with no
 reference to gUFO, written as `<name>.owl.ttl`, and in the editor **Tonto:

@@ -309,9 +309,22 @@ admit. If it is one that you meant to exclude, an axiom is missing. The command
 `run Borrower_possible` looks for a situation with a borrower. If Alloy finds
 none, the axioms may be too strict.
 
-In the editor, run **Tonto: Export to Datalog...** or **Tonto: Export to
-Alloy...** on the ontology or on the state. An axiom that has no counterpart in
-the other language is left out, and a warning says so.
+A theorem prover answers the opposite question: does something hold in every
+state that the axioms admit? `tonto tptp` writes them in
+[TPTP](https://tptp.org/), which provers such as
+[Vampire](https://vprover.github.io/) read, with your query as the conjecture:
+
+```sh
+tonto tptp library.tonto --query='all l: Loan | Borrower(l.borrower)' > question.p
+vampire --mode casc question.p
+```
+
+`Theorem` as an answer is a proof, for any number of loans and people.
+
+In the editor, run **Tonto: Export to Datalog...**, **Tonto: Export to
+Alloy...** or **Tonto: Export to TPTP...** on the ontology or on the state. An
+axiom that has no counterpart in the other language is left out, and a warning
+says so.
 [Exports to languages of logic](https://github.com/nemo-ufes/tonto/blob/main/docs/logic-exports.md)
 gives the details.
 

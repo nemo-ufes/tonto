@@ -7,8 +7,8 @@ export interface Omission { at: Location; name: string; reason: string }
 export interface Translation {
     text: string;
     omitted: Omission[];
-    /** Set if the numbers of the language can differ from those of the axioms, to say where that shows. */
-    approximated?: string;
+    /** What the language says only in part, and where that shows: its numbers, or paths of any length. */
+    approximated?: { what: 'numbers' | 'closures'; where: string };
 }
 
 /** Thrown where a formula has no counterpart in the language of the translation. */
@@ -58,4 +58,15 @@ export function plain(name: string): string {
 export function contentOf(kind: string, text: string): string {
     if (kind === 'string') return JSON.parse(text) as string;
     return kind === 'date' || kind === 'time' || kind === 'datetime' ? /"(.*)"$/.exec(text)![1] : text;
+}
+
+/** Whether a text has none of these at its top level, outside every bracket. */
+export function lacks(text: string, pattern: RegExp): boolean {
+    let depth = 0, outside = '';
+    for (const c of text) {
+        if ('([{'.includes(c)) depth++;
+        if (!depth) outside += c;
+        if (')]}'.includes(c)) depth--;
+    }
+    return !pattern.test(outside);
 }

@@ -1,5 +1,6 @@
 import { alloyOf } from './state/alloy.js';
 import { datalogOf } from './state/datalog.js';
+import { tptpOf } from './state/tptp.js';
 import type { Translation } from './state/symbols.js';
 import type { StateDiagnostic } from './state/syntax.js';
 import type { Theory } from './state/theory.js';
@@ -20,7 +21,8 @@ export interface TranslationFormat {
 
 export const TRANSLATIONS = {
     datalog: { name: 'Datalog', extension: 'dl', purpose: 'datalog, a Soufflé program that lists what the facts violate', comment: '//', usage: file => `Run it with Soufflé: souffle -D - ${file}`, translate: datalogOf },
-    alloy: { name: 'Alloy', extension: 'als', purpose: 'alloy, a model in which the Alloy Analyzer finds situations that the axioms admit', comment: '//', usage: () => 'Open it in the Alloy Analyzer and execute one of the commands at its end.', translate: alloyOf }
+    alloy: { name: 'Alloy', extension: 'als', purpose: 'alloy, a model in which the Alloy Analyzer finds situations that the axioms admit', comment: '//', usage: () => 'Open it in the Alloy Analyzer and execute one of the commands at its end.', translate: alloyOf },
+    tptp: { name: 'TPTP', extension: 'p', purpose: 'tptp, axioms from which a theorem prover shows what holds in every state', comment: '%', usage: file => `Give it to a theorem prover, such as Vampire: vampire --mode casc ${file}`, translate: tptpOf }
 } as const satisfies Record<string, TranslationFormat>;
 
 export type TranslationName = keyof typeof TRANSLATIONS;
@@ -31,7 +33,7 @@ export const isTranslation = (name: string): name is TranslationName => Object.h
  * What the exports report of an ontology without errors, each under the name
  * of its format, as in `datalog-axiom-withheld`.
  */
-export const TRANSLATION_CONDITIONS = ['axiom-withheld', 'numbers-approximated'] as const;
+export const TRANSLATION_CONDITIONS = ['axiom-withheld', 'numbers-approximated', 'closures-approximated'] as const;
 
 type Condition = typeof TRANSLATION_CONDITIONS[number];
 
@@ -51,6 +53,6 @@ export function translate(theory: Theory, name: TranslationName, file: string, s
     return {
         text,
         warnings: omitted.map(({ at, name: axiom, reason }) => report('axiom-withheld', at, `The ${TRANSLATIONS[name].name} export leaves out ${axiom}, since ${reason}.`)),
-        information: approximated ? [report('numbers-approximated', { source: 'ontology', line: 1, column: 1 }, approximated)] : []
+        information: approximated ? [report(`${approximated.what}-approximated`, { source: 'ontology', line: 1, column: 1 }, approximated.where)] : []
     };
 }

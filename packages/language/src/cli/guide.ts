@@ -592,8 +592,10 @@ violation is then no error, and any other still is.
 \`tonto datalog sales.tonto\` writes an ontology with its axioms as a program for
 the Datalog engine Soufflé, and \`tonto datalog monday.state\` one with the facts
 of a state. \`tonto alloy\` writes a model for the Alloy Analyzer, which looks for
-situations that the axioms admit. For MCP both are \`tonto_translate\`. \`tonto gufo\` and \`tonto owl\` read
-the axioms too. A definition becomes part of the ontology where OWL can state
+situations that the axioms admit. \`tonto tptp sales.tonto --query=F\` writes
+axioms for a theorem prover, which shows whether F holds in every state. For MCP
+these are \`tonto_translate\`. \`tonto gufo\` and \`tonto owl\` read the axioms
+too. A definition becomes part of the ontology where OWL can state
 it, and with \`--snapshot\` the SHACL shapes check a graph against every axiom.
 
 ## Further modeling cautions

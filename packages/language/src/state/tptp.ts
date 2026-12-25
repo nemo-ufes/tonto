@@ -1,0 +1,649 @@
+import { Contents, labelOf } from './contents.js';
+import type { Kind } from './expressions.js';
+import { all as every, alternatives, and, conjuncts, free, isVariable, keyOf, mentions, some, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { fractionOf } from './numbers.js';
+import { kindOfTerm } from './quantities.js';
+import type { Schema, Slot } from './schema.js';
+import { contentOf, lacks, plain, Symbols, type Translation } from './symbols.js';
+import { compareTemporal } from './temporal.js';
+import { kindsOf, sortedThings, type Axiom, type Theory } from './theory.js';
+
+const sorts: Partial<Record<Kind, string>> = { entity: 'thing', string: 'text', boolean: 'truth', date: 'date', time: 'time', datetime: 'moment', data: 'value' };
+const calculations: Record<string, string> = { '+': '$sum', '-': '$difference', '*': '$product', '/': '$quotient' };
+const comparisons: Partial<Record<Comparison, string>> = { '<': '$less', '<=': '$lesseq', '>': '$greater', '>=': '$greatereq' };
+
+const [truth, falsehood] = ['$true', '$false'];
+/** A formula as an operand of a connective, a negation or a quantifier. */
+const unit = (text: string): string => lacks(text, / (&|\||=>|<=>) /) ? text : `(${text})`;
+
+function all(parts: readonly string[]): string {
+    const kept = [...new Set(parts)].filter(p => p !== truth);
+    return kept.includes(falsehood) ? falsehood : kept.length === 1 ? kept[0] : kept.length ? kept.map(unit).join(' & ') : truth;
+}
+
+function any(parts: readonly string[]): string {
+    const kept = [...new Set(parts)].filter(p => p !== falsehood);
+    return kept.includes(truth) ? truth : kept.length === 1 ? kept[0] : kept.length ? kept.map(unit).join(' | ') : falsehood;
+}
+
+const negated = (text: string): string => text === truth ? falsehood : text === falsehood ? truth : `~ ${lacks(text, / (&|\||=>|<=>|!?=) /) ? text : `(${text})`}`;
+const implied = (given: string, then: string): string => given === truth ? then : given === falsehood || then === truth ? truth : then === falsehood ? negated(given) : `${unit(given)} => ${unit(then)}`;
+const same = (a: string, b: string): string => a === truth ? b : b === truth ? a : a === falsehood ? negated(b) : b === falsehood ? negated(a) : `${unit(a)} <=> ${unit(b)}`;
+/** Every sort has something of it, so what holds regardless of a variable needs no quantifier. */
+const quantified = (word: '!' | '?', variables: readonly string[], body: string): string => !variables.length || body === truth || body === falsehood ? body : `${word} [${variables.join(', ')}]: ${unit(body)}`;
+/** That some of these names are of one and the same thing. */
+const alike = (names: readonly string[]): string[] => names.flatMap((a, i) => names.slice(i + 1).map(b => `${a} = ${b}`));
+
+const capital = (word: string): string => word[0].toUpperCase() + word.slice(1);
+
+/** How many things there are that satisfy a condition, for each value of the variables that it leaves open. */
+interface Count { name: string; parameters: readonly Variable[]; variable: Variable; body: Formula }
+
+/**
+ * An ontology, or one state, as axioms in the typed first-order form of TPTP.
+ * What there is are individuals of one sort, and each type is a predicate.
+ *
+ * What an ontology says is an axiom, and nothing else is assumed, so whatever
+ * a prover derives holds in every state. The facts of a state determine every
+ * extension instead. Its conditions have names, and the conjecture is that
+ * they hold.
+ */
+class Tptp {
+    private readonly contents: Contents;
+    private readonly schema: Schema;
+    /** Words in lower case, which TPTP tells apart from variables by their first letter. */
+    private readonly symbols = new Symbols([], word => word[0].toLowerCase() + word.slice(1), word => word);
+    private readonly titles = new Symbols([], word => word[0].toLowerCase() + word.slice(1), word => word);
+    private readonly declarations = { sort: [] as string[], type: [] as string[], field: [] as string[], entity: [] as string[], value: [] as string[], other: [] as string[] };
+    private readonly constants = new Map<Kind, Map<string, string>>();
+    private readonly natures = new Map<string, string>();
+    private readonly counts: Count[] = [];
+    private readonly closures: { name: string; slots?: readonly Slot[] }[] = [];
+    private readonly earlier = new Map<Kind, string>();
+    private pairs = new Map<Slot, readonly (readonly [string, string])[]>();
+    /** How the variables of the current axiom are written. */
+    private written = new Map<Variable, string>();
+    private taken = new Symbols([], capital, word => word);
+
+    constructor(private readonly theory: Theory) {
+        this.contents = new Contents(theory);
+        this.schema = theory.schema;
+        this.pairs = this.contents.pairs();
+    }
+
+    // Names. Each is declared as it is given, and what it stands for is said beside it if it reads otherwise.
+
+    private declare(part: keyof Tptp['declarations'], key: string, wanted: string, signature: string, original = wanted): string {
+        if (this.symbols.isGiven(key)) return this.symbols.of(key);
+        const name = this.symbols.of(key, wanted);
+        this.declarations[part].push(`tff(${this.titles.of(`declaration ${key}`, `${name}_decl`)}, type, ${name}: ${signature}).${name === original ? '' : ` % ${original.replace(/\s+/g, ' ')}`}`);
+        return name;
+    }
+
+    private sort(kind: Kind): string {
+        if (kind === 'number') return '$rat';
+        const name = kind.startsWith('enum ') ? kind.slice(5) : sorts[kind]!;
+        return this.declare('sort', `sort ${kind}`, name, '$tType');
+    }
+
+    private predicate(kinds: readonly Kind[]): string {
+        const names = kinds.map(k => this.sort(k));
+        return `${names.length > 1 ? `(${names.join(' * ')})` : names[0]} > $o`;
+    }
+
+    private type(name: string): string {
+        return this.declare('type', `type ${name}`, name, this.predicate([this.schema.classes.has(name) ? 'entity' : 'data']));
+    }
+
+    /** A relation, or the relation of things to the values of an attribute. */
+    private field(slot: Slot): string {
+        const { forward } = slot, { owner, name, relation, target } = forward, wanted = relation ? relation.name ?? `${plain(owner)}_${name ?? target}` : `${plain(owner)}_${name}`;
+        return this.declare('field', `slot ${this.schema.slots.indexOf(forward)}`, wanted, this.predicate([this.contents.ownerKind(forward), forward.kind]), relation?.name ?? `${owner}.${name ?? target}`);
+    }
+
+    private atom(name: string): string {
+        return this.declare('entity', `entity ${name}`, this.schema.classes.has(name) ? `${name}_type` : name, this.sort('entity'), this.schema.classes.has(name) ? `the type ${name}` : name);
+    }
+
+    private constant(kind: Kind, text: string): string {
+        if (kind === 'entity') return this.atom(text);
+        if (kind === 'number') return fractionOf(text).join('/');
+        const known = this.constants.get(kind) ?? new Map<string, string>();
+        this.constants.set(kind, known);
+        if (known.has(text)) return known.get(text)!;
+        const content = contentOf(kind, text), sort = this.sort(kind);
+        const wanted = kind.startsWith('enum ') || kind === 'boolean' ? text : kind === 'data' ? `${this.contents.datatypeOf(content)}_${known.size + 1}` : `${sort}_${content.trim().slice(0, 30) || 'empty'}`;
+        const name = this.declare('value', `value ${kind} ${text}`, wanted, sort, kind === 'boolean' ? text : content);
+        known.set(text, name);
+        // An enumeration has no other values, so naming one of them names them all.
+        for (const literal of this.literals(kind) ?? []) this.constant(kind, literal);
+        return name;
+    }
+
+    /** Every value of a kind that has few of them. */
+    private literals(kind: Kind): string[] | undefined {
+        return kind === 'boolean' ? ['true', 'false'] : kind.startsWith('enum ') ? this.schema.enumerations.get(kind.slice(5))!.map(l => `${kind.slice(5)}.${l}`) : undefined;
+    }
+
+    private nature(nature: string): string {
+        this.natures.set(nature, nature);
+        return this.declare('type', `nature ${nature}`, plain(nature), this.predicate(['entity']), nature);
+    }
+
+    private instanceOf(): string {
+        return this.declare('field', 'instance of', 'instance_of', this.predicate(['entity', 'entity']), 'instance_of');
+    }
+
+    private specializes(): string {
+        return this.declare('field', 'specializes', 'specializes', this.predicate(['entity', 'entity']));
+    }
+
+    private nameOf(v: Variable): string {
+        const known = this.written.get(v);
+        if (known) return known;
+        const name = this.taken.of(String(v.id), v.name);
+        this.written.set(v, name);
+        return name;
+    }
+
+    private bound(v: Variable, name = this.nameOf(v)): string {
+        return `${name}: ${this.sort(v.kind)}`;
+    }
+
+    /** Start an axiom, whose variables have nothing to do with those of another. */
+    private fresh<T>(make: () => T): T {
+        this.written = new Map();
+        this.taken = new Symbols([], capital, word => word);
+        return make();
+    }
+
+    // Terms and formulas.
+
+    private term(t: Term, isWhole = false): string {
+        switch (t.op) {
+            case 'variable': return this.nameOf(t.variable);
+            case 'entity': return this.atom(t.name);
+            case 'value': return isWhole ? t.text : this.constant(t.kind, t.text);
+            case 'count': return isWhole ? this.count(t) : `$to_rat(${this.count(t)})`;
+            case 'arithmetic': return `${calculations[t.operator]}(${t.args.map(arg => this.term(arg)).join(', ')})`;
+        }
+    }
+
+    private formula(f: Formula): string {
+        switch (f.op) {
+            case 'and': return all(this.settled(f.args).map(g => this.formula(g)));
+            case 'or': {
+                // Everything has one of the natures that there are.
+                const natures = f.args.filter(g => g.op === 'nature').length;
+                return natures === 12 ? truth : any(f.args.map(g => this.formula(g)));
+            }
+            case 'not': return f.arg.op === 'compare' && f.arg.operator === '=' ? this.compared('!=', f.arg.left, f.arg.right) : negated(this.formula(f.arg));
+            case 'implies': return implied(this.formula(f.args[0]), this.formula(f.args[1]));
+            case 'iff': return same(this.formula(f.args[0]), this.formula(f.args[1]));
+            case 'some': {
+                // Whatever is there for one part of a conjunction can be named with the others.
+                const variables: Variable[] = [], parts: Formula[] = [], open = (g: Formula) => {
+                    if (g.op === 'some' && !variables.includes(g.variable)) { variables.push(g.variable); conjuncts(g.body).forEach(open); } else parts.push(g);
+                };
+                open(f);
+                const names = variables.map(v => this.bound(v));
+                return quantified('?', names, this.formula(and(...parts)));
+            }
+            case 'all': return this.each([f.variable], f.args[0], f.args[1]);
+            case 'compare': return this.compared(f.operator, f.left, f.right);
+            case 'link': return `${this.field(f.slot)}(${this.term(f.left)}, ${this.term(f.right)})`;
+            // Any value of the sort is one of a built-in datatype or of an enumeration.
+            case 'instance': return this.schema.classes.has(f.type) || this.schema.isStructured(f.type) ? `${this.type(f.type)}(${this.term(f.of)})` : truth;
+            case 'nature': return `${this.nature(f.nature)}(${this.term(f.of)})`;
+            case 'classified': return `${f.repeated ? this.closure() : this.instanceOf()}(${this.term(f.of)}, ${this.term(f.type)})`;
+            case 'specializes': return `${this.specializes()}(${this.term(f.specific)}, ${this.term(f.general)})`;
+            case 'reach': return `${this.closure(f.slots)}(${this.term(f.left)}, ${this.term(f.right)})`;
+        }
+    }
+
+    /** Where an attribute of a value has exactly one value, that this is the one leaves no other to exclude. */
+    private settled(parts: readonly Formula[]): readonly Formula[] {
+        const implied = new Set<string>(), found = parts.map(f => {
+            if (f.op !== 'all' || f.args[0].op !== 'link' || !isVariable(f.args[0].right, f.variable)) return f;
+            const [has, given] = f.args, { relation, owner, bounds } = f.args[0].slot, back = conjuncts(every(f.variable, given, has)).map(g => keyOf(g));
+            if (relation || !this.schema.isStructured(owner) || bounds.lower !== 1 || bounds.upper !== 1 || !back.every(key => parts.some(g => keyOf(g) === key))) return f;
+            for (const key of back) implied.add(key);
+            return some(f.variable, and(has, given));
+        });
+        return found.filter((f, i) => f !== parts[i] || !implied.has(keyOf(f)));
+    }
+
+    /** What holds for all values of some variables, with every condition on them before the one arrow. */
+    private each(variables: readonly Variable[], domain: Formula, body: Formula): string {
+        const bound = [...variables], given = [domain];
+        while (body.op === 'all' || body.op === 'implies') {
+            if (body.op === 'all') bound.push(body.variable);
+            given.push(body.args[0]);
+            body = body.args[1];
+        }
+        const names = bound.map(v => this.bound(v));
+        return quantified('!', names, implied(this.formula(and(...given)), this.formula(body)));
+    }
+
+    private compared(operator: Comparison, left: Term, right: Term): string {
+        const kind = kindOfTerm(left);
+        if (kind === 'number') {
+            for (const [own, other, isTurned] of [[left, right, false], [right, left, true]] as const) {
+                if (own.op !== 'count' || other.op !== 'value') continue;
+                const text = this.counted(isTurned ? operator.replace(/[<>]/, c => c === '<' ? '>' : '<') as Comparison : operator, own, fractionOf(other.text));
+                if (text) return text;
+            }
+        }
+        const isWhole = kind === 'number' && [left, right].some(t => t.op === 'count') && [left, right].every(t => t.op === 'count' || t.op === 'value' && /^-?\d+$/.test(t.text));
+        const [a, b] = [left, right].map(t => this.term(t, isWhole));
+        if (operator === '=' || operator === '!=') return a === b ? operator === '=' ? truth : falsehood : `${a} ${operator} ${b}`;
+        if (kind === 'number') return `${comparisons[operator]}(${a}, ${b})`;
+        const before = this.before(kind);
+        // Of two values one is the earlier, unless they are the same.
+        return { '<': `${before}(${a}, ${b})`, '>': `${before}(${b}, ${a})`, '<=': `~ ${before}(${b}, ${a})`, '>=': `~ ${before}(${a}, ${b})` }[operator];
+    }
+
+    private before(kind: Kind): string {
+        const name = this.declare('field', `order ${kind}`, `earlier_${this.sort(kind)}`, this.predicate([kind, kind]));
+        this.earlier.set(kind, name);
+        return name;
+    }
+
+    // Counting.
+
+    /** A comparison of a count with a small number, which some variables can say. */
+    private counted(operator: Comparison, { variable, body }: Term & { op: 'count' }, [top, bottom]: readonly [bigint, bigint]): string | undefined {
+        const isFraction = bottom !== 1n, floor = Number(top < 0n && isFraction ? top / bottom - 1n : top / bottom);
+        if (isFraction && (operator === '=' || operator === '!=')) return operator === '=' ? falsehood : truth;
+        // With at least `n`, or with at most `n`, of them.
+        const least = operator === '>' || isFraction && operator === '>=' ? floor + 1 : floor, most = operator === '<' && !isFraction ? floor - 1 : floor;
+        const needed = operator.startsWith('>') ? least : most + 1;
+        // Each variable is compared with every other one. In a state, adding up is simpler from four on.
+        if (needed > (this.theory.isState ? 3 : 8)) return undefined;
+        const names = (n: number) => Array.from({ length: n }, () => this.taken.of(`copy ${this.copies++}`, variable.name));
+        const says = (name: string) => {
+            this.written.set(variable, name);
+            const text = this.formula(body);
+            this.written.delete(variable);
+            return text;
+        };
+        const apart = (own: readonly string[]) => alike(own).map(text => text.replace(' = ', ' != ')), bound = (own: readonly string[]) => own.map(name => this.bound(variable, name));
+        if (operator.startsWith('>')) {
+            const own = names(Math.max(least, 0));
+            return quantified('?', bound(own), all([...own.map(says), ...apart(own)]));
+        }
+        if (most < 0) return operator === '!=' ? truth : falsehood;
+        if (operator.startsWith('<')) {
+            const own = names(most + 1);
+            return quantified('!', bound(own), implied(all(own.map(says)), any(alike(own))));
+        }
+        const own = names(most), [other] = names(1), only = quantified('!', bound([other]), implied(says(other), any(own.map(name => `${other} = ${name}`))));
+        const exactly = quantified('?', bound(own), all([...own.map(says), ...apart(own), only]));
+        return operator === '=' ? exactly : negated(exactly);
+    }
+
+    private copies = 0;
+
+    /** A number of things as a function of whatever it depends on. */
+    private count({ variable, body }: Term & { op: 'count' }): string {
+        const parameters = [...free(body)].filter(v => v !== variable), key = `count ${parameters.map(p => p.kind).join()} ${keyOf(body, [...parameters, variable])}`, isNew = !this.symbols.isGiven(key);
+        const name = this.declare('other', key, `number_of_${variable.name}`, `${this.domainOf(parameters)}$int`);
+        if (isNew) this.counts.push({ name, parameters, variable, body });
+        return this.applied(name, parameters.map(p => this.nameOf(p)));
+    }
+
+    private domainOf(parameters: readonly Variable[]): string {
+        const names = parameters.map(p => this.sort(p.kind));
+        return names.length ? `${names.length > 1 ? `(${names.join(' * ')})` : names[0]} > ` : '';
+    }
+
+    private applied(name: string, args: readonly string[]): string {
+        return args.length ? `${name}(${args.join(', ')})` : name;
+    }
+
+    /** What in a state could satisfy a condition, as far as the facts tell. */
+    private candidates(v: Variable, body: Formula): readonly string[] | undefined {
+        const { schema, contents: { things }, theory: { population, rules } } = this, found: (readonly string[])[] = [];
+        const selected = (head: string | Slot, i: number) => {
+            const rule = rules.find(r => r.head === head), values = rule && this.candidates(rule.variables[i], and(rule.domain, rule.condition));
+            if (values) found.push(values);
+            return !!rule;
+        };
+        for (const f of conjuncts(body)) {
+            if (f.op === 'some') {
+                const values = this.candidates(v, f.body);
+                if (values) found.push(values);
+            }
+            if (f.op === 'link') for (const [i, end] of [f.left, f.right].entries()) if (isVariable(end, v) && !selected(f.slot, i)) found.push([...new Set(this.pairs.get(f.slot)!.map(pair => pair[i]))]);
+            if (f.op === 'instance' && isVariable(f.of, v) && schema.classes.has(f.type) && !selected(f.type, 0)) found.push(things.filter(x => population.has(x, f.type)));
+            if (f.op !== 'or') continue;
+            const each = f.args.map(g => this.candidates(v, g));
+            if (each.every(c => c)) found.push([...new Set(each.flatMap(c => c!))]);
+        }
+        const every = v.kind === 'entity' ? things : this.literals(v.kind);
+        return [...found, ...every ? [every] : []].sort((a, b) => a.length - b.length)[0];
+    }
+
+    /** What makes each count the number of things that it counts. */
+    private counting(): string[] {
+        const lines: string[] = [];
+        for (const { name, parameters, variable, body } of this.counts) {
+            const add = (label: string, make: () => string) => lines.push(this.statement(`${name}_${label}`, 'axiom', this.fresh(make)));
+            const values = this.theory.isState ? this.candidates(variable, body) : undefined, own = () => parameters.map(p => this.nameOf(p)), bound = () => parameters.map(p => this.bound(p));
+            if (values) {
+                const share = this.declare('other', `share ${name}`, `${name}_share`, `${this.domainOf([...parameters, variable])}$int`);
+                if (values.length) add('share', () => {
+                    const text = this.applied(share, [...own(), this.nameOf(variable)]), holds = this.formula(body);
+                    return quantified('!', [...bound(), this.bound(variable)], all([implied(holds, `${text} = 1`), implied(negated(holds), `${text} = 0`)]));
+                });
+                add('sum', () => {
+                    const shares = values.map(value => this.applied(share, [...own(), this.constant(variable.kind, value)]));
+                    return quantified('!', bound(), `${this.applied(name, own())} = ${shares.length ? shares.reduceRight((sum, one) => `$sum(${one}, ${sum})`) : '0'}`);
+                });
+                continue;
+            }
+            // They can be numbered from one to that many, each with a number of its own and each number for one of them.
+            const index = this.declare('other', `index ${name}`, `${name}_index`, `${this.domainOf([...parameters, variable])}$int`);
+            const says = (v: string) => { this.written.set(variable, v); return this.formula(body); }, at = (v: string) => this.applied(index, [...own(), v]), [a, b, n] = ['A', 'B', 'N'];
+            const total = () => this.applied(name, own()), of = (v: string) => this.bound(variable, v);
+            const start = () => { for (const taken of [a, b, n]) this.taken.of(`own ${taken}`, taken); };
+            add('numbered', () => {
+                start();
+                return quantified('!', bound(), all([`$lesseq(0, ${total()})`, quantified('!', [of(a)], implied(says(a), `$lesseq(1, ${at(a)}) & $lesseq(${at(a)}, ${total()})`))]));
+            });
+            add('distinguished', () => { start(); return quantified('!', [...bound(), of(a), of(b)], implied(all([says(a), says(b), `${at(a)} = ${at(b)}`]), `${a} = ${b}`)); });
+            add('reached', () => { start(); return quantified('!', [...bound(), `${n}: $int`], implied(`$lesseq(1, ${n}) & $lesseq(${n}, ${total()})`, quantified('?', [of(a)], all([says(a), `${at(a)} = ${n}`])))); });
+        }
+        return lines;
+    }
+
+    // Closures.
+
+    /** One or more steps through some links, or from something to a type that it instantiates if there are none. */
+    private closure(slots?: readonly Slot[]): string {
+        const key = `closure ${slots?.map(s => this.schema.slots.indexOf(s)).join() ?? 'types'}`, isNew = !this.symbols.isGiven(key), kind: Kind = slots ? this.contents.ownerKind(slots[0]) : 'entity';
+        const wanted = slots ? slots.length === 1 && slots[0] === slots[0].forward ? `${this.field(slots[0])}_plus` : 'reaches' : `${this.instanceOf()}_plus`;
+        const name = this.declare('other', key, wanted, this.predicate([kind, kind]));
+        if (isNew) this.closures.push({ name, slots });
+        return name;
+    }
+
+    private closing(): string[] {
+        const { isState } = this.theory, lines: string[] = [];
+        for (const { name, slots } of this.closures) {
+            const kind = slots ? this.contents.ownerKind(slots[0]) : 'entity', sort = this.sort(kind), [x, y, z] = ['X', 'Y', 'Z'], both = [`${x}: ${sort}`, `${y}: ${sort}`], middle = `${z}: ${sort}`;
+            const step = (a: string, b: string) => slots ? any(slots.map(s => `${this.field(s)}(${s === s.forward ? `${a}, ${b}` : `${b}, ${a}`})`)) : `${this.instanceOf()}(${a}, ${b})`;
+            const add = (label: string, text: string) => lines.push(this.statement(`${name}_${label}`, 'axiom', text));
+            if (!isState) {
+                add('step', quantified('!', both, implied(step(x, y), `${name}(${x}, ${y})`)));
+                add('path', quantified('!', [...both, middle], implied(`${name}(${x}, ${y}) & ${name}(${y}, ${z})`, `${name}(${x}, ${z})`)));
+                // Where nothing but a cycle is excluded, it does not matter which other pairs there are.
+                if (!this.isFollowed(slots)) continue;
+                this.isApproximated = true;
+                add('first', quantified('!', both, implied(`${name}(${x}, ${y})`, any([step(x, y), quantified('?', [middle], all([step(x, z), `${name}(${z}, ${y})`]))]))));
+                add('last', quantified('!', both, implied(`${name}(${x}, ${y})`, any([step(x, y), quantified('?', [middle], all([`${name}(${x}, ${z})`, step(z, y)]))]))));
+                continue;
+            }
+            if (slots?.every(s => !this.contents.defined.has(s.forward))) {
+                const links = new Map<string, Set<string>>();
+                for (const s of slots) for (const [a, b] of this.pairs.get(s.forward)!) {
+                    const [from, to] = s === s.forward ? [a, b] : [b, a];
+                    links.set(from, (links.get(from) ?? new Set()).add(to));
+                }
+                const rows = [...links.keys()].flatMap(from => {
+                    const reached = new Set<string>(), next = [...links.get(from)!];
+                    for (let to = next.pop(); to !== undefined; to = next.pop()) if (!reached.has(to)) { reached.add(to); next.push(...links.get(to) ?? []); }
+                    return [...reached].map(to => [from, to]);
+                });
+                lines.push(this.extension(name, [kind, kind], rows));
+                continue;
+            }
+            // Each predicate takes paths of twice the length of the one before. None is longer than there are things.
+            let last = step, reached = 1;
+            for (let i = 1; reached < this.contents.things.length; i++, reached *= 2) {
+                const part = this.declare('other', `${name} ${i}`, `${name}_${reached * 2}`, this.predicate([kind, kind])), before = last;
+                add(`up_to_${reached * 2}`, quantified('!', both, same(`${part}(${x}, ${y})`, any([before(x, y), quantified('?', [middle], all([before(x, z), before(z, y)]))]))));
+                last = (a, b) => `${part}(${a}, ${b})`;
+            }
+            add('definition', quantified('!', both, same(`${name}(${x}, ${y})`, last(x, y))));
+        }
+        return lines;
+    }
+
+    private isApproximated = false;
+
+    /** Whether an axiom asks for more of a closure than to have no cycle. */
+    private isFollowed(slots?: readonly Slot[]): boolean {
+        const isCycle = ({ domain, condition }: Axiom) => domain.op === 'reach' || condition.op === 'not' && condition.arg.op === 'reach';
+        const cycles = new Set(this.theory.checks.filter(isCycle).flatMap(({ domain, condition }) => [domain, condition])), key = (own?: readonly Slot[]) => own?.map(s => this.schema.slots.indexOf(s)).join();
+        return this.contents.formulas.some(f => !cycles.has(f) && [...walk(f)].some(g => slots ? g.op === 'reach' && key(g.slots) === key(slots) : g.op === 'classified' && !!g.repeated));
+    }
+
+    // Statements.
+
+    private statement(name: string, role: 'axiom' | 'conjecture', text: string, comment?: string): string {
+        const line = `tff(${this.titles.of(`statement ${this.titled++}`, name)}, ${role},`, body = lacks(text, / (&|\||=>|<=>) /) ? text : `(${text})`;
+        return `${comment ? `% ${comment.replace(/\s+/g, ' ')}\n` : ''}${line}${line.length + body.length > 110 ? '\n    ' : ' '}${body}).`;
+    }
+
+    private titled = 0;
+
+    /** Exactly what a predicate holds of. */
+    private extension(name: string, kinds: readonly Kind[], rows: readonly (readonly string[])[]): string {
+        const variables = ['X', 'Y'].slice(0, kinds.length), head = `${name}(${variables.join(', ')})`;
+        const cases = rows.map(row => all(row.map((value, i) => `${variables[i]} = ${this.constant(kinds[i], value)}`)));
+        return this.statement(name, 'axiom', quantified('!', variables.map((v, i) => `${v}: ${this.sort(kinds[i])}`), same(head, any(cases))));
+    }
+
+    private axiomText({ variables, domain, condition }: Axiom): string {
+        return this.fresh(() => this.each(variables, domain, condition));
+    }
+
+    private things(): string[] {
+        const { schema, contents, contents: { defined, fields, things, hasTypes }, theory: { population, isState, typing, kinds } } = this, lines: string[] = [];
+        const add = (name: string, text: string, comment?: string) => { if (text !== truth) lines.push(this.statement(name, 'axiom', text, comment)); };
+        if (!isState) {
+            for (const axiom of typing) {
+                const { code, domain } = axiom, head = domain.op === 'instance' ? domain.type : domain.op === 'link' ? domain.slot : undefined;
+                // A definition says that much of what it defines.
+                if (head === undefined || defined.has(head)) continue;
+                const name = typeof head === 'string' ? this.type(head) : this.field(head);
+                add(`${name}_${{ specialization: 'specializes', nature: 'nature', endpoint: 'ends' }[code] ?? 'subsets'}`, this.axiomText(axiom));
+            }
+            if (kinds.length > 1) {
+                const sortal = this.declare('other', 'ultimate sortal', 'ultimate_sortal', `${this.sort('entity')} > ${this.sort('entity')}`);
+                for (const k of kinds) add(`${this.type(k)}_sortal`, `! [X: ${this.sort('entity')}]: (${this.type(k)}(X) => ${sortal}(X) = ${this.atom(k)})`);
+            }
+        }
+        for (const slot of fields) if (!slot.relation && !defined.has(slot)) {
+            const [owner, value] = [slot.owner, slot.target].map((t, i) => schema.classes.has(t) || schema.isStructured(t) ? `${this.type(t)}(${'XY'[i]})` : truth), kind = contents.ownerKind(slot);
+            if (!isState || kind === 'data') add(`${this.field(slot)}_ends`, quantified('!', [`X: ${this.sort(kind)}`, `Y: ${this.sort(slot.kind)}`], implied(`${this.field(slot)}(X, Y)`, all([owner, value]))));
+        }
+        if (isState) {
+            for (const name of schema.classes.keys()) if (!defined.has(name)) lines.push(this.extension(this.type(name), ['entity'], things.filter(x => population.has(x, name)).map(x => [x])));
+            for (const [slot, pairs] of this.pairs) if (contents.ownerKind(slot) !== 'data' || slot.relation) lines.push(this.extension(this.field(slot), [contents.ownerKind(slot), slot.kind], pairs));
+        } else {
+            for (const x of things) for (const t of contents.typesOf(x)) add(`${this.atom(x)}_${this.type(t)}`, `${this.type(t)}(${this.atom(x)})`);
+            for (const [slot, pairs] of this.pairs) if (contents.ownerKind(slot) !== 'data' || slot.relation) {
+                for (const [a, b] of pairs) add(this.field(slot), `${this.field(slot)}(${this.constant(contents.ownerKind(slot), a)}, ${this.constant(slot.kind, b)})`);
+            }
+        }
+        if (hasTypes) this.typesAsThings(add);
+        return lines;
+    }
+
+    /** What holds of types because of what they specialize or what classifies them. */
+    private typesAsThings(add: (name: string, text: string) => void): void {
+        const { schema, contents: { defined, things }, theory: { isState, population } } = this, classes = [...schema.classes.keys()], thing = this.sort('entity'), has = this.instanceOf(), below = this.specializes();
+        const above = (t: string) => [...schema.lineage.get(t)!].filter(u => u !== t).map(u => this.atom(u));
+        for (const t of classes) add(`instance_of_${this.type(t)}`, `! [X: ${thing}]: (${has}(X, ${this.atom(t)}) <=> ${this.type(t)}(X))`);
+        if (isState) {
+            const used = classes.filter(t => defined.has(t) || things.some(x => population.has(x, t))), pairs = classes.flatMap(t => [...schema.lineage.get(t)!].filter(u => u !== t).map(u => [t, u]));
+            add('instance_of', `! [X: ${thing}, T: ${thing}]: (${implied(`${has}(X, T)`, any(used.map(t => `T = ${this.atom(t)}`)))})`);
+            add('specializes', `! [X: ${thing}, Y: ${thing}]: (${same(`${below}(X, Y)`, any(pairs.map(([a, b]) => `X = ${this.atom(a)} & Y = ${this.atom(b)}`)))})`);
+            return;
+        }
+        const isType = this.nature('types');
+        add('known_types', all(classes.map(t => `${isType}(${this.atom(t)})`)));
+        add('instance_of_types', `! [X: ${thing}, T: ${thing}]: (${has}(X, T) => ${isType}(T))`);
+        add('specializes_types', `! [T: ${thing}, U: ${thing}]: (${below}(T, U) => (${isType}(T) & ${isType}(U)))`);
+        add('specializes_proper', `! [T: ${thing}]: ~ ${below}(T, T)`);
+        add('specializes_transitive', `! [T: ${thing}, U: ${thing}, V: ${thing}]: ((${below}(T, U) & ${below}(U, V)) => ${below}(T, V))`);
+        add('instance_of_inherited', `! [X: ${thing}, T: ${thing}, U: ${thing}]: ((${has}(X, T) & ${below}(T, U)) => ${has}(X, U))`);
+        add('instance_of_proper', `! [T: ${thing}]: ~ ${has}(T, T)`);
+        for (const t of classes) add(`${this.atom(t)}_specializes`, `! [U: ${thing}]: (${same(`${below}(${this.atom(t)}, U)`, any(above(t).map(u => `U = ${u}`)))})`.replace(/\((~ \S+ ?\S*)\)$/, '$1'));
+        for (const [higher, bases] of schema.bases) for (const base of bases) {
+            const [h, b] = [this.type(higher), this.atom(base)];
+            if (schema.classes.get(higher)!.isPowerType) add(`${h}_power`, `! [T: ${thing}]: (${h}(T) <=> (T = ${b} | ${below}(T, ${b})))`);
+            else if (!defined.has(higher)) add(`${h}_categorizes`, `! [T: ${thing}]: (${h}(T) => ${below}(T, ${b}))`);
+        }
+    }
+
+    /** What makes two values with attributes one, and what the named ones are. */
+    private values(): string[] {
+        const { schema, contents } = this, structures = contents.structures(), names = [...structures.keys()], lines: string[] = [];
+        if (!names.length) return lines;
+        const sort = this.sort('data'), add = (name: string, text: string) => { if (text !== truth) lines.push(this.statement(name, 'axiom', text)); }, is = (type: string, v = 'V') => `${this.type(type)}(${v})`;
+        const known = [...contents.values()], alikes = contents.alike(new Set([...known, ...this.constants.get('data')?.keys() ?? []])).map(value => this.constant('data', value));
+        for (const name of names) {
+            const parents = contents.structuresAbove(name);
+            for (const p of parents) add(`${this.type(name)}_specializes`, `! [V: ${sort}]: (${is(name)} => ${is(p)})`);
+            for (const other of names.slice(names.indexOf(name) + 1)) {
+                if (schema.lineageOf(name).has(other) || schema.lineageOf(other).has(name)) continue;
+                const common = names.filter(n => schema.lineageOf(n).has(name) && schema.lineageOf(n).has(other));
+                add(`${this.type(name)}_apart`, `! [V: ${sort}]: ${common.length ? `((${is(name)} & ${is(other)}) => ${unit(any(common.map(n => is(n))))})` : `~ (${is(name)} & ${is(other)})`}`);
+            }
+            const members = structures.get(name)!;
+            for (const slot of members) if (slot.owner === name) {
+                const has = (v: string, w = 'V') => `${this.field(slot)}(${w}, ${v})`, { lower, upper } = slot.bounds, of = this.sort(slot.kind);
+                add(`${this.field(slot)}_multiplicity`, quantified('!', [`V: ${sort}`], implied(is(name), all([lower ? `? [X: ${of}]: ${has('X')}` : truth, upper === 1 ? `! [X: ${of}, Y: ${of}]: ((${has('X')} & ${has('Y')}) => X = Y)` : truth]))));
+            }
+            if (!members.length || parents.some(p => structures.get(p)!.length)) continue;
+            const below = names.filter(n => n !== name && schema.lineageOf(n).has(name)), slots = new Set([name, ...below].flatMap(n => structures.get(n)!));
+            const equal = [...below.map(n => `${is(n)} <=> ${is(n, 'W')}`), ...[...slots].map(s => `! [X: ${this.sort(s.kind)}]: (${this.field(s)}(V, X) <=> ${this.field(s)}(W, X))`)];
+            add(`${this.type(name)}_identity`, `! [V: ${sort}, W: ${sort}]: (${implied(all([is(name), is(name, 'W'), ...equal]), any(['V = W', ...alikes.length ? [all(['V', 'W'].map(v => any(alikes.map(a => `${v} = ${a}`))))] : []]))})`);
+        }
+        for (const value of known) {
+            const type = contents.datatypeOf(value), own = this.constant('data', value), lineage = schema.lineageOf(type);
+            add(`${own}_types`, all(names.map(n => lineage.has(n) ? is(n, own) : `~ ${is(n, own)}`)));
+            for (const slot of structures.get(type) ?? []) {
+                add(`${own}_${slot.name}`, `! [X: ${this.sort(slot.kind)}]: (${same(`${this.field(slot)}(${own}, X)`, any([...slot.data.get(value) ?? []].map(v => `X = ${this.constant(slot.kind, v)}`)))})`.replace(/\((~ [^&|=]*)\)$/, '$1'));
+            }
+        }
+        return lines;
+    }
+
+    private definitions(): string[] {
+        return this.theory.rules.flatMap(({ head, variables, domain, condition }) => {
+            const name = typeof head === 'string' ? this.type(head) : this.field(head), lines: string[] = [];
+            lines.push(this.statement(`${name}_definition`, 'axiom', this.fresh(() => {
+                const bound = variables.map(v => this.bound(v)), text = this.applied(name, variables.map(v => this.nameOf(v)));
+                return quantified('!', bound, same(text, this.formula(and(domain, condition))));
+            })));
+            const [x, y] = variables;
+            if (typeof head === 'string' || head.kind !== 'data') return lines;
+            // Whatever an axiom puts together from its attributes is a value that there is.
+            for (const branch of alternatives(condition)) {
+                const [made, given] = [true, false].map(inside => branch.filter(f => mentions(f, y) === inside));
+                if (made.some(f => f.op === 'instance' && f.composed)) lines.push(this.statement(`${name}_exists`, 'axiom', this.fresh(() =>
+                    this.each([x], and(domain, ...given), { op: 'some', variable: y, body: and(...made) }))));
+            }
+            return lines;
+        });
+    }
+
+    /** Every condition, with the name that a state gives it. */
+    private conditions(): { name: string; comment: string; text: string }[] {
+        const { contents, contents: { defined }, theory: { checks, expectations, isState, kinds } } = this, found: { name: string; comment: string; text: string }[] = [];
+        const add = (name: string, comment: string, text: string) => { if (text !== truth) found.push({ name, comment, text }); };
+        const claims = new Map<string, { comment: string; label: string; texts: string[] }>();
+        for (const claim of contents.claims()) {
+            const name = typeof claim.head === 'string' ? this.type(claim.head) : this.field(claim.head), key = `${claim.code} ${name}`;
+            if (!claims.has(key)) claims.set(key, { comment: `${claim.code}: what is said of ${name}`, label: `${claim.code === 'exact-set-mismatch' ? 'only' : 'stated'}_${name}`, texts: [] });
+            const { texts } = claims.get(key)!;
+            if (claim.code === 'membership-contradicts-definition') { texts.push(`${name}(${this.atom(claim.entity)})`); continue; }
+            const { slot, subject, values } = claim, own = this.constant(slot.relation ? slot.inverse!.kind : 'entity', subject), others = values.map(v => this.constant(slot.kind, v));
+            const pair = (v: string) => `${name}(${slot === slot.forward ? `${own}, ${v}` : `${v}, ${own}`})`;
+            texts.push(...claim.code === 'tuple-contradicts-definition' ? others.map(pair) : [quantified('!', [`X: ${this.sort(slot.kind)}`], implied(pair('X'), any(others.map(v => `X = ${v}`))))]);
+        }
+        for (const { comment, label, texts } of claims.values()) add(label, comment, all(texts));
+        if (isState && kinds.length) {
+            const things = sortedThings(this.theory), used = kinds.filter(k => defined.has(k) || things.some(x => this.theory.population.has(x, k))).map(k => this.type(k)), sort = this.sort('entity');
+            const pairs = used.flatMap((a, i) => used.slice(i + 1).map(b => `~ (${a}(X) & ${b}(X))`));
+            add('one_ultimate_sortal', 'invalid-ultimate-sortal: everything has one ultimate sortal',
+                all([things.length ? `! [X: ${sort}]: (${implied(any(things.map(x => `X = ${this.atom(x)}`)), any(used.map(k => `${k}(X)`)))})` : truth, quantified('!', [`X: ${sort}`], all(pairs))]));
+        }
+        for (const [i, axiom] of [...checks, ...expectations].entries()) {
+            // The natures of an ontology exclude one another already.
+            if (!isState && axiom.code === 'incompatible-classifications') continue;
+            add(labelOf(axiom, i - checks.length), `${axiom.code}: ${axiom.name}`, this.axiomText(axiom));
+        }
+        return found;
+    }
+
+    /** What keeps the names of an ontology apart, and what each sort with a few values or an order says. */
+    private naming(): string[] {
+        const { schema, contents: { things, hasTypes }, theory: { isState, kinds } } = this, lines: string[] = [];
+        const add = (name: string, text: string) => lines.push(this.statement(name, 'axiom', text)), distinct = (name: string, names: readonly string[]) => { if (names.length > 1) add(name, `$distinct(${names.join(', ')})`); };
+        const named = [...things, ...!isState && !hasTypes && kinds.length > 1 ? kinds : []];
+        distinct('different_things', named.map(x => this.atom(x)));
+        // What makes two values one could tell two of these apart no better than their order.
+        for (const [kind, known] of this.constants) if (kind !== 'data') {
+            const sort = this.sort(kind), names = [...known.values()];
+            distinct(`different_${sort}`, names);
+            if (this.literals(kind)) add(`every_${sort}`, `! [X: ${sort}]: (${any(names.map(name => `X = ${name}`))})`);
+        }
+        for (const [kind, before] of this.earlier) {
+            const sort = this.sort(kind), known = [...this.constants.get(kind) ?? []].sort(([a], [b]) => compareTemporal(a, b)).map(([, name]) => name);
+            add(`${before}_irreflexive`, `! [X: ${sort}]: ~ ${before}(X, X)`);
+            add(`${before}_transitive`, `! [X: ${sort}, Y: ${sort}, Z: ${sort}]: ((${before}(X, Y) & ${before}(Y, Z)) => ${before}(X, Z))`);
+            add(`${before}_total`, `! [X: ${sort}, Y: ${sort}]: (${before}(X, Y) | X = Y | ${before}(Y, X))`);
+            if (known.length > 1) add(`${before}_known`, all(known.slice(1).map((name, i) => `${before}(${known[i]}, ${name})`)));
+        }
+        const natures = [...this.natures.keys()], { theory } = this;
+        if (isState) for (const nature of natures) {
+            const own = kindsOf(theory, nature).map(k => `${this.type(k)}(X)`), types = nature === 'types' && hasTypes ? [...schema.classes.keys()].map(t => `X = ${this.atom(t)}`) : [];
+            add(this.nature(nature), quantified('!', [`X: ${this.sort('entity')}`], same(`${this.nature(nature)}(X)`, any([...own, ...types]))));
+        } else if (natures.length > 1) add('different_natures', quantified('!', [`X: ${this.sort('entity')}`], all(natures.flatMap((a, i) => natures.slice(i + 1).map(b => `~ (${this.nature(a)}(X) & ${this.nature(b)}(X))`)))));
+        return lines;
+    }
+
+    write(title: string): Translation {
+        const { schema, contents: { individuals, fields }, theory: { isState, queries } } = this;
+        // The names of the ontology come before those that are made up here.
+        for (const name of schema.classes.keys()) this.type(name);
+        for (const slot of fields) this.field(slot);
+        for (const x of individuals) this.atom(x);
+        const things = this.things(), definitions = this.definitions(), conditions = this.conditions();
+        const asked: string[] = [], goals: string[] = [];
+        for (const [i, { text, variable, condition, holds }] of queries.entries()) {
+            if (holds) { goals.push(this.fresh(() => this.formula(holds))); continue; }
+            const name = this.declare('other', `answer ${i}`, `answer_${i + 1}`, this.predicate([variable.kind]));
+            asked.push(this.statement(name, 'axiom', this.fresh(() => quantified('!', [this.bound(variable)], same(`${name}(${this.nameOf(variable)})`, this.formula(condition)))), text));
+        }
+        const said = conditions.map(({ name, comment, text }) => {
+            if (!isState) return this.statement(name, 'axiom', text, comment);
+            const own = this.declare('other', `condition ${name} ${comment}`, name, '$o');
+            if (!goals.length || !queries.some(q => q.holds)) goals.push(own);
+            return this.statement(own, 'axiom', same(own, text), comment);
+        });
+        // Counts and closures can lead to more of them.
+        const counting = this.counting(), closing = this.closing(), values = this.values(), naming = this.naming();
+        const section = (heading: string, lines: readonly string[]) => lines.length ? [`% ${heading}`, ...lines, ''] : [];
+        const { sort, type, field, entity, value, other } = this.declarations;
+        return { omitted: [], ...this.isApproximated && { approximated: { what: 'closures' as const, where: 'Paths of any length, as in `parent+`, are described by what follows from them. What a prover derives holds, but a situation that it finds as a counterexample may have a path that never arrives.' } }, text: [title, '',
+            ...section('What there is.', sort), ...section('Types.', type), ...section('Relations and attributes.', field), ...section('Things that have a name.', entity), ...section('Values.', value),
+            ...section(isState ? 'What the conditions, the answers and the axioms use.' : 'What the axioms use.', other),
+            ...section('Different names, and the order of the values that have one.', naming), ...section('Values with attributes. Two with the same attributes are one.', values),
+            ...section(isState ? 'The state. What it says of something defined is checked below.' : 'What the declarations say, and what holds in every state.', things),
+            ...section('Definitions.', definitions), ...section('Numbers of things.', counting), ...section('One or more steps.', closing),
+            ...section(isState ? 'Conditions, each after the code of the rule that a state without it violates.' : 'Conditions that every state satisfies.', said),
+            ...section('Answers.', asked),
+            ...goals.length ? section(isState && !queries.some(q => q.holds) ? 'That the state satisfies all of them.' : 'What is asked.', [this.statement('goal', 'conjecture', all(goals))]) : [], ''].join('\n').replace(/\n+$/, '\n') };
+    }
+}
+
+/** The axioms of an ontology, or a state with them, as a problem for a theorem prover. */
+export function tptpOf(theory: Theory, title: string): Translation {
+    return new Tptp(theory).write(title);
+}

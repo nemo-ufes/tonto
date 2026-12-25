@@ -208,3 +208,19 @@ function* walkTerm(term: Term): Generator<Formula | Term> {
     if (term.op === 'count') yield* walk(term.body);
     if (term.op === 'arithmetic') for (const t of term.args) yield* walkTerm(t);
 }
+
+export const conjuncts = (f: Formula): readonly Formula[] => f.op === 'and' ? f.args : [f];
+/** The conjunctions of which one has to hold. */
+export const alternatives = (f: Formula): (readonly Formula[])[] => f.op === 'or' ? f.args.flatMap(alternatives) : [conjuncts(f)];
+export const isVariable = (t: Term, v: Variable): boolean => t.op === 'variable' && t.variable === v;
+export const mentions = (f: Formula | Term, v: Variable): boolean => (isTerm(f) ? freeIn(f) : free(f)).has(v);
+const isTerm = (part: Formula | Term): part is Term => ['variable', 'entity', 'value', 'count', 'arithmetic'].includes(part.op);
+
+/** What two formulas have in common if they differ only in the names of the variables that they bind. */
+export function keyOf(part: object, bound: readonly Variable[] = []): string {
+    const { op, variable } = part as { op?: string; variable?: Variable }, inner = variable ? [...bound, variable] : bound;
+    if (op === 'variable') return bound.includes(variable!) ? `bound ${bound.lastIndexOf(variable!)}` : `free ${variable!.id}`;
+    const written = (value: unknown): string => Array.isArray(value) ? `[${value.map(written).join()}]` : typeof value !== 'object' || !value ? JSON.stringify(value) : 'op' in value ? keyOf(value, inner)
+        : `${(value as Slot).owner}.${(value as Slot).name ?? (value as Slot).relation?.name}.${(value as Slot).target}.${(value as Slot).inverse?.name}`;
+    return `{${Object.entries(part).filter(([k]) => k !== 'variable').map(([k, value]) => `${k}:${written(value)}`).join()}}`;
+}

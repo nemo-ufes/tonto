@@ -761,6 +761,9 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              finds situations that the axioms admit, or tests a
                              .state file: <name>.als with --write; takes the
                              options of tonto datalog
+  tonto tptp [paths...]      export them as axioms for a theorem prover, which
+                             shows what holds in every state: <name>.p with
+                             --write; --query=<formula> is what to prove
   tonto explain <a> <b>      may a stereotype specialize another? what does an
                              association relate? -- answered from the tables
   tonto patterns [name]      the modeling patterns, each a model that validates

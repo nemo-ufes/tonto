@@ -29,6 +29,14 @@ function canonical(n: bigint, d: bigint): string {
     return sign + digits.slice(0, -places) + '.' + digits.slice(-places);
 }
 
+/** A number as one whole number over another, in lowest terms. */
+export function fractionOf(value: string): readonly [bigint, bigint] {
+    const [n, d] = parts(value);
+    let [a, b] = [n < 0n ? -n : n, d];
+    while (b) [a, b] = [b, a % b];
+    return a ? [n / a, d / a] : [0n, 1n];
+}
+
 export function compareNumbers(left: string, right: string): number {
     const [a, b] = parts(left), [c, d] = parts(right);
     return a * d < b * c ? -1 : a * d > b * c ? 1 : 0;

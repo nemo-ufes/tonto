@@ -480,7 +480,7 @@ class Datalog {
             ...section('Answers.', answers),
             '.output violation', ...outputs, ''].join('\n');
         return { text, omitted, ...this.numeral === 'float' && {
-            approximated: 'Soufflé calculates decimals in binary floating point, so a program can find a difference where 0.1 + 0.2 is compared with 0.3, or miss one between long decimals. "tonto evaluate" calculates them exactly.' } };
+            approximated: { what: 'numbers' as const, where: 'Soufflé calculates decimals in binary floating point, so a program can find a difference where 0.1 + 0.2 is compared with 0.3, or miss one between long decimals. "tonto evaluate" calculates them exactly.' } } };
     }
 }
 

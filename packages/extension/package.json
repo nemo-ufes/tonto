@@ -171,6 +171,11 @@
                 "category": "Tonto"
             },
             {
+                "command": "tonto.exportTptp",
+                "title": "Export to TPTP...",
+                "category": "Tonto"
+            },
+            {
                 "command": "tonto.selectAxioms",
                 "title": "Select Axiom Files...",
                 "category": "Tonto"
@@ -796,13 +801,13 @@
                 "toolReferenceName": "tontoTranslate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Export to a language of logic",
-                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit. Returns one file per ontology, with the axioms that tonto.json lists for it, or per .state file, with its facts. Whatever has no translation is reported. With paths, write puts each file beside its source, and outDir puts them in one directory. To evaluate a state, tonto_evaluate needs no other tool. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state. Returns one file per ontology, with the axioms that tonto.json lists for it, or per .state file, with its facts. Whatever has no translation is reported. To evaluate a state, tonto_evaluate needs no other tool. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "format": {
                             "type": "string",
-                            "description": "One of datalog, alloy."
+                            "description": "One of datalog, alloy, tptp."
                         },
                         "source": {
                             "type": "string",
@@ -929,6 +934,10 @@
                     "when": "workspaceFolderCount > 0"
                 },
                 {
+                    "command": "tonto.exportTptp",
+                    "when": "workspaceFolderCount > 0"
+                },
+                {
                     "command": "tonto.selectAxioms",
                     "when": "editorLangId == tonto-state || editorLangId == tonto-axioms"
                 },
@@ -977,6 +986,11 @@
                     "command": "tonto.exportAlloy",
                     "when": "(editorLangId == tonto || editorLangId == tonto-state) && resourceScheme == file",
                     "group": "navigation@15"
+                },
+                {
+                    "command": "tonto.exportTptp",
+                    "when": "(editorLangId == tonto || editorLangId == tonto-state) && resourceScheme == file",
+                    "group": "navigation@16"
                 }
             ]
         },

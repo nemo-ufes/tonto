@@ -1,4 +1,4 @@
-import { abbreviated, adding, call, collection, evaluate, guarantees, isFree, isHelper, names, prefixes, uniform, values, type Facts, type Kind, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { abbreviated, adding, call, collection, evaluate, guarantees, isFree, isHelper, names, prefixes, values, type Facts, type Kind, type Report, type Result, type Scope, type Values } from './expressions.js';
 import { all, and, compare, entity, FALSE, iff, implies, not, number, or, read, some, TRUE, truth, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Schema, Slot } from './schema.js';
 import type { Domain, Expression, Location } from './syntax.js';
@@ -70,7 +70,7 @@ export class Resolver {
     }
 
     formula(expr: Expression, place: Place): Formula {
-        const { op, name, args } = expr, { scope, facts } = place;
+        const { op, args } = expr, { scope, facts } = place;
         const expansion = this.expansion(expr, place);
         if (expansion) return this.formula(...expansion);
         if (['and', 'or', 'implies', 'iff'].includes(op)) {

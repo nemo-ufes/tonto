@@ -1,9 +1,10 @@
+import { Contents, labelOf } from './contents.js';
 import type { Kind } from './expressions.js';
-import { all as every, and, free, freeIn, not, or, read, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { all as every, alternatives, and, conjuncts, free, freeIn, isVariable, keyOf, mentions, not, or, read, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import { compareNumbers } from './numbers.js';
-import { kindOfTerm, Quantities, type Results } from './quantities.js';
-import type { Slot } from './schema.js';
-import { contentOf, plain, Symbols, Untranslatable, type Omission, type Translation } from './symbols.js';
+import { kindOfTerm, type Quantities, type Results } from './quantities.js';
+import type { Schema, Slot } from './schema.js';
+import { contentOf, lacks, plain, Symbols, Untranslatable, type Omission, type Translation } from './symbols.js';
 import { compareTemporal, isTemporal } from './temporal.js';
 import { kindsOf, sortedThings, type Axiom, type Rule, type Theory } from './theory.js';
 
@@ -30,23 +31,8 @@ const turned = (operator: Comparison): Comparison => operator.replace(/[<>]/, c 
 const operations: Record<string, string> = { '+': 'added', '-': 'subtracted', '*': 'multiplied', '/': 'divided' };
 const sorts: Partial<Record<Kind, string>> = { entity: 'Thing', number: 'Number', string: 'Text', boolean: 'Truth', date: 'Date', time: 'Time', datetime: 'Moment', data: 'Data' };
 
-const conjuncts = (f: Formula): readonly Formula[] => f.op === 'and' ? f.args : [f];
 const isSame = (a: Term, b: Term): boolean => a.op === 'variable' && isVariable(b, a.variable);
-const isVariable = (t: Term, v: Variable): boolean => t.op === 'variable' && t.variable === v;
-const mentions = (part: Formula | Term, v: Variable): boolean => ('variable' in part && part.op === 'variable' || part.op === 'entity' || part.op === 'value' || part.op === 'count' || part.op === 'arithmetic'
-    ? freeIn(part as Term) : free(part as Formula)).has(v);
 const gcd = (a: bigint, b: bigint): bigint => b ? gcd(b, a % b) : a < 0n ? -a : a;
-
-/** Whether a text has none of these at its top level, outside every bracket. */
-function lacks(text: string, pattern: RegExp): boolean {
-    let depth = 0, outside = '';
-    for (const c of text) {
-        if ('([{'.includes(c)) depth++;
-        if (!depth) outside += c;
-        if (')]}'.includes(c)) depth--;
-    }
-    return !pattern.test(outside);
-}
 
 /** A set as an operand of `.`, `#`, `&` or `->`. */
 const tight = (set: string): string => lacks(set, /[\s&+#-]/) ? set : `(${set})`;
@@ -69,14 +55,6 @@ function all(parts: readonly string[]): string {
     return merged.length === 1 ? merged[0] : merged.length ? merged.map(joined).join(' and ') : truth;
 }
 
-/** What two formulas have in common if they differ only in the names of the variables that they bind. */
-function keyOf(part: object, bound: readonly Variable[] = []): string {
-    const { op, variable } = part as { op?: string; variable?: Variable }, inner = variable ? [...bound, variable] : bound;
-    if (op === 'variable') return bound.includes(variable!) ? `bound ${bound.lastIndexOf(variable!)}` : `free ${variable!.id}`;
-    const written = (value: unknown): string => Array.isArray(value) ? `[${value.map(written).join()}]` : typeof value !== 'object' || !value ? JSON.stringify(value) : 'op' in value ? keyOf(value, inner)
-        : `${(value as Slot).owner}.${(value as Slot).name ?? (value as Slot).relation?.name}.${(value as Slot).target}.${(value as Slot).inverse?.name}`;
-    return `{${Object.entries(part).filter(([k]) => k !== 'variable').map(([k, value]) => `${k}:${written(value)}`).join()}}`;
-}
 const union = (sets: readonly string[]): string => sets.length ? sets.join(' + ') : 'none';
 
 /**
@@ -92,7 +70,8 @@ const union = (sets: readonly string[]): string => sets.length ? sets.join(' + '
  */
 class Alloy {
     private readonly symbols = new Symbols(reserved, undefined, word => word);
-    private readonly schema;
+    private readonly contents: Contents;
+    private readonly schema: Schema;
     private readonly defined: ReadonlySet<string | Slot>;
     /** The definitions that have no counterpart here, with the reason for each axiom that reads them. */
     private readonly missing = new Map<string | Slot, string>();
@@ -118,16 +97,13 @@ class Alloy {
     private readonly moved = new Set<Variable>();
 
     constructor(private readonly theory: Theory) {
-        const { schema, rules, checks, expectations, queries, kinds } = theory;
+        const contents = this.contents = new Contents(theory), { schema } = contents;
         this.schema = schema;
-        this.defined = new Set(rules.map(r => r.head));
-        const formulas = [...rules.flatMap(r => [r.domain, r.condition]), ...[...checks, ...expectations].flatMap(a => [a.domain, a.condition]), ...queries.map(q => q.condition)];
-        for (const { head, variables: [x, v] } of rules) if (typeof head !== 'string') formulas.push({ op: 'link', slot: head, left: read(x), right: read(v) });
-        this.quantities = new Quantities(schema, formulas);
-        this.fields = [...schema.relations, ...schema.slots.filter(s => !s.relation)];
-        const isType = (f: Formula | Term) => f.op === 'classified' || f.op === 'specializes' || f.op === 'entity' && schema.classes.has(f.name);
-        this.hasTypes = schema.bases.size > 0 || theory.isState && sortedThings(theory).some(x => schema.classes.has(x)) || kinds.some(k => !schema.acceptsLevel(k, false)) || formulas.some(f => [...walk(f)].some(isType));
-        this.individuals = [...schema.locations.keys()].filter(name => !schema.classes.has(name));
+        this.defined = contents.defined;
+        this.quantities = contents.quantities;
+        this.fields = contents.fields;
+        this.hasTypes = contents.hasTypes;
+        this.individuals = contents.individuals;
         this.foreign = new Set(this.naturesOfOthers());
         if (theory.isState) this.results = this.quantities.results(this.things.length + schema.slots.length, this.things.length * 2 + this.defined.size);
         this.scale = theory.isState ? 1n : this.quantities.constants().reduce((scale, text) => {
@@ -136,9 +112,8 @@ class Alloy {
         }, 1n);
     }
 
-    /** Everything that a state has: its individuals, and the types where an axiom speaks of them. */
     private get things(): string[] {
-        return [...this.individuals, ...this.hasTypes ? this.schema.classes.keys() : []];
+        return this.contents.things;
     }
 
     // Names.
@@ -334,7 +309,7 @@ class Alloy {
     }
 
     private typeOf(term: Term): string | undefined {
-        return term.op === 'variable' ? this.types.get(term.variable) : term.op === 'entity' ? this.kindOf(term.name) : undefined;
+        return term.op === 'variable' ? this.types.get(term.variable) : term.op === 'entity' ? this.contents.kindOf(term.name) : undefined;
     }
 
     /** Whether links can lead from something to itself, which its ultimate sortal can keep them from doing. */
@@ -363,7 +338,7 @@ class Alloy {
             case 'reach':
                 if (isVariable(f.right, v) && free(f.left)) return { set: `${tight(this.set(f.left))}.${this.closure(f.slots)}`, rank: 3 };
                 return isVariable(f.left, v) && free(f.right) ? { set: `(${this.closure(f.slots)}).${after(this.set(f.right))}`, rank: 3 } : undefined;
-            case 'instance': return isVariable(f.of, v) && this.isListed(f.type) ? { set: this.classOf(f.type), rank: f.composed ? -1 : 4 } : undefined;
+            case 'instance': return isVariable(f.of, v) && this.contents.isListed(f.type) ? { set: this.classOf(f.type), rank: f.composed ? -1 : 4 } : undefined;
             case 'nature': return isVariable(f.of, v) ? { set: this.natured(f.nature), rank: 6 } : undefined;
             case 'classified': {
                 const steps = f.repeated ? '^types' : 'types';
@@ -458,11 +433,6 @@ class Alloy {
         return guards.length ? `(${this.nested(and(...guards))} => ${tight(found)} else none)` : found;
     }
 
-    /** Whether there is a signature for a type, rather than for its values alone. */
-    private isListed(type: string): boolean {
-        return this.schema.classes.has(type) || this.schema.isStructured(type) || this.schema.enumerations.has(type);
-    }
-
     private classOf(type: string): string {
         this.available(type);
         return this.type(type);
@@ -496,7 +466,7 @@ class Alloy {
             }
             case 'link': return this.linked(f);
             case 'instance': {
-                if (!this.isListed(f.type)) return truth;
+                if (!this.contents.isListed(f.type)) return truth;
                 return this.areApart(this.typeOf(f.of), f.type) ? falsehood : `${this.set(f.of)} in ${this.classOf(f.type)}`;
             }
             case 'nature': return `${this.set(f.of)} in ${this.natured(f.nature)}`;
@@ -676,7 +646,7 @@ class Alloy {
         }
         const composed = [...walk(condition)].some(f => f.op === 'instance' && f.composed);
         // Whatever an axiom puts together has to be there for a field to lead to it.
-        const exists = composed ? this.alternatives(condition).flatMap(branch => {
+        const exists = composed ? alternatives(condition).flatMap(branch => {
             const [made, given] = [true, false].map(inside => branch.filter(f => mentions(f, y) === inside));
             return made.some(f => f.op === 'instance' && f.composed) ? [this.fresh(() => this.each(x, [{ op: 'instance', of: read(x), type: this.home(head.owner) ?? head.owner }, ...given], some(y, and(...made))))] : [];
         }) : [];
@@ -684,10 +654,6 @@ class Alloy {
             const name = this.nameOf(x), set = this.setOf(y, parts);
             return [...exists, `all ${name}: ${owner} | ${name}.${field} = ${set}`];
         });
-    }
-
-    private alternatives(f: Formula): Formula[][] {
-        return f.op === 'or' ? f.args.flatMap(g => this.alternatives(g)) : [[...conjuncts(f)]];
     }
 
     private definitions(omitted: Omission[]): string[] {
@@ -723,44 +689,28 @@ class Alloy {
         return this.fresh(() => this.formula(nest(variables, []) as Formula));
     }
 
-    private labelOf({ code, name }: Axiom, i: number): string {
-        const word = name.replace(/ \[.*$/, '');
-        switch (code) {
-            case 'multiplicity-violated': return `${word}_multiplicity`;
-            case 'disjointness-violated': return `${word}_disjoint`;
-            case 'coverage-violated': return `${word}_complete`;
-            case 'categorizer-enumeration-violated': return `${word}_enumerated`;
-            case 'incompatible-classifications': return `${word}_natures`;
-            case 'membership-contradicts-definition': return `${word}_as_written`;
-            case 'definition-exceeds-ground': return `${word}_grounded`;
-            case 'redefinition-violated': return `${word}_redefined`;
-            case 'expectation-failed': return `expected_${i + 1}`;
-            default: return word;
-        }
-    }
-
     private predicates(omitted: Omission[]): { name: string; lines: string[] }[] {
-        const { checks, expectations, population: { stated }, isState, kinds } = this.theory, found: { name: string; lines: string[] }[] = [];
+        const { checks, expectations, isState, kinds } = this.theory, found: { name: string; lines: string[] }[] = [];
         const add = (label: string, comment: string, lines: string[]) => {
             const name = this.symbols.of(`condition ${found.length}`, label);
             found.push({ name, lines: [`// ${comment}`, `pred ${name} {`, ...lines.map(l => `    ${l}`), '}'] });
         };
         // What is said of something defined, and which sets are said to be complete.
-        const given = this.saturate(), claims = new Map<string, Set<string>>(), claim = (code: string, name: string, line: string) => {
+        const claims = new Map<string, Set<string>>(), note = (code: string, name: string, line: string) => {
             const key = `${code}: ${name}`;
             if (!claims.has(key)) claims.set(key, new Set());
             claims.get(key)!.add(line);
         };
         this.fresh(() => {
-            for (const { entity, type } of stated.memberships) if (!this.missing.has(type) && (this.hasTypes || !this.schema.classes.has(entity))) claim('membership-contradicts-definition', this.type(type), `${this.atom(entity)} in ${this.type(type)}`);
-            for (const { slot, subject, expected, exact } of stated.links) {
-                if (this.missing.has(slot.forward) || !this.hasTypes && slot.relation?.stereotype === 'instantiation') continue;
-                const own = slot.relation && slot.inverse!.kind !== 'entity' ? this.constant(slot.inverse!.kind, subject) : this.atom(subject), values = [...expected].map(value => slot.kind === 'entity' ? this.atom(value) : this.valueOf(slot, value));
-                const path = slot === slot.forward ? `${own}.${this.field(slot)}` : `${this.field(slot)}.${own}`;
-                if (this.defined.has(slot.forward) && values.length) claim('tuple-contradicts-definition', this.field(slot), `${values.join(' + ')} in ${path}`);
-                // The state gives what is not defined, so only what something else says of it can be too much.
-                const isGiven = !this.defined.has(slot.forward) && [...given.get(slot.forward)!].filter(pair => pair.split('->')[slot === slot.forward ? 0 : 1] === own).length === values.length;
-                if (exact && !isGiven) claim('exact-set-mismatch', this.field(slot), values.length ? `${path} in ${values.join(' + ')}` : `no ${path}`);
+            for (const claim of this.contents.claims()) {
+                if (this.missing.has(claim.head)) continue;
+                if (claim.code === 'membership-contradicts-definition') {
+                    note(claim.code, this.type(claim.head), `${this.atom(claim.entity)} in ${this.type(claim.head)}`);
+                    continue;
+                }
+                const { code, slot, subject } = claim, own = slot.relation && slot.inverse!.kind !== 'entity' ? this.constant(slot.inverse!.kind, subject) : this.atom(subject);
+                const values = claim.values.map(value => slot.kind === 'entity' ? this.atom(value) : this.valueOf(slot, value)).join(' + '), path = slot === slot.forward ? `${own}.${this.field(slot)}` : `${this.field(slot)}.${own}`;
+                note(code, this.field(slot), code === 'tuple-contradicts-definition' ? `${values} in ${path}` : values ? `${path} in ${values}` : `no ${path}`);
             }
         });
         for (const [key, lines] of claims) {
@@ -779,7 +729,7 @@ class Alloy {
             try {
                 const text = this.axiom(axiom);
                 // Nothing of these ultimate sortals could be a part of itself.
-                if (text !== truth || !code.endsWith('-cycle')) add(this.labelOf(axiom, i - checks.length), `${code}: ${name}`, [text]);
+                if (text !== truth || !code.endsWith('-cycle')) add(labelOf(axiom, i - checks.length), `${code}: ${name}`, [text]);
             } catch (error) {
                 if (!(error instanceof Untranslatable)) throw error;
                 omitted.push({ at, name, reason: error.message });
@@ -800,45 +750,20 @@ class Alloy {
 
     // Facts.
 
-    /** The ordinary links that a state has, with those of the relations that specialize them. */
-    private pairs(slot: Slot, found = new Set<string>()): Set<string> {
-        const owner = slot.relation ? slot.inverse!.kind : this.schema.isStructured(slot.owner) ? 'data' : 'entity';
-        for (const [subject, values] of slot.data) for (const value of values) {
-            found.add(`${owner === 'entity' ? this.atom(subject) : this.constant(owner, subject)}->${slot.kind === 'entity' ? this.atom(value) : this.valueOf(slot, value)}`);
-        }
-        return found;
-    }
-
-    private saturate(): Map<Slot, Set<string>> {
-        const pairs = new Map(this.fields.filter(s => !this.defined.has(s)).map(slot => [slot, this.pairs(slot)] as const));
-        for (let isChanged = true; isChanged;) {
-            isChanged = false;
-            for (const { code, domain, condition } of this.theory.typing) {
-                if (code !== 'subsets-violated' || domain.op !== 'link' || condition.op !== 'link') continue;
-                const isSame = domain.left.op === 'variable' && isVariable(condition.left, domain.left.variable), own = pairs.get(domain.slot)!, general = pairs.get(condition.slot)!;
-                for (const pair of own) {
-                    const read = isSame ? pair : pair.split('->').reverse().join('->');
-                    if (general.has(read)) continue;
-                    general.add(read);
-                    isChanged = true;
-                }
-            }
-        }
-        return pairs;
+    /** The links and values that the facts give each field. */
+    private given(): (readonly [Slot, readonly string[]])[] {
+        return [...this.contents.pairs()].map(([slot, pairs]) => {
+            const owner = this.contents.ownerKind(slot);
+            return [slot, [...new Set(pairs.map(([subject, value]) => `${owner === 'entity' ? this.atom(subject) : this.constant(owner, subject)}->${slot.kind === 'entity' ? this.atom(value) : this.valueOf(slot, value)}`))]];
+        });
     }
 
     private facts(): string[] {
         const { schema, theory: { population, isState } } = this, lines: string[] = [];
         // Every value that has attributes, with them.
-        const data = new Map<string, string>();
-        for (const slot of schema.slots) {
-            for (const [subject, values] of slot.data) {
-                if (slot.kind === 'data') for (const value of values) data.set(value, this.constant('data', value));
-                if (!slot.relation && schema.isStructured(slot.owner) || slot.relation && slot.inverse!.kind === 'data') data.set(subject, this.constant('data', subject));
-            }
-        }
-        const valuesOf = (type: string) => [...data].filter(([value]) => schema.lineageOf(value.slice(0, value.indexOf(' '))).has(type)).map(([, atom]) => atom);
-        for (const type of this.structures().keys()) {
+        const data = new Map([...this.contents.values()].map(value => [value, this.constant('data', value)] as const));
+        const valuesOf = (type: string) => [...data].filter(([value]) => schema.lineageOf(this.contents.datatypeOf(value)).has(type)).map(([, atom]) => atom);
+        for (const type of this.contents.structures().keys()) {
             const own = valuesOf(type), others = [...data.values()].filter(atom => !own.includes(atom));
             if (own.length) lines.push(`${own.join(' + ')} in ${this.type(type)}`);
             if (others.length && isState) lines.push(`no ${this.type(type)} & ${tight(others.join(' + '))}`);
@@ -849,50 +774,30 @@ class Alloy {
                 const own = this.things.filter(x => population.has(x, name)).map(x => this.atom(x));
                 lines.push(own.length ? `${this.type(name)} = ${own.join(' + ')}` : `no ${this.type(name)}`);
             }
-            for (const [slot, pairs] of this.saturate()) {
-                if (!schema.isStructured(slot.owner)) lines.push(pairs.size ? `${this.field(slot)} = ${[...pairs].join(' + ')}` : `no ${this.field(slot)}`);
+            for (const [slot, pairs] of this.given()) {
+                if (!schema.isStructured(slot.owner)) lines.push(pairs.length ? `${this.field(slot)} = ${pairs.join(' + ')}` : `no ${this.field(slot)}`);
                 else {
                     const known = valuesOf(slot.owner), own = tight(known.join(' + '));
-                    if (known.length) lines.push(pairs.size ? `${own} <: ${this.field(slot)} = ${[...pairs].join(' + ')}` : `no ${own}.${this.field(slot)}`);
+                    if (known.length) lines.push(pairs.length ? `${own} <: ${this.field(slot)} = ${pairs.join(' + ')}` : `no ${own}.${this.field(slot)}`);
                 }
             }
         } else {
             for (const x of this.things) {
-                const kind = this.kindOf(x), types = [...population.types.get(x)!].filter(t => !this.defined.has(t) && !(kind && schema.lineageOf(kind).has(t)));
-                for (const t of types.filter(t => !types.some(other => other !== t && schema.lineageOf(other).has(t)))) lines.push(`${this.atom(x)} in ${this.type(t)}`);
+                for (const t of this.contents.typesOf(x, this.contents.kindOf(x))) lines.push(`${this.atom(x)} in ${this.type(t)}`);
             }
-            for (const [slot, pairs] of this.saturate()) if (pairs.size) lines.push(`${[...pairs].join(' + ')} in ${this.field(slot)}`);
-            const unsorted = this.things.filter(x => !this.kindOf(x) && !schema.classes.has(x)).map(x => this.atom(x));
+            for (const [slot, pairs] of this.given()) if (pairs.length) lines.push(`${pairs.join(' + ')} in ${this.field(slot)}`);
+            const unsorted = this.things.filter(x => !this.contents.kindOf(x) && !schema.classes.has(x)).map(x => this.atom(x));
             if (unsorted.length > 1) lines.push(`disj[${unsorted.join(', ')}]`);
         }
         return lines;
     }
 
-    /** The ultimate sortal that the facts give something. */
-    private kindOf(entity: string): string | undefined {
-        const types = this.theory.population.types.get(entity);
-        return this.theory.kinds.find(k => types?.has(k));
-    }
-
-    /** The datatypes whose values have attributes or no built-in datatype above them, each with its attributes. */
-    private structures(): Map<string, Slot[]> {
-        const found = new Map<string, Slot[]>(), names = new Set([...this.schema.slots.flatMap(s => [s.owner, s.target])].flatMap(t => this.schema.isStructured(t) ? [t, ...this.schema.lineageOf(t), ...this.schema.datatypesBelow(t)] : []));
-        for (const name of names) if (this.schema.isStructured(name)) found.set(name, this.schema.slots.filter(s => !s.relation && this.schema.lineageOf(name).has(s.owner)));
-        return found;
-    }
-
     /** What makes two values one, and which types have none in common. */
     private identities(): string[] {
-        const { schema } = this, structures = this.structures(), names = [...structures.keys()], lines: string[] = [];
-        // The names of values that differ only in the order of an ordered attribute, which a set leaves out.
-        const alike = new Map<string, string[]>();
-        for (const [value, atom] of this.constants.get('data') ?? []) {
-            const type = value.slice(0, value.indexOf(' ')), key = keyOf([type, ...(structures.get(type) ?? []).map(slot => [...slot.data.get(value) ?? []].map(String).sort())]);
-            alike.set(key, [...alike.get(key) ?? [], atom]);
-        }
-        const same = [...alike.values()].filter(atoms => atoms.length > 1).flat();
+        const { schema } = this, structures = this.contents.structures(), names = [...structures.keys()], lines: string[] = [];
+        const same = this.contents.alike(this.constants.get('data')?.keys() ?? []).map(value => this.constant('data', value));
         if (!names.length) return lines;
-        const parents = (name: string) => [...schema.lineageOf(name)].filter(t => t !== name && schema.isStructured(t));
+        const parents = (name: string) => this.contents.structuresAbove(name);
         lines.push(`${this.sort('data')} = ${union(names.filter(n => !parents(n).length).map(n => this.type(n)))}`);
         for (const [i, a] of names.entries()) for (const b of names.slice(i + 1)) {
             if (schema.lineageOf(a).has(b) || schema.lineageOf(b).has(a)) continue;
@@ -978,7 +883,7 @@ class Alloy {
         if (this.hasTypes && !isState) sig(`sig ${this.sortOfTypes()} extends ${thing}`, []);
         if (this.foreign.size) lines.push('// What has an ultimate sortal that this ontology does not declare.', `sig ${this.sortOfOthers()} extends ${thing} {}`);
         for (const x of this.things) {
-            const kind = isState ? undefined : this.kindOf(x);
+            const kind = isState ? undefined : this.contents.kindOf(x);
             lines.push(`one sig ${this.atom(x)} ${isState ? `extends ${thing}` : kind ? `extends ${this.type(kind)}` : schema.classes.has(x) ? `extends ${this.sortOfTypes()}` : `in ${thing}`} {}`);
         }
         for (const [name, literals] of schema.enumerations) {
@@ -986,8 +891,7 @@ class Alloy {
             sig(`abstract sig ${this.type(name)}`, fieldsOf(name));
             if (literals.length) lines.push(`one sig ${literals.map(l => this.constant(`enum ${name}`, `${name}.${l}`)).join(', ')} extends ${this.type(name)} {}`);
         }
-        const structures = this.structures();
-        for (const name of structures.keys()) sig(`sig ${this.type(name)} in ${this.sort('data')}`, fieldsOf(name));
+        for (const name of this.contents.structures().keys()) sig(`sig ${this.type(name)} in ${this.sort('data')}`, fieldsOf(name));
         return lines;
     }
 
@@ -1113,8 +1017,8 @@ class Alloy {
             ...answers.length ? ['// Answers.', ...answers, ''] : [],
             ...isState ? [command('run', 'state', truth), command('check', 'everything_holds', 'valid'), ...all.map(n => command('check', `${n}_holds`, n))]
                 : [command('run', 'example', 'valid'), ...[...this.schema.classes.keys()].filter(() => kinds.length + this.foreign.size).map(c => command('run', `${this.type(c)}_possible`, `valid and some ${this.type(c)}`))], ''].join('\n');
-        return { text, omitted, ...isCounting && { approximated: `Alloy calculates with whole numbers from -${2 ** (Math.max(bits, 6) - 1)} to ${2 ** (Math.max(bits, 6) - 1) - 1} here`
-            + `${this.scale > 1n ? `, each worth 1/${this.scale}` : ''}, so a command misses the situations that need others. Raise the number before "Int" in the command to look further.` } };
+        return { text, omitted, ...isCounting && { approximated: { what: 'numbers' as const, where: `Alloy calculates with whole numbers from -${2 ** (Math.max(bits, 6) - 1)} to ${2 ** (Math.max(bits, 6) - 1) - 1} here`
+            + `${this.scale > 1n ? `, each worth 1/${this.scale}` : ''}, so a command misses the situations that need others. Raise the number before "Int" in the command to look further.` } } };
     }
 }
 
