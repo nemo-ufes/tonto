@@ -1363,8 +1363,9 @@ as in `expect violation of oneBikeEach`.
 
 **What proves it.** No number of states does. `noBikeTwice` holds in all of
 them because each bicycle has at most one loan, and a theorem
-prover can show that. The [exports to languages of logic](logic-exports.md)
-hand each conjecture to such a tool as a question.
+prover can show that. [`tonto prove`](logic-exports.md#5-proving-a-conjecture) asks
+one, and says which axioms and declarations the proof uses. A proof from axioms that
+contradict each other establishes nothing, so it settles that first.
 
 **Imports.** The conjectures of an imported ontology stay behind. Whether they
 follow is a question for the ontology that states them.

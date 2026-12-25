@@ -796,6 +796,45 @@
                 }
             },
             {
+                "name": "tonto_prove",
+                "displayName": "Prove conjectures",
+                "toolReferenceName": "tontoProve",
+                "canBeReferencedInPrompt": true,
+                "userDescription": "Prove conjectures",
+                "modelDescription": "Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. Checks first that the axioms do not contradict each other. Then reports each as proved, with the axioms and declarations that the proof uses, as refuted, or as undecided. Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "paths": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Saved .tonto files, or .axioms files for their own conjectures, relative to the workspace."
+                        },
+                        "conjectures": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Only the conjectures with these names."
+                        },
+                        "queries": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Formulas to prove instead, e.g. all p: Purchase | Customer(p.buyer)."
+                        },
+                        "seconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "How long to try each, up to 60. 10 unless given."
+                        }
+                    }
+                }
+            },
+            {
                 "name": "tonto_translate",
                 "displayName": "Export to a language of logic",
                 "toolReferenceName": "tontoTranslate",

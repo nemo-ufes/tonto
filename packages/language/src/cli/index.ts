@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { collectFiles, collectStandaloneFiles, workspaceRootOf, TontoSession } from '../api.js';
+import { collectFiles, collectStandaloneFiles, workspaceRootOf, TontoSession, type ProofReport } from '../api.js';
 import { writeBeside, writeInto, writeSingleExport, type WrittenFile } from '../exports.js';
 import type { GufoDiagnostic, GufoResult } from '../gufo.js';
 import { URI } from 'langium';
@@ -8,6 +8,8 @@ import { formatStandalone } from '../state/format.js';
 import { parseInput } from '../state/parse.js';
 import { StateError } from '../state/syntax.js';
 import type { StateResult } from '../state/evaluate.js';
+import { ProveError } from '../prove.js';
+import { isAllProved, renderProofs } from '../proof-report.js';
 import { conjecturesIn, standaloneFormat, unprovedText } from '../standalone-check.js';
 import { isTranslation, TRANSLATIONS, type TranslationName } from '../translations.js';
 import { article } from '../validation/wording.js';
@@ -766,6 +768,18 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto tptp [paths...]      export them as axioms for a theorem prover, which
                              shows what holds in every state: <name>.p with
                              --write; --query=<formula> is what to prove
+  tonto prove [paths...]     ask the theorem prover Vampire, which has to be
+                             installed, whether the conjectures follow from the
+                             axioms: each is proved, refuted or undecided.
+                             A .axioms file stands for its own conjectures.
+                             Exits 0 if all of them are proved
+    --conjecture=<name>      only this one (repeatable)
+    --query=<formula>        prove this instead (repeatable)
+    --time=<seconds>         how long to try each, 10 unless given
+    --axioms=<file.axioms>   use these axioms instead of the listed ones
+                             (repeatable)
+    --workspace=<dir>        load this directory as the workspace
+    --json                   the verdicts, with the axioms of each proof
   tonto explain <a> <b>      may a stereotype specialize another? what does an
                              association relate? -- answered from the tables
   tonto patterns [name]      the modeling patterns, each a model that validates
@@ -925,6 +939,37 @@ async function translateCommand(format: TranslationName, args: string[]): Promis
     return isFailed ? 1 : 0;
 }
 
+/** `tonto prove`, whose exit status says whether everything follows. */
+async function proveCommand(args: string[]): Promise<number> {
+    const valued = (flag: string) => args.filter(x => x.startsWith(flag + '=')).map(x => x.slice(flag.length + 1));
+    const paths = args.filter(x => !x.startsWith('-')), axioms = valued('--axioms'), queries = valued('--query'), conjectures = valued('--conjecture'), time = valued('--time'), workspace = valued('--workspace');
+    const json = args.includes('--json'), seconds = Number(time[0] ?? 10);
+    if (args.length !== paths.length + axioms.length + queries.length + conjectures.length + time.length + workspace.length + Number(json) || time.length > 1 || workspace.length > 1 ||
+        [axioms, queries, conjectures, workspace].some(all => all.includes('')) || !Number.isInteger(seconds) || seconds < 1 || paths.some(path => path.endsWith('.state')) || axioms.length && paths.some(path => path.endsWith('.axioms'))) {
+        process.stderr.write('Usage: tonto prove [<ontology.tonto> | <file.axioms> ...] [--conjecture=<name> ...] [--query=<formula> ...] [--axioms=<file.axioms> ...] ' +
+            '[--time=<seconds>] [--workspace=<dir>] [--json]\n');
+        return 2;
+    }
+    const targets = paths.length ? paths : ['.'], root = process.cwd();
+    const session = new TontoSession({ workspace: workspace.length ? resolve(workspace[0]) : [...new Set(targets.map(target => workspaceRootOf(target)))] });
+    const display = (file: string) => isAbsolute(file) && !relative(root, file).startsWith('..') ? relative(root, file) : file;
+    let report: ProofReport;
+    try {
+        report = await session.prove(targets, { axioms: axioms.length ? axioms : undefined, queries, conjectures: conjectures.length ? conjectures : undefined, seconds });
+    } catch (error) {
+        if (!(error instanceof ProveError)) throw error;
+        process.stderr.write(`tonto: ${error.message}\n`);
+        return 2;
+    }
+    if (json) process.stdout.write(JSON.stringify(report, undefined, 2) + '\n');
+    else {
+        for (const d of report.diagnostics) process.stderr.write(`${display(d.file)}:${d.line}:${d.column} ${d.severity} [${d.code}] ${d.message}\n`);
+        if (report.ontologies.length) process.stdout.write(renderProofs(report, display, seconds) + '\n');
+        else if (!report.diagnostics.length) process.stderr.write('no ontology found\n');
+    }
+    return isAllProved(report) ? 0 : 1;
+}
+
 async function dispatch(argv: string[]): Promise<number> {
     const [command, ...rest] = argv;
     if (command === '--version' || command === '-V') {
@@ -938,6 +983,7 @@ async function dispatch(argv: string[]): Promise<number> {
         return 0;
     }
     if (command === 'evaluate') return evaluateCommand(rest);
+    if (command === 'prove') return proveCommand(rest);
     if (command !== undefined && isTranslation(command)) return translateCommand(command, rest);
     if (command === 'fetch') {
         const flags = rest.filter(argument => argument.startsWith('--'));

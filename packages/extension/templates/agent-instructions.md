@@ -85,9 +85,12 @@ validation tests it again.
 An `invariant` says what must hold. A `conjecture` says what you believe to follow
 from the axioms, and constrains nothing. Validation reports a state that refutes one.
 It proves none, so never describe a conjecture as proved because validation is
-silent. `tonto_translate` exports an ontology with its axioms: `alloy` for the
-Alloy Analyzer, which looks for a small counterexample, and `tptp` for a
-theorem prover. Read what the answer says was not translated before you rely on
+silent. `tonto_prove` asks the theorem prover Vampire, and answers `proved`,
+`refuted` or `undecided` for each, or that the axioms contradict each other. Report
+an undecided one as such. If Vampire is not installed, tell the user what it is for,
+and install it only if they agree. To see a counterexample, write a state that
+shows it, or use the Alloy Analyzer: `tonto_translate` exports an ontology with its
+axioms as `alloy`. Read what the answer says was not translated before you rely on
 a result. Ask the user before you add an exported file to the workspace.
 
 ### Imports and exports
@@ -150,8 +153,8 @@ do not describe the model as valid.
 - Start an ontology with `tonto new ontology <name>`, and add a package with
   `tonto new package <name> --in=<ontology>`, rather than by hand.
 - Evaluate a state with `tonto evaluate <ontology-file> <state-file>`, adding
-  `--query=<expression>` for each question. `tonto alloy <ontology-file>` and
-  `tonto tptp <ontology-file>` print its axioms for Alloy and for a prover.
+  `--query=<expression>` for each question. `tonto prove <ontology-file>` asks
+  about its conjectures, and `tonto alloy <ontology-file>` prints its axioms for Alloy.
 - Run `tonto format <file>` and save its formatted output before handing back
   model changes. Once the write finishes, check the saved workspace again.
   Use `tonto ontologies <workspace-root>` to inspect authored

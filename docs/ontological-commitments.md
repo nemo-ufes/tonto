@@ -30,10 +30,10 @@ loan for bike41. The resulting state is admissible in the original
 fleet and refutes the conjecture. With the invariant in force, the
 same state violates it. [VER-11](design-decisions/verification.md#ver-11-conjectures-belong-to-verification)
 keeps the conjecture out of the ontology. The evaluator preview reports each
-valid state that refutes a conjecture. It proves none. Exported to
-[TPTP or Alloy](logic-exports.md), a conjecture becomes a question for a theorem
-prover, which looks for a proof, or for the Alloy Analyzer, which looks for a
-counterexample.
+valid state that refutes a conjecture. It proves none.
+[`tonto prove`](logic-exports.md#5-proving-a-conjecture) asks a theorem prover whether a
+conjecture follows from the axioms, and the Alloy Analyzer can look for a
+counterexample in the [model exported to it](logic-exports.md#3-alloy).
 
 ## Three different uses of one formula
 

@@ -90,11 +90,13 @@ with an `expect` line, and every later check tests it again.
 An `invariant` says what must hold. A `conjecture` says what you believe to follow
 from the axioms, and constrains nothing. A check reports a state that refutes one.
 It proves none, so never describe a conjecture as proved because the check is
-silent. `tonto alloy <ontology-file>` prints an ontology with its axioms for the
-Alloy Analyzer, which looks for a small counterexample, and
-`tonto tptp <ontology-file>` prints them for a theorem prover. Read what either
-says was not translated before you rely on a result. Ask the user before you add
-an exported file to the workspace.
+silent. `tonto prove <ontology-file>` asks the theorem prover Vampire, and answers
+`proved`, `refuted` or `undecided` for each, or that the axioms contradict each
+other. Report an undecided one as such. If Vampire is not installed, tell the user
+what it is for, and install it only if they agree. To see a counterexample, write a
+state that shows it, or use `tonto alloy <ontology-file>`, which prints the axioms
+for the Alloy Analyzer. Read what it says was not translated before you rely on a
+result. Ask the user before you add an exported file to the workspace.
 
 ### Imports and exports
 

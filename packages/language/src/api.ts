@@ -36,7 +36,7 @@ import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
 import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
 import { standaloneSymbols } from './lsp/standalone-completion.js';
-import { checkStandaloneDocuments, conjecturesIn, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
+import { admitsNothing, checkStandaloneDocuments, conjecturesIn, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
@@ -44,6 +44,9 @@ import { validAxiomName } from './publication/workspace.js';
 import { problemsFor, readSelections, rootOf, selectionFor, type AxiomSelections } from './state/selection.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import type { StateDiagnostic } from './state/syntax.js';
+import type { Cause } from './state/causes.js';
+import { claimsOf, consistencyOf, questionOf, type Claim } from './state/questions.js';
+import { findVampire, prove, ProveError, type Doubt, type Verdict } from './prove.js';
 import { TRANSLATIONS, type TranslationName } from './translations.js';
 import { replaceModelFiles, writeWorkspaceFiles } from './exports.js';
 import type { ExportedFile, WorkspaceFileChange } from './exports.js';
@@ -70,6 +73,47 @@ const KINDS: Record<number, string> = {
 const SEVERITY = ['', 'error', 'warning', 'information', 'hint'] as const;
 
 const validationChannel = channel('tonto.validateFiles');
+
+/** A statement that a proof rests on, and where it is written unless it is a rule of the language. */
+export interface ProofStep { label: string; file?: string; line?: number; column?: number }
+
+export interface ProvedClaim {
+    /** The name of a conjecture, or its formula. */
+    name: string;
+    file: string;
+    line: number;
+    column: number;
+    verdict: Verdict;
+    uses: ProofStep[];
+    /** Why it is undecided. */
+    doubt?: Doubt;
+    /** Whether nothing can satisfy its condition, so that it is true without saying anything. */
+    isIdle?: boolean;
+    milliseconds: number;
+}
+
+export interface ProofReport { ontologies: ProvedOntology[]; diagnostics: Reported[] }
+
+/** What a prover found of the conjectures of one ontology. */
+export interface ProvedOntology {
+    ontology: string;
+    file: string;
+    /** Of contradictory axioms no claim is examined, since everything follows from them. */
+    consistency: 'consistent' | 'contradictory' | 'undecided';
+    contradiction: ProofStep[];
+    claims: ProvedClaim[];
+}
+
+export interface ProveRequest {
+    /** Used in place of the axioms that the ontologies declare. */
+    axioms?: readonly string[];
+    /** Formulas to prove as well. */
+    queries?: readonly string[];
+    /** Only the conjectures with these names. Without any, all of them, or none if there are queries. */
+    conjectures?: readonly string[];
+    /** How long to look at each. */
+    seconds?: number;
+}
 
 export interface SavedValidation {
     diagnostics: Reported[];
@@ -922,6 +966,79 @@ export class TontoSession {
             const sources = states.map(path => URI.file(this.spelled(canonicalPath(path))).toString());
             return this.translated(format, states.length ? sources.map(source => subject(source, readSource(source))) : this.ontologyFiles(this.documents(wanted)), axioms, queries);
         });
+    }
+
+    /**
+     * Asks a theorem prover which conjectures follow from the axioms of some
+     * ontologies. A document of axioms among the files stands for its own
+     * conjectures, with the axioms that are listed beside it.
+     */
+    async prove(paths: readonly string[], request: ProveRequest = {}): Promise<ProofReport> {
+        const program = findVampire(), { seconds = 10 } = request, { posed, diagnostics } = await this.oneAtATime(() => this.questions(paths, request));
+        if (diagnostics.length) return { ontologies: [], diagnostics: sorted(diagnostics) };
+        const ontologies: ProvedOntology[] = [];
+        // A prover needs nothing but the text of its problems, so other requests go on meanwhile.
+        for (const { ontology, file, fileOf, consistency: problem, questions, isConsistent } of posed) {
+            const steps = (uses: readonly Cause[]): ProofStep[] => uses.map(({ label, at }) => ({ label: label!, ...at && { file: fileOf(at.source), line: at.line, column: at.column } }));
+            const { consistency, answers } = await prove(problem, questions, { program, seconds, isConsistent });
+            ontologies.push({
+                ontology, file, consistency: consistency.verdict, contradiction: steps(consistency.uses),
+                claims: questions.flatMap(question => {
+                    const { name, at } = question, answer = answers.get(question);
+                    return answer ? [{ name, file: fileOf(at.source), line: at.line, column: at.column, ...answer, uses: steps(answer.uses) }] : [];
+                })
+            });
+        }
+        return { ontologies, diagnostics: [] };
+    }
+
+    /** What to ask about each ontology, or the errors that make its axioms unreadable. */
+    private async questions(paths: readonly string[], { axioms, queries = [], conjectures }: ProveRequest) {
+        await this.open();
+        const { shared } = this.services, workspace = publicationWorkspace(shared), uriOf = (path: string) => URI.file(this.spelled(canonicalPath(path))).toString();
+        const isAxioms = (path: string) => path.endsWith('.axioms'), models = paths.filter(path => !isAxioms(path)), wanted = new Set(models.length ? this.collect([...models]) : []);
+        await this.syncWorkspace(wanted);
+        const selections = this.selections(), given = axioms?.map(uriOf), diagnostics: Reported[] = [];
+        const fail = (findings: readonly StandaloneFinding[]) => { diagnostics.push(...findings.filter(d => d.severity === 'error').map(d => reportedAs(d, pathOf))); };
+
+        /** An ontology with its axioms, and the only documents whose conjectures are asked about. */
+        const subjects: { root: LangiumDocument; name: string; axioms: readonly string[]; only?: string }[] = [];
+        for (const { root, name } of workspace.selected(models.length ? this.documents(wanted) : []).units) if (root) {
+            const listed = listedAxioms(selections, root.uri.toString(), name);
+            if (!given) fail(listed.problems.map(asError));
+            subjects.push({ root, name, axioms: given ?? listed.axioms });
+        }
+        for (const source of paths.filter(isAxioms).map(uriOf)) {
+            // A document without a header is of the ontology that lists it.
+            const listed = selectionFor(selections, source), name = listed?.ontology ?? standaloneOntology(readSource(source)), root = name === undefined ? undefined : ontologyNamed(workspace, name, source).unit?.root;
+            if (root) subjects.push({ root, name: name!, axioms: given ?? listed?.files ?? [source], only: source });
+            else fail((await checkStandaloneDocuments(shared, [source], selections, readSource)).findings);
+        }
+
+        const theories: { subject: typeof subjects[number]; theory: Theory; isConsistent: boolean }[] = [];
+        for (const subject of subjects) {
+            const { root, name } = subject, texts = subject.axioms.map(source => ({ source, text: readSource(source) }));
+            await shared.workspace.DocumentBuilder.build(workspace.selected([root]).documents, { validation: true });
+            const { theory, findings } = await theoryOf(shared, root, texts, queries);
+            fail(findings);
+            if (theory) theories.push({ subject, theory, isConsistent: await admitsNothing(shared, root, name, texts) });
+        }
+        if (diagnostics.length) return { posed: [], diagnostics };
+
+        const claims = theories.flatMap(({ theory }) => claimsOf(theory)), isNamed = (claim: Claim, name: string) => claim.isNamed && [claim.name, claim.name.slice(claim.name.lastIndexOf('.') + 1)].includes(name);
+        const unknown = conjectures?.find(name => !claims.some(claim => isNamed(claim, name))), known = claims.filter(c => c.isNamed).map(c => c.name);
+        if (unknown !== undefined) throw new ProveError(`No conjecture is named ${unknown}.${known.length ? ` The names are ${known.join(', ')}.` : ''}`);
+        const open = theories[0]?.theory.queries.find(query => !query.holds);
+        if (open) throw new ProveError(`Only what is true or false can be proved, and ${open.text} gives values. Ask about them, as in "some ${open.text}".`);
+        const isAsked = (claim: Claim) => claim.isQuery || (conjectures ? conjectures.some(name => isNamed(claim, name)) : !queries.length);
+        return {
+            diagnostics,
+            posed: theories.map(({ subject: { root, name, only }, theory, isConsistent }) => {
+                const fileOf = (source: string) => pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source);
+                return { ontology: name, file: pathOf(root.uri.toString()), fileOf, isConsistent, consistency: consistencyOf(theory),
+                    questions: claimsOf(theory).filter(claim => isAsked(claim) && (!only || claim.isQuery || fileOf(claim.at.source) === pathOf(only))).map(claim => questionOf(theory, claim)) };
+            })
+        };
     }
 
     private ontologyFiles(documents: LangiumDocument[]): Subject[] {

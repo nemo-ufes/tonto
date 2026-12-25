@@ -182,7 +182,8 @@ state can refute it. The editor and every check above look for that in each stat
 report `conjecture-refuted` at the name of a valid one that does. The quick fix
 adds `expect violation of` with the name of the conjecture. No check proves a conjecture. The
 summary of `tonto check` and the answer of `tonto_validate` say how many there are
-that no prover has checked.
+that no prover has checked. [`tonto prove`](logic-exports.md#5-proving-a-conjecture)
+and `tonto_prove` ask one, if Vampire is installed.
 
 Axioms can also exclude every instance of a type. The editor and `tonto check`
 then report `type-always-empty` at one of them and name the others. They
@@ -269,7 +270,7 @@ Layer...**. The [plain OWL mapping](owl-mapping.md) says how it differs.
 
 ## Agent tools
 
-`packages/language/src/tools.ts` defines twenty-three tools once. The extension
+`packages/language/src/tools.ts` defines twenty-four tools once. The extension
 exposes them as VS Code language-model tools and through its bundled local MCP
 server for Codex and Claude Code. They cover the guide, validation, the
 evaluation of states, rules, patterns, completion, repairs, formatting, AST,

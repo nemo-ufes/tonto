@@ -549,7 +549,11 @@ believe follows from the axioms, as in
 \`conjecture oneBuyer: all p: Product | #p.purchases.buyer <= 1\`, and it constrains
 nothing. A valid state in which it is false refutes it: \`conjecture-refuted\`,
 a warning, says so at each check. Use one to find out whether an invariant is
-needed, and not to impose anything.
+needed, and not to impose anything. That no state refutes it proves nothing.
+\`tonto prove sales.tonto\`, or \`tonto_prove\`, asks the theorem prover Vampire, if it
+is installed. The answer for each conjecture is \`proved\`, with the axioms that the
+proof uses, \`refuted\` or \`undecided\`. If the axioms contradict each other,
+it says so instead, since anything follows from those.
 
 \`type-always-empty\` warns that the axioms leave a type without any possible
 instance, and names those that do. Correct one of them. The check looks at one
@@ -607,7 +611,7 @@ conjecture, it says that this valid state refutes it.
 the Datalog engine Soufflé, and \`tonto datalog monday.state\` one with the facts
 of a state. \`tonto alloy\` writes a model for the Alloy Analyzer, which looks for
 situations that the axioms admit. \`tonto tptp sales.tonto --query=F\` writes
-axioms for a theorem prover, which shows whether F holds in every state. Without
+axioms for a theorem prover other than the one that \`tonto prove\` runs. Without
 a query the prover is asked for the conjectures, and Alloy looks for a
 counterexample to each. For MCP
 these are \`tonto_translate\`. \`tonto gufo\` and \`tonto owl\` read the axioms

@@ -88,7 +88,9 @@ tested while you type, and by every `tonto check`.
 
 Write `conjecture oneBikeEach: #loans <= 1` in the axioms for what you believe
 follows from them. It constrains nothing, and a valid state that makes it false
-gets a warning. The exports to Alloy and TPTP ask about each conjecture.
+gets a warning. `tonto prove` in a terminal, or an agent with `tonto_prove`, asks
+the theorem prover [Vampire](https://vprover.github.io/) whether it follows, if that
+is installed. The exports to Alloy and TPTP ask about each conjecture too.
 
 **Tonto: Export to Datalog...** writes the ontology with its axioms, or a state
 with its facts, as a program for the Datalog engine Soufflé. **Tonto: Export to

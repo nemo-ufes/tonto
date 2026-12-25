@@ -392,3 +392,39 @@ A contradiction between two amounts, or one that involves a second individual, i
 not reported. Reconsider the severity if authors overlook the warning.
 
 [Types without possible instances](../relational-extension.md#101-types-without-possible-instances)
+
+## VER-16 A prover answers proved, refuted or undecided
+
+**Provisional** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms)
+and [VER-14](#ver-14-a-valid-state-refutes-a-conjecture).
+
+**Question.** An author asks whether a conjecture follows from the axioms. A theorem
+prover can say yes, say no, or run out of time, and what it is given does not say
+everything that is known of dates, of amounts and of paths of any length. What may a tool
+report?
+
+**Decision.** Settle first whether the axioms contradict each other. If they do,
+report that with the axioms involved, and examine no conjecture. Otherwise report each
+one as
+
+- `proved`, with the axioms and declarations that the proof uses, and with a remark if
+  nothing can satisfy its condition,
+- `refuted`, if the axioms admit a finite situation in which it is false,
+- `undecided`, with the reason, in every other case. That includes a situation that
+  may be none, because it relies on a path that never arrives or on a day that does not exist.
+
+The commands name no prover in their options or answers.
+
+**Reason.** The two answers are claims about every state, and an author changes axioms
+because of them. A proof from part of what is known is still a proof. A
+situation that satisfies part of it can violate the rest. A contradiction proves
+everything, so a proof is worth nothing until it is excluded. A state is finite, so a
+situation that needs infinitely many things is no counterexample.
+
+**Consequence.** A conjecture that is plainly wrong can stay undecided, as where the
+axioms calculate. The answer names the reason, and a state that shows the
+counterexample settles it. Another prover, or a search made for tonto, can replace
+the present one without a change to what the answers mean. Reconsider
+the first part of the decision if excluding a contradiction takes most of the time.
+
+[Proving a conjecture](../logic-exports.md#5-proving-a-conjecture) · [Conjectures](../relational-extension.md#2102-conjectures)

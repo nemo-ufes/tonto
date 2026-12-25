@@ -25,7 +25,9 @@ stdout. The editor has the same exports as commands, on an ontology or on a
 state, and agents have `tonto_translate`. All of them follow the
 [rules for every export](ontology-publication.md#11-exports-and-publication).
 
-To check a state, `tonto evaluate` needs no other tool. An export is for
+To check a state, `tonto evaluate` needs no other tool. To find out whether the
+conjectures of an ontology hold in every state, [`tonto prove`](#5-proving-a-conjecture)
+runs a prover and reads its answer. An export is for
 running the axioms on data that lives elsewhere, for searching for states or
 proofs, and for comparing the evaluator with an independent engine.
 
@@ -206,6 +208,9 @@ goal by hand:
 tff(goal, conjecture, ! [X: thing]: (customer(X) => person(X))).
 ```
 
+[`tonto prove`](#5-proving-a-conjecture) asks about each conjecture by itself and reads the
+answers.
+
 Without a goal a prover looks for a contradiction, so leave the last line out to
 ask for one. From axioms that contradict each other every conjecture follows. `Unsatisfiable` means
 that no state satisfies the axioms. To find out whether there can be a customer,
@@ -258,7 +263,63 @@ counterexample can have a path that never arrives, and
 
 As in the other formats, the values of an `ordered` attribute are a set.
 
-## 5. Tests
+## 5. Proving a conjecture
+
+```sh
+tonto prove shop.tonto
+tonto prove shop.tonto --conjecture=onePurchase
+tonto prove shop.tonto --query='all p: Purchase | Customer(p.buyer)'
+```
+
+`tonto prove`, and `tonto_prove` for agents, give the TPTP problem of an ontology to
+[Vampire](https://vprover.github.io/), and say what follows from its axioms:
+
+```text
+The axioms of shop are consistent.
+rules.axioms:4:1  proved  grown
+    From the invariant adult (line 3).
+rules.axioms:5:1  refuted  onePurchase
+    The axioms admit a situation in which it is false.
+1 proved, 1 refuted
+```
+
+Vampire is a separate program, which `brew install vampire` installs. The
+command looks for `vampire` on the path. The environment variable `VAMPIRE`
+can name another file. The exit status is 0 if the axioms are consistent and
+everything asked about is proved, 1 if not, and 2 if the question could not be asked,
+as without Vampire. `--time` gives the seconds for each question, 10 if absent, and
+`--json` the whole answer.
+
+**The axioms come first.** Anything follows from axioms that contradict each
+other. The command therefore looks for a state that satisfies them, or a proof
+that there is none. A contradiction is reported with the axioms that it takes, and no
+conjecture is examined. If neither is found, the answer says that a proof
+may mean nothing.
+
+**Proved** means that the conjecture holds in every state, whatever its size. The
+answer names the axioms and declarations that the proof uses. Another proof may use
+others. A conjecture such as `all p: Person | p.age > 3 and p.age < 2
+implies …` also holds, since nobody satisfies its condition. The answer then adds that
+it says nothing.
+
+**Refuted** means that the axioms admit a finite situation in which the
+conjecture is false. Vampire looks for one at the same time as for a proof. To
+see it, write a state that shows it, or use [Alloy](#3-alloy).
+
+**Undecided** is everything else, with the reason:
+
+| Reason | What it means |
+|---|---|
+| No answer in the time given | More time may settle it. |
+| The axioms calculate | The search for a situation knows the order of numbers and no arithmetic. It leaves out a total such as `total = price * 2` if nothing else mentions the attribute. Any other calculation keeps it from starting, and only a proof is possible. |
+| No finite counterexample | Only a situation with infinitely many things could be one. |
+| Paths of any length | The counterexample can have a [path that never arrives](#4-tptp). |
+| Days and times | The search knows the order of the dates in the axioms and not how many days lie between them. Between two that are close it can place a day that does not exist. |
+
+The last two matter only where a counterexample was found. A proof about paths, dates or numbers
+counts.
+
+## 6. Tests
 
 `test/translations.fixture.ts` holds states that together use every form of
 the resolved formulas and break every rule that an export carries over. For
@@ -267,3 +328,7 @@ each of them, an export has to find the violations and answers that
 that is not installed. For Alloy, set `ALLOY_JAR` to the JAR of its
 distribution, or install the application in the usual place on macOS. For TPTP,
 `VAMPIRE` and `EPROVER` name the provers if they are not on the `PATH`.
+
+`test/prove-worlds.test.ts` compares `tonto prove` with an enumeration. It writes
+random axioms and conjectures, and works out by itself in which worlds of one or two things
+they hold. A conjecture that is false in one of those has to be refuted.

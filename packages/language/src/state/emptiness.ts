@@ -1,30 +1,9 @@
+import { causeOf, ONE_SORTAL, type Cause } from './causes.js';
 import { enumerate, type Notify } from './notices.js';
 import { and, iff, implies, not, read, substitute, type Formula, type Variable } from './logic.js';
 import { Propositions } from './propositions.js';
 import type { Axiom, Rule, Theory } from './theory.js';
 import type { Location } from './syntax.js';
-
-/** What a finding says of one of the statements that it rests on. Whoever knows the taxonomy needs none about specialization. */
-interface Cause { at?: Location; label?: string; isDefinitionOf?: string; form?: 'definition' | 'invariant' | 'constraint' }
-
-const isConstraint = (name: string) => /^(unique|disjoint|acyclic) /.test(name);
-
-function causeOf(part: Axiom | Rule): Cause {
-    const { at } = part;
-    if (!('code' in part)) return { at, form: 'definition', label: `the definition of ${String(part.head)}`, isDefinitionOf: String(part.head) };
-    const { code, name } = part;
-    switch (code) {
-        case 'specialization': case 'nature': return {};
-        case 'invariant-violated': return isConstraint(name) ? { at, form: 'constraint', label: `the constraint "${name}"` }
-            : { at, form: 'invariant', label: name.startsWith('Invariant "') ? 'the i' + name.slice(1) : `the invariant ${name}` };
-        case 'membership-contradicts-definition': return { at, form: 'definition', label: `the definition of ${name}`, isDefinitionOf: name };
-        case 'disjointness-violated': return { at, label: `the disjoint set ${name}` };
-        case 'coverage-violated': return { at, label: `the complete set ${name}` };
-        case 'multiplicity-violated': return { at, label: `the multiplicity ${name.slice(name.lastIndexOf(' ') + 1)} of ${name.slice(0, name.lastIndexOf(' '))}` };
-        case 'incompatible-classifications': return { at, label: `the nature of ${name}` };
-        default: return { at, label: `what is declared of ${name}` };
-    }
-}
 
 /**
  * Looks for types that the axioms leave without any possible instance
@@ -50,7 +29,7 @@ export class Emptiness {
         }
         for (const axiom of [...typing, ...checks]) this.read(axiom);
         const pairs = kinds.flatMap((a, i) => kinds.slice(i + 1).map(b => not(and(this.is(a), this.is(b)))));
-        this.causes[this.known.state(and(...pairs))] = { label: 'the rule that nothing has two ultimate sortals' };
+        this.causes[this.known.state(and(...pairs))] = ONE_SORTAL;
         this.search();
         this.report();
     }

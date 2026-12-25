@@ -40,6 +40,17 @@ cat draft.tonto | tonto check - --json --workspace=.
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
 | `--json` | The errors, warnings and results as JSON. |
 
+## Proving conjectures
+
+| Command | What it does |
+| --- | --- |
+| `tonto prove <ontology.tonto>` | Whether each conjecture of its axioms holds in every state: `proved`, `refuted` or `undecided`. Needs the theorem prover [Vampire](https://vprover.github.io/). Exit status 0 only if everything is proved. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture). |
+| `--conjecture=<name>` | Ask only about this one. Repeat it for more. |
+| `--query=<formula>` | Ask about this formula instead. Repeat it for more. |
+| `--time=<seconds>` | How long to try each. 10 if absent. |
+| `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
+| `--json` | The answers as JSON, each with the axioms that its proof uses. |
+
 ## Exporting the axioms
 
 | Command | What it does |

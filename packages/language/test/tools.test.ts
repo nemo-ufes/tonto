@@ -42,8 +42,9 @@ describe('the tools agents call, defined once for every host', () => {
         // Raised from 12,000 for tonto_owl, the plain OWL export, whose input
         // is tonto_gufo's: its description says only how it differs. Again
         // from 13,500 for tonto_evaluate, a question no other tool answers, and
-        // from 14,300 for tonto_translate, which is one tool for every language.
-        expect(declared.length).toBeLessThan(16_000);
+        // from 14,300 for tonto_translate, which is one tool for every language,
+        // and from 16,000 for tonto_prove, which says what holds in every state.
+        expect(declared.length).toBeLessThan(17_000);
     });
 
     test('are the ones that the documents count and list', () => {
@@ -247,7 +248,7 @@ describe('the tools agents call, defined once for every host', () => {
         const axioms = 'axioms rules of shop\nconjecture: some Person.instances\ncontext Person { conjecture named: some self }';
         writeFileSync(join(workspace, 'shop.tonto'), 'ontology shop axioms rules\nkind Person');
         writeFileSync(join(workspace, 'rules.axioms'), axioms);
-        const count = '2 conjectures, not checked by a prover. tonto_translate exports them to one.';
+        const count = '2 conjectures, not checked by a prover. tonto_prove asks one.';
         expect(await runTool('tonto_validate', { paths: ['.'] }, host)).toMatchObject({ text: expect.stringMatching(count), data: { unprovedConjectures: 2 } });
         expect(await runTool('tonto_validate', { source: axioms }, host)).toMatchObject({ text: expect.stringMatching(count), data: { unprovedConjectures: 2 } });
         expect((await runTool('tonto_validate', { paths: ['shop.tonto'] }, hostFor(workspace))).data).toMatchObject({ unprovedConjectures: 2 });

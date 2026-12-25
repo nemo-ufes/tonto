@@ -1,4 +1,4 @@
-import type { Reported, TontoSession } from './api.js';
+import type { ProofReport, Reported, TontoSession } from './api.js';
 import { explainText } from './cli/index.js';
 import { guide } from './cli/guide.js';
 import { catalog as patternCatalog, missingPattern } from './cli/patterns.js';
@@ -9,6 +9,8 @@ import { conjecturesIn, standaloneFormat, unprovedText } from './standalone-chec
 import { writeBeside, writeInto } from './exports.js';
 import type { ExportedFile, WrittenFile } from './exports.js';
 import type { ExportAlignment } from './gufo.js';
+import { renderProofs } from './proof-report.js';
+import { ProveError } from './prove.js';
 import { isTranslation, TRANSLATIONS } from './translations.js';
 
 /**
@@ -115,6 +117,9 @@ export function renderDiagnostics(diagnostics: readonly Reported[], host?: Pick<
         return `${where}${diagnostic.line}:${diagnostic.column}  ${diagnostic.severity}  ${diagnostic.code}\n    ${diagnostic.message}${fixes}`;
     }).join('\n');
 }
+
+/** The longest that one conjecture may take. A host gives up on a call that it hears nothing of. */
+const LONGEST = 60;
 
 /** What an export gives as data. The text of a file that was written is on disk, and would only fill the context of whoever reads this. */
 function exported(files: readonly ExportedFile[], written: readonly WrittenFile[]): Record<string, unknown> {
@@ -246,7 +251,7 @@ export const TOOLS: readonly ToolDefinition[] = [
             const collisions = await session.heldSavedCollisions();
             const heldWarnings = heldCollisionWarning(collisions, host);
             return {
-                text: [renderDiagnostics(diagnostics, host), unprovedConjectures && `${unprovedText(unprovedConjectures)}. tonto_translate exports them to one.`, heldWarnings].filter(Boolean).join('\n\n'),
+                text: [renderDiagnostics(diagnostics, host), unprovedConjectures && `${unprovedText(unprovedConjectures)}. tonto_prove asks one.`, heldWarnings].filter(Boolean).join('\n\n'),
                 data: { diagnostics, checked: checked.map(one => ({ ...one, file: host.display(one.file) })), unprovedConjectures, heldSavedCollisions: collisions }
             };
         }
@@ -679,6 +684,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     },
     exportTool('gufo'),
     exportTool('plain-owl'),
+    proveTool(),
     translateTool(),
     {
         name: 'tonto_fetch',
@@ -744,6 +750,44 @@ export function vscodeToolContributions(capabilities: ToolCapabilities): Array<R
         modelDescription: tool.description(capabilities),
         inputSchema: tool.input
     }));
+}
+
+function proveTool(): ToolDefinition {
+    return {
+        name: 'tonto_prove',
+        title: 'Prove conjectures',
+        progress: 'Asking the theorem prover…',
+        description: host => 'Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. '
+            + 'Checks first that the axioms do not contradict each other. Then reports each as proved, with the axioms and declarations that the proof uses, as refuted, or as undecided. '
+            + 'Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state.'
+            + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
+        input: {
+            type: 'object',
+            properties: {
+                paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto files, or .axioms files for their own conjectures, relative to the workspace.' },
+                conjectures: { type: 'array', items: { type: 'string' }, description: 'Only the conjectures with these names.' },
+                queries: { type: 'array', items: { type: 'string' }, description: 'Formulas to prove instead, e.g. all p: Purchase | Customer(p.buyer).' },
+                seconds: { type: 'integer', minimum: 1, description: `How long to try each, up to ${LONGEST}. 10 unless given.` }
+            }
+        },
+        run: async (input, host) => {
+            const paths = strings(input, 'paths'), seconds = integer(input, 'seconds') ?? 10;
+            if (seconds < 1 || seconds > LONGEST) throw new ToolError(`Give seconds as a whole number from 1 to ${LONGEST}.`);
+            if (!paths?.length && !host.filesByDefault) throw new ToolError('Give the paths of .tonto or .axioms files, or "." for the workspace.');
+            const files = host.files(paths?.length ? paths : undefined), state = files.find(file => file.endsWith('.state'));
+            if (state !== undefined) throw new ToolError(`A state is evaluated and not proved. Use tonto_evaluate for ${host.display(state)}.`);
+            let report: ProofReport;
+            try {
+                report = await host.session(files).prove(files, { conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), seconds });
+            } catch (error) {
+                if (error instanceof ProveError) throw new ToolError(error.message);
+                throw error;
+            }
+            if (report.diagnostics.length) return { isError: true, text: `Nothing was proved.\n\n${renderDiagnostics(report.diagnostics, host)}`, data: { ...report } };
+            if (!report.ontologies.length) throw new ToolError('No ontology was found at the requested paths.');
+            return { text: renderProofs(report, file => host.display(file), seconds), data: { ...report } };
+        }
+    };
 }
 
 /** The exports to languages of logic, which differ for a caller only in the language. */

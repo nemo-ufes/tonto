@@ -39,6 +39,8 @@ export interface Axiom {
     readonly domain: Formula;
     readonly condition: Formula;
     readonly at: Location;
+    /** The type at an end without a name, if it is the multiplicity of that end. */
+    readonly end?: string;
 }
 
 /** A question, as the condition for a value to be in its answer. One that is true or false has itself as `holds`. */
@@ -220,9 +222,9 @@ export class TheoryBuilder {
             condition: this.resolver.member(read(v), def.body, this.within(slot.owner, x, def.helpers), slot.kind), at: def.at });
     }
 
-    private axiom(to: Axiom[], code: string, name: string, at: Location, variables: Variable[], domain: Formula, condition: Formula): void {
+    private axiom(to: Axiom[], code: string, name: string, at: Location, variables: Variable[], domain: Formula, condition: Formula, end?: string): void {
         const isTrivial = condition.op === 'and' && !condition.args.length;
-        if (!isTrivial) to.push({ code, name, variables, domain, condition, at });
+        if (!isTrivial) to.push({ code, name, variables, domain, condition, at, ...end && { end } });
     }
 
     private specializations(): void {
@@ -300,7 +302,7 @@ export class TheoryBuilder {
             const count: Term = { op: 'count', variable: value, body: has }, { upper } = bounds, lower = !isCounted && bounds.lower === 1 ? 0 : bounds.lower;
             const least = lower === 1 ? some(value, has) : lower ? compare('>=', count, number(lower)) : TRUE;
             const condition = and(least, upper === Infinity ? TRUE : upper ? compare('<=', count, number(upper)) : not(some(value, has))), other = this.variable(slot.target);
-            this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], isCounted ? this.is(x, slot.owner) : some(other, link(slot, read(x), read(other))), condition);
+            this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], isCounted ? this.is(x, slot.owner) : some(other, link(slot, read(x), read(other))), condition, slot.name ? undefined : slot.target);
         }
         const between = (code: string, name: string, startOf: (relation: Relation) => 'source' | 'target' | undefined) => {
             const slots = new Set([...schema.orientations].flatMap(([relation, slot]) => {

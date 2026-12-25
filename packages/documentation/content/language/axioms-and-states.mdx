@@ -287,10 +287,37 @@ Now decide. If two loans are fine, the conjecture was wrong: correct or remove i
 they are not, write `invariant` in place of `conjecture`. To keep the state as
 the known counterexample, add `expect violation of oneLoanEach` to it.
 
-No state refutes `oneBorrowerPerBook`, which is no proof. To get one, take the
-axioms [to another tool](#take-the-axioms-to-another-tool).
+### Prove a conjecture
 
-One mistake is reported without any state. If the axioms exclude every instance of a
+No state refutes `oneBorrowerPerBook`, which is no proof. A theorem prover can find
+one, for any number of books and people. Install
+[Vampire](https://vprover.github.io/), for example with `brew install vampire`, and
+ask about the conjectures of the ontology:
+
+```sh
+tonto prove library.tonto
+```
+
+```text
+The axioms of library are consistent.
+lending.axioms:15:5  refuted  Borrower.oneLoanEach
+    The axioms admit a situation in which it is false.
+lending.axioms:18:1  proved  oneBorrowerPerBook
+    From the definition of Borrower.books (library.tonto:25) and the multiplicity [0..1] at the Borrower end of borrows (library.tonto:25).
+1 proved, 1 refuted
+```
+
+The first line matters. From axioms that contradict each other everything
+follows, so `tonto prove` looks for a contradiction first and reports the axioms that
+it takes. A conjecture that is neither proved nor refuted in ten seconds is
+`undecided`, with the reason. `--time=60` gives it longer.
+
+To ask about something in passing, add
+`--query='all l: Loan | Borrower(l.borrower)'`. Agents use `tonto_prove`.
+
+### A type that nothing can be
+
+One mistake is reported without a state or a prover. If the axioms exclude every instance of a
 type, `type-always-empty` names the type and the axioms that do so.
 
 ## Expressions
@@ -334,9 +361,11 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 | `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, definitions that contradict the declarations, and valid states that refute a conjecture |
 | The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
+| `tonto prove`, `tonto_prove`, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, and whether each conjecture follows |
 
 A state shows that the axioms allow a situation or exclude it. It proves
-nothing about the situations that you did not write.
+nothing about the situations that you did not write. A proof covers them all, and says
+nothing about whether the axioms are what you meant.
 
 ## Take the axioms to another tool
 
@@ -362,19 +391,18 @@ admit. If it is one that you meant to exclude, an axiom is missing. The command
 none, the axioms may be too strict. `check oneLoanEach_follows` looks for a
 counterexample to that conjecture.
 
-A theorem prover answers the opposite question: does something hold in every
-state that the axioms admit? `tonto tptp` writes them in
-[TPTP](https://tptp.org/), which provers such as
-[Vampire](https://vprover.github.io/) read, with your query as the conjecture:
+`tonto tptp` writes the axioms in [TPTP](https://tptp.org/), which theorem provers
+read, with your query as the question. `tonto prove` does this for you with
+Vampire. Use the file for another prover, or to add axioms of your own:
 
 ```sh
 tonto tptp library.tonto --query='all l: Loan | Borrower(l.borrower)' > question.p
-vampire --mode casc question.p
+eprover --auto -s question.p
 ```
 
-`Theorem` as an answer is a proof, for any number of loans and people. Without a
-query, the question is whether all of your conjectures follow, and replacing the
-last line of the file asks about one of them.
+`Theorem` as an answer is a proof. Without a query, the question is whether all of
+your conjectures follow, and replacing the last line of the file asks about one of
+them.
 
 In the editor, run **Tonto: Export to Datalog...**, **Tonto: Export to
 Alloy...** or **Tonto: Export to TPTP...** on the ontology or on the state. An

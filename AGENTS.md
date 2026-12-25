@@ -217,6 +217,16 @@ state that satisfies the axioms and makes it false, and reports
 `conjecture-refuted`. None proves it, so the summary says how many conjectures
 no prover has checked.
 
+    npx tonto prove sales.tonto                  # its conjectures, one by one
+    npx tonto prove sales.tonto --query='all p: Purchase | Customer(p.buyer)'
+
+This asks the theorem prover Vampire, a separate program (`brew install
+vampire`). It first establishes that the axioms do not contradict each other,
+since anything follows from those that do. Then each conjecture is `proved`,
+with the axioms that the proof uses, `refuted`, or `undecided`, with the reason. An
+undecided one is neither: say so, and do not take it for proved
+(docs/logic-exports.md, section 5).
+
 A type that the axioms leave without any possible instance is reported as
 `type-always-empty`, with the axioms and declarations that exclude them. The
 check looks at one individual at a time, so its silence proves nothing.
@@ -225,7 +235,7 @@ check looks at one individual at a time, so its silence proves nothing.
 Soufflé program, `sales.dl`, and `tonto datalog monday.state` one that has the
 facts of a state. `tonto alloy` writes a model for the Alloy Analyzer, which
 looks for situations that the axioms admit, and `tonto tptp` axioms for a
-theorem prover, which shows that something holds in every state. Both ask about
+theorem prover other than the one that `tonto prove` runs. Both ask about
 each `conjecture`. What has no
 counterpart there is reported as withheld (docs/logic-exports.md). `tonto gufo`
 and `tonto owl` read the axioms too: a definition becomes an
@@ -290,7 +300,7 @@ place.
 
 `packages/mcp` exposes the same things as tools. They are defined once, in
 `packages/language/src/tools.ts`, and VS Code's language-model tools are the
-same twenty-three. Start it with a workspace
+same twenty-four. Start it with a workspace
 directory if the model has `import`s:
 
     npx tonto-mcp /path/to/models
@@ -322,6 +332,7 @@ protocol at all.
 | `tonto_ast` | the parsed model as JSON, `///` documentation included |
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
 | `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
+| `tonto_prove` | whether each conjecture of an ontology, or a formula, holds in every state that the axioms admit; needs Vampire |
 | `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog, Alloy, TPTP |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |
 | `tonto_new` | start a one-file ontology, or add a package to one with its bundle entry |

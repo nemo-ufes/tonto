@@ -114,8 +114,9 @@ describe('what starting a workspace writes', () => {
         const editor = readFileSync(new URL('../../extension/templates/agent-instructions.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
         const cli = cliInstructions().replace(/\s+/g, ' ');
         for (const text of [editor, cli]) expect(text).toContain('It proves none, so never describe a conjecture as proved');
+        expect(editor).toContain('`tonto_prove` asks the theorem prover Vampire');
         expect(editor).toContain('`tonto_translate` exports');
-        for (const text of [editor, cli]) for (const command of ['tonto evaluate <ontology-file>', 'tonto alloy <ontology-file>', 'tonto tptp <ontology-file>']) expect(text).toContain(command);
+        for (const text of [editor, cli]) for (const command of ['tonto evaluate <ontology-file>', 'tonto prove <ontology-file>', 'tonto alloy <ontology-file>']) expect(text).toContain(command);
     });
 });
 

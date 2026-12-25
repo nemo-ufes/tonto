@@ -117,20 +117,27 @@ export async function translateStandalone(shared: LangiumSharedServices, format:
     }
 }
 
-/** The axioms of an ontology whose documents have been built. */
-export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocument, axioms: readonly AxiomDocument[]): Promise<{ theory?: Theory; findings: StandaloneFinding[] }> {
-    const ontology = root.uri.toString(), text = root.textDocument.getText(), texts = new Map([[ontology, text], ...axioms.map(({ source, text }) => [source, text] as const)]);
+/** The axioms of an ontology whose documents have been built, with questions about it. */
+export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocument, axioms: readonly AxiomDocument[], queries: readonly string[] = []): Promise<{ theory?: Theory; findings: StandaloneFinding[] }> {
+    const ontology = root.uri.toString(), text = root.textDocument.getText(), texts = new Map([[ontology, text], ...axioms.map(({ source, text }) => [source, text] as const),
+        ...queries.map((query, i) => [`query ${i + 1}`, query] as const)]);
     const located = (d: StateDiagnostic): StandaloneFinding => {
         const source = d.source === 'ontology' ? ontology : d.source;
         return { ...d, source, severity: 'error', ...endOf(d, texts.get(source)) };
     };
     try {
-        const { found, theory } = await resolveAxioms({ ontology: text, ontologyPath: root.uri.fsPath, axioms: [...axioms] }, linkedVocabulary(publicationWorkspace(shared), root));
+        const { found, theory } = await resolveAxioms({ ontology: text, ontologyPath: root.uri.fsPath, axioms: [...axioms], queries }, linkedVocabulary(publicationWorkspace(shared), root));
         return { theory, findings: found.diagnostics.map(located) };
     } catch (error) {
         if (!(error instanceof StateError)) throw error;
         return { findings: [located(error.diagnostic)] };
     }
+}
+
+/** Whether the axioms hold where there is nothing but the individuals that they name. If so, they do not contradict each other. */
+export async function admitsNothing(shared: LangiumSharedServices, root: LangiumDocument, name: string, axioms: AxiomDocument[]): Promise<boolean> {
+    const source = root.uri.toString().replace(/[^/]*$/, 'Nothing.state');
+    return !(await evaluateStandaloneState(shared, { source, text: `state Nothing of ${name} {}` }, axioms, [])).findings.some(d => d.severity === 'error');
 }
 
 async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>): Promise<StandaloneAnswer> {

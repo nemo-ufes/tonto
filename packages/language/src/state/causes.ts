@@ -1,0 +1,34 @@
+import type { Axiom, Rule } from './theory.js';
+import type { Location } from './syntax.js';
+
+/** A statement that a conclusion rests on, as a message names it. Whoever knows the taxonomy needs no label for a specialization. */
+export interface Cause { at?: Location; label?: string; isDefinitionOf?: string; form?: 'definition' | 'invariant' | 'constraint' }
+
+export const ONE_SORTAL: Cause = { label: 'the rule that nothing has two ultimate sortals' };
+export const ONE_NATURE: Cause = { label: 'the rule that nothing has two natures' };
+
+const isConstraint = (name: string) => /^(unique|disjoint|acyclic) /.test(name);
+
+export function causeOf(part: Axiom | Rule): Cause {
+    const { at } = part;
+    if (!('code' in part)) {
+        const name = typeof part.head === 'string' ? part.head : `${part.head.owner}.${part.head.name ?? part.head.relation?.name ?? part.head.target}`;
+        return { at, form: 'definition', label: `the definition of ${name}`, isDefinitionOf: name };
+    }
+    const { code, name, end } = part;
+    switch (code) {
+        case 'specialization': case 'nature': case 'endpoint': return {};
+        case 'invariant-violated': return isConstraint(name) ? { at, form: 'constraint', label: `the constraint "${name}"` }
+            : { at, form: 'invariant', label: name.startsWith('Invariant "') ? 'the i' + name.slice(1) : `the invariant ${name}` };
+        case 'membership-contradicts-definition': return { at, form: 'definition', label: `the definition of ${name}`, isDefinitionOf: name };
+        case 'disjointness-violated': return { at, label: `the disjoint set ${name}` };
+        case 'coverage-violated': return { at, label: `the complete set ${name}` };
+        case 'multiplicity-violated': return { at, label: `the multiplicity ${name.slice(name.lastIndexOf(' ') + 1)} ${end ? `at the ${end} end ` : ''}of ${name.slice(0, name.lastIndexOf(' '))}` };
+        case 'incompatible-classifications': return { at, label: `the nature of ${name}` };
+        case 'subsets-violated': return { at, label: `the inclusion of ${name}` };
+        case 'redefinition-violated': return { at, label: `the redefinition ${name}` };
+        case 'definition-exceeds-ground': return { at, label: `the ground of ${name}` };
+        case 'parthood-cycle': case 'constitution-cycle': return { label: `the rule that ${name}` };
+        default: return { at, label: `what is declared of ${name}` };
+    }
+}
