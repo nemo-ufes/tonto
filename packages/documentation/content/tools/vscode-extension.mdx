@@ -14,7 +14,7 @@ needs no Node.js installation. See [Installation](/installation/).
 | --- | --- |
 | Problems and quick fixes | Diagnostics with stable codes, and concrete repairs. Where a rule leaves a choice, each reading is offered and none is applied for you. |
 | Completion | Narrowed to what is admissible at the cursor: stereotypes, `of` natures, supertypes, relation ends, the classes a parthood end admits, documentation tags, and declaration snippets. |
-| Hover | A declaration's stereotype, effective natures, inheritance, ultimate sortal, members, relation ends, implicit `[1]` bounds, and its `///` documentation. |
+| Hover | A declaration's stereotype, effective natures, inheritance, ultimate sortal, members, relation ends, implicit `[1]` bounds, its `///` documentation, and the axioms that define or constrain it. |
 | Navigation | Go to definition, find references, rename across files, document and workspace symbols, folding. |
 | Highlighting | Semantic tokens for stereotypes, types, attributes, relations, end names, natures and multiplicities. |
 | Formatting | Canonical layout that keeps blank lines used for grouping and never changes the model. |
@@ -53,6 +53,12 @@ files beside the ontology file. A quick fix can correct a spelling, create
 a missing file or remove a duplicate. Renaming a file in the VS Code
 Explorer updates the list when the new file stays beside the ontology
 file and its stem is a valid, unused name.
+
+Hover on a declaration of the ontology also shows what its listed axioms say
+about it, with links: the definition of a type and its invariants, how an
+attribute is computed, and what is said of either end of an association. The
+axioms of imported ontologies count too. An axiom file that no header lists is
+a draft and is left out.
 
 ## Commands
 

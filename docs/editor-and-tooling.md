@@ -12,7 +12,7 @@ installing the VSIX does not need a separate Node.js installation. See
 | Problems | Reports syntax and ontology diagnostics with stable codes and source positions. Optional anti-pattern diagnostics are advisory. |
 | Quick Fix | Offers concrete edits: correcting keywords or references, repairing cardinalities, imports, natures, and specializations, or choosing among alternative modeling repairs. |
 | Completion | Narrows stereotypes, `of` natures, supertypes, relation ends, and references to what is admissible at the cursor. It also proposes declaration snippets and documentation tags. |
-| Hover | Explains a declaration's stereotype, effective natures, inheritance, ultimate sortal, members, relation ends, and implicit `[1]` bounds. It includes `///` documentation. |
+| Hover | Explains a declaration's stereotype, effective natures, inheritance, ultimate sortal, members, relation ends, and implicit `[1]` bounds. It includes `///` documentation, and the [axioms](#standalone-axioms-and-states-preview) that define or constrain the declaration. |
 | Navigation | Supports definitions, references, rename, document and workspace symbols, and folding across files. |
 | Highlighting | Distinguishes stereotypes, types, attributes, relations, end names, natures, and cardinalities using semantic tokens. |
 | Formatting | Normalizes spacing and indentation while preserving blank lines used for grouping; it does not change the parsed model. |
@@ -116,6 +116,12 @@ are checked together, including duplicate definitions. An
 [individual declared in one](relational-extension.md#252-documents-of-axioms)
 is offered by completion in the others and in the states. Each file keeps
 its own `let` bindings.
+In `fleet.tonto`, hover on `serial` now also shows `unique serial`, with a
+link to its line. A type has the axiom that defines it and links to its
+invariants, and an association what is said of either end. Unsaved changes
+count. The axioms are those that the ontology lists and those that its
+imports bring along. They are left out while the ontology has an error.
+
 A file that is not listed is checked on its own, and needs a header. In a
 listed file the header is optional. If present, it must name the ontology
 that the file is listed for. The ontology name must identify one authored

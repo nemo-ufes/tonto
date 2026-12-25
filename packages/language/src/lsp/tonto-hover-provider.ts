@@ -5,7 +5,7 @@ import { AstUtils, CstUtils } from 'langium';
 import type { DocumentationProvider } from 'langium';
 import { AstNodeHoverProvider } from 'langium/lsp';
 import type { LangiumServices } from 'langium/lsp';
-import type { Hover, HoverParams } from 'vscode-languageserver';
+import type { Hover, HoverParams, MarkupContent } from 'vscode-languageserver';
 import type {
     Attribute, ClassDeclaration, Datatype, Enumeration,
     GeneralizationSet, Ontology, Package, Relation, RelationEndMetaAttributes
@@ -45,6 +45,13 @@ const DEFAULT_CARDINALITY = '[1]';
  */
 export class TontoHoverProvider extends AstNodeHoverProvider {
 
+    /**
+     * What axioms say about declarations that a document shows. Reading them
+     * takes a file system, which not every host of these services has, so the
+     * language server supplies this.
+     */
+    axiomsAbout?: (document: LangiumDocument, nodes: readonly AstNode[]) => Promise<string[]>;
+
     private readonly publication;
     private readonly documentation: DocumentationProvider;
     private readonly reverse: ReverseLookup;
@@ -79,14 +86,15 @@ export class TontoHoverProvider extends AstNodeHoverProvider {
         const companion = companionInfo(this.publication, document, params.position);
         if (companion) return { range: companion.range, contents: { kind: 'plaintext', value: companion.summary } };
         const standard = await super.getHoverContent(document, params);
-        if (standard) {
-            return standard;
-        }
         const root = document.parseResult.value.$cstNode;
         if (!root) {
-            return undefined;
+            return standard;
         }
         const offset = document.textDocument.offsetAt(params.position);
+        if (standard) {
+            const name = CstUtils.findDeclarationNodeAtOffset(root, offset, this.grammarConfig.nameRegexp);
+            return this.withAxioms(standard, document, name ? this.references.findDeclarations(name) : []);
+        }
         const member = ownerAt(document, offset);
         if (member) {
             const ontology = ontologiesNamed(member.owner!, this.documents.all)[0];
@@ -97,7 +105,14 @@ export class TontoHoverProvider extends AstNodeHoverProvider {
         const leaf = CstUtils.findLeafNodeAtOffset(root, offset);
         const relation = leaf && AstUtils.getContainerOfType(leaf.astNode, isRelation);
         const content = relation && await this.getAstNodeHoverContent(relation);
-        return content ? { contents: { kind: 'markdown', value: content } } : undefined;
+        return content ? this.withAxioms({ contents: { kind: 'markdown', value: content } }, document, [relation]) : undefined;
+    }
+
+    /** The axioms come after the declaration that they are about, of which the card says what it is. */
+    private async withAxioms(hover: Hover, document: LangiumDocument, nodes: readonly AstNode[]): Promise<Hover> {
+        const axioms = nodes.length ? await this.axiomsAbout?.(document, nodes) : undefined;
+        if (!axioms?.length) return hover;
+        return { ...hover, contents: { kind: 'markdown', value: [(hover.contents as MarkupContent).value, ...axioms].join('\n\n') } };
     }
 
     protected override getAstNodeHoverContent(node: AstNode): MaybePromise<string | undefined> {

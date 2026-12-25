@@ -7,17 +7,16 @@ import type { AxiomDocument } from '../state/evaluate.js';
 import type { Inferred, Insight } from '../state/insight.js';
 import type { Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
-import { statements, type Statement } from '../state/recovery.js';
+import { statements } from '../state/recovery.js';
 import { getEndCardinality } from '../utils/relations.js';
 import { formatBounds } from '../validation/cardinality-checks.js';
 import { writeMultiplicity } from '../validation/derivation-checks.js';
 import { Declarations, isStructural, key, kindOf, nameAt, namesakes, readings, saved, tokenAt, type Reading, type StandaloneName } from './standalone-names.js';
 import { structuralSymbol, type StandaloneMeaning } from './standalone.js';
 import { explained } from './standalone-words.js';
+import { code, formatOf, languageOf, linked, statedOn, statementOf, written } from './stated-axioms.js';
 import { relationSignature, type TontoHoverProvider } from './tonto-hover-provider.js';
 
-const formatOf = (source: string) => source.endsWith('.state') ? 'state' : 'axioms';
-const code = (text: string, language = 'tonto') => '```' + language + '\n' + text + '\n```';
 const quoted = (text: string) => '`' + text + '`';
 const shortened = (text: string, limit = 160) => text.length > limit ? text.slice(0, limit).trimEnd() + ' …' : text;
 const isMany = ({ bounds }: Inferred) => !!bounds && bounds.upper > 1;
@@ -29,20 +28,6 @@ function pointed(tokens: readonly Token[], { line, character }: { line: number; 
     return within >= 0 ? within : tokens.findIndex(t => touches(t, 1));
 }
 
-/** The statement that a place belongs to, with its tokens. */
-function statementOf(document: AxiomDocument, at: Place): { tokens: Token[]; statement: Statement } | undefined {
-    const { tokens, index } = tokenAt(document, at);
-    const statement = statements(formatOf(document.source), tokens.slice(0, -1)).found.find(s => s.from <= index && index < s.to);
-    return statement && { tokens, statement };
-}
-
-/** Some tokens as they are written, without the indentation that they share and the lines that nobody would read here. */
-function written({ text }: AxiomDocument, tokens: readonly Token[], from: number, to: number): string {
-    const last = tokens[to - 1], lines = text.slice(tokens[from].offset, last.offset + last.text.length).split(/\r?\n/);
-    const indent = new RegExp(`^[ \\t]{0,${tokens[from].column - 1}}`), shown = lines.map((line, i) => i ? line.replace(indent, '') : line);
-    return shown.length > 10 ? [...shown.slice(0, 9), '…'].join('\n') : shown.join('\n');
-}
-
 /** The `///` lines right above a statement. */
 function documented({ text }: AxiomDocument, { line }: Token): string | undefined {
     const lines = text.split(/\r?\n/), found: { text: string; line: number }[] = [];
@@ -50,11 +35,6 @@ function documented({ text }: AxiomDocument, { line }: Token): string | undefine
     return found.length ? parseDocLines(found).text : undefined;
 }
 
-const languageOf = (source: string) => 'tonto-' + formatOf(source);
-const fileOf = (source: string) => decodeURIComponent(source.slice(source.lastIndexOf('/') + 1));
-/** For a link, which a parenthesis in the location would end early. */
-const locationOf = ({ source, line }: Place) => `${source.replace(/\(/g, '%28').replace(/\)/g, '%29')}#L${line}`;
-const linked = (at: Place) => `[${fileOf(at.source)}:${at.line}](${locationOf(at)})`;
 const multiplicityOf = (cardinality?: Cardinality) => cardinality ? formatBounds(cardinality) : '[1]';
 
 /** Writes what is known of one place of a document of axioms or of a state. */
@@ -86,7 +66,8 @@ class Card {
         const signature = isShown ? this.signature(inferred, token, local) : undefined, said = explained(tokens, index, formatOf(request.uri), inferred);
         const summary = [...signature ? [code(signature)] : [], ...localKind === 'variable' ? this.binding(local, inferred) : token.text === 'self' ? this.about(inferred) : said ? [said] : [],
             ...isShown ? this.notes(inferred, token, localKind) : []];
-        return [...summary, ...this.rule(token), ...own.length && summary.length ? ['---'] : [], ...own, ...targets.flatMap(t => this.classified(t)), ...this.axiomsOn(targets)];
+        return [...summary, ...this.rule(token), ...own.length && summary.length ? ['---'] : [], ...own, ...targets.flatMap(t => this.classified(t)),
+            ...this.insight ? statedOn(this.insight, targets, source => this.documentOf(source), here) : []];
     }
 
     private namesakes(): string[] {
@@ -221,21 +202,6 @@ class Card {
         const further = members.filter(m => !isGiven(m.name)).slice(0, 8).map(({ name, values }) => shortened(`${name} = {${values.join(', ')}}`, 100));
         return instances ? [`*instances in this state*: ${instances.length ? shortened(instances.map(quoted).join(', '), 240) : 'none'}`]
             : [...types?.length ? [`*types in this state*: ${types.map(quoted).join(', ')}`] : [], ...further.length ? [`*also in this state*\n${code(further.join('\n'), 'tonto-state')}`] : []];
-    }
-
-    /** The axioms that define or constrain a declaration, unless this is one of them. */
-    private axiomsOn(targets: Place[]): string[] {
-        const wanted = new Set(targets.map(key)), all = this.insight?.stated.filter(s => !isStructural(s) && s.targets.some(t => wanted.has(key(t)))) ?? [];
-        const here = statementOf(this.document, { ...this.tokens[this.index], source: this.request.uri });
-        const invariants = all.filter(s => s.role === 'invariant').map(s => `[${s.name ?? 'line ' + s.line}](${locationOf(s)})`);
-        const found = [...all.filter(s => s.role === 'defined'), ...all.filter(s => s.role === 'constrained')].slice(0, 4).flatMap(at => {
-            const document = this.documentOf(at.source), statement = document && statementOf(document, at);
-            if (!document || !statement) return [];
-            const { tokens, statement: { from, to } } = statement;
-            if (at.source === this.request.uri && here?.statement.from === from) return [];
-            return [`*${at.role} in* ${linked(at)}\n${code(written(document, tokens, from, to), languageOf(at.source))}`];
-        });
-        return [...found, ...invariants.length ? [`*invariants*: ${invariants.slice(0, 8).join(', ')}${invariants.length > 8 ? `, and ${invariants.length - 8} more` : ''}`] : []];
     }
 
     /** What the rule says that a state is meant to break. */

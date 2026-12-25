@@ -3,7 +3,7 @@ import { AstUtils, CstUtils, GrammarUtils, TextDocument, URI, type AstNode, type
 import type { LangiumServices, LangiumSharedServices } from 'langium/lsp';
 import type { Location, Position, Range, TextEdit, WorkspaceEdit } from 'vscode-languageserver';
 import { isImport } from '../generated/ast.js';
-import { closureOf, publicationWorkspace } from '../publication/workspace.js';
+import { closureOf, publicationWorkspace, type OntologyUnit, type PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, type AxiomDocument } from '../state/evaluate.js';
 import { link, linkedVocabulary, type Vocabulary } from '../state/link.js';
 import { Insight } from '../state/insight.js';
@@ -57,7 +57,7 @@ function groups({ documents, selections }: StandaloneFiles): Group[] {
 
 const own = ({ axioms, state }: Group) => state ? [state] : axioms;
 
-function declarationOf(document: LangiumDocument, node: AstNode): Place {
+export function declarationOf(document: LangiumDocument, node: AstNode): Place {
     const name = GrammarUtils.findNodeForProperty(node.$cstNode, isImport(node) ? 'alias' : 'name') ?? node.$cstNode!;
     return { source: document.uri.toString(), line: name.range.start.line + 1, column: name.range.start.character + 1 };
 }
@@ -83,6 +83,25 @@ async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument
         .map(name => located({ ...name, targets: name.targets.map(located) })).filter(name => sources.has(name.source)) };
 }
 
+/** An ontology with an error has none. The structural editor reports what is wrong with it. */
+function modelOf(workspace: PublicationWorkspace, root: LangiumDocument): Vocabulary | undefined {
+    try {
+        return linkedVocabulary(workspace, root);
+    } catch (error) {
+        if (!(error instanceof StateError)) throw error;
+        return undefined;
+    }
+}
+
+/** What an ontology says in its axioms and in those that its imports bring along. The check of its header reports a file that is missing. */
+export async function readingOf(shared: LangiumSharedServices, { name, root, declaration }: OntologyUnit, unsaved: ReadonlyMap<string, string>): Promise<Reading | undefined> {
+    const workspace = publicationWorkspace(shared), model = modelOf(workspace, root!);
+    const axioms = [...new Set(declaration!.axioms)].flatMap(file => {
+        try { return [workspace.axiomDocument(root!, file, unsaved)]; } catch { return []; }
+    });
+    return model && read(model, { ontology: name, axioms }, [...axioms, ...[...unsaved].map(([source, text]) => ({ source, text }))], new Insight());
+}
+
 /** The readings of every document, or of those that are read together with one. */
 export async function readings(shared: LangiumSharedServices, files: StandaloneFiles, uri?: string, isDeep = false): Promise<Reading[]> {
     const workspace = publicationWorkspace(shared), models = new Map<string, Vocabulary | undefined>(), result: Reading[] = [];
@@ -91,15 +110,7 @@ export async function readings(shared: LangiumSharedServices, files: StandaloneF
         const { unit } = ontologyNamed(workspace, group.ontology, own(group)[0].source);
         if (!unit) continue;
         const root = unit.root!.uri.toString();
-        if (!models.has(root)) {
-            try {
-                models.set(root, linkedVocabulary(workspace, unit.root!));
-            } catch (error) {
-                // The structural editor reports what is wrong with the ontology.
-                if (!(error instanceof StateError)) throw error;
-                models.set(root, undefined);
-            }
-        }
+        if (!models.has(root)) models.set(root, modelOf(workspace, unit.root!));
         const model = models.get(root);
         if (model) result.push(await read(model, group, files.documents, isDeep ? new Insight() : undefined));
     }

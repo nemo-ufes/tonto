@@ -79,7 +79,8 @@ Axiom Files...** to choose the axioms for that ontology, then **Tonto: Evaluate
 State** to check the population. Violations appear in **Problems**. The choice
 is written in the ontology header, so `tonto check` and `tonto evaluate` use it
 too, and so does the `tonto_evaluate` tool that agents call. Axiom files that
-are not listed there remain independent drafts.
+are not listed there remain independent drafts. Hover on a declaration of the
+ontology shows the listed axioms that are about it.
 
 A state can say what it should give, as in `expect: Adult.instances = {Ana}`,
 or what it should break, as in `expect violation of plausible`. It is then

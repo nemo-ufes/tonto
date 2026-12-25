@@ -72,6 +72,10 @@ ask whether to delete it, and a build waits for the answer.
   the text, and `src/lsp/standalone-words.ts` explains keywords and signs.
   The bounds follow the rules of `src/state/intervals.ts`, as do those that
   `src/state/analysis.ts` compares with a declared multiplicity.
+- `src/lsp/stated-axioms.ts` finds the axioms about a declaration, for hover
+  in all three formats. The hover provider of `.tonto` files belongs to
+  `tonto-language/core`, which cannot read files, so `src/main.ts` hands
+  it `axiomsAbout`. A host without it shows the declaration alone.
 - `src/lsp/standalone-names.ts` answers for definitions, references
   and rename from those names. Before it offers a rename it checks the
   changed documents, and each name must still refer to what it did.

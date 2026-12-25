@@ -308,6 +308,23 @@ describe('the tonto extension in VS Code', () => {
         assert.ok(!result.items.some(item => item.label === 'instances'));
     });
 
+    it('shows the listed axioms where the ontology is hovered, saved or not', async () => {
+        const depot = vscode.Uri.file(path.join(workspace, 'depot.tonto')), stock = vscode.Uri.file(path.join(workspace, 'stock.axioms'));
+        writeFileSync(stock.fsPath, 'axioms stock of depot\ncontext Crate { invariant heavy: weight > 100 }\n');
+        writeFileSync(depot.fsPath, 'ontology depot axioms stock\nkind Crate { weight: number }\n');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(depot), { preview: false });
+        const shows = async (character, text) => (await vscode.commands.executeCommand('vscode.executeHoverProvider', depot, new vscode.Position(1, character)))
+            .some(h => h.contents.some(c => c.value?.includes(text)));
+        await eventually(() => shows(6, '[heavy](' + stock.toString() + '#L2)'), 15000, 'the invariant of the type');
+        const edit = new vscode.WorkspaceEdit();
+        edit.insert(stock, new vscode.Position(2, 0), 'context Crate { unique weight }\n');
+        await vscode.workspace.applyEdit(edit);
+        await eventually(() => shows(14, 'unique weight'), 15000, 'the unsaved constraint on the attribute');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(stock), { preview: false });
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        for (const uri of [stock, depot]) rmSync(uri.fsPath);
+    });
+
     describe('names that the ontology shares with axioms and states', () => {
         const files = {
             'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider { age: number [0..1] }\nrelation Rider -- rides -- [*] (bicycles) Bicycle\n',

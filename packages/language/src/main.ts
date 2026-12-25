@@ -2,6 +2,8 @@ import { startLanguageServer } from 'langium/lsp';
 import { NodeFileSystem } from 'langium/node';
 import { createConnection, ProposedFeatures } from 'vscode-languageserver/node';
 import { createTontoServices } from './tonto-module.js';
+import { axiomsAbout } from './lsp/stated-axioms.js';
+import type { TontoHoverProvider } from './lsp/tonto-hover-provider.js';
 import { publicationWorkspace } from './publication/workspace.js';
 import { DocumentState, URI } from 'langium';
 import { authoredOntologies, newPackageEdit } from './lsp/ontology-actions.js';
@@ -15,7 +17,8 @@ import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRe
 
 const connection = createConnection(ProposedFeatures.all);
 
-const { shared } = createTontoServices({ connection, ...NodeFileSystem });
+const { shared, Tonto } = createTontoServices({ connection, ...NodeFileSystem });
+(Tonto.lsp.HoverProvider as TontoHoverProvider).axiomsAbout = (document, nodes) => axiomsAbout(shared, document, nodes);
 
 connection.onRequest('tonto/fetch', async (params: { paths: string[]; refresh?: boolean; publication?: boolean }) => {
     let result: { retrieved: string[]; cached: string[] } | undefined;

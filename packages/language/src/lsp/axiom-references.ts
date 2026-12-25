@@ -15,6 +15,8 @@ export function setCompanionBuffers(workspace: PublicationWorkspace, unsaved: Re
     buffers.set(workspace, unsaved);
 }
 
+export const companionBuffers = (workspace: PublicationWorkspace): ReadonlyMap<string, string> => buffers.get(workspace) ?? new Map();
+
 /** Only the names in the clause denote files. Even the word axioms is legal as a name. */
 function companionAt(document: LangiumDocument, position: Position) {
     const model = document.parseResult.value;
