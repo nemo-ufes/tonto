@@ -64,13 +64,15 @@ export interface Report {
     readonly defines?: string;
     /** Whether what satisfies the formula is kept out of that extension, as under `not`. */
     readonly excludes?: boolean;
+    /** The formula is about the state at hand alone, so a value that it has cannot be absent. */
+    readonly settled?: boolean;
 }
 
 /** The same report, passing on only findings of one severity. */
 function only(severity: Severity, report: Report, problem: Report = report): Report {
-    const { notify, defines, excludes } = report;
+    const { notify, defines, excludes, settled } = report;
     return Object.assign(((...args) => problem(...args)) satisfies Report,
-        { defines, excludes, notify: notify && ((...[found, ...rest]: Parameters<Notify>) => { if (found === severity) notify(found, ...rest); }) });
+        { defines, excludes, settled, notify: notify && ((...[found, ...rest]: Parameters<Notify>) => { if (found === severity) notify(found, ...rest); }) });
 }
 
 /** The same report for a formula that counts when it is false. */
@@ -148,7 +150,7 @@ function requireCompatible(at: Location, operation: string, left: Receiver[], ri
 }
 
 function requirePresent(at: Location, operand: string, value: Values, report: Report): void {
-    if (value.lack) {
+    if (value.lack && !(report.settled && value.items.size)) {
         report(at, 'operand-may-be-absent', `${operand} may be absent, because ${value.lack.reason}. ` +
             'Test it with "some … and" or "some … implies", or give a default with "(… else …)".', value.lack);
     }

@@ -250,7 +250,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         progress: 'Evaluating the state…',
         description: host => 'Use to test axioms on an example, or to ask what holds in one. Evaluates one .state with the axioms that '
             + 'tonto.json lists for its ontology. Returns what the state violates, with the instances and values involved, or that it '
-            + 'is valid, and a result for each query. tonto_validate checks only names, syntax and types.'
+            + 'is valid, and a result for each query. tonto_validate checks only names, syntax and types, and evaluates only states with expectations.'
             + (host.filesByDefault ? ' With neither source nor path, it is about the active state.' : ''),
         input: {
             type: 'object',
@@ -276,16 +276,19 @@ export const TOOLS: readonly ToolDefinition[] = [
             const files = given?.length ? host.files(given) : given, other = files?.find(one => !one.endsWith('.axioms'));
             if (other !== undefined) throw new ToolError(`Give .axioms files as axioms, not ${host.display(other)}.`);
             const session = host.session(file === undefined ? undefined : [file]);
-            const { diagnostics, answers, axioms } = await session.evaluateState({ ...source === undefined ? { file: file! } : { source }, axioms: files, queries });
+            const { diagnostics, answers, expected, tested, axioms } = await session.evaluateState({ ...source === undefined ? { file: file! } : { source }, axioms: files, queries });
             const collisions = await session.heldSavedCollisions();
             const errors = diagnostics.filter(one => one.severity === 'error').length;
             const verdict = errors ? `${errors} error${errors === 1 ? '' : 's'}${queries.length ? ', so no query is answered' : ''}.`
-                : 'The state is valid. It was evaluated ' + (axioms.length ? `with ${axioms.map(one => host.display(one)).join(', ')}.`
+                : (expected.length ? 'The state is invalid, as it expects to be. ' : 'The state is valid. ')
+                    + (tested ? `${tested === 1 ? 'The formula' : `The ${tested} formulas`} that it expects ${tested === 1 ? 'holds' : 'hold'}. ` : '')
+                    + 'It was evaluated ' + (axioms.length ? `with ${axioms.map(one => host.display(one)).join(', ')}.`
                     : `without axioms${files ? '' : ', since tonto.json lists none for its ontology'}.`);
             return {
                 text: [verdict, answers.map(({ query, result }) => `${query} = ${result}`).join('\n'),
+                    expected.length ? `Expected:\n${renderDiagnostics(expected, host)}` : '',
                     diagnostics.length ? renderDiagnostics(diagnostics, host) : '', heldCollisionWarning(collisions, host)].filter(Boolean).join('\n\n'),
-                data: { valid: !errors, answers, axioms: axioms.map(one => host.display(one)), diagnostics, heldSavedCollisions: collisions }
+                data: { valid: !errors && !expected.length, asExpected: !errors, expected, answers, axioms: axioms.map(one => host.display(one)), diagnostics, heldSavedCollisions: collisions }
             };
         }
     },

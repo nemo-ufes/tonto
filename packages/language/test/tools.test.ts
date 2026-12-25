@@ -111,6 +111,18 @@ describe('the tools agents call, defined once for every host', () => {
                 .toMatch(/^1 error, so no query is answered\.\n\nquery 2:1:5 {2}error {2}syntax-error/);
         });
 
+        test('and whether it gives what it expects', async () => {
+            const host = hostFor(workspace());
+            const expecting = (state: string, ...lines: string[]) => state.replace(/}\n$/, lines.map(line => `    ${line}\n`).join('') + '}\n');
+            const good = await runTool('tonto_evaluate', { source: expecting(shop['good.state'], 'expect: Customer.instances = {Ana}', 'expect: no Bo.age') }, host);
+            expect(good.text).toBe('The state is valid. The 2 formulas that it expects hold. It was evaluated with rules.axioms.');
+            const invalid = await runTool('tonto_evaluate', { source: expecting(wrong, 'expect violation of twoPeople') }, host);
+            expect(invalid.text).toMatch(/^The state is invalid, as it expects to be\. It was evaluated with rules\.axioms\.\n\nExpected:\nrules\.axioms:4:5 {2}information {2}invariant-violated\n/);
+            expect(invalid.data).toMatchObject({ valid: false, asExpected: true, diagnostics: [] });
+            const failing = await runTool('tonto_validate', { source: expecting(shop['good.state'], 'expect: Customer(Bo)') }, host);
+            expect(failing.text).toMatch(/^5:5 {2}error {2}expectation-failed\n/);
+        });
+
         test('with other axioms, or none', async () => {
             const folder = workspace({ 'other.axioms': 'axioms other of shop\ncontext Purchase { invariant: buyer = seller }' }), host = hostFor(folder);
             expect((await runTool('tonto_evaluate', { path: 'good.state', axioms: ['other.axioms'] }, host)).text).toContain('other.axioms:2:20  error  invariant-violated');

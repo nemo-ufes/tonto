@@ -23,8 +23,8 @@ export function standaloneFormat(text: string): Format | undefined {
 /**
  * Check documents of axioms and states by their URIs, as an editor does while
  * they are open. Axioms that are listed together are read together, whichever
- * of them is asked about. A state is not evaluated, since one that breaks an
- * invariant can be the point of an example.
+ * of them is asked about. A state is evaluated only if it says what it
+ * expects, since one that breaks an invariant can be the point of an example.
  */
 export async function checkStandaloneDocuments(shared: LangiumSharedServices, sources: readonly string[], selections: AxiomSelections,
     read: (source: string) => string): Promise<{ findings: StandaloneFinding[]; texts: Map<string, string> }> {
@@ -46,15 +46,24 @@ export async function checkStandaloneDocuments(shared: LangiumSharedServices, so
     return { findings: (await answer(shared, requests, texts)).findings, texts };
 }
 
+export interface StandaloneAnswer {
+    findings: StandaloneFinding[];
+    answers: StateResult['answers'];
+    /** The violations that a state says it is an example of. */
+    expected: StandaloneFinding[];
+    /** How many formulas a state expects to hold, once each of them does. */
+    tested: number;
+}
+
 /** Evaluate one state with some axioms, and answer queries about it if nothing is wrong. */
 export async function evaluateStandaloneState(shared: LangiumSharedServices, state: AxiomDocument, axioms: AxiomDocument[],
-    queries: readonly string[]): Promise<{ findings: StandaloneFinding[]; answers: StateResult['answers'] }> {
+    queries: readonly string[]): Promise<StandaloneAnswer> {
     const texts = new Map([state, ...axioms].map(({ source, text }) => [source, text]));
     for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
     return answer(shared, [{ document: state, axioms, evaluate: true, queries }], texts);
 }
 
-async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>) {
+async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>): Promise<StandaloneAnswer> {
     const workspace = publicationWorkspace(shared), needed = new Set<LangiumDocument>();
     for (const { document, ontology = standaloneOntology(document.text) } of requests) {
         const unit = ontology === undefined ? undefined : ontologyNamed(workspace, ontology, document.source).unit;
@@ -62,15 +71,18 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
     }
     // What an ontology says of itself decides whether its axioms can be read.
     if (needed.size) await shared.workspace.DocumentBuilder.build([...needed], { validation: true });
-    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [];
+    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [];
+    let holding = 0;
     for (const request of requests) {
-        const { diagnostics, warnings = [], information = [], hints = [], answers } = await validateStandalone(workspace, request);
+        const { diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0 } = await validateStandalone(workspace, request);
         answered.push(...answers);
+        violated.push(...expected.map((d): StandaloneFinding => ({ ...d, severity: 'information', ...endOf(d, texts.get(d.source)) })));
+        holding += tested;
         for (const [severity, all] of [['error', diagnostics], ['warning', warnings], ['information', information], ['hint', hints]] as const) {
             for (const d of all) found.set(JSON.stringify([d.source, d.line, d.column, d.code, d.message]), { ...d, severity, ...endOf(d, texts.get(d.source)) });
         }
     }
-    return { findings: [...found.values()], answers: answered };
+    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding };
 }
 
 function endOf({ line, column }: StateDiagnostic, text = ''): { endLine: number; endColumn: number } {

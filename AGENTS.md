@@ -197,11 +197,16 @@ file, never in a `.tonto` file. A `.state` file describes one situation to try
 the axioms on. The guide's *Axioms and states* has the notation, with an
 example of each. Both formats are a preview.
 
-`tonto check` reads both, and does not evaluate a state: one that breaks an
-invariant can be the point of an example. `tonto evaluate` and
-`tonto_evaluate` do, with the axioms that `tonto.json` lists for the ontology.
-An axiom that has only been checked may still say something other than what was
-meant, so evaluate a state that should satisfy it and one that should not.
+`tonto check` reads both. It evaluates a state only if the state says what it
+expects, since one that breaks an invariant can be the point of an example.
+`tonto evaluate` and `tonto_evaluate` evaluate any state, with the axioms that
+`tonto.json` lists for the ontology. An axiom that has only been checked may
+still say something other than what was meant, so write a state that should
+satisfy it and one that should not. Say so in them, and every later check tests
+the axioms again:
+
+    expect: Customer.instances = {Ana}
+    expect violation of soldSomething
 
 ### Ask instead of experimenting
 

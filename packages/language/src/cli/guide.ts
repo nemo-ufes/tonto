@@ -72,6 +72,8 @@ export const SAMPLE_STATE = `state Monday of sales {
         units = 3
         unitPrice = 2.5
     }
+    expect: Customer.instances = {Ana}
+    expect: P1.total = 7.5
 }
 `;
 
@@ -578,6 +580,12 @@ whether a state satisfies the axioms:
 \`tonto evaluate sales.tonto monday.state --query=Customer.instances\`, or
 \`tonto_evaluate\`. Try each axiom on a state that should satisfy it and on one
 that should not.
+
+A state can say what it should give, and \`tonto check\` then evaluates it too.
+\`expect: F\` takes a formula that has to hold in it. A state that should not
+satisfy the axioms says which one it breaks, \`expect violation of soldSomething\`,
+or gives the code of a rule, \`expect violation of "multiplicity-violated"\`. That
+violation is then no error, and any other still is.
 
 ## Further modeling cautions
 

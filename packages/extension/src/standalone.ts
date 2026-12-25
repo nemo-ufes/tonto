@@ -93,10 +93,9 @@ async function selectAxioms(client: LanguageClient): Promise<void> {
     }
 }
 
-function diagnostic(message: string, code: string, line = 1, column = 1, warning = false) {
+function diagnostic(message: string, code: string, line = 1, column = 1, severity = vscode.DiagnosticSeverity.Error, doc?: vscode.TextDocument) {
     const point = new vscode.Position(line - 1, column - 1);
-    const d = new vscode.Diagnostic(new vscode.Range(point, point.translate(0, 1)), message,
-        warning ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error);
+    const d = new vscode.Diagnostic(doc?.getWordRangeAtPosition(point) ?? new vscode.Range(point, point.translate(0, 1)), message, severity);
     d.code = code;
     d.source = 'tonto';
     return d;
@@ -123,7 +122,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             if (!group.some(other => d.range.isEqual(other.range) && other.code === d.code && other.message === d.message)) group.push(d);
             rows.set(source, group);
         };
-        let valid = false, selections: AxiomSelections;
+        let valid = false, violated = false, selections: AxiomSelections;
         try {
             selections = await selectionsOf(client);
         } catch {
@@ -144,9 +143,15 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
                 const previous = evaluate ? undefined : checked.get(snapshot);
                 const result = previous ?? await client.sendRequest<StateResult>('tonto/standalone', { ...request, evaluate: doc === evaluate });
                 next.set(snapshot, result);
-                if (doc === evaluate) valid = !result.diagnostics.length;
-                for (const d of result.diagnostics) add(d.source, diagnostic(d.message, d.code, d.line, d.column));
-                for (const d of result.warnings ?? []) add(d.source, diagnostic(d.message, d.code, d.line, d.column, true));
+                if (doc === evaluate) {
+                    valid = !result.diagnostics.length;
+                    violated = !!result.expected?.length;
+                }
+                const { Error, Warning, Information, Hint } = vscode.DiagnosticSeverity;
+                for (const [severity, found] of [[Error, result.diagnostics], [Warning, result.warnings], [Information, result.information], [Hint, result.hints]] as const) {
+                    for (const d of found ?? []) add(d.source, diagnostic(d.message, d.code, d.line, d.column, severity,
+                        vscode.workspace.textDocuments.find(open => open.uri.toString() === d.source)));
+                }
             } catch (error) {
                 add(doc.uri.toString(), diagnostic(String(error), 'standalone-check-failed'));
             }
@@ -156,7 +161,8 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         problems.clear();
         for (const [source, diagnostics] of rows) problems.set(vscode.Uri.parse(source), diagnostics);
         if (evaluate) {
-            if (valid) void vscode.window.showInformationMessage(relative(evaluate.uri) + ' satisfies the listed axioms and structural constraints.');
+            if (valid) void vscode.window.showInformationMessage(relative(evaluate.uri) + (violated ? ' violates what it expects to violate, and nothing else.'
+                : ' satisfies the listed axioms and structural constraints.'));
             else void vscode.commands.executeCommand('workbench.actions.view.problems');
         }
         return valid;

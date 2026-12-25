@@ -32,7 +32,7 @@ terminal TEXT: /'[^']*'|"[^"]*"/;
  */
 PositionalWord returns string:
     'axioms' | 'state' | 'of' | 'invariant' | 'context' | 'let' | 'individual' | 'instanceOf' | 'specializes' |
-    'unique' | 'disjoint' | 'acyclic' | 'date' | 'time' | 'datetime'
+    'unique' | 'disjoint' | 'acyclic' | 'date' | 'time' | 'datetime' | 'expect' | 'violation'
 ;
 
 /** These have a meaning inside an expression, so they are names only after a dot. */

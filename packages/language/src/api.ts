@@ -76,6 +76,10 @@ export interface EvaluatedState {
     diagnostics: Reported[];
     /** One for each query, in order. None if the state has an error. */
     answers: Array<{ query: string; result: string }>;
+    /** The violations that the state says it is an example of. They are not among the diagnostics. */
+    expected: Reported[];
+    /** How many formulas the state expects to hold, once each of them does. */
+    tested: number;
     /** The files of axioms that the state was evaluated with. */
     axioms: string[];
 }
@@ -807,10 +811,10 @@ export class TontoSession {
             const reported = (d: StandaloneFinding) => reportedAs(d, d.source === source && !file ? 'draft' : d.source.startsWith('query ') ? d.source : pathOf(d.source));
             // With a listed file missing, a state that breaks its axioms would pass for valid.
             const settings = `${rootOf(selections.roots, source)}/tonto.json`, problems = given.axioms ? [] : selections.problems.filter(d => d.source === settings);
-            if (problems.length) return { diagnostics: problems.map(asError).map(reported), answers: [], axioms: [] };
-            const { findings, answers } = await evaluateStandaloneState(this.services.shared, { source, text },
+            if (problems.length) return { diagnostics: problems.map(asError).map(reported), answers: [], expected: [], tested: 0, axioms: [] };
+            const { findings, answers, expected, tested } = await evaluateStandaloneState(this.services.shared, { source, text },
                 axioms.map(source => ({ source, text: readSource(source) })), queries);
-            return { diagnostics: sorted(findings.map(reported)), answers, axioms: axioms.map(pathOf) };
+            return { diagnostics: sorted(findings.map(reported)), answers, expected: expected.map(reported), tested, axioms: axioms.map(pathOf) };
         });
     }
 

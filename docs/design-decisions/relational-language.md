@@ -1362,3 +1362,35 @@ always met. The preview reports either violation at the relation, since a
 state has no line that declares the value.
 
 [Evaluation order](../relational-extension.md#95-evaluation-order) · [Defining when a relation holds](../relational-extension.md#23-defining-when-a-relation-holds)
+
+## REL-48 A state can say what it expects
+
+**Provisional** · Extends [VER-08](verification.md#ver-08-commitments-expectations-and-exploration).
+
+**Question.** `Customer iff some purchases` has a state in which Ana buys
+bread. Somebody evaluated it once and saw that Ana is a customer. After the
+definition changes, how does anybody notice that she no longer is one? And how
+does a state that should be impossible say so, without an error in every check?
+
+**Decision.** Let a state say `expect: Customer.instances = {Ana}`, and
+`expect violation of soldSomething` where it is meant to break that invariant.
+A rule without a name goes by its code, as in
+`expect violation of "multiplicity-violated"`. A check evaluates a state that
+expects something, and no other state.
+
+**Reason.** The expected result belongs beside the facts that produce it, where
+an author changes both together. A separate file of tests would need names for
+states and could go out of date unnoticed. The colon separates the formula from
+a fact, and it is the one that an invariant has. Without it, `expect(Ana)`
+could be a claim or a formula in parentheses. The codes are quoted because they
+name a rule of the tool and nothing in the domain. Evaluating every state in a
+check would report an error in each counterexample that says nothing of
+itself.
+
+**Consequence.** A state that expects a violation passes only if it occurs and
+no other does. An expectation is no axiom: it is about one state, supplies no
+fact, and constrains no other state. It is read after the definitions are
+computed, so it can use the members that Ana has as a customer, which an
+invariant about Ana could not.
+
+[What a state expects](../instances-extension.md#51-what-a-state-expects) · [Evaluating a state](../instances-extension.md#5-evaluating-a-state)

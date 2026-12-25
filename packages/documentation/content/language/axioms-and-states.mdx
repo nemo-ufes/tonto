@@ -185,6 +185,61 @@ The error is at the invariant, and names the loan that breaks it. Every code
 has an entry in the [rule catalog](/modeling/rules/), as in
 `tonto rules invariant-violated`.
 
+## Say what you expect
+
+You now know what both states give. Write it into them, and every later check
+tests the axioms again. In Friday's state, add the results before its last
+brace. After `expect:` comes a formula that has to be true.
+
+```state group=library file=friday-tested.state
+state FridayTested of library {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+    individual copy1 instanceOf Book {
+        title = "Dom Casmurro"
+        acquiredOn = date "2024-03-12"
+    }
+    individual L1 instanceOf Loan {
+        borrower = Ana
+        book = copy1
+        lentOn = date "2026-05-29"
+        dueOn = date "2026-06-12"
+    }
+
+    expect: Borrower.instances = {Ana}
+    expect: Ana.bookCount = 1
+}
+```
+
+April's state is an example of something impossible, so it says which
+invariant it breaks:
+
+```state group=library file=april-tested.state
+state AprilTested of library {
+    individual Bo instanceOf Person
+    individual copy2 instanceOf Book {
+        title = "Vidas Secas"
+        acquiredOn = date "2026-05-04"
+    }
+    individual L2 instanceOf Loan {
+        borrower = Bo
+        book = copy2
+        lentOn = date "2026-04-30"
+        dueOn = date "2026-05-14"
+    }
+
+    expect violation of alreadyHeld
+}
+```
+
+That violation is no longer an error. Any other one is, and so is a state that
+no longer breaks `alreadyHeld`. For a rule of the language, give its code
+between quotation marks, as in `expect violation of "multiplicity-violated"`.
+
+`tonto check` evaluates every state that expects something, and so do
+`tonto_validate` and the editor while you type. States that expect nothing are
+only read.
+
 ## Expressions
 
 A path such as `Ana.books.title` gives a **set**, without repetitions.
@@ -217,6 +272,7 @@ example, if `dueOn` were `[0..1]`, `lentOn < dueOn` would be reported as
 | | Reads | Finds |
 | --- | --- | --- |
 | `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, and definitions that contradict the declarations |
+| The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition |
 
 A state shows that the axioms allow a situation or exclude it. It proves

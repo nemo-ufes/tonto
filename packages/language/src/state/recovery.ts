@@ -38,6 +38,8 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
     const keyword = (i: number): number => {
         if (word(i - 1) === '.') return 0;
         if (word(i) === 'individual') return named(i) ? 2 : 0;
+        if (format === 'state' && word(i) === 'expect' && word(i + 1) === ':') return 2;
+        if (format === 'state' && word(i) === 'expect' && word(i + 1) === 'violation' && word(i + 2) === 'of') return 3;
         if (format === 'state') return Object.hasOwn(STEREOTYPES, word(i)) && named(i) ? 2 : 0;
         return word(i) === 'context' && named(i) ? 2 : word(i) === 'invariant' && word(i + 2) === ':' && named(i) ? 3 : 0;
     };

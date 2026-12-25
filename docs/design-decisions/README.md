@@ -143,6 +143,7 @@ are local to each topic and imply no chronology.
 | REL-45 | [Parts never form a cycle](relational-language.md#rel-45-parts-never-form-a-cycle) | Accepted |
 | REL-46 | [The values of a datatype carry its name](relational-language.md#rel-46-the-values-of-a-datatype-carry-its-name) | Provisional |
 | REL-47 | [Which values count at the opposite end](relational-language.md#rel-47-which-values-count-at-the-opposite-end) | Provisional |
+| REL-48 | [A state can say what it expects](relational-language.md#rel-48-a-state-can-say-what-it-expects) | Provisional |
 
 ### Instances and identity
 

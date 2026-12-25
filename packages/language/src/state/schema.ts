@@ -117,6 +117,8 @@ export class Schema {
     // The grounds of the historical roles that have a predicate of their own.
     readonly founded = new Map<Definition, Founding[]>();
     readonly invariants: Definition[] = [];
+    /** The formulas that the state expects to hold. */
+    readonly expectations: readonly Definition[];
     readonly helpers: Helpers[];
     readonly constraints: { source: Constraint; slots: Slot[] }[] = [];
     /** The literals of each enumeration. */
@@ -130,6 +132,7 @@ export class Schema {
 
     constructor(readonly vocabulary: Vocabulary, state: Input, axioms: Input[], private readonly notify: Notify, readonly observer?: Observer) {
         this.helpers = axioms.flatMap(d => d.helpers);
+        this.expectations = state.expectations;
         const named = [...axioms, state];
         const declarations = vocabulary.packages.flatMap(p => p.declarations);
         // An answer lists what the ontology declares before what a state adds.

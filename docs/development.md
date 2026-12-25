@@ -62,6 +62,10 @@ ask whether to delete it, and a build waits for the answer.
   documents once more without evaluating them, and goes on after each
   error. An `Observer` (`src/state/syntax.ts`) receives these errors. It
   also hears what each name refers to, which `src/state/names.ts` collects.
+- `src/state/expectations.ts` says which violations a state expects. A
+  static check cannot test the formulas of a state, since the types of an
+  individual come from the definitions. So a state with expectations is
+  evaluated once its static check finds no error.
 - `src/lsp/standalone-names.ts` answers for hover, definitions, references
   and rename from those names. Before it offers a rename it checks the
   changed documents, and each name must still refer to what it did.

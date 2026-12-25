@@ -12,7 +12,23 @@ interface StateDescription {
     items: StateItem[]
 }
 
-type StateItem = StateType | Individual | Fact;
+type StateItem = StateType | Individual | Fact | Expectation | ExpectedViolation;
+
+/** `expect: Customer.instances = {Ana}`, which a fact cannot begin like. The colon tells it from the claim `expect(Ana)`. */
+interface Expectation {
+    formula: Expression
+}
+
+/** `expect violation of adult, "multiplicity-violated"` */
+interface ExpectedViolation {
+    violations: Violation[]
+}
+
+/** The name of an invariant, or the code of a rule that has no name in the axioms. */
+interface Violation {
+    invariant?: DottedName
+    code?: string
+}
 
 /**
  * The header of a type. No other item begins with two names, so the
@@ -32,12 +48,24 @@ entry StateDescription returns StateDescription:
 ;
 
 StateItem returns StateItem:
-    StateType | Individual | ValueLedFact
+    Expectation | ExpectedViolation | StateType | Individual | ValueLedFact
   | DottedName (
         {ValueFact.slot=current} '=' ExactValue
       | {MemberFact.value=current} Content? 'in' slot=DottedName
       | {Claim.predicate=current} '(' arguments+=GroundValue (',' arguments+=GroundValue)? ')'
     )
+;
+
+Expectation returns Expectation:
+    'expect' ':' formula=Expression
+;
+
+ExpectedViolation returns ExpectedViolation:
+    'expect' 'violation' 'of' violations+=Violation (',' violations+=Violation)*
+;
+
+Violation returns Violation:
+    invariant=DottedName | code=(STRING | TEXT)
 ;
 
 StateType returns StateType:

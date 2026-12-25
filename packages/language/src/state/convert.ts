@@ -2,7 +2,7 @@ import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { attached, attempt, emptyInput, fail, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
-    type Location, type Name, type Observer, type Parameter } from './syntax.js';
+    type Location, type Name, type Observer, type Parameter, type Violation } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
 
 const examples = { date: 'a date such as "2026-02-28"', time: 'a time such as "14:30:00"',
@@ -255,14 +255,15 @@ export class Converter {
         this.input.definitions.push({ ...definition, helpers: this.helpers });
     }
 
+    /** A formula without a name is quoted in a message, on one line and without comments. */
+    private written(formula: ast.Expression): string {
+        const tokens = CstUtils.flattenCst(formula.$cstNode!).filter(t => !t.hidden).toArray();
+        return tokens.map(({ text, offset }, i) => (i && tokens[i - 1].end < offset ? ' ' : '') + text).join('');
+    }
+
     private invariant(node: ast.Invariant, owner?: string): void {
-        // The message of an invariant without a name quotes its formula, on one line and without comments.
-        const written = () => {
-            const tokens = CstUtils.flattenCst(node.formula.$cstNode!).filter(t => !t.hidden).toArray();
-            return tokens.map(({ text, offset }, i) => (i && tokens[i - 1].end < offset ? ' ' : '') + text).join('');
-        };
         const start = this.at(node.$cstNode), at = node.name ? { ...start, written: { qualifier: [], parts: [this.name(node)] } } : start;
-        this.define({ at, kind: 'invariant', owner, unnamed: !node.name, name: node.name ?? `Invariant "${written()}"`,
+        this.define({ at, kind: 'invariant', owner, unnamed: !node.name, name: node.name ?? `Invariant "${this.written(node.formula)}"`,
             body: this.expression(node.formula) });
     }
 
@@ -407,17 +408,31 @@ export class Converter {
 
     state(node: ast.StateDescription): Input {
         this.input.ontology = node.ontology;
+        this.input.title = this.property(node, 'name');
         const text = node.$cstNode!.root.fullText;
         const kept = text.replace(/[^\r\n]/g, ' ').split('');
         for (const item of node.items) {
             this.attempt(item, () => {
                 if (ast.isStateType(item)) this.stateType(item, text, kept);
                 else if (ast.isIndividual(item)) this.individual(item);
+                else if (ast.isExpectation(item)) this.expectation(item);
+                else if (ast.isExpectedViolation(item)) this.input.violations.push(...item.violations.map(v => this.violation(v)));
                 else this.fact(item);
             });
         }
         this.input.structure = kept.join('');
         return this.input;
+    }
+
+    private expectation({ $cstNode, formula }: ast.Expectation): void {
+        this.input.expectations.push({ at: this.at($cstNode), kind: 'invariant', name: this.written(formula), unnamed: true,
+            body: this.expression(formula), helpers: this.helpers });
+    }
+
+    private violation({ $cstNode, invariant, code }: ast.Violation): Violation {
+        if (!invariant) return { at: this.at($cstNode), code };
+        const { text: name, ...at } = this.dotted(invariant);
+        return { at, name };
     }
 
     private stateType(item: ast.StateType, text: string, kept: string[]): void {

@@ -697,7 +697,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto check [paths...]     validate .tonto, .axioms and .state files (a
                              directory is searched, "-" reads one from stdin);
                              the axioms that tonto.json lists for an ontology
-                             are checked together, and no state is evaluated
+                             are checked together, and a state is evaluated
+                             only if it says what it expects
     --json                   machine-readable diagnostics, with every repair
                              (stdin --fix returns repaired text in "text")
     --fix[=<code,...>]       apply the repairs a rule forces; those that decide
@@ -835,14 +836,17 @@ async function evaluateCommand(args: string[]): Promise<number> {
         : await evaluateState({ ...request, state: input });
     if (json) process.stdout.write(JSON.stringify(result, undefined, 2) + '\n');
     else {
-        const { warnings = [], information = [], hints = [] } = result;
-        for (const d of [...hints, ...information, ...warnings, ...result.diagnostics]) {
+        const { warnings = [], information = [], hints = [], expected = [], tested } = result;
+        for (const d of [...hints, ...information, ...warnings, ...expected, ...result.diagnostics]) {
             const file = d.source === 'ontology' ? files[0] : d.source === 'state' ? files[1] : d.source;
-            const prefix = warnings.includes(d) ? 'warning ' : information.includes(d) ? 'information ' : hints.includes(d) ? 'hint ' : '';
+            const prefix = warnings.includes(d) ? 'warning ' : information.includes(d) ? 'information ' : hints.includes(d) ? 'hint ' : expected.includes(d) ? 'expected ' : '';
             process.stderr.write(`${file}:${d.line}:${d.column} ${prefix}[${d.code}] ${d.message}\n`);
         }
         for (const answer of result.answers) process.stdout.write(`${answer.query} = ${answer.result}\n`);
-        if (!queries.length && !result.diagnostics.length) process.stdout.write('State valid.\n');
+        if (!queries.length && !result.diagnostics.length) {
+            const holds = tested ? tested === 1 ? ' Its expectation holds.' : ` Its ${tested} expectations hold.` : '';
+            process.stdout.write((expected.length ? 'State invalid, as expected.' : 'State valid.') + holds + '\n');
+        }
     }
     return result.diagnostics.length ? 1 : 0;
 }

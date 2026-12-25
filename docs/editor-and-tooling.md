@@ -131,9 +131,15 @@ Reevaluate after edits. State-local classifiers are private to that
 state. Structural `.tonto` files keep their existing grammar.
 
 `tonto check .` makes the same checks for every `.axioms` and `.state` file
-of the folder, and so do `tonto_validate` and Claude Code's hook. None of
-them evaluates a state. `tonto evaluate` does, with the listed axioms unless
+of the folder, and so do `tonto_validate` and Claude Code's hook. `tonto evaluate`
+evaluates a state, with the listed axioms unless
 you pass others with `--axioms`. Agents do the same with `tonto_evaluate`.
+
+A state can also [say what it expects](instances-extension.md#51-what-a-state-expects),
+as in `expect: #Bicycle.instances = 2` or `expect violation of numbered`. The
+editor evaluates such a state while you type, and every check above does too.
+A violation that the state does not expect is reported at its name, since many
+states can break the same invariant.
 
 ```sh
 npx tonto check .

@@ -77,6 +77,7 @@ function operand(tokens: IToken[], before: number): number {
 }
 
 const factsOnly = 'A state gives facts. Write definitions and invariants in a document of axioms.';
+const expected = 'A state gives facts. Write an invariant in a document of axioms, or "expect: …" for what holds in this state.';
 const computesNothing = (operator: string) => `A fact gives values with "=" or "in", and computes nothing, so "${operator}" has no place here.`;
 
 /** What to say of a character that no token of the language begins with. */
@@ -84,9 +85,6 @@ function unexpected(format: Format, text: string, offset: number): string {
     const character = text[offset];
     if (character === '@' && format === 'axioms') return 'An axiom adds no relation. Write this relation in the ontology.';
     if (/["']/.test(character)) return 'Expected a closed string.';
-    // The format of a state has no operators, so its lexer already stops at them.
-    if (format === 'state' && character === ':' && /\binvariant\s*$/.test(text.slice(0, offset))) return factsOnly;
-    if (format === 'state' && /[+*/&<>!#|]/.test(character)) return computesNothing(character);
     return `Unexpected \`${character}\`.`;
 }
 
@@ -152,6 +150,14 @@ function withoutKeyword(format: Format, tokens: IToken[], i: number): Advice | u
     return undefined;
 }
 
+/** Between `expect` and what it is about. */
+function inExpectation(tokens: IToken[], i: number): Advice | undefined {
+    const [previous, before, first] = [1, 2, 3].map(n => tokens[i - n]?.image);
+    if (previous === 'expect') return { at: i, message: 'Write "expect: some Ana.loans" for a formula that holds in this state, or "expect violation of …" for what it violates.' };
+    return previous === 'violation' && before === 'expect' && first !== '.'
+        ? { at: i, message: 'Write "expect violation of …", with the names of invariants.' } : undefined;
+}
+
 /** Within an expression of any of the formats, or a value of a fact. */
 function inExpression(format: Format, tokens: IToken[], bracket: number | undefined, i: number): Advice | undefined {
     const word = tokens[i]?.image ?? '';
@@ -162,7 +168,7 @@ function inExpression(format: Format, tokens: IToken[], bracket: number | undefi
     if (bracket !== undefined && listsValues(tokens, bracket, i) && [...comparisons, ...connectives, ...quantifiers].includes(word)) {
         return { at: i, message: 'A set lists values, not formulas. To select its members, bind one variable as in "{ x in loans | no x.dueOn }".' };
     }
-    if (format === 'state' && operators.includes(word)) return { at: i, message: computesNothing(word) };
+    if (format === 'state' && [...operators, '#', '|'].includes(word)) return { at: i, message: computesNothing(word) };
     if (word === 'subsets' && tokens[i - 1]?.image === 'not') {
         return { at: i - 1, message: 'Only "in" takes "not" before it. Write "not (a subsets b)" if some member is outside, or "no (a & b)" if all are.' };
     }
@@ -180,22 +186,26 @@ function inExpression(format: Format, tokens: IToken[], bracket: number | undefi
  * What to write instead, where the tokens that would fit do not say it. The
  * parser stops at token `i`, which may come after the mistake.
  */
-function advice(format: Format, tokens: IToken[], i: number): Advice | undefined {
+function advice(format: Format, tokens: IToken[], i: number, statement = 0): Advice | undefined {
     const word = tokens[i]?.image ?? '', previous = tokens[i - 1]?.image, brackets = open(tokens, i), bracket = brackets.at(-1);
     // The items of a state are already within its braces.
     const top = brackets.length === (format === 'state' ? 1 : 0);
     const unclassified = format === 'query' ? undefined : withoutKeyword(format, tokens, i);
     if (unclassified) return unclassified;
     if (format === 'state' && (word === 'iff' || top && ['invariant', 'context', 'let'].includes(previous!))) {
-        return { at: word === 'iff' ? i : i - 1, message: factsOnly };
+        return { at: word === 'iff' ? i : i - 1, message: previous === 'invariant' ? expected : factsOnly };
     }
+    const introduced = format === 'state' ? inExpectation(tokens, i) : undefined;
+    if (introduced) return introduced;
+    // Only here does a state have an expression.
+    const isFormula = format === 'state' && tokens[statement]?.image === 'expect' && tokens[statement + 1]?.image === ':';
     const known = format !== 'axioms' ? undefined : top ? atTopLevel(tokens, i) : brackets.length === 1 ? inBlock(tokens, bracket!, i) : undefined;
     if (known) return known;
     if (word === ',' && bracket !== undefined && tokens[bracket].image === '{' && !listsValues(tokens, bracket, i)) {
         return { at: i, message: 'No comma belongs here. Several values of one attribute go in braces, as in "… = {…, …}".' };
     }
-    const other = spacing(tokens, i) ?? inExpression(format, tokens, bracket, i);
-    if (other || format === 'query' || !top || word === 'in' || !/^["'\d]|^(true|false)$/.test(previous ?? '')) return other;
+    const other = spacing(tokens, i) ?? inExpression(isFormula ? 'query' : format, tokens, bracket, i);
+    if (other || format === 'query' || isFormula || !top || word === 'in' || !/^["'\d]|^(true|false)$/.test(previous ?? '')) return other;
     // A value can begin a fact, so the parser goes wrong only after it.
     return { at: i - 1, message: `Only a fact begins with a value, as in "${previous} in …". Otherwise an operator is missing before it.` };
 }
@@ -233,7 +243,7 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
         return { value, error: { offset, line: line!, column: column!, message: unexpected(format, text, offset), suspects: suspects(found, upTo(offset)).slice(-1) } };
     }
     const i = isLexical ? upTo(lexical.offset) : first.offset < text.length ? upTo(first.offset) : tokens.length;
-    const cut = found.find(({ cut }) => cut && cut.at < i && (!cut.next || i <= cut.next.to)), known = cut ? undefined : advice(format, tokens, i);
+    const cut = found.find(({ cut }) => cut && cut.at < i && (!cut.next || i <= cut.next.to)), known = cut ? undefined : advice(format, tokens, i, found.filter(s => s.from <= i).at(-1)?.from);
     const at = tokens[cut ? cut.cut!.at : known?.at ?? i], blamed = cut ? [cut] : suspects(found, known?.at ?? i).slice(known ? -1 : 0);
     return { value, error: { offset: at?.startOffset ?? text.length, ...at ? { line: at.startLine!, column: at.startColumn! } : end(text),
         message: cut ? ['(', '{', '['].includes(at.image) ? `This "${at.image}" is not closed.` : `Something is missing after "${at.image}".`

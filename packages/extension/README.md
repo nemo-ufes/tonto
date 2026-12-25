@@ -79,6 +79,10 @@ in **Problems**. The choice is saved in the workspace's `tonto.json`, so
 `tonto_evaluate` tool that agents call. Axiom files that are not
 listed there remain independent drafts.
 
+A state can say what it should give, as in `expect: Adult.instances = {Ana}`,
+or what it should break, as in `expect violation of plausible`. It is then
+tested while you type, and by every `tonto check`.
+
 ## Grow and share an ontology
 
 Start with one file. When the ontology grows, **Tonto: New Package...** creates a package file and updates the ontology file; the *Split into an ontology file and package* refactoring on the `ontology` header performs the initial split. Package files start with `package <name> in <ontology>`. Use `use` to refer to another package of the same ontology, and `import` to refer to an external ontology by the location of its ontology file. The `.tonto` ontology can be shared and imported in its own form.

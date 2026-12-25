@@ -4,6 +4,7 @@ import { isAttribute, isClassDeclaration, isDatatype, isEnumeration, isEnumLiter
     isRelationEndMetaAttributes, type Attribute, type ClassDeclaration, type Datatype, type Relation } from '../generated/ast.js';
 import { ownerOf, type PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, expressionScope, type AxiomDocument, type ExpressionScope, type StateResult } from '../state/evaluate.js';
+import { VIOLATIONS } from '../state/expectations.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
 import { parseInput, tokenize, type Token } from '../state/parse.js';
 import { rootOf } from '../state/selection.js';
@@ -17,6 +18,7 @@ export interface StandaloneRequest {
     /** Supplied only for a document of axioms that is listed for an ontology. */
     ontology?: string;
     axioms?: AxiomDocument[];
+    /** A state that says what it expects is evaluated even without this. */
     evaluate?: boolean;
     /** Asked of a state that is evaluated. */
     queries?: readonly string[];
@@ -74,7 +76,7 @@ export async function validateStandalone(workspace: PublicationWorkspace, reques
         const axioms = (request.axioms ?? []).filter(a => a.source !== document.source);
         if (!state) axioms.unshift(document);
         const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries });
-        for (const d of [...result.diagnostics, ...result.warnings ?? [], ...result.information ?? [], ...result.hints ?? []]) {
+        for (const d of [...result.diagnostics, ...result.warnings ?? [], ...result.information ?? [], ...result.hints ?? [], ...result.expected ?? []]) {
             if (d.source === 'ontology') d.source = root.uri.toString();
             else if (d.source === 'state') d.source = document.source;
             else if (!/^(\w+:\/\/|query \d+$)/.test(d.source)) d.source = URI.file(d.source).toString();
@@ -137,7 +139,9 @@ function scopeAtCursor(model: Vocabulary, document: AxiomDocument, others: Axiom
     const { source, text } = document;
     const read = (source: string, text: string) => {
         try {
-            return parseInput('axioms', text, source, model.qualifications);
+            const isState = source.endsWith('.state');
+            // Only this label gives the state its own names.
+            return parseInput(isState ? 'state' : 'axioms', text, isState ? 'state' : source, model.qualifications);
         } catch (error) {
             if (error instanceof StateError) return undefined;
             throw error;
@@ -146,6 +150,8 @@ function scopeAtCursor(model: Vocabulary, document: AxiomDocument, others: Axiom
     const named = others.flatMap(o => read(o.source, o.text) ?? []);
     const prefix = text.slice(0, offset);
     const cursor = tokenize(source, prefix).at(-1)!;
+    // Facts have no expressions, and a state can have many of them.
+    if (source.endsWith('.state') && !/\bexpect\s*:/.test(prefix)) return undefined;
     const closers: string[] = [];
     for (const t of before) {
         if (t.text === '(') closers.push(')');
@@ -162,6 +168,23 @@ function scopeAtCursor(model: Vocabulary, document: AxiomDocument, others: Axiom
     return undefined;
 }
 
+/** Whether the last statement so far is `expect violation of`, with the names after it. */
+function inExpectedViolation(before: Token[]): boolean {
+    let i = before.length - 1;
+    while (i > 0 && (before[i].text === ',' || [',', '.', 'of'].includes(before[i - 1].text)) && before[i].text !== 'of') i--;
+    return before[i]?.text === 'of' && before[i - 1]?.text === 'violation' && before[i - 2]?.text === 'expect';
+}
+
+/** The invariants that some axioms name, and the codes of the rules that have no name there. */
+function violationsOf(axioms: AxiomDocument[]): StandaloneSymbol[] {
+    const invariants = axioms.flatMap(({ source, text }) => {
+        const tokens = tokenize(source, text);
+        return tokens.filter((t, i) => tokens[i - 1]?.text === 'invariant' && tokens[i + 1]?.text === ':' && t.text !== ':')
+            .map((t): StandaloneSymbol => ({ label: t.text, detail: 'invariant ' + t.text, location: { uri: source, line: t.line - 1, character: t.column - 1 } }));
+    });
+    return [...invariants, ...words([...VIOLATIONS].map(code => `"${code}"`), 'Rule of the language')];
+}
+
 export function standaloneSymbols(workspace: PublicationWorkspace, request: StandaloneRequest & { offset: number }): StandaloneSymbol[] {
     const { document, offset } = request;
     const state = document.source.endsWith('.state');
@@ -172,7 +195,8 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         return workspace.units.filter(u => u.declaration && u.root?.uri.scheme === 'file')
             .map(u => named(u.declaration!, u.name, 'ontology ' + u.name));
     }
-    const symbols: StandaloneSymbol[] = words(['of', 'individual', 'instanceOf', ...state ? ['state', 'specializes', 'subkind'] : ['axioms', 'context', 'invariant', 'let', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
+    if (state && inExpectedViolation(before)) return violationsOf(others);
+    const symbols: StandaloneSymbol[] = words(['of', 'individual', 'instanceOf', ...state ? ['state', 'specializes', 'subkind', 'expect', 'violation'] : ['axioms', 'context', 'invariant', 'let', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
             'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets']], 'Tonto keyword');
     let model: Vocabulary;
     let scope: ExpressionScope | undefined;
@@ -181,7 +205,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         // A broken structural document can still offer its declarations.
         try {
             model = linkedVocabulary(workspace, root.root!);
-            if (!state) scope = scopeAtCursor(model, document, others, before, offset);
+            scope = scopeAtCursor(model, document, others, before, offset);
         } catch (error) {
             if (!(error instanceof StateError)) throw error;
             model = new Vocabulary(root, workspace);

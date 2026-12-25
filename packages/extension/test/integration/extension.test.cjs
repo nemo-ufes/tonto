@@ -185,6 +185,17 @@ describe('the tonto extension in VS Code', () => {
         await vscode.commands.executeCommand('workbench.action.files.revert');
     });
 
+    it('shows the hints of axioms, and underlines the whole name with a problem', async () => {
+        const uri = vscode.Uri.file(path.join(workspace, 'hints.axioms'));
+        writeFileSync(uri.fsPath, 'axioms hints of hiring\ninvariant: all a, b: Person | a = b or a != b\ninvariant: some Missing.instances\n');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+        const found = code => vscode.languages.getDiagnostics(uri).find(d => codeOf(d) === code);
+        await eventually(() => found('quantifier-includes-diagonal') && found('navigation-end-unresolved'), 15000, 'a hint beside an error');
+        assert.equal(found('quantifier-includes-diagonal').severity, vscode.DiagnosticSeverity.Hint);
+        assert.deepEqual(found('navigation-end-unresolved').range, new vscode.Range(2, 16, 2, 23));
+        rmSync(uri.fsPath);
+    });
+
     it('resolves a path-bound variable inside an axiom and offers the steps for an individual', async () => {
         const uri = vscode.Uri.file(path.join(workspace, 'members.axioms'));
         const body = 'invariant: all person in Person.instances | Person in person.types';

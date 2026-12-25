@@ -47,6 +47,21 @@ describe('checking a folder with axioms and states', () => {
         expect(await said(root, 'states')).toEqual(['states/Monday.state:1:60-63 error navigation-end-unresolved']);
     });
 
+    test('evaluates the states that say what they expect, each with its own violations', async () => {
+        const state = (name: string, serial: string, expected: string) => `state ${name} of fleet {\n    individual Red instanceOf Bicycle { serial = "A1" }\n`
+            + `    individual Blue instanceOf Bicycle { serial = "${serial}" }\n    ${expected}\n}`;
+        const root = folder({
+            'fleet.tonto': fleet, 'tonto.json': settings({ fleet: ['rules.axioms'] }),
+            'rules.axioms': 'axioms rules of fleet\ncontext Bicycle { unique serial invariant numbered: serial != "" }',
+            'silent.state': state('Silent', 'A1', ''),
+            'good.state': state('Good', 'B2', 'expect: #Bicycle.instances = 2'),
+            'bad.state': state('Bad', 'A1', 'expect: #Bicycle.instances = 2'),
+            'example.state': state('Example', 'A1', 'expect violation of "invariant-violated"'),
+            'outdated.state': state('Outdated', 'B2', 'expect violation of numbered')
+        });
+        expect(await said(root)).toEqual(['bad.state:1:7-10 error invariant-violated', 'outdated.state:4:25-33 error expected-violation-absent']);
+    });
+
     test('checks a document on its own unless the settings list it', async () => {
         const files = {
             'fleet.tonto': fleet,

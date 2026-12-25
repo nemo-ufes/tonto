@@ -119,6 +119,9 @@ export interface Constraint {
     members: Name[];
 }
 
+/** What `expect violation of` lists: the name of an invariant, or the code of a rule. */
+export interface Violation { at: Location; name?: string; code?: string }
+
 /** What to say of a `+` or `*` that repeats a step where another operand follows. */
 export const attached = (closure: string, step: string) => `"${closure}" is attached to "${step}" and repeats it. ` +
     'If it should join two operands, put a space on each side of it.';
@@ -141,6 +144,8 @@ export type Fact = { at: Location; terms?: Location[] } & (
 
 export interface Input {
     ontology: string;
+    /** The name of a state. */
+    title?: Location;
     /** The header of a standalone axiom document, which may be left out. */
     header?: Location;
     /** What Tonto's own parser reads of a state: the headers of its types, at their places. */
@@ -157,6 +162,10 @@ export interface Input {
     entries: Name[][];
     /** The supertypes of the types that a state introduces, which Tonto's own parser resolves. */
     supertypes: Name[];
+    /** The formulas that a state expects to hold in it. */
+    expectations: Definition[];
+    /** What a state is meant to violate. */
+    violations: Violation[];
     /** What is declared in statements that cannot be read. */
     lost: string[];
 }
@@ -178,5 +187,5 @@ export const isName = (word = '') => identifier.test(word) && ![...operators, ..
 
 export function emptyInput(): Input {
     return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], contexts: [],
-        facts: [], entries: [], supertypes: [], lost: [] };
+        facts: [], entries: [], supertypes: [], expectations: [], violations: [], lost: [] };
 }

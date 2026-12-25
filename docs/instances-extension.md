@@ -666,12 +666,13 @@ to describe parts of §1.
 | `Ana.loans = {L1}` | This is Ana's only loan |
 | `Bo.loans = {}` or `no Bo.loans` | Bo has no loans |
 
-The initial state language admits declarations and facts. Arbitrary
+A state admits declarations, facts and what the state
+[expects](#51-what-a-state-expects). Arbitrary
 formulas as state-local constraints are deferred. Put invariants in
 a document of axioms. For example,
 `Ana.loans = {L1}` supplies an exact fact. A comparison such as
-`Ana.loans = Bo.loans` can be evaluated as a query. It supplies no
-loans to either person and is outside the initial state syntax.
+`Ana.loans = Bo.loans` can be evaluated as a query, or expected. It supplies no
+loans to either person, so it is no fact.
 
 **Provisional fact syntax.** Use named entities as participants and
 ground values as member values. These are references, literals, enumeration
@@ -784,7 +785,7 @@ also contain `individualDecl` and `fact`
 
 ```ebnf
 stateDecl      ::= "state" name "of" name "{" stateItem* "}"
-stateItem      ::= individualDecl | localType | fact
+stateItem      ::= individualDecl | localType | fact | expectation
 individualDecl ::= "individual" name ("instanceOf" typeList)? ("{" localFact* "}")?
 typeList       ::= qualifiedName ("," qualifiedName)*
 localType      ::= stereotype name ("of" natureList)? ("(" "instanceOf" typeList ")")?
@@ -797,6 +798,9 @@ entity         ::= qualifiedName
 exact          ::= ground | setLiteral
 ground         ::= qualifiedName | literal | "-" number | value
 value          ::= qualifiedName (string | "{" (name "=" exact)* "}")
+expectation    ::= "expect" ":" formula
+                 | "expect" "violation" "of" violation ("," violation)*
+violation      ::= qualifiedName | string
 ```
 
 A `localType` reads as the header of a type in Tonto, subject to §3.1.
@@ -865,6 +869,63 @@ ontology triggers `partition-instances-not-disjoint`. That warning
 concerns the absence of an explicit disjointness declaration. To check
 the state, count each bicycle's qualifying styles. Report a violation
 with the bicycle and its styles if the count differs from one.
+
+### 5.1 What a state expects
+
+**Provisional.** An example shows what an axiom means only if somebody
+checks what the example gives. Write the expected results into the state, and
+every check can compare them. They
+[belong to verification](design-decisions/verification.md#ver-08-commitments-expectations-and-exploration):
+an expectation is about this example and never a premise.
+
+```tonto
+state S1 of fleet {
+    // … the facts of §1 …
+    expect: Borrower.instances = {Ana}
+    expect: MountainBike.fleetSize = 1
+}
+```
+
+The formula after `expect:` is one of the
+[relational language](relational-extension.md#5-expression-language), read
+like a query. It can use the names of the state, has no `self`, and sees no
+`let` of an axiom document. It is tested in the completed state (step 5
+above) and supplies nothing. A false one is reported as
+`expectation-failed`, with both sides of an equation.
+
+A state can instead be an example of what the axioms exclude. Name each
+invariant that it violates, with its context where several have that name.
+The rules of the language have no name in the axioms, so give their code
+between quotation marks. Suppose that `context BikeStyle` also has
+`invariant inUse: fleetSize > 0`. The next state introduces a style that no
+bicycle has, and a bicycle that has no style.
+
+```tonto
+state S2 of fleet {
+    subkind TandemBike (instanceOf BikeStyle) specializes Bicycle
+    TandemBike.terrain = "roads"
+
+    individual bike17 instanceOf MountainBike
+    individual bike52 instanceOf Bicycle
+
+    expect violation of inUse, "multiplicity-violated"
+}
+```
+
+- Each listed violation has to occur. Otherwise report
+  `expected-violation-absent`.
+- Any other violation is still an error, so the state is not an example of
+  something it does not mention.
+- Expected formulas are tested in the invalid state too, as far as it can be
+  evaluated. Some violations leave nothing to evaluate, such as an individual
+  of two kinds. Then report `expectation-not-tested` for the others.
+- A mistake in reading an axiom or a state is no violation, so
+  `"syntax-error"` cannot be expected.
+
+A tool that only checks documents evaluates a state if it expects something,
+and no other state. An unexpected violation can lie at an
+invariant that many states share, so such a tool reports it at the name of
+the state.
 
 ## 6. Acceptance cases
 
@@ -1034,7 +1095,9 @@ pairs unchanged.
 - **Selective completeness.** Partial descriptions remain meaningful
   as ontology assertions. Closing particular extensions or portions
   of a domain in an otherwise incomplete state requires a later design.
-- **Concrete syntax and tooling.** Settle discovery,
-  how to associate several documents with a state, and the syntax for
-  executable expectations separately. The queried results in §1 are
-  examples of evaluation, independent of a future `expect` construct.
+- **Concrete syntax and tooling.** Settle discovery
+  and how to associate several documents with a state separately.
+- **Expectations.** [Section 5.1](#51-what-a-state-expects) is provisional.
+  An expected violation names an invariant and not the instance that breaks
+  it. A state cannot yet say that a formula has no value, or expect
+  something at one position of a history.
