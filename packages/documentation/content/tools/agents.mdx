@@ -1,6 +1,6 @@
 ---
 title: "Agents"
-description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty-one tools over MCP."
+description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty-two tools over MCP."
 icon: "bot"
 ---
 
@@ -43,13 +43,16 @@ turn.
    rule offers a choice (`tonto_apply`).
 4. Reach for a pattern before inventing a shape (`tonto patterns`).
 5. Ask instead of experimenting: `tonto explain`, `tonto_explain`.
-6. Format, save and wait for the final write to finish. Run `tonto_validate`
+6. Where the domain has rules that declarations cannot express, write
+   [axioms](/language/axioms-and-states/), and evaluate a state that should
+   satisfy them and one that should not (`tonto evaluate`, `tonto_evaluate`).
+7. Format, save and wait for the final write to finish. Run `tonto_validate`
    with `paths: ["."]` or `tonto check . --json` on the saved workspace.
    Both return a structured `checked` list with file names and SHA-256 hashes.
 
 ## The tools
 
-The same twenty-one tools are registered over MCP and as VS Code language-model
+The same twenty-two tools are registered over MCP and as VS Code language-model
 tools, from one definition:
 
 | Tool | What it answers |
@@ -57,6 +60,7 @@ tools, from one definition:
 | `tonto_version` | The version this host runs. |
 | `tonto_guide` | The language on one page. |
 | `tonto_validate` | Diagnostics for text or files, each with its repairs. |
+| `tonto_evaluate` | Whether a state satisfies the axioms of its ontology, and the results of queries about it. |
 | `tonto_repair` | Every repair its rule forces, applied at once. |
 | `tonto_apply` | One repair, chosen by code, title, line and column. |
 | `tonto_complete` | What may be written at a position. |

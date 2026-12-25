@@ -3,8 +3,9 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFile
 import { Readable } from 'node:stream';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { TontoSession } from '../src/api.js';
 import { explainText, run } from '../src/cli/index.js';
-import { SAMPLE } from '../src/cli/guide.js';
+import { SAMPLE, SAMPLE_AXIOMS, SAMPLE_STATE } from '../src/cli/guide.js';
 import { inOntologyInPlace } from './in-ontology.js';
 import { canonicalPath } from '../src/utils/paths.js';
 
@@ -351,6 +352,50 @@ describe('the command-line interface', () => {
         const { code, out } = await tonto('check', project(SAMPLE));
         expect(out).toContain('0 error, 0 warning, 0 information, 0 hint');
         expect(code).toBe(0);
+    });
+
+    describe('its section on axioms and states', () => {
+        const evaluated = async (queries: string[], { axioms = SAMPLE_AXIOMS, state = SAMPLE_STATE } = {}) => {
+            const folder = project(SAMPLE);
+            writeFileSync(join(folder, 'rules.axioms'), axioms);
+            writeFileSync(join(folder, 'monday.state'), state);
+            writeFileSync(join(folder, 'tonto.json'), '{ "axioms": { "sales": ["rules.axioms"] } }');
+            const session = new TontoSession({ workspace: folder });
+            const checked = await session.validateFiles([folder]);
+            const { answers, diagnostics } = await session.evaluateState({ file: join(folder, 'monday.state'), queries });
+            return { checked, results: Object.fromEntries(answers.map(a => [a.query, a.result])), codes: diagnostics.map(d => d.code) };
+        };
+
+        test('gives the results that its example has', async () => {
+            const results = { 'Customer.instances': '{Ana}', 'P1.total': '7.5', 'buys(Ana, Bread)': 'true' };
+            expect(await evaluated(Object.keys(results))).toEqual({ checked: [], results, codes: [] });
+            const prose = (await tonto('guide')).out.replace(/\s+/g, ' ');
+            for (const [query, result] of Object.entries(results)) expect(prose).toContain(`\`${query}\` is \`${result}\``);
+        });
+
+        test('lists expressions that mean what it says', async () => {
+            const results = {
+                'Ana.types': '{Person, Customer}', 'Customer(Bo)': 'false', 'one Ana.purchases': 'true', '#Person.instances': '2',
+                'P1 in Ana.purchases': 'true', 'Customer.instances subsets Person.instances': 'true', 'Person.instances - Customer.instances': '{Bo}',
+                '{Ana} + {Bo}': '{Ana, Bo}', 'P1.units - 1': '2', '{ p: Person | p not in Customer.instances }': '{Bo}', 'Person.instances[Customer]': '{Ana}',
+                'all p: Purchase | p.units > 0': 'true', 'no p in Ana.purchases | p.total > 8': 'true', 'let n = P1.units | n * n': '9',
+                'true or true and false': 'true', 'false implies false iff false': 'false'
+            };
+            expect((await evaluated(Object.keys(results))).results).toEqual(results);
+        });
+
+        test('says what a state has to give', async () => {
+            const with_ = (fact: string) => SAMPLE_STATE.replace(/}\n$/, `    ${fact}\n}\n`);
+            const codes = async (state: string, axioms?: string) => (await evaluated([], { state, axioms })).codes;
+            expect(await codes(with_('Ana.purchases = {P1}'))).toEqual([]);
+            expect(await codes(with_('P1 in Ana.purchases'))).toEqual([]);
+            expect(await codes(with_('P1.total = 8'))).toEqual(['tuple-contradicts-definition']);
+            expect(await codes(SAMPLE_STATE.replace('units = 3', 'units = 0'))).toEqual(['invariant-violated']);
+            expect(await codes(SAMPLE_STATE.replace('units = 3', ''))).toContain('multiplicity-violated');
+            expect(await codes(SAMPLE_STATE, `${SAMPLE_AXIOMS}Person iff some name\n`)).toContain('ultimate-sortal-with-definition');
+            expect(await codes(SAMPLE_STATE, `${SAMPLE_AXIOMS}Customer iff no purchases\n`)).toContain('definition-duplicate');
+            expect(await codes(SAMPLE_STATE, `${SAMPLE_AXIOMS}individual Cy instanceOf Person\ncontext Purchase { unique buyer, product }\n`)).toEqual([]);
+        });
     });
 
     test('rules takes a code, and refuses one it does not have', async () => {

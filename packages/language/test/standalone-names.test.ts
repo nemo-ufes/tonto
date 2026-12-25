@@ -107,7 +107,7 @@ describe('the names in axioms and states', () => {
         const model = await link(read(file), join(examples, directory, file));
         for (const state of [undefined, ...states]) {
             const found: NamedPlace[] = [], text = state && read(state);
-            expect((await checkStandalone(model, axioms, text, false, found)).diagnostics).toEqual([]);
+            expect((await checkStandalone(model, axioms, text, { names: found })).diagnostics).toEqual([]);
             const known = new Map(found.map(n => [`${n.source} ${n.line}:${n.column}`, n]));
             const documents = new Map([...axioms.map(a => [a.source, a.text] as const), ...text ? [['state', text] as const] : [], ['ontology', read(file)]]);
             for (const [source, written] of documents) {

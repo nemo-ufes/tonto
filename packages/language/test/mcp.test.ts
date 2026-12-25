@@ -154,7 +154,7 @@ describe('the MCP server', () => {
         try {
             const tools = ((await client.call('tools/list')).result?.tools ?? []).map(one => one.name);
             expect(tools).toEqual(expect.arrayContaining([
-                'tonto_guide', 'tonto_validate', 'tonto_repair', 'tonto_apply', 'tonto_complete',
+                'tonto_guide', 'tonto_validate', 'tonto_evaluate', 'tonto_repair', 'tonto_apply', 'tonto_complete',
                 'tonto_diff', 'tonto_digest', 'tonto_hold', 'tonto_rules', 'tonto_patterns',
                 'tonto_explain', 'tonto_format', 'tonto_ast', 'tonto_gufo', 'tonto_owl', 'tonto_tables'
             ]));
@@ -195,6 +195,24 @@ describe('the MCP server', () => {
             expect(written.isError).toBe(false);
             expect(readFileSync(join(workspace, 'shop.ttl'), 'utf8')).toContain('<https://example.org/shop> a owl:Ontology');
             expect((await client.tool('tonto_gufo', { paths: ['shop.tonto'], write: true, outDir: 'generated' })).isError).toBe(true);
+        } finally {
+            client.stop();
+        }
+    }, 30_000);
+
+    test('evaluates a state of its workspace', async () => {
+        const workspace = mkdtempSync(join(tmpdir(), 'tonto-mcp-state-'));
+        writeFileSync(join(workspace, 'shop.tonto'), 'ontology shop\nkind Person\n');
+        writeFileSync(join(workspace, 'rules.axioms'), 'axioms rules of shop\ninvariant open: some Person.instances\n');
+        writeFileSync(join(workspace, 'tonto.json'), '{ "axioms": { "shop": ["rules.axioms"] } }');
+        writeFileSync(join(workspace, 'monday.state'), 'state Monday of shop {\n    individual Ana instanceOf Person\n}\n');
+        const client = await connected(workspace);
+        try {
+            const asked = await client.tool('tonto_evaluate', { path: 'monday.state', queries: ['Person.instances'] });
+            expect(asked.text).toBe('The state is valid. It was evaluated with rules.axioms.\n\nPerson.instances = {Ana}');
+            expect((await client.tool('tonto_evaluate', { source: 'state Empty of shop {}' })).text).toMatch(/^1 error\.\n\nrules\.axioms:2:1 {2}error {2}invariant-violated/);
+            expect(await client.tool('tonto_evaluate', {})).toMatchObject({ isError: true, text: 'Give a state as source, or the path of a .state file.' });
+            expect((await client.tool('tonto_evaluate', { path: '../monday.state' })).isError).toBe(true);
         } finally {
             client.stop();
         }

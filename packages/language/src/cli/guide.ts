@@ -36,8 +36,11 @@ kind Product
 role Customer specializes Person
 
 relator Purchase {
-    @mediation [1..*] -- [1] (const) Customer
-    @mediation [0..*] -- [1] (const) Product
+    units: const number
+    unitPrice: const number
+    total: const number
+    @mediation (purchases) [1..*] -- [1] (const buyer) Customer
+    @mediation [0..*] -- [1] (const product) Product
 }
 
 kind Order {
@@ -47,6 +50,32 @@ kind Order {
 
 @material relation Customer [0..*] -- buys -- [1..*] Product derivedFrom Purchase
 `;
+
+/** Axioms and a state of the worked example, which the same test evaluates. */
+export const SAMPLE_AXIOMS = `axioms rules of sales
+
+Customer iff some purchases
+
+context Purchase {
+    total = units * unitPrice
+    invariant soldSomething: units > 0
+}
+`;
+
+export const SAMPLE_STATE = `state Monday of sales {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+    individual Bread instanceOf Product
+    individual P1 instanceOf Purchase {
+        buyer = Ana
+        product = Bread
+        units = 3
+        unitPrice = 2.5
+    }
+}
+`;
+
+const indented = (sample: string) => sample.trimEnd().split('\n').map(line => line && `    ${line}`).join('\n');
 
 export function guide(): string {
     const parthood = [...PARTHOOD_NATURE_PAIRS]
@@ -62,7 +91,7 @@ diagnostics with their repairs.
 
 ## Shape of a file
 
-${SAMPLE.trimEnd().split('\n').map(line => `    ${line}`).join('\n')}
+${indented(SAMPLE)}
 
 This is a one-file ontology: its header, \`ontology sales\`, then its
 declarations. One file, nothing else to set up. How an ontology grows into
@@ -478,6 +507,77 @@ address with another street is another address, so each is \`const\`.
 
 Nothing requires them. A class that never says when its instances began is
 well formed, and no check asks it to.
+
+## Axioms and states (preview)
+
+A \`.tonto\` file declares types, relations and attributes. What they cannot
+say goes in an \`.axioms\` file: when someone is a customer, how a total is
+computed, what is impossible. A \`.state\` file describes one situation to try
+them on. Conditions, equations and individuals are errors in a \`.tonto\` file.
+These are axioms of the ontology above:
+
+${indented(SAMPLE_AXIOMS)}
+
+And this is a state of it:
+
+${indented(SAMPLE_STATE)}
+
+The state is valid. In it, \`Customer.instances\` is \`{Ana}\` and \`P1.total\` is
+\`7.5\`. \`buys(Ana, Bread)\` is \`true\`, because \`buys\` is derived from purchases.
+
+An axiom has one of four forms:
+
+- **A condition for a type.** \`Customer iff ...\` says that exactly the people
+  who meet the condition are customers. The declaration stays in the ontology.
+  An ultimate sortal takes no condition.
+- **A condition for a relation.** \`worksFor(e, o) iff ...\` names the source,
+  then the target. A \`@material\` relation with a \`derivedFrom\` seldom needs
+  one, since its relator already settles which pairs are related. A
+  \`@comparative\` one does, to say which comparison it makes.
+- **An equation** for an attribute or a named end, in the \`context\` of the
+  class that owns it.
+- **An \`invariant\`** for every instance of its context. Its name is optional.
+  Outside a context, bind each variable:
+  \`invariant: all p: Purchase | p.units > 0\`. In a context, \`unique a, b\`,
+  \`disjoint a, b\` and \`acyclic e\` abbreviate common invariants.
+
+Define each element at most once. Axioms and states reach only what has a
+name, so name the ends, as in \`(const buyer)\`. In a context, a bare name such
+as \`units\` is read from \`self\`, the instance in question. A path gives a set,
+without repetitions: \`purchases.product\` is everything that a customer bought.
+
+  C.instances, x.types         the instances of a type, the types of x
+  C(x), worksFor(x, y)         x is a C, the pair is related
+  some E, no E, one E, #E      E has members, has none, has one; how many
+  x in E, E subsets F          membership, inclusion; = and != compare sets
+  E + F, E - F, E & F          union, difference, intersection
+  a + b, a - b, a * b, a / b   arithmetic, when the operands are numbers
+  { x: C | ... }, E[C]         the instances of C that qualify, those of E in C
+  all x: C | ...               a quantifier; also some, no, one, and x in E
+  not, and, or, implies, iff   from the tightest to the loosest
+  parent+, parent*             one or more steps, zero or more steps
+  E else F                     F where E has no value
+  let n = E | ...              a name for part of an expression
+
+Text is \`"trails"\`, a date \`date "2026-01-31"\`, an enumeration literal
+\`Color.red\`, and a value of a datatype
+\`Address { street = "Rua Sete" city = "Vitória" }\`. Where a value is optional,
+say what holds without it, with \`some e and\`, \`some e implies\` or \`else\`.
+
+A state is complete: what neither its facts nor the definitions give is not the
+case. Give every mandatory value, and leave out what is defined.
+\`Ana.purchases = {P1}\` says that this is all, \`P1 in Ana.purchases\` that it is
+one of them. A fact about something defined, such as \`P1.total = 8\`, is checked
+against the definition and supplies nothing. Individuals and facts that belong
+to every state go in the axioms.
+
+In \`tonto.json\`, \`{ "axioms": { "sales": ["rules.axioms"] } }\` lists the files
+that are checked together, and with every state. \`tonto check\` and MCP's
+\`tonto_validate\` check names, syntax and types. Only an evaluation tells
+whether a state satisfies the axioms:
+\`tonto evaluate sales.tonto monday.state --query=Customer.instances\`, or
+\`tonto_evaluate\`. Try each axiom on a state that should satisfy it and on one
+that should not.
 
 ## Further modeling cautions
 

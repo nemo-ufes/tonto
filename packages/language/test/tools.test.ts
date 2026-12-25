@@ -40,8 +40,20 @@ describe('the tools agents call, defined once for every host', () => {
         }
         const declared = JSON.stringify(TOOLS.map(tool => ({ name: tool.name, description: tool.description(VSCODE_CAPABILITIES), input: tool.input })));
         // Raised from 12,000 for tonto_owl, the plain OWL export, whose input
-        // is tonto_gufo's: its description says only how it differs.
-        expect(declared.length).toBeLessThan(13_500);
+        // is tonto_gufo's: its description says only how it differs. Again
+        // from 13,500 for tonto_evaluate, a question no other tool answers.
+        expect(declared.length).toBeLessThan(14_300);
+    });
+
+    test('are the ones that the documents count and list', () => {
+        const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
+        const [agents, page, others] = [read('AGENTS.md'), read('packages/documentation/content/tools/agents.mdx'),
+            [read('docs/editor-and-tooling.md'), read('packages/documentation/content/index.mdx')]];
+        const count = `twenty-${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][TOOLS.length - 20]}`;
+        for (const text of [agents, page, ...others]) expect(text.toLowerCase()).toContain(count);
+        for (const text of [agents, page]) {
+            expect([...text.matchAll(/^\| `(tonto_\w+)` \|/gm)].map(match => match[1]).sort()).toEqual(TOOLS.map(tool => tool.name).sort());
+        }
     });
 
     test('an empty folder cannot establish a valid saved model', async () => {
@@ -58,6 +70,93 @@ describe('the tools agents call, defined once for every host', () => {
         expect(saved.text).toMatch(/rules\.axioms:2:17 {2}error {2}navigation-end-unresolved/);
         expect((await runTool('tonto_validate', { source: rules }, hostFor(folder))).text).toMatch(/^2:17 {2}error {2}navigation-end-unresolved/);
         expect((await runTool('tonto_format', { source: 'state Now of shop{}' }, hostFor(folder))).data).toEqual({ text: 'state Now of shop {}\n' });
+    });
+
+    describe('evaluate a state', () => {
+        const shop = {
+            'shop.tonto': 'ontology shop\nkind Person {\n    age: number [0..1]\n}\nrole Customer specializes Person\nrelator Purchase {\n'
+                + '    @mediation (purchases) [1..*] -- [1] (const buyer) Customer\n    @mediation [*] -- [1] (const seller) Person\n}\n',
+            'rules.axioms': 'axioms rules of shop\nCustomer iff some purchases\ncontext Purchase {\n    invariant twoPeople: buyer != seller\n}\n',
+            'good.state': 'state Good of shop {\n    individual Ana instanceOf Person\n    individual Bo instanceOf Person\n'
+                + '    individual P1 instanceOf Purchase { buyer = Ana seller = Bo }\n}\n',
+            'tonto.json': '{ "axioms": { "shop": ["rules.axioms"] } }'
+        };
+        const wrong = shop['good.state'].replace('seller = Bo', 'seller = Ana');
+        function workspace(changes: Partial<Record<keyof typeof shop | 'other.axioms', string | undefined>> = {}): string {
+            const folder = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-evaluate-')));
+            for (const [name, text] of Object.entries({ ...shop, ...changes })) if (text !== undefined) writeFileSync(join(folder, name), text);
+            return folder;
+        }
+
+        test('with the axioms that tonto.json lists, and answer queries about it', async () => {
+            const host = hostFor(workspace()), queries = ['Customer.instances', 'Customer(Bo)', 'Bo.age > 17'];
+            const saved = await runTool('tonto_evaluate', { path: 'good.state', queries }, host);
+            expect(saved.text).toMatch(/^The state is valid\. It was evaluated with rules\.axioms\.\n\nCustomer\.instances = \{Ana\}\nCustomer\(Bo\) = false\nBo\.age > 17 = false\n\nquery 3:1:8 {2}warning {2}operand-may-be-absent\n/);
+            expect(saved.isError).toBeUndefined();
+            expect(saved.data).toMatchObject({ valid: true, axioms: ['rules.axioms'], answers: [{ query: 'Customer.instances', result: '{Ana}' }, {}, {}],
+                diagnostics: [{ file: 'query 3', line: 1, code: 'operand-may-be-absent' }] });
+            expect((await runTool('tonto_evaluate', { source: shop['good.state'], queries }, host)).text).toBe(saved.text);
+            expect((await runTool('tonto_evaluate', { path: 'good.state' }, host)).text).toBe('The state is valid. It was evaluated with rules.axioms.');
+        });
+
+        test('and say what it violates, where that is written', async () => {
+            const host = hostFor(workspace());
+            const broken = await runTool('tonto_evaluate', { source: wrong, queries: ['Customer.instances'] }, host);
+            expect(broken.text).toMatch(/^1 error, so no query is answered\.\n\nrules\.axioms:4:5 {2}error {2}invariant-violated\n.*P1/);
+            expect(broken).toMatchObject({ data: { valid: false, answers: [] } });
+            expect(broken.isError).toBeUndefined();
+            const misspelled = await runTool('tonto_evaluate', { source: shop['good.state'].replace('Purchase', 'Purchse') }, host);
+            expect(misspelled.text).toMatch(/^1 error\.\n\n4:30 {2}error {2}unresolved-reference/);
+            expect((await runTool('tonto_evaluate', { path: 'good.state', queries: ['Ana.purchases', 'Ana.'] }, host)).text)
+                .toMatch(/^1 error, so no query is answered\.\n\nquery 2:1:5 {2}error {2}syntax-error/);
+        });
+
+        test('with other axioms, or none', async () => {
+            const folder = workspace({ 'other.axioms': 'axioms other of shop\ncontext Purchase { invariant: buyer = seller }' }), host = hostFor(folder);
+            expect((await runTool('tonto_evaluate', { path: 'good.state', axioms: ['other.axioms'] }, host)).text).toContain('other.axioms:2:20  error  invariant-violated');
+            expect((await runTool('tonto_evaluate', { source: wrong, axioms: ['other.axioms'] }, host)).text).toBe('The state is valid. It was evaluated with other.axioms.');
+            expect((await runTool('tonto_evaluate', { source: wrong, axioms: [] }, host)).text).toBe('The state is valid. It was evaluated without axioms.');
+            expect((await runTool('tonto_evaluate', { source: wrong }, hostFor(workspace({ 'tonto.json': undefined })))).text)
+                .toBe('The state is valid. It was evaluated without axioms, since tonto.json lists none for its ontology.');
+        });
+
+        test('only when each listed file can be read', async () => {
+            const host = hostFor(workspace({ 'tonto.json': '{ "axioms": { "shop": ["rules.axioms", "lost.axioms"] } }' }));
+            expect((await runTool('tonto_evaluate', { path: 'good.state', queries: ['Customer.instances'] }, host)).text)
+                .toMatch(/^1 error, so no query is answered\.\n\ntonto\.json:1:40 {2}error {2}publication-configuration\n.*lost\.axioms/);
+            expect((await runTool('tonto_evaluate', { path: 'good.state', axioms: ['rules.axioms'] }, host)).data).toMatchObject({ valid: true });
+        });
+
+        test('as the files are at that moment', async () => {
+            const folder = workspace(), host = hostFor(folder), valid = async () => (await runTool('tonto_evaluate', { path: 'good.state' }, host)).data?.valid;
+            expect(await valid()).toBe(true);
+            writeFileSync(join(folder, 'rules.axioms'), shop['rules.axioms'].replace('!=', '='));
+            expect(await valid()).toBe(false);
+            writeFileSync(join(folder, 'rules.axioms'), shop['rules.axioms']);
+            writeFileSync(join(folder, 'shop.tonto'), shop['shop.tonto'].replace('role Customer', 'role Client'));
+            expect(await valid()).toBe(false);
+        });
+
+        test('of an ontology that is only held', async () => {
+            const host = hostFor();
+            await runTool('tonto_hold', { name: 'shop.tonto', source: shop['shop.tonto'] }, host);
+            expect((await runTool('tonto_evaluate', { source: shop['good.state'], queries: ['#Purchase.instances'] }, host)).text).toContain('#Purchase.instances = 1');
+        });
+
+        test('and nothing else', async () => {
+            const host = hostFor(workspace()), refused = async (input: Record<string, unknown>) => {
+                const { isError, text } = await runTool('tonto_evaluate', input, host);
+                expect(isError).toBe(true);
+                return text;
+            };
+            expect(await refused({})).toBe('Give a state as source, or the path of a .state file.');
+            expect(await refused({ source: shop['good.state'], path: 'good.state' })).toBe('Give either source or path, not both.');
+            expect(await refused({ path: 'rules.axioms' })).toBe('Give the path of one .state file, not rules.axioms. Other files are checked by tonto_validate.');
+            expect(await refused({ path: '.' })).toContain('not a folder');
+            expect(await refused({ path: 'good.state', axioms: ['shop.tonto'] })).toBe('Give .axioms files as axioms, not shop.tonto.');
+            expect(await refused({ source: shop['rules.axioms'] })).toBe('Begin the state with "state <name> of <ontology> {".');
+            expect(await refused({ path: 'good.state', queries: 'Ana' })).toBe('"queries" must be a list of strings.');
+        });
     });
 
     test('answer in compact text, with the whole structure as data', async () => {

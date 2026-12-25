@@ -33,12 +33,13 @@ import type { ModelFacts, ModelChange } from './model-diff.js';
 import { createReverseLookup } from './validation/incoming-relations.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
-import { ontologyNamed } from './lsp/standalone.js';
-import { checkStandaloneDocuments, standaloneFormat, type StandaloneFinding } from './standalone-check.js';
+import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
+import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, type StandaloneFinding } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
-import { readSelections, type AxiomSelections } from './state/selection.js';
+import { readSelections, rootOf, selectionFor, type AxiomSelections } from './state/selection.js';
+import type { StateDiagnostic } from './state/syntax.js';
 import { replaceModelFiles, writeWorkspaceFiles } from './exports.js';
 import type { WorkspaceFileChange } from './exports.js';
 import { authoredOntologies, newPackageEdit, splitOneFileOntologyFiles } from './lsp/ontology-actions.js';
@@ -68,6 +69,15 @@ const validationChannel = channel('tonto.validateFiles');
 export interface SavedValidation {
     diagnostics: Reported[];
     checked: Array<{ file: string; sha256: string }>;
+}
+
+/** What a state says under the axioms of its ontology. */
+export interface EvaluatedState {
+    diagnostics: Reported[];
+    /** One for each query, in order. None if the state has an error. */
+    answers: Array<{ query: string; result: string }>;
+    /** The files of axioms that the state was evaluated with. */
+    axioms: string[];
 }
 
 export interface Reported {
@@ -746,16 +756,15 @@ export class TontoSession {
         const folders = paths.filter(path => statSync(path).isDirectory()).map(path => this.spelled(canonicalPath(path)));
         const selections = this.selections();
         const { findings, texts } = await checkStandaloneDocuments(this.services.shared, files.map(file => URI.file(file).toString()), selections,
-            source => readFileSync(URI.parse(source).fsPath, 'utf8'));
+            readSource);
         // The settings are part of a folder, and of what a document in it is checked with.
         const problems = selections.problems.filter(({ source, unreadable }) => {
-            const root = dirname(URI.parse(source).fsPath);
+            const root = dirname(pathOf(source));
             return files.some(file => file.startsWith(root + sep)) || !unreadable && folders.some(folder => root === folder || root.startsWith(folder + sep));
         });
         return {
-            diagnostics: [...findings, ...problems.map((d): StandaloneFinding => ({ ...d, severity: 'error', endLine: d.line, endColumn: d.column + 1 }))]
-                .map(d => reportedAs(d, URI.parse(d.source).fsPath)),
-            checked: [...texts].map(([source, text]) => ({ file: URI.parse(source).fsPath, sha256: fingerprint(text) }))
+            diagnostics: [...findings, ...problems.map(asError)].map(d => reportedAs(d, pathOf(d.source))),
+            checked: [...texts].map(([source, text]) => ({ file: pathOf(source), sha256: fingerprint(text) }))
         };
     }
 
@@ -766,16 +775,43 @@ export class TontoSession {
     private async readStandaloneText(text: string, name: string, format: Format): Promise<Reported[]> {
         await this.open();
         await this.syncWorkspace(new Set());
-        const selections = this.selections(), workspace = publicationWorkspace(this.services.shared);
-        const read = (source: string) => readFileSync(URI.parse(source).fsPath, 'utf8');
-        const [, title, , ontology] = tokenize('', text).map(t => t.text), scratchIn = (root: string) => `${root}/${encodeURIComponent(name)}.${format}`;
-        // Of several workspaces, the text is about the one that has its ontology.
-        const root = selections.roots.find(r => ontology && ontologyNamed(workspace, ontology, scratchIn(r)).unit) ?? selections.roots[0] ?? 'file://';
+        const selections = this.selections();
+        const [, title, , ontology] = tokenize('', text).map(t => t.text), { root, scratch } = this.placeOf(ontology, `${name}.${format}`, selections);
         const listed = format === 'state' ? [] : selections.selected.filter(s => s.root === root && s.ontology === ontology)
-            .flatMap(s => s.files).filter(file => tokenize('', read(file))[1]?.text === title);
-        const source = listed.length === 1 ? listed[0] : scratchIn(root);
-        const { findings } = await checkStandaloneDocuments(this.services.shared, [source], selections, one => one === source ? text : read(one));
-        return sorted(findings.map(d => reportedAs(d, d.source === source ? name : URI.parse(d.source).fsPath)));
+            .flatMap(s => s.files).filter(file => tokenize('', readSource(file))[1]?.text === title);
+        const source = listed.length === 1 ? listed[0] : scratch;
+        const { findings } = await checkStandaloneDocuments(this.services.shared, [source], selections, one => one === source ? text : readSource(one));
+        return sorted(findings.map(d => reportedAs(d, d.source === source ? name : pathOf(d.source))));
+    }
+
+    /** Where a text without a file stands. Of several workspaces, it is about the one that has its ontology. */
+    private placeOf(ontology: string | undefined, name: string, { roots }: AxiomSelections): { root: string; scratch: string } {
+        const workspace = publicationWorkspace(this.services.shared), scratchIn = (root: string) => `${root}/${encodeURIComponent(name)}`;
+        const root = roots.find(r => ontology && ontologyNamed(workspace, ontology, scratchIn(r)).unit) ?? roots[0] ?? 'file://';
+        return { root, scratch: scratchIn(root) };
+    }
+
+    /**
+     * Evaluates one state, saved or held as text, and answers queries about it.
+     * It is evaluated with the axioms that `tonto.json` lists for its ontology,
+     * unless others are given.
+     */
+    async evaluateState({ queries = [], ...given }: ({ file: string } | { source: string }) & { axioms?: readonly string[]; queries?: readonly string[] }): Promise<EvaluatedState> {
+        return this.oneAtATime(async () => {
+            await this.open();
+            await this.syncWorkspace(new Set());
+            const selections = this.selections(), uri = (path: string) => URI.file(this.spelled(canonicalPath(path))).toString();
+            const file = 'file' in given ? uri(given.file) : undefined, text = 'source' in given ? given.source : readSource(file!);
+            const ontology = standaloneOntology(text), source = file ?? this.placeOf(ontology, 'draft.state', selections).scratch;
+            const axioms = given.axioms?.map(uri) ?? selectionFor(selections, source, ontology)?.files ?? [];
+            const reported = (d: StandaloneFinding) => reportedAs(d, d.source === source && !file ? 'draft' : d.source.startsWith('query ') ? d.source : pathOf(d.source));
+            // With a listed file missing, a state that breaks its axioms would pass for valid.
+            const settings = `${rootOf(selections.roots, source)}/tonto.json`, problems = given.axioms ? [] : selections.problems.filter(d => d.source === settings);
+            if (problems.length) return { diagnostics: problems.map(asError).map(reported), answers: [], axioms: [] };
+            const { findings, answers } = await evaluateStandaloneState(this.services.shared, { source, text },
+                axioms.map(source => ({ source, text: readSource(source) })), queries);
+            return { diagnostics: sorted(findings.map(reported)), answers, axioms: axioms.map(pathOf) };
+        });
     }
 
     /** Split a saved one-file ontology into its ontology file and package file. */
@@ -1705,5 +1741,8 @@ export class TontoSession {
 
 const sorted = (reported: Reported[]) => reported.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
 const fingerprint = (text: string) => createHash('sha256').update(text).digest('hex');
+const pathOf = (source: string) => URI.parse(source).fsPath;
+const readSource = (source: string) => readFileSync(pathOf(source), 'utf8');
+const asError = (d: StateDiagnostic): StandaloneFinding => ({ ...d, severity: 'error', endLine: d.line, endColumn: d.column + 1 });
 const reportedAs = ({ line, column, endLine, endColumn, severity, code, message }: StandaloneFinding, file: string): Reported =>
     ({ file, line, column, endLine, endColumn, severity, code, message, fixes: [] });

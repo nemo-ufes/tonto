@@ -20,6 +20,17 @@
  *   ```tonto group=shop file=core.tonto
  *                               a piece of one file of a workspace
  *
+ * A block of ```axioms or ```state takes the same words, and is part of the
+ * workspace of its group. Each state is evaluated too, with the axioms that
+ * the group's tonto.json lists: "invalid" on a state says that it breaks one.
+ * What the page shows of an evaluation is compared with what it gives:
+ *
+ *   ```json group=shop file=tonto.json
+ *                               a file of the workspace, written as it is
+ *   ```text group=shop evaluates=monday.state
+ *                               each line is "<query> = <result>", or an error
+ *                               as `tonto evaluate` prints it
+ *
  * A block with no `ontology` or `package` header is read as the body of a
  * one-file ontology, so a page can show three lines without the ceremony.
  *
@@ -30,7 +41,7 @@
  */
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TontoSession } from 'tonto-language';
 
@@ -44,21 +55,38 @@ async function pages(folder) {
     return found.flat();
 }
 
-/** The ```tonto blocks of a page, with the line each starts on. */
+const FILES = { tonto: 'model.tonto', axioms: 'rules.axioms', state: 'example.state', json: 'tonto.json' };
+
+/** The blocks of a page that are checked, with the line each starts on. */
 function blocks(text) {
     const found = [];
     const lines = text.split('\n');
     for (let index = 0; index < lines.length; index++) {
-        const open = /^(\s*)```tonto\b(.*)$/.exec(lines[index]);
+        const open = /^(\s*)```(tonto|axioms|state|json|text)\b(.*)$/.exec(lines[index]);
         if (!open) continue;
         const start = index + 1;
         const body = [];
         while (++index < lines.length && !/^\s*```\s*$/.test(lines[index])) body.push(lines[index].slice(open[1].length));
-        const meta = Object.fromEntries(open[2].trim().split(/\s+/).filter(Boolean)
+        const meta = Object.fromEntries(open[3].trim().split(/\s+/).filter(Boolean)
             .map(word => word.includes('=') ? word.split('=', 2) : [word, true]));
-        found.push({ line: start, source: body.join('\n') + '\n', meta });
+        // Other JSON and text is not about an example.
+        if (['json', 'text'].includes(open[2]) && !meta.group) continue;
+        found.push({ line: start, language: open[2], source: body.join('\n') + '\n', meta });
     }
     return found;
+}
+
+/** What is wrong with a state of a page, or with what the page says of it. */
+async function evaluation(session, folder, { meta }, results) {
+    const state = meta.file ?? FILES.state;
+    const shown = results.filter(one => one.meta.evaluates === state).flatMap(one => one.source.split('\n').filter(Boolean));
+    const [errors, answers] = [shown.filter(line => /^\S+:\d+:\d+ \[/.test(line)), shown.filter(line => !/^\S+:\d+:\d+ \[/.test(line))];
+    const { diagnostics, answers: given } = await session.evaluateState({ file: join(folder, state), queries: answers.map(line => line.slice(0, line.lastIndexOf(' = '))) });
+    const found = diagnostics.filter(one => one.severity === 'error')
+        .map(one => `${isAbsolute(one.file) ? relative(folder, one.file) : one.file}:${one.line}:${one.column} [${one.code}] ${one.message}`);
+    if (meta.invalid ? !found.length : found.length) return meta.invalid ? 'is marked invalid, but the state is valid' : `is not a valid state\n    ${found.join('\n    ')}`;
+    const missing = [...errors.filter(line => !found.includes(line)), ...answers.filter(line => !given.some(one => `${one.query} = ${one.result}` === line))];
+    if (missing.length) return `is shown with results it does not have\n    ${missing.join('\n    ')}\n  but gives\n    ${[...found, ...given.map(one => `${one.query} = ${one.result}`)].join('\n    ')}`;
 }
 
 const HEADER = /^\s*(ontology|package)\s/m;
@@ -83,23 +111,32 @@ for (const page of (await pages(content)).sort()) {
             // Blocks of one group naming the same file, or none, are that file
             // in pieces: a tutorial's steps, each adding to the model before it.
             const sources = new Map();
-            for (const block of group) {
-                const file = join(folder, block.meta.file ?? 'model.tonto');
-                sources.set(file, (sources.get(file) ?? '') + block.source + '\n');
+            const results = group.filter(block => block.meta.evaluates), written = group.filter(block => !block.meta.evaluates);
+            for (const block of written) {
+                const file = join(folder, block.meta.file ?? FILES[block.language]);
+                sources.set(file, (sources.get(file) ?? '') + block.source + (block.language === 'tonto' ? '\n' : ''));
             }
             const files = [];
             for (const [file, text] of sources) {
                 await mkdir(dirname(file), { recursive: true });
-                await writeFile(file, HEADER.test(text) ? text : `ontology example\n${text}`);
-                files.push(file);
+                await writeFile(file, !file.endsWith('.tonto') || HEADER.test(text) ? text : `ontology example\n${text}`);
+                if (!file.endsWith('.json')) files.push(file);
             }
-            const reported = await new TontoSession({ workspace: folder }).validateFiles(files);
+            const session = new TontoSession({ workspace: folder });
+            for (const block of written.filter(one => one.language === 'state')) {
+                const problem = await evaluation(session, folder, block, results);
+                if (problem) failures.push(`${name}:${block.line} ${problem}`);
+            }
+            for (const { line, meta } of results) {
+                if (!sources.has(join(folder, meta.evaluates))) failures.push(`${name}:${line} evaluates ${meta.evaluates}, which the page does not show`);
+            }
+            const reported = await session.validateFiles(files);
             const errors = reported.filter(item => item.severity === 'error');
             const warnings = reported.filter(item => item.severity !== 'error');
             const first = group[0];
             const where = `${name}:${first.line}`;
             const describe = items => items.map(item => `    ${relative(folder, item.file)}:${item.line} ${item.code}: ${item.message}`).join('\n');
-            if (first.meta.invalid) {
+            if (first.meta.invalid && first.language !== 'state') {
                 if (errors.length === 0) failures.push(`${where} is marked invalid, but validates`);
             } else if (errors.length > 0) {
                 failures.push(`${where} has errors\n${describe(errors)}`);

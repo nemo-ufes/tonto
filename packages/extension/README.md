@@ -75,7 +75,8 @@ Document** works in both. In the state editor, run
 **Tonto: Select Axiom Files...** to choose the axioms for that ontology,
 then **Tonto: Evaluate State** to check the population. Violations appear
 in **Problems**. The choice is saved in the workspace's `tonto.json`, so
-`tonto check` and `tonto evaluate` use it too. Axiom files that are not
+`tonto check` and `tonto evaluate` use it too, and so does the
+`tonto_evaluate` tool that agents call. Axiom files that are not
 listed there remain independent drafts.
 
 ## Grow and share an ontology

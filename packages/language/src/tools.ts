@@ -5,6 +5,7 @@ import { catalog as patternCatalog, missingPattern } from './cli/patterns.js';
 import { catalog as ruleCatalog } from './cli/rules.js';
 import { tablesJson } from './cli/tables.js';
 import { isAbsolute, resolve } from 'node:path';
+import { standaloneFormat } from './standalone-check.js';
 import { writeBeside, writeInto } from './exports.js';
 import type { WrittenFile } from './exports.js';
 import type { ExportAlignment } from './gufo.js';
@@ -105,7 +106,9 @@ const LOCATIONS: ToolParameter = { type: 'object', additionalProperties: { type:
 export function renderDiagnostics(diagnostics: readonly Reported[], host?: Pick<ToolHost, 'display'>): string {
     if (diagnostics.length === 0) return 'No diagnostics. The model is valid.';
     return diagnostics.map(diagnostic => {
-        const where = diagnostic.file && diagnostic.file !== 'draft' && host ? `${host.display(diagnostic.file)}:` : '';
+        // A query is no file, and is called by its number.
+        const where = diagnostic.file && diagnostic.file !== 'draft' && host
+            ? `${isAbsolute(diagnostic.file) ? host.display(diagnostic.file) : diagnostic.file}:` : '';
         const fixes = diagnostic.fixes.length > 0 ? `\n    repairs: ${diagnostic.fixes.map(fix => fix.title).join(' | ')}` : '';
         return `${where}${diagnostic.line}:${diagnostic.column}  ${diagnostic.severity}  ${diagnostic.code}\n    ${diagnostic.message}${fixes}`;
     }).join('\n');
@@ -238,6 +241,51 @@ export const TOOLS: readonly ToolDefinition[] = [
             return {
                 text: [renderDiagnostics(diagnostics, host), heldWarnings].filter(Boolean).join('\n\n'),
                 data: { diagnostics, checked: checked.map(one => ({ ...one, file: host.display(one.file) })), heldSavedCollisions: collisions }
+            };
+        }
+    },
+    {
+        name: 'tonto_evaluate',
+        title: 'Evaluate a state',
+        progress: 'Evaluating the state…',
+        description: host => 'Use to test axioms on an example, or to ask what holds in one. Evaluates one .state with the axioms that '
+            + 'tonto.json lists for its ontology. Returns what the state violates, with the instances and values involved, or that it '
+            + 'is valid, and a result for each query. tonto_validate checks only names, syntax and types.'
+            + (host.filesByDefault ? ' With neither source nor path, it is about the active state.' : ''),
+        input: {
+            type: 'object',
+            properties: {
+                source: { type: 'string', description: 'The state as text.' },
+                path: { type: 'string', description: 'A saved .state file, relative to the workspace, instead of source.' },
+                axioms: { type: 'array', items: { type: 'string' }, description: 'Saved .axioms files, instead of the listed ones.' },
+                queries: { type: 'array', items: { type: 'string' }, description: 'Expressions, e.g. Customer.instances or #Ana.orders > 1.' }
+            }
+        },
+        run: async (input, host) => {
+            const source = string(input, 'source'), path = string(input, 'path');
+            const given = strings(input, 'axioms'), queries = strings(input, 'queries') ?? [];
+            if (source !== undefined && path !== undefined) throw new ToolError('Give either source or path, not both.');
+            if (source === undefined && path === undefined && !host.filesByDefault) throw new ToolError('Give a state as source, or the path of a .state file.');
+            if (source !== undefined && standaloneFormat(source) !== 'state') {
+                throw new ToolError('Begin the state with "state <name> of <ontology> {".');
+            }
+            const [file] = source !== undefined ? [] : host.files(path === undefined ? undefined : [path]);
+            if (file !== undefined && !file.endsWith('.state')) {
+                throw new ToolError(`Give the path of one .state file, not ${host.display(file) || 'a folder'}. Other files are checked by tonto_validate.`);
+            }
+            const files = given?.length ? host.files(given) : given, other = files?.find(one => !one.endsWith('.axioms'));
+            if (other !== undefined) throw new ToolError(`Give .axioms files as axioms, not ${host.display(other)}.`);
+            const session = host.session(file === undefined ? undefined : [file]);
+            const { diagnostics, answers, axioms } = await session.evaluateState({ ...source === undefined ? { file: file! } : { source }, axioms: files, queries });
+            const collisions = await session.heldSavedCollisions();
+            const errors = diagnostics.filter(one => one.severity === 'error').length;
+            const verdict = errors ? `${errors} error${errors === 1 ? '' : 's'}${queries.length ? ', so no query is answered' : ''}.`
+                : 'The state is valid. It was evaluated ' + (axioms.length ? `with ${axioms.map(one => host.display(one)).join(', ')}.`
+                    : `without axioms${files ? '' : ', since tonto.json lists none for its ontology'}.`);
+            return {
+                text: [verdict, answers.map(({ query, result }) => `${query} = ${result}`).join('\n'),
+                    diagnostics.length ? renderDiagnostics(diagnostics, host) : '', heldCollisionWarning(collisions, host)].filter(Boolean).join('\n\n'),
+                data: { valid: !errors, answers, axioms: axioms.map(one => host.display(one)), diagnostics, heldSavedCollisions: collisions }
             };
         }
     },

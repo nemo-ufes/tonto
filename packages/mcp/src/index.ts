@@ -218,7 +218,8 @@ server.registerPrompt(
                     + 'Take repairs with `tonto_apply`, naming the one you mean; where a rule offers '
                     + 'two, the choice is a modeling decision and it is yours to make and to say. '
                     + 'Hints are not failures: they are what the model has not said yet, and some of '
-                    + 'them should stay unsaid. Format with `tonto_format`. For saved work, wait for the last '
+                    + 'them should stay unsaid. A rule that no declaration expresses goes in an .axioms file, tried '
+                    + 'on a state with `tonto_evaluate`. Format with `tonto_format`. For saved work, wait for the last '
                     + 'write to finish, then call `tonto_validate` with paths ["."] to check the saved workspace.'
             }
         }]

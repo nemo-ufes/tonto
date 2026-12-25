@@ -69,6 +69,17 @@ Use `tonto ast <file>` for exact structural questions. After ordinary
 diagnostics are resolved, `tonto check <workspace-root> --anti-patterns` adds
 the advisory anti-pattern review.
 
+### Axioms and states
+
+What declarations cannot say, such as exactly when a person is a customer or
+which combinations are impossible, goes in an `.axioms` file, never in a
+`.tonto` file. A `.state` file describes one situation. The guide's *Axioms and
+states* gives the notation. List the axioms in `tonto.json`. `tonto check`
+checks names, syntax and types; to find out whether a state satisfies the
+axioms, use `tonto evaluate <ontology-file> <state-file> --query=<expression>`.
+Evaluate a state that should satisfy a new axiom and one that should not. Write
+axioms only when they were asked for or the domain calls for them.
+
 ### Imports and exports
 
 Checking stays offline. If an imported ontology is not in the workspace cache,

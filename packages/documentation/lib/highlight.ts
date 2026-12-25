@@ -1,5 +1,5 @@
 /**
- * Coloring for tonto on the site.
+ * Coloring for tonto on the site, and for its axioms and states.
  *
  * The same lexing as packages/language/tools/highlight.mjs, which colors the
  * published rules and patterns pages, and deliberately not a parser either.
@@ -23,7 +23,14 @@ const QUALIFYING = new Set([
   "as", "bundles", "from", "in",
 ])
 
-export function tokenize(source: string): Token[] {
+// Words of axioms and states alone. In a model each of them can be a name.
+const STANDALONE = new Set([
+  "axioms", "state", "context", "individual", "invariant", "let", "iff", "unique", "acyclic", "some", "no", "all", "one", "not", "and",
+  "or", "implies", "else", "self",
+])
+const isStandalone = (source: string) => /^(axioms|state) \w+ of \w+/m.test(source)
+
+export function tokenize(source: string, standalone = isStandalone(source)): Token[] {
   const tokens: Token[] = []
   source.split("\n").forEach((line, index) => {
     if (index > 0) tokens.push({ text: "\n" })
@@ -40,7 +47,7 @@ export function tokenize(source: string): Token[] {
           ? "c-ster"
           : token.startsWith("[")
             ? "c-mult"
-            : DECLARING.has(token)
+            : DECLARING.has(token) || (standalone && STANDALONE.has(token))
               ? "c-decl"
               : QUALIFYING.has(token)
                 ? "c-mod"
@@ -77,15 +84,17 @@ function textOf(node: ElementContent): string {
   return ""
 }
 
-/** The rehype plugin: colors ```tonto blocks in MDX pages. */
+/** The rehype plugin: colors the ```tonto, ```axioms and ```state blocks of MDX pages. */
 export function rehypeTonto() {
   return (tree: Root) => {
     visit(tree, "element", (node: Element) => {
       if (node.tagName !== "code") return
       const classes = node.properties?.className
-      if (!Array.isArray(classes) || !classes.includes("language-tonto")) return
+      if (!Array.isArray(classes)) return
+      const standalone = classes.includes("language-axioms") || classes.includes("language-state")
+      if (!standalone && !classes.includes("language-tonto")) return
       const source = node.children.map(textOf).join("").replace(/\n$/, "")
-      node.children = tokenize(source).map((token): Element | Text =>
+      node.children = tokenize(source, standalone).map((token): Element | Text =>
         token.kind
           ? { type: "element", tagName: "span", properties: { className: [token.kind] }, children: [{ type: "text", value: token.text }] }
           : { type: "text", value: token.text },

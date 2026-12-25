@@ -62,7 +62,7 @@ function declarationOf(document: LangiumDocument, node: AstNode): Place {
 /** What the names of a group refer to. A static check says so, in whatever it can read. */
 async function read(model: Vocabulary, group: Group): Promise<Reading> {
     const root = model.root.root!, names: NamedPlace[] = [];
-    const { diagnostics } = await checkStandalone(model, group.axioms, group.state?.text, false, names);
+    const { diagnostics } = await checkStandalone(model, group.axioms, group.state?.text, { names });
     const uri = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? group.state!.source
         : /^\w+:\/\//.test(source) ? source : URI.file(source).toString();
     const located = <T extends Place>(place: T): T => ({ ...place, source: uri(place.source) });

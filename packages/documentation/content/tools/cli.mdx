@@ -31,6 +31,15 @@ tonto check . --fix
 cat draft.tonto | tonto check - --json --workspace=.
 ```
 
+## Evaluating a state
+
+| Command | What it does |
+| --- | --- |
+| `tonto evaluate <ontology.tonto> <file.state>` | Whether the state satisfies its ontology and the axioms that `tonto.json` lists. Exit status 1 on any error. See [Axioms and states](/language/axioms-and-states/). |
+| `--query=<expression>` | Print what the expression gives in that state. Repeat it for more queries. |
+| `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
+| `--json` | The errors, warnings and results as JSON. |
+
 ## Reading the language
 
 | Command | What it does |

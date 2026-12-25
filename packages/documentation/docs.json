@@ -21,6 +21,7 @@
           "language/events-and-time",
           "language/generalization-sets",
           "language/higher-order-types",
+          "language/axioms-and-states",
           "language/guide"
         ]
       },

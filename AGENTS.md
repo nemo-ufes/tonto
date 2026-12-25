@@ -187,6 +187,22 @@ Code's hook running `tonto hook` after each edit, and a one-file ontology when
 the folder has no model yet. It registers no MCP server; the editor's *Set Up
 Codex and Claude in Workspace* does, and its instructions replace the CLI's.
 
+### Axioms and states, beside the model
+
+    npx tonto evaluate sales.tonto monday.state --query=Customer.instances
+
+What declarations cannot say -- exactly when a person is a customer, how a
+total is computed, which combinations are impossible -- goes in an `.axioms`
+file, never in a `.tonto` file. A `.state` file describes one situation to try
+the axioms on. The guide's *Axioms and states* has the notation, with an
+example of each. Both formats are a preview.
+
+`tonto check` reads both, and does not evaluate a state: one that breaks an
+invariant can be the point of an example. `tonto evaluate` and
+`tonto_evaluate` do, with the axioms that `tonto.json` lists for the ontology.
+An axiom that has only been checked may still say something other than what was
+meant, so evaluate a state that should satisfy it and one that should not.
+
 ### Ask instead of experimenting
 
     npx tonto explain phase role                 # may a phase specialize a role?
@@ -245,7 +261,7 @@ place.
 
 `packages/mcp` exposes the same things as tools. They are defined once, in
 `packages/language/src/tools.ts`, and VS Code's language-model tools are the
-same twenty-one. Start it with a workspace
+same twenty-two. Start it with a workspace
 directory if the model has `import`s:
 
     npx tonto-mcp /path/to/models
@@ -263,6 +279,7 @@ protocol at all.
 | `tonto_version` | the version this Tonto host is running, including a local development suffix |
 | `tonto_guide` | the language in one page, before writing any of it |
 | `tonto_validate` | text *or* files, each diagnostic with its repairs |
+| `tonto_evaluate` | whether a state satisfies the axioms of its ontology, and what queries about it give |
 | `tonto_repair` | every repair its rule forces, applied at once |
 | `tonto_apply` | *one* repair, by code, title, line and column -- how you take a side where a rule offers two, or repair the second of two |
 | `tonto_complete` | what may be written at a position, which is what an editor knows and you do not |

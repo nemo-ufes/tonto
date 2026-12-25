@@ -22,7 +22,7 @@ npm run docs:build   # the static site in packages/documentation/out
    `<RenamedStereotypes />` and the rest of `components/reference.tsx`, so
    what the language knows is never copied into a page.
 2. `scripts/check-examples.mjs` validates every tonto block of every page
-   with the language's own checks.
+   with the language's own checks, and evaluates the states.
 3. `next build` exports the site to `out/`.
 4. `scripts/check-links.mjs` checks every internal link and anchor in `out/`.
 
@@ -56,6 +56,9 @@ A ```` ```tonto ```` block must validate with nothing reported. Words after
 | ```` ```tonto fragment ```` | Not checked: a piece of a declaration. |
 | ```` ```tonto group=x ```` | Joined, in order, with the page's other `group=x` blocks. |
 | ```` ```tonto group=x file=a.tonto ```` | One file of a multi-file example. |
+| ```` ```axioms group=x ````, ```` ```state group=x ```` | Axioms and states of the group's ontology. Each state is evaluated, and must be valid unless it is marked `invalid`. |
+| ```` ```json group=x file=tonto.json ```` | The settings of the group's workspace, which list its axioms. |
+| ```` ```text group=x evaluates=a.state ```` | What an evaluation gives: a query and its result, or an error, on each line. |
 
 A block without an `ontology` or `package` header is checked as the body of
 a one-file ontology.

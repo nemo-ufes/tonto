@@ -2,6 +2,7 @@ import type { LangiumDocument } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
 import { ontologyNamed, standaloneOntology, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 import { publicationWorkspace } from './publication/workspace.js';
+import type { AxiomDocument, StateResult } from './state/evaluate.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
@@ -42,6 +43,18 @@ export async function checkStandaloneDocuments(shared: LangiumSharedServices, so
             requests.push({ document: axioms[0], ontology: selection.ontology, axioms });
         }
     }
+    return { findings: (await answer(shared, requests, texts)).findings, texts };
+}
+
+/** Evaluate one state with some axioms, and answer queries about it if nothing is wrong. */
+export async function evaluateStandaloneState(shared: LangiumSharedServices, state: AxiomDocument, axioms: AxiomDocument[],
+    queries: readonly string[]): Promise<{ findings: StandaloneFinding[]; answers: StateResult['answers'] }> {
+    const texts = new Map([state, ...axioms].map(({ source, text }) => [source, text]));
+    for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
+    return answer(shared, [{ document: state, axioms, evaluate: true, queries }], texts);
+}
+
+async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>) {
     const workspace = publicationWorkspace(shared), needed = new Set<LangiumDocument>();
     for (const { document, ontology = standaloneOntology(document.text) } of requests) {
         const unit = ontology === undefined ? undefined : ontologyNamed(workspace, ontology, document.source).unit;
@@ -49,14 +62,15 @@ export async function checkStandaloneDocuments(shared: LangiumSharedServices, so
     }
     // What an ontology says of itself decides whether its axioms can be read.
     if (needed.size) await shared.workspace.DocumentBuilder.build([...needed], { validation: true });
-    const found = new Map<string, StandaloneFinding>();
+    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [];
     for (const request of requests) {
-        const { diagnostics, warnings = [], information = [], hints = [] } = await validateStandalone(workspace, request);
+        const { diagnostics, warnings = [], information = [], hints = [], answers } = await validateStandalone(workspace, request);
+        answered.push(...answers);
         for (const [severity, all] of [['error', diagnostics], ['warning', warnings], ['information', information], ['hint', hints]] as const) {
             for (const d of all) found.set(JSON.stringify([d.source, d.line, d.column, d.code, d.message]), { ...d, severity, ...endOf(d, texts.get(d.source)) });
         }
     }
-    return { findings: [...found.values()], texts };
+    return { findings: [...found.values()], answers: answered };
 }
 
 function endOf({ line, column }: StateDiagnostic, text = ''): { endLine: number; endColumn: number } {

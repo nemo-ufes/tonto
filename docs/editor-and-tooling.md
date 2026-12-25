@@ -133,7 +133,7 @@ state. Structural `.tonto` files keep their existing grammar.
 `tonto check .` makes the same checks for every `.axioms` and `.state` file
 of the folder, and so do `tonto_validate` and Claude Code's hook. None of
 them evaluates a state. `tonto evaluate` does, with the listed axioms unless
-you pass others with `--axioms`.
+you pass others with `--axioms`. Agents do the same with `tonto_evaluate`.
 
 ```sh
 npx tonto check .
@@ -204,13 +204,13 @@ Layer...**. The [plain OWL mapping](owl-mapping.md) says how it differs.
 
 ## Agent tools
 
-`packages/language/src/tools.ts` defines twenty-one tools once. The extension
+`packages/language/src/tools.ts` defines twenty-two tools once. The extension
 exposes them as VS Code language-model tools and through its bundled local MCP
-server for Codex and Claude Code. They cover the guide, validation, rules,
-patterns, completion, repairs, formatting, AST, structural review, edit
-comparison, held draft files, new ontologies and packages, dependency
-retrieval, and gUFO export. Four resources and two prompts provide the reading
-and draft/review workflows over MCP.
+server for Codex and Claude Code. They cover the guide, validation, the
+evaluation of states, rules, patterns, completion, repairs, formatting, AST,
+structural review, edit comparison, held draft files, new ontologies and
+packages, dependency retrieval, and gUFO export. Four resources and two
+prompts provide the reading and draft/review workflows over MCP.
 
 Run **Tonto: Set Up Codex and Claude in Workspace** to install project
 instructions and configure the bundled server. The extension also installs

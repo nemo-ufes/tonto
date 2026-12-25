@@ -1001,10 +1001,11 @@ export function checkAxioms(request: AxiomRequest): Promise<StateResult> {
 }
 
 /** Reuse the server's linked structural documents under its workspace lock. */
-export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string, evaluate = false, names?: NamedPlace[]): Promise<StateResult> {
+export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string,
+    { evaluate = false, queries, names }: { evaluate?: boolean; queries?: readonly string[]; names?: NamedPlace[] } = {}): Promise<StateResult> {
     const file = model.root.root!;
     return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms,
-        ...state === undefined ? {} : { state } }, !evaluate || state === undefined, model, names);
+        ...state === undefined ? {} : { state, queries } }, !evaluate || state === undefined, model, names);
 }
 
 /** The same for a history, whose types are not linked again as those of a state are. */

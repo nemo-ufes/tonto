@@ -18,6 +18,8 @@ export interface StandaloneRequest {
     ontology?: string;
     axioms?: AxiomDocument[];
     evaluate?: boolean;
+    /** Asked of a state that is evaluated. */
+    queries?: readonly string[];
 }
 
 export interface StandaloneSymbol {
@@ -64,18 +66,18 @@ export function standaloneOntology(text: string): string | undefined {
 /** The caller holds the read lock. Never add a standalone buffer to the
  * structural index, where a local declaration would affect other states. */
 export async function validateStandalone(workspace: PublicationWorkspace, request: StandaloneRequest): Promise<StateResult> {
-    const { document, evaluate } = request;
+    const { document, evaluate, queries } = request;
     try {
         const root = target(workspace, request).root!;
         const model = linkedVocabulary(workspace, root);
         const state = document.source.endsWith('.state');
         const axioms = (request.axioms ?? []).filter(a => a.source !== document.source);
         if (!state) axioms.unshift(document);
-        const result = await checkStandalone(model, axioms, state ? document.text : undefined, evaluate);
+        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries });
         for (const d of [...result.diagnostics, ...result.warnings ?? [], ...result.information ?? [], ...result.hints ?? []]) {
             if (d.source === 'ontology') d.source = root.uri.toString();
             else if (d.source === 'state') d.source = document.source;
-            else if (!/^\w+:\/\//.test(d.source)) d.source = URI.file(d.source).toString();
+            else if (!/^(\w+:\/\/|query \d+$)/.test(d.source)) d.source = URI.file(d.source).toString();
         }
         return result;
     } catch (error) {

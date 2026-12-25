@@ -309,6 +309,41 @@
                 }
             },
             {
+                "name": "tonto_evaluate",
+                "displayName": "Evaluate a state",
+                "toolReferenceName": "tontoEvaluate",
+                "canBeReferencedInPrompt": true,
+                "userDescription": "Evaluate a state",
+                "modelDescription": "Use to test axioms on an example, or to ask what holds in one. Evaluates one .state with the axioms that tonto.json lists for its ontology. Returns what the state violates, with the instances and values involved, or that it is valid, and a result for each query. tonto_validate checks only names, syntax and types. With neither source nor path, it is about the active state.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "source": {
+                            "type": "string",
+                            "description": "The state as text."
+                        },
+                        "path": {
+                            "type": "string",
+                            "description": "A saved .state file, relative to the workspace, instead of source."
+                        },
+                        "axioms": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Saved .axioms files, instead of the listed ones."
+                        },
+                        "queries": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Expressions, e.g. Customer.instances or #Ana.orders > 1."
+                        }
+                    }
+                }
+            },
+            {
                 "name": "tonto_repair",
                 "displayName": "Apply the repairs the rules force",
                 "toolReferenceName": "tontoRepair",

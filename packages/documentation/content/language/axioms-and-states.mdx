@@ -1,0 +1,235 @@
+---
+title: "Axioms and states"
+description: "Conditions, equations and invariants that declarations cannot express, and example situations to test them on."
+icon: "badge-check"
+---
+
+An ontology declares its types, relations and multiplicities. Some of what
+you know about a domain does not fit in a declaration: exactly when a person
+is a borrower, how a number is computed, which combinations are impossible.
+Write that as **axioms**, in an `.axioms` file beside the model. To find out
+whether the axioms say what you mean, describe a situation in a `.state` file
+and evaluate it.
+
+<Note>
+Axioms and states are a preview. The notation can still change, and the
+exports leave them out. A `.tonto` file stays as it is: conditions and
+individuals are never written in it.
+</Note>
+
+## The ontology
+
+The examples on this page are about a library that lends books.
+
+```tonto group=library file=library.tonto
+/// Who borrows what from the library.
+ontology library
+
+kind Person
+
+/// A copy of a book, held by the library.
+kind Book {
+    title: string
+    acquiredOn: const date
+}
+
+/// A person while borrowing at least one book.
+role Borrower specializes Person {
+    bookCount: number
+}
+
+/// A borrower's loan of one book.
+relator Loan {
+    @begin lentOn: const date
+    dueOn: date
+    @mediation (loans) [1..*] -- [1] (const borrower) Borrower
+    @mediation (loan) [0..1] -- [1] (const book) Book
+}
+
+@material relation Borrower [0..1] -- borrows -- [1..*] (books) Book derivedFrom Loan
+```
+
+Axioms and states refer to things by name, so the ends that matter have names:
+`loans` are the loans of a borrower, and `borrower` is the borrower of a loan.
+
+## Axioms
+
+An `.axioms` file names itself and the ontology it is about.
+
+```axioms group=library file=lending.axioms
+axioms lending of library
+
+// Whoever has a loan is a borrower, and nobody else is.
+Borrower iff some loans
+
+context Borrower {
+    bookCount = #books
+}
+
+context Loan {
+    invariant alreadyHeld: book.acquiredOn <= lentOn
+    invariant dueLater: lentOn < dueOn
+}
+```
+
+- `Borrower iff ...` is a **definition**. It says exactly when a person is a
+  borrower. The ontology still declares `Borrower` as a role. A relation can
+  have a definition too, as in `worksFor(e, o) iff ...`. A `kind` or another
+  ultimate sortal cannot.
+- `bookCount = #books` is an **equation**. It gives the value of an attribute,
+  or the individuals at a named end, for each instance of the class that owns
+  it. That class is named by the `context`.
+- An `invariant` is a condition that holds for every instance of its context.
+  A violation is an impossible situation: the library cannot lend a book
+  before it has it. Returning a book late is possible, so no invariant should
+  exclude it.
+
+`borrows` has no definition. It is derived from `Loan`, whose mediations
+already determine who borrows what.
+
+## A state
+
+A state describes one situation, with its individuals and what is true of
+them.
+
+```state group=library file=friday.state
+state Friday of library {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+
+    individual copy1 instanceOf Book {
+        title = "Dom Casmurro"
+        acquiredOn = date "2024-03-12"
+    }
+    individual copy2 instanceOf Book {
+        title = "Vidas Secas"
+        acquiredOn = date "2026-05-04"
+    }
+
+    individual L1 instanceOf Loan {
+        borrower = Ana
+        book = copy1
+        lentOn = date "2026-05-29"
+        dueOn = date "2026-06-12"
+    }
+}
+```
+
+A state is **complete**. There are two people in this one, and since no loan
+is stated for Bo, Bo has none. Give each individual its mandatory values, and
+leave out what the axioms define. The state does not say that Ana is a
+borrower. That follows from the loan.
+
+## Evaluate it
+
+List the axioms of each ontology in the workspace's `tonto.json`. They are
+then checked together and used for every state of that ontology. In VS Code,
+**Tonto: Select Axiom Files...** writes the list for you.
+
+```json group=library file=tonto.json
+{
+  "axioms": {
+    "library": ["lending.axioms"]
+  }
+}
+```
+
+In VS Code, open the state and run **Tonto: Evaluate State**. What it violates
+appears in **Problems**. From a terminal, you can also ask about the state
+with queries:
+
+```bash
+tonto evaluate library.tonto friday.state \
+  --query='Borrower.instances' --query='Ana.books.title' --query='Ana.bookCount' \
+  --query='Person.instances - Borrower.instances'
+```
+
+```text group=library evaluates=friday.state
+Borrower.instances = {Ana}
+Ana.books.title = {"Dom Casmurro"}
+Ana.bookCount = 1
+Person.instances - Borrower.instances = {Bo}
+```
+
+Without a query, the command prints `State valid.` An agent asks the same with
+the [`tonto_evaluate`](/tools/agents/#the-tools) tool, about a saved state or
+one held as text.
+
+## Try a state that should fail
+
+An axiom that every state satisfies may be saying less than you think. Write a
+state that it should exclude, too. Here the loan begins on April 30, four
+days before the library acquired the book.
+
+```state invalid group=library file=april.state
+state April of library {
+    individual Bo instanceOf Person
+    individual copy2 instanceOf Book {
+        title = "Vidas Secas"
+        acquiredOn = date "2026-05-04"
+    }
+    individual L2 instanceOf Loan {
+        borrower = Bo
+        book = copy2
+        lentOn = date "2026-04-30"
+        dueOn = date "2026-05-14"
+    }
+}
+```
+
+```text group=library evaluates=april.state
+lending.axioms:11:5 [invariant-violated] alreadyHeld fails for L2.
+```
+
+The error is at the invariant, and names the loan that breaks it. Every code
+has an entry in the [rule catalog](/modeling/rules/), as in
+`tonto rules invariant-violated`.
+
+## Expressions
+
+A path such as `Ana.books.title` gives a **set**, without repetitions.
+Inside a `context`, a path begins at the instance in question, which can also
+be written `self`. In a query or a top-level invariant, it begins at a name.
+
+| Expression | Meaning |
+| --- | --- |
+| `Person.instances`, `Ana.types` | The instances of a type, the types of an individual. |
+| `Borrower(Ana)`, `borrows(Ana, copy1)` | Whether Ana is a borrower, whether the pair is related. |
+| `some E`, `no E`, `one E`, `#E` | Whether a set has members, none, or exactly one, and how many it has. |
+| `x in E`, `E subsets F`, `E = F` | Membership, inclusion and equality of sets. |
+| `E + F`, `E - F`, `E & F` | Union, difference and intersection. Between numbers, `+` and `-` are arithmetic, with `*` and `/`. |
+| `{ p: Person \| no p.loans }`, `E[Borrower]` | The people with no loans, and the members of `E` that are borrowers. |
+| `all l: Loan \| l.dueOn > l.lentOn` | A condition on each one. `some`, `no` and `one` work the same way, and `x in E` can replace `x: T`. |
+| `not`, `and`, `or`, `implies`, `iff` | Connectives, from the tightest to the loosest. |
+| `parent+`, `parent*` | One or more steps along a relation, zero or more steps. |
+| `E else F` | `F` where `E` has no value. |
+
+Three short forms cover common invariants inside a `context`: `unique a, b`
+says that no two instances share both values, `disjoint a, b` that nobody is
+at both ends, and `acyclic parent` that nothing is its own ancestor.
+
+Where a value is optional, an axiom has to say what holds without it. For
+example, if `dueOn` were `[0..1]`, `lentOn < dueOn` would be reported as
+`operand-may-be-absent`. Write `some dueOn implies lentOn < dueOn`.
+
+## What checks what
+
+| | Reads | Finds |
+| --- | --- | --- |
+| `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, and definitions that contradict the declarations |
+| `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition |
+
+A state shows that the axioms allow a situation or exclude it. It proves
+nothing about the situations that you did not write.
+
+## Go further
+
+- [Evaluate a bicycle fleet](https://github.com/nemo-ufes/tonto/blob/main/docs/examples/fleet/README.md)
+  adds higher-order types, histories and several files of axioms. It also
+  lists the limits of the preview.
+- [Two bikes, one style](https://github.com/nemo-ufes/tonto/blob/main/docs/relational-tutorial.md)
+  is a hands-on tutorial.
+- [Relational axioms and definitions](https://github.com/nemo-ufes/tonto/blob/main/docs/relational-extension.md)
+  specifies the axioms, and
+  [Individuals and states](https://github.com/nemo-ufes/tonto/blob/main/docs/instances-extension.md)
+  the states.
