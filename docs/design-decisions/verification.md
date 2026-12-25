@@ -341,7 +341,7 @@ gUFO export and its shapes.
 
 ## VER-14 A valid state refutes a conjecture
 
-**Provisional** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms).
+**Accepted** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms).
 
 **Question.** Ana borrows two bikes in a state, and a conjecture says that
 nobody does. What should a tool say, and of which states?
@@ -361,8 +361,7 @@ for conjectures would have to change with each change from `conjecture` to
 `invariant`.
 
 **Consequence.** A conjecture that stays after its refutation keeps its warning
-at each state that refutes it, unless the state expects it. Reconsider the severity
-if authors keep refuted conjectures as a record, and the imports if they want to
-test the conjectures of an ontology against states of another.
+at each state that refutes it, unless the state expects it. To test the
+conjectures of an imported ontology, write states of that ontology.
 
 [What a state expects](../instances-extension.md#51-what-a-state-expects) · [Evaluation order](../relational-extension.md#95-evaluation-order)

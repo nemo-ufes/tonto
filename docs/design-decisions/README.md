@@ -224,4 +224,4 @@ are local to each topic and imply no chronology.
 | VER-11 | [Conjectures belong to verification](verification.md#ver-11-conjectures-belong-to-verification) | Accepted |
 | VER-12 | [Explicit possibility declarations](verification.md#ver-12-explicit-possibility-declarations) | Deferred |
 | VER-13 | [Conjectures are written beside the axioms](verification.md#ver-13-conjectures-are-written-beside-the-axioms) | Accepted |
-| VER-14 | [A valid state refutes a conjecture](verification.md#ver-14-a-valid-state-refutes-a-conjecture) | Provisional |
+| VER-14 | [A valid state refutes a conjecture](verification.md#ver-14-a-valid-state-refutes-a-conjecture) | Accepted |
