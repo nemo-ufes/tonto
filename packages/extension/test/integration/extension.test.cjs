@@ -255,7 +255,7 @@ describe('the tonto extension in VS Code', () => {
 
     describe('names that the ontology shares with axioms and states', () => {
         const files = {
-            'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider\nrelation Rider -- rides -- [*] (bicycles) Bicycle\n',
+            'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider { age: number [0..1] }\nrelation Rider -- rides -- [*] (bicycles) Bicycle\n',
             'inventory.axioms': 'axioms inventory of fleet\ncontext Bicycle { unique serial }\ninvariant named: all bike in Bicycle.instances | some bike.serial\n',
             'Monday.state': 'state Monday of fleet {\n    individual Blue instanceOf Bicycle { serial = "A37" }\n}\n'
         };
@@ -266,6 +266,10 @@ describe('the tonto extension in VS Code', () => {
         };
         const places = found => found.map(({ uri, range }) => `${path.basename(uri.fsPath)}:${range.start.line}:${range.start.character}`).sort();
         const editsOf = edit => Object.fromEntries(edit.entries().map(([uri, edits]) => [path.basename(uri.fsPath), edits.length]).sort());
+        const reverted = async name => {
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uriOf(name)), { preview: false });
+            await vscode.commands.executeCommand('workbench.action.files.revert');
+        };
         const usesOfSerial = ['Monday.state:1:41', 'inventory.axioms:1:25', 'inventory.axioms:2:59'];
 
         before(async () => {
@@ -278,8 +282,7 @@ describe('the tonto extension in VS Code', () => {
 
         after(async () => {
             for (const name of Object.keys(files)) {
-                await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uriOf(name)));
-                await vscode.commands.executeCommand('workbench.action.files.revert');
+                await reverted(name);
                 rmSync(uriOf(name).fsPath);
             }
         });
@@ -333,6 +336,50 @@ describe('the tonto extension in VS Code', () => {
             assert.ok(!(await vscode.commands.executeCommand('vscode.executeFormatDocumentProvider', uri, { tabSize: 4, insertSpaces: true }))?.length);
             await vscode.window.showTextDocument(doc);
             await vscode.commands.executeCommand('workbench.action.files.revert');
+            rmSync(uri.fsPath);
+        });
+
+        it('repairs an axiom, or the ontology that it needs, and offers what fits first', async () => {
+            // An earlier test has renamed a class in the open files, and saved none of them.
+            for (const name of Object.keys(files)) await reverted(name);
+            const uri = uriOf('repairs.axioms');
+            writeFileSync(uri.fsPath, ['axioms repairs of fleet', 'context Bicycle { unique seriel }', 'invarient ridden: some Rider.instances',
+                'invariant safe: all r: Rider | r.age > 6', 'invariant known: all b: Bicycle | b.serial != ""', ''].join('\n'));
+            const doc = await vscode.workspace.openTextDocument(uri);
+            await vscode.window.showTextDocument(doc, { preview: false });
+            const found = code => vscode.languages.getDiagnostics(uri).filter(d => codeOf(d) === code);
+            const actions = async (range, kind) => (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uri, range, kind)) ?? [];
+            const everywhere = () => new vscode.Range(0, 0, doc.lineCount, 0);
+            await eventually(() => found('syntax-error').length && found('navigation-end-unresolved').length, 15000, 'the errors of the axioms');
+
+            // A name is the modeler's, and only the keyword leaves nothing to choose.
+            const all = await actions(everywhere(), 'source.fixAll.tonto');
+            assert.equal(all.length, 1, all.map(a => a.title).join(' | '));
+            assert.equal(await vscode.workspace.applyEdit(all[0].edit), true);
+            assert.ok(doc.getText().includes('invariant ridden') && doc.getText().includes('seriel'));
+            await eventually(() => !found('syntax-error').length && found('navigation-end-unresolved').length, 15000, 'the repaired keyword');
+
+            const [misspelled] = found('navigation-end-unresolved');
+            const near = (await actions(misspelled.range, 'quickfix')).find(a => a.title.includes('"serial"'));
+            assert.ok(near, 'the name that was meant');
+            await vscode.workspace.applyEdit(near.edit);
+            await eventually(() => found('operand-may-be-absent').length, 15000, 'the optional value');
+
+            // The attribute is made mandatory where it is declared.
+            const [optional] = found('operand-may-be-absent');
+            const titles = await actions(optional.range, 'quickfix');
+            const declared = titles.find(a => a.title === 'Make Rider.age mandatory');
+            assert.ok(declared, titles.map(a => a.title).join(' | '));
+            assert.deepEqual(editsOf(declared.edit), { 'fleet.tonto': 1 });
+            await vscode.workspace.applyEdit(declared.edit);
+            await eventually(() => !vscode.languages.getDiagnostics(uri).length, 15000, 'no error after the repairs');
+
+            const last = doc.getText().split('\n')[4], at = new vscode.Position(4, last.indexOf('serial'));
+            const { items } = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, at);
+            const serial = items.find(i => i.label === 'serial'), types = items.find(i => i.label === 'types');
+            assert.equal(serial?.kind, vscode.CompletionItemKind.Field);
+            assert.ok(types && serial.sortText < types.sortText, `${serial.sortText} before ${types?.sortText}`);
+            for (const name of ['fleet.tonto', 'repairs.axioms']) await reverted(name);
             rmSync(uri.fsPath);
         });
     });

@@ -12,7 +12,8 @@ import { statements } from '../state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from '../state/selection.js';
 import { identifier, StateError, type StateDiagnostic } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { ontologyNamed, standaloneHeader, standaloneOntology, standaloneSymbols, structuralSymbol, type StandaloneSymbol } from './standalone.js';
+import { standaloneSymbols } from './standalone-completion.js';
+import { ontologyNamed, standaloneHeader, standaloneOntology, structuralSymbol, type StandaloneMeaning } from './standalone.js';
 import type { TontoRenameProvider } from './tonto-rename-provider.js';
 
 /** Every document of axioms and every state, as the editor holds them. */
@@ -170,7 +171,7 @@ export async function standaloneReferences(shared: LangiumSharedServices, reques
 }
 
 /** What the name at a position means. Several places can declare it. */
-export async function standaloneMeaning(shared: LangiumSharedServices, request: StandaloneName): Promise<StandaloneSymbol[]> {
+export async function standaloneMeaning(shared: LangiumSharedServices, request: StandaloneName): Promise<StandaloneMeaning[]> {
     const found = await readings(shared, request, request.uri), name = nameAt(found, request.uri, request.position);
     const declarations = new Declarations(shared);
     if (!name) return namesakes(shared, request);
@@ -182,7 +183,7 @@ export async function standaloneMeaning(shared: LangiumSharedServices, request: 
         }
         const node = declarations.node(target), model = found[0].model;
         const symbol = node && structuralSymbol(model, node);
-        return symbol ? [{ ...symbol, location }] : [];
+        return symbol ? [{ label: symbol.label, detail: symbol.detail, documentation: symbol.documentation, location }] : [];
     });
 }
 
@@ -193,12 +194,12 @@ function saved(source: string): AxiomDocument | undefined {
 }
 
 /** Whatever has this name, for a statement or an ontology with an error. */
-function namesakes(shared: LangiumSharedServices, request: StandaloneName): StandaloneSymbol[] {
+function namesakes(shared: LangiumSharedServices, request: StandaloneName): StandaloneMeaning[] {
     const group = groups(request).find(g => own(g).some(d => d.source === request.uri)), document = request.documents.find(d => d.source === request.uri);
     const { line, character } = request.position;
     const word = document && tokenize('', document.text).find(t => t.line === line + 1 && t.column - 1 <= character && character <= t.column - 1 + t.text.length);
     if (!group || !word || !identifier.test(word.text)) return [];
-    return standaloneSymbols(publicationWorkspace(shared), { ...group, document, offset: word.offset }).filter(s => s.label === word.text && s.location);
+    return standaloneSymbols(publicationWorkspace(shared), { ...group, document, offset: word.offset }, true).filter(s => s.label === word.text && s.location);
 }
 
 function tokenAt({ source, text }: AxiomDocument, place: Place): { tokens: Token[]; index: number } {

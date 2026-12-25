@@ -1,8 +1,9 @@
 import { checkCombinations } from './combinations.js';
 import type { Notify, Severity } from './notices.js';
 import { calculate, compareNumbers } from './numbers.js';
+import { eachOf, inclusion, instancesCompared, presence, setsCompared, together, unwrapped, withoutTest } from './repairs.js';
 import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
-import { fail, type Auxiliary, type Domain, type Expression, type Location, type Name, type Parameter } from './syntax.js';
+import { fail, type Auxiliary, type Domain, type Expression, type Location, type Name, type Parameter, type Remedy } from './syntax.js';
 import type { Slot } from './schema.js';
 
 /** The values of a datatype with attributes, or without a built-in datatype above it, are `data`. Their types say which one. */
@@ -27,6 +28,8 @@ export interface Lack {
     // population can tell. That is weaker than a step whose multiplicity says
     // it can have no value.
     contingent?: boolean;
+    /** Gives the optional step a value in every state. */
+    remedy?: Remedy;
 }
 
 export interface Values {
@@ -57,7 +60,7 @@ export interface Values {
 }
 
 export interface Report {
-    (at: Location, code: string, message: string, lack?: Lack): void;
+    (at: Location, code: string, message: string, lack?: Lack, remedy?: Remedy): void;
     /** Takes what leaves an expression usable. */
     readonly notify?: Notify;
     /** The type or relation whose extension is being computed. */
@@ -82,7 +85,7 @@ function negated(report: Report): Report {
 }
 
 /** In an axiom the first problem ends the evaluation. */
-export const strict: Report = (at, code, message) => fail(at, code, message);
+export const strict: Report = (at, code, message, _, remedy) => fail(at, code, message, { remedy });
 
 export type Result = Values | boolean;
 
@@ -114,8 +117,8 @@ export function render(result: Result): string {
         ? items[0] : `{${items.join(', ')}}`;
 }
 
-export function mismatch(at: Location, message: string): never {
-    fail(at, 'expression-type-mismatch', message);
+export function mismatch(at: Location, message: string, remedy?: Remedy): never {
+    fail(at, 'expression-type-mismatch', message, { remedy });
 }
 
 export function formula(at: Location, result: Result, report: Report = strict): boolean {
@@ -144,15 +147,17 @@ function combine(at: Location, left: Values, right: Values): Kind {
  * a difference and a test of membership. Where their types already exclude
  * it, the answer says nothing about the domain (relational-extension.md, 5.1).
  */
-function requireCompatible(at: Location, operation: string, left: Receiver[], right: Receiver[], scope: Scope, named = false): void {
+function requireCompatible(at: Location, operation: string, left: Receiver[], right: Receiver[], scope: Scope, named = false, remedy?: Remedy): void {
     const reason = scope.incompatibility(left, right, named);
-    if (reason) mismatch(at, `${operation} relates values that can never be the same, since ${reason}.`);
+    if (reason) mismatch(at, `${operation} relates values that can never be the same, since ${reason}.`, remedy);
 }
 
-function requirePresent(at: Location, operand: string, value: Values, report: Report): void {
+/** Which operand it is, counted from zero, tells what can be written instead. */
+function requirePresent(at: Location, operand: string, value: Values, report: Report, index?: number): void {
     if (value.lack && !(report.settled && value.items.size)) {
         report(at, 'operand-may-be-absent', `${operand} may be absent, because ${value.lack.reason}. ` +
-            'Test it with "some … and" or "some … implies", or give a default with "(… else …)".', value.lack);
+            'Test it with "some … and" or "some … implies", or give a default with "(… else …)".', value.lack,
+            together(index === undefined ? undefined : presence(at, index), value.lack.contingent ? undefined : value.lack.remedy));
     }
 }
 
@@ -202,7 +207,7 @@ export interface Scope {
     /** What identifies a `let`, whatever else has its name. */
     identity(name: string): string;
     /** A name, read as a literal if it is one of the enumeration expected here. */
-    atom(at: Location, name: string, expected?: Kind): Values;
+    atom(at: Location, name: string, expected?: Kind, present?: Facts): Values;
     /** What a qualified name denotes, which no variable or member can hide. */
     declared(at: Location, name: string): Values;
     /** The value of an enumeration that `Powertrain.electric` names, with the place of each part. */
@@ -587,7 +592,7 @@ function checkPresence({ at, op, args: [tested] }: Expression, value: Values, sc
     const earlier = [...present].filter(f => !f.startsWith(later) && !present.has(later + f));
     if (earlier.length < present.size && collection(at, evaluate(tested, scope, new Set(earlier), silent)).lack) return;
     report.notify('hint', at, 'presence-test-redundant', `${spoken(value.path) ?? 'This'} always has a value here` +
-        `${value.given ? `, because ${value.given}` : ''}. ${op === 'else' ? 'The default never applies.' : `The test with "${op}" is always ${op === 'some'}.`}`);
+        `${value.given ? `, because ${value.given}` : ''}. ${op === 'else' ? 'The default never applies.' : `The test with "${op}" is always ${op === 'some'}.`}`, withoutTest(at, op));
 }
 
 /**
@@ -599,7 +604,7 @@ function checkInclusion(at: Location, { path, lack, kind }: Values, { notify, de
     const optional = spoken(path) ?? 'E';
     notify('warning', at, 'inclusion-holds-when-empty', `${path ? optional : 'The left side, E,'} may be empty, because ${lack.reason}. ` +
         `The inclusion holds then, which adds whatever has no value to ${defines}. ` +
-        `Write "some ${optional} and …" to require a value, or "no ${optional} or …" to say that there need not be one.`);
+        `Write "some ${optional} and …" to require a value, or "no ${optional} or …" to say that there need not be one.`, inclusion(at));
 }
 
 /** `present` holds the paths that the enclosing formula or type guarantees. */
@@ -644,7 +649,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         : expr.args.map((arg, i) => evaluate(arg, scope, present, op === 'not' || op === 'no' ? negated(report) : report, uniform.includes(op) ? expected : sides[i]));
     if (op === 'atom') {
         if (expr.namespace) scope.outranks(at, expr.namespace);
-        return known(classify(expr.namespace ? scope.declared(at, name!) : scope.atom(at, name!, expected), present, scope, at));
+        return known(classify(expr.namespace ? scope.declared(at, name!) : scope.atom(at, name!, expected, present), present, scope, at));
     }
     if (op === 'not') return !formula(at, args[0], report);
     const sets = args.map(arg => collection(at, arg));
@@ -666,7 +671,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
             requireCompatible(at, `${name}(…)`, left.alternatives, receivers, scope, left.named);
             holds = [...left.items].some(has);
         } else holds = scope.predicate(at, name!, sets);
-        for (const arg of sets) requirePresent(at, `An argument of ${name}`, arg, report);
+        for (const [i, arg] of sets.entries()) requirePresent(at, `An argument of ${name}`, arg, report, i);
         return holds;
     }
     if (op === 'set') {
@@ -694,7 +699,10 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     }
     if (['=', '!=', 'in', 'subsets', '&', '-'].includes(op)) {
         const asked = op === 'in' && left.named && right.extension;
-        requireCompatible(at, `"${op}"`, left.alternatives, right.alternatives, scope, asked);
+        // `Corolla in Car.instances` asks of a type what holds of its instances.
+        const instances = op === 'in' && right.extension && left.path && left.alternatives.every(r => r.bases) ? left.alternatives.map(r => ({ types: r.bases! })) : undefined;
+        requireCompatible(at, `"${op}"`, left.alternatives, right.alternatives, scope, asked,
+            instances?.length && !scope.incompatibility(instances, right.alternatives) ? instancesCompared(at) : undefined);
         // A type is among those of an entity if the entity instantiates it.
         if (op === 'in' && right.instances) {
             const classified = left.alternatives.map(r => ({ types: r.bases ?? new Set<string>() }));
@@ -705,12 +713,12 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     if (op === 'in') {
         // Membership concerns one element. Taking the empty set for one would
         // make `Ana.pet in Dog.instances` hold when she has no pet.
-        if (expr.args[0].op === 'set') mismatch(at, 'Expected a single value before "in". Compare two sets with "subsets".');
+        if (expr.args[0].op === 'set') mismatch(at, 'Expected a single value before "in". Compare two sets with "subsets".', unwrapped(at));
         if (!left.single) {
             fail(at, 'operand-may-be-multivalued',
-                'Expected a single value before "in". Use "subsets" for all of them, "some (… & …)" for at least one, or "no (… & …)" for none.');
+                'Expected a single value before "in". Use "subsets" for all of them, "some (… & …)" for at least one, or "no (… & …)" for none.', { remedy: setsCompared(at) });
         }
-        requirePresent(at, 'The value before "in"', left, report);
+        requirePresent(at, 'The value before "in"', left, report, 0);
         return a.length === 1 && right.items.has(a[0]);
     }
     if (['=', '!=', 'subsets'].includes(op)) {
@@ -718,17 +726,19 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         const equal = included && a.length === b.length;
         // `{}` is written to say that there is no value.
         if (op !== 'subsets' && left.kind !== 'empty' && right.kind !== 'empty' && left.single && right.single) {
-            requirePresent(at, `The left side of "${op}"`, left, report);
-            requirePresent(at, `The right side of "${op}"`, right, report);
+            requirePresent(at, `The left side of "${op}"`, left, report, 0);
+            requirePresent(at, `The right side of "${op}"`, right, report, 1);
         }
         if (op === 'subsets') checkInclusion(at, left, report);
         return op === 'subsets' ? included : op === '=' ? equal : !equal;
     }
     if (['>', '<', '>=', '<='].includes(op)) {
         if (kind !== 'number' && !isTemporal(kind)) mismatch(at, 'Ordering requires numbers, dates, times or datetimes.');
-        if (!left.single || !right.single) fail(at, 'operand-may-be-multivalued', 'Expected single values to order.');
-        requirePresent(at, `The left side of "${op}"`, left, report);
-        requirePresent(at, `The right side of "${op}"`, right, report);
+        if (!left.single || !right.single) {
+            fail(at, 'operand-may-be-multivalued', 'Expected single values to order.', { remedy: left.single || right.single ? eachOf(at, left.single ? 1 : 0) : undefined });
+        }
+        requirePresent(at, `The left side of "${op}"`, left, report, 0);
+        requirePresent(at, `The right side of "${op}"`, right, report, 1);
         if (!a.length || !b.length) return false;
         if (kind !== 'number' && incomparable(a[0], b[0])) {
             mismatch(at, `Only one of ${a[0]} and ${b[0]} gives its offset from UTC, so neither is known to come first.`);
@@ -747,10 +757,10 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
 }
 
 function arithmetic(at: Location, op: string, left: Values, right: Values, present: Facts, report: Report): Values {
-    for (const value of [left, right]) {
+    for (const [i, value] of [left, right].entries()) {
         if (value.kind !== 'number' && value.kind !== 'empty') mismatch(at, 'Arithmetic requires numbers.');
         if (!value.single) fail(at, 'operand-may-be-multivalued', 'Arithmetic requires single numbers.');
-        requirePresent(at, 'An operand of "' + op + '"', value, report);
+        requirePresent(at, 'An operand of "' + op + '"', value, report, i);
     }
     const [a] = left.items, [b] = right.items;
     const answer = a && b ? calculate(op, a, b) : undefined;

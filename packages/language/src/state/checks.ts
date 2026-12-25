@@ -1,9 +1,11 @@
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { writeMultiplicity } from '../validation/derivation-checks.js';
+import { canSpecializeByStereotype } from '../validation/stereotype-model.js';
 import { Analysis, Change, type Interval, type Read, type Reading } from './analysis.js';
 import type { Notify } from './notices.js';
+import { onPage, repair, statementAt, together } from './repairs.js';
 import type { Schema, Slot } from './schema.js';
-import type { Definition, Location, StateDiagnostic } from './syntax.js';
+import type { Definition, Edit, Location, Remedy, StateDiagnostic } from './syntax.js';
 
 const list = (items: string[]) => [...new Set(items)].join(', ');
 
@@ -25,8 +27,24 @@ export class Checks {
         this.checkConstraints();
     }
 
-    private error({ source, line, column }: Location, code: string, message: string): void {
-        this.errors.push({ source, line, column, code, message });
+    private error({ source, line, column }: Location, code: string, message: string, remedy?: Remedy): void {
+        this.errors.push({ source, line, column, code, message, remedy });
+    }
+
+    /** Another stereotype for a type, if what it specializes and what specializes it allow that. */
+    private restereotyped(name: string, stereotype: string): Remedy | undefined {
+        const { classes, edits } = this.schema, type = classes.get(name)!;
+        const fits = getDirectGeneralizations(type).every(general => canSpecializeByStereotype(stereotype, general.stereotype)) &&
+            [...classes.values()].every(other => !getDirectGeneralizations(other).includes(type) || canSpecializeByStereotype(other.stereotype, stereotype));
+        return fits ? this.schema.inOntology(`Make ${name} a ${stereotype}`, [edits.stereotype(type, stereotype)]) : undefined;
+    }
+
+    /** Leave a constraint or an invariant out, where the ontology says as much or will. */
+    private withoutStatement(at: Location, title: string, edits: Array<Edit | undefined> = []): Remedy {
+        return onPage(at, page => {
+            const node = statementAt(page, at);
+            return [node && edits.every(e => e !== undefined) ? repair(title, [page.without(node), ...edits], !edits.length) : undefined];
+        });
     }
 
     private checkType(name: string, def: Definition): void {
@@ -40,20 +58,24 @@ export class Checks {
         const changing = reads.filter(r => r.change !== Change.Fixed), relational = reads.filter(r => r.relational);
         const [, mixin] = /^(role|phase|historicalRole)(Mixin)?$/.exec(stereotype) ? [stereotype, stereotype.endsWith('Mixin') ? 'Mixin' : ''] : [];
         if (['subkind', 'category'].includes(stereotype) && changing.length) {
+            const [slot, ...others] = new Set(changing.map(r => r.slot)), { edits } = this.schema;
+            const isFixable = slot && !others.length && !slot.relation && !slot.equation && !slot.addOnly;
             this.error(changing[0].at, 'rigid-definition-reads-mutable',
-                `${name} is a ${stereotype}, so its instances never leave it. Its definition reads ${said(changing)}, which can change.`);
+                `${name} is a ${stereotype}, so its instances never leave it. Its definition reads ${said(changing)}, which can change.`, together(
+                isFixable ? this.schema.inOntology(`Make ${slot.owner}.${slot.name} const`, [edits.fixed(slot)]) : undefined,
+                this.restereotyped(name, (relational.length ? 'role' : 'phase') + (stereotype === 'category' ? 'Mixin' : ''))));
         }
         if (stereotype.startsWith('phase') && relational.length) {
             this.notify('warning', def.at, 'phase-definition-not-intrinsic',
-                `${name} is a ${stereotype}, but its definition reads ${said(relational)}, which depends on other entities. A role${mixin} is defined that way.`);
+                `${name} is a ${stereotype}, but its definition reads ${said(relational)}, which depends on other entities. A role${mixin} is defined that way.`, this.restereotyped(name, `role${mixin}`));
         }
         if (/^(role|phase)/.test(stereotype) && !changing.length) {
             this.notify('warning', def.at, 'anti-rigid-definition-immutable',
-                `${name} is a ${stereotype}, but nothing that its definition reads can change, so no instance could leave it. Use ${mixin ? 'category' : 'subkind'} if that is meant.`);
+                `${name} is a ${stereotype}, but nothing that its definition reads can change, so no instance could leave it. Use ${mixin ? 'category' : 'subkind'} if that is meant.`, this.restereotyped(name, mixin ? 'category' : 'subkind'));
         }
         if (/^role/.test(stereotype) && !relational.length && !this.isRelational(name)) {
             this.notify('warning', def.at, 'role-definition-intrinsic',
-                `${name} is a ${stereotype}, but its definition reads only the entity itself. A phase${mixin} is defined that way.`);
+                `${name} is a ${stereotype}, but its definition reads only the entity itself. A phase${mixin} is defined that way.`, this.restereotyped(name, `phase${mixin}`));
         }
         if (stereotype.startsWith('historicalRole')) this.checkLasting(name, def, condition);
     }
@@ -96,7 +118,8 @@ export class Checks {
         const { change, because } = this.analysis.implied(slot);
         if (change <= (slot.constant ? Change.Fixed : Change.Growing)) return;
         this.notify('hint', this.place(slot), 'definition-flag-not-implied',
-            `${this.label(slot)} is ${flag}, which its definition alone does not ensure${because ? `: ${because.text}` : ''}. Check it over a history.`);
+            `${this.label(slot)} is ${flag}, which its definition alone does not ensure${because ? `: ${because.text}` : ''}. Check it over a history.`,
+            this.schema.inOntology(`Remove "${flag}" from the ontology`, [this.schema.edits.unflagged(slot, flag)]));
     }
 
     private checkMultiplicity(slot: Slot): void {
@@ -108,7 +131,8 @@ export class Checks {
         if (both.lower > both.upper) {
             this.error(place, prefix + '-mismatch', `${label} is ${slot.label}, but its definition gives ${found}. No number of values satisfies both.`);
         } else if (lower < derived.lower || upper > derived.upper) {
-            this.notify('warning', place, prefix + '-weaker', `${label} is ${slot.label}, but its definition gives ${found}. Write ${writeMultiplicity(both)}.`);
+            this.notify('warning', place, prefix + '-weaker', `${label} is ${slot.label}, but its definition gives ${found}. Write ${writeMultiplicity(both)}.`,
+                this.schema.inOntology(`Write ${writeMultiplicity(both)} in the ontology`, [this.schema.edits.multiplicity(slot, both)]));
         } else if (lower > derived.lower || upper < derived.upper) {
             this.notify('hint', place, prefix + '-narrower',
                 `${label} is ${slot.label}, but its definition alone gives ${found}. The multiplicity is a further constraint, checked in each state.`);
@@ -146,7 +170,8 @@ export class Checks {
             const said = slot.inverse!.bounds.upper === 1;
             this.notify('hint', at, 'unique-restates-multiplicity',
                 `Each ${owner} has at most one ${slot.name}, so this says that ${slot.target} has at most one ${owner}. ` +
-                (said ? `The multiplicity at the ${owner} end already does. Remove this constraint.` : `Write that as a maximum of one at the ${owner} end.`));
+                (said ? `The multiplicity at the ${owner} end already does. Remove this constraint.` : `Write that as a maximum of one at the ${owner} end.`), said ? this.withoutStatement(at, 'Remove the constraint')
+                : this.withoutStatement(at, `Write a maximum of one at the ${owner} end instead`, [this.schema.edits.multiplicity(slot.inverse!, { ...slot.inverse!.bounds, upper: 1 })]));
         }
         for (const { owner, body, at } of this.schema.invariants) {
             const [read] = body.args;
@@ -156,7 +181,8 @@ export class Checks {
             if (!slot) continue;
             const said = slot.bounds.lower === 1 && slot.bounds.upper === 1;
             this.notify('hint', at, 'one-restates-multiplicity', said ? `${owner}.${slot.name} is already [1]. Remove this invariant.`
-                : `Give ${owner}.${slot.name} the multiplicity [1] instead of this invariant.`);
+                : `Give ${owner}.${slot.name} the multiplicity [1] instead of this invariant.`, said ? this.withoutStatement(at, 'Remove the invariant')
+                : this.withoutStatement(at, `Write [1] at ${owner}.${slot.name} instead`, [this.schema.edits.multiplicity(slot, { lower: 1, upper: 1 })]));
         }
     }
 }

@@ -61,6 +61,10 @@ npx tonto check model.tonto --fix
 npx tonto check model.tonto --fix=legacy-text-block,time-point-not-const
 ```
 
+`.axioms` and `.state` files have repairs too, of the same kinds. Some
+of them change the ontology instead, such as making an attribute mandatory
+where an axiom relies on its value.
+
 A repair that would leave an error is not offered. A repair may write to
 several files -- renaming a class edits every reference to it -- and all of
 its edits go in together or not at all.

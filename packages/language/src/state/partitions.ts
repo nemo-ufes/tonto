@@ -4,7 +4,7 @@ import { collection, evaluate, formula, kindOf, strict, values, type Kind, type 
 import type { Notify } from './notices.js';
 import { calculate, compareNumbers } from './numbers.js';
 import type { Schema, Slot } from './schema.js';
-import { StateError, type Definition, type Expression, type StateDiagnostic } from './syntax.js';
+import { StateError, type Definition, type Expression, type Remedy, type StateDiagnostic } from './syntax.js';
 import { compareTemporal, isTemporal, shiftTemporal, type Temporal } from './temporal.js';
 
 /** Whether a set holds is left to the populations. */
@@ -30,12 +30,15 @@ export class Partitions {
     readonly errors: StateDiagnostic[] = [];
 
     constructor(private readonly schema: Schema, private readonly analysis: Analysis, private readonly notify: Notify) {
-        for (const { at, name, general, specifics, disjoint, complete } of schema.groups) {
+        for (const { at, name, general, specifics, disjoint, complete, declaration } of schema.groups) {
             // Where another set lists every instance of the general, no
             // further one could have the values tried here.
             if (this.isListed(general)) continue;
             const defined = specifics.filter(t => this.isSelected(t, general));
-            const error = (code: string, message: string) => this.errors.push({ source: at.source, line: at.line, column: at.column, code, message });
+            const error = (code: string, message: string) => this.errors.push({ source: at.source, line: at.line, column: at.column, code, message,
+                remedy: without(code === 'defined-specifics-overlap' ? 'disjoint' : 'complete') });
+            const without = (word: 'disjoint' | 'complete'): Remedy | undefined => declaration &&
+                schema.inOntology(`Remove "${word}" from ${name}`, [schema.edits.withoutWord(declaration, word)]);
             const definitions = (types: string[]) => types.map(t => schema.definitions.get(t)!);
             const overlap = disjoint && defined.flatMap((a, i) => defined.slice(i + 1).map(b => [a, b])).map(pair => ({
                 pair, witness: this.find(general, definitions(pair), results => results.every(Boolean))
@@ -45,10 +48,11 @@ export class Partitions {
             if (!complete || defined.length < specifics.length) continue;
             const gap = this.find(general, definitions(specifics), results => !results.some(Boolean));
             if (!gap) continue;
-            const absent = [...gap].filter(([, items]) => !items.length).map(([slot]) => slot.name!);
+            const optional = [...gap].flatMap(([slot, items]) => items.length ? [] : [slot]), absent = optional.map(slot => slot.name!);
             const message = `${name} is complete, but an instance of ${general} ${this.describe(gap)} would belong to none of ${specifics.join(', ')}.`;
             if (absent.length) notify('warning', at, 'defined-specifics-incomplete',
-                `${message} If every instance has a value for ${absent.join(' and ')}, make it mandatory.`);
+                `${message} If every instance has a value for ${absent.join(' and ')}, make it mandatory.`,
+                schema.inOntology(`Make ${absent.join(' and ')} mandatory`, optional.map(slot => schema.edits.multiplicity(slot, { ...slot.bounds, lower: 1 }))));
             else error('defined-specifics-incomplete', message);
         }
     }

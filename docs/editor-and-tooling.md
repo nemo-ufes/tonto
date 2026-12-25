@@ -130,6 +130,22 @@ multiplicities and the truth of invariants against one population.
 Reevaluate after edits. State-local classifiers are private to that
 state. Structural `.tonto` files keep their existing grammar.
 
+Where a rule can say what to write instead, **Quick Fix** offers it. For
+the misspelled `seriel` it offers `serial`, and where an optional
+value is used it offers to test the value first, to give a default, or to
+make the attribute mandatory in `fleet.tonto`. A violation in a state that has
+been evaluated is answered the same way, for example with a type for an
+individual that a complete set leaves out. A repair that would leave an error
+in its place is not offered. The *Fix All* source action (`source.fixAll.tonto`)
+and `tonto check --fix` apply only the repairs that leave nothing to choose,
+such as a misspelled keyword. `--fix=<code>` also applies the one repair of the
+rule that it names, and changes no file that the command was not given.
+
+Completion depends on the position. After `context` it offers classes,
+after `unique` the attributes and ends of the context, and after `=` the
+individuals, literals and variables of the type on the other side. What fits best
+comes first. An error in another statement does not matter.
+
 `tonto check .` makes the same checks for every `.axioms` and `.state` file
 of the folder, and so do `tonto_validate` and Claude Code's hook. `tonto evaluate`
 evaluates a state, with the listed axioms unless

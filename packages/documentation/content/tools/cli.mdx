@@ -20,7 +20,7 @@ Or run it in a project that pins it, with `npx tonto ...`.
 | --- | --- |
 | `tonto check [paths...]` | Validate `.tonto`, `.axioms` and `.state` files with their workspace. A directory is searched; `-` reads standard input. Exit status 1 on any error. |
 | `--json` | Every diagnostic with its code, position, message and repairs as edits. |
-| `--fix[=<codes>]` | Apply the repairs a rule forces; with codes, only those rules, including repairs that decide something. |
+| `--fix[=<codes>]` | Apply the repairs a rule forces, in models, axioms and states; with codes, only those rules, including repairs that decide something. |
 | `--anti-patterns` | Include the advisory anti-pattern rules. |
 | `--workspace=<dir>` / `--isolated` | State the workspace root, or load only the named files. |
 | `--publication` | Check against the original import locations, with location mappings off. |

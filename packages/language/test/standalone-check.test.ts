@@ -124,6 +124,49 @@ describe('checking a folder with axioms and states', () => {
         expect(await session.fixText('axioms a of fleet\ninvariant: some Nobody.instances')).toMatchObject({ applied: [], left: [{ code: 'navigation-end-unresolved' }] });
     });
 
+    test('applies the repairs that leave nothing to choose, and any that is asked for by name', async () => {
+        const rules = (word: string, type: string) => `axioms rules of fleet\n${word} busy: some ${type}.instances`;
+        const root = folder({ 'fleet.tonto': fleet, 'rules.axioms': rules('invarient', 'Persn'), 'S.state': 'state S of fleet {\n    individual Ana instanceof Person\n}',
+            'more.axioms': 'axioms more of fleet\ncontext Person { invariant: bicycles.serial = "x" }' });
+        const session = new TontoSession({ workspace: root }), file = (name: string) => readFileSync(join(root, name), 'utf8');
+        const [{ fixes }] = (await session.validateFiles([join(root, 'S.state')]));
+        expect(fixes).toEqual([{ title: 'Change to "instanceOf"', batchSafe: true, changes: [{ file: join(root, 'S.state'),
+            edits: [{ range: { start: { line: 1, character: 19 }, end: { line: 1, character: 29 } }, newText: 'instanceOf' }] }] }]);
+        // A draft is repaired as text, in as many rounds as it takes.
+        const draft = await session.fixText(rules('invarient', 'Persn'));
+        expect(draft).toMatchObject({ applied: ['Change to "invariant"'], text: rules('invariant', 'Persn'), left: [{ code: 'navigation-end-unresolved', fixes: [{ title: 'Change to "Person"' }] }] });
+        expect(await session.applyFix(draft.text, 'navigation-end-unresolved')).toEqual({ applied: 'Change to "Person"', text: rules('invariant', 'Person'), left: [] });
+        await expect(session.applyFix(draft.text, 'syntax-error')).rejects.toThrow('Nothing reports "syntax-error"');
+        expect((await session.fixFiles([root])).sort()).toEqual(['Change to "instanceOf"', 'Change to "invariant"']);
+        expect(file('rules.axioms')).toBe(rules('invariant', 'Persn'));
+        expect(file('S.state')).toContain('instanceOf Person');
+        expect(await session.fixFiles([root], new Set(['navigation-end-unresolved']))).toEqual(['Change to "Person"']);
+        expect(file('rules.axioms')).toBe(rules('invariant', 'Person'));
+    });
+
+    test('a repair that changes the ontology is applied only where the ontology was asked about', async () => {
+        const files = { 'fleet.tonto': 'ontology fleet\nkind Person { age: number [0..1] }', 'rules.axioms': 'axioms rules of fleet\ncontext Person { invariant: age > 3 }' };
+        const root = folder(files), session = new TontoSession({ workspace: root });
+        const [{ code, fixes }] = await session.validateFiles([join(root, 'rules.axioms')]);
+        const reaching = fixes.find(f => f.changes.some(c => c.file === join(root, 'fleet.tonto')))!;
+        expect([code, reaching.title]).toEqual(['operand-may-be-absent', 'Make Person.age mandatory']);
+        await expect(session.applyFix(files['rules.axioms'], code, reaching.title)).rejects.toThrow('which is not this model');
+        expect(await session.fixFiles([root])).toEqual([]);
+    });
+
+    test('completes a draft at a position, with the axioms that are listed for its ontology', async () => {
+        const root = folder({ 'fleet.tonto': fleet, 'tonto.json': settings({ fleet: ['people.axioms'] }), 'people.axioms': 'axioms people of fleet\nindividual Ana instanceOf Person' });
+        const session = new TontoSession({ workspace: root });
+        const at = async (text: string) => {
+            const before = text.slice(0, text.indexOf('§')).split('\n');
+            return (await session.completionsAt(text.replace('§', ''), before.length - 1, before.at(-1)!.length)).map(({ label, kind }) => `${label} (${kind})`);
+        };
+        expect(await at('axioms more of fleet\ncontext §')).toEqual(['Person (class)', 'Bicycle (class)']);
+        expect(await at('axioms more of fleet\ncontext Per§')).toEqual(['Person (class)']);
+        expect(await at('state S of fleet {\n    individual Red instanceOf Bicycle { rider = §')).toEqual(['Ana (individual)', 'Red (individual)']);
+        expect(await at('state S of fleet {\n    Ana.§')).toEqual(['bicycles (end)']);
+    });
+
     test('says what was checked, and reads the files again each time', async () => {
         const root = folder({ 'fleet.tonto': fleet, 'rules.axioms': 'axioms rules of fleet\ninvariant: some Missing.instances' });
         const session = new TontoSession({ workspace: root }), check = async () => session.validateSavedFiles([root]);

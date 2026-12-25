@@ -1,4 +1,5 @@
 import type { Notify } from './notices.js';
+import { keptApart } from './repairs.js';
 import type { Expression } from './syntax.js';
 
 /** One text for formulas that differ only in the order of the operands of `=` and `!=`. */
@@ -47,7 +48,7 @@ export function checkCombinations({ at, name, domains, args: [body] }: Expressio
         const advice = name === 'all' ? `To leave that out, write "${test} implies (…)".`
             : name === 'no' ? `To leave that out, write "${test} and (…)".` : 'That counts as a combination.';
         notify('hint', at, 'quantifier-includes-diagonal',
-            `${names.slice(0, -1).join(', ')} and ${names.at(-1)} have the same domain, so "${name}" also tests a value paired with itself. ${advice}`);
+            `${names.slice(0, -1).join(', ')} and ${names.at(-1)} have the same domain, so "${name}" also tests a value paired with itself. ${advice}`, name === 'one' ? undefined : keptApart(at, name!, test));
         return;
     }
     const bound = [...groups.values()].flat();

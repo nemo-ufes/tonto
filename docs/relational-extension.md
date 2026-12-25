@@ -3959,7 +3959,13 @@ from concrete failures and identify the affected declaration.
 Offer only edits that resolve the problem without introducing an error.
 Mark changes that choose a modeling interpretation `batchSafe: false`.
 This applies to changes of stereotype and to making an attribute
-mandatory.
+mandatory. It also applies to a name that resembles the one written,
+since only the author knows which one was meant.
+
+For a `syntax-error`, offer the word or sign that the text can only have
+meant, such as `and` for `&&` or `invariant` for `invarient`. Where
+something is missing or left over, offer to insert or remove it. Offer
+none of these unless the statement can then be read.
 
 | Code | Severity | Condition | Detail and repair |
 |---|---|---|---|
@@ -3968,29 +3974,29 @@ mandatory.
 | `member-navigated-from-classifier` | error | A member of a classifier's instances navigated from the classifier entity (`Person.employers`) | Offer `Person.instances.employers`. |
 | `path-head-hides-member` | warning | A namespace hides a member of the implicit `self` at a path head (§3.4) | Name both readings. Offer the explicit `self.` form. |
 | `member-hides-declaration` | warning | A member of the implicit `self` hides a classifier, named individual, enumeration or expected enumeration literal at a path head (§3.4) | Name both readings. Offer the explicit `self.` form and any qualified name of the declaration, `batchSafe: false`. |
-| `bound-variable-names-namespace` | error | A bound variable shares its name with a namespace in scope | Name the namespace. The author chooses a new name. |
+| `bound-variable-names-namespace` | error | A bound variable shares its name with a namespace in scope | Name the namespace. Offer a free name for the variable and its uses, `batchSafe: false`. |
 | `builtin-navigation-name-reused` | error | An end or attribute named `instances`, `types`, `supertypes`, or `subtypes` (§3.3) | The author chooses a new name. |
 | `higher-order-type-without-base` | warning | A `type` declaration lacks an [established base](language-design.md#a-higher-order-type-without-a-base), even with no instances | Explain that the types it classifies have no guaranteed base. Suggest declaring the intended categorization. Leave the base and bounds to the author. |
 | `definition-target-unresolved` | error | No declaration of the required kind and owner resolves for the head | Show the expected kind and scope. An auxiliary starts with `let`. For an end or attribute that another class owns, name that class and offer its context (§2.6.1). |
 | `definition-target-ambiguous` | error | Several declarations match a head | Offer valid qualified heads with `batchSafe: false`. |
 | `definition-not-owned` | error | The resolved definition would define an imported element (§2.5.4) | Identify the owning ontology and the original declaration. |
 | `definition-duplicate` | error | More than one explicit definition for the same element | Identify both definitions, including across documents, inverse orientations and the two ends of an association. |
-| `binding-name-conflict` | error | A binding duplicates or shadows a name under §6.4 | Identify both bindings. Keep the more specific namespace and relation participant diagnostics. |
+| `binding-name-conflict` | error | A binding duplicates or shadows a name under §6.4 | Identify both bindings. Offer a free name for a variable and its uses, `batchSafe: false`. Keep the more specific namespace and relation participant diagnostics. |
 | `auxiliary-arity-mismatch` | error | A visible auxiliary is used with the wrong number of arguments | Show its parameters and the call. |
 | `relation-participant-repeated` | error | Both participant bindings use the same name | Identify both bindings. The author chooses a fresh name. |
-| `parameter-names-declaration` | error | A participant in a relation head has the name of a visible classifier or named individual (§2.5.2), or another variable or an auxiliary parameter has the name of a visible classifier (§6.2) | Identify the declaration. For a participant, explain that a definition covers every pair. The author chooses a fresh name. |
+| `parameter-names-declaration` | error | A participant in a relation head has the name of a visible classifier or named individual (§2.5.2), or another variable or an auxiliary parameter has the name of a visible classifier (§6.2) | Identify the declaration. For a participant, explain that a definition covers every pair. Offer a free name for the variable and its uses, `batchSafe: false`. |
 | `relation-participant-unused` | warning | A relation predicate never uses one of its named participants (§2.5.2) | Name the participant. Explain that the relation then holds with every entity at that end, or with none. |
-| `wrong-ontology` | error | The header of a document of axioms or a state names a different ontology from the one supplied by the host (§2.5.2) | Show both names. |
-| `axioms-without-ontology` | error | A document of axioms has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. |
+| `wrong-ontology` | error | The header of a document of axioms or a state names a different ontology from the one supplied by the host (§2.5.2) | Show both names. Offer the expected one, `batchSafe: false`. |
+| `axioms-without-ontology` | error | A document of axioms has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. Offer it for the ontologies of the workspace, `batchSafe: false`. |
 | `imported-axioms-invalid` | error | The axioms that an import brings along have an error, or their list has one (§2.5.2) | Name the ontology, the file and the line, with the error itself. |
 | `imported-axioms-not-read` | information | A state is evaluated and an imported ontology is retrieved from the web (§2.5.2) | Name its location. Explain how to map it to a local copy with its axioms. |
 | `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse. Also two operands, or an argument and its predicate, that can have no value in common (§5.1) | Expected and actual type, with the expression path. For two operands, name the two types and say whether their kinds or their natures differ. |
 | `predicate-unresolved` | error | No visible predicate of the requested name and arity (§3.5) | Identify the name and expected kind. If a declaration of the other kind exists, show its argument count. |
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
-| `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. |
-| `operand-may-be-absent` | error, or warning in a query | An operation on single values has an operand that may be absent, or a division whose divisor may be zero (§8.4.3) | Identify the optional step and what the result would be without a value. Offer `all x in E`, `some x in E`, a test and `else`. If the attribute is declared in the same ontology, also offer `[1]`. Mark all of them `batchSafe: false`. |
+| `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. For a comparison, offer `all x in E \| …` and `some x in E \| …`. Mark all of them `batchSafe: false`. |
+| `operand-may-be-absent` | error, or warning in a query | An operation on single values has an operand that may be absent, or a division whose divisor may be zero (§8.4.3) | Identify the optional step and what the result would be without a value. Offer the tests `some E and …` and `some E implies …`, whose results differ without a value. In a sum, offer `else 0`. For `in`, offer `subsets`. If the attribute is declared in the same ontology, also offer `[1]`. Mark all of them `batchSafe: false`. |
 | `inclusion-holds-when-empty` | warning | `E subsets F` inside a type or relation `iff` definition where `E` may be empty (`min = 0`) and no guard establishes it, unless the definition needs the inclusion to be false (§8.4.3) | Name the left side. Say an empty set satisfies inclusion and adds candidates to the definition. Offer `some E and …` and `no E or …`, `batchSafe: false`. |
-| `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else`, an optional attribute and, within the same ontology, a mandatory step. Mark all of them `batchSafe: false`. |
+| `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else` and, within the same ontology, a mandatory step. Offer an optional attribute only where the equation takes the value over unchanged, since arithmetic needs its operands in any case. Mark all of them `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x in E` ranges over the values of an expression. |
 | `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, offer to remove the invariant. |
@@ -3999,30 +4005,30 @@ mandatory.
 | `unique-restates-multiplicity` | hint | A `unique` constraint, on the classifier that declares it, over a single end with a maximum of one (§2.10.1) | Offer a maximum of one at the opposite end in place of the constraint, `batchSafe: false`. If that end already has it, offer to remove the constraint. |
 | `constraint-member-repeated` | error | A `unique` or `disjoint` constraint names one member twice (§2.10.1) | Offer to remove the repetition where enough members remain. |
 | `disjoint-ends-related` | error | A `disjoint` constraint lists an end together with one that it subsets or redefines (§2.10.1) | The two ends and the path between them. |
-| `acyclic-end-required` | error | An `acyclic` constraint on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. The author chooses between a minimum of zero and dropping the constraint. |
-| `invariant-name-duplicate` | error | Two invariants of one classifier share a name across its contexts, or two top-level invariants of one ontology do (§2.10) | Both declarations. |
-| `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4), or a set for one within a value (§5.4.2) | Explain that a set cannot determine the order. |
+| `acyclic-end-required` | error | An `acyclic` constraint on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. Offer a minimum of zero and dropping the constraint, `batchSafe: false`. |
+| `invariant-name-duplicate` | error | Two invariants of one classifier share a name across its contexts, or two top-level invariants of one ontology do (§2.10) | Both declarations. Offer a free name, or none, `batchSafe: false`. |
+| `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4), or a set for one within a value (§5.4.2) | Explain that a set cannot determine the order. Offer removing `ordered`, `batchSafe: false`. |
 | `invalid-temporal-literal` | error | Invalid ISO 8601 value for the stated temporal type (§5.4) | Identify the type and offending literal. |
 | `membership-contradicts-definition` | error | Concrete: an asserted membership in a defined type or in a subtype of one, or a membership that a link requires at its end, disagrees with the definition (§§2.8, 2.9) | The entity, the classifier, any requiring link and the predicate's evaluated values. |
 | `endpoint-type-violated` | error | Concrete: a link has an entity at one end that does not instantiate the ordinary type declared there (§2.8) | The link, the end and the types of the entity. |
 | `domain-rests-on-claim` | information | Concrete: a computed membership depends on ordinary supertypes known only from a claim about the defined type or a subtype (§2.9) | The entity, the claim and the supertypes it supplies. |
 | `tuple-contradicts-definition` | error | An association tuple or attribute value disagrees with its definition (§2.9) | The tuple, its sources and the evaluated results. |
-| `definition-flag-not-implied` | hint | A `const` or `addOnly` written on a defined end or attribute that its definition does not imply (§2.11) | The reads that are not immutable or monotone. |
+| `definition-flag-not-implied` | hint | A `const` or `addOnly` written on a defined end or attribute that its definition does not imply (§2.11) | The reads that are not immutable or monotone. Offer removing the flag, `batchSafe: false`. |
 | `subsets-violated` | error | A defined end or relation goes beyond the one it subsets or specializes: proven statically, or found on a population (§2.11) | The source and the targets outside the subsetted end or the general relation. |
 | `redefinition-violated` | error | Two ends related by `redefines` give different sets for a receiver in the specializing domain (§2.12) | Show the receiver and values exclusive to either end. |
 | `ultimate-sortal-with-definition` | error | An ultimate sortal with an `iff` clause (§8.7) | The stereotype. |
 | `relation-definition-not-allowed` | error | An explicit relation predicate on a stereotype outside the list in §8.7 | Identify the stereotype. For `@instantiation`, explain its built-in definition. |
 | `relation-definition-over-datatype` | error | A relation predicate where an endpoint is a built-in or user-defined datatype (§2.3) | Identify the endpoint. Suggest an equation for its end. |
-| `rigid-definition-reads-mutable` | error | A rigid type’s definition reads something mutable (§8.7) | The mutable reads. |
+| `rigid-definition-reads-mutable` | error | A rigid type’s definition reads something mutable (§8.7) | The mutable reads. Offer `const` on an attribute that is read, and `phase` or `role` for the type, `batchSafe: false`. |
 | `anti-rigid-definition-immutable` | warning | An anti-rigid type’s definition reads only immutable things (§8.7) | Offer `subkind` or `category`, `batchSafe: false`. |
 | `phase-definition-not-intrinsic` | warning | A phase definition reads something relational (§8.7) | The relational reads. Offer `role` (or `roleMixin`), `batchSafe: false`. |
 | `role-definition-intrinsic` | warning | A role definition reads only intrinsic things (§8.7) | Offer `phase` (or `phaseMixin`), `batchSafe: false`. |
 | `historical-definition-can-lapse` | error | A historical role definition can become false again (§8.7) | The non-monotone reads. |
-| `defined-specifics-overlap` | error | Static: defined specifics of a `disjoint` set can share an instance (§8.8) | The two specifics and an admissible witness. |
-| `disjointness-violated` | error | Concrete: an instance belongs to several specifics of a `disjoint` set (§8.8) | The generalization set, the instance and its specifics. |
-| `defined-specifics-incomplete` | error, or warning | Static: defined specifics of a `complete` set can leave an instance of the general uncovered. A warning when only absent values leave the gap (§8.8) | For the warning, offer `[1]` on the attribute. |
-| `coverage-violated` | error | Concrete: an instance of the general belongs to no specific of a `complete` set (§8.8) | The generalization set, the instance and the available specifics. |
-| `closure-not-repeatable` | error | A closure step whose result cannot receive the same step again (§4.2) | The step, its source and target types. |
+| `defined-specifics-overlap` | error | Static: defined specifics of a `disjoint` set can share an instance (§8.8) | The two specifics and an admissible witness. Offer removing `disjoint`, `batchSafe: false`. |
+| `disjointness-violated` | error | Concrete: an instance belongs to several specifics of a `disjoint` set (§8.8) | The generalization set, the instance and its specifics. Offer to remove one of the claims, `batchSafe: false`. |
+| `defined-specifics-incomplete` | error, or warning | Static: defined specifics of a `complete` set can leave an instance of the general uncovered. A warning when only absent values leave the gap (§8.8) | Offer removing `complete`. For the warning, also offer `[1]` on the attribute. Mark either `batchSafe: false`. |
+| `coverage-violated` | error | Concrete: an instance of the general belongs to no specific of a `complete` set (§8.8) | The generalization set, the instance and the available specifics. Offer each specific without a definition as the type of the instance, `batchSafe: false`. |
+| `closure-not-repeatable` | error | A closure step whose result cannot receive the same step again (§4.2) | The step, its source and target types. Offer the step without repetition, `batchSafe: false`. |
 | `legacy-derived-flag` | warning | The former attribute flag `name: derived Type` (§2.4) | Offer removing the flag, `batchSafe: false`. |
 | `definition-cycle` | error | A cycle remaining after §8.3.1, including auxiliary cycles | Show the original dependency path and, where applicable, the unproved branch or remaining recursive read. |
 | `instantiation-cycle` | error | A cycle of memberships is incompatible with the order constraints, including a cycle established by a definition | Show the membership path and the source of each step. Preserve explicit orderlessness. |
@@ -4883,7 +4889,7 @@ models separately from the proposed syntax.
 | `some a.b and a.b.c < 5`, `b` optional and `c` mandatory | Accepted |
 | `leadSurgeon in staff` with an optional lead surgeon | `operand-may-be-absent`. Accept `leadSurgeon subsets staff`, which holds without a lead surgeon |
 | `staff subsets hospital.employees` | Accepted, and true without staff |
-| `pet in Dog.instances` with an optional `pet` | `operand-may-be-absent`. Offer `some p in pet \| Dog(p)` and `pet subsets Dog.instances`. Without a pet they are false and true |
+| `pet in Dog.instances` with an optional `pet` | `operand-may-be-absent`. Offer `some pet and pet in Dog.instances` and `pet subsets Dog.instances`. Without a pet they are false and true |
 | `pets in Dog.instances` for `pets` of multiplicity `[*]` | `operand-may-be-multivalued`. Offer `pets subsets Dog.instances` and `some pets[Dog]`. Without pets they are true and false |
 | `x not in E` | Same result, checks and guarantees as `not (x in E)` |
 | `a not subsets b` | Syntax error. Offer `not (a subsets b)` and `no (a & b)` |

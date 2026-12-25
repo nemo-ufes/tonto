@@ -35,6 +35,7 @@ import { createReverseLookup } from './validation/incoming-relations.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
 import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
+import { standaloneSymbols } from './lsp/standalone-completion.js';
 import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
@@ -279,8 +280,29 @@ function targets(action: CodeAction, known: ReadonlyMap<string, LangiumDocument>
     return changes.length > 0 && changes.every(([uri]) => known.has(uri)) ? changes : [];
 }
 
+/**
+ * The repairs of axioms and states that one round applies, by the files that
+ * they write to: those that leave nothing to choose, and reach no file that
+ * this run was not asked about.
+ */
+function forcedRepairs(reported: readonly Reported[], only: ReadonlySet<string> | undefined, isKnown: (file: string) => boolean): { titles: string[]; edits: Map<string, TextEdit[]> } {
+    const titles: string[] = [], edits = new Map<string, TextEdit[]>(), taken = new Map<string, Set<number>>();
+    for (const { code, fixes } of reported) {
+        // As for a model, a rule asked for by name has been chosen.
+        if (fixes.length !== 1 || (only ? !only.has(code) : !fixes[0].batchSafe)) continue;
+        const [{ title, changes }] = fixes;
+        if (!changes.every(({ file }) => isKnown(file)) || !claimLines(taken, changes.map(({ file, edits }) => [file, edits]))) continue;
+        for (const { file, edits: written } of changes) edits.set(file, [...edits.get(file) ?? [], ...written]);
+        titles.push(title);
+    }
+    return { titles, edits };
+}
+
+/** Text that no document holds, for the positions of its edits. */
+const asWritten = (text: string) => ({ textDocument: TextDocument.create('', 'tonto', 0, text) });
+
 /** Applies edits back to front, skipping any that overlap one already made. */
-export function applyEdits(text: string, document: LangiumDocument, edits: TextEdit[]): string {
+export function applyEdits(text: string, document: Pick<LangiumDocument, 'textDocument'>, edits: TextEdit[]): string {
     const ordered = edits
         .map(edit => ({
             start: document.textDocument.offsetAt(edit.range.start),
@@ -705,12 +727,12 @@ export class TontoSession {
      * two drafts of the same package must not collide with each other.
      */
     async validateText(source: string, name = 'draft'): Promise<Reported[]> {
-        const format = standaloneFormat(source);
-        return this.oneAtATime(() => format ? this.readStandaloneText(source, name, format) : this.readText(source, name));
+        return this.oneAtATime(() => this.readText(source, name));
     }
 
     private async readText(source: string, name: string): Promise<Reported[]> {
-        return (await this.analyzeText(source, name, false)).diagnostics;
+        const format = standaloneFormat(source);
+        return format ? this.readStandaloneText(source, name, format) : (await this.analyzeText(source, name, false)).diagnostics;
     }
 
     private async analyzeText(source: string, name: string, compare: boolean): Promise<{
@@ -776,7 +798,7 @@ export class TontoSession {
             return files.some(file => file.startsWith(root + sep)) || !unreadable && folders.some(folder => root === folder || root.startsWith(folder + sep));
         });
         return {
-            diagnostics: [...findings, ...problems.map(asError)].map(d => reportedAs(d, pathOf(d.source))),
+            diagnostics: [...findings, ...problems.map(asError)].map(d => reportedAs(d, pathOf)),
             checked: [...texts].map(([source, text]) => ({ file: pathOf(source), sha256: fingerprint(text) }))
         };
     }
@@ -785,18 +807,22 @@ export class TontoSession {
      * Axioms or a state held as text. Under the header of a listed document,
      * the text takes its place among the others.
      */
-    private async readStandaloneText(text: string, name: string, format: Format): Promise<Reported[]> {
+    private async draftOf(text: string, name: string, format: Format): Promise<{ source: string; root: string; selections: AxiomSelections }> {
         await this.open();
         await this.syncWorkspace(new Set());
         const selections = this.selections();
         const [, title, , ontology] = tokenize('', text).map(t => t.text), { root, scratch } = this.placeOf(ontology, `${name}.${format}`, selections);
         const listed = format === 'state' ? [] : selections.selected.filter(s => s.root === root && s.ontology === ontology)
             .flatMap(s => s.files).filter(file => tokenize('', readSource(file))[1]?.text === title);
-        const source = listed.length === 1 ? listed[0] : scratch;
+        return { source: listed.length === 1 ? listed[0] : scratch, root, selections };
+    }
+
+    private async readStandaloneText(text: string, name: string, format: Format): Promise<Reported[]> {
+        const { source, root, selections } = await this.draftOf(text, name, format);
         const { findings } = await checkStandaloneDocuments(this.services.shared, [source], selections, one => one === source ? text : readSource(one));
         // With a listed file missing, the text was checked with fewer axioms than its ontology has.
         const problems = selections.problems.filter(d => d.source === `${root}/tonto.json`).map(asError);
-        return sorted([...findings, ...problems].map(d => reportedAs(d, d.source === source ? name : pathOf(d.source))));
+        return sorted([...findings, ...problems].map(d => reportedAs(d, one => one === source ? name : pathOf(one))));
     }
 
     /** Where a text without a file stands. Of several workspaces, it is about the one that has its ontology. */
@@ -819,7 +845,7 @@ export class TontoSession {
             const file = 'file' in given ? uri(given.file) : undefined, text = 'source' in given ? given.source : readSource(file!);
             const ontology = standaloneOntology(text), source = file ?? this.placeOf(ontology, 'draft.state', selections).scratch;
             const axioms = given.axioms?.map(uri) ?? selectionFor(selections, source, ontology)?.files ?? [];
-            const reported = (d: StandaloneFinding) => reportedAs(d, d.source === source && !file ? 'draft' : d.source.startsWith('query ') ? d.source : pathOf(d.source));
+            const reported = (d: StandaloneFinding) => reportedAs(d, one => one === source && !file ? 'draft' : one.startsWith('query ') ? one : pathOf(one));
             // With a listed file missing, a state that breaks its axioms would pass for valid.
             const settings = `${rootOf(selections.roots, source)}/tonto.json`, problems = given.axioms ? [] : selections.problems.filter(d => d.source === settings);
             if (problems.length) return { diagnostics: problems.map(asError).map(reported), answers: [], expected: [], tested: 0, axioms: [] };
@@ -875,7 +901,7 @@ export class TontoSession {
             const { problems, axioms } = given ? { problems: [], axioms: given.map(path => URI.file(this.spelled(canonicalPath(path))).toString()) } : listedAxioms(selections, source, ontology);
             const file = `${name}.${extension}`, result: StandaloneTranslation = problems.length ? { findings: problems.map(asError) }
                 : await translateStandalone(this.services.shared, format, subject, axioms.map(source => ({ source, text: readSource(source) })), queries, file);
-            diagnostics.push(...result.findings.map(d => reportedAs(d, d.source === draft ? 'draft' : d.source.startsWith('query ') ? d.source : pathOf(d.source))));
+            diagnostics.push(...result.findings.map(d => reportedAs(d, one => one === draft ? 'draft' : one.startsWith('query ') ? one : pathOf(one))));
             // Unsaved text has no file beside which its export could go.
             if (result.text !== undefined) files.push({ ontology: ontology!, file, content: result.text, source: source === draft ? undefined : pathOf(source) });
         }
@@ -1187,7 +1213,7 @@ export class TontoSession {
             const { theory, findings } = listed.problems.length ? { theory: undefined, findings: listed.problems.map(asError) }
                 : await theoryOf(this.services.shared, unit.root, listed.axioms.map(source => ({ source, text: readSource(source) })));
             if (theory) theories.set(unit, theory);
-            else if (listed.axioms.length || listed.problems.length) problems.push(...findings.map(d => reportedAs(d, pathOf(d.source))));
+            else if (listed.axioms.length || listed.problems.length) problems.push(...findings.map(d => reportedAs(d, pathOf)));
         }
         return { theories, problems: sorted(problems) };
     }
@@ -1266,9 +1292,21 @@ export class TontoSession {
     async fixText(
         source: string, name = 'draft', only?: ReadonlySet<string>
     ): Promise<{ text: string; applied: string[]; left: Reported[] }> {
-        // No rule for axioms or states has a repair.
-        if (standaloneFormat(source)) return { text: source, applied: [], left: await this.validateText(source, name) };
-        return this.oneAtATime(() => this.repairText(source, name, only));
+        return this.oneAtATime(() => standaloneFormat(source) ? this.repairStandaloneText(source, name, only) : this.repairText(source, name, only));
+    }
+
+    private async repairStandaloneText(source: string, name: string, only?: ReadonlySet<string>): Promise<{ text: string; applied: string[]; left: Reported[] }> {
+        let text = source, left = await this.readText(text, name);
+        const applied: string[] = [];
+        for (let round = 0; round < 20; round++) {
+            const { titles, edits } = forcedRepairs(left, only, file => file === name);
+            const next = applyEdits(text, asWritten(text), edits.get(name) ?? []);
+            if (next === text) break;
+            text = next;
+            applied.push(...titles);
+            left = await this.readText(text, name);
+        }
+        return { text, applied, left };
     }
 
     private async repairText(
@@ -1317,7 +1355,27 @@ export class TontoSession {
      * documents are rebuilt between rounds so the next one sees the new text.
      */
     async fixFiles(paths: string[], only?: ReadonlySet<string>): Promise<string[]> {
-        return this.oneAtATime(() => this.repairFiles(paths, only));
+        // The axioms are read against the ontologies, so these are repaired first.
+        return this.oneAtATime(async () => [...await this.repairFiles(paths, only), ...await this.repairStandaloneFiles(paths, only)]);
+    }
+
+    private async repairStandaloneFiles(paths: string[], only?: ReadonlySet<string>): Promise<string[]> {
+        const standalone = collectStandaloneFiles(paths).map(path => this.spelled(path)), models = new Set(this.collect(paths));
+        const applied: string[] = [];
+        // A repair can reach the ontology, where a declaration has to say something else.
+        const known = new Set([...standalone, ...models]);
+        for (let round = 0; standalone.length && round < 20; round++) {
+            await this.syncWorkspace(models);
+            const { titles, edits } = forcedRepairs((await this.readStandaloneFiles(paths)).diagnostics, only, file => known.has(file));
+            const changes = [...edits].map(([path, written]) => {
+                const before = readFileSync(path, 'utf8');
+                return { path, before, content: applyEdits(before, asWritten(before), written) };
+            }).filter(({ before, content }) => before !== content);
+            if (!changes.length) break;
+            replaceModelFiles(changes);
+            applied.push(...titles);
+        }
+        return applied;
     }
 
     private async repairFiles(paths: string[], only?: ReadonlySet<string>): Promise<string[]> {
@@ -1447,8 +1505,7 @@ export class TontoSession {
                 }, which is not this model.`);
             }
             const edits = mine.flatMap(change => change.edits);
-            const text = await this.withDocument(
-                source, documentName, document => applyEdits(source, document, edits));
+            const text = applyEdits(source, asWritten(source), edits);
             return { text, applied: chosen.title, left: await this.readText(text, documentName) };
         });
     }
@@ -1540,6 +1597,8 @@ export class TontoSession {
         if (character < 0 || character > lines[line].length) {
             throw new Error(`Character ${character} is outside line ${line}, whose length is ${lines[line].length}.`);
         }
+        const format = standaloneFormat(source);
+        if (format) return this.oneAtATime(() => this.standaloneCompletions(source, line, character, name, format));
         return this.oneAtATime(() => this.withDocument(source, name, async document => {
             const list = await this.services.Tonto.lsp.CompletionProvider?.getCompletion(document, {
                 textDocument: { uri: document.textDocument.uri },
@@ -1553,6 +1612,16 @@ export class TontoSession {
                 ...(item.additionalTextEdits ? { additionalTextEdits: item.additionalTextEdits } : {})
             }));
         }));
+    }
+
+    private async standaloneCompletions(text: string, line: number, character: number, name: string, format: Format): Promise<Proposal[]> {
+        const { source, selections } = await this.draftOf(text, name, format);
+        const axioms = selectionFor(selections, source, standaloneOntology(text))?.files.filter(file => file !== source) ?? [];
+        // What fits is asked for where the word begins that is being written.
+        const cursor = asWritten(text).textDocument.offsetAt({ line, character }), [written] = /[\p{L}\p{N}_-]*$/u.exec(text.slice(0, cursor))!;
+        const symbols = standaloneSymbols(publicationWorkspace(this.services.shared), { document: { source, text },
+            axioms: axioms.map(source => ({ source, text: readSource(source) })), offset: cursor - written.length });
+        return symbols.filter(s => s.label.toLowerCase().includes(written.toLowerCase())).map(({ label, kind, detail }) => ({ label, kind, detail }));
     }
 
     /**
@@ -1841,5 +1910,12 @@ function listedAxioms({ roots, selected, problems }: AxiomSelections, source: st
 }
 
 const asError = (d: StateDiagnostic): StandaloneFinding => ({ ...d, severity: 'error', endLine: d.line, endColumn: d.column + 1 });
-const reportedAs = ({ line, column, endLine, endColumn, severity, code, message }: StandaloneFinding, file: string): Reported =>
-    ({ file, line, column, endLine, endColumn, severity, code, message, fixes: [] });
+const reportedAs = ({ source, line, column, endLine, endColumn, severity, code, message, repairs = [] }: StandaloneFinding, nameOf: (source: string) => string): Reported => ({
+    file: nameOf(source), line, column, endLine, endColumn, severity, code, message,
+    fixes: repairs.map(({ title, batchSafe, edits }) => ({
+        title, batchSafe,
+        changes: [...new Set(edits.map(e => e.source))].map(source => ({
+            file: nameOf(source), edits: edits.filter(e => e.source === source).map(({ range, newText }) => ({ range, newText }))
+        }))
+    }))
+});

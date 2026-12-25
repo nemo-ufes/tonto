@@ -300,7 +300,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         progress: 'Computing safe tonto repairs…',
         description: () => 'Use for mechanical repairs confined to the supplied source. Returns revised text and remaining '
             + 'diagnostics. Leaves modeling choices and cross-file repairs for review. Never writes files.',
-        input: { type: 'object', properties: { source: SOURCE }, required: ['source'] },
+        input: { type: 'object', properties: { source: ANY_SOURCE }, required: ['source'] },
         run: async (input, host) => {
             const { text, applied, left } = await host.session().fixText(required(input, 'source'));
             const summary = applied.length > 0 ? `Applied: ${applied.join(' | ')}`
@@ -319,7 +319,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         input: {
             type: 'object',
             properties: {
-                source: SOURCE,
+                source: ANY_SOURCE,
                 code: { type: 'string', description: 'The diagnostic code, e.g. add-only-with-nothing-to-add.' },
                 title: { type: 'string', description: 'The repair title, where the rule offers more than one.' },
                 line: { type: 'integer', minimum: 1, description: 'One-based line of the occurrence, where the code is reported more than once.' },
@@ -370,12 +370,12 @@ export const TOOLS: readonly ToolDefinition[] = [
         title: 'What may be written here',
         progress: 'Computing tonto completions…',
         description: () => 'Use instead of guessing what belongs at a position: the classes a relation end admits given its '
-            + 'stereotype and the other end, the ends a class may subset, the stereotypes it could take. Returns the '
+            + 'stereotype and the other end, the ends a class may subset, the members an axiom may name. Returns the '
             + 'proposals an editor would offer. Line and character count from 0.',
         input: {
             type: 'object',
             properties: {
-                source: { type: 'string', description: 'The model as text, as far as it is written.' },
+                source: { type: 'string', description: 'The model, axioms or state as text, as far as it is written.' },
                 line: { type: 'integer', minimum: 0, description: 'Zero-based line of the cursor.' },
                 character: { type: 'integer', minimum: 0, description: 'Zero-based character of the cursor.' }
             },

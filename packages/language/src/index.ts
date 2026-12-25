@@ -2,7 +2,7 @@ export * from './generated/ast.js';
 export { TontoLanguageMetaData } from './generated/module.js';
 export * from './tonto-module.js';
 export { standaloneOntology } from './lsp/standalone.js';
-export type { StandaloneSymbol, StandaloneRequest } from './lsp/standalone.js';
+export type { StandaloneMeaning, StandaloneRequest, StandaloneSymbol } from './lsp/standalone.js';
 export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
 export { formatStandalone } from './state/format.js';
 export { readSelections, rootOf, selectionFor, withSelection } from './state/selection.js';
@@ -12,7 +12,8 @@ export type { AxiomDocument, AxiomRequest, HistoryRequest, StateRequest, StateRe
 export { isTranslation, TRANSLATIONS, TRANSLATION_CONDITIONS } from './translations.js';
 export type { TranslationName } from './translations.js';
 export type { SimulationHistory } from './state/simulator.js';
-export type { StateDiagnostic } from './state/syntax.js';
+export type { Repair, StateDiagnostic } from './state/syntax.js';
+export { claimLines } from './lsp/edit-batch.js';
 export { TontoSession, collectFiles, collectStandaloneFiles, workspaceRootOf, applyEdits, ontologyNameProblem } from './api.js';
 export { writeBeside, writeInto } from './exports.js';
 export type { ExportedFile, WrittenFile } from './exports.js';

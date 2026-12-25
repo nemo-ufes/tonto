@@ -197,7 +197,7 @@ file, never in a `.tonto` file. A `.state` file describes one situation to try
 the axioms on. The guide's *Axioms and states* has the notation, with an
 example of each. Both formats are a preview.
 
-`tonto check` reads both. It evaluates a state only if the state says what it
+`tonto check` reads both, and `--fix` repairs both. It evaluates a state only if the state says what it
 expects, since one that breaks an invariant can be the point of an example.
 `tonto evaluate` and `tonto_evaluate` evaluate any state, with the axioms that
 `tonto.json` lists for the ontology and those that its imports bring along. An axiom that has only been checked may

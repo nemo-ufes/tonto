@@ -6,12 +6,17 @@ import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-mes
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { Converter } from './convert.js';
 import { declaredIn, statements, suspects, type Statement } from './recovery.js';
-import { attached, attempt, comparisons, connectives, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Observer, type Token } from './syntax.js';
+import { nearest, Page } from './repairs.js';
+import { syntaxRepairs } from './syntax-repairs.js';
+import { attached, attempt, comparisons, connectives, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Location, type Observer, type Remedy, type Token } from './syntax.js';
 
 export type { Token };
 
 let services: ReturnType<typeof createAxiomServices> | undefined;
 const languages = () => services ??= createAxiomServices();
+
+/** Reads as far as a text goes, to say what the grammar lets follow it. */
+export const completionParser = (format: 'axioms' | 'state') => languages()[format].parser.CompletionParser;
 
 /** The tokens of a document of axioms or a state, without comments, and an empty one at its end. */
 export function tokenize(source: string, text: string): Token[] {
@@ -144,6 +149,8 @@ function withoutKeyword(format: Format, tokens: IToken[], i: number): Advice | u
         if (!isName(other?.image) || other.startLine !== name.startLine || Object.hasOwn(STEREOTYPES, other.image) ||
             ['instanceOf', 'specializes', 'of', 'individual', 'context', 'invariant', 'let'].includes(other.image) ||
             ['.', '=', '(', 'in', 'iff'].includes(tokens[at + 1]?.image)) continue;
+        const [word] = nearest(other.image, [isType ? 'specializes' : 'instanceOf']);
+        if (word) return { at, message: `Write "${word}" here, and not "${other.image}".` };
         return { at, message: isType ? `Write "${keyword.image} ${name.image} specializes ${other.image}" to give the supertype.`
             : `Write "individual ${name.image} instanceOf ${other.image}" to give the type.` };
     }
@@ -217,6 +224,9 @@ interface SyntaxError {
     line: number;
     column: number;
     message: string;
+    /** The token that the message is about, by its index. */
+    token: number;
+    cut?: 'bracket' | 'operand';
     /** The statements that may have caused it, the likeliest one first. */
     suspects: Statement[];
 }
@@ -240,20 +250,36 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
     // `subkind C D` and the next line can still look like the start of another statement.
     if (isLexical && (format === 'query' || !withoutKeyword(format, tokens, upTo(lexical.offset)))) {
         const { offset, line, column } = lexical;
-        return { value, error: { offset, line: line!, column: column!, message: unexpected(format, text, offset), suspects: suspects(found, upTo(offset)).slice(-1) } };
+        return { value, error: { offset, line: line!, column: column!, message: unexpected(format, text, offset), token: upTo(offset) + 1, suspects: suspects(found, upTo(offset)).slice(-1) } };
     }
     const i = isLexical ? upTo(lexical.offset) : first.offset < text.length ? upTo(first.offset) : tokens.length;
     const cut = found.find(({ cut }) => cut && cut.at < i && (!cut.next || i <= cut.next.to)), known = cut ? undefined : advice(format, tokens, i, found.filter(s => s.from <= i).at(-1)?.from);
     const at = tokens[cut ? cut.cut!.at : known?.at ?? i], blamed = cut ? [cut] : suspects(found, known?.at ?? i).slice(known ? -1 : 0);
     return { value, error: { offset: at?.startOffset ?? text.length, ...at ? { line: at.startLine!, column: at.startColumn! } : end(text),
         message: cut ? ['(', '{', '['].includes(at.image) ? `This "${at.image}" is not closed.` : `Something is missing after "${at.image}".`
-            : known?.message ?? first.message, suspects: blamed } };
+            : known?.message ?? first.message, token: cut ? i : known?.at ?? i, suspects: blamed,
+        cut: cut && (['(', '{', '['].includes(at.image) ? 'bracket' : 'operand') } };
 }
+
+/** Whether a text can be read as it stands. */
+function parses(format: Format, text: string): boolean {
+    const { lexerErrors, parserErrors } = languages()[format].parser.LangiumParser.parse(text);
+    return !lexerErrors.length && !parserErrors.length;
+}
+
+const repairsOf = (format: 'axioms' | 'state', text: string, at: Location, error: SyntaxError): Remedy =>
+    syntaxRepairs(format, text, { at, ...error }, t => tokenize(at.source, t).slice(0, -1), t => parses(format, t));
+
+/** Nobody goes through more suggestions than these, and each takes several attempts at reading a statement. */
+const repaired = 10;
 
 /** Fail at the first syntax error. */
 function parseStrictly<T extends AstNode>(format: Format, text: string, source: string): T {
     const { value, error } = parse<T>(format, text);
-    if (error) fail({ source, ...error }, 'syntax-error', error.message);
+    if (error) {
+        const at = { source, line: error.line, column: error.column };
+        fail(at, 'syntax-error', error.message, { remedy: format === 'query' ? undefined : repairsOf(format, text, at, error) });
+    }
     return value;
 }
 
@@ -269,7 +295,8 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
     let rest = text, closed = false;
     while (error) {
         const { offset, message, suspects } = error, place = { source, line: error.line, column: error.column };
-        if (!reported.has(offset)) attempt(observer, () => fail(place, 'syntax-error', message));
+        const remedy = reported.size < repaired ? repairsOf(format, rest, place, error) : undefined;
+        if (!reported.has(offset)) attempt(observer, () => fail(place, 'syntax-error', message, { remedy }));
         reported.add(offset);
         if (offset >= text.length && unclosed && !closed) {
             // An unfinished document can still be read as far as it goes.
@@ -279,7 +306,7 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
             const current = tokenize(source, rest).slice(0, -1);
             const [{ from, end } = { from: 0, end: 0 }] = suspects;
             // Nothing else can be read without its header, and nobody reads that many errors at once.
-            if (from === end || !from && tokens[0].text === format || reported.size === limit) return { lost: declaredIn(format, tokens) };
+            if (from === end || !from && (format === 'state' || tokens[0].text === format) || reported.size === limit) return { lost: declaredIn(format, tokens) };
             const [first, last] = [current[from], current[end - 1]], after = last.offset + last.text.length;
             for (const t of tokens) if (t.offset >= first.offset && t.offset < after) left.delete(t);
             rest = rest.slice(0, first.offset) + rest.slice(first.offset, after).replace(/[^\r\n]/g, ' ') + rest.slice(after);
@@ -287,6 +314,11 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
         ({ value, error } = parse<T>(format, rest));
     }
     return { value, lost: declaredIn(format, tokens.filter(t => !left.has(t))) };
+}
+
+/** A document for the repairs of what is found in it. Its tree has no part for a statement that cannot be read. */
+export function pageOf(source: string, text: string, format: 'axioms' | 'state'): Page {
+    return new Page(source, text, () => tokenize(source, text), () => recover(format, text, source, { tolerate: () => {} }).value);
 }
 
 /** Without an observer, the first error ends the reading. */

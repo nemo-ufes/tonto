@@ -1,0 +1,420 @@
+import { AstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
+import * as ast from '../generated-axioms/ast.js';
+import { connectives, isName, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
+
+const { findNodeForKeyword, findNodeForProperty } = GrammarUtils;
+
+type Is<N extends AstNode> = (node: unknown) => node is N;
+
+/** A document as its repairs read it. Nothing is read of one that needs none. */
+export class Page {
+    private lines?: number[];
+    private words?: Token[];
+    private root?: { tree?: AstNode };
+
+    constructor(readonly source: string, readonly text: string, private readonly tokenize: () => Token[], private readonly read: () => AstNode | undefined) {}
+
+    /** With an empty one at the end. */
+    get tokens(): Token[] { return this.words ??= this.tokenize(); }
+
+    private get starts(): number[] {
+        return this.lines ??= [0, ...[...this.text.matchAll(/\r\n?|\n/g)].map(m => m.index + m[0].length)];
+    }
+
+    offset({ line, column }: Location): number { return this.starts[line - 1] + column - 1; }
+
+    index(at: Location): number {
+        const offset = this.offset(at);
+        return this.tokens.findIndex(t => t.offset === offset);
+    }
+
+    edit(from: number, to: number, newText: string): Edit {
+        const position = (offset: number) => {
+            const line = this.starts.filter(start => start <= offset).length - 1;
+            return { line, character: offset - this.starts[line] };
+        };
+        // Written with the line endings of the file it goes into.
+        const written = this.text.includes('\r\n') ? newText.replace(/\r?\n/g, '\r\n') : newText;
+        return { source: this.source, range: { start: position(from), end: position(to) }, newText: written };
+    }
+
+    /** The outermost node of a kind that begins at a place, or has something there. */
+    find<N extends AstNode>(at: Location, is: Is<N>, part: (node: N) => CstNode | undefined = node => node.$cstNode): N | undefined {
+        const offset = this.offset(at);
+        for (const node of this.nodes) if (is(node) && part(node)?.offset === offset) return node;
+        return undefined;
+    }
+
+    get nodes(): Iterable<AstNode> {
+        this.root ??= { tree: this.read() };
+        return this.root.tree ? AstUtils.streamAst(this.root.tree) : [];
+    }
+
+    /** Take out a statement, with its line if nothing else is there. */
+    without({ $cstNode }: AstNode): Edit {
+        const { offset, end } = $cstNode!;
+        const before = /(^|[\r\n])[ \t]*$/.exec(this.text.slice(0, offset)), after = /^[ \t]*(\r\n?|\n|$)/.exec(this.text.slice(end));
+        return before && after ? this.edit(before.index + before[1].length, end + after[0].length, '') : this.edit(offset, end, '');
+    }
+
+    /** Take out one entry of a list, with the comma that separates it from another. */
+    withoutEntry(at: Location, length: number): Edit {
+        const start = this.offset(at), end = start + length;
+        const previous = this.tokens.filter(t => t.offset < start).at(-1), next = this.tokens.find(t => t.offset >= end)!;
+        if (previous?.text === ',') return this.edit(previous.offset, end, '');
+        return this.edit(start, next.text === ',' ? this.tokens[this.tokens.indexOf(next) + 1].offset : end, '');
+    }
+
+    /** A name that nothing here has. */
+    unused(names: Iterable<string>, isTaken: (name: string) => boolean = () => false): string {
+        const written = new Set(this.tokens.map(t => t.text));
+        for (const name of names) if (!written.has(name) && !isTaken(name)) return name;
+        return this.unused(numbered(), isTaken);
+    }
+}
+
+function* numbered(): Generator<string> {
+    for (let i = 1; ; i++) yield `x${i}`;
+}
+
+export const repair = (title: string, edits: Edit[], batchSafe = false): Repair => ({ title, batchSafe, edits });
+
+/** Repairs that are read off the document in which the finding is. A query has none. */
+export const onPage = (at: Location, work: (page: Page) => Array<Repair | undefined>): Remedy => pages => {
+    const page = pages.get(at.source);
+    return page ? work(page).filter(r => r !== undefined) : [];
+};
+
+export const together = (...remedies: Array<Remedy | undefined>): Remedy => pages => remedies.flatMap(r => r?.(pages) ?? []);
+
+/** A dotted name begins at its place and goes on to its last part. Any other name is one token. */
+function extent(page: Page, at: Location): { from: number; to: number } {
+    const from = page.offset(at), last = at.written?.parts.at(-1);
+    return { from, to: last ? page.offset(last) + last.text.length : from + page.tokens[page.index(at)].text.length };
+}
+
+const changed = (page: Page, at: Location, name: string, batchSafe = false): Repair => {
+    const { from, to } = extent(page, at);
+    return repair(`Change to "${name}"`, [page.edit(from, to, name)], batchSafe);
+};
+
+/** Each of these names in place of the one written. */
+export const change = (at: Location, names: Iterable<string>, batchSafe = false): Remedy =>
+    onPage(at, page => [...names].map(name => changed(page, at, name, batchSafe)));
+
+const last = (name: string) => name.slice(name.lastIndexOf('.') + 1);
+
+/** How many slips turn one word into the other. Two letters in the wrong order are one slip. */
+function slips(a: string, b: string): number {
+    let before: number[] = [], previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+        const current = [i];
+        for (let j = 1; j <= b.length; j++) {
+            current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+            if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) current[j] = Math.min(current[j], before[j - 2] + 1);
+        }
+        [before, previous] = [previous, current];
+    }
+    return previous[b.length];
+}
+
+/** The names that a misspelled one could be, the likeliest first. Two short names always resemble each other. */
+export function nearest(written: string, names: Iterable<string>): string[] {
+    const word = last(written), limit = word.length > 4 ? 2 : 1;
+    return [...new Set(names)].filter(name => name !== written && !/::|\s/.test(name))
+        .map(name => ({ name, off: slips(last(name).toLowerCase(), word.toLowerCase()), exact: slips(last(name), word) })).filter(({ off }) => off <= limit)
+        .sort((a, b) => a.off - b.off || a.exact - b.exact || a.name.length - b.name.length).slice(0, 3).map(({ name }) => name);
+}
+
+/** The names that would be known here and resemble the one written. */
+export const similar = (at: Location, written: string, names: () => Iterable<string>): Remedy =>
+    onPage(at, page => nearest(written, names()).map(name => changed(page, at, name)));
+
+export const insert = (at: Location, text: string, title: string, batchSafe = false): Remedy =>
+    onPage(at, page => [repair(title, [page.edit(page.offset(at), page.offset(at), text)], batchSafe)]);
+
+/** What an operator, a test or an application at a place is. */
+const operatorOf = (node: ast.BinaryExpression) => findNodeForProperty(node.$cstNode, node.negated ? 'negated' : 'operator');
+const comparisonAt = (page: Page, at: Location) => page.find(at, ast.isBinaryExpression, operatorOf);
+const textOf = (node: AstNode) => node.$cstNode!.text;
+
+const inner = (node: ast.Expression): ast.Expression => ast.isGrouping(node) ? inner(node.expression) : node;
+
+/** Only the presence of what a path leads to can be tested for. */
+const isPath = (node: ast.Expression): boolean => ast.isNameReference(node) || ast.isSelfReference(node) ||
+    (ast.isNavigation(node) || ast.isFilteredPath(node)) && isPath(inner(node.receiver));
+
+function isFormula(node: AstNode): boolean {
+    const { $container: outer, $containerProperty: property } = node;
+    if (ast.isGrouping(outer) || ast.isLocalAuxiliary(outer) && property === 'body') return isFormula(outer);
+    return ast.isInvariant(outer) || ast.isExpectation(outer) || ast.isTypeDefinition(outer) || ast.isNegation(outer) ||
+        ast.isRelationDefinition(outer) && property === 'condition' || ast.isQuantifiedFormula(outer) && property === 'body' ||
+        ast.isComprehension(outer) && property === 'condition' || ast.isAuxiliary(outer) && outer.operator === 'iff' ||
+        ast.isBinaryExpression(outer) && connectives.includes(outer.operator);
+}
+
+/** The smallest formula that an expression belongs to, if it belongs to one. */
+function formulaAround(node: AstNode): AstNode | undefined {
+    for (let found: AstNode | undefined = node; found; found = found.$container) if (isFormula(found)) return found;
+    return undefined;
+}
+
+/** Put a formula in place of another one. Parentheses show what it belongs to, unless there is nothing beside it. */
+function replaced(page: Page, node: AstNode, text: string, isTight = false): Edit {
+    const { offset, end } = node.$cstNode!, { $container: outer } = node;
+    const beside = ast.isNegation(outer) || !isTight && (ast.isBinaryExpression(outer) || ast.isDefaultedValue(outer));
+    return page.edit(offset, end, beside ? `(${text})` : text);
+}
+
+const weak = (node: ast.Expression, operators: string[]) => ast.isDefaultedValue(node) || ast.isBinaryExpression(node) && operators.includes(node.operator);
+const parenthesized = (node: ast.Expression, operators: string[]) => weak(node, operators) ? `(${textOf(node)})` : textOf(node);
+
+/** For an operand that can be missing: ask for it, let the formula hold without it, or give a default to a sum. */
+export const presence = (at: Location, operand: number): Remedy => onPage(at, page => {
+    const comparison = comparisonAt(page, at);
+    const node = comparison ? [comparison.left, comparison.right][operand] : page.find(at, ast.isApplication)?.arguments[operand];
+    if (!node || !isPath(inner(node))) return [];
+    const formula = formulaAround(node), path = textOf(inner(node)), { offset, end } = node.$cstNode!;
+    const tested = !formula ? [] : [
+        repair(`Write "some ${path} and …"`, [replaced(page, formula, `some ${path} and ${parenthesized(formula as ast.Expression, ['or', 'implies', 'iff'])}`, true)]),
+        repair(`Write "some ${path} implies …"`, [replaced(page, formula, `some ${path} implies ${parenthesized(formula as ast.Expression, ['implies', 'iff'])}`)])
+    ];
+    // Whoever has no value has none outside the set either.
+    if (comparison?.operator === 'in' && !comparison.negated && tested.length) {
+        const { offset, end } = comparison.$cstNode!, text = `${textOf(comparison.left)} subsets ${textOf(comparison.right)}`;
+        tested[1] = repair(`Write "${text}"`, [page.edit(offset, end, text)]);
+    }
+    return [...tested, comparison && ['+', '-'].includes(comparison.operator)
+        ? repair(`Write "(${path} else 0)"`, [page.edit(offset, end, `(${path} else 0)`)]) : undefined];
+});
+
+/** For an operand with several values, where an order needs one. */
+export const eachOf = (at: Location, operand: number): Remedy => onPage(at, page => {
+    const comparison = comparisonAt(page, at);
+    if (!comparison || !isFormula(comparison)) return [];
+    const { left, right, operator } = comparison, variable = page.unused(['x', 'y', 'z']);
+    const [values, sides] = operand ? [right, [textOf(left), variable]] : [left, [variable, textOf(right)]];
+    return ['all', 'some'].map(quantifier => repair(`Write "${quantifier} ${variable} in ${textOf(values)} | …"`,
+        [replaced(page, comparison, `${quantifier} ${variable} in ${textOf(values)} | ${sides.join(` ${operator} `)}`)]));
+});
+
+/** For several values before "in", which takes one. */
+export const setsCompared = (at: Location): Remedy => onPage(at, page => {
+    const node = comparisonAt(page, at);
+    if (!node || node.negated) return [];
+    const [left, right] = [node.left, node.right].map(textOf), { offset, end } = node.$cstNode!;
+    const common = `(${left} & ${right})`;
+    return [`${left} subsets ${right}`, `some ${common}`, `no ${common}`].map((text, i) =>
+        repair(`Write "${text}"`, [i ? replaced(page, node, text, true) : page.edit(offset, end, text)]));
+});
+
+/** For a type before "in", where the other side has instances. */
+export const instancesCompared = (at: Location): Remedy => onPage(at, page => {
+    const node = comparisonAt(page, at);
+    if (!node || node.negated || !isPath(inner(node.left))) return [];
+    const text = `${textOf(inner(node.left))}.instances subsets ${textOf(node.right)}`, { offset, end } = node.$cstNode!;
+    return [repair(`Write "${text}"`, [page.edit(offset, end, text)])];
+});
+
+/** For a set of one value before "in", which takes the value itself. */
+export const unwrapped = (at: Location): Remedy => onPage(at, page => {
+    const set = comparisonAt(page, at)?.left;
+    if (!ast.isSetExpression(set) || set.elements.length !== 1) return [];
+    const { offset, end } = set.$cstNode!, text = textOf(set.elements[0]);
+    return [repair(`Write "${text} in …"`, [page.edit(offset, end, ast.isDefaultedValue(set.elements[0]) ? `(${text})` : text)])];
+});
+
+/** For an equation in the context of a type that does not declare its member. */
+export const relocated = (at: Location, owner: string): Remedy => onPage(at, page => {
+    const equation = page.find(at, ast.isEquation), context = equation?.$container;
+    if (!equation || !ast.isContext(context) || !isWritable(owner)) return [];
+    const title = `Move it to "context ${owner}"`, { offset, end } = context.type.$cstNode!;
+    if (context.items.length === 1) return [repair(title, [page.edit(offset, end, owner)])];
+    const { end: after } = context.$cstNode!, text = textOf(equation);
+    return [repair(title, [page.without(equation), page.edit(after, after, `\n\ncontext ${owner} {\n    ${text}\n}`)])];
+});
+
+/** For a test or a default that changes nothing. What is left says the same. */
+export const withoutTest = (at: Location, op: string): Remedy => onPage(at, page => {
+    const whole = (node: AstNode, text: string): Repair => {
+        const { offset, end } = node.$cstNode!;
+        return repair(op === 'else' ? 'Remove the default' : `Remove the test with "${op}"`, [page.edit(offset, end, text)]);
+    };
+    if (op === 'else') {
+        const node = page.find(at, ast.isDefaultedValue, n => findNodeForKeyword(n.$cstNode, 'else'));
+        return node ? [whole(ast.isGrouping(node.$container) ? node.$container : node, textOf(node.left))] : [];
+    }
+    let test: AstNode | undefined = page.find(at, ast.isSetTest);
+    while (ast.isGrouping(test?.$container)) test = test.$container;
+    const outer = test?.$container;
+    if (!test || !ast.isBinaryExpression(outer)) return [];
+    const isLeft = test.$containerProperty === 'left', rest = textOf(isLeft ? outer.right : outer.left);
+    const isIdle = op === 'some' ? outer.operator === 'and' || outer.operator === 'implies' && isLeft : outer.operator === 'or';
+    return isIdle ? [whole(outer, rest)] : [];
+});
+
+/** For an inclusion that whoever has no value satisfies. */
+export const inclusion = (at: Location): Remedy => onPage(at, page => {
+    const node = comparisonAt(page, at);
+    if (!node || !isPath(inner(node.left)) || !isFormula(node)) return [];
+    const path = textOf(inner(node.left)), text = textOf(node);
+    return [repair(`Write "some ${path} and …"`, [replaced(page, node, `some ${path} and ${text}`, true)]),
+        repair(`Write "no ${path} or …"`, [replaced(page, node, `no ${path} or ${text}`)])];
+});
+
+/** For variables that can stand for one and the same value. */
+export const keptApart = (at: Location, quantifier: string, test: string): Remedy => onPage(at, page => {
+    const body = page.find(at, ast.isQuantifiedFormula)?.body;
+    if (!body) return [];
+    const { offset, end } = body.$cstNode!, title = `Write "${test} ${quantifier === 'all' ? 'implies' : 'and'} …"`;
+    // A condition that is there already takes the test in.
+    const guarded = quantifier === 'all' && ast.isBinaryExpression(body) && body.operator === 'implies' ? body.left : undefined;
+    const text = guarded ? `${test} and ${parenthesized(guarded, ['or'])}${page.text.slice(guarded.$cstNode!.end, end)}`
+        : quantifier === 'all' ? `${test} implies ${parenthesized(body, ['implies', 'iff'])}` : `${test} and ${parenthesized(body, ['or', 'implies', 'iff'])}`;
+    return [repair(title, [page.edit(offset, end, text)])];
+});
+
+/** What a name binds, and the expressions that can read it. */
+function bindingOf(page: Page, at: Location): { name: CstNode; readers: AstNode[] } | undefined {
+    const variable = page.find(at, ast.isVariable) ?? page.find(at, ast.isParameter);
+    if (variable) {
+        const { $container: domain } = variable, outer = domain.$container!;
+        const readers = ast.isAuxiliary(domain) ? [domain.body]
+            : ast.isComprehension(outer) ? [outer.condition] : ast.isQuantifiedFormula(outer) ? [...outer.domains.slice(outer.domains.indexOf(domain as ast.Domain) + 1), outer.body] : [];
+        return { name: findNodeForProperty(variable.$cstNode, 'name')!, readers };
+    }
+    const auxiliary = page.find(at, ast.isAuxiliary);
+    if (auxiliary) {
+        const { $container: outer } = auxiliary;
+        // What others read of a reusable one is in too many places to tell apart from what it hides.
+        return ast.isLocalAuxiliary(outer) ? { name: findNodeForProperty(auxiliary.$cstNode, 'name')!, readers: [outer.body] } : undefined;
+    }
+    const participant = page.find(at, ast.isDottedName), claim = participant?.$container, outer = claim?.$container;
+    return ast.isClaim(claim) && ast.isRelationDefinition(outer) ? { name: participant!.$cstNode!, readers: [outer.condition] } : undefined;
+}
+
+/** For a variable with a name that something else has: another name, wherever the variable is read. */
+export const renamed = (at: Location, name: string, isTaken: (name: string) => boolean): Remedy => onPage(at, page => {
+    const binding = bindingOf(page, at);
+    if (!binding) return [];
+    const lower = name[0].toLowerCase() + name.slice(1);
+    const fresh = page.unused([lower, lower[0], ...[2, 3, 4, 5].map(i => lower + i)].filter(isName), isTaken);
+    const read = binding.readers.flatMap(reader => AstUtils.streamAst(reader).toArray()).flatMap((node): CstNode[] =>
+        ast.isNameReference(node) && node.name === name ? [findNodeForProperty(node.$cstNode, 'name')!]
+            : ast.isFilteredPath(node) && node.predicate.segments.join('.') === name ? [node.predicate.$cstNode!] : []);
+    return [repair(`Rename to "${fresh}"`, [binding.name, ...read].map(({ offset, end }) => page.edit(offset, end, fresh)))];
+});
+
+/** The operand at one side of an expression, as far as its operators go. */
+function edge(node: ast.Expression, side: 'left' | 'right'): ast.Expression {
+    if (ast.isBinaryExpression(node)) return edge(node[side], side);
+    return side === 'right' && (ast.isPrefixExpression(node) || ast.isSetTest(node) || ast.isNegation(node)) ? edge(node.operand, side) : node;
+}
+
+const wrapped = (page: Page, from: AstNode, to = from): Repair => {
+    const [start, end] = [from.$cstNode!.offset, to.$cstNode!.end], text = page.text.slice(start, end).replace(/\s+/g, ' ');
+    return repair(`Write "(${text})"`, [page.edit(start, start, '('), page.edit(end, end, ')')]);
+};
+
+/** For a default beside another operator: what it can complete. */
+export const defaultApart = (at: Location, { left, right }: ast.DefaultedValue, isOperand: (node: ast.Expression) => boolean): Remedy => onPage(at, page => {
+    const isLeft = ast.isDefaultedValue(left) || isOperand(left);
+    if (!isLeft && !isOperand(right)) return [];
+    const operand = isLeft ? edge(right, 'left') : edge(left, 'right');
+    return [isOperand(operand) ? isLeft ? wrapped(page, left, operand) : wrapped(page, operand, right) : undefined, wrapped(page, isLeft ? right : left)];
+});
+
+/** For `A iff B iff C`, where the head of a definition can be the first of the three. */
+export const chainApart = (at: Location, node: ast.BinaryExpression, isDefinition: boolean): Remedy => onPage(at, page => {
+    const { left, right } = node;
+    const isLonger = ast.isBinaryExpression(left) && left.operator === 'iff' && (isDefinition || ast.isBinaryExpression(left.left) && left.left.operator === 'iff');
+    return isLonger ? [] : isDefinition ? [wrapped(page, node)] : [wrapped(page, left), wrapped(page, (left as ast.BinaryExpression).right, right)];
+});
+
+/** `Adult(p) iff p.age >= 18` becomes `Adult iff self.age >= 18`, unless something else in it is called `p` as well. */
+export const withoutParameter = (at: Location, { head, condition }: ast.RelationDefinition, parameter: string): Remedy => onPage(at, page => {
+    const nodes = AstUtils.streamAst(condition).toArray();
+    const isBound = nodes.some(n => (ast.isVariable(n) || ast.isParameter(n) || ast.isAuxiliary(n)) && n.name === parameter ||
+        ast.isFilteredPath(n) && n.predicate.segments[0] === parameter);
+    if (isBound) return [];
+    const { end } = head.predicate.$cstNode!, read = nodes.flatMap(n => ast.isNameReference(n) && n.name === parameter ? [findNodeForProperty(n.$cstNode, 'name')!] : []);
+    return [repair(`Write "${textOf(head.predicate)} iff …"`, [page.edit(end, head.$cstNode!.end, ''),
+        ...parameter === 'self' ? [] : read.map(n => page.edit(n.offset, n.end, 'self'))], true)];
+});
+
+/** The statement of an axiom that begins at a place. */
+export const statementAt = (page: Page, at: Location): AstNode | undefined =>
+    page.find(at, (node): node is AstNode => ast.isInvariant(node) || ast.isConstraint(node));
+
+/** What the types that a document names are. A qualified name can stand for the type of a package. */
+export interface Types { key(written: string): string; above(type: string): ReadonlySet<string> }
+
+/** An individual of a state gets another type, which can make some of those it has superfluous. */
+export const classified = (at: Location, choices: () => readonly string[], { key, above }: Types): Remedy => onPage(at, page => {
+    const node = page.find(at, ast.isIndividual, n => findNodeForProperty(n.$cstNode, 'name'));
+    if (!node || at.source !== 'state') return [];
+    const name = (type: ast.DottedName) => type.segments.join('.'), { end } = findNodeForProperty(node.$cstNode, 'name')!;
+    return choices().filter(isWritable).slice(0, 5).map(choice => {
+        const [general, ...others] = node.types.filter(t => above(choice).has(key(name(t))));
+        const edits = general ? [page.edit(general.$cstNode!.offset, general.$cstNode!.end, choice), ...others.map(t => entry(page, t))]
+            : node.types.length ? [page.edit(node.types.at(-1)!.$cstNode!.end, node.types.at(-1)!.$cstNode!.end, `, ${choice}`)]
+                : [page.edit(end, end, ` instanceOf ${choice}`)];
+        return repair(general ? `Change ${name(general)} to ${choice}` : `Add ${choice}`, edits);
+    });
+});
+
+/** A name that only an ontology further away gives cannot be written. */
+const isWritable = (name: string) => !name.includes('::');
+
+function entry(page: Page, { $cstNode }: AstNode): Edit {
+    const { offset, end } = $cstNode!, { start } = $cstNode!.range;
+    return page.withoutEntry({ source: page.source, line: start.line + 1, column: start.character + 1 }, end - offset);
+}
+
+/** An individual of a state loses one of the types that exclude each other. */
+export const declassified = (at: Location, excluding: readonly string[], { key, above }: Types): Remedy => onPage(at, page => {
+    const node = page.find(at, ast.isIndividual, n => findNodeForProperty(n.$cstNode, 'name'));
+    if (!node || at.source !== 'state') return [];
+    const types = node.types.map(t => ({ type: t, all: above(key(t.segments.join('.'))) }));
+    return types.flatMap(({ type, all }) => {
+        const [own, ...several] = excluding.filter(t => all.has(t));
+        // Another of its types can lead to the same one.
+        const isLeft = own && types.some(t => t.type !== type && t.all.has(own));
+        return own && !several.length && !isLeft && types.length > 1 ? [repair(`Remove ${type.segments.join('.')}`, [entry(page, type)])] : [];
+    });
+});
+
+/** Declare an individual that a fact names, before the statement with the fact. */
+export const declared = (at: Location, name: string, type: string): Remedy => onPage(at, page => {
+    const offset = page.offset(at);
+    const [outer] = [...page.nodes].filter(n => ast.isStateDescription(n.$container) || ast.isAxiomatization(n.$container))
+        .filter(({ $cstNode: cst }) => cst!.offset <= offset && offset < cst!.end);
+    if (!outer || !isName(name) || !isWritable(type)) return [];
+    const { offset: from } = outer.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, from))![0];
+    return [repair(`Declare ${name} as an instance of ${type}`, [page.edit(from, from, `individual ${name} instanceOf ${type}\n${indent}`)])];
+});
+
+/** A fact that gives all values of an attribute or an end gets those that other facts add. */
+export const completed = (at: Location, values: readonly string[]): Remedy => onPage(at, page => {
+    const fact = page.find(at, ast.isValueFact), first = fact?.values[0]?.$cstNode;
+    if (!fact || !first) return [];
+    const from = (fact.enumerated ? findNodeForKeyword(fact.$cstNode, '{')! : first).offset;
+    const given = fact.values.map(textOf), text = `{${[...given, ...values.filter(v => !given.includes(v))].join(', ')}}`;
+    return [repair(`Write "${textOf(fact.slot)} = ${text}"`, [page.edit(from, fact.$cstNode!.end, text)])];
+});
+
+/**
+ * An individual that the axioms already declare is not declared again. What is
+ * said of it here becomes separate facts.
+ */
+export const separateFacts = (at: Location): Remedy => onPage(at, page => {
+    const node = page.find(at, ast.isIndividual, n => findNodeForProperty(n.$cstNode, 'name'));
+    if (!node) return [];
+    const { name } = node, { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0];
+    const facts = node.facts.map(fact => {
+        const { offset: from, end: to } = fact.$cstNode!, slot = (fact as ast.ValueFact).slot.$cstNode!.offset;
+        return page.text.slice(from, slot) + name + '.' + page.text.slice(slot, to);
+    });
+    const lines = [...node.types.map(t => `${textOf(t)}(${name})`), ...facts];
+    return [repair(`Use ${name} of the axioms`, [lines.length ? page.edit(offset, end, lines.join('\n' + indent)) : page.without(node)])];
+});

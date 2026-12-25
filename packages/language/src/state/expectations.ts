@@ -1,5 +1,7 @@
+import { change, nearest, onPage, repair, similar } from './repairs.js';
+import { isExpectedViolation, isViolation } from '../generated-axioms/ast.js';
 import type { Schema } from './schema.js';
-import { attempt, fail, type Definition, type Location, type StateDiagnostic, type Violation } from './syntax.js';
+import { attempt, fail, type Definition, type Location, type Remedy, type StateDiagnostic, type Violation } from './syntax.js';
 
 /**
  * What a state can be an example of breaking. The other codes say that a
@@ -13,6 +15,13 @@ export const VIOLATIONS: ReadonlySet<string> = new Set([
     'instantiation-cycle', 'order-conflict'
 ]);
 
+/** For a violation that the facts do not give. */
+const removed = (at: Location): Remedy => onPage(at, page => {
+    const node = page.find(at, isViolation), statement = node?.$container;
+    if (!node || !isExpectedViolation(statement)) return [];
+    return [repair('Stop expecting it', [statement.violations.length > 1 ? page.withoutEntry(at, node.$cstNode!.length) : page.without(statement)])];
+});
+
 interface Expected { at: Location; name: string; covers(found: StateDiagnostic): boolean }
 
 /** What a state says that it violates (docs/instances-extension.md, section 5.1). */
@@ -25,9 +34,11 @@ export class ExpectedViolations {
             if (code === undefined) this.all.push(this.invariant(schema, at, violation.name!));
             else if (VIOLATIONS.has(code)) this.all.push({ at, name: `"${code}"`, covers: d => d.code === code });
             else {
-                fail(at, 'expected-violation-unresolved', schema.invariants.some(i => !i.unnamed && i.name === code)
+                const isInvariant = schema.invariants.some(i => !i.unnamed && i.name === code);
+                fail(at, 'expected-violation-unresolved', isInvariant
                     ? `${code} is the name of an invariant. Write it without quotation marks.`
-                    : `"${code}" is no code of a violation. Write one that an evaluation of this state reports, such as "multiplicity-violated".`);
+                    : `"${code}" is no code of a violation. Write one that an evaluation of this state reports, such as "multiplicity-violated".`,
+                { remedy: isInvariant ? change(at, [code], true) : onPage(at, page => nearest(code, VIOLATIONS).map(known => repair(`Change to "${known}"`, [page.edit(page.offset(at) + 1, page.offset(at) + 1 + code.length, known)]))) });
             }
         });
     }
@@ -42,7 +53,8 @@ export class ExpectedViolations {
         if (matches.length !== 1) {
             fail(at, 'expected-violation-unresolved', matches.length ? `Several invariants are named ${name}. Write ${matches.map(qualified).join(' or ')}.`
                 : `No invariant is named ${name}.` + (named.length ? ` The axioms name ${named.map(qualified).join(', ')}.` : ' The axioms of this state name none.') +
-                    ' A rule of the language goes by its code, as in "multiplicity-violated".');
+                    ' A rule of the language goes by its code, as in "multiplicity-violated".',
+            { remedy: matches.length ? change(at, matches.map(qualified)) : similar(at, name, () => named.flatMap(i => [short(i), qualified(i)])) });
         }
         const [{ at: declared, owner }] = matches;
         schema.observer?.resolved?.(at, matches[0].name, [declared], owner ? schema.locations.get(owner) : undefined);
@@ -55,7 +67,7 @@ export class ExpectedViolations {
 
     /** What the state was meant to violate and does not. */
     absent(found: readonly StateDiagnostic[]): StateDiagnostic[] {
-        return this.left(found).map(({ at: { source, line, column }, name }) => ({ source, line, column, code: 'expected-violation-absent',
+        return this.left(found).map(({ at, name }) => ({ source: at.source, line: at.line, column: at.column, code: 'expected-violation-absent', remedy: removed(at),
             message: `This state does not violate ${name}. Change its facts so that it does, or remove this line.` }));
     }
 

@@ -1,4 +1,6 @@
+import type { Range } from 'vscode-languageserver';
 import { TontoTerminals } from '../generated/ast.js';
+import type { Page } from './repairs.js';
 
 export interface Location {
     source: string;
@@ -11,7 +13,28 @@ export interface Location {
 /** `core.Company.worksFor` has the qualifier `core` and two parts, each of which names something. */
 export interface Written { qualifier: Name[]; parts: Name[] }
 
-export interface StateDiagnostic { source: string; line: number; column: number; code: string; message: string }
+/** A text to put in place of another one. Lines and characters count from zero, as in an editor. */
+export interface Edit { source: string; range: Range; newText: string }
+
+/** One way to remove what a finding reports. Its edits go in together, in whatever files they are. */
+export interface Repair {
+    title: string;
+    /** Whether applying it unread decides nothing (lsp/edit-batch.ts). */
+    batchSafe: boolean;
+    edits: Edit[];
+}
+
+/** What finds a problem knows what would fit. The edits are worked out only for a finding that is reported. */
+export type Remedy = (pages: ReadonlyMap<string, Page>) => Repair[];
+
+export interface StateDiagnostic { source: string; line: number; column: number; code: string; message: string; repairs?: Repair[]; remedy?: Remedy }
+
+interface Failure {
+    /** Another place of the same problem. */
+    previous?: Location;
+    consequent?: boolean;
+    remedy?: Remedy;
+}
 
 export class StateError extends Error {
     /** It follows from an error reported elsewhere, such as the syntax error of a declaration. */
@@ -20,9 +43,9 @@ export class StateError extends Error {
     constructor(readonly diagnostic: StateDiagnostic, readonly related: StateDiagnostic[] = []) { super(diagnostic.message); }
 }
 
-export function fail(at: Location, code: string, message: string, previous?: Location, consequent = false): never {
-    const diagnostic = ({ source, line, column }: Location) => ({ source, line, column, code, message });
-    const error = new StateError(diagnostic(at), previous ? [diagnostic(previous)] : []);
+export function fail(at: Location, code: string, message: string, { previous, consequent = false, remedy }: Failure = {}): never {
+    const diagnostic = ({ source, line, column }: Location): StateDiagnostic => ({ source, line, column, code, message });
+    const error = new StateError({ ...diagnostic(at), ...remedy ? { remedy } : {} }, previous ? [diagnostic(previous)] : []);
     error.consequent = consequent;
     throw error;
 }

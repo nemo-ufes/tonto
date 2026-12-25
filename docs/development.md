@@ -69,6 +69,14 @@ ask whether to delete it, and a build waits for the answer.
 - `src/lsp/standalone-names.ts` answers for hover, definitions, references
   and rename from those names. Before it offers a rename it checks the
   changed documents, and each name must still refer to what it did.
+- `src/state/repairs.ts` writes the repairs of axioms and states, and
+  `src/state/syntax-repairs.ts` those of syntax errors. A check attaches a
+  `Remedy`, which is worked out only for an error that is reported.
+  `src/state/ontology-edits.ts` finds what to change in a `.tonto` file.
+  `test/state-repairs.test.ts` applies each repair and checks the result.
+- `src/lsp/completion-place.ts` asks the parser what can follow at the
+  cursor, reading only the statement there, and
+  `src/lsp/standalone-completion.ts` names what fits.
 - `src/state/selection.ts` reads which axioms `tonto.json` lists, for the
   command line, the agent tools and the editor alike.
   `src/standalone-check.ts` checks saved documents by those lists.

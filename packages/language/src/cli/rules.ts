@@ -491,7 +491,8 @@ function historyText(history: SimulationHistory): string {
  * Axioms go through the check that `tonto check` makes of their files, and a
  * state or a history through the evaluation that `tonto evaluate` makes.
  */
-async function axiomRule({ shared }: ReturnType<typeof createTontoServices>, n: number, rule: Omit<RuleCase, 'model'>, example: AxiomExample): Promise<Rule> {
+export async function checkAxiomExample({ shared }: ReturnType<typeof createTontoServices>, n: number, example: AxiomExample):
+    Promise<{ files: Map<string, string>; result: StateResult; nameOf(source: string): string | undefined }> {
     const files = filesOf(example), uri = (name: string) => name.includes('://') ? name : `file:///rules/${n}/${name}`;
     const named = (kind: string) => [...files].filter(([name]) => name.endsWith(kind)).map(([name, text]) => ({ source: uri(name), text }));
     const { ontology, others, state, history, listed } = example;
@@ -511,15 +512,21 @@ async function axiomRule({ shared }: ReturnType<typeof createTontoServices>, n: 
                 : { document: named('.state')[0], axioms, unsaved, evaluate: true });
         await shared.workspace.DocumentBuilder.update([], built.map(document => document.uri));
     }
+    const kinds: Record<string, string> = { ontology: '.tonto', state: '.state' };
+    const reads = (name: string, source: string) => source === uri(name) || name.endsWith(kinds[source] ?? '\0') ||
+        name === 'history.json' && source.startsWith('history[');
+    return { files, result, nameOf: source => [...files.keys()].find(name => reads(name, source)) };
+}
+
+async function axiomRule(services: ReturnType<typeof createTontoServices>, n: number, rule: Omit<RuleCase, 'model'>, example: AxiomExample): Promise<Rule> {
+    const { files, result, nameOf } = await checkAxiomExample(services, n, example);
     const found: Array<[string, StateDiagnostic[]]> = [['error', result.diagnostics], ['warning', result.warnings ?? []], ['information', result.information ?? []], ['hint', result.hints ?? []]];
     const [severity, hit] = found.map(([severity, all]) => [severity, all.find(d => d.code === rule.code)] as const).find(([, hit]) => hit) ?? [];
-    const kinds: Record<string, string> = { ontology: '.tonto', state: '.state' };
-    const reads = (name: string) => hit !== undefined && (hit.source === uri(name) || name.endsWith(kinds[hit.source] ?? '\0') ||
-        name === 'history.json' && hit.source.startsWith('history['));
+    const file = hit && nameOf(hit.source);
     return {
         ...rule,
-        example: [...files].map(([name, text]) => `// ${reads(name) ? 'this file' : 'another file'}: ${name}\n${text}`).join('\n\n'),
-        reported: hit?.code, severity, message: hit?.message, fixes: [], batchSafe: false
+        example: [...files].map(([name, text]) => `// ${name === file ? 'this file' : 'another file'}: ${name}\n${text}`).join('\n\n'),
+        reported: hit?.code, severity, message: hit?.message, fixes: hit?.repairs?.map(r => r.title) ?? [], batchSafe: !!hit?.repairs?.some(r => r.batchSafe)
     };
 }
 

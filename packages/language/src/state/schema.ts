@@ -9,10 +9,12 @@ import { isAntiRigid, isSemiRigid, isSortal, isUltimateSortal } from '../validat
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { areOfDifferentKinds, naturesExclude } from '../utils/disjointness.js';
 import { derivationsOf, foundingOf } from '../utils/founding.js';
-import { inDocumentOrder, readsBackwards } from '../validation/derivation-checks.js';
+import { inDocumentOrder, readsBackwards, writeMultiplicity } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
-import { attempt, fail, type Auxiliary, type Constraint, type Datum, type Definition, type Ground, type Helpers, type Input, type Location, type Name, type Observer } from './syntax.js';
+import { attempt, fail, isName, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Remedy } from './syntax.js';
+import { change, nearest, onPage, relocated, renamed, repair, separateFacts, similar, statementAt, together, type Page, type Types } from './repairs.js';
+import { OntologyEdits } from './ontology-edits.js';
 import { enumerationOf, kindOf, mismatch, type Kind, type Receiver, type Structure, type Values } from './expressions.js';
 import { isTemporal, readTemporal } from './temporal.js';
 import type { Notify } from './notices.js';
@@ -99,6 +101,15 @@ function closesList(def: Definition, categorizer: string, specifics: string[]): 
     return names.size === specifics.length && specifics.every(t => names.has(t));
 }
 
+/** What a name at some place is expected to be, for whoever wrote another one. */
+interface Expected {
+    code?: string;
+    /** Further names that would fit there. */
+    others?: () => Iterable<string>;
+    isType?: boolean;
+    remedy?: Remedy;
+}
+
 export class Schema {
     readonly classes = new Map<string, ClassDeclaration>();
     readonly lineage = new Map<string, Set<string>>();
@@ -132,8 +143,14 @@ export class Schema {
     private readonly values = new Map<string, AstNode>();
     /** The labels of imported axioms, with what their documents can name. The others can name everything. */
     private readonly origins = new Map<string, { unit: OntologyUnit; reach: ReadonlySet<OntologyUnit>; namespaces: ReadonlySet<string> }>();
+    readonly edits: OntologyEdits;
+    readonly types: Types = {
+        key: written => this.vocabulary.qualifications.get(written) ?? written,
+        above: type => this.lineage.get(type) ?? new Set()
+    };
 
     constructor(readonly vocabulary: Vocabulary, state: Input, axioms: Input[], private readonly notify: Notify, readonly observer?: Observer) {
+        this.edits = new OntologyEdits(vocabulary);
         this.helpers = axioms.flatMap(d => d.helpers);
         this.expectations = state.expectations;
         for (const { imported } of axioms) if (imported) {
@@ -151,7 +168,12 @@ export class Schema {
         for (const input of named) {
             for (const token of [...input.classifiers, ...input.individuals]) {
                 attempt(observer, () => {
-                    if (this.locations.has(token.text)) fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`, this.locations.get(token.text));
+                    if (this.locations.has(token.text)) {
+                        const previous = this.locations.get(token.text)!;
+                        // The axioms declare it for every state.
+                        const remedy = token.source === 'state' && previous.source.startsWith('axioms') ? separateFacts(token) : undefined;
+                        fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`, { previous, remedy });
+                    }
                     this.locations.set(token.text, token);
                     observer?.resolved?.(token, token.text, [token]);
                 });
@@ -172,7 +194,7 @@ export class Schema {
         for (const name of this.enumerations.keys()) this.kinds.set(name, enumerationOf(name));
         for (const type of this.values.values()) if (isDatatype(type)) for (const attr of type.attributes) {
             if (attr.isDerived) this.notify('warning', vocabulary.location(attr), 'legacy-derived-flag',
-                `"derived" does not say how ${type.name}.${attr.name} is determined. Every value of ${type.name} is written with its attributes, so remove the flag.`);
+                `"derived" does not say how ${type.name}.${attr.name} is determined. Every value of ${type.name} is written with its attributes, so remove the flag.`, this.inOntology('Remove "derived"', [this.edits.withoutWord(attr, 'isDerived')]));
             this.attribute(vocabulary.key(type), attr).constant = true;
         }
         const relations: Relation[] = [];
@@ -182,7 +204,7 @@ export class Schema {
             this.lineage.set(name, new Set([name, ...[...collectAncestors(type)].map(c => vocabulary.key(c))]));
             for (const attr of type.attributes) {
                 if (attr.isDerived) this.notify('warning', vocabulary.location(attr), 'legacy-derived-flag',
-                    `"derived" does not say how ${name}.${attr.name} is determined. Give it an equation, as in "context ${name} { ${attr.name} = … }", or remove the flag.`);
+                    `"derived" does not say how ${name}.${attr.name} is determined. Give it an equation, as in "context ${name} { ${attr.name} = … }", or remove the flag.`, this.inOntology('Remove "derived"', [this.edits.withoutWord(attr, 'isDerived')]));
                 const slot = this.attribute(name, attr);
                 slot.constant = attr.isConst;
                 slot.addOnly = attr.isAddOnly;
@@ -225,13 +247,15 @@ export class Schema {
             // `worksFor(Ana, Acme) iff …` binds variables of those names and
             // defines every pair, however much it reads like a fact.
             for (const parameter of [def.parameter, def.second]) {
+                const participant = def.participants?.find(p => p.text === parameter);
+                const remedy = participant && this.rename(participant);
                 if (parameter && def.helpers?.document.some(a => a.name === parameter)) {
-                    fail(at, 'binding-name-conflict', `${parameter} is the name of a "let". Choose another name for the participant.`);
+                    fail(at, 'binding-name-conflict', `${parameter} is the name of a "let". Choose another name for the participant.`, { remedy });
                 }
-                if (parameter) this.checkVariable(at, parameter);
+                if (parameter) this.checkVariable(at, parameter, remedy);
                 if (parameter && this.visible(at, parameter)) {
                     fail(at, 'parameter-names-declaration',
-                        `The parameter ${parameter} of ${name} has the name of a declaration. A definition covers every instance, so choose a fresh name.`);
+                        `The parameter ${parameter} of ${name} has the name of a declaration. A definition covers every instance, so choose a fresh name.`, { remedy });
                 }
             }
             if (def.kind === 'type') {
@@ -245,31 +269,34 @@ export class Schema {
                     fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
                 }
                 const previous = this.definitions.get(name), grounds = previous && this.historical.get(previous);
-                if (previous && !grounds) fail(at, 'definition-duplicate', `Two definitions of ${name}.`, previous.at);
+                if (previous && !grounds) fail(at, 'definition-duplicate', `Two definitions of ${name}.`, { previous: previous.at });
                 if (grounds) this.founded.set(def, grounds);
                 this.definitions.set(name, def);
             } else if (def.kind === 'relation') {
                 const slot = this.association(at, name, owner, 'definition-target');
                 this.definable(slot, at);
-                if (slot.forward.predicate) fail(at, 'definition-duplicate', `${name} already has a definition.`, slot.forward.predicate.at);
+                if (slot.forward.predicate) fail(at, 'definition-duplicate', `${name} already has a definition.`, { previous: slot.forward.predicate.at });
                 slot.forward.predicate = slot === slot.forward ? def : { ...def, parameter: def.second, second: def.parameter };
             } else if (def.kind === 'attribute' && !this.slots.some(s => !s.relation && s.name === name && s.owner === owner)) {
                 const slot = this.ownedEnd(at, owner!, name);
                 this.definable(slot, at);
-                if (slot.forward.predicate) fail(at, 'definition-duplicate', `The association of ${owner}.${name} already has a definition.`, slot.forward.predicate.at);
+                if (slot.forward.predicate) fail(at, 'definition-duplicate', `The association of ${owner}.${name} already has a definition.`, { previous: slot.forward.predicate.at });
                 slot.forward.predicate = this.endPredicate(def, slot);
             } else if (def.kind === 'attribute') {
                 const slot = this.slots.find(s => !s.relation && s.name === name && s.owner === owner)!;
                 this.requireOwnership(this.classes.get(slot.owner)!, at);
                 if (slot.ordered) fail(at, 'ordered-attribute-definition',
-                    `An equation for ${name} supplies a set. Supply its ordered values directly.`);
-                if (slot.equation) fail(at, 'definition-duplicate', `Two equations for ${name}.`, slot.equation.at);
+                    `An equation for ${name} supplies a set. Supply its ordered values directly.`,
+                    { remedy: this.inOntology('Remove "ordered" from the attribute', [this.edits.unflagged(slot, 'ordered')]) });
+                if (slot.equation) fail(at, 'definition-duplicate', `Two equations for ${name}.`, { previous: slot.equation.at });
                 slot.equation = def;
                 this.refer(at, slot);
             } else {
                 if (!def.unnamed) {
                     const key = owner ? owner + '.' + name : name;
-                    if (invariants.has(key)) fail(at, 'invariant-name-duplicate', `Two invariants named ${key}.`, invariants.get(key));
+                    if (invariants.has(key)) {
+                        fail(at, 'invariant-name-duplicate', `Two invariants named ${key}.`, { previous: invariants.get(key), remedy: this.otherInvariantName(at, name) });
+                    }
                     invariants.set(key, at);
                     observer?.resolved?.(at, name, [at]);
                 }
@@ -332,7 +359,8 @@ export class Schema {
     private checkEntries(entries: Name[]): void {
         for (const [i, at] of entries.entries()) {
             const other = entries.find((e, j) => i !== j && this.lineage.get(e.text)?.has(at.text) && (e.text !== at.text || j < i));
-            if (other) this.notify('warning', at, 'instance-of-redundant', `Every ${other.text} is a ${at.text}. Remove ${at.text} from this list.`);
+            if (other) this.notify('warning', at, 'instance-of-redundant', `Every ${other.text} is a ${at.text}. Remove ${at.text} from this list.`,
+                onPage(at, page => [repair(`Remove ${at.text}`, [this.entry(page, at)], true)]));
         }
     }
 
@@ -444,7 +472,7 @@ export class Schema {
         this.referToValue(at, name);
         if (!this.kinds.has(name)) fail(at, 'unresolved-reference', this.classes.has(name)
             ? `${name} is a ${this.classes.get(name)!.stereotype}. Only a value of a datatype is written with the name of its type.`
-            : `Unknown datatype ${name}.`, undefined, this.observer?.lost?.has(name));
+            : `Unknown datatype ${name}.`, { consequent: this.observer?.lost?.has(name), remedy: similar(at, name, () => ['date', 'time', 'datetime', ...[...this.values.keys()].filter(n => this.isStructured(n))]) });
         const kind = this.kinds.get(name)!;
         if (kind.startsWith('enum ')) mismatch(at, `The values of ${name} are literals. Write one of them, as in ${name}.${this.enumerations.get(kind.slice(5))![0]}.`);
         if (kind !== 'data') mismatch(at, `A value of ${name} is a ${kind}, and is written as one, without the name ${name}.`);
@@ -517,7 +545,7 @@ export class Schema {
         if (slot.kind.startsWith('enum ')) {
             const type = slot.kind.slice(5), name = text ?? value;
             return this.literal(slot.kind, name.startsWith(type + '.') ? name.slice(type.length + 1) : name) ??
-                mismatch(at, `Expected a literal of ${type} for ${member}, found ${name}. It has ${this.enumerations.get(type)!.join(', ')}.`);
+                mismatch(at, `Expected a literal of ${type} for ${member}, found ${name}. It has ${this.enumerations.get(type)!.join(', ')}.`, this.literalNear(at, type, name));
         }
         if (text !== undefined && isTemporal(slot.kind)) {
             return readTemporal(slot.kind, text) ?? fail(at, 'invalid-temporal-literal', `${value} is no ${slot.kind} for ${member}.`);
@@ -661,10 +689,10 @@ export class Schema {
         return this.visible(at, name) ? `the declaration ${name}` : undefined;
     }
 
-    private constrained({ owner, form, members }: Constraint): Slot[] {
+    private constrained({ at, owner, form, members }: Constraint): Slot[] {
         const slots = members.map((member, i) => {
             if (members.findIndex(m => m.text === member.text) < i) {
-                fail(member, 'constraint-member-repeated', `${form} names ${member.text} twice.`);
+                fail(member, 'constraint-member-repeated', `${form} names ${member.text} twice.`, { remedy: onPage(member, page => [repair('Remove the repetition', [this.entry(page, member)])]) });
             }
             return this.member(member, this.lineage.get(owner)!, member.text);
         });
@@ -691,7 +719,9 @@ export class Schema {
             const required = [slot, slot.inverse!].find(s => s.bounds.lower && this.repeatable(s));
             if (required && slot.owner === owner) {
                 fail(members[0], 'acyclic-end-required', `${required.name ?? `The opposite end of ${slot.name}`} is ${required.label}, ` +
-                    'so without a cycle its links would never end. Allow none, or drop the constraint.');
+                    'so without a cycle its links would never end. Allow none, or drop the constraint.', { remedy: together(
+                    this.inOntology(`Write ${writeMultiplicity({ ...required.bounds, lower: 0 })} in the ontology`, [this.edits.multiplicity(required, { ...required.bounds, lower: 0 })]),
+                    onPage(at, page => { const node = statementAt(page, at); return [node && repair('Remove the constraint', [page.without(node)])]; })) });
             }
         }
         return slots;
@@ -713,7 +743,8 @@ export class Schema {
         // the association is written, or in one that only inherits it.
         const other = named.find(s => this.lineage.get(owner)!.has(s.owner)) ?? named.find(s => s.target === owner);
         fail(at, 'definition-target-unresolved', `${owner} declares no attribute or end named ${name}.` +
-            (other ? ` It belongs to ${other.owner}. Write the equation in "context ${other.owner}".` : ''));
+            (other ? ` It belongs to ${other.owner}. Write the equation in "context ${other.owner}".` : ''),
+            { remedy: together(similar(at, name, () => this.slots.flatMap(s => s.owner === owner && s.name ? [s.name] : [])), other && relocated(at, other.owner)) });
     }
 
     // `runners = legs.runner` in Relay says what `ranIn(p, r) iff p in
@@ -977,16 +1008,21 @@ export class Schema {
         return (this.origins.get(source) ?? this.vocabulary).namespaces.has(name);
     }
 
-    entity(at: Location, name: string, code = 'unresolved-reference'): Location {
+    /** The caller knows what else a name could be here, or that only a type fits. */
+    entity(at: Location, name: string, { code = 'unresolved-reference', others = () => [], isType = false, remedy }: Expected = {}): Location {
         const location = this.visible(at, name);
         if (location) {
             this.observer?.resolved?.(at, name, [location]);
             return location;
         }
-        if (this.enumerations.has(name)) mismatch(at, `${name} is an enumeration and no value. Name one of its literals, as in ${name}.${this.enumerations.get(name)![0]}.`);
+        if (this.enumerations.has(name)) {
+            const literals = this.enumerations.get(name)!.map(l => `${name}.${l}`);
+            mismatch(at, `${name} is an enumeration and no value. Name one of its literals, as in ${literals[0]}.`, change(at, literals.slice(0, 5)));
+        }
         if (this.isDatatype(name)) mismatch(at, `${name} is a datatype and no value.`);
         const literals = this.literals(name);
-        fail(at, code, `Unknown entity ${name}.` + (literals.length ? ` For the literal, write ${literals.join(' or ')}.` : ''), undefined, this.observer?.lost?.has(name));
+        fail(at, code, `Unknown entity ${name}.` + (literals.length ? ` For the literal, write ${literals.join(' or ')}.` : ''), { consequent: this.observer?.lost?.has(name),
+            remedy: together(change(at, literals), onPage(at, page => similar(at, name, () => [...others(), ...isType ? this.classNames(at) : this.names(at, page)])(new Map([[at.source, page]]))), remedy) });
     }
 
     /** Tell an editor which attribute or end is named here. */
@@ -1013,23 +1049,23 @@ export class Schema {
         const literals = this.enumerations.get(type);
         if (!literals) return undefined;
         const literal = this.literal(enumerationOf(type), name) ??
-            fail(at, 'navigation-end-unresolved', `${type} has no literal ${name}. It has ${literals.join(', ')}.`);
+            fail(at, 'navigation-end-unresolved', `${type} has no literal ${name}. It has ${literals.join(', ')}.`, { remedy: this.literalNear(at, type, name) });
         this.referToValue(at, literal);
         return literal;
     }
 
-    classifier(at: Location, name: string, code?: string): ClassDeclaration {
+    classifier(at: Location, name: string, code?: string, others?: () => Iterable<string>): ClassDeclaration {
         if (this.kinds.has(name)) {
             this.referToValue(at, name);
             fail(at, code ?? 'expected-classifier', `${name} is ${this.enumerations.has(name) ? 'an enumeration' : 'a datatype'}. Only a class fits here.`);
         }
-        this.entity(at, name, code);
-        return this.classes.get(name) ?? fail(at, code ?? 'expected-classifier', `${name} is not a classifier.`);
+        this.entity(at, name, { code, others, isType: true });
+        return this.classes.get(name) ?? fail(at, code ?? 'expected-classifier', `${name} is not a classifier.`, { remedy: similar(at, name, () => this.classNames(at)) });
     }
 
-    checkVariable(at: Location, name: string): void {
+    checkVariable(at: Location, name: string, remedy = this.rename({ ...at, text: name })): void {
         if (this.isNamespace(at, name)) fail(at, 'bound-variable-names-namespace',
-            `${name} names a package or an imported ontology. Choose another variable name.`);
+            `${name} names a package or an imported ontology. Choose another variable name.`, { remedy });
     }
 
     /** The kinds that the two sides of a relation take, if the name is that of one. */
@@ -1043,13 +1079,15 @@ export class Schema {
         return this.classes.has(name) && !!this.visible(at, name);
     }
 
-    association(at: Location, name: string, owner?: string, kind = 'predicate'): Slot {
+    association(at: Location, name: string, owner?: string, kind = 'predicate', others: () => Iterable<string> = () => [], fits: (slot: Slot) => boolean = () => true): Slot {
         const matches = [...this.orientations].filter(([r, slot]) => r.name && (!owner || slot.owner === owner) &&
             (this.vocabulary.key(r) === name || slot.owner + '.' + r.name === name));
         if (matches.length !== 1) {
+            const qualified = matches.map(([r, slot]) => `${slot.owner}.${r.name}`);
             fail(at, `${kind}-${matches.length ? 'ambiguous' : 'unresolved'}`, matches.length
-                ? `Several relations are named ${name}. Write ${matches.map(([r, slot]) => `${slot.owner}.${r.name}`).join(' or ')}.`
-                : `No relation is named ${name}.`, undefined, this.observer?.lost?.has(name));
+                ? `Several relations are named ${name}. Write ${qualified.join(' or ')}.`
+                : `No relation is named ${name}.`, { consequent: this.observer?.lost?.has(name),
+                remedy: qualified.length ? change(at, matches.flatMap(([, slot], i) => fits(slot) ? [qualified[i]] : [])) : similar(at, name, () => [...others(), ...[...this.orientations.keys()].flatMap(r => r.name && this.sees(at, r) ? [this.vocabulary.key(r)] : [])]) });
         }
         const [[relation, slot]] = matches;
         this.observer?.resolved?.(at, relation.name!, [this.vocabulary.location(relation)], this.locations.get(slot.owner));
@@ -1067,7 +1105,10 @@ export class Schema {
     requireRepeatable(at: Location, slot: Slot, advice = ''): void {
         if (this.repeatable(slot)) return;
         const why = slot.relation ? `it leads from ${slot.owner} to ${slot.target}` : 'it is an attribute';
-        fail(at, 'closure-not-repeatable', `${slot.owner}.${slot.name} cannot be repeated, since ${why}.${advice}`);
+        fail(at, 'closure-not-repeatable', `${slot.owner}.${slot.name} cannot be repeated, since ${why}.${advice}`, { remedy: onPage(at, page => {
+            const next = page.tokens[page.index(at) + 1];
+            return [next?.closure ? repair(`Remove "${next.text}"`, [page.edit(next.offset, next.offset + 1, '')]) : undefined];
+        }) });
     }
 
     // Grounding uses declarations even where the author gave no end
@@ -1090,17 +1131,101 @@ export class Schema {
 
     /** What to write in the ontology so that a path can lead through an unnamed end. */
     namingOf(slot: Slot): string {
-        const { relation, owner, target } = slot, meta = slot === slot.forward ? relation!.targetMeta : relation!.sourceMeta;
-        const type = target.slice(target.lastIndexOf('.') + 1), name = type[0].toLowerCase() + type.slice(1);
-        const isTaken = this.slots.some(s => s !== slot && s.owner === owner && (s.name === name || !s.name && s.target === target));
+        const { relation, target } = slot, meta = slot === slot.forward ? relation!.targetMeta : relation!.sourceMeta, name = this.nameFor(slot);
         const flags = [meta?.isConst && 'const ', meta?.isAddOnly && 'addOnly '].filter(Boolean).join('');
-        return `Name the end at ${target} in the ontology${isTaken ? '' : `, as in "(${flags}${name}) ${type}"`}.`;
+        return `Name the end at ${target} in the ontology${name ? `, as in "(${flags}${name}) ${target.slice(target.lastIndexOf('.') + 1)}"` : ''}.`;
     }
 
     /** Advice for a member that has the name of a type at an unnamed end. */
     unnamedEnd(types: ReadonlySet<string>, name: string): string {
-        const slot = this.slots.find(s => s.relation && !s.name && types.has(s.owner) && s.target.slice(s.target.lastIndexOf('.') + 1).toLowerCase() === name.toLowerCase());
+        const slot = this.unnamed(types, name);
         return slot ? ` An end is not called by its type. ${this.namingOf(slot)}` : '';
+    }
+
+    private unnamed(types: ReadonlySet<string>, name: string): Slot | undefined {
+        return this.slots.find(s => s.relation && !s.name && types.has(s.owner) && s.target.slice(s.target.lastIndexOf('.') + 1).toLowerCase() === name.toLowerCase());
+    }
+
+    /** The members that a name could be, or the end that could have it. */
+    memberNear(at: Location, types: ReadonlySet<string>, name: string): Remedy {
+        const slot = this.unnamed(types, name);
+        return together(similar(at, name, () => [...navigation, ...this.memberNames(at, types)]), slot && this.nameEnd(slot, at));
+    }
+
+    memberNames(at: Location, types: ReadonlySet<string>): string[] {
+        return this.slots.flatMap(s => s.name && types.has(s.owner) && this.seesMember(at, s) ? [s.name] : []);
+    }
+
+    /** The types that have a member of this name, with what specializes them. */
+    classesDeclaring(name: string): string[] {
+        return [...this.lineage].flatMap(([type, all]) => this.slots.some(s => s.name === name && all.has(s.owner)) ? [type] : []);
+    }
+
+    private literalNear(at: Location, type: string, name: string): Remedy {
+        return onPage(at, page => {
+            const literals = this.enumerations.get(type)!, near = nearest(name, literals);
+            return change(at, near.length || literals.length > 4 ? near : literals)(new Map([[at.source, page]]));
+        });
+    }
+
+    /** What a name can stand for by itself at this place. */
+    private names(at: Location, page: Page): string[] {
+        // An enumeration is there for its literals only.
+        const isQualifier = page.tokens[page.index(at) + 1]?.text === '.';
+        return [...this.locations.keys(), ...isQualifier ? this.enumerations.keys() : []].filter(name => this.enumerations.has(name) || this.visible(at, name));
+    }
+
+    private classNames(at: Location): string[] {
+        return [...this.classes.keys()].filter(name => this.visible(at, name));
+    }
+
+    /** Another name for a variable, which nothing it could be mistaken for has. */
+    rename(variable: Name): Remedy {
+        return renamed(variable, variable.text, name => this.locations.has(name) || this.enumerations.has(name) || this.isNamespace(variable, name) ||
+            this.slots.some(s => s.name === name));
+    }
+
+    private otherInvariantName(at: Location, name: string): Remedy {
+        return onPage(at, page => {
+            const written = at.written!.parts[0], from = page.offset(written), end = from + name.length;
+            const other = page.unused([2, 3, 4, 5].map(i => name + i));
+            return [repair(`Rename to "${other}"`, [page.edit(from, end, other)]), repair('Leave the name out', [page.edit(page.offset(at) + 'invariant'.length, end, '')])];
+        });
+    }
+
+    private entry(page: Page, at: Name): Edit {
+        const first = page.index(at), last = at.written?.parts.at(-1), { offset, text } = page.tokens[last ? page.index(last) : first];
+        return page.withoutEntry(at, offset + text.length - page.tokens[first].offset);
+    }
+
+    /** A repair in the ontology, unless what it changes is not written there. */
+    inOntology(title: string, edits: Array<Edit | undefined>, batchSafe = false): Remedy {
+        return () => edits.every(e => e !== undefined) ? [repair(title, edits, batchSafe)] : [];
+    }
+
+    /** Give an optional step a value everywhere, if this ontology declares it and nothing here computes it. */
+    mandatory(slot: Slot): Remedy | undefined {
+        const declaration = slot.relation ?? slot.declarations[0];
+        if (slot.defined || !declaration || ownerOf(declaration) !== this.vocabulary.root) return undefined;
+        return this.inOntology(`Make ${slot.owner}.${slot.name} mandatory`, [this.edits.multiplicity(slot, { ...slot.bounds, lower: 1 })]);
+    }
+
+    /** Name an end after its type, and call it that where a path wants to go through it. */
+    nameEnd(slot: Slot, at?: Location): Remedy {
+        const name = this.nameFor(slot), edit = name && this.edits.named(slot, name);
+        if (!edit) return () => [];
+        const title = `Name the end at ${slot.target} "${name}"`;
+        return !at ? () => [repair(title, [edit])] : onPage(at, page => {
+            const { offset, text } = page.tokens[page.index(at)];
+            return [repair(title, text === name ? [edit] : [edit, page.edit(offset, offset + text.length, name)])];
+        });
+    }
+
+    /** What to call an unnamed end, if that says which one it is. */
+    private nameFor(slot: Slot): string | undefined {
+        const { owner, target } = slot, type = target.slice(target.lastIndexOf('.') + 1), name = type[0].toLowerCase() + type.slice(1);
+        const isTaken = this.slots.some(s => s !== slot && s.owner === owner && (s.name === name || !s.name && s.target === target));
+        return isTaken || !isName(name) ? undefined : name;
     }
 
     /**
@@ -1118,10 +1243,10 @@ export class Schema {
         if (!matches.length && former && former !== types) return this.member(at, former, name);
         const verb = matches.length ? undefined : [...this.orientations].find(([r, slot]) => r.name === name && types.has(slot.owner));
         if (verb) fail(at, 'navigation-by-relation-name', `${name} is the name of a relation, and a path takes the name of an end. ` +
-            (verb[1].name ? `Write ${verb[1].name}.` : `Name the end at ${verb[1].target}, or write ${name}(x, y).`));
+            (verb[1].name ? `Write ${verb[1].name}.` : `Name the end at ${verb[1].target}, or write ${name}(x, y).`), { remedy: verb[1].name ? change(at, [verb[1].name]) : this.nameEnd(verb[1], at) });
         if (matches.length > 1) fail(at, 'short-reference-ambiguous',
             `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}, and a path cannot say which. Give one of them another name in the ontology.`);
-        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.${this.unnamedEnd(types, name)}`);
+        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.${this.unnamedEnd(types, name)}`, { remedy: this.memberNear(at, types, name) });
         this.refer(at, matches[0]);
         return matches[0];
     }

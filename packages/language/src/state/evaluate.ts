@@ -1,5 +1,5 @@
-import { checkAuxiliary, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
-import type { Relation } from '../generated/ast.js';
+import { checkAuxiliary, classesOf, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { isClassDeclaration, type Relation } from '../generated/ast.js';
 import { importedAxioms, qualificationsOf, readImported, type ImportedAxioms, type Unsaved } from './imports.js';
 import { link, Vocabulary } from './link.js';
 import { Population } from './population.js';
@@ -18,11 +18,12 @@ import { isRigid } from '../validation/stereotype-model.js';
 import { Names, type NamedPlace } from './names.js';
 import { Notices, type Notify } from './notices.js';
 import { Partitions } from './partitions.js';
+import { change, insert, onPage, repair, similar, together, type Page } from './repairs.js';
 import { navigation, Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Evaluated, type Theory } from './theory.js';
-import { parseInput, parseQuery } from './parse.js';
-import { attempt, emptyInput, fail, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type StateDiagnostic } from './syntax.js';
+import { pageOf, parseInput, parseQuery } from './parse.js';
+import { attempt, emptyInput, fail, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;
@@ -104,6 +105,10 @@ export interface ExpressionScope {
     locals: Map<string, Location>;
     members: Slot[];
     steps: string[];
+    hasSelf: boolean;
+    /** What the expression before a dot gives: the kind of its values, and the types of each alternative for an entity. */
+    kind?: Kind;
+    types: ReadonlySet<string>[];
 }
 
 /** Ask the static checker about an expression before it resolves the word
@@ -147,7 +152,7 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
                 const classifier = receiver.alternatives.every(r => r.bases);
                 if (receiver.kind === 'entity') steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives, receiver.path))));
             }
-            result = { locals, members, steps };
+            result = { locals, members, steps, hasSelf: !!self, kind: subject?.kind, types: (subject?.alternatives ?? []).map(r => r.types) };
         };
         const refused = new Map<Definition, StateError>();
         new Evaluator(schema, population, endpointPlans(schema, refused), refused, quiet, true, inspect).check();
@@ -246,11 +251,12 @@ class Evaluator implements Evaluated {
         const plan = this.plans.get(def);
         const grounds = this.schema.historical.get(def);
         if (grounds) this.readGrounds(grounds);
-        const absent = ({ reason }: Lack) => fail(def.at, 'mandatory-value-may-be-absent',
+        // An operation needs its operand, whatever its result is for.
+        const absent = ({ reason }: Lack, remedy?: Remedy, isOperand = true) => fail(def.at, 'mandatory-value-may-be-absent',
             `${slot!.owner}.${slot!.name} is ${slot!.label}, but its value may be absent, because ${reason}. ` +
-            `Give a default with "else", or make ${slot!.name} optional.`);
+            `Give a default with "else"${isOperand ? '' : `, or make ${slot!.name} optional`}.`, { remedy });
         const whole = new Set(slot?.bounds.lower ? arithmetic(def.body) : []);
-        const problem: Report = (at, code, message, lack) => lack && !lack.contingent && whole.has(at) ? absent(lack) : fail(at, code, message);
+        const problem: Report = (at, code, message, lack, remedy) => lack && !lack.contingent && whole.has(at) ? absent(lack, remedy) : fail(at, code, message, { remedy });
         // The guarded condition has names that nobody wrote. The original is
         // evaluated once the links are known.
         const report = plan ? problem : this.reporting(slot ? undefined : def.name, problem);
@@ -274,12 +280,16 @@ class Evaluator implements Evaluated {
                 const set = typeof value === 'boolean' && slot.kind === 'boolean'
                     ? values('boolean', [String(value)], [], true) : collection(def.at, value);
                 if (!suits(set, slot)) mismatch(def.at, `${slot.name} requires ${slot.target}.`);
-                if (slot.bounds.lower && set.lack && !set.lack.contingent) absent(set.lack);
+                if (slot.bounds.lower && set.lack && !set.lack.contingent) absent(set.lack, together(this.optional(slot), set.lack.remedy), false);
                 if (entity) slot.data.set(entity, set.items);
             } else if (formula(def.at, value) && entity) {
                 this.population.types.get(entity)!.add(owner);
             }
         }
+    }
+
+    private optional(slot: Slot): Remedy {
+        return this.schema.inOntology(`Make ${slot.owner}.${slot.name} optional`, [this.schema.edits.multiplicity(slot, { ...slot.bounds, lower: 0 })]);
     }
 
     private instances(name: string): string[] {
@@ -444,7 +454,7 @@ class Evaluator implements Evaluated {
         if (subject.lack && !subject.lack.contingent) return subject.lack;
         const tested = subject.alternatives.every(r => [...r.types].some(t => t !== subject.candidate && this.condition(t).has('self.' + name)));
         if (tested) return subject.lack;
-        if (!this.schema.least(slot)) return { reason: `${slot.owner}.${name} is ${slot.label}` };
+        if (!this.schema.least(slot)) return { reason: `${slot.owner}.${name} is ${slot.label}`, remedy: this.schema.mandatory(slot) };
         return slot.owner === subject.candidate
             ? { reason: `a candidate for ${slot.owner} need not have ${name} yet` } : subject.lack;
     }
@@ -525,7 +535,8 @@ class Evaluator implements Evaluated {
         for (const { types, bases = [], former = [] } of subject.alternatives) {
             const general = [...bases].find(b => this.schema.isMember(at, this.schema.lineage.get(b)!, name));
             if (general && !this.schema.isMember(at, new Set([...types, ...former]), name)) fail(at, 'member-navigated-from-classifier',
-                `${name} belongs to the instances of ${general} and not to the type itself. Write ${subject.path ?? '…'}.instances.${name}.`);
+                `${name} belongs to the instances of ${general} and not to the type itself. Write ${subject.path ?? '…'}.instances.${name}.`,
+                { remedy: insert(at, 'instances.', `Write "${subject.path ?? '…'}.instances.${name}"`) });
         }
         const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
         const [slot] = members;
@@ -570,7 +581,7 @@ class Evaluator implements Evaluated {
         if (reason) mismatch(at, `${name} never holds for this argument, since ${reason}.`);
     }
 
-    private predicate(at: Location, name: string, args: Values[]): boolean {
+    private predicate(at: Location, name: string, args: Values[], others: () => Iterable<string>): boolean {
         const sides: Kind[] = args.length === 2 ? this.schema.sides(name) : [this.schema.isStructured(name) ? 'data' : 'entity'];
         for (const [i, arg] of args.entries()) {
             if (arg.kind !== (sides[i] ?? 'entity')) mismatch(at, `${name} expects ${this.expected(sides[i])}${new Set(sides).size > 1 ? ` as its ${i ? 'second' : 'first'} argument` : ''}.`);
@@ -583,7 +594,7 @@ class Evaluator implements Evaluated {
             return left !== undefined && this.schema.hasValue(name, left);
         }
         if (args.length === 1) {
-            this.schema.classifier(at, name, 'predicate-unresolved');
+            this.schema.classifier(at, name, 'predicate-unresolved', others);
             const { candidate } = args[0];
             // Without a supertype, candidates of every level are tried.
             if (left && candidate && this.schema.lineage.get(candidate)!.size === 1 &&
@@ -594,7 +605,9 @@ class Evaluator implements Evaluated {
             return this.population.has(left, name);
         }
         if (args.length !== 2) mismatch(at, 'Expected one or two arguments.');
-        const slot = this.schema.association(at, name);
+        const fits = (slot: Slot) => !this.schema.incompatibility(args[0].alternatives, [this.schema.receiverOf(slot.owner)], args[0].named) &&
+            !this.schema.incompatibility(args[1].alternatives, [this.schema.receiverOf(slot.target)], args[1].named);
+        const slot = this.schema.association(at, name, undefined, undefined, others, fits);
         this.checkArgument(at, name, args[0], slot.owner);
         this.checkArgument(at, name, args[1], slot.target);
         this.computeRelation(slot);
@@ -613,8 +626,8 @@ class Evaluator implements Evaluated {
         return new Set([...self ? [self] : [], ...bindings?.values() ?? []].flatMap(value => this.guaranteed(value)));
     }
 
-    private named(at: Location, name: string): Values {
-        this.schema.entity(at, name, 'navigation-end-unresolved');
+    private named(at: Location, name: string, others?: () => Iterable<string>, remedy?: Remedy): Values {
+        this.schema.entity(at, name, { code: 'navigation-end-unresolved', others, remedy });
         const current = this.population.types.get(name)!;
         const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
         // A query or an expectation that is read before any definition is evaluated can ask about members of a type that only a definition gives.
@@ -633,17 +646,20 @@ class Evaluator implements Evaluated {
         const reusable = (name: string): Auxiliary & Helper | undefined => {
             const block = helpers?.block?.auxiliaries.find(a => a.name === name);
             const auxiliary = block ?? helpers?.document.find(a => a.name === name);
-            if (auxiliary && this.circular.has(auxiliary)) fail(auxiliary.at, 'definition-cycle', `Circular "let" through ${name}.`, undefined, true);
+            if (auxiliary && this.circular.has(auxiliary)) fail(auxiliary.at, 'definition-cycle', `Circular "let" through ${name}.`, { consequent: true });
             return auxiliary && { ...auxiliary, scope: this.scope(block ? { self, helpers } : { helpers: { source: helpers!.source, document: helpers!.document } }) };
         };
         const extend = (at: Location, name: string, value: Values | Deferred | Helper) => {
             if (bindings.has(name) || name === 'self' || reusable(name)) {
-                fail(at, 'binding-name-conflict', `${name} is already bound here. Choose another name.`);
+                fail(at, 'binding-name-conflict', `${name} is already bound here. Choose another name.`, { remedy: this.schema.rename({ ...at.written?.parts.at(-1) ?? at, text: name }) });
             }
             const innerSites = this.isObserved ? new Map(sites).set(name, at) : undefined;
             this.observer?.resolved?.(at, name, [at]);
             return this.scope({ self, helpers, sites: innerSites, bindings: new Map([...bindings, [name, value]]) });
         };
+        /** The variables and the names of `let` that are used with arguments, or without them. */
+        const local = (applied: boolean): string[] => [...applied ? [] : bindings.keys(),
+            ...[...helpers?.block?.auxiliaries ?? [], ...helpers?.document ?? []].filter(a => !!a.parameters === applied).map(a => a.name)];
         const { inspect, observer } = this;
         const scope: Scope = {
             inspect: inspect && ((at, subject) => inspect(at, { self, sites, helpers }, subject)),
@@ -689,7 +705,8 @@ class Evaluator implements Evaluated {
             bind: (at, name, value) => {
                 this.schema.checkVariable(at, name);
                 if (this.schema.namesClassifier(at, name)) {
-                    fail(at, 'parameter-names-declaration', `The variable ${name} has the name of a type, so ${name}(x) could mean either. Choose another name.`);
+                    fail(at, 'parameter-names-declaration', `The variable ${name} has the name of a type, so ${name}(x) could mean either. Choose another name.`,
+                        { remedy: this.schema.rename({ ...at, text: name }) });
                 }
                 return extend(at, name, value);
             },
@@ -715,12 +732,18 @@ class Evaluator implements Evaluated {
             hides: (at, name, expected) => {
                 const value = this.schema.literal(expected, name);
                 if (value && implicit(name)) this.notify('warning', at, 'member-hides-declaration',
-                    `${name} is a member of ${self!.alternatives[0].types.values().next().value} here and not the literal ${value}. Write self.${name} for the member, or ${value}.`);
+                    `${name} is a member of ${self!.alternatives[0].types.values().next().value} here and not the literal ${value}. Write self.${name} for the member, or ${value}.`, together(insert(at, 'self.', `Write "self.${name}"`), change(at, [value])));
                 return implicit(name) ? value : undefined;
             },
             declared: (at, name) => this.named(at, name),
-            outranks: (at, namespace) => { if (implicit(namespace)) this.hiddenMember(at, namespace); },
-            atom: (at, name, expected) => {
+            outranks: (at, namespace) => {
+                if (!implicit(namespace)) return;
+                const next = at.written?.parts[0].text, [{ target }] = this.schema.named(self!.alternatives[0].types, namespace);
+                const lineage = this.schema.lineageOf(target);
+                // What follows can be a member of what the member leads to, or name something of the package.
+                this.hiddenMember(at, namespace, !!next && !!lineage && this.schema.slots.some(s => s.name === next && lineage.has(s.owner)));
+            },
+            atom: (at, name, expected, present = new Set()) => {
                 const bound = bindings.get(name);
                 if (bound && 'items' in bound) return bound;
                 const kind = kindOf(name);
@@ -728,17 +751,18 @@ class Evaluator implements Evaluated {
                 if (self && name === 'self') return self;
                 const namespace = this.schema.isNamespace(at, name);
                 if (self && implicit(name)) {
-                    if (namespace) this.hiddenMember(at, name);
+                    if (namespace) this.hiddenMember(at, name, true);
                     const hidden = this.schema.declared(at, name);
                     if (hidden) this.notify('warning', at, 'member-hides-declaration',
-                        `${name} is a member of ${[...self.alternatives[0].types][0]} here and not ${hidden}. Write self.${name} to confirm the member.`);
+                        `${name} is a member of ${[...self.alternatives[0].types][0]} here and not ${hidden}. Write self.${name} to confirm the member.`, insert(at, 'self.', `Write "self.${name}"`));
                     if (!namespace) return { ...this.navigate(at, self, name), path: `self.${name}` };
                 }
                 if (namespace) fail(at, 'navigation-end-unresolved', `${name} names a package or an imported ontology, which has no value.`);
                 const literal = this.schema.literal(expected, name);
                 if (literal) this.schema.referToValue(at, literal);
                 if (literal) return { ...values(expected!, [literal], [], true), constant: true };
-                return this.named(at, name);
+                return this.named(at, name, () => [...expected?.startsWith('enum ') ? this.schema.enumerations.get(expected.slice(5))! : [], ...local(false), ...self ? ['self', ...this.schema.memberNames(at, self.alternatives[0].types)] : []],
+                    self && this.schema.classesDeclaring(name).some(type => classesOf('self', present).includes(type)) ? insert(at, 'self.', `Write "self.${name}"`) : undefined);
             },
             kindOfType: name => this.schema.kindOfType(name),
             sides: name => this.schema.sides(name),
@@ -746,14 +770,14 @@ class Evaluator implements Evaluated {
             navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure),
             checkLevel: (at, name, argument, types) => this.checkLevel(at, name, argument, types),
             incompatibility: (left, right, named) => this.schema.incompatibility(left, right, named),
-            predicate: (at, name, args) => this.predicate(at, name, args)
+            predicate: (at, name, args) => this.predicate(at, name, args, () => [...local(true), ...args.length === 1 ? ['some', 'no', 'one', 'not'] : []])
         };
         return scope;
     }
 
-    private hiddenMember(at: Location, name: string): void {
+    private hiddenMember(at: Location, name: string, isMember: boolean): void {
         this.notify('warning', at, 'path-head-hides-member',
-            `${name} names a package or an imported ontology here, and not the member of the same name. Write self.${name} for the member.`);
+            `${name} names a package or an imported ontology here, and not the member of the same name. Write self.${name} for the member.`, isMember ? insert(at, 'self.', `Write "self.${name}"`) : undefined);
     }
 
     // Nobody could tell which of the two a later read means.
@@ -1172,12 +1196,27 @@ function* unreadImports({ aliases, qualifiers }: Vocabulary): Generator<[Locatio
     }
 }
 
+/** For a supertype that a state misspells, which Tonto's own linker looks for. */
+const supertypeNear = (at: Location, vocabulary: Vocabulary, { classifiers }: Input) => onPage(at, page => {
+    const classes = vocabulary.packages.flatMap(pkg => pkg.declarations.flatMap(d => isClassDeclaration(d) ? [vocabulary.key(d)] : []));
+    return similar(at, page.tokens[page.index(at)]?.text ?? '', () => [...classes, ...classifiers.map(c => c.text)])(new Map([[at.source, page]]));
+});
+
+/** Names another ontology in a header, whose fourth word is the name. */
+const headerOf = (at: Location, name: string) => onPage(at, page => {
+    const { offset, text } = page.tokens[3];
+    return [repair(`Change to "${name}"`, [page.edit(offset, offset + text.length, name)])];
+});
+
 async function evaluateOnce(request: AxiomRequest | TranslationRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, names?: NamedPlace[]): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
     let instant: number | undefined;
     const files = new Map<string, string>(), brought = new Set<string>();
-    const report = (d: StateDiagnostic) => ({ ...d, source: files.get(d.source) ?? d.source,
-        message: instant === undefined ? d.message : `At position ${instant}: ${d.message}` });
+    const pages = new Map<string, Page>(), nameOf = (source: string) => files.get(source) ?? source;
+    const report = ({ remedy, ...d }: StateDiagnostic): StateDiagnostic => {
+        const repairs = remedy?.(pages).map(r => ({ ...r, edits: r.edits.map(e => ({ ...e, source: nameOf(e.source) })) }));
+        return { ...d, source: nameOf(d.source), message: instant === undefined ? d.message : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {} };
+    };
     let violations: ExpectedViolations | undefined, title: Location | undefined;
     const finish = (found: StateDiagnostic[], answers: StateResult['answers'] = []): StateResult => {
         const isExpected = (d: StateDiagnostic) => !!violations?.covers(d), diagnostics = found.filter(d => !isExpected(d)), expected = found.filter(isExpected);
@@ -1221,9 +1260,10 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             // A file named "state" must not get the state's visibility.
             const label = `axioms ${i + 1}`;
             files.set(label, source);
+            pages.set(label, pageOf(label, text, 'axioms'));
             const input = parseInput('axioms', text, label, qualifications, observer);
             if (input.header && input.ontology !== name) {
-                fail(input.header, 'wrong-ontology', `Expected axioms of ${name}, found axioms of ${input.ontology}.`);
+                fail(input.header, 'wrong-ontology', `Expected axioms of ${name}, found axioms of ${input.ontology}.`, { remedy: headerOf(input.header, name) });
             }
             return input;
         });
@@ -1234,18 +1274,22 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             return label;
         }));
         if (!staticOnly) for (const [at, message] of unreadImports(vocabulary)) notices.add('information', at, 'imported-axioms-not-read', message);
+        if ('state' in request) pages.set('state', pageOf('state', request.state, 'state'));
         const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications, observer)
             : 'history' in request ? historyDeclarations(vocabulary, request.history, request.position) : emptyInput();
         // A state whose header cannot be read names no ontology either.
         if ('state' in request && state.ontology !== name && !errors.some(e => e.source === 'state')) {
-            fail({ source: 'state', line: 1, column: 1 }, 'wrong-ontology', `Expected a state of ${name}.`);
+            const at = { source: 'state', line: 1, column: 1 };
+            fail(at, 'wrong-ontology', `Expected a state of ${name}.`, { remedy: headerOf(at, name) });
         }
         for (const input of [...axioms, state]) for (const declared of input.lost) lost.add(declared);
         if (state.classifiers.length) {
             try {
                 vocabulary = await link(ontology, path, { base: vocabulary, state });
             } catch (error) {
-                if (!staticOnly || !(error instanceof StateError)) throw error;
+                if (!(error instanceof StateError)) throw error;
+                for (const d of [error.diagnostic, ...error.related]) if (d.code === 'linking-error') d.remedy = supertypeNear(d, vocabulary, state);
+                if (!staticOnly) throw error;
                 tolerate(error);
                 for (const { text } of state.classifiers.splice(0)) lost.add(text);
             }

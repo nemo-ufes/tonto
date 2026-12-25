@@ -1,6 +1,6 @@
 import { EmptyFileSystem, URI } from 'langium';
 import { describe, expect, test } from 'vitest';
-import { standaloneSymbols } from '../src/lsp/standalone.js';
+import { standaloneSymbols } from '../src/lsp/standalone-completion.js';
 import { publicationWorkspace } from '../src/publication/workspace.js';
 import { standaloneRename } from '../src/lsp/standalone-names.js';
 import { checkStandalone, evaluateState } from '../src/state/evaluate.js';
@@ -155,8 +155,8 @@ describe('completion in an expectation', () => {
             return standaloneSymbols(publicationWorkspace(shared), { document: { source: 'file:///w/Monday.state', text: text.replace('§', '') }, offset: text.indexOf('§'),
                 axioms: [{ source: 'file:///w/rules.axioms', text: axioms }] }).map(s => s.label);
         };
-        expect(offered('expect: Ana.§')).toEqual(['types', 'age', 'name', 'loans']);
-        expect(offered('expect: all l: Loan | l.§')).toEqual(['types', 'borrower', 'book']);
+        expect(offered('expect: Ana.§')).toEqual(['age', 'name', 'loans', 'types']);
+        expect(offered('expect: all l: Loan | l.§')).toEqual(['borrower', 'book', 'types']);
         expect(offered('expect: §')).toEqual(expect.arrayContaining(['Ana', 'Borrower']));
         expect(offered('expect violation of §').slice(0, 4)).toEqual(['adult', 'named', 'quiet', '"invariant-violated"']);
         expect(offered('expect violation of quiet, §')).toContain('adult');
@@ -165,7 +165,9 @@ describe('completion in an expectation', () => {
         const next = offered('expect violation of quiet §');
         expect(next).toEqual(expect.arrayContaining(['individual', 'expect', 'Ana']));
         expect(next).not.toContain('adult');
-        expect(offered('role Volunteer specializes Person individual Cy instanceOf §')).toEqual(expect.arrayContaining(['Volunteer', 'role', 'Person']));
+        const types = offered('role Volunteer specializes Person individual Cy instanceOf §');
+        expect(types).toEqual(expect.arrayContaining(['Volunteer', 'Person']));
+        expect(types).not.toContain('role');
     });
 });
 

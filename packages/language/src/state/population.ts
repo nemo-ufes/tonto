@@ -1,6 +1,8 @@
 import { findCycle } from '../utils/relation-graph.js';
+import { isUltimateSortal } from '../validation/stereotype-model.js';
 import { checkOrders, Identity } from './identity.js';
-import { attempt, fail, type Fact, type Ground, type Location, type StateDiagnostic } from './syntax.js';
+import { classified, completed, declared, declassified } from './repairs.js';
+import { attempt, fail, isName, type Fact, type Ground, type Location, type Remedy, type StateDiagnostic } from './syntax.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
 
@@ -74,7 +76,7 @@ export class Population {
         while (pending.length) {
             const settle = (f: typeof pending[number]): boolean => {
                 const [entity, member, ...terms] = f.terms ?? [];
-                schema.entity(entity ?? f.at, f.entity);
+                schema.entity(entity ?? f.at, f.entity, { remedy: this.undeclared(entity ?? f.at, f.entity, () => schema.slots.flatMap(s => s.name === f.member ? [s.owner] : [])) });
                 // An asserted or required classification can resolve a
                 // member, but still has to pass its own definition check.
                 const types = new Set(this.types.get(f.entity)!);
@@ -98,7 +100,8 @@ export class Population {
             });
             if (next.length === pending.length) {
                 for (const { at, entity, member, terms } of next) attempt(observer, () =>
-                    fail(terms?.[1] ?? at, 'navigation-end-unresolved', `No member ${member} on ${entity}.${schema.unnamedEnd(this.types.get(entity) ?? new Set(), member)}`, undefined, unclassified.has(entity)));
+                    fail(terms?.[1] ?? at, 'navigation-end-unresolved', `No member ${member} on ${entity}.${schema.unnamedEnd(this.types.get(entity) ?? new Set(), member)}`,
+                        { consequent: unclassified.has(entity), remedy: schema.memberNear(terms?.[1] ?? at, this.types.get(entity) ?? new Set(), member) }));
                 break;
             }
             pending = next;
@@ -126,6 +129,15 @@ export class Population {
         this.schema.entity(terms[0] ?? at, entity);
         this.schema.classifier(terms[1] ?? at, type);
         this.include(at, entity, type, endpoint);
+    }
+
+    /** An individual that nothing declares can be meant, if only one type fits and says what kind of thing it is. */
+    private undeclared(at: Location, entity: string, types: () => readonly string[]): Remedy {
+        return pages => {
+            const [type, ...others] = new Set(types()), { classes, lineage, definitions } = this.schema;
+            const isKnown = type && !others.length && classes.has(type) && [...lineage.get(type)!].some(t => isUltimateSortal(classes.get(t)!.stereotype));
+            return isKnown && !definitions.has(type) ? declared(at, entity, type)(pages) : [];
+        };
     }
 
     private inferClassifications(): void {
@@ -178,13 +190,13 @@ export class Population {
 
     private supply(at: Location, slot: Slot, subject: string, values: string[], exact: boolean, terms: Location[] = []): void {
         const isEntity = !slot.relation || slot.inverse!.kind === 'entity';
-        if (isEntity) this.schema.entity(terms[0] ?? at, subject);
+        if (isEntity) this.schema.entity(terms[0] ?? at, subject, { remedy: this.undeclared(terms[0] ?? at, subject, () => [slot.owner]) });
         const stereotype = slot.relation?.stereotype;
         const computed = slot.defined;
         this.given.links.push({ at, slot, subject, values, exact });
         for (const [i, value] of values.entries()) {
             if (slot.relation) {
-                if (slot.kind === 'entity') this.schema.entity(terms[i + 1] ?? at, value);
+                if (slot.kind === 'entity') this.schema.entity(terms[i + 1] ?? at, value, { remedy: this.undeclared(terms[i + 1] ?? at, value, () => [slot.target]) });
                 const endpoint = `${subject}.${slot.name ?? slot.relation.name ?? slot.target} = ${value}`;
                 if (isEntity) this.include(at, subject, slot.owner, endpoint);
                 if (slot.kind === 'entity') this.include(at, value, slot.target, endpoint);
@@ -197,6 +209,11 @@ export class Population {
             if (!computed) slot.link(subject, value);
         }
         if (exact || computed) this.claims.push({ at, slot, subject, expected: new Set(values), exact });
+    }
+
+    /** A definition decides on its own whether something is an instance. */
+    private classifiedAs(at: Location, types: readonly string[]): Remedy {
+        return classified(at, () => types.filter(t => !this.schema.definitions.has(t)), this.schema.types);
     }
 
     /** A value is declared nowhere in the state, so what is wrong with its links is said of their relation. */
@@ -228,7 +245,8 @@ export class Population {
                 const differences = [];
                 if (missing.length) differences.push(`is missing {${missing.join(', ')}}`);
                 if (unexpected.length) differences.push(`has unexpected {${unexpected.join(', ')}}`);
-                fail(at, code, `${subject}.${name} ${differences.join(' and ')}.`);
+                const isWritten = !missing.length && !this.schema.isDatatype(slot.target) && [...actual].every(x => isName(x));
+                fail(at, code, `${subject}.${name} ${differences.join(' and ')}.`, { remedy: isWritten ? completed(at, [...actual]) : undefined });
             }
         }
         const issues: StateDiagnostic[] = [];
@@ -255,7 +273,7 @@ export class Population {
                 const matches = group.specifics.filter(t => this.has(x, t));
                 if (group.disjoint && matches.length > 1) {
                     fail(this.schema.locations.get(x)!, 'disjointness-violated',
-                        `${group.name} is disjoint. ${x} instantiates ${matches.join(', ')}.`);
+                        `${group.name} is disjoint. ${x} instantiates ${matches.join(', ')}.`, { remedy: declassified(this.schema.locations.get(x)!, matches, this.schema.types) });
                 }
                 if (!group.complete || matches.length) continue;
                 const { choices, reasons } = this.identity.coverage(x, group.specifics, [...this.types.get(x)!]);
@@ -270,13 +288,14 @@ export class Population {
                 }
                 if (reasons.length) {
                     fail(at, 'coverage-violated',
-                        `${group.name} is complete. Classify ${x} under ${choices.join(' or ')}. ${reasons.join('. ')}.`);
+                        `${group.name} is complete. Classify ${x} under ${choices.join(' or ')}. ${reasons.join('. ')}.`, { remedy: this.classifiedAs(at, choices) });
                 }
                 uncovered.push(x);
             }
             if (uncovered.length) {
                 fail(this.schema.locations.get(uncovered[0])!, 'coverage-violated',
-                    `${group.name} is complete. Classify ${uncovered.join(', ')} under ${group.specifics.join(' or ')}.`);
+                    `${group.name} is complete. Classify ${uncovered.join(', ')} under ${group.specifics.join(' or ')}.`,
+                    { remedy: this.classifiedAs(this.schema.locations.get(uncovered[0])!, group.specifics) });
             }
         }
         for (const [entity, types] of this.types) {
@@ -330,7 +349,7 @@ export class Population {
                         const end = [slot.forward, slot.forward.inverse!].find(s => s.bounds.upper === 1) ?? slot.forward;
                         const { source, line, column } = this.schema.vocabulary.location(slot.relation);
                         issues.push({ source, line, column, code: 'association-without-name',
-                            message: `${entity} requires ${slot.label} ${slot.target}, and no fact can relate them, since neither this association nor its ends have a name. ${this.schema.namingOf(end)}` });
+                            message: `${entity} requires ${slot.label} ${slot.target}, and no fact can relate them, since neither this association nor its ends have a name. ${this.schema.namingOf(end)}`, remedy: this.schema.nameEnd(end) });
                         continue;
                     }
                     const through = slot.name ? undefined : this.schema.associationOf(slot);

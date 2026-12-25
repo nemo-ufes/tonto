@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { LanguageClient, Location, Range } from 'vscode-languageclient/node';
-import { formatStandalone, rootOf, selectionFor, standaloneOntology, withSelection } from 'tonto-language';
-import type { AxiomSelections, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateResult } from 'tonto-language';
+import { claimLines, formatStandalone, rootOf, selectionFor, standaloneOntology, withSelection } from 'tonto-language';
+import type { AxiomSelections, Repair, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateResult } from 'tonto-language';
 
 const selector = [{ scheme: 'file', language: 'tonto-axioms' }, { scheme: 'file', language: 'tonto-state' }];
 const standalone = (doc: vscode.TextDocument) => vscode.languages.match(selector, doc) > 0;
@@ -104,6 +104,51 @@ function diagnostic(message: string, code: string, line = 1, column = 1, severit
     return d;
 }
 
+/** A finding of the last check, with the repairs that it offers. */
+interface Repairable { diagnostic: vscode.Diagnostic; repairs: Repair[] }
+
+/** One repair, wherever it writes: a declaration in the ontology can be what has to change. */
+function editOf(...repairs: Repair[]): vscode.WorkspaceEdit {
+    const edit = new vscode.WorkspaceEdit();
+    for (const { source, range: { start, end }, newText } of repairs.flatMap(r => r.edits)) {
+        edit.replace(vscode.Uri.parse(source), new vscode.Range(start.line, start.character, end.line, end.character), newText);
+    }
+    return edit;
+}
+
+function quickFixes({ diagnostic, repairs }: Repairable): vscode.CodeAction[] {
+    return repairs.map(repair => {
+        const action = new vscode.CodeAction(repair.title, vscode.CodeActionKind.QuickFix);
+        action.diagnostics = [diagnostic];
+        action.edit = editOf(repair);
+        action.isPreferred = repair.batchSafe && repairs.length === 1;
+        return action;
+    });
+}
+
+/** The same kind as the server's for a model, so that one setting fixes every file on saving. */
+const FIX_ALL = vscode.CodeActionKind.SourceFixAll.append('tonto');
+
+/** Every repair within a document that leaves nothing to choose, as `tonto check --fix` applies them. */
+function fixAll(uri: string, found: Repairable[]): vscode.CodeAction[] {
+    const taken = new Map<string, Set<number>>();
+    const chosen = found.flatMap(({ repairs }) => repairs.length === 1 && repairs[0].batchSafe && repairs[0].edits.every(e => e.source === uri)
+        && claimLines(taken, [[uri, repairs[0].edits]]) ? repairs : []);
+    if (!chosen.length) return [];
+    const action = new vscode.CodeAction(chosen.length === 1 ? 'Apply the one repair that decides nothing' : `Apply the ${chosen.length} repairs that decide nothing`, FIX_ALL);
+    action.edit = editOf(...chosen);
+    return [action];
+}
+
+/** The sign in front of a proposal. */
+const proposalKinds: Record<StandaloneSymbol['kind'], vscode.CompletionItemKind> = {
+    keyword: vscode.CompletionItemKind.Keyword, qualifier: vscode.CompletionItemKind.Module, ontology: vscode.CompletionItemKind.Module,
+    class: vscode.CompletionItemKind.Class, datatype: vscode.CompletionItemKind.Struct, enumeration: vscode.CompletionItemKind.Enum,
+    literal: vscode.CompletionItemKind.EnumMember, relation: vscode.CompletionItemKind.Interface, attribute: vscode.CompletionItemKind.Field,
+    end: vscode.CompletionItemKind.Reference, individual: vscode.CompletionItemKind.Constant, variable: vscode.CompletionItemKind.Variable,
+    let: vscode.CompletionItemKind.Function, invariant: vscode.CompletionItemKind.Event, step: vscode.CompletionItemKind.Property, rule: vscode.CompletionItemKind.Value
+};
+
 /** A separate collection lets the same structural declaration carry both
  * a structural diagnostic and a violation in the state just evaluated. */
 export function registerStandalone(context: vscode.ExtensionContext, client: LanguageClient): void {
@@ -113,17 +158,43 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
     // A structural rebuild invalidates all snapshots, including imports.
     let checked = new Map<string, StateResult>();
     let revision = 0;
+    // The edits of a repair hold for the texts of the check that found it, and for no later ones.
+    let repairable = { revision: -1, found: new Map<string, Repairable[]>() };
     let timer: NodeJS.Timeout | undefined;
+    const waiting = new Set<() => void>();
 
     async function refresh(evaluate?: vscode.TextDocument): Promise<boolean> {
         clearTimeout(timer);
         const version = ++revision;
+        try {
+            return await check(version, evaluate);
+        } finally {
+            // Any other check than the last is followed by one.
+            if (version === revision) for (const go of waiting) go();
+        }
+    }
+
+    /** The findings of a document as it is now. Saving right after a change asks for them before the check has run. */
+    async function currentRepairs(uri: string, token: vscode.CancellationToken): Promise<Repairable[]> {
+        if (repairable.revision !== revision && !token.isCancellationRequested) {
+            await new Promise<void>(resolve => {
+                const listener = token.onCancellationRequested(() => go());
+                const go = () => { waiting.delete(go); listener.dispose(); resolve(); };
+                waiting.add(go);
+            });
+        }
+        return repairable.revision === revision ? repairable.found.get(uri) ?? [] : [];
+    }
+
+    async function check(version: number, evaluate?: vscode.TextDocument): Promise<boolean> {
         const next = new Map<string, StateResult>();
-        const rows = new Map<string, vscode.Diagnostic[]>();
-        const add = (source: string, d: vscode.Diagnostic) => {
+        const rows = new Map<string, vscode.Diagnostic[]>(), offered = new Map<string, Repairable[]>();
+        const add = (source: string, d: vscode.Diagnostic, repairs?: Repair[]) => {
             const group = rows.get(source) ?? [];
-            if (!group.some(other => d.range.isEqual(other.range) && other.code === d.code && other.message === d.message)) group.push(d);
             rows.set(source, group);
+            if (group.some(other => d.range.isEqual(other.range) && other.code === d.code && other.message === d.message)) return;
+            group.push(d);
+            if (repairs) offered.set(source, [...offered.get(source) ?? [], { diagnostic: d, repairs }]);
         };
         let valid = false, violated = false, selections: AxiomSelections;
         try {
@@ -155,7 +226,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
                 const { Error, Warning, Information, Hint } = vscode.DiagnosticSeverity;
                 for (const [severity, found] of [[Error, result.diagnostics], [Warning, result.warnings], [Information, result.information], [Hint, result.hints]] as const) {
                     for (const d of found ?? []) add(d.source, diagnostic(d.message, d.code, d.line, d.column, severity,
-                        vscode.workspace.textDocuments.find(open => open.uri.toString() === d.source)));
+                        vscode.workspace.textDocuments.find(open => open.uri.toString() === d.source)), d.repairs);
                 }
             } catch (error) {
                 add(doc.uri.toString(), diagnostic(String(error), 'standalone-check-failed'));
@@ -163,6 +234,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             if (version !== revision) return false;
         }
         checked = next;
+        repairable = { revision: version, found: offered };
         problems.clear();
         for (const [source, diagnostics] of rows) problems.set(vscode.Uri.parse(source), diagnostics);
         if (evaluate) {
@@ -200,7 +272,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             if (e.contentChanges.length && !e.document.isDirty && standalone(e.document)) checked.clear();
             changed(e.document);
         }),
-        { dispose() { revision++; clearTimeout(timer); } },
+        { dispose() { revision++; clearTimeout(timer); for (const go of waiting) go(); } },
         vscode.commands.registerCommand('tonto.selectAxioms', () => selectAxioms(client)),
         vscode.commands.registerCommand('tonto.evaluateState', () => {
             const doc = vscode.window.activeTextEditor?.document;
@@ -210,13 +282,25 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         vscode.languages.registerCompletionItemProvider(selector, {
             async provideCompletionItems(doc, pos, token) {
                 return (await symbols(doc, pos, token)).map(s => {
-                    const item = new vscode.CompletionItem(s.label);
+                    const item = new vscode.CompletionItem(s.label, proposalKinds[s.kind]);
+                    item.sortText = `${s.rank ?? 0} ${s.label}`;
                     item.detail = s.detail;
                     item.documentation = s.documentation;
                     return item;
                 });
             }
         }, '.'),
+        // A violation can also be reported in the ontology, so its repairs are offered there too.
+        vscode.languages.registerCodeActionsProvider([...selector, { scheme: 'file', language: 'tonto' }], {
+            async provideCodeActions(doc, range, { only }, token) {
+                const wants = (kind: vscode.CodeActionKind) => !only || only.contains(kind);
+                if (!wants(vscode.CodeActionKind.QuickFix) && !(wants(FIX_ALL) && standalone(doc))) return [];
+                const uri = doc.uri.toString(), found = await currentRepairs(uri, token);
+                return [...wants(vscode.CodeActionKind.QuickFix) ? found.filter(f => f.diagnostic.range.intersection(range)).flatMap(quickFixes) : [],
+                    // The server answers for a model.
+                    ...wants(FIX_ALL) && standalone(doc) ? fixAll(uri, found) : []];
+            }
+        }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, FIX_ALL] }),
         vscode.languages.registerHoverProvider(selector, {
             async provideHover(doc, pos, token) {
                 const found = await meaning(doc, pos, token);

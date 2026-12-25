@@ -1,0 +1,120 @@
+import { writeFileSync } from 'node:fs';
+import { EmptyFileSystem } from 'langium';
+import { describe, expect, test } from 'vitest';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import { AXIOM_CASES, type AxiomExample } from '../src/cli/axiom-rules.js';
+import { checkAxiomExample } from '../src/cli/rules.js';
+import type { StateResult } from '../src/state/evaluate.js';
+import type { Repair, StateDiagnostic } from '../src/state/syntax.js';
+import { createTontoServices } from '../src/tonto-module.js';
+
+const services = createTontoServices(EmptyFileSystem);
+let n = 0;
+const check = (example: AxiomExample) => checkAxiomExample(services, ++n, example);
+const all = ({ diagnostics, warnings = [], information = [], hints = [] }: StateResult) => [...diagnostics, ...warnings, ...information, ...hints];
+
+/** The example with the edits of a repair, wherever they are. */
+function repaired(example: AxiomExample, { edits }: Repair, files: ReadonlyMap<string, string>, nameOf: (source: string) => string | undefined): AxiomExample {
+    const result = { ...example, others: { ...example.others } };
+    for (const source of new Set(edits.map(e => e.source))) {
+        const name = nameOf(source)!, text = TextDocument.applyEdits(TextDocument.create('', '', 0, files.get(name)!), edits.filter(e => e.source === source));
+        if (Object.hasOwn(result.others, name)) result.others[name] = text;
+        else if (name.endsWith('.axioms')) result.axioms = text;
+        else if (name.endsWith('.state')) result.state = text;
+        else result.ontology = text;
+    }
+    return example.others ? result : { ...result, others: undefined };
+}
+
+/** Repairs that leave more to do, each with the reason why they are offered all the same. */
+const partial: Record<string, string> = {
+    'definition-target-ambiguous: Change to "Company.recommends"': 'Both relations have the name, and only the author knows which one the formula is about. This one fits the other.',
+    'association-without-name: Name the end at Product "product"': 'With a name for the end, the state can say what is missing there.'
+};
+
+describe('the repairs of the rules about axioms and states', () => {
+    test('each leaves its finding out and brings no error', async () => {
+        await services.shared.workspace.WorkspaceManager.initializeWorkspace([]);
+        const problems: string[] = [], log: string[] = [];
+        for (const [code, , , example] of AXIOM_CASES) {
+            const { files, result, nameOf } = await check(example), found = all(result).filter(d => d.code === code);
+            log.push(`\n=== ${code}: ${found[0]?.message}`);
+            for (const { repairs = [], ...finding } of found.slice(0, 1)) for (const repair of repairs) {
+                const next = repaired(example, repair, files, nameOf), after = await check(next);
+                const isSame = (d: StateDiagnostic) => d.code === finding.code && d.message === finding.message;
+                const left = all(after.result).filter(isSame), errors = after.result.diagnostics.filter(d => !result.diagnostics.some(e => e.code === d.code && e.message === d.message));
+                const others = all(after.result).filter(d => !isSame(d) && !all(result).some(e => e.code === d.code && e.message === d.message));
+                log.push(`--- ${repair.title}${repair.batchSafe ? ' (safe)' : ''}`, ...[next.axioms !== example.axioms && next.axioms, next.state !== example.state && next.state,
+                    next.ontology !== example.ontology && next.ontology].flatMap(t => t ? [t] : []), ...others.map(d => `>>> ${d.code}: ${d.message}`), ...left.length ? ['!!! left'] : []);
+                if (left.length || errors.length) problems.push(`${code}: ${repair.title}: ${left.length ? 'left' : errors.map(e => `${e.code} ${e.message}`).join('; ')}`);
+            }
+        }
+        if (process.env.REPAIRS) writeFileSync(process.env.REPAIRS, log.join('\n'));
+        expect(problems.filter(p => !Object.keys(partial).some(title => p.startsWith(title + ': ')))).toEqual([]);
+        expect(problems).toHaveLength(Object.keys(partial).length);
+    }, 60_000);
+});
+
+const shop = `ontology shop
+enum Size { small, medium, large }
+kind Person { age: number  name: string  size: Size [0..1] }
+kind Car
+subkind SportsCar specializes Car
+phase Adult specializes Person
+relation Person (owners) [*] -- owns -- [*] (cars) Car`;
+
+describe('what people write by mistake', () => {
+    /** Each line with the title of a repair, and what it makes of the line. */
+    const inAxioms: [wrong: string, title: string, right: string][] = [
+        // Words and signs of other languages.
+        ['Adult if self.age >= 18', 'Change to "iff"', 'Adult iff self.age >= 18'],
+        ['Adult iff age >= 18 && some cars', 'Change to "and"', 'Adult iff age >= 18 and some cars'],
+        ['Adult iff !(age < 18)', 'Change to "not"', 'Adult iff not (age < 18)'],
+        ['invariant a: ∀ p: Person | p.age ≥ 0', 'Change "∀" to "all" and "≥" to ">="', 'invariant a: all p: Person | p.age >= 0'],
+        ['invariant a: exists p: Person | p.age > 60', 'Change to "some"', 'invariant a: some p: Person | p.age > 60'],
+        // Something is missing, or is there for no reason.
+        ['invariant ok some Person.instances', 'Insert ":"', 'invariant ok: some Person.instances'],
+        ['invariant a: all p in Person.instances: p.age > 0', 'Change to "|"', 'invariant a: all p in Person.instances | p.age > 0'],
+        ['invariant a: some Person.instances)', 'Remove ")"', 'invariant a: some Person.instances'],
+        ['context Person { invariant a: some (cars & SportsCar.instances }', 'Insert ")"', 'context Person { invariant a: some (cars & SportsCar.instances) }'],
+        ['individual Ana Person', 'Insert "instanceOf"', 'individual Ana instanceOf Person'],
+        // The language says it in another way.
+        ['Adult(p) iff p.age >= 18', 'Write "Adult iff …"', 'Adult iff self.age >= 18'],
+        ['context Person { invariant a: 0 < age < 150 }', 'Write "… and age < …"', 'context Person { invariant a: 0 < age and age < 150 }'],
+        // Misspelled words and names.
+        ['individual Herbie instanceof Car', 'Change to "instanceOf"', 'individual Herbie instanceOf Car'],
+        ['invarient ok: some Person.instances', 'Change to "invariant"', 'invariant ok: some Person.instances'],
+        ['invariant ok: some Preson.instances', 'Change to "Person"', 'invariant ok: some Person.instances'],
+        ['invariant ok: all p: Person | some p.casr', 'Change to "cars"', 'invariant ok: all p: Person | some p.cars'],
+        ['Adult iff size = Size.lage', 'Change to "large"', 'Adult iff size = Size.large'],
+        ['Adlut iff age >= 18', 'Change to "Adult"', 'Adult iff age >= 18']
+    ];
+    const inState: typeof inAxioms = [
+        ['individual Ana instanceOf Person { age: 3 name = "A" }', 'Change to "="', 'individual Ana instanceOf Person { age = 3 name = "A" }'],
+        ['individual Herbie instanceof Car', 'Change to "instanceOf"', 'individual Herbie instanceOf Car'],
+        ['subkind Van specialises Car', 'Change to "specializes"', 'subkind Van specializes Car'],
+        ['subkind Van Car', 'Insert "specializes"', 'subkind Van specializes Car'],
+        ['invariant a: some Car.instances', 'Write "expect: …"', 'expect: some Car.instances'],
+        ['individual Herbie instanceOf Crr', 'Change to "Car"', 'individual Herbie instanceOf Car']
+    ];
+
+    test.each(['axioms', 'state'] as const)('can be corrected in one step: %s', async format => {
+        await services.shared.workspace.WorkspaceManager.initializeWorkspace([]);
+        const document = (line: string): AxiomExample => ({ ontology: shop, [format]: format === 'axioms' ? `axioms rules of shop\n${line}` : `state S of shop {\n    ${line}\n}` });
+        for (const [wrong, title, right] of format === 'axioms' ? inAxioms : inState) {
+            const example = document(wrong), { files, result, nameOf } = await check(example);
+            const repairs = result.diagnostics.flatMap(d => d.repairs ?? []), repair = repairs.find(r => r.title === title);
+            expect(repair, `${wrong}: ${repairs.map(r => r.title).join(', ') || 'no repair'}`).toBeDefined();
+            expect(repaired(example, repair!, files, nameOf)[format]).toBe(document(right)[format]);
+        }
+    });
+
+    test('a document keeps its line endings, and other statements their mistakes', async () => {
+        const text = 'axioms rules of shop\r\ncontext Person {\r\n    invariant a: age > 0\r\n', example = { ontology: shop, axioms: text };
+        const { files, result, nameOf } = await check(example), [{ repairs }] = result.diagnostics;
+        expect(repaired(example, repairs![0], files, nameOf).axioms).toBe(text.trimEnd() + '\r\n}\r\n');
+        const two = 'axioms rules of shop\ninvariant one: some Person.instances)\ninvariant two: some Car.instances)';
+        const found = await check({ ontology: shop, axioms: two });
+        expect(found.result.diagnostics.map(d => [d.line, d.repairs?.map(r => r.title)])).toEqual([[2, ['Remove ")"']], [3, ['Remove ")"']]]);
+    });
+});

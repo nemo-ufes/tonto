@@ -69,7 +69,9 @@ Write standalone axioms in a `.axioms` file beginning with
 `state Today of people { individual Ana instanceOf Person }` supplies
 a population. Both refer to the workspace ontology named `people`.
 
-The editor checks names and types as you work. Renaming a declaration of
+The editor checks names and types as you work. Completion offers what fits at
+the cursor, and **Quick Fix** offers repairs, some of which change the
+ontology. Renaming a declaration of
 the ontology also changes the axioms and states that use it, and **Format
 Document** works in both. In the state editor, run
 **Tonto: Select Axiom Files...** to choose the axioms for that ontology,

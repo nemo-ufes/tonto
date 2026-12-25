@@ -92,7 +92,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
     let repaired: string[] = [];
     if (options.fix) {
         try {
-            repaired = await session.fixFiles(models, options.only);
+            repaired = await session.fixFiles(targets, options.only);
         } catch (error) {
             process.stderr.write('tonto: could not apply repairs. ' + (error instanceof Error ? error.message : String(error)) + '\n');
             return 2;

@@ -1,5 +1,6 @@
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { isUltimateSortal } from '../validation/stereotype-model.js';
+import { classified, declassified } from './repairs.js';
 import type { Schema } from './schema.js';
 import { fail } from './syntax.js';
 
@@ -156,10 +157,15 @@ export class Identity {
             if (candidates.length === 1) return candidates[0];
         }
         if (known.some(t => this.isRoot(t))) return;
-        const choices = this.roots.filter(root => this.possible(entity, root, known) &&
+        const choices = this.kinds(entity, known);
+        if (choices.length === 1) return choices[0];
+    }
+
+    /** The ultimate sortals that something can have beside what is known of it. */
+    private kinds(entity: string, known: string[]): string[] {
+        return this.roots.filter(root => this.possible(entity, root, known) &&
             known.every(t => this.sharesAncestor(root, t) ||
                 this.common(root, t).some(w => this.possible(entity, w, known))));
-        if (choices.length === 1) return choices[0];
     }
 
     check(entity: string, types: Set<string>): void {
@@ -169,15 +175,18 @@ export class Identity {
         const roots = known.filter(t => this.isRoot(t));
         const exempt = classifier && at.source !== 'state' && known.every(t => this.automatic.get(entity)!.has(t));
         if (!exempt && roots.length !== 1) {
-            fail(at, 'invalid-ultimate-sortal', `${entity} requires one ${classifier ? 'higher-order ' : ''}ultimate sortal. Found {${roots.join(', ')}}.`);
+            fail(at, 'invalid-ultimate-sortal', `${entity} requires one ${classifier ? 'higher-order ' : ''}ultimate sortal. Found {${roots.join(', ')}}.`,
+                { remedy: roots.length ? declassified(at, roots, this.schema.types) : classified(at, () => this.kinds(entity, known), this.schema.types) });
         }
         for (const [i, a] of known.entries()) {
             for (const b of known.slice(i + 1)) {
-                if (this.excluded(a, b)) fail(at, 'incompatible-classifications', `${entity} cannot instantiate both ${a} and ${b}.`);
+                if (this.excluded(a, b)) fail(at, 'incompatible-classifications', `${entity} cannot instantiate both ${a} and ${b}.`,
+                    { remedy: declassified(at, [a, b], this.schema.types) });
             }
         }
         for (const [a, b] of this.unresolved(known)) {
-            fail(at, 'missing-common-subtype', `${entity} must instantiate a common subtype of ${a} and ${b}.`);
+            fail(at, 'missing-common-subtype', `${entity} must instantiate a common subtype of ${a} and ${b}.`,
+                { remedy: classified(at, () => this.common(a, b).filter(t => this.possible(entity, t, known) && !this.schema.definitions.has(t)), this.schema.types) });
         }
     }
 }

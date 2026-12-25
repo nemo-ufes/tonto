@@ -119,7 +119,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: products, axioms: 'axioms shipping of shop\ncontext Product {\n    invariant light: weight < 30\n}' }],
 ['operand-may-be-multivalued', VALUES, 'An order can have several products, so "products.price" can be several numbers, and "<" compares two. Say which are meant, as in "all p in products | p.price < 1000".',
  { ontology: products, axioms: 'axioms shipping of shop\ncontext Order {\n    invariant small: products.price < 1000\n}' }],
-['mandatory-value-may-be-absent', VALUES, 'Every instance must have the attribute, but its equation gives no value where something it reads is missing. Give a default with "else", or make the attribute optional.',
+['mandatory-value-may-be-absent', VALUES, 'Every instance must have the attribute, but its equation gives no value where something it reads is missing. Give a default with "else". An attribute that only takes over the other value can also be optional.',
  { ontology: 'ontology shop\nkind Order { subtotal: number discount: number [0..1] total: number }', axioms: 'axioms totals of shop\ncontext Order {\n    total = subtotal - discount\n}' }],
 ['inclusion-holds-when-empty', VALUES, 'The empty set is included in every set, so this definition also selects whoever has nothing on the left side. Someone without pets would be a dog owner. Add "some pets and", or "no pets or" to say that it is intended.',
  { ontology: 'ontology pets\ncategory Animal of functional-complexes\nkind Dog specializes Animal\nkind Person\nrelation Person [*] -- keeps -- [*] (pets) Animal\nrole DogOwner specializes Person',

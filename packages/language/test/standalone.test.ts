@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { EmptyFileSystem, URI } from 'langium';
 import { describe, expect, test } from 'vitest';
 import { checkAxioms, createTontoServices, standaloneOntology } from '../src/index.js';
-import { standaloneSymbols, validateStandalone } from '../src/lsp/standalone.js';
+import { standaloneSymbols } from '../src/lsp/standalone-completion.js';
+import { validateStandalone } from '../src/lsp/standalone.js';
 import { publicationWorkspace } from '../src/publication/workspace.js';
 
 const ontology = `ontology hiring
@@ -213,7 +214,7 @@ phase RedBicycle specializes Bicycle` });
         }
         expect(symbols(source, head + 'individual Bo instanceOf Person { § }').map(s => s.label)).toContain('name');
         expect(symbols(state, 'state Today of hiring { Acme.§ }').map(s => s.label)).toContain('registration');
-        expect(symbols(source, '§').map(s => s.label)).toEqual(expect.arrayContaining(['individual', 'instanceOf']));
+        expect(symbols(source, '§').map(s => s.label)).toEqual(expect.arrayContaining(['axioms', 'individual']));
     });
 
     test('the attributes of a value, and the literals of an enumeration', async () => {

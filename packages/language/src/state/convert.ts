@@ -1,6 +1,7 @@
 import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
+import { chainApart, change, defaultApart, nearest, onPage, repair, withoutParameter } from './repairs.js';
 import { attached, attempt, emptyInput, fail, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
     type Location, type Name, type Observer, type Parameter, type Violation } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
@@ -114,7 +115,7 @@ export class Converter {
             const { left, right, operator, negated } = node;
             const at = this.property(node, negated ? 'negated' : 'operator');
             const result: Expression = { at, op: operator, args: [this.expression(left), this.expression(right)] };
-            if (operator === 'iff' && ast.isBinaryExpression(left) && left.operator === 'iff') this.chained(node);
+            if (operator === 'iff' && ast.isBinaryExpression(left) && left.operator === 'iff') this.chained(node, false);
             // `x not in E` is `not (x in E)`.
             return negated ? { at, op: 'not', args: [result] } : result;
         }
@@ -135,7 +136,10 @@ export class Converter {
         if (ast.isFilteredPath(node)) {
             const { text, ...step } = this.dotted(node.predicate);
             if (node.closure) {
-                fail(step, 'syntax-error', 'Only a step can be repeated, and a filter is not one. Put "+" or "*" after the name of the end.');
+                const repeated = node.closure, { $cstNode: receiver } = node.receiver, written = findNodeForProperty(node.$cstNode, 'closure')!;
+                const isStep = (ast.isNavigation(node.receiver) || ast.isNameReference(node.receiver)) && !node.receiver.closure;
+                fail(step, 'syntax-error', 'Only a step can be repeated, and a filter is not one. Put "+" or "*" after the name of the end.', { remedy: isStep
+                    ? onPage(step, page => [repair(`Put "${repeated}" before the filter`, [page.edit(receiver!.end, receiver!.end, repeated), page.edit(written.offset, written.end, '')])]) : undefined });
             }
             return { at: step, op: 'filter', name: text, args: [this.expression(node.receiver)] };
         }
@@ -223,7 +227,7 @@ export class Converter {
     private defaulted(node: ast.DefaultedValue): Expression {
         const { left, right } = node, at = this.keyword(node, 'else');
         const misplaced = (at: Location): never => fail(at, 'syntax-error',
-            'Put the default in parentheses, as in "(dueOn else startedOn)", to show what it applies to.');
+            'Put the default in parentheses, as in "(dueOn else startedOn)", to show what it applies to.', { remedy: defaultApart(at, node, isOperand) });
         if (!ast.isDefaultedValue(left) && !isOperand(left)) misplaced(at);
         if (!isOperand(right)) misplaced(ast.isBinaryExpression(right) ? this.property(right, 'operator') : this.at(right.$cstNode));
         return { at, op: 'else', args: [this.expression(left), this.expression(right)] };
@@ -231,14 +235,15 @@ export class Converter {
 
     /** The condition of a definition, whose own `iff` is the first of any chain. */
     private condition(node: ast.Expression): Expression {
-        if (ast.isBinaryExpression(node) && node.operator === 'iff') this.chained(node);
+        if (ast.isBinaryExpression(node) && node.operator === 'iff') this.chained(node, true);
         return this.expression(node);
     }
 
     // Readers could take `A iff B iff C` to say that all three agree, though
     // either grouping also holds when just one of them is true.
-    private chained(node: ast.BinaryExpression): never {
-        fail(this.property(node, 'operator'), 'syntax-error', 'Put one "iff" in parentheses. A chain of them has two readings.');
+    private chained(node: ast.BinaryExpression, isDefinition: boolean): never {
+        const at = this.property(node, 'operator');
+        fail(at, 'syntax-error', 'Put one "iff" in parentheses. A chain of them has two readings.', { remedy: chainApart(at, node, isDefinition) });
     }
 
     private auxiliary(node: ast.Auxiliary): Auxiliary {
@@ -269,7 +274,10 @@ export class Converter {
 
     private constraint(node: ast.Constraint, owner: string): void {
         const { form } = node, members = node.members.map(m => this.name(m)), at = this.at(node.$cstNode);
-        if (form === 'acyclic' && members.length > 1) fail(members[1], 'syntax-error', 'Write one "acyclic" for each end.');
+        if (form === 'acyclic' && members.length > 1) fail(members[1], 'syntax-error', 'Write one "acyclic" for each end.', { remedy: onPage(at, page => {
+            const { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0];
+            return [repair('Write one for each end', [page.edit(offset, end, members.map(m => `acyclic ${m.text}`).join('\n' + indent))], true)];
+        }) });
         if (form === 'disjoint' && members.length < 2) fail(at, 'syntax-error', `Name the ends that have nothing in common, as in "disjoint ${members[0].text}, …".`);
         this.input.constraints.push({ at, owner, form, members });
     }
@@ -302,14 +310,14 @@ export class Converter {
         }
     }
 
-    private relation({ head, condition }: ast.RelationDefinition): void {
-        const { text: name, ...at } = this.dotted(head.predicate);
+    private relation(node: ast.RelationDefinition): void {
+        const { head, condition } = node, { text: name, ...at } = this.dotted(head.predicate);
         if (beginAxioms.includes(name)) {
             fail(at, 'syntax-error', `"${name}" begins an axiom here. Qualify the relation by its source, as in "Person.${name}(x, y) iff …".`);
         }
         const participants = head.arguments.map(a => this.participant(a));
         const [left, right] = participants;
-        if (!right) fail(at, 'syntax-error', `A type definition has no parameter. Write "${name} iff …"${instead(left)}.`);
+        if (!right) fail(at, 'syntax-error', `A type definition has no parameter. Write "${name} iff …"${instead(left)}.`, { remedy: withoutParameter(at, node, left.text) });
         if (left.text === right.text) fail(at, 'relation-participant-repeated', 'Use distinct names for the two participants.');
         this.define({ at, kind: 'relation', name, parameter: left.text, second: right.text, participants, body: this.condition(condition) });
     }
@@ -355,7 +363,8 @@ export class Converter {
                 fail(at, 'syntax-error', `This equation needs the context of a type. Write "context … { ${text} = … }".`);
             }
             fail(this.place(slot), 'syntax-error', local ? `Write a fact about ${local.text} without its name, as in "${slot.at(-1)!.text} = …".`
-                : `A fact names one entity and one of its members, as in "${slot.length > 1 ? `${text}.${slot[1].text}` : `Ana.${text}`} = …".`);
+                : `A fact names one entity and one of its members, as in "${slot.length > 1 ? `${text}.${slot[1].text}` : `Ana.${text}`} = …".`, { remedy: local && slot.length === 2 && text === local.text
+                ? onPage(at, page => { const [from, to] = [slot[0].qualifier[0] ?? slot[0].node, slot[1].node]; return [repair(`Leave ${text} out`, [page.edit(from.offset, to.offset, '')], true)]; }) : undefined });
         }
         const [entity, member] = [...local ? [local] : [], ...slot.map((s): Name => ({ ...this.place([s]), text: s.text }))];
         const values = ast.isValueFact(node) ? node.values.map(v => this.ground(v)) : ast.isMemberFact(node)
@@ -437,8 +446,15 @@ export class Converter {
 
     private stateType(item: ast.StateType, text: string, kept: string[]): void {
         if (!Object.hasOwn(STEREOTYPES, item.stereotype)) {
-            fail(this.at(item.$cstNode), 'syntax-error', `"${item.stereotype}" is no stereotype. Declare a type as in "subkind ${item.name} specializes …", ` +
-                `or an individual as in "individual ${item.name} instanceOf …".`);
+            const at = this.at(item.$cstNode), siblings = (item.$container as ast.StateDescription).items, before = siblings[siblings.indexOf(item) - 1];
+            // `subkind Van specialises Vehicle` reads as two types, and `individual Ana instanceof Person` as an individual and a type.
+            const word = ast.isStateType(before) && !before.supertypes.length ? 'specializes' : ast.isIndividual(before) && !before.types.length && !before.facts.length ? 'instanceOf' : undefined;
+            if (word && nearest(item.stereotype, [word]).length) {
+                fail(at, 'syntax-error', `Write "${word}" here, and not "${item.stereotype}".`, { remedy: change(at, [word], true) });
+            }
+            const remedy = change(at, nearest(item.stereotype, Object.keys(STEREOTYPES)));
+            fail(at, 'syntax-error', `"${item.stereotype}" is no stereotype. Declare a type as in "subkind ${item.name} specializes …", ` +
+                `or an individual as in "individual ${item.name} instanceOf …".`, { remedy });
         }
         const name = this.name(item);
         this.input.classifiers.push(name);

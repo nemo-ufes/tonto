@@ -136,7 +136,7 @@ describe('the rules reference', () => {
         // Only the natures are also written this way. A code reaches its
         // diagnostic through several functions, so the strings are read
         // wherever they stand.
-        for (const file of files) for (const [, code] of (await readFile(file, 'utf8')).matchAll(/'([a-z]+(?:-[a-z]+)+)'/g)) {
+        for (const file of files) for (const [, code] of (await readFile(file, 'utf8')).matchAll(/(?<!from )'([a-z]+(?:-[a-z]+)+)'/g)) {
             if (!EVERY_NATURE.includes(code)) emitted.add(code);
         }
         // What is put together from a prefix and the finding.

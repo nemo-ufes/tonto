@@ -1,9 +1,9 @@
-import type { Location, StateDiagnostic } from './syntax.js';
+import type { Location, Remedy, StateDiagnostic } from './syntax.js';
 
 /** Findings that leave the model usable. An error ends the evaluation instead. */
 export type Severity = 'warning' | 'information' | 'hint';
 
-export type Notify = (severity: Severity, at: Location, code: string, message: string) => void;
+export type Notify = (severity: Severity, at: Location, code: string, message: string, remedy?: Remedy) => void;
 
 /**
  * An expression is evaluated for each instance and at each position of a
@@ -12,9 +12,9 @@ export type Notify = (severity: Severity, at: Location, code: string, message: s
 export class Notices {
     private readonly found = new Map<string, StateDiagnostic & { severity: Severity }>();
 
-    readonly add: Notify = (severity, { source, line, column }, code, message) => {
+    readonly add: Notify = (severity, { source, line, column }, code, message, remedy) => {
         const key = [source, line, column, code].join(' ');
-        if (!this.found.has(key)) this.found.set(key, { severity, source, line, column, code, message });
+        if (!this.found.has(key)) this.found.set(key, { severity, source, line, column, code, message, remedy });
     };
 
     /** An error says what is wrong with a declaration, so a hint about the same one adds nothing. */
