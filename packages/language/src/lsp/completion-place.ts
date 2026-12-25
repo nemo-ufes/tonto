@@ -1,6 +1,6 @@
 import { AstUtils, GrammarAST } from 'langium';
 import { findNextFeatures } from 'langium/lsp';
-import { completionParser, tokenize } from '../state/parse.js';
+import { completionParser } from '../state/parse.js';
 import { statements, type Format } from '../state/recovery.js';
 import { isName, type Token } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
