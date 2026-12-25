@@ -64,6 +64,23 @@ check a graph of current state against them.
 npx tonto gufo sales.tonto --write --snapshot
 ```
 
+## Axioms
+
+The gUFO export reads the [axioms](/language/axioms-and-states/) that
+`tonto.json` lists for an ontology. An individual that they declare is an
+individual of the ontology. A definition such as `Worker iff some employments`
+becomes an `owl:equivalentClass`, and a relation defined as a path a property
+chain, provided that facts gathered over a whole history establish it. For a
+count, a negation or a comparison they do not: a person had one employment last
+year and another one this year, and never two at once.
+
+The SHACL shapes of the snapshot layer check a graph against every definition
+and invariant. They also have a rule for each definition, which a processor
+with SHACL's advanced features can apply to add what follows to the graph.
+Whatever cannot be exported is reported at the axiom.
+
+## Direct specializations
+
 `--direct-specializations` also writes the direct `rdfs:subClassOf` triples
 that [gufoshapes](https://github.com/nemo-ufes/gufoshapes) reads without
 inference.

@@ -1,5 +1,5 @@
 import type { AstNode } from 'langium';
-import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isGeneralizationSet, isRelation, type Attribute, type Cardinality, type ClassDeclaration, type Relation, type RelationEndTarget } from '../generated/ast.js';
+import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isGeneralizationSet, isRelation, type Attribute, type Cardinality, type ClassDeclaration, type GeneralizationSet, type Relation, type RelationEndTarget } from '../generated/ast.js';
 import { BUILTIN_DATATYPE_NAMES } from '../workspace/builtin-datatypes.js';
 import { closureOf, ownerOf, type OntologyUnit } from '../publication/workspace.js';
 import type { Vocabulary } from './link.js';
@@ -81,6 +81,7 @@ interface ClassGroup {
     categorizer?: string;
     disjoint: boolean;
     complete: boolean;
+    declaration?: GeneralizationSet;
     enumerated?: boolean;
     /** No type beyond the listed ones can instantiate the categorizer. */
     closed?: boolean;
@@ -205,7 +206,7 @@ export class Schema {
             }
             const general = vocabulary.key(group.general.ref!);
             const categorizer = group.categorizers.length ? vocabulary.key(group.categorizers[0].ref!) : undefined;
-            this.groups.push({ at: vocabulary.location(group), name, general, disjoint, complete, categorizer,
+            this.groups.push({ at: vocabulary.location(group), declaration: group, name, general, disjoint, complete, categorizer,
                 specifics: group.specifics.map(s => vocabulary.key(s.ref!)) });
             if (categorizer) this.recordBase(categorizer, general);
         }
@@ -323,6 +324,11 @@ export class Schema {
         });
     }
 
+    /** Whether an invariant says no more than that a list of types is complete. */
+    closes(def: Definition): boolean {
+        return this.groups.some(({ categorizer, specifics }) => categorizer !== undefined && closesList(def, categorizer, specifics));
+    }
+
     private checkEntries(entries: Name[]): void {
         for (const [i, at] of entries.entries()) {
             const other = entries.find((e, j) => i !== j && this.lineage.get(e.text)?.has(at.text) && (e.text !== at.text || j < i));
@@ -379,6 +385,11 @@ export class Schema {
     /** A class, a datatype or an enumeration with everything it specializes. */
     lineageOf(type: string): Set<string> {
         return this.lineage.get(type) ?? this.valueTypes.get(type)!;
+    }
+
+    /** A datatype and the ones that specialize it. */
+    datatypesBelow(type: string): string[] {
+        return [...this.valueTypes].filter(([, above]) => above.has(type)).map(([name]) => name);
     }
 
     /** What is known of the instances or values of a type. */
@@ -747,7 +758,8 @@ export class Schema {
 
     private completeHierarchy(): void {
         for (const slot of this.relations) {
-            if (slot.relation!.stereotype === 'instantiation') this.recordBase(slot.target, slot.owner);
+            // A type may classify datatypes, whose instances are values and in no state.
+            if (slot.relation!.stereotype === 'instantiation' && this.lineage.has(slot.owner)) this.recordBase(slot.target, slot.owner);
         }
         for (const [name, type] of this.classes) {
             if (!type.isPowerType) continue;
@@ -855,7 +867,8 @@ export class Schema {
     checkBases(): void {
         for (const [name, type] of this.classes) {
             if (type.stereotype !== 'type' || type.isPowerType) continue;
-            if ([...this.lineage.get(name)!].some(t => this.bases.has(t))) continue;
+            const lineage = this.lineage.get(name)!;
+            if ([...lineage].some(t => this.bases.has(t)) || this.relations.some(slot => slot.relation!.stereotype === 'instantiation' && lineage.has(slot.target))) continue;
             this.notify('warning', this.locations.get(name)!, 'higher-order-type-without-base',
                 `${name} has no established base. To constrain the types it classifies, declare an @instantiation or name it as a generalization set's categorizer.`);
         }
@@ -932,6 +945,12 @@ export class Schema {
         if (!location || location.source === 'state' && at.source.startsWith('axioms')) return undefined;
         const origin = this.origins.get(at.source);
         return !origin || (type ? this.sees(at, type) : origin.reach.has(this.ontologyAt(location))) ? location : undefined;
+    }
+
+    /** The ontology that says what is written here, in its model or in its axioms. */
+    unitAt(at: Location): OntologyUnit {
+        const declared = this.vocabulary.packages.find(p => this.vocabulary.location(p).source === at.source);
+        return declared && !this.origins.has(at.source) ? ownerOf(declared)! : this.ontologyAt(at);
     }
 
     /** The ontology whose document this is in. */

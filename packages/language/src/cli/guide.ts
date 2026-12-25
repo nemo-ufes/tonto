@@ -591,7 +591,9 @@ violation is then no error, and any other still is.
 
 \`tonto datalog sales.tonto\` writes an ontology with its axioms as a program for
 the Datalog engine Soufflé, and \`tonto datalog monday.state\` one with the facts
-of a state. For MCP it is \`tonto_translate\`.
+of a state. For MCP it is \`tonto_translate\`. \`tonto gufo\` and \`tonto owl\` read
+the axioms too. A definition becomes part of the ontology where OWL can state
+it, and with \`--snapshot\` the SHACL shapes check a graph against every axiom.
 
 ## Further modeling cautions
 

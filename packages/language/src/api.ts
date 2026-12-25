@@ -27,14 +27,15 @@ import type { GufoDiagnostic, GufoOptions, GufoResult, GufoSeverity } from './gu
 import { publicationWorkspace, closureOf } from './publication/workspace.js';
 import { diagnosticCode } from './utils/diagnostic-code.js';
 import { declaredNamespace } from './utils/namespaces.js';
-import type { FetchResult } from './publication/workspace.js';
+import type { FetchResult, OntologyUnit } from './publication/workspace.js';
+import type { Theory } from './state/theory.js';
 import { changedFacts, modelFacts } from './model-diff.js';
 import type { ModelFacts, ModelChange } from './model-diff.js';
 import { createReverseLookup } from './validation/incoming-relations.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
 import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
-import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
+import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
@@ -870,11 +871,8 @@ export class TontoSession {
         const selections = this.selections(), files: ExportedFile[] = [], diagnostics: Reported[] = [];
         const { extension } = TRANSLATIONS[format];
         for (const subject of subjects) {
-            const source = 'root' in subject ? subject.root.uri.toString() : subject.state.source, root = rootOf(selections.roots, source), { name, ontology } = subject;
-            // With a listed file missing, the export would lack its axioms and not say so.
-            const problems = given ? [] : selections.problems.filter(d => d.source === `${root}/tonto.json`);
-            const axioms = given?.map(path => URI.file(this.spelled(canonicalPath(path))).toString())
-                ?? selections.selected.find(s => s.root === root && s.ontology === ontology)?.files ?? [];
+            const source = 'root' in subject ? subject.root.uri.toString() : subject.state.source, { name, ontology } = subject;
+            const { problems, axioms } = given ? { problems: [], axioms: given.map(path => URI.file(this.spelled(canonicalPath(path))).toString()) } : listedAxioms(selections, source, ontology);
             const file = `${name}.${extension}`, result: StandaloneTranslation = problems.length ? { findings: problems.map(asError) }
                 : await translateStandalone(this.services.shared, format, subject, axioms.map(source => ({ source, text: readSource(source) })), queries, file);
             diagnostics.push(...result.findings.map(d => reportedAs(d, d.source === draft ? 'draft' : d.source.startsWith('query ') ? d.source : pathOf(d.source))));
@@ -1143,8 +1141,9 @@ export class TontoSession {
         const selected = publicationWorkspace(this.services.shared).selected(documents);
         documents = selected.documents;
         const reported = await this.report(documents, undefined, new Set([...selected.units].flatMap(unit => [...closureOf(unit)].map(unit => unit.id))));
-        if (reported.some(entry => entry.severity === 'error')) {
-            const converted = reported.map(entry => ({
+        const { theories, problems } = reported.some(entry => entry.severity === 'error') ? { theories: undefined, problems: [] } : await this.theoriesOf(selected.units, options);
+        if (!theories || problems.length) {
+            const converted = [...problems, ...reported].map(entry => ({
                 ...entry,
                 file: names.get(entry.file) ?? entry.file,
                 severity: entry.severity as GufoSeverity,
@@ -1155,7 +1154,7 @@ export class TontoSession {
                 file: first?.file ?? '', line: first?.line ?? 1, column: first?.column ?? 1,
                 endLine: first?.endLine ?? 1, endColumn: first?.endColumn ?? 1,
                 severity: 'error', code: exportCode(options.alignment ?? 'gufo', 'model-has-errors'),
-                message: 'The tonto model has errors; no ontology was written.', fixes: []
+                message: `The ${theories ? 'axioms have' : 'tonto model has'} errors; no ontology was written.`, fixes: []
             };
             return { turtle: '', files: [], diagnostics: [stopped, ...converted] };
         }
@@ -1163,7 +1162,7 @@ export class TontoSession {
         resetDerivedCaches();
         const generated = generateGufo(
             documents.map(document => document.parseResult.value).filter(isModel) as Model[],
-            { ...options, selectedOntologies: selected.units,
+            { ...options, theories, selectedOntologies: selected.units,
                 ownedPackages: new Set([...selected.units].flatMap(unit => [...closureOf(unit)].flatMap(unit => unit.packages))),
                 documentation: node => documentation.getFromComments(node) });
         generated.diagnostics = generated.diagnostics.map(entry => ({
@@ -1172,6 +1171,25 @@ export class TontoSession {
         }));
         generated.publicationVerified = this.options.publication === true && !generated.diagnostics.some(entry => entry.severity === 'error');
         return generated;
+    }
+
+    /**
+     * The axioms of the ontologies to export. The shapes compute what a ground
+     * or an instantiation determines as well, so an ontology without axioms of
+     * its own is read for them, and does without if it cannot be.
+     */
+    private async theoriesOf(units: ReadonlySet<OntologyUnit>, options: GufoOptions): Promise<{ theories: Map<OntologyUnit, Theory>; problems: Reported[] }> {
+        const selections = this.selections(), theories = new Map<OntologyUnit, Theory>(), problems: Reported[] = [];
+        for (const unit of units) {
+            if (!unit.root) continue;
+            const listed = listedAxioms(selections, unit.root.uri.toString(), unit.name);
+            if (!options.snapshot && !listed.axioms.length && !listed.problems.length) continue;
+            const { theory, findings } = listed.problems.length ? { theory: undefined, findings: listed.problems.map(asError) }
+                : await theoryOf(this.services.shared, unit.root, listed.axioms.map(source => ({ source, text: readSource(source) })));
+            if (theory) theories.set(unit, theory);
+            else if (listed.axioms.length || listed.problems.length) problems.push(...findings.map(d => reportedAs(d, pathOf(d.source))));
+        }
+        return { theories, problems: sorted(problems) };
     }
 
     private async readFiles(paths: string[]): Promise<SavedValidation> {
@@ -1816,6 +1834,12 @@ const sorted = (reported: Reported[]) => reported.sort((a, b) => a.file.localeCo
 const fingerprint = (text: string) => createHash('sha256').update(text).digest('hex');
 const pathOf = (source: string) => URI.parse(source).fsPath;
 const readSource = (source: string) => readFileSync(pathOf(source), 'utf8');
+/** The axioms that the settings of a workspace list for an ontology. With one of them missing, an export would lack it and not say so. */
+function listedAxioms({ roots, selected, problems }: AxiomSelections, source: string, ontology: string | undefined): { axioms: readonly string[]; problems: readonly StateDiagnostic[] } {
+    const root = rootOf(roots, source);
+    return { axioms: selected.find(s => s.root === root && s.ontology === ontology)?.files ?? [], problems: problems.filter(d => d.source === `${root}/tonto.json`) };
+}
+
 const asError = (d: StateDiagnostic): StandaloneFinding => ({ ...d, severity: 'error', endLine: d.line, endColumn: d.column + 1 });
 const reportedAs = ({ line, column, endLine, endColumn, severity, code, message }: StandaloneFinding, file: string): Reported =>
     ({ file, line, column, endLine, endColumn, severity, code, message, fixes: [] });

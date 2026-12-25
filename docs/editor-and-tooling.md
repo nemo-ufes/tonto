@@ -201,7 +201,10 @@ whether a stereotype or relation-end combination is admissible.
 `npx tonto gufo model.tonto` previews the optional gUFO/Turtle export.
 `--write` writes the ontology's Turtle beside its ontology file. The editor
 provides **Tonto: Export to gUFO...** and **Tonto: Export to gUFO with Snapshot
-Layer...**. Export checks the complete ontology first. The
+Layer...**. Export checks the complete ontology first, with the axioms that
+`tonto.json` lists for it. A definition that facts gathered over time can
+establish [becomes part of the ontology](gufo-mapping.md#19-axioms), and the
+shapes of the snapshot layer check a graph against every axiom. The
 [gUFO mapping](gufo-mapping.md) specifies the output; the tonto source remains
 the authored model.
 

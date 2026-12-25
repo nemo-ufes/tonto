@@ -186,6 +186,8 @@ describe('tests of what is always present (relational-extension §8.4.3)', () =>
             'p.debts always has a value here, because Person.debts is [1..*]. The test with "no" is always false.');
         expect(await text('role Keeper specializes Person\nKeeper iff some pet\ncontext Keeper { invariant: some pet }')).toBe(
             'pet always has a value here, because the definition of its type tests for one. The test with "some" is always true.');
+        expect(await text('invariant: some Account')).toBe(
+            'Account always has a value here, because it names the type itself, and its instances are Account.instances. The test with "some" is always true.');
     });
 
     test('a candidate, a parameter and a query need not have a value', async () => {

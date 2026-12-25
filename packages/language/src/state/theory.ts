@@ -189,6 +189,8 @@ export class TheoryBuilder {
             return void rule('definition', this.resolver.formula(def.body, this.evaluated.place({ self: bindings.get('self'), bindings, helpers: def.helpers })));
         }
         if (slot.relation!.stereotype === 'instantiation') {
+            // The values that a type of datatypes classifies are in no state.
+            if (!this.schema.classes.has(slot.owner)) return;
             const candidates = [...this.schema.definitions.keys()].filter(t => this.evaluated.possible(t, slot.target));
             rule('instantiation', { op: 'classified', of: read(x), type: read(y), candidates });
         } else if (slot.material) rule('ground', this.witnessed(slot.material, x, y));

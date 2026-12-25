@@ -211,7 +211,10 @@ the axioms again:
 `tonto datalog sales.tonto --write` exports an ontology with its axioms as a
 Soufflé program, `sales.dl`, and `tonto datalog monday.state` one that has the
 facts of a state. What has no counterpart there is reported as withheld
-(docs/logic-exports.md).
+(docs/logic-exports.md). `tonto gufo` and `tonto owl` read the axioms too: a
+definition becomes an `owl:equivalentClass` or a property chain where facts
+gathered over time establish it, and with `--snapshot` the SHACL shapes check
+every axiom.
 
 ### Ask instead of experimenting
 

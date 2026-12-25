@@ -3,6 +3,7 @@
 An ontology and its axioms can be handed to a tool that reasons in another
 language. Each export takes an ontology, the axioms that `tonto.json` lists
 for it and those that its imports bring along, and optionally one state.
+For OWL and SHACL, see [axioms in the gUFO export](gufo-mapping.md#19-axioms).
 
 | Export | File | What it is for |
 |---|---|---|

@@ -119,6 +119,30 @@ function replace(term: Term, variable: Variable, by: Term): Term {
     return term;
 }
 
+/**
+ * A copy in which the free variables stand for these terms, and in which each
+ * quantifier has a variable of its own. A definition can then take the place
+ * of what it defines any number of times.
+ */
+export function renewed(f: Formula, terms: ReadonlyMap<Variable, Term>, fresh: (like: Variable) => Variable): Formula {
+    const term = (t: Term, by: ReadonlyMap<Variable, Term>): Term => {
+        if (t.op === 'variable') return by.get(t.variable) ?? t;
+        if (t.op === 'arithmetic') return { ...t, args: [term(t.args[0], by), term(t.args[1], by)] };
+        if (t.op !== 'count') return t;
+        const variable = fresh(t.variable);
+        return { ...t, variable, body: copy(t.body, new Map([...by, [t.variable, read(variable)]])) };
+    };
+    const copy = (g: Formula, by: ReadonlyMap<Variable, Term>): Formula => {
+        if (g.op === 'some' || g.op === 'all') {
+            const variable = fresh(g.variable), inner = new Map([...by, [g.variable, read(variable)]]);
+            return g.op === 'some' ? some(variable, copy(g.body, inner)) : all(variable, copy(g.args[0], inner), copy(g.args[1], inner));
+        }
+        const { terms: own, formulas, with: rebuild } = parts(g);
+        return rebuild(own.map(t => term(t, by)), formulas.map(h => copy(h, by)));
+    };
+    return copy(f, terms);
+}
+
 /** The variables that a formula or a term mentions and does not bind, in the order of their first mention. */
 export function free(f: Formula): Set<Variable> {
     const { terms, formulas } = parts(f), found = new Set([...terms.flatMap(t => [...freeIn(t)]), ...formulas.flatMap(g => [...free(g)])]);

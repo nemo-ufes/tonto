@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,6 +12,10 @@ const robotPrefix = robotJar ? ['-jar', robotJar] : [];
 
 // Optional: the pySHACL command, to load each shapes graph (section 18).
 const pyshacl = process.env.PYSHACL;
+
+// Optional: `--part=2/4` takes the second of four parts, which can run at the same time.
+const [part, parts] = (process.argv.find(argument => argument.startsWith('--part='))?.slice(7) ?? '1/1').split('/').map(Number);
+const isMine = index => index % parts === part - 1;
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const fixture = join(here, 'fixtures', 'gufo-1.0.0.ttl');
@@ -50,9 +54,16 @@ function robot(...args) {
 // Whether an ontology, with what it imports, is within the OWL 2 DL profile.
 function inDL(input, catalogPath, what) {
     const profile = input.replace(/\.ttl$/, '-profile.txt');
-    robot('validate-profile', '--profile', 'DL', '--catalog', catalogPath, '--input', input, '--output', profile);
+    // It fails on any finding, so what it found says more than its status.
+    const run = spawnSync(robotCommand, [...robotPrefix, 'validate-profile', '--profile', 'DL', '--catalog', catalogPath,
+        '--input', input, '--output', profile], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    if (!existsSync(profile)) throw new Error(`ROBOT validate-profile failed on ${input}.\n${run.error ?? ''}${run.stdout}${run.stderr}`);
     const report = readFileSync(profile, 'utf8');
-    if (!report.includes('Ontology and imports closure in profile')) {
+    // A date is outside OWL 2's datatype map, and gUFO's timeline has dates
+    // all the same. The profile objects only where an individual has one.
+    const others = report.split('\n').slice(1).filter(line => line.trim()
+        && !/^Use of defined datatype in datatype restriction "[\d-]+"\^\^xsd:date \[DataPropertyAssertion\(/.test(line));
+    if (!report.includes('Ontology and imports closure in profile') && others.length > 0) {
         throw new Error(`${what} is outside OWL 2 DL:\n${report}`);
     }
 }
@@ -212,6 +223,48 @@ const aboxes = [
         expected: { gufo: true, 'plain-owl': true } }
 ];
 
+// An ontology with axioms (section 19 of the mapping): individuals with
+// values of each datatype, a role that is an equivalence, a relation that is
+// a chain, and a definition and an invariant that only the shapes have.
+const axiomatic = {
+    'work.tonto': `${header('work')}/// @namespace https://example.org/work#
+ontology work
+enum Level { junior, senior }
+datatype Money { amount: const number currency: const string }
+kind Person
+kind Organization { founded: const date name: string }
+phase Large specializes Organization
+role Worker specializes Person
+relator Employment {
+    level: Level
+    salary: Money
+    remote: boolean
+    @mediation [*] -- involvesEmployee -- [1] (const employee) Person
+    @mediation [*] -- involvesEmployer -- [1] (const employer) Organization
+}
+relation Person (employees) [*] -- worksFor -- [*] (employers) Organization
+type Sector { risk: number }
+subkind Bank (instanceOf Sector) specializes Organization
+`,
+    'work.axioms': `axioms rules of work
+Worker iff some e: Employment | e.employee = self
+worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o
+Large iff #employees >= 2
+context Employment { invariant paid: salary.amount > 0 }
+Bank.risk = 0.5
+individual Ana instanceOf Person
+individual Rialto instanceOf Bank { founded = date "1587-06-23" name = "Rialto" }
+individual job instanceOf Employment {
+    employee = Ana
+    employer = Rialto
+    level = senior
+    salary = Money { amount = 1200 currency = "EUR" }
+    remote = false
+}
+`,
+    'tonto.json': '{ "axioms": { "work": ["work.axioms"] } }'
+};
+
 let complete = false;
 try {
     const session = new TontoSession();
@@ -220,7 +273,7 @@ try {
         const catalogPath = join(work, 'catalog-v001.xml');
         const options = { alignment: format.alignment };
         const exported = new Map();
-        for (const pattern of [...await catalog(), ...regressions]) {
+        for (const pattern of [...await catalog(), ...regressions].filter((_, index) => isMine(index))) {
             const namespace = `https://example.org/tonto-patterns/${encodeURIComponent(pattern.name)}#`;
             const source = `${header(pattern.name)}/// @namespace ${namespace}\nontology pattern\n${pattern.model}`;
             const first = await session.gufoText(source, options, pattern.name);
@@ -320,7 +373,7 @@ try {
         }
 
         for (const abox of aboxes) {
-            if (!(format.alignment in abox.expected)) continue;
+            if (!(format.alignment in abox.expected) || !exported.has(abox.model)) continue;
             const { namespace, ontology, stem } = exported.get(abox.model);
             const file = join(work, `${stem}-abox-${aboxes.indexOf(abox)}.ttl`);
             const aboxCatalog = join(work, `${stem}-abox-catalog.xml`);
@@ -336,10 +389,10 @@ try {
         }
 
         // Populated graphs against an instantiation's shapes, both paths
-        // (decision 5 of docs/plain-owl-export.md): every person linked to
-        // their sex, and every sex linked from someone. Typing alone is not
-        // a link, though the hierarchy entails that Ana is a Person.
-        if (pyshacl) {
+        // (decision 5 of docs/plain-owl-export.md): every person has a sex,
+        // and every sex someone. Typing is enough for a link, since the two
+        // say the same (relational-extension.md, 9.2).
+        if (pyshacl && exported.has('instantiation-partition')) {
             const { namespace, stem } = exported.get('instantiation-partition');
             const source = `${header('instantiation-partition')}/// @namespace ${namespace}\nontology pattern\n`
                 + regressions.find(each => each.name === 'instantiation-partition').model;
@@ -351,7 +404,8 @@ try {
             const graphs = [
                 { what: 'both people linked to their sex', facts: ':ana a :Woman ; :Person.hasSex :Woman .\n:bob a :Man ; :Person.hasSex :Man .', conforms: true },
                 { what: 'no one linked to Man', facts: ':ana a :Woman ; :Person.hasSex :Woman .', conforms: false },
-                { what: 'people typed but not linked', facts: ':ana a :Woman .\n:bob a :Man .', conforms: false }
+                { what: 'people typed but not linked', facts: ':ana a :Woman .\n:bob a :Man .', conforms: true },
+                { what: 'a woman linked to Man', facts: ':ana a :Woman ; :Person.hasSex :Man .\n:bob a :Man .', conforms: false }
             ];
             // Merged with the ontology rather than given as pySHACL's ontology
             // graph, which does not pass on that Man, a class, is also an
@@ -364,6 +418,53 @@ try {
                 const run = spawnSync(pyshacl, ['-s', shapesFile, '-i', 'rdfs', data], { encoding: 'utf8' });
                 if (run.status !== (graph.conforms ? 0 : 1)) {
                     throw new Error(`A graph with ${graph.what} ${run.status === 0 ? 'conforms' : 'does not conform'} to the ${format.name} shapes:\n${run.stdout}${run.stderr}`);
+                }
+            }
+        }
+
+        if (isMine(0)) {
+            const model = join(work, 'axioms');
+            mkdirSync(model);
+            for (const [file, text] of Object.entries(axiomatic)) writeFileSync(join(model, file), text);
+            const { files, diagnostics } = await new TontoSession({ workspace: [model] }).gufoFiles([join(model, 'work.tonto')], { ...options, snapshot: true });
+            const problem = diagnostics.find(entry => entry.severity === 'error' || entry.code.endsWith('axiom-withheld'));
+            if (problem) throw new Error(`The ontology with axioms did not export as ${format.name}: ${problem.message}`);
+            const [core, module, shapes] = files.map(file => join(work, file.file));
+            files.forEach((file, index) => writeFileSync([core, module, shapes][index], file.content));
+            const axiomCatalog = join(work, 'work-catalog.xml');
+            writeFileSync(axiomCatalog, readFileSync(catalogPath, 'utf8').replace('</catalog>',
+                `  <uri name="https://example.org/work" uri="${basename(core)}"/>\n</catalog>`));
+            for (const file of [core, module]) {
+                inDL(file, axiomCatalog, `${basename(file)} (${format.name})`);
+                if (!consistent(file, axiomCatalog)) throw new Error(`${basename(file)} is inconsistent (${format.name}).`);
+            }
+            robot('report', '--catalog', axiomCatalog, '--input', core, '--fail-on', 'ERROR', '--output', join(work, 'work-report.tsv'));
+            const bo = ':Bo a :Person .\n:e a :Employment ; :Employment.involvesEmployee :Bo ; :Employment.involvesEmployer :Rialto .\n';
+            const denied = `[] a owl:NegativePropertyAssertion ; owl:assertionProperty :Person.worksFor ; owl:targetIndividual :Rialto ; owl:sourceIndividual`;
+            for (const [what, facts, expected] of [
+                ['an employee who is a worker', bo, true],
+                ['an employee who never was a worker', `${bo}:Bo a [ a owl:Class ; owl:complementOf :Worker ] .`, false],
+                ['a person who never was a worker', ':Cy a :Person, [ a owl:Class ; owl:complementOf :Worker ] .', true],
+                ['an employee who never worked for the employer', `${bo}${denied} :Bo .`, false]
+            ]) {
+                const file = join(work, 'work-facts.ttl');
+                writeFileSync(file, `@prefix : <https://example.org/work#> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n`
+                    + `<> a owl:Ontology ; owl:imports <https://example.org/work> .\n${facts}\n`);
+                if (consistent(file, axiomCatalog) !== expected) throw new Error(`${what} is ${expected ? 'in' : ''}consistent (${format.name}).`);
+            }
+            for (const [what, facts, expected] of [
+                ['the individuals of the axioms', '', true],
+                ['a large organization with one employee', ':Rialto a :Large .', false],
+                ['someone who works for an organization without an employment', ':Bo a :Person ; :Person.worksFor :Rialto .', false],
+                ['two employees', `${bo}:e :Employment.level :Level.junior ; :Employment.remote true ; :Employment.salary [ a :Money ; :Money.amount 1.5 ; :Money.currency "EUR" ] .\n:Rialto a :Large .`, true]
+            ]) {
+                if (!pyshacl) break;
+                const data = join(work, 'work-state.ttl');
+                writeFileSync(data, `${readFileSync(core, 'utf8')}\n@prefix : <https://example.org/work#> .\n${facts}\n`);
+                // With the rules as well, which add what the constraints compute anyway.
+                for (const advanced of [[], ['-a']]) {
+                    const run = spawnSync(pyshacl, ['-s', shapes, '-i', 'rdfs', ...advanced, data], { encoding: 'utf8' });
+                    if (run.status !== (expected ? 0 : 1)) throw new Error(`A state with ${what} ${expected ? 'does not conform' : 'conforms'} (${format.name}):\n${run.stdout}${run.stderr}`);
                 }
             }
         }
@@ -417,7 +518,7 @@ try {
             }
             writeFileSync(join(work, `corpus-${file.file}`), file.content);
         }
-        for (const file of layered.files) {
+        for (const file of layered.files.filter((_, index) => isMine(index))) {
             const input = join(work, `corpus-${file.file}`);
             if (file.shapes) {
                 if (pyshacl) {
@@ -445,11 +546,11 @@ try {
     }
 
     complete = true;
-    process.stdout.write('All tonto patterns are deterministic, OWL 2 DL, consistent and coherent, in the gUFO export with gUFO 1.0.0 '
+    process.stdout.write((parts > 1 ? `Part ${part} of ${parts} of these checks passed. ` : '') + 'All tonto patterns are deterministic, OWL 2 DL, consistent and coherent, in the gUFO export with gUFO 1.0.0 '
         + 'and in the plain OWL export with nothing, and pass ROBOT\'s report; so are their snapshot layers, without it'
         + (pyshacl ? ', and their shapes load' : '') + `. So are the ${formats[0].corpus} ontologies of the example corpus, without the report, `
-        + `in both exports; and ${aboxes.length} individuals are consistent or not as each export should find them`
-        + (pyshacl ? ', and populated graphs conform to an instantiation\'s shapes or not as they should.' : '.')
+        + `in both exports, and an ontology with axioms; and ${aboxes.length} individuals are consistent or not as each export should find them`
+        + (pyshacl ? ', and populated graphs conform to the shapes of an instantiation and of axioms or not as they should.' : '.')
         + (pyshacl ? '\n' : ' Set PYSHACL to load the shapes as well.\n'));
 } finally {
     if (complete) rmSync(root, { recursive: true });

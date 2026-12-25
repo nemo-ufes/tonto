@@ -113,8 +113,10 @@ describe.each(['gufo', 'plain-owl'] as const)('property categories and snapshot 
         expect(lifetime).toContain('examinations:Examination.hasFormat a owl:ObjectProperty, owl:FunctionalProperty');
         expect(lifetime).toContain('examinations:Examination.hasApprovedFormat a owl:ObjectProperty ;');
         expect(lifetime).not.toContain('owl:onProperty examinations:Examination.hasApprovedFormat');
+        // Counted among the formats that the examination instantiates, whether or not it is linked to them.
         const shapes = flat(result.files.find(file => file.shapes)!.content);
-        expect(shapes).toMatch(/sh:path examinations:Examination\.hasApprovedFormat ; [^\]]*sh:maxCount 1/);
+        expect(shapes).toContain('sh:message "Examination.approvedFormat [0..1]: {$this} has another number of them."');
+        expect(shapes).not.toMatch(/sh:path examinations:Examination\.hasApprovedFormat/);
     });
 
     test('an inverse and its subproperties count in both directions', async () => {
@@ -1101,7 +1103,10 @@ describe('the gUFO mapping', () => {
                     @mediation [0..*] -- [1] (const) Employer
                 }
                 @material relation Employee [0..*] -- worksFor -- [0..1] Employer derivedFrom Employment`);
-            expect(shapes).toContain('[ sh:path w:Employee.worksFor ; sh:name "worksFor" ; sh:maxCount 1 ; sh:class w:Employer ]');
+            // The relator founds the pairs, so they are counted through it and not as a graph states them.
+            expect(shapes).toContain('sh:message "worksFor [0..1]: {$this} has another number of them."');
+            expect(shapes).toContain('sh:message "worksFor: {$this} is stated to have {?value}, and nothing that founds it is there."');
+            expect(shapes).not.toContain('[ sh:path w:Employee.worksFor');
         });
     });
 

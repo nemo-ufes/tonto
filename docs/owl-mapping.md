@@ -62,7 +62,10 @@ Everything the gUFO mapping says that does not mention gUFO:
 - `(instanceOf H)`, a categorizer's specifics and a Cardelli powertype's
   instances as `rdf:type` (mapping §6 and §7);
 - documentation and the ontology header (mapping §11);
-- the snapshot layer and its shapes (mapping §18).
+- the snapshot layer and its shapes (mapping §18);
+- individuals, and the axioms that the ontology and the shapes state (mapping
+  §19), except that a closed list of specifics only shows in the shapes, since
+  `gufo:partitions` is all that the ontology would say of it.
 
 ## 3. What is left out
 

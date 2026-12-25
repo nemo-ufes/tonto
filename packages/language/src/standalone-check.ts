@@ -9,6 +9,7 @@ import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
 import { StateError, type StateDiagnostic } from './state/syntax.js';
+import type { Theory } from './state/theory.js';
 import { translate, type TranslationName } from './translations.js';
 
 export interface StandaloneFinding extends StateDiagnostic {
@@ -103,6 +104,22 @@ export async function translateStandalone(shared: LangiumSharedServices, format:
     } catch (error) {
         if (!(error instanceof StateError)) throw error;
         return { findings: [error.diagnostic].map(located('error')) };
+    }
+}
+
+/** The axioms of an ontology whose documents have been built. */
+export async function theoryOf(shared: LangiumSharedServices, root: LangiumDocument, axioms: readonly AxiomDocument[]): Promise<{ theory?: Theory; findings: StandaloneFinding[] }> {
+    const ontology = root.uri.toString(), text = root.textDocument.getText(), texts = new Map([[ontology, text], ...axioms.map(({ source, text }) => [source, text] as const)]);
+    const located = (d: StateDiagnostic): StandaloneFinding => {
+        const source = d.source === 'ontology' ? ontology : d.source;
+        return { ...d, source, severity: 'error', ...endOf(d, texts.get(source)) };
+    };
+    try {
+        const { found, theory } = await resolveAxioms({ ontology: text, ontologyPath: root.uri.fsPath, axioms: [...axioms] }, linkedVocabulary(publicationWorkspace(shared), root));
+        return { theory, findings: found.diagnostics.map(located) };
+    } catch (error) {
+        if (!(error instanceof StateError)) throw error;
+        return { findings: [located(error.diagnostic)] };
     }
 }
 

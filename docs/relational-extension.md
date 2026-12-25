@@ -4428,6 +4428,9 @@ verifier is part of the initial implementation (§13).
 
 ### 9.7 What the gUFO export writes
 
+The preview implements this section, and the [mapping](gufo-mapping.md#19-axioms)
+describes the result.
+
 The gUFO mapping distinguishes the ontology's
 [“at some time” reading](gufo-mapping.md#3-the-reading-of-time) from
 the [snapshot layer](gufo-mapping.md#18-the-snapshot-layer) used to

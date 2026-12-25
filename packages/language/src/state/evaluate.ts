@@ -620,7 +620,9 @@ class Evaluator implements Evaluated {
         // A query or an expectation that is read before any definition is evaluated can ask about members of a type that only a definition gives.
         if (this.staticOnly && /^(query|state)/.test(at.source)) receiver.former = new Set([...current, ...this.reachable({ ...values('entity', []), alternatives: [receiver] }, 'types')
             .flatMap(([type]) => [...this.schema.lineage.get(type)!])]);
-        return { ...values('entity', [name], [receiver], true), path: name, named: true };
+        // Whoever tests a type for a value usually means its instances.
+        const given = this.schema.classes.has(name) ? `it names the type itself, and its instances are ${name}.instances` : 'it names an individual';
+        return { ...values('entity', [name], [receiver], true), path: name, named: true, given };
     }
 
     private scope({ self, sites, helpers, bindings = new Map() }: Omit<Context, 'bindings'> & { bindings?: Bindings }): Scope {

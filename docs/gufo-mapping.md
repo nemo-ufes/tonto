@@ -63,6 +63,7 @@ readable local IRIs; alignment continues to use canonical gUFO properties and
 16. [Implementation and verification](#16-implementation-and-verification)
 17. [gUFO shapes](#17-gufo-shapes)
 18. [The snapshot layer](#18-the-snapshot-layer)
+19. [Axioms](#19-axioms)
 
 ---
 
@@ -582,8 +583,11 @@ meet:
   association and an upper bound of one on another establish a partition.
   Emit only the strongest supported predicate for the pair. A declaration
   in an importing ontology cannot strengthen the published import.
-  The [proposed enumeration invariant](instances-extension.md#36-closing-a-higher-order-extension)
-  could also close a disjoint complete list. Its syntax is still pending.
+  An invariant of the ontology's [axioms](#19-axioms) that equates the
+  categorizer's instances with the specifics of a disjoint complete set,
+  `invariant: Style.instances = {Firm, Agency}`, [closes the
+  list](instances-extension.md#36-closing-a-higher-order-extension) and
+  establishes a partition too.
 - Emit each triple once. A Cardelli powertype already implies `B a H`; an
   extra `(instanceOf H)` on `B` is the same axiom.
 - **Relations and attributes that reach a type** where gUFO expects an
@@ -830,6 +834,10 @@ without taking anything away, and otherwise withheld with
   dependence that is itself under the property, which OWL 2 DL's regularity
   condition forbids.
 
+A predicate that the ontology's axioms give the relation, `worksFor(p, o) iff
+...`, takes the place of the derivation. The chain is then the one that the
+predicate states, if it states one (section 19.2).
+
 `@change` is still a property of the model: domain, range and multiplicities
 are written, the minted verb is still `changedIn`, and there is no gUFO
 alignment (`gufo-no-counterpart`).
@@ -1042,7 +1050,7 @@ property expression `PE` -- `P` for a target end or an attribute,
     [default for two intrinsically immutable individuals](temporal-integration.md#ordinary-associations-between-intrinsically-immutable-individuals)
     when both endpoint types admit only those natures and partner
     membership is rigid. A concert's current reviewer can change.
-    The structural exporter does not read separate relational axioms.
+    A definition in the ontology's axioms changes no flag, and so no bound.
   - *Owner membership never lapses* for a lifetime-wide classifier
     (section 6) or a `historicalRole`/`historicalRoleMixin`. Under a reversible
     `role`, `phase`, anti-rigid mixin or semi-rigid `mixin`, `const` means
@@ -1320,6 +1328,8 @@ under `--json`, so tools that read one read the other.
 | `gufo-datatype-specialization-not-expressible` | information | a specialization among literal datatypes or to a built-in datatype is omitted (section 5.3) |
 | `gufo-derivation-chain-withheld` | information | a material relation's derivation is not written as a property chain, and why (section 9.2) |
 | `gufo-snapshot-bound-withheld` | information | the snapshot layer omits an upper bound on a property a chain implies (section 18) |
+| `gufo-axiom-only-in-shapes` | information | once, at each ontology's header: which definitions and how many invariants the ontology leaves to the shapes (section 19.2) |
+| `gufo-axiom-withheld` | warning | part of an axiom is in neither the ontology nor the shapes, and why (section 19) |
 | `gufo-reverse-data-end-not-expressible` | information | the inverse/source end of a data-property relation is omitted (sections 9.1, 10) |
 | `gufo-no-counterpart` | information | something gUFO and OWL cannot say: `@change`, `historical`, the distinction among event-parthood stereotypes, `isPowerType` beyond the model's own classes, `ordered`, `derived`, `redefines`, `disjoint`/`complete` over relations, anti-rigidity over processes, documentation on a generalization set, a relation whose source is a literal -- for an `@instantiation`, both its property and what it says of the two types (section 7) |
 
@@ -1873,23 +1883,184 @@ separate shapes graphs; no aggregate graph is invented.
 | a `complete` set | `sh:or`: at least one |
 | a `disjoint` set | `sh:xone` over the specifics and "none of them": at most one |
 | a role founded by relations none of which is mandatory (section 10.1) | `sh:or` over them, each with `sh:minCount 1` |
-| an `@instantiation` | its property's counts in both directions, as for any relation (section 7): a graph that types Ana `Woman` but does not link her to `Woman` fails the minimum, though the class hierarchy entails she is a `Person` |
+| an `@instantiation` | its property says the same as `rdf:type`, so a type stated either way counts, in both directions. A graph that types Ana `Woman` satisfies `[1]` toward `PersonBySex`, whether or not it links her to `Woman` (section 7) |
+| a material relation with a relator or mode behind it (section 9.2) | that something founds each pair that a graph states, and the relation's bounds over the pairs that are founded |
+| `subsets`, `redefines` and the limits of parthood | that the values are among those of the general end, are all of them where it is redefined, and that nothing is a part of itself |
 
 A shape that checks a set or a founding says so in `sh:message`; a count or a
 value is reported in the processor's own words, with `sh:name` naming the
 property. Checking a subclass needs the class hierarchy: validate a graph
 together with the ontologies, or with RDFS inference -- `pyshacl -s
-sales.shapes.ttl -e sales.ttl -i rdfs data.ttl`.
+sales.shapes.ttl -e sales.ttl -i rdfs data.ttl`. What takes more than a count
+is a SPARQL constraint, which is part of [SHACL
+itself](https://www.w3.org/TR/shacl/#sparql-constraints) and which every
+processor of SHACL-SPARQL runs.
 
 With the worked example of section 13, a graph in which Ana has two names,
 Bob no phase, a car five wheels, a wheel two cars, and a customer no purchase
 is reported on each, and nowhere else.
 
 What the shapes leave to the ontologies: the disjointness of ultimate
-sortals, which a reasoner reports, and a material relation's derivation.
+sortals and of natures, which a reasoner reports.
 
 The conformance run exports every pattern with the layer as well: the module,
 with what it imports, is OWL 2 DL, consistent, and leaves no class
 unsatisfiable, and each shapes graph loads in pySHACL (when `PYSHACL` names
 it). ROBOT's report is run on the ontologies and not on the modules, which
 mention terms whose labels the ontologies hold.
+
+## 19. Axioms
+
+What declarations cannot say is in the ontology's [axioms](relational-extension.md):
+when a person is a worker, which pairs a relation has, which combinations are
+impossible. Every export of this mapping reads the `.axioms` files that
+[`tonto.json` lists](relational-extension.md#252-documents-of-axioms) for the
+ontology, and the plain OWL export writes the same without gUFO. With an
+error in them nothing is written, as with an error in the model. An ontology
+for which none are listed comes out as before.
+
+Each axiom is exported with the ontology that it belongs to, as every
+declaration is (section 4). The axioms of an imported ontology are in the
+files of that ontology, and are only used here to read what this one says.
+
+The examples below are about this ontology and its axioms.
+
+```tonto
+ontology work
+kind Person
+kind Organization
+role Worker specializes Person
+role Employee specializes Person
+relator Employment {
+    fullTime: boolean
+    @mediation (employments) [*] -- [1] (const employee) Person
+    @mediation (employments) [*] -- [1] (const employer) Organization
+}
+relation Person [*] -- worksFor -- [*] (employers) Organization
+```
+
+```text
+axioms rules of work
+Worker iff some employments
+Employee iff some e in employments | e.fullTime
+worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o
+context Person { invariant twoJobs: #employments <= 2 }
+individual Ana instanceOf Person
+```
+
+### 19.1 Individuals
+
+An individual that the axioms declare is in every state, so what they say of
+it holds at some time. It is an `owl:NamedIndividual` in the ontology's
+namespace, with its name as label, its types, and its links and values:
+
+```turtle
+work:Ana a owl:NamedIndividual, work:Person ;
+    rdfs:label "Ana" ;
+    rdfs:isDefinedBy <https://example.org/work> .
+```
+
+A structured value is a node of its datatype's class, without a name. A
+`datetime` marked `@begin` or `@end` has to give its zone, since its property
+takes an `xsd:dateTimeStamp` (section 8.3). One without is left out with
+`gufo-axiom-withheld`. An `xsd:date` is outside OWL 2's datatype map, so an
+ontology whose individuals have dates is outside the DL profile in that one
+respect. gUFO has the same property with the same range, and HermiT accepts both.
+
+### 19.2 What the ontology states
+
+The ontology is about facts gathered over time (section 3), so it states an
+axiom only if those facts show what the axiom says of one instant.
+
+| The axioms say | The ontology states |
+|---|---|
+| a class is defined by the existence of something along a path, or along one of several | `owl:equivalentClass`, the class's supertypes and an `owl:someValuesFrom` for each step |
+| a relation is defined as a path of several steps, or as several such paths | an `owl:propertyChainAxiom` for each. It says that the path implies the relation, and not the reverse |
+| a relation is defined as another relation, or as the reverse of one | `rdfs:subPropertyOf`, from the other |
+| a categorizer has no instance beyond the listed specifics of a disjoint complete set | `gufo:partitions` (section 7) |
+
+```turtle
+work:Worker a owl:Class ;
+    rdfs:subClassOf work:Person ;
+    owl:equivalentClass [ a owl:Class ;
+        owl:intersectionOf ( work:Person [ a owl:Restriction ;
+            owl:onProperty [ owl:inverseOf work:Employment.mediatesPerson ] ;
+            owl:someValuesFrom work:Employment ] ) ] .
+
+work:Person.worksFor owl:propertyChainAxiom
+    ( [ owl:inverseOf work:Employment.mediatesPerson ] work:Employment.mediatesOrganization ) .
+```
+
+Along a path, all the links have to have held at one time. They have if each
+step after the first starts from something whose link stays the same for as long as it
+exists, as an employment's employer does. `some homes.insurers` does not
+qualify: a person can have moved out before the house was insured. Nor does
+the definition of `Employee`: whoever worked part time and later full time in
+one employment has both values in the accumulated graph. Negation, counts, conjunctions
+and comparisons of values are not written for the same reason. The chain is also subject to the
+conditions of section 9.2, and `gufo-derivation-chain-withheld` says when it
+is left out.
+
+`gufo-axiom-only-in-shapes` lists, once for each ontology, the definitions
+that the ontology does not state and how many invariants there are. Nothing
+is lost: the shapes have all of them.
+
+A definition replaces what the declaration derives the class or the relation
+from. A `historicalRole` with a `derivedFrom` and a definition has the
+definition's equivalence, and is a subclass of what the clause gives.
+
+### 19.3 What the shapes check
+
+With `--snapshot`, the shapes check a state against every axiom, with one
+SPARQL constraint for each thing that can be wrong. They are in a shape of
+their own for each class, such as `work-shapes:Person_axioms`. What is about
+no class in particular, such as an invariant outside a context, is in
+`work-shapes:axioms`, whose target is the ontology itself. For it to be
+checked, validate the data together with the ontology.
+
+| The axioms say | The shapes report |
+|---|---|
+| a class is defined | an instance that a graph states and the definition does not give |
+| a relation, an attribute or an end is defined | a pair or a value that a graph states and the definition does not give |
+| an invariant | each instance of its context for which it does not hold |
+| any of these, about something that a multiplicity or a generalization set constrains | a wrong number of pairs, and a wrong number of specifics, counting what the definitions give |
+
+A constraint computes what the definitions give wherever it needs it, by
+having their conditions in its query. It never takes a statement
+in the graph as evidence for itself, and a processor needs to apply no rule
+first. This finds whoever is called a worker without an employment:
+
+```sparql
+SELECT DISTINCT $this
+WHERE {
+  $this rdf:type/rdfs:subClassOf* work:Worker .
+  FILTER(NOT EXISTS { ?employments work:Employment.mediatesPerson $this . })
+}
+```
+
+Numbers are compared and counted by value, so `1`, `1.0` and `01` are one
+number. Structured values are the same when their attributes are. A value
+that is missing makes what is said of it false, as in the evaluation of a
+state, and does not remove an answer.
+
+The shapes graph also has a `sh:rule` for each definition, a SPARQL
+`CONSTRUCT` that adds what it gives to the graph. They are for whoever wants
+the derived facts, and need a processor with [SHACL's advanced
+features](https://www.w3.org/TR/shacl-af/#rules), such as `pyshacl -a`. The
+constraints find the same with and without them.
+
+`gufo-axiom-withheld` warns, at the axiom, of what cannot be put in a query:
+a definition that builds a new structured value, since a query selects among
+the values that there are, and a step repeated (`parent+`) through a relation
+whose definition is more than a path. `tonto evaluate` has neither limit.
+
+### 19.4 Verification
+
+- `test/state-shapes.test.ts` writes states as graphs and compares what
+  pySHACL reports, and what the rules add, with the evaluation of the same
+  states, when pySHACL is installed (`PYSHACL`, or `pyshacl` on the path).
+- `test/axioms-in-gufo.test.ts` has the ontologies' axioms, with pairs of
+  definitions of which one can be stated and the other cannot.
+- The conformance run exports an ontology with axioms both ways. It checks the
+  OWL 2 DL profile, consistency, what a reasoner infers from an employment,
+  and graphs that the shapes should and should not accept.

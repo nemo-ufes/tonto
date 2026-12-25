@@ -258,8 +258,10 @@ describe('instantiation, in both exports', () => {
             const snapshot = result.files.find(file => file.snapshot && !file.shapes)!.content;
             expect(snapshot, name).not.toContain('Person.hasSex');
             const shapes = facts(result.files.find(file => file.shapes)!.content).join('\n');
-            expect(shapes, name).toContain('sh:maxCount 1 ; sh:minCount 1 ; sh:name "hasSex" ; sh:path p:Person.hasSex');
-            expect(shapes, name).toContain('sh:minCount 1 ; sh:name "hasSex" ; sh:path [ sh:inversePath p:Person.hasSex ]');
+            // An instance of Woman has that sex whether or not a graph links it to Woman.
+            expect(shapes, name).toContain('CONSTRUCT { $this p:Person.hasSex ?personbysex . }');
+            expect(shapes, name).toContain('sh:message "hasSex [1]: {$this} has another number of them."');
+            expect(shapes, name).toContain('sh:message "hasSex [1..*]: {$this} has another number of them."');
             expect(codes(result), name).not.toContain(name === 'gUFO' ? 'gufo-no-counterpart' : 'owl-no-counterpart');
         }
     });

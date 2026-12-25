@@ -22,7 +22,7 @@ export class Population {
     // its sequence, including positions occupied by equal values.
     readonly sequences = new Map<Slot, Map<string, readonly string[]>>();
     /** What the facts say, before anything is concluded from it: for a translation, which draws its own conclusions. */
-    readonly given: { memberships: { entity: string; type: string; automatic: boolean }[]; links: { slot: Slot; subject: string; values: readonly string[]; exact: boolean }[] } = { memberships: [], links: [] };
+    readonly given: { memberships: { at: Location; entity: string; type: string; automatic: boolean }[]; links: { at: Location; slot: Slot; subject: string; values: readonly string[]; exact: boolean }[] } = { memberships: [], links: [] };
     private readonly memberships: { at: Location; entity: string; type: string; endpoint?: string }[] = [];
     private readonly claims: Claim[] = [];
     // What makes an entity an instance of an ordinary type. A link at an end
@@ -136,7 +136,7 @@ export class Population {
     }
 
     private include(at: Location, entity: string, type: string, endpoint?: string): void {
-        if (!endpoint) this.given.memberships.push({ entity, type, automatic: !!this.identity.automatic.get(entity)?.has(type) });
+        if (!endpoint) this.given.memberships.push({ at, entity, type, automatic: !!this.identity.automatic.get(entity)?.has(type) });
         for (const parent of this.schema.lineage.get(type)!) {
             if (!this.schema.acceptsLevel(parent, this.schema.classes.has(entity))) {
                 fail(at, 'invalid-ultimate-sortal', `${entity} cannot instantiate ${parent} at this level.`);
@@ -176,7 +176,7 @@ export class Population {
         if (isEntity) this.schema.entity(terms[0] ?? at, subject);
         const stereotype = slot.relation?.stereotype;
         const computed = slot.defined;
-        this.given.links.push({ slot, subject, values, exact });
+        this.given.links.push({ at, slot, subject, values, exact });
         for (const [i, value] of values.entries()) {
             if (slot.relation) {
                 if (slot.kind === 'entity') this.schema.entity(terms[i + 1] ?? at, value);

@@ -714,7 +714,7 @@
                         },
                         "snapshot": {
                             "type": "boolean",
-                            "description": "Also write the snapshot layer and its SHACL shapes."
+                            "description": "Also write the snapshot layer and its SHACL shapes, which check a graph against the axioms as well."
                         },
                         "directSpecializations": {
                             "type": "boolean",
@@ -769,7 +769,7 @@
                         },
                         "snapshot": {
                             "type": "boolean",
-                            "description": "Also write the snapshot layer and its SHACL shapes."
+                            "description": "Also write the snapshot layer and its SHACL shapes, which check a graph against the axioms as well."
                         },
                         "publication": {
                             "type": "boolean",

@@ -821,7 +821,7 @@ function exportTool(alignment: ExportAlignment): ToolDefinition {
                 write: { type: 'boolean', description: 'Write beside each ontology file. Needs paths.' },
                 outDir: { type: 'string', description: 'A workspace directory to write into instead. Needs paths.' },
                 namespaceIri: { type: 'string', description: 'Exact namespace, ending in # or /, for the one ontology whose header has none.' },
-                snapshot: { type: 'boolean', description: 'Also write the snapshot layer and its SHACL shapes.' },
+                snapshot: { type: 'boolean', description: 'Also write the snapshot layer and its SHACL shapes, which check a graph against the axioms as well.' },
                 ...gufo ? { directSpecializations: { type: 'boolean', description: 'Also write the direct rdfs:subClassOf triples gufoshapes reads.' } } : {},
                 publication: PUBLICATION,
                 locations: LOCATIONS

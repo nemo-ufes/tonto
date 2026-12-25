@@ -184,9 +184,9 @@ even without an association.
 **Consequence.** Preserve covering, disjointness and membership of the
 listed types independently. Combine bounds on the same instantiation
 relation. The default `[1]` applies only to an existing association.
-Recognition of explicit enumeration invariants awaits the relational
-extension. A single state's population cannot justify the stronger
-predicate.
+The gUFO export recognizes an [enumeration invariant](../gufo-mapping.md#19-axioms)
+among the ontology's axioms. A single state's population cannot justify
+the stronger predicate.
 
 [gUFO mapping](../gufo-mapping.md#6-specialization-and-generalization-sets) · [Bicycle experiment](../solver-studies.md#what-the-gufo-export-asserts)
 

@@ -1,4 +1,4 @@
-import { AstUtils } from 'langium';
+import { AstUtils, URI } from 'langium';
 import type { AstNode } from 'langium';
 import type {
     Attribute, Cardinality, ClassDeclaration, Classifier, Datatype, Enumeration,
@@ -26,6 +26,14 @@ import { packageLabel } from './validation/package-checks.js';
 import type { OntologyUnit } from './publication/workspace.js';
 import { isRigid, isUltimateSortal } from './validation/stereotype-model.js';
 import { isSituationParthood, ordinaryEndRestriction, settlingEventSide } from './validation/relation-nature-checks.js';
+import type { Kind } from './state/expressions.js';
+import { descriptionsOf, pathsBetween, type Description } from './state/accumulated.js';
+import { and } from './state/logic.js';
+import type { Schema, Slot } from './state/schema.js';
+import { Sparql, type GraphQuery, type GraphTerms } from './state/sparql.js';
+import { contentOf, Untranslatable } from './state/symbols.js';
+import type { Location } from './state/syntax.js';
+import { nameOf, type Axiom, type Rule, type Theory } from './state/theory.js';
 
 const GUFO = 'http://purl.org/nemo/gufo#';
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
@@ -84,6 +92,8 @@ export interface GufoOptions {
      * hosts' plain OWL commands, not chosen per call by readers of either.
      */
     alignment?: ExportAlignment;
+    /** The axioms of each ontology, for the shapes to check with (section 19). */
+    theories?: ReadonlyMap<OntologyUnit, Theory>;
 }
 
 export type ExportAlignment = 'gufo' | 'plain-owl';
@@ -101,7 +111,7 @@ export const EXPORT_CONDITIONS = [
     'no-counterpart', 'datatype-specialization-not-expressible', 'property-specialization-not-expressible',
     'disjointness-not-expressible',
     'alignment-dropped', 'reverse-data-end-not-expressible', 'derivation-chain-withheld',
-    'snapshot-bound-withheld', 'upper-bound-not-expressible', 'no-ufo-semantics'
+    'snapshot-bound-withheld', 'upper-bound-not-expressible', 'no-ufo-semantics', 'axiom-withheld', 'axiom-only-in-shapes'
 ] as const;
 
 export type ExportCondition = typeof EXPORT_CONDITIONS[number];
@@ -562,6 +572,8 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
         categorizations: new Map(),
         ontology: `<${groups[0]!.ontology}>`,
         groups,
+        prefixes,
+        settled: new Set(),
         enter: pkg => {
             const group = groupOf(pkg);
             context.group = group;
@@ -586,7 +598,8 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
             }
             const shapes = `<${shapesIri(group)}>`;
             group.shapes.add(shapes, 'rdf:type', 'owl:Ontology');
-            for (const [predicate, object] of layerHeader(group, headers[index]!, options, 'shapes', SHAPES_COMMENT)) {
+            const comment = group.unit && options.theories?.get(group.unit)?.rules.length ? `${SHAPES_COMMENT} ${RULES_COMMENT}` : SHAPES_COMMENT;
+            for (const [predicate, object] of layerHeader(group, headers[index]!, options, 'shapes', comment)) {
                 group.shapes.add(shapes, predicate, object);
             }
         }
@@ -607,6 +620,7 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     emitHistoricalDerivations(context);
     emitParticipationUpward(context);
     emitInstantiation(context);
+    recordClosedSets(context);
     if (context.gufo) emitCategorizations(context);
     emitUltimateDisjointness(context);
     emitPartitionDisjointness(context);
@@ -619,6 +633,9 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     // Last, since whether a chain may be written depends on every other
     // axiom about the property (section 9.2).
     emitDerivationChains(context);
+    emitDefinitions(context);
+    for (const [unit, theory] of options.theories ?? []) emitIndividuals(context, unit, theory);
+    noteOnlyInShapes(context);
     if (options.snapshot) {
         emitSnapshotBounds(context);
         emitShapes(context);
@@ -778,6 +795,9 @@ function shapesIri(group: OntologyGroup): string {
 const SHAPES_COMMENT = 'SHACL shapes for a graph of current state: every multiplicity, the class or datatype at each end, '
     + 'which specifics of a generalization set an instance may be in, and what founds each role -- as they hold at any one '
     + 'instant. Validate a graph together with the ontologies, or with RDFS inference, so that subclasses are seen.';
+
+const RULES_COMMENT = 'What a definition determines is computed where a constraint needs it, so what a graph states of it is only checked. '
+    + 'The rules, which need the advanced features of SHACL, add it to the graph.';
 
 const SNAPSHOT_COMMENT = 'The snapshot layer: what holds of the world at any one instant, and not over a whole history '
     + '-- the upper bounds and the disjointness the ontology it imports leaves out. For a graph of current state, '
@@ -1051,6 +1071,9 @@ interface EmitContext {
     /** The ontology being written, as a Turtle term: what a minted term is defined by. */
     ontology: string;
     groups: readonly OntologyGroup[];
+    prefixes: readonly PrefixPlan[];
+    /** What has its definition in the ontology itself, and not only in the shapes. */
+    settled: Set<AstNode>;
     /**
      * Directs what follows into the ontology of the package a declaration
      * belongs to, which is where its axioms are published (section 4).
@@ -1617,7 +1640,7 @@ function emitAttribute(context: EmitContext, owner: Classifier, attribute: Attri
     if (context.options.snapshot) {
         recordShape(context, { owner, path: subject, cardinality: attribute.cardinality,
             values: valuesAt(context, target, !primitive, isBuiltinDatatype(target) && timePoint && target.name === 'datetime'
-                ? ['xsd:dateTimeStamp'] : undefined), name: attribute.name });
+                ? ['xsd:dateTimeStamp'] : undefined), name: attribute.name, member: attribute });
     }
     emitRestriction(context, owner, target, subject, !primitive, attribute.cardinality,
         isEffectivelyImmutableAttribute(attribute), attribute);
@@ -1829,13 +1852,15 @@ function emitHistoricalDerivations(context: EmitContext): void {
         }
         if (!writable) continue;
         context.enter(classifier.$container);
+        // With a definition of its own, what founds the role is necessary for it and no longer enough.
+        const isDefined = predicateOf(context, classifier) !== undefined;
         const condition = conditions.length === 1
             ? conditions[0]!
             : blank(['rdf:type', 'owl:Class'], ['owl:unionOf', collection(conditions)]);
         const supertypes = getDirectGeneralizations(classifier)
             .filter((general): general is ClassDeclaration => isClassDeclaration(general))
             .map(general => context.termOfClassifier(general));
-        context.graph.add(context.termOfClassifier(classifier), 'owl:equivalentClass', supertypes.length === 0
+        context.graph.add(context.termOfClassifier(classifier), isDefined ? 'rdfs:subClassOf' : 'owl:equivalentClass', supertypes.length === 0 || isDefined
             ? condition
             : blank(['rdf:type', 'owl:Class'], ['owl:intersectionOf', collection([...supertypes, condition])]));
         if (context.options.snapshot) {
@@ -1998,9 +2023,31 @@ function emitDerivationChains(context: EmitContext): void {
                 : 'The derivation of this relation is not exported: a property chain states one ground, and this relation names several.');
         }
     }
-    const derived = context.relations.filter(relation => relation.stereotype === 'material' && relation.derivedFrom.length === 1);
-    if (derived.length === 0) return;
+    const derived = context.relations.filter(relation => relation.stereotype === 'material' && relation.derivedFrom.length === 1 && !predicateOf(context, relation));
+    const defined = definedPaths(context);
+    if (derived.length === 0 && defined.length === 0) return;
     const { counted, upward } = propertyHierarchy(context);
+    /** Why a chain may not imply a property, though it is true of it. */
+    const forbidden = (property: string, links: readonly Term[]): string | undefined => {
+        const nonSimple = upward(property), restricted = [...nonSimple].find(each => counted.has(each));
+        if (restricted) {
+            return `OWL 2 DL would then forbid the ${restricted === property ? '' : `${restricted} `}cardinality`
+                + ' restriction or functional characteristic the export writes';
+        }
+        if ([...nonSimple].some(each => each.startsWith('gufo:'))) {
+            return context.gufo
+                ? 'the property is under a gUFO property, which OWL 2 DL would then count as non-simple'
+                : 'the gUFO export places the property under a gUFO property, which OWL 2 DL would then count as '
+                    + 'non-simple, and both exports write the same chains';
+        }
+        return links.some(link => upward(namedProperty(link)!).has(property)) ? 'a dependence it runs through is itself under the property' : undefined;
+    };
+    for (const { relation, property, chain } of defined) {
+        context.enter(packageOfRelation(relation));
+        const why = forbidden(property, chain);
+        if (why) note(context, relation, 'derivation-chain-withheld', `The chain that its definition gives is not written: ${why}.`);
+        else context.graph.add(property, 'owl:propertyChainAxiom', collection(chain));
+    }
     for (const relation of derived) {
         const plan = context.relationPlans.get(relation);
         const ground = relation.derivedFrom[0]?.ref;
@@ -2046,26 +2093,121 @@ function emitDerivationChains(context: EmitContext): void {
         }
         const property = context.termForIri(plan.iri);
         const [first, second] = [sourceLink, targetLink].map(each => context.termForIri(context.relationPlans.get(each)!.iri));
-        const nonSimple = upward(property);
-        const restricted = [...nonSimple].find(each => counted.has(each));
-        if (restricted) {
-            withheld(`OWL 2 DL would then forbid the ${restricted === property ? '' : `${restricted} `}cardinality`
-                + ' restriction or functional characteristic the export writes');
-            continue;
-        }
-        if ([...nonSimple].some(each => each.startsWith('gufo:'))) {
-            withheld(context.gufo
-                ? 'the property is under a gUFO property, which OWL 2 DL would then count as non-simple'
-                : 'the gUFO export places the property under a gUFO property, which OWL 2 DL would then count as '
-                    + 'non-simple, and both exports write the same chains');
-            continue;
-        }
-        if (upward(first!).has(property) || upward(second!).has(property)) {
-            withheld('a dependence it runs through is itself under the property');
+        const why = forbidden(property, [first!, second!]);
+        if (why) {
+            withheld(why);
             continue;
         }
         context.enter(packageOfRelation(relation));
         context.graph.add(property, 'owl:propertyChainAxiom', collection([blank(['owl:inverseOf', first!]), second!]));
+    }
+}
+
+/** The definition that an ontology's axioms give a class or a relation, beside what its declaration derives it from. */
+function predicateOf({ options }: EmitContext, declaration: ClassDeclaration | Relation): { theory: Theory; rule: Rule } | undefined {
+    for (const theory of options.theories?.values() ?? []) {
+        const head = isClassDeclaration(declaration) ? [...theory.schema.classes].find(([, type]) => type === declaration)?.[0] : theory.schema.orientations.get(declaration)?.forward;
+        const rule = head && theory.rules.find(each => each.head === head && each.kind === 'definition');
+        if (rule) return { theory, rule };
+    }
+    return undefined;
+}
+
+/** A slot as a property expression, if OWL has one for its direction. */
+function expressionOf(context: EmitContext, schema: Schema, slot: Slot): Term | undefined {
+    if (!slot.relation) return context.termForIri(context.memberIris.get(slot.declarations[0]!)!);
+    const plan = context.relationPlans.get(slot.relation);
+    if (!plan?.writable) return undefined;
+    const property = context.termForIri(plan.iri);
+    if (schema.orientations.get(slot.relation) === slot) return property;
+    return plan.object ? blank(['owl:inverseOf', property]) : undefined;
+}
+
+/**
+ * The relations defined as nothing but a path, for which a chain says that
+ * whatever the path connects is related (relational-extension.md, 9.7). A
+ * path of one step is another relation, which is then below this one.
+ */
+function definedPaths(context: EmitContext): Array<{ relation: Relation; property: string; chain: Term[] }> {
+    const found: Array<{ relation: Relation; property: string; chain: Term[] }> = [];
+    for (const [unit, theory] of context.options.theories ?? []) for (const { head, kind, variables: [x, y], domain, condition, at } of theory.rules) {
+        if (kind !== 'definition' || typeof head === 'string' || !head.relation || theory.schema.unitAt(at) !== unit) continue;
+        const { schema } = theory, plan = context.relationPlans.get(head.relation), paths = pathsBetween(theory, and(domain, condition), x!, y!, true);
+        if (!plan?.writable || !plan.object || !paths) continue;
+        for (const path of paths) {
+            const chain = path.map(({ slots, repeated }) => repeated || slots.length > 1 ? undefined : expressionOf(context, schema, slots[0]!));
+            if (!chain.every((each): each is Term => each !== undefined)) continue;
+            const property = context.termForIri(plan.iri), [only] = chain;
+            context.settled.add(head.relation);
+            if (chain.length > 1) found.push({ relation: head.relation, property, chain });
+            else {
+                context.enter(packageOfRelation(head.relation));
+                context.graph.add(namedProperty(only!)!, 'rdfs:subPropertyOf', typeof only === 'string' ? property : blank(['owl:inverseOf', property]));
+            }
+        }
+    }
+    return found;
+}
+
+/**
+ * The types that the facts gathered over time show an individual to have been
+ * of: `Worker ≡ Person ⊓ ∃employments.Employment` (relational-extension.md, 9.7).
+ */
+function emitDefinitions(context: EmitContext): void {
+    for (const [unit, theory] of context.options.theories ?? []) for (const rule of theory.rules) {
+        const { schema } = theory, { head, kind, at } = rule;
+        if (kind !== 'definition' || typeof head !== 'string' || schema.unitAt(at) !== unit) continue;
+        const classifier = schema.classes.get(head)!, described = descriptionsOf(theory, rule);
+        const conditionsOf = ({ types, links }: Description, known: readonly string[]): Term[] | undefined => {
+            const found: Term[] = types.filter(type => !known.includes(type)).map(type => context.termOfClassifier(schema.declarationOf(type) as Classifier));
+            for (const { slot, to } of links) {
+                const property = expressionOf(context, schema, slot), inner = conditionsOf(to, []);
+                if (!property || !inner) return undefined;
+                const filler = inner.length === 0 ? rangeTerm(context, schema.declarationOf(slot.target))
+                    : inner.length === 1 ? inner[0]! : blank(['rdf:type', 'owl:Class'], ['owl:intersectionOf', collection(inner)]);
+                found.push(blank(['rdf:type', 'owl:Restriction'], ['owl:onProperty', property], ['owl:someValuesFrom', filler]));
+            }
+            return found;
+        };
+        const above = getDirectGeneralizations(classifier).filter(isClassDeclaration), known = above.map(general => schema.vocabulary.key(general));
+        const ways = described?.map(description => conditionsOf(description, known));
+        if (!ways?.every(way => way !== undefined && way.length > 0)) continue;
+        const each = ways.map(way => way!.length === 1 ? way![0]! : blank(['rdf:type', 'owl:Class'], ['owl:intersectionOf', collection(way!)]));
+        const supertypes = above.map(general => context.termOfClassifier(general));
+        const parts = each.length === 1 ? [...supertypes, ...ways[0]!] : [...supertypes, blank(['rdf:type', 'owl:Class'], ['owl:unionOf', collection(each)])];
+        context.enter(classifier.$container);
+        context.settled.add(classifier);
+        context.graph.add(context.termOfClassifier(classifier), 'owl:equivalentClass', parts.length === 1 ? parts[0]!
+            : blank(['rdf:type', 'owl:Class'], ['owl:intersectionOf', collection(parts)]));
+    }
+}
+
+/** An axiom that no type beyond a complete disjoint list instantiates its categorizer (section 7). */
+function recordClosedSets(context: EmitContext): void {
+    for (const [unit, { schema }] of context.options.theories ?? []) for (const { declaration, closed, complete, disjoint, general, categorizer } of schema.groups) {
+        if (!declaration || !closed || !complete || !disjoint || !categorizer) continue;
+        const pkg = ownerOf(declaration) === unit ? declaration.$container : unit.packages[0];
+        if (!pkg) continue;
+        context.enter(pkg);
+        recordCategorization(context, pkg, schema.classes.get(categorizer)!, schema.classes.get(general)!, true, true);
+    }
+}
+
+/** Says once for each ontology which of its axioms hold at one instant only, and where they are checked. */
+function noteOnlyInShapes(context: EmitContext): void {
+    for (const [unit, { schema, rules }] of context.options.theories ?? []) {
+        const header = unit.declaration ?? unit.packages[0], isOwn = (at: Location): boolean => schema.unitAt(at) === unit;
+        const left = rules.filter(({ head, kind, at }) => kind === 'definition' && isOwn(at)
+            && !context.settled.has(typeof head === 'string' ? schema.classes.get(head)! : head.relation ?? head.declarations[0]!))
+            .map(({ head }) => typeof head === 'string' ? head : nameOf(schema, head));
+        const invariants = [...schema.invariants.filter(def => !schema.closes(def)), ...schema.constraints.map(({ source }) => source)].filter(({ at }) => isOwn(at)).length;
+        if (!header || !left.length && !invariants) continue;
+        const heads = left.length > 8 ? [...left.slice(0, 7), `${left.length - 7} others`] : left;
+        const listed = [...left.length ? [`the definition${heads.length > 1 ? 's' : ''} of ${heads.join(', ').replace(/, ([^,]*)$/, ' and $1')}`] : [],
+            ...invariants ? [invariants > 1 ? `${invariants} invariants` : 'one invariant'] : []].join(' or ');
+        context.diagnostics.push(diagnostic(context.alignment, header, 'information', 'axiom-only-in-shapes',
+            `The ontology does not state ${listed}, since OWL has no axiom that says so and is true of facts gathered over time. `
+            + (context.options.snapshot ? 'The shapes check a state for that.' : 'The shapes of the snapshot layer check a state for that.')));
     }
 }
 
@@ -2134,9 +2276,12 @@ function propertyHierarchy(context: EmitContext): {
     return { counted, chained, upward };
 }
 
+/** The far end of a relation, from the side that has the bounds. */
+interface RelationEnd { relation: Relation; side: 'source' | 'target' }
+
 /** What one shape checks: a property's count and values at an owner, or what founds a role. */
 type ShapeRecord =
-    | { kind: 'property'; graph: Graph; owner: Classifier; path: Term; min: number; max: number; values: Blank | undefined; name: string }
+    | { kind: 'property'; graph: Graph; owner: Classifier; path: Term; min: number; max: number; values: Blank | undefined; name: string; member: Attribute | RelationEnd }
     | { kind: 'founding'; graph: Graph; owner: ClassDeclaration; alternatives: Array<{ path: Term; filler: string }> };
 
 /**
@@ -2165,11 +2310,11 @@ function valuesAt(
 }
 
 function recordShape(context: EmitContext, record: {
-    owner: Classifier; path: Term; cardinality: Cardinality | undefined; values: Blank | undefined; name: string;
+    owner: Classifier; path: Term; cardinality: Cardinality | undefined; values: Blank | undefined; name: string; member: Attribute | RelationEnd;
 }): void {
     const bounds = boundsOf(record.cardinality);
     context.shapeRecords.push({ kind: 'property', graph: context.shapes, owner: record.owner, path: record.path,
-        min: bounds.lower, max: bounds.upper, values: record.values, name: record.name });
+        min: bounds.lower, max: bounds.upper, values: record.values, name: record.name, member: record.member });
 }
 
 function localNameOf(iri: string): string {
@@ -2193,6 +2338,7 @@ function localNameOf(iri: string): string {
  * counts toward the end it subsets without inference.
  */
 function emitShapes(context: EmitContext): void {
+    const computed = computedDeclarations(context);
     // Below each property expression of the model, the ones specializing it.
     const below = new Map<string, Set<string>>();
     const keyOf = (term: Term): string | undefined => {
@@ -2265,7 +2411,15 @@ function emitShapes(context: EmitContext): void {
         return typeof term !== 'string' && path === term && named ? blank(['sh:inversePath', named]) : path;
     };
     for (const record of context.shapeRecords) {
+        // A count of what a graph states would be of claims where a definition decides.
+        if (computed.classes.has(record.owner)) continue;
         if (record.kind === 'property') {
+            const { member } = record;
+            if ('relation' in member) {
+                if (computed.members.has(member.relation)) continue;
+                const far = member.side === 'target' ? member.relation.target?.ref : getRelationSource(member.relation);
+                if (far && computed.classes.has(far)) record.values = undefined;
+            } else if (computed.members.has(member)) continue;
             if (record.min === 0 && !Number.isFinite(record.max) && !record.values) continue;
             const pairs: Array<[string, Term]> = [['sh:path', shapePath(record.path)], ['sh:name', literal(record.name)]];
             if (record.min > 0) pairs.push(['sh:minCount', String(record.min)]);
@@ -2295,6 +2449,7 @@ function emitShapes(context: EmitContext): void {
         const general = genset.general?.ref;
         const specifics = genset.specifics.flatMap(reference => reference.ref && isClassDeclaration(reference.ref) ? [reference.ref] : []);
         if (!general || !isClassDeclaration(general) || specifics.length === 0 || (!genset.disjoint && !genset.complete)) continue;
+        if ([general, ...specifics].some(classifier => computed.classes.has(classifier))) continue;
         context.enter(genset.$container);
         const graph = context.shapes;
         const members = specifics.map(specific => blank(['sh:class', context.termOfClassifier(specific)]));
@@ -2313,6 +2468,176 @@ function emitShapes(context: EmitContext): void {
             graph.add(shape, 'sh:xone', collection([...members, blank(['sh:not', blank(['sh:or', collection(members)])])]));
             graph.add(shape, 'sh:message', literal(`At any one instant, a ${general.name} is at most one of ${listed}.`));
         }
+    }
+    for (const [unit, theory] of context.options.theories ?? []) emitAxiomShapes(context, unit, theory, shapeName);
+}
+
+/** The classes, attributes and relations that a definition or a ground determines, whose triples are claims. */
+function computedDeclarations({ options }: EmitContext): { classes: ReadonlySet<Classifier>; members: ReadonlySet<Attribute | Relation> } {
+    const classes = new Set<Classifier>(), members = new Set<Attribute | Relation>();
+    for (const { schema, rules } of options.theories?.values() ?? []) for (const { head } of rules) {
+        if (typeof head === 'string') classes.add(schema.classes.get(head)!);
+        else if (!head.relation) for (const declaration of head.declarations) members.add(declaration as Attribute);
+        else for (const [relation, slot] of schema.orientations) if (slot.forward === head) members.add(relation);
+    }
+    return { classes, members };
+}
+
+/**
+ * The individuals that an ontology's axioms declare, with what they say of
+ * them and of the types: facts that hold in every state, and so at some time.
+ */
+function emitIndividuals(context: EmitContext, unit: OntologyUnit, theory: Theory): void {
+    const group = context.groups.find(each => each.unit === unit);
+    if (!group) return;
+    const { schema, population: { given } } = theory, terms = graphTerms(context, theory), { graph } = group;
+    const isOwn = (at: Location): boolean => schema.unitAt(at) === unit;
+    const node = (kind: Kind, value: string): Term => {
+        if (kind === 'entity') return terms.entity(value);
+        const [name, attributed] = /^(\S+) (\{)?/.exec(value)?.slice(1) ?? [];
+        if (kind !== 'data' || !attributed) return terms.value(kind, value).replace(/^'(.*)'/, (_, text: string) => `"${text.replace(/\\'/g, "'").replace(/"/g, '\\"')}"`);
+        return blank(['rdf:type', terms.classifier(name!)], ...schema.slots.filter(slot => !slot.relation).flatMap(slot =>
+            [...slot.data.get(value) ?? []].map(each => [terms.property(slot), node(slot.kind, each)] as const)));
+    };
+    for (const [name, at] of schema.locations) {
+        if (schema.classes.has(name) || !isOwn(at)) continue;
+        const individual = terms.entity(name);
+        graph.add(individual, 'rdf:type', 'owl:NamedIndividual');
+        graph.add(individual, 'rdfs:label', literal(name));
+        graph.add(individual, 'rdfs:isDefinedBy', `<${group.ontology}>`);
+    }
+    for (const { at, entity, type, automatic } of given.memberships) if (!automatic && isOwn(at)) graph.add(terms.entity(entity), 'rdf:type', terms.classifier(type));
+    for (const { at, slot, subject, values } of given.links) if (isOwn(at)) for (const value of values) {
+        if (isTimeStamp(slot) && !value.endsWith('Z"')) {
+            withhold(context, unit, theory, 'ontology', `${subject}.${slot.name}`, at, `gUFO takes only a time with its zone. Write it as in ${value.slice(0, -1)}Z"`);
+            continue;
+        }
+        const [from, to] = [node(slot.relation ? slot.inverse!.kind : 'entity', subject), isTimeStamp(slot) ? terms.value('datetime', value).replace(/^'(.*)'.*$/, '"$1"^^xsd:dateTimeStamp') : node(slot.kind, value)];
+        const isForward = slot === slot.forward;
+        graph.add(isForward ? from : to, terms.property(slot.forward), isForward ? to : from);
+    }
+}
+
+/** Whether the values of an attribute are "xsd:dateTimeStamp", as gUFO's time points are. */
+function isTimeStamp({ kind, relation, declarations }: Slot): boolean {
+    return kind === 'datetime' && !relation && (declarations[0] as Attribute).stereotypes.some(stereotype => stereotype === 'begin' || stereotype === 'end');
+}
+
+/** The names that an ontology's own terms have in its graph. */
+function graphTerms(context: EmitContext, { schema }: Theory): GraphTerms {
+    const nameless = (what: string): never => { throw new Untranslatable(`the graph has no property for ${what}`); };
+    const own = (slot: Slot): string[] => {
+        if (!slot.relation) return slot.declarations.map(declaration => context.termForIri(context.memberIris.get(declaration)!));
+        return [...schema.orientations].filter(([, oriented]) => oriented.forward === slot.forward).flatMap(([relation, oriented]) => {
+            const plan = context.relationPlans.get(relation);
+            return plan?.writable ? [`${oriented === slot ? '' : '^'}${context.termForIri(plan.iri)}`] : [];
+        });
+    };
+    return {
+        classifier: type => context.termOfClassifier(schema.declarationOf(type) as Classifier),
+        property: slot => own(slot).find(path => !path.startsWith('^')) ?? nameless(`${slot.owner}.${slot.name ?? slot.target}`),
+        paths: slot => {
+            // What a graph states with an ordinary relation counts for each one above it.
+            const slots = new Set([slot]);
+            if (!slot.defined) for (const each of slots) for (const specific of each.specifics) if (!specific.defined) slots.add(specific);
+            const paths = [...new Set([...slots].flatMap(own))];
+            return paths.length ? paths : nameless(`${slot.owner}.${slot.name ?? slot.target}`);
+        },
+        entity: name => {
+            if (schema.classes.has(name)) return context.termOfClassifier(schema.classes.get(name)!);
+            const unit = schema.unitAt(schema.placeOf(name)), prefix = schema.vocabulary.prefixOf(unit);
+            return context.termForIri(`${context.groups.find(group => group.unit === unit)!.namespace}${encodeIriSegment(name.slice(prefix.length))}`);
+        },
+        value: (kind, text) => {
+            if (kind.startsWith('enum ')) return context.termForIri(context.memberIris.get(schema.declarationOf(text) as AstNode)!);
+            if (kind === 'number' || kind === 'boolean') return text;
+            const quoted = `'${JSON.stringify(kind === 'data' ? JSON.parse(text.slice(text.indexOf('"'))) : contentOf(kind, text)).slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'`;
+            return kind === 'string' || kind === 'data' ? quoted : `${quoted}^^${BUILTIN_RANGES[kind]}`;
+        },
+        hasTimeStamps: schema.slots.some(isTimeStamp)
+    };
+}
+
+/** Warns that a part of the axioms is missing from an export, at the axiom. */
+function withhold(context: EmitContext, unit: OntologyUnit, { documents }: Theory, from: 'ontology' | 'shapes', name: string, { source, line, column }: Location, reason: string): void {
+    const file = documents.get(source)?.file ?? (source === 'ontology' ? unit.root?.uri.toString() : source) ?? source;
+    const message = `The ${from} leave${from === 'ontology' ? 's' : ''} out ${name}, since ${reason}.`, code = exportCode(context.alignment, 'axiom-withheld');
+    if (context.diagnostics.some(entry => entry.code === code && entry.message === message)) return;
+    context.diagnostics.push({ file: /^file:/.test(file) ? URI.parse(file).fsPath : file, line, column, endLine: line, endColumn: column + 1, severity: 'warning', code, message, fixes: [] });
+}
+
+/** What a report says of each problem that a query finds, about "{$this}" and the other nodes in its answer. */
+function problemWith(code: string, name: string, kind: Rule['kind'] = 'definition'): string {
+    const by = (rest: string): string => `${name}: ${rest}`;
+    const reason = { definition: 'its definition does not give that', ground: 'nothing that founds it is there', cover: 'none of the relations that specialize it gives that', instantiation: 'is no instance of it' }[kind];
+    switch (code) {
+        case 'membership-contradicts-definition': return by(`{$this} is stated to be one, and ${reason}.`);
+        case 'tuple-contradicts-definition': return by(`{$this} is stated to have {?value}, and ${reason}.`);
+        case 'definition-exceeds-ground': return by('its definition gives something without what founds it.');
+        case 'multiplicity-violated': return by('{$this} has another number of them.');
+        case 'disjointness-violated': return by('{$this} is in more than one of a disjoint set.');
+        case 'coverage-violated': return by('{$this} is in none of a complete set.');
+        case 'categorizer-enumeration-violated': return by('{$this} is not one of the listed types.');
+        case 'incompatible-classifications': return by('{$this} is also of a type that nothing of this one can be of.');
+        case 'invariant-violated': return `The invariant ${name} does not hold.`;
+        default: return `${name[0]!.toUpperCase()}${name.slice(1)} does not hold.`;
+    }
+}
+
+/**
+ * The axioms as SHACL-SPARQL (section 19): a rule for what each definition
+ * gives, and a constraint for everything that a state violates and the shapes
+ * above do not find. Those count what a graph states, so what is about
+ * something defined is checked here instead.
+ */
+function emitAxiomShapes(context: EmitContext, unit: OntologyUnit, theory: Theory, shapeName: (graph: Graph, wanted: string) => string): void {
+    const group = context.groups.find(each => each.unit === unit);
+    if (!group) return;
+    const { schema, rules, checks, typing } = theory, sparql = new Sparql(theory, graphTerms(context, theory)), graph = group.shapes, own = `<${shapesIri(group)}>`;
+    const isOwn = (at: Location): boolean => schema.unitAt(at) === unit;
+    const shapes = new Map<string, string>(), texts: string[] = [];
+    const shapeFor = ({ targets, withTypes }: GraphQuery): string => {
+        const key = targets.join(' ') + withTypes, known = shapes.get(key);
+        if (known) return known;
+        const shape = shapeName(graph, targets.length === 1 && !withTypes ? `${(schema.declarationOf(targets[0]!) as Classifier).name}_axioms` : targets.length ? 'everything_axioms' : 'axioms');
+        shapes.set(key, shape);
+        graph.add(shape, 'rdf:type', 'sh:NodeShape');
+        for (const type of targets) graph.add(shape, 'sh:targetClass', context.termOfClassifier(schema.declarationOf(type) as Classifier));
+        if (withTypes) graph.add(shape, 'sh:targetClass', 'owl:Class');
+        // What is about no node in particular is about the ontology.
+        if (!targets.length && !withTypes) graph.add(shape, 'sh:targetNode', `<${group.ontology}>`);
+        return shape;
+    };
+    const written = (name: string, at: Location, query: () => GraphQuery, node: (text: string) => [string, Blank]): void => {
+        try {
+            const found = query(), [predicate, value] = node(found.text);
+            texts.push(found.text);
+            graph.add(shapeFor(found), predicate, value);
+        } catch (error) {
+            if (!(error instanceof Untranslatable)) throw error;
+            withhold(context, unit, theory, 'shapes', name, at, error.message);
+        }
+    };
+    const constraint = (code: string, name: string, kind?: Rule['kind']) => (text: string): [string, Blank] => ['sh:sparql', blank(['rdf:type', 'sh:SPARQLConstraint'],
+        ['sh:message', literal(problemWith(code, name, kind))], ['sh:prefixes', own], ['sh:select', literal(text)])];
+    for (const rule of rules) {
+        if (!isOwn(rule.at)) continue;
+        const { head } = rule, name = typeof head === 'string' ? head : nameOf(schema, head);
+        written(name, rule.at, () => sparql.consequences(rule), text => ['sh:rule', blank(['rdf:type', 'sh:SPARQLRule'], ['rdfs:label', literal(name)], ['sh:prefixes', own], ['sh:construct', literal(text)])]);
+        written(name, rule.at, () => sparql.contradictions(rule), constraint(typeof head === 'string' ? 'membership-contradicts-definition' : 'tuple-contradicts-definition', name, rule.kind));
+    }
+    // The shapes above find these, as long as they are only about what a graph states.
+    const native = new Set(['multiplicity-violated', 'incompatible-classifications']);
+    const isChecked = ({ code, variables, domain, condition }: Axiom): boolean => !sparql.isComputed(domain, condition) &&
+        (native.has(code) || (code === 'disjointness-violated' || code === 'coverage-violated') && variables.length === 1);
+    for (const axiom of checks) if (isOwn(axiom.at) && !isChecked(axiom)) written(axiom.name, axiom.at, () => sparql.violations(axiom), constraint(axiom.code, axiom.name));
+    for (const axiom of typing) {
+        if (axiom.code !== 'endpoint' || !isOwn(axiom.at) || !sparql.isComputed(axiom.condition) || sparql.isComputed(axiom.domain)) continue;
+        written(axiom.name, axiom.at, () => sparql.violations(axiom), constraint('membership-contradicts-definition', axiom.name));
+    }
+    const used = (prefix: string): boolean => texts.some(text => new RegExp(`(?:^|[^\\p{L}\\p{N}_.-])${prefix.replace(/\./g, '\\.')}:`, 'u').test(text));
+    for (const { prefix, iri } of [...STANDARD_PREFIXES, ...context.prefixes]) if (used(prefix)) {
+        graph.add(own, 'sh:declare', blank(['sh:prefix', literal(prefix)], ['sh:namespace', `${literal(iri)}^^xsd:anyURI`]));
     }
 }
 
@@ -2424,11 +2749,11 @@ function emitRelationRestrictions(context: EmitContext, relation: Relation, plan
     if (context.options.snapshot) {
         recordShape(context, { owner: plan.source, path: property, cardinality: relation.targetCardinality,
             values: valuesAt(context, plan.target, plan.object, undefined),
-            name: relation.name ?? relationPlainName(relation, plan.source, plan.target) });
+            name: relation.name ?? relationPlainName(relation, plan.source, plan.target), member: { relation, side: 'target' } });
         if (plan.object) {
             recordShape(context, { owner: plan.target, path: blank(['owl:inverseOf', property]),
                 cardinality: relation.sourceCardinality, values: valuesAt(context, plan.source, true, undefined),
-                name: relation.name ?? relationPlainName(relation, plan.source, plan.target) });
+                name: relation.name ?? relationPlainName(relation, plan.source, plan.target), member: { relation, side: 'source' } });
         }
     }
     emitRestriction(context, plan.source, plan.target, property, plan.object,
