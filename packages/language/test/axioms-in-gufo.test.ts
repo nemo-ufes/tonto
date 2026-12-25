@@ -92,6 +92,21 @@ describe('a definition goes into the ontology if the facts gathered over time sh
         expect(about(result, 'work:Person.worksFor')).toContain('rdfs:subPropertyOf [ owl:inverseOf work:Organization.pays ]');
     });
 
+    test('a parthood can be defined, and no chain makes the gUFO property above it complex', async () => {
+        const cars = `kind Car
+kind Engine
+kind Cylinder
+relation Car [*] -- fittedWith -- [*] (const fitted) Engine
+@componenthood relation Car [*] <>-- hasEngine -- [*] (const engines) Engine
+@componenthood relation Engine [*] <>-- hasCylinder -- [*] (const cylinders) Cylinder
+@componenthood relation Car [*] <>-- hasCylinders -- [*] (const allCylinders) Cylinder`;
+        const result = await exported(cars, 'hasEngine(c, e) iff e in c.fitted\ncontext Car { allCylinders = engines.cylinders }');
+        expect(about(result, 'work:Car.fittedWith')).toContain('rdfs:subPropertyOf work:Car.hasEngine');
+        expect(about(result, 'work:Car.hasEngine')).toContain('rdfs:subPropertyOf [ owl:inverseOf gufo:isComponentOf ]');
+        expect(result.core).not.toContain('propertyChainAxiom');
+        expect(result.diagnostics.filter(d => d.code === 'gufo-derivation-chain-withheld')).toHaveLength(1);
+    });
+
     test('a predicate decides over what the declaration derives the relation or the role from', async () => {
         const model = `${employment.replace('relation Person [*] -- worksFor -- [*] (employers) Organization', '')}
 @material relation Person [*] -- worksFor -- [*] (employers) Organization derivedFrom Employment`;

@@ -1423,3 +1423,36 @@ there once, and in detail where the axioms are. `--axioms` replaces the listed
 axioms of the evaluated ontology and leaves those of its imports. For a web import, `tonto fetch` caches the companion documents as well.
 
 [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Ownership](../relational-extension.md#254-ownership-and-uniqueness) · [Open questions](../relational-extension.md#13-open-questions)
+
+## REL-50 A relation of any stereotype can be defined
+
+**Accepted** · Extends [REL-02](#rel-02-a-relation-definition-binds-both-participants)
+and [REL-23](#rel-23-defining-a-relation-through-an-end).
+
+**Question.** A galaxy has stars and planetary systems as components, and each
+system has stars. The author wants the stars of a galaxy to be those of its
+systems. May `context Galaxy { stars = systems.stars }` define a
+`@componenthood`? We first allowed a definition only without a stereotype and
+for `@material`, `@comparative`, `@mediation` and `@participation`. The pairs
+of every other relation counted as facts of their own.
+
+**Decision.** It may, and so may a relation of any other stereotype. The one
+exception is `@instantiation`, whose pairs follow from what is an instance
+of what.
+
+**Reason.** A stereotype says what kind of relation holds and what its pairs
+have to satisfy. A definition says which pairs there are. The two answer
+different questions, so neither stands in the way of the other. Without the
+definition an author had to write
+`invariant: stars = systems.stars`, which rules out the same situations and
+makes every state repeat each star. The same definition was already accepted
+for a diamond without a stereotype, which is a parthood too.
+
+**Consequence.** Everything that a stereotype requires is checked on the
+computed pairs: natures, multiplicities at both ends, flags, and that nothing
+is a part of itself. The equation is a claim about these galaxies. It does not
+make componenthood transitive. In a history, a part of an event can finish
+before its whole, and a definition gives the whole only when that has finished,
+so the check of the part waits for it.
+
+[Defining when a relation holds](../relational-extension.md#23-defining-when-a-relation-holds) · [Well-formed definitions](../relational-extension.md#87-ontological-well-formedness-of-definitions) · [A part awaiting its whole](../temporal-integration.md#4-temporal-interpretation)

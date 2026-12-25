@@ -404,6 +404,9 @@ At settlement require the actual link and check the full count.
 An unrelated running relay cannot excuse a missing whole. With no
 such attribution in a complete history, the leg's bound applies at
 its own completion. An unfinished account must identify pending checks.
+A [definition](relational-extension.md#87-ontological-well-formedness-of-definitions)
+can say which legs a relay has. No evidence then names the relay in advance,
+so defer the check while any event that could be the whole is occurring.
 
 For example, one vow required only by the completion of a wedding
 needs a separate history constraint. A minimum of one on a running
@@ -548,6 +551,7 @@ Assume four different people run one leg each.
 | The dependee dies before the dependent is born | Earlier qualification suffices for historical dependence. The link survives the dependent's death too. |
 | First leg complete, relay r still occurring | The leg has a runner. Its whole is pending. No `ranIn(p, r)` pair or navigable whole yet. `FourRunnerRelay(r)` is false and `fourLegs` has no receiver. |
 | Completed leg with no whole or pending attribution in a complete history | Report the missing whole even if another relay is running. |
+| Completed leg whose relay is computed, with a relay still occurring | The check is pending. Once no relay is occurring, report a missing whole. |
 | Query the same instant after the relay finishes | Both `Relay(r)` and `FourRunnerRelay(r)` remain false there. The `fourLegs` invariant has no receiver there. |
 | Relay completes with four legs | All four whole links settle. `fourLegs` holds. `FourRunnerRelay(r)` is true and `runnerCount` starts at four. With only three legs, report the invariant and bound violations at completion. |
 | First runner dies after running, before or after the relay finishes | From completion onward the relay retains all four runners and the count stays four. After death the runner is outside `Person.instances`. |

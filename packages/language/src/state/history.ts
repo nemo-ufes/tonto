@@ -62,9 +62,8 @@ export class Timeline {
     private attributeParts(): void {
         for (const [i, frame] of this.frames.entries()) {
             for (const { slot, source, target } of frame.links) {
-                // What constitutes an event can finish before it, as a part does.
-                const end = this.ends.get(slot), kind = slot.relation!.stereotype!;
-                if (!end || !['structural', 'temporal', 'participational'].includes(kind) && !(kind === 'constitution' && end === slot)) continue;
+                const end = this.partsOf(slot);
+                if (!end) continue;
                 const [whole, part] = end === slot ? [source, target] : [target, source];
                 if (!frame.settled.has(whole)) continue;
                 for (let j = i - 1; j >= 0 && this.frames[j].occurring.has(whole); j--) {
@@ -76,8 +75,18 @@ export class Timeline {
         }
     }
 
+    /** The end of an event at its parts. What constitutes an event can finish before it, as a part does. */
+    private partsOf(slot: Slot): Slot | undefined {
+        const end = this.ends.get(slot), kind = slot.relation!.stereotype!;
+        return ['structural', 'temporal', 'participational'].includes(kind) || kind === 'constitution' && end === slot ? end : undefined;
+    }
+
     pending(slot: Slot, part: string): boolean {
-        return this.current.pending.get(slot)?.has(part) ?? false;
+        if (this.current.pending.get(slot)?.has(part)) return true;
+        // Which whole a definition gives to a part shows only once the whole
+        // has finished, so one that goes on can still be it.
+        return !!slot.relation && slot.defined && this.partsOf(slot.forward) === slot.inverse
+            && [...this.current.occurring].some(whole => this.known.get(whole)!.has(slot.target));
     }
 
     begin(position: number, assertions: Fact[]): Fact[] {

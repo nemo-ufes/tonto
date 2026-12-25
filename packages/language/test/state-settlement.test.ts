@@ -52,11 +52,14 @@ describe('historical dependence', () => {
         expect(await rejected(family, h, 'late-settled-link')).toContain('position 4');
     });
 
-    test('a dependence is a fact and takes no definition (relational-extension §8.7)', async () => {
+    test('a computed dependence outlives both persons too (relational-extension §8.7)', async () => {
         const model = family + `
 @historicalDependence relation Person (addOnly descendants) [*] -- dependsOn -- [*] (const predecessors) Person
 dependsOn(x, y) iff hasFather(x, y)`;
-        await rejected(model, history('family'), 'relation-definition-not-allowed');
+        const ask = ['Ana.predecessors', 'Paul.descendants', 'Person.instances'];
+        expect(await answers(model, history('family'), 2, ask)).toEqual(['{}', '{}', '{}']);
+        expect(await answers(model, history('family'), 3, ask)).toEqual(['{Paul}', '{Ana}', '{Ana}']);
+        expect(await answers(model, history('family'), 4, ask)).toEqual(['{Paul}', '{Ana}', '{}']);
     });
 
     test('an event dependent acquires its link at completion', async () => {
@@ -97,19 +100,13 @@ describe('change and manifestation', () => {
         await rejected(glass, { states }, 'missing-endpoint-evidence');
     });
 
-    test('a computed participation retains its participants after their loss', async () => {
+    test.each(['participation', 'change'])('a computed %s retains its participants after their loss', async stereotype => {
         const model = glass + `
-@participation relation Glass (const affected) [1] -- affectedIn -- [*] (addOnly incidents) Shattering
+@${stereotype} relation Glass (const affected) [1] -- affectedIn -- [*] (addOnly incidents) Shattering
 affectedIn(x, s) iff shatteredIn(x, s)`;
         expect(await answers(model, history('glass'), 4, ['s.affected', 'g.incidents'])).toEqual(['{g}', '{s}']);
     });
 
-    test('a change takes no definition (relational-extension §8.7)', async () => {
-        const model = glass + `
-@change relation Glass (const affected) [1] -- affectedIn -- [*] (addOnly incidents) Shattering
-affectedIn(x, s) iff shatteredIn(x, s)`;
-        await rejected(model, history('glass'), 'relation-definition-not-allowed');
-    });
 });
 
 describe('approval of an examination format', () => {

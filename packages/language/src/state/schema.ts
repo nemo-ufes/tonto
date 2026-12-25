@@ -19,8 +19,6 @@ import { enumerationOf, kindOf, mismatch, type Kind, type Receiver, type Structu
 import { isTemporal, readTemporal } from './temporal.js';
 import type { Notify } from './notices.js';
 
-const definableRelations = ['material', 'comparative', 'mediation', 'participation'];
-
 /** One relator or extrinsic mode of the ground reaches a pair through these two links. */
 export interface MaterialPath { ground: string; left: Slot; right: Slot }
 export interface Founding { slot: Slot; event: string }
@@ -567,19 +565,16 @@ export class Schema {
             `This declaration belongs to ${owner.name}. Define it there, or write a local invariant.`);
     }
 
-    // An explicit predicate takes precedence over what a ground supplies, but
-    // the pairs of an instantiation are exactly those of the memberships.
+    // An explicit predicate takes precedence over what a ground supplies. A
+    // stereotype says of which kind a relation is and constrains its pairs,
+    // and a definition says which they are. Only an instantiation has them
+    // already, which are exactly those of the memberships.
     private definable(slot: Slot, at: Location): void {
         for (const [declaration, orientation] of this.orientations) {
             if (orientation.forward === slot.forward) this.requireOwnership(declaration, at);
         }
         if (slot.relation!.stereotype === 'instantiation') {
-            fail(at, 'relation-definition-not-allowed', `@instantiation relates each ${slot.forward.target} to its instances, so it takes no definition.`);
-        }
-        for (const [{ stereotype, name }, orientation] of this.orientations) {
-            if (orientation.forward !== slot.forward || !stereotype || definableRelations.includes(stereotype)) continue;
-            fail(at, 'relation-definition-not-allowed', `${name ?? slot.name} is a @${stereotype}, whose pairs are facts of their own. ` +
-                `Only a relation without a stereotype or one of ${definableRelations.map(s => '@' + s).join(', ')} takes a definition.`);
+            fail(at, 'relation-definition-not-allowed', `@instantiation relates each ${slot.forward.target} to its instances, so its pairs are known already. To compute them, give the types a definition.`);
         }
     }
 

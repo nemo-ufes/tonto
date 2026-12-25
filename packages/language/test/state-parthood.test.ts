@@ -60,11 +60,27 @@ individual c instanceOf Car individual e instanceOf Engine`);
         expect(found).toEqual(['multiplicity-violated: c.engine requires [1], found {}.', 'multiplicity-violated: e.car requires [0..1], found {a, b}.']);
     });
 
-    test('a parthood takes no definition, unless it has no stereotype', async () => {
-        const cars = (stereotype: string) => `ontology cars kind Car { ${stereotype} [*] <>-- hasSpare -- [*] (spares) Engine [*] -- carries -- [*] (carried) Engine } kind Engine`;
-        const check = async (stereotype: string) => (await checkAxioms({ ontology: cars(stereotype), axioms: 'hasSpare(c, e) iff e in c.carried' })).diagnostics.map(d => d.code);
-        expect(await check('@componenthood')).toEqual(['relation-definition-not-allowed']);
-        expect(await check('')).toEqual([]);
+    test('a definition can say which parts there are (relational-extension §8.7)', async () => {
+        const sky = `ontology sky
+kind Galaxy {
+    @componenthood [1] <>-- [2..*] (stars) Star
+    @componenthood [1] <>-- [0..*] (systems) PlanetarySystem
+}
+kind PlanetarySystem { @componenthood [0..1] <>-- [1..*] (stars) Star }
+kind Star`;
+        const facts = (alpha: string) => `individual MilkyWay instanceOf Galaxy { systems = {Solar, Alpha} }
+individual Solar instanceOf PlanetarySystem { stars = Sun }
+individual Alpha instanceOf PlanetarySystem { stars = ${alpha} }
+individual Sun instanceOf Star
+individual Proxima instanceOf Star`;
+        for (const axioms of ['context Galaxy { stars = systems.stars }', 'context PlanetarySystem { invariant: true }\ncontext Galaxy { stars = { s in Star.instances | s in systems.stars } }']) {
+            expect(await run(sky, facts('Proxima'), ['MilkyWay.stars'], axioms)).toEqual({ found: [], answers: ['{Sun, Proxima}'] });
+        }
+        // The bounds at both ends hold of what is computed.
+        expect((await run(sky, facts('{}'), [], 'context Galaxy { stars = systems.stars }')).found.filter(f => !f.includes('Alpha'))).toEqual([
+            'multiplicity-violated: MilkyWay.stars requires [2..*], found {Sun}.', 'multiplicity-violated: Proxima requires [1] Galaxy through Galaxy.stars, found {}.']);
+        expect((await run(sky, facts('Proxima') + '\nindividual Andromeda instanceOf Galaxy { stars = {Sun, Proxima} }', [], 'context Galaxy { stars = systems.stars }')).found[0])
+            .toBe('tuple-contradicts-definition: Andromeda.stars is missing {Sun, Proxima}.');
     });
 });
 
@@ -124,8 +140,43 @@ kind Tender specializes Vessel { [*] <>-- [*] (carries) Vessel }`;
         expect((await run(knows, 'individual A instanceOf Person { friends = B } individual B instanceOf Person { friends = A }')).found).toEqual([]);
     });
 
+    test('among the parts that a definition gives', async () => {
+        const defined = 'ontology units kind Unit { @componenthood [*] <>-- [*] (subunits) Unit [*] -- oversees -- [*] (overseen) Unit }';
+        const facts = 'individual A instanceOf Unit { overseen = B } individual B instanceOf Unit { overseen = A }';
+        expect((await run(defined, facts, [], 'context Unit { subunits = overseen }')).found).toEqual([cycle('A → B → A')]);
+    });
+
     test('axioms alone have no parts to check', async () => {
         expect((await checkAxioms({ ontology: units, axioms: 'context Unit { invariant: #subunits < 9 }' })).diagnostics).toEqual([]);
+    });
+});
+
+describe('the parts of events that a definition gives', () => {
+    // The relay is over at position 3 and its leg already at position 2.
+    const declared = (stereotype: string) => `ontology relays
+event Relay
+event Leg
+relation Relay [*] -- planned -- [*] (legsPlanned) Leg
+@${stereotype} relation Relay (${stereotype === 'constitution' ? 'addOnly ' : ''}relay) [1] ${stereotype === 'constitution' ? '--' : '<>--'} [1..*] (const legs) Leg`;
+    const event = (id: string, type: string, status: string) => ({ id, nature: 'event', status, classes: [`relays::${type}`], values: {} });
+    const history = (isPlanned: boolean): SimulationHistory => ({ states: [['occurring', 'occurring'], ['occurring', 'settled'], ['settled', 'settled']].map(([relay, leg]) => ({
+        individuals: { r: event('r', 'Relay', relay), l: event('l', 'Leg', leg) }, types: {},
+        links: isPlanned && relay === 'settled' ? [{ relation: 'rel:relays::Relay->relays::Leg::planned', source: 'r', target: 'l', status: 'settled' }] : []
+    })) });
+    const at = async (position: number, stereotype: string, isPlanned = true) => {
+        const { diagnostics, answers } = await evaluateHistory({ ontology: declared(stereotype), axioms: 'context Relay { legs = legsPlanned }', history: history(isPlanned), position, queries: ['l.relay', 'r.legs'] });
+        return { found: diagnostics.map(d => d.message), answers: answers.map(a => a.result) };
+    };
+
+    test.each(['structural', 'temporal', 'participational', 'constitution'])('a leg that is over waits for its relay as a %s part', async stereotype => {
+        expect(await at(0, stereotype)).toEqual({ found: [], answers: ['{}', '{}'] });
+        expect(await at(1, stereotype)).toEqual({ found: [], answers: ['{}', '{}'] });
+        expect(await at(2, stereotype)).toEqual({ found: [], answers: ['{r}', '{l}'] });
+    });
+
+    test('and has to have one once no relay goes on', async () => {
+        expect((await at(1, 'structural', false)).found).toEqual([]);
+        expect((await at(2, 'structural', false)).found[0]).toMatch(/requires \[1/);
     });
 });
 

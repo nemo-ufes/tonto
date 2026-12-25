@@ -365,12 +365,15 @@ membership in one endpoint type (§8.3.1).
 For a history, §10 gives the equivalence for a relation settled by an
 event. Its endpoint witnesses can come from earlier instants.
 
-An explicit predicate can define a mediation or participation (§8.7).
+An explicit predicate can define a relation of any stereotype except
+`@instantiation` (§8.7).
 The relation retains its stereotype and all structural constraints.
 For example, a relator can mediate exactly the parties to its constituent
 positions (§7.7). A completed relay can have exactly the runners of
-its legs (§7.8). Each equivalence is a commitment of that ontology.
-Parthood alone supplies neither definition.
+its legs (§7.8). A car can have exactly the cylinders of its engine as
+components, although a component of a component need not be one in general.
+Each equivalence is a commitment of that ontology.
+Parthood alone supplies none of these definitions.
 
 Both endpoints must be classifiers or enumerations. An enumeration
 endpoint ranges over its declared literals. Tonto also allows a relation
@@ -724,8 +727,8 @@ ranIn(p, r) iff p in r.legs.runner
 
 The equation determines the whole association. The opposite end follows
 from the same pairs, even if it has no name. Apply every rule about
-explicit predicates to the equivalent predicate, including the
-[permitted stereotypes](#87-ontological-well-formedness-of-definitions),
+explicit predicates to the equivalent predicate, including
+what its [stereotype requires](#87-ontological-well-formedness-of-definitions),
 grounds, dependencies, multiplicities and flags. A single path leads from
 one participant to the other, so its steps cannot come from different
 witnesses. Use a predicate for a condition that compares the participants,
@@ -4018,7 +4021,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `subsets-violated` | error | A defined end or relation goes beyond the one it subsets or specializes: proven statically, or found on a population (§2.11) | The source and the targets outside the subsetted end or the general relation. |
 | `redefinition-violated` | error | Two ends related by `redefines` give different sets for a receiver in the specializing domain (§2.12) | Show the receiver and values exclusive to either end. |
 | `ultimate-sortal-with-definition` | error | An ultimate sortal with an `iff` clause (§8.7) | The stereotype. |
-| `relation-definition-not-allowed` | error | An explicit relation predicate on a stereotype outside the list in §8.7 | Identify the stereotype. For `@instantiation`, explain its built-in definition. |
+| `relation-definition-not-allowed` | error | An explicit relation predicate or end equation on an `@instantiation` (§8.7) | Explain its built-in definition. Suggest defining the types. |
 | `relation-definition-over-datatype` | error | A relation predicate where an endpoint is a built-in or user-defined datatype (§2.3) | Identify the endpoint. Suggest an equation for its end. |
 | `rigid-definition-reads-mutable` | error | A rigid type’s definition reads something mutable (§8.7) | The mutable reads. Offer `const` on an attribute that is read, and `phase` or `role` for the type, `batchSafe: false`. |
 | `anti-rigid-definition-immutable` | warning | An anti-rigid type’s definition reads only immutable things (§8.7) | Offer `subkind` or `category`, `batchSafe: false`. |
@@ -4111,15 +4114,21 @@ an `iff` clause on an ultimate sortal with `ultimate-sortal-with-definition`. A 
 sortal or non-sortal may have a definition subject to the rules below.
 An unstereotyped `class` makes no rigidity commitment.
 
-Allow an explicit association predicate with `@material`, `@comparative`,
-`@mediation`, `@participation` or no stereotype. Report
-`relation-definition-not-allowed` for other stereotypes. In particular,
-`@instantiation` already has the exact
-definition in §3.1.2. Attribute equations must respect the existing
+Allow an explicit association predicate with any stereotype except
+`@instantiation`, and with none. A stereotype says what kind of relation this
+is and constrains its pairs. A definition says which pairs there are. Report
+`relation-definition-not-allowed` for `@instantiation`, which already has the
+exact definition in §3.1.2. See
+[REL-50](design-decisions/relational-language.md#rel-50-a-relation-of-any-stereotype-can-be-defined).
+Attribute equations must respect the existing
 structural constraints and the restriction on `ordered` in §2.4.
 
 Apply the ordinary endpoint, nature, multiplicity and change rules to
-computed pairs. In particular, a relator depends on at least two
+computed pairs. Computed parts form no cycle, among themselves or with
+asserted ones (§9.5). In a history, a computed dependence, creation or event
+parthood is settled as an asserted one is
+([temporal interpretation](temporal-integration.md#4-temporal-interpretation)).
+A relator depends on at least two
 distinct mediated individuals. Its mediated individuals remain fixed
 while it exists. A completed event's participants are fixed, and each
 participant's history of completed events can only grow. Preserve the
@@ -5007,7 +5016,9 @@ models separately from the proposed syntax.
 | Defined end over a stable domain with only `const` steps | Implied `const` |
 | `const` written on a defined end over mutable steps | `definition-flag-not-implied` (hint) |
 | `kind … iff …` | `ultimate-sortal-with-definition` |
-| `@characterization` with a relation predicate | `relation-definition-not-allowed` |
+| A relation of each stereotype except `@instantiation`, defined by another with the same stereotype, bounds and flags | Accepted. Both have the same pairs, in a state and at every position of a history |
+| A galaxy with `stars` and `systems` as components, and `context Galaxy { stars = systems.stars }` | Accepted. A star outside every system violates the `[1]` at its whole end |
+| `context Unit { subunits = overseen }`, where two units oversee each other and `subunits` is a `@componenthood` | `parthood-cycle` |
 | `relation Person [*] -- exceedsAge -- [*] number` with `exceedsAge(p, n) iff n > p.age` | `relation-definition-over-datatype` |
 | `likes(p, c) iff c in p.bike.colors` with an enumeration `Color` at the second end | Accepted. Each literal is a candidate |
 | `relation Person (fans) [1..*] -- likes -- [*] Color` and nobody who likes `blue` | `multiplicity-violated` for `Color.blue.fans` |

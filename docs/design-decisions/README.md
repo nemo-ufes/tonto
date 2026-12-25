@@ -145,6 +145,7 @@ are local to each topic and imply no chronology.
 | REL-47 | [Which values count at the opposite end](relational-language.md#rel-47-which-values-count-at-the-opposite-end) | Accepted |
 | REL-48 | [A state can say what it expects](relational-language.md#rel-48-a-state-can-say-what-it-expects) | Accepted |
 | REL-49 | [An import brings the axioms along](relational-language.md#rel-49-an-import-brings-the-axioms-along) | Accepted |
+| REL-50 | [A relation of any stereotype can be defined](relational-language.md#rel-50-a-relation-of-any-stereotype-can-be-defined) | Accepted |
 
 ### Instances and identity
 

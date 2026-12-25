@@ -532,7 +532,9 @@ An axiom has one of four forms:
   who meet the condition are customers. The declaration stays in the ontology.
   An ultimate sortal takes no condition.
 - **A condition for a relation.** \`worksFor(e, o) iff ...\` names the source,
-  then the target. A \`@material\` relation with a \`derivedFrom\` seldom needs
+  then the target. Any relation but an \`@instantiation\` can have one, and it
+  still has to satisfy its stereotype and multiplicities. A
+  \`@material\` relation with a \`derivedFrom\` seldom needs
   one, since its relator already settles which pairs are related. A
   \`@comparative\` one does, to say which comparison it makes.
 - **An equation** for an attribute or a named end, in the \`context\` of the

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { RELATION_STEREOTYPES } from '../src/validation/relation-stereotypes.js';
 import { evaluateState } from './documents.js';
 
 const model = `ontology work
@@ -128,13 +129,29 @@ describe('which types take a definition (relational-extension §8.7)', () => {
 });
 
 describe('which relations take a definition (relational-extension §8.7)', () => {
-    test.each(['characterization', 'externalDependence', 'creation', 'historicalDependence'])('@%s takes none', async stereotype => {
-        const [relation, name] = { characterization: ['Stamina (all) [*] -- r -- [1] (const bearer) Person', 'r'],
-            externalDependence: ['Loyalty (all) [*] -- r -- [1..*] (const bearer) Person', 'r'],
-            creation: ['Person (const) [1] -- r -- [1] (const birth) Graduation', 'r'],
-            historicalDependence: ['Person (addOnly) [*] -- r -- [*] (const before) Person', 'r'] }[stereotype]!;
-        const mode = 'extrinsicMode Loyalty { @characterization [*] -- of -- [1] (const holder) Person }\n';
-        expect(await said(`${mode}@${stereotype} relation ${relation}\n${name}(x, y) iff x != y`)).toContain('diagnostics relation-definition-not-allowed');
+    // Each is defined by another of its kind, which has the same bounds and flags.
+    const relations: Record<string, [string, string?]> = {
+        material: ['Person [*] -- N -- [*] Car'], characterization: ['Skill [*] -- N -- [1] (const bearerN) Person'], mediation: ['Ownership [*] -- N -- [2..*] (const partiesN) Person', 'Person'],
+        externalDependence: ['Loyalty [*] -- N -- [1..*] (const towardN) Car'], componenthood: ['Car [*] <>-- N -- [2..*] Engine', 'Engine'], membership: ['Team [*] <>-- N -- [2..*] Person', 'Person'],
+        subCollection: ['Team [*] <>-- N -- [1] Squad'], subQuantity: ['Wine [1] <>-- N -- [1] (const ofN) Water'], constitution: ['Car [*] -- N -- [1..*] Steel'],
+        historicalDependence: ['Person (addOnly) [*] -- N -- [*] (const beforeN) Car'], participation: ['Person (const) [1..*] -- N -- [*] (addOnly inN) Meeting'], creation: ['Car (const) [1] -- N -- [1] (const byN) Meeting'],
+        change: ['Person (const) [1..*] -- N -- [*] (addOnly byN) Meeting'], termination: ['Engine (const) [1] -- N -- [0..1] (const byN) Meeting'], manifestation: ['Skill (const) [1..*] -- N -- [*] (addOnly inN) Meeting'],
+        structural: ['Meeting (const) [0..1] <>-- N -- [2..*] (const partsN) Talk', 'Talk'], temporal: ['Meeting (const) [0..1] <>-- N -- [*] (const partsN) Talk'], participational: ['Meeting (const) [0..1] <>-- N -- [*] (const partsN) Talk'],
+        triggering: ['Crisis [1] -- N -- [*] Meeting'], bringingAbout: ['Meeting [1] -- N -- [*] Crisis'], presence: ['Crisis [*] -- N -- [1..*] Person']
+    };
+    const things = `ontology things kind Person kind Car kind Engine collective Team collective Squad quantity Wine quantity Water quantity Steel intrinsicMode Skill extrinsicMode Loyalty relator Ownership
+event Meeting event Talk situation Crisis\n`;
+
+    test('all but an instantiation and a comparison are tried here', () => {
+        expect(new Set([...Object.keys(relations), 'instantiation', 'comparative'])).toEqual(new Set(RELATION_STEREOTYPES));
+    });
+
+    test.each(Object.entries(relations))('@%s does', async (stereotype, [relation, more]) => {
+        const [, source, target] = /^(\w+) .* (\w+)$/.exec(relation)!, declared = (name: string) => `@${stereotype} relation ${relation.replaceAll('N', name)}\n`;
+        const state = `state S of things { individual a instanceOf ${source} individual b instanceOf ${target} given(a, b) ${more ? `individual c instanceOf ${more} given(a, c)` : ''} }`;
+        const { diagnostics, answers } = await evaluateState({ ontology: things + declared('given') + declared('defined'), state, axioms: 'defined(x, y) iff given(x, y)', queries: ['defined(a, b)'] });
+        expect(answers).toEqual([{ query: 'defined(a, b)', result: 'true' }]);
+        expect(diagnostics).toEqual([]);
     });
 
     test('a defined end keeps the flags that its steps have', async () => {

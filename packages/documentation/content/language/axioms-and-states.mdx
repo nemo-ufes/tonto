@@ -74,11 +74,12 @@ context Loan {
 
 - `Borrower iff ...` is a **definition**. It says exactly when a person is a
   borrower. The ontology still declares `Borrower` as a role. A relation can
-  have a definition too, as in `worksFor(e, o) iff ...`. A `kind` or another
-  ultimate sortal cannot.
+  have a definition too, as in `worksFor(e, o) iff ...`, whatever its
+  stereotype. Only an `@instantiation` cannot, since what is an instance of what
+  already decides it, and neither can a `kind` or another ultimate sortal.
 - `bookCount = #books` is an **equation**. It gives the value of an attribute,
-  or the individuals at a named end, for each instance of the class that owns
-  it. That class is named by the `context`.
+  or the individuals at a named end, such as the parts of a whole, for each
+  instance of the class that owns it. That class is named by the `context`.
 - An `invariant` is a condition that holds for every instance of its context.
   A violation is an impossible situation: the library cannot lend a book
   before it has it. Returning a book late is possible, so no invariant should
