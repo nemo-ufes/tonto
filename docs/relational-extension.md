@@ -1280,6 +1280,9 @@ the cycles through its instances. This is the condition that
 `parthood-climbs-forever` and `parthood-descends-forever` report for
 parthood.
 
+A parthood needs no such constraint. Nothing is a part of itself, so a
+state whose parts form a cycle is wrong, whatever the axioms say (§9.5).
+
 All three forms take bare names without parentheses. `disjoint` and
 `acyclic` take ends only. Two ends of incompatible types (§5.1) have no
 value to share, so `disjoint` rejects them as `no (a & b)` does. For a member whose name is a hard keyword, or
@@ -2757,7 +2760,8 @@ permits a root and rules out multiple parents. The part end's `[*]`
 permits leaves.
 
 The defined relation reaches every ancestor. Leave it unstereotyped
-because functional parthood need not be transitive.
+because functional parthood need not be transitive. The diamond already
+excludes a unit that is its own ancestor (§9.5).
 
 Here `ancestor` denotes a singleton, so `in` tests whether that unit is
 reachable from `unit`. The same pairs determine the inverse end
@@ -4258,6 +4262,12 @@ checks on the result.
    [check higher-order membership](instances-extension.md#34-when-a-state-may-introduce-a-type).
    Check the required ultimate sortals and common subtype memberships
    after all contributions and independent consequences are available.
+   Check that no parts form a cycle, reading together the links of every
+   relation with a diamond or a parthood stereotype, from whole to part.
+   Report `parthood-cycle` with the individuals in it. Proper parthood is
+   irreflexive and transitive on individuals in general, although
+   componenthood and membership are not transitive themselves. Derive
+   no further parts from this.
    Check the claims from step 1 and the obligations from step 2. Check
    endpoint types, multiplicities, specialization, `subsets`, `redefines`,
    grounding conditions, generalization sets and the remaining structural
@@ -4870,6 +4880,10 @@ models separately from the proposed syntax.
 | `p in team.members and p in team.eligible` for an end subsetting `members` | Inclusion proven. No `definition-cycle`, since the defined end supplies nothing to `members` |
 | A defined relation specializes an ordinary one that lacks a computed pair | `subsets-violated`. The pair is not added to the ordinary relation |
 | Two nodes linked in a cycle | Both closures reach both nodes from either node |
+| The same with a diamond at one end | `parthood-cycle`, once, with the path from whole to part |
+| A collective with a member that has the collective as a component | `parthood-cycle`, although the two relations differ |
+| Two wholes that share a part, or a part reached from a whole in two ways | Accepted where the bounds admit it |
+| Two states of a history with opposite parthoods | Accepted unless an end is `const`. Each state is checked by itself |
 | Written `[0..2]` and derived `[1..3]` | Warning with `[1..2]` offered |
 | Population asserts a `Worker` with neither employment nor contract | `membership-contradicts-definition` |
 | Only `TeachingAssistant(x)` and a teaching assignment for `x` asserted | Qualifies, with `domain-rests-on-claim` naming `Student` and `Employee` |

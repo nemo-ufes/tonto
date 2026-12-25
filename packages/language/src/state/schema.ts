@@ -11,6 +11,7 @@ import { areOfDifferentKinds, naturesExclude } from '../utils/disjointness.js';
 import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { inDocumentOrder, readsBackwards } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
+import { ENDURANT_NATURES } from '../validation/natures.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { attempt, fail, type Auxiliary, type Constraint, type Definition, type Helpers, type Input, type Location, type Name, type Observer } from './syntax.js';
 import { enumerationOf, kindOf, mismatch, type Kind, type Receiver } from './expressions.js';
@@ -19,6 +20,21 @@ import type { Notify } from './notices.js';
 
 export const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 const definableRelations = ['material', 'comparative', 'mediation', 'participation'];
+const evaluated = new Set(['instantiation', 'mediation', 'material', 'comparative', 'participation', 'characterization', 'externalDependence',
+    'componenthood', 'membership', 'subCollection', 'subQuantity', 'structural', 'temporal', 'participational',
+    'creation', 'termination', 'change', 'manifestation', 'historicalDependence']);
+
+// Endurants are constituted for as long as the state says so, and the events
+// of a process settle one by one. What constitutes an event would have to
+// settle with it, and no rule says so yet.
+function isEvaluatedConstitution(r: Relation, constituted: ClassDeclaration, constituent: ClassDeclaration): boolean {
+    if (r.stereotype !== 'constitution') return false;
+    const endures = (type: ClassDeclaration) => {
+        const natures = possibleNaturesOf(type);
+        return !!natures?.size && [...natures].every(nature => ENDURANT_NATURES.includes(nature));
+    };
+    return endures(constituted) && endures(constituent) || classifiesOnly(constituted, 'processes') && classifiesOnly(constituent, 'events');
+}
 
 /** One relator or extrinsic mode of the ground reaches a pair through these two links. */
 export interface MaterialPath { ground: string; left: Slot; right: Slot }
@@ -745,13 +761,12 @@ export class Schema {
             [r.name, `${left}.${r.name}`].includes(d.name) && (!d.owner || d.owner === left));
         if (def) fail(def.at, 'relation-definition-over-datatype',
             `${r.name} has the datatype ${nameOf(value!)} at one end, so a predicate could relate an entity to infinitely many values. Declare an attribute and give it an equation.`);
-        const processConstitution = r.stereotype === 'constitution' && isClassDeclaration(source) && isClassDeclaration(target) &&
-            classifiesOnly(source, 'processes') && classifiesOnly(target, 'events');
-        if ((r.stereotype && !processConstitution && !['instantiation', 'mediation', 'material', 'comparative', 'participation', 'characterization', 'externalDependence',
-            'structural', 'temporal', 'participational', 'creation', 'termination', 'change', 'manifestation',
-            'historicalDependence'].includes(r.stereotype)) ||
-            !isClassDeclaration(source) || !isClassDeclaration(target)) {
-            fail(at, 'unsupported-relation', `Unsupported relation between ${left} and ${right}.`);
+        if (!isClassDeclaration(source) || !isClassDeclaration(target)) {
+            const plain = isClassDeclaration(source) ? target : source;
+            fail(at, 'unsupported-relation', `The preview does not evaluate a relation to ${isEnumeration(plain) ? 'an enumeration' : 'a datatype'} yet, here ${nameOf(plain)}. An attribute can give the value instead.`);
+        }
+        if (r.stereotype && !evaluated.has(r.stereotype) && !isEvaluatedConstitution(r, source, target)) {
+            fail(at, 'unsupported-relation', `The preview does not evaluate this @${r.stereotype} yet, between ${left} and ${right}.`);
         }
         const forward = new Slot(left, r.targetMeta?.name, right, 'entity', r.targetCardinality, r);
         const backward = new Slot(right, r.sourceMeta?.name, left, 'entity', r.sourceCardinality, r);

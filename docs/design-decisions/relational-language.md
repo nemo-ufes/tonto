@@ -1275,3 +1275,32 @@ since the state might break an axiom in it. The list is a setting of the
 workspace. An importer of the ontology does not read it.
 
 [Documents of axioms](../relational-extension.md#252-documents-of-axioms) · [Open questions](../relational-extension.md#13-open-questions) · [Axioms and states in the editor](../editor-and-tooling.md#standalone-axioms-and-states-preview)
+
+## REL-45 Parts never form a cycle
+
+**Accepted** · Complements [REL-22](#rel-22-unique-disjoint-and-acyclic).
+
+**Question.** A state says that A is a part of B and B a part of A. The
+multiplicities can admit that. Does the author have to write `acyclic` to
+exclude it? And does a part of a part count as a part?
+
+**Decision.** The diamond alone excludes the cycle. Report `parthood-cycle`,
+reading together the links of every parthood. Derive no part from other
+parts.
+
+**Reason.** Proper parthood is irreflexive and transitive on individuals.
+The ontology's own checks rely on this when they report a required
+parthood that never ends. Componenthood is not transitive, since a part of
+an engine need not have a function for the car, and neither is
+membership. Both are still parthoods in the general sense, which gUFO
+declares transitive as `gufo:isProperPartOf`. A cycle is therefore
+impossible even where it alternates between a membership and a
+componenthood. If the preview added the parts of parts to a
+componenthood, it would state functions that nobody has asserted.
+
+**Consequence.** `acyclic` on an end with a diamond says nothing new. A
+relation without a diamond, such as supervision, still needs it. For all
+the parts at any depth, write a closure such as `unit.children+`. Two states of a history are
+checked separately, so a part can become the whole of its former whole.
+
+[Constraints on ends](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Ancestors](../relational-extension.md#72-ancestors) · [Evaluation order](../relational-extension.md#95-evaluation-order)

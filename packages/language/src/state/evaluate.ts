@@ -9,6 +9,7 @@ import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
+import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { Names, type NamedPlace } from './names.js';
 import { Notices, type Notify } from './notices.js';
@@ -751,6 +752,11 @@ class Evaluator {
             for (const [{ source, line, column }, message] of this.excesses()) {
                 issues.push({ source, line, column, code: 'definition-exceeds-ground', message });
             }
+            for (const cycle of this.partCycles()) {
+                const { source, line, column } = this.schema.locations.get(cycle[0])!;
+                issues.push({ source, line, column, code: 'parthood-cycle',
+                    message: `The parts form a cycle, ${cycle.join(' → ')}. Nothing is a part of itself, so one of these links is wrong.` });
+            }
         }
         for (const slot of this.schema.relations) {
             const compared = !this.staticOnly && slot.relation!.stereotype === 'comparative' && !slot.defined;
@@ -872,27 +878,45 @@ class Evaluator {
         }
     }
 
-    // Report a shortest cycle through each instance that no earlier one covers.
     private *cycles(instances: string[], slot: Slot): Generator<string> {
-        const covered = new Set<string>();
-        for (const start of instances) {
-            if (covered.has(start)) continue;
-            const previous = new Map<string, string>();
-            const queue = [start];
-            for (const x of queue) {
-                for (const y of slot.read(x)) {
-                    if (!previous.has(y)) {
-                        previous.set(y, x);
-                        queue.push(y);
-                    }
+        for (const cycle of cyclesThrough(instances, x => slot.read(x))) yield `${cycle.join(' → ')} is a cycle.`;
+    }
+
+    // Parthood in general is transitive on individuals, although neither
+    // componenthood nor membership is. So a cycle is impossible also where
+    // its steps are of different kinds, as gufo:isProperPartOf has it.
+    private *partCycles(): Generator<string[]> {
+        const parts = new Map<string, Set<string>>();
+        for (const [relation, slot] of this.schema.orientations) {
+            if (!isParthood(relation)) continue;
+            for (const [whole, own] of (wholeEndOf(relation) === 'source' ? slot : slot.inverse!).data) {
+                parts.set(whole, new Set([...parts.get(whole) ?? [], ...own]));
+            }
+        }
+        yield* cyclesThrough(parts.keys(), x => parts.get(x) ?? []);
+    }
+}
+
+/** A shortest cycle through each start that no earlier one covers, from that start back to it. */
+function* cyclesThrough(starts: Iterable<string>, next: (x: string) => Iterable<string>): Generator<string[]> {
+    const covered = new Set<string>();
+    for (const start of starts) {
+        if (covered.has(start)) continue;
+        const previous = new Map<string, string>();
+        const queue = [start];
+        for (const x of queue) {
+            for (const y of next(x)) {
+                if (!previous.has(y)) {
+                    previous.set(y, x);
+                    queue.push(y);
                 }
             }
-            if (!previous.has(start)) continue;
-            const cycle = [start];
-            for (let x = previous.get(start)!; x !== start; x = previous.get(x)!) cycle.unshift(x);
-            for (const x of cycle) covered.add(x);
-            yield `${[start, ...cycle].join(' → ')} is a cycle.`;
         }
+        if (!previous.has(start)) continue;
+        const cycle = [start];
+        for (let x = previous.get(start)!; x !== start; x = previous.get(x)!) cycle.unshift(x);
+        for (const x of cycle) covered.add(x);
+        yield [start, ...cycle];
     }
 }
 

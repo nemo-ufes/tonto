@@ -140,6 +140,7 @@ are local to each topic and imply no chronology.
 | REL-42 | [Which of two inverses reads backwards](relational-language.md#rel-42-which-of-two-inverses-reads-backwards) | Accepted |
 | REL-43 | [Axioms and states have formats of their own](relational-language.md#rel-43-axioms-and-states-have-formats-of-their-own) | Accepted |
 | REL-44 | [The workspace lists the axioms checked together](relational-language.md#rel-44-the-workspace-lists-the-axioms-checked-together) | Accepted |
+| REL-45 | [Parts never form a cycle](relational-language.md#rel-45-parts-never-form-a-cycle) | Accepted |
 
 ### Instances and identity
 
