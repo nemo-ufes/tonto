@@ -383,8 +383,11 @@ the ends this class may subset -- instead of writing something and finding out;
 and **`tonto_diff`** compares resolved declarations and constraints, even when
 diagnostics stay the same. If either version has errors it returns only the
 diagnostic comparison. After all writes finish, validate the saved workspace
-with `tonto_validate(paths: ["."])`. Its structured `checked` list gives each
-saved file and the SHA-256 hash of the text checked.
+with `tonto_validate(paths: ["."])`, whose answer names the files checked.
+
+Answers are compact text. A program that wants them as data starts the server
+with `--structured`: `tonto_validate` then adds each file's SHA-256 hash and the
+edits of every repair, as `tonto check --json` does.
 
 ### What goes wrong most
 

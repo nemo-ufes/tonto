@@ -49,7 +49,7 @@ turn.
    satisfy them and one that should not (`tonto evaluate`, `tonto_evaluate`).
 7. Format, save and wait for the final write to finish. Run `tonto_validate`
    with `paths: ["."]` or `tonto check . --json` on the saved workspace.
-   Both return a structured `checked` list with file names and SHA-256 hashes.
+   Both name the files that were checked, and the command adds the SHA-256 hash of each.
 
 ## The tools
 
@@ -121,6 +121,10 @@ directory:
 ```bash
 npx tonto-mcp /path/to/models
 npx tonto-mcp /path/to/models --anti-patterns
+npx tonto-mcp /path/to/models --structured
 ```
 
 `--anti-patterns` turns on the advisory rules, which is what a review wants.
+`--structured` sends every answer as data beside its text, for a program that
+reads it. An agent does better without it, since its host can pass on the data
+in place of the shorter text.

@@ -1656,7 +1656,8 @@ the exporter.
   and diagnostics. Exit status is
   1 if any diagnostic is an error, 0 otherwise -- information and
   `gufo-placeholder-namespace` do not fail the command. The MCP tool is
-  `tonto_gufo` and returns the same structured result. With file paths,
+  `tonto_gufo`. If the server runs with `--structured`, it returns the same
+  result as data beside its text. With file paths,
   `write` writes every generated `.ttl` file atomically beside its ontology
   file and a workspace-relative `outDir` under that directory; without either
   it is read-only.

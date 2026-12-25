@@ -27,9 +27,10 @@ import { isTranslation, TRANSLATIONS } from './translations.js';
  * session answers it, where a write may go.
  *
  * Answers are compact text, written for a model to read: a diagnostic is a
- * line and its message, with its repairs by title. The full structure, repair
- * edits included, goes in `data`, for a host that passes structured content
- * on; a repair is taken with `tonto_apply`, by its title.
+ * line and its message, with its repairs by title; a repair is taken with
+ * `tonto_apply`, by that title. Whatever a model needs is in the text. The full
+ * structure, repair edits included, goes in `data`, for a program that asks
+ * the host for it.
  */
 
 /** The parameters a tool takes, as the JSON Schema both hosts read. */
@@ -47,7 +48,7 @@ export type ToolParameter =
 
 export interface ToolResult {
     text: string;
-    /** The answer as data, for hosts that pass structured content on. */
+    /** The answer as data, for a program. The MCP server sends it with `--structured`. */
     data?: Record<string, unknown>;
     isError?: boolean;
 }
@@ -235,7 +236,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         title: 'Validate a tonto model',
         progress: 'Validating the tonto model…',
         description: host => 'Run with paths after the last write finishes to verify saved .tonto, .axioms and .state files. Use source for drafts. '
-            + 'Returns diagnostics with positions, codes and repair titles. Structured results include checked file hashes. '
+            + 'Returns diagnostics with positions, codes and repair titles, and the names of the files checked. '
             + 'Use tonto_rules for a code and tonto_apply for one local repair. '
             + (host.filesByDefault ? `With neither source nor paths, ${host.filesByDefault}. ` : '')
             + (host.antiPatterns === 'setting' ? 'Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.'
@@ -253,7 +254,7 @@ export const TOOLS: readonly ToolDefinition[] = [
             const collisions = await session.heldSavedCollisions();
             const heldWarnings = heldCollisionWarning(collisions, host);
             return {
-                text: [renderDiagnostics(diagnostics, host), unprovedConjectures && `${unprovedText(unprovedConjectures)}. tonto_prove asks one.`, heldWarnings].filter(Boolean).join('\n\n'),
+                text: [renderDiagnostics(diagnostics, host), checked.length && `Checked ${some(checked, one => host.display(one.file)).join(', ')}.`, unprovedConjectures && `${unprovedText(unprovedConjectures)}. tonto_prove asks one.`, heldWarnings].filter(Boolean).join('\n\n'),
                 data: { diagnostics, checked: checked.map(one => ({ ...one, file: host.display(one.file) })), unprovedConjectures, heldSavedCollisions: collisions }
             };
         }

@@ -39,6 +39,14 @@ if (workspace) process.chdir(workspace);
  * `review` prompt is for, and none of it was reachable over this protocol.
  */
 const antiPatterns = process.argv.slice(2).includes('--anti-patterns');
+/**
+ * `--structured`: send each answer as data too, for a program that reads it.
+ *
+ * Off by default, because an agent's host passes on the data in place of the
+ * text. A clean validation is 35 characters as text and several hundred as
+ * data, and the list of patterns ten thousand more.
+ */
+const structured = process.argv.slice(2).includes('--structured');
 const session = new TontoSession({ workspace, antiPatterns });
 const serverVersion = process.env.TONTO_VERSION ?? mcpPackage.version;
 
@@ -95,7 +103,7 @@ for (const tool of TOOLS) {
         return {
             ...(result.isError ? { isError: true } : {}),
             content: [{ type: 'text' as const, text: result.text }],
-            ...(result.data ? { structuredContent: result.data } : {})
+            ...(structured && result.data ? { structuredContent: result.data } : {})
         };
     });
 }

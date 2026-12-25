@@ -36,11 +36,11 @@ class Client {
     private buffer = '';
     private id = 0;
 
-    constructor(workspace?: string, claudeWorkspace?: string) {
+    constructor(workspace?: string, claudeWorkspace?: string, flags: string[] = []) {
         const env = { ...process.env };
         if (claudeWorkspace === undefined) delete env.CLAUDE_PROJECT_DIR;
         else env.CLAUDE_PROJECT_DIR = claudeWorkspace;
-        this.proc = spawn('node', workspace === undefined ? [binary] : [binary, '.'], {
+        this.proc = spawn('node', workspace === undefined ? [binary, ...flags] : [binary, '.', ...flags], {
             cwd: workspace, env, stdio: ['pipe', 'pipe', 'pipe']
         });
         this.proc.stdout.on('data', chunk => {
@@ -83,8 +83,8 @@ class Client {
     }
 }
 
-async function connected(workspace?: string, claudeWorkspace?: string): Promise<Client> {
-    const client = new Client(workspace, claudeWorkspace);
+async function connected(workspace?: string, claudeWorkspace?: string, flags?: string[]): Promise<Client> {
+    const client = new Client(workspace, claudeWorkspace, flags);
     await client.call('initialize', {
         protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' }
     });
@@ -109,7 +109,7 @@ describe('the MCP server', () => {
     test('exposes explicit fetch and unmapped publication checking', async () => {
         const root = mkdtempSync(join(tmpdir(), 'tonto-mcp-publication-'));
         writeFileSync(join(root, 'people.tonto'), '/// @namespace https://example.org/people#\nontology people\nkind Person');
-        const client = await connected(root);
+        const client = await connected(root, undefined, ['--structured']);
         try {
             const fetched = await client.tool('tonto_fetch', { paths: ['people.tonto'], publication: true });
             expect(fetched.isError).toBe(false);
@@ -120,8 +120,23 @@ describe('the MCP server', () => {
         } finally { client.stop(); }
     });
 
+    test('an answer is text, which names the files checked, unless the server is asked for data', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'tonto-mcp-text-'));
+        writeFileSync(join(root, 'people.tonto'), 'ontology people\nkind Person\n');
+        const request = { name: 'tonto_validate', arguments: { paths: ['.'] } }, answers = [];
+        for (const flags of [[], ['--structured']]) {
+            const client = await connected(root, undefined, flags);
+            try { answers.push((await client.call('tools/call', request)).result as { content: { text: string }[]; structuredContent?: { checked: { file: string; sha256: string }[] } }); } finally { client.stop(); }
+        }
+        const [plain, structured] = answers;
+        expect(plain.content[0].text).toBe('No diagnostics. The model is valid.\n\nChecked people.tonto.');
+        expect(plain).not.toHaveProperty('structuredContent');
+        expect(structured.content).toEqual(plain.content);
+        expect(structured.structuredContent!.checked).toEqual([{ file: 'people.tonto', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
+    });
+
     test('the catalogs answer a reader in text and a machine in structure', async () => {
-        const client = await connected();
+        const client = await connected(undefined, undefined, ['--structured']);
         try {
             const answer = await client.call('tools/call', {
                 name: 'tonto_patterns', arguments: { name: 'role-and-relator' }
@@ -227,7 +242,7 @@ describe('the MCP server', () => {
             const added = await client.tool('tonto_new', { ontology: 'shop', package: 'sales', folder: 'parts' });
             expect(added.isError, added.text).toBe(false);
             expect(readFileSync(join(workspace, 'parts', 'sales.tonto'), 'utf8')).toBe('package sales in shop\n\n');
-            expect((await client.tool('tonto_validate', { paths: ['.'] })).text).toBe('No diagnostics. The model is valid.');
+            expect((await client.tool('tonto_validate', { paths: ['.'] })).text).toMatch(/^No diagnostics\. The model is valid\.\n\nChecked /);
             expect((await client.tool('tonto_new', { ontology: 'other', folder: '../outside' })).isError).toBe(true);
         } finally {
             client.stop();

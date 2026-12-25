@@ -299,7 +299,7 @@
                 "toolReferenceName": "tontoValidate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Validate a tonto model",
-                "modelDescription": "Run with paths after the last write finishes to verify saved .tonto, .axioms and .state files. Use source for drafts. Returns diagnostics with positions, codes and repair titles. Structured results include checked file hashes. Use tonto_rules for a code and tonto_apply for one local repair. With neither source nor paths, it is about the active tonto file, or else the open workspace. Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.",
+                "modelDescription": "Run with paths after the last write finishes to verify saved .tonto, .axioms and .state files. Use source for drafts. Returns diagnostics with positions, codes and repair titles, and the names of the files checked. Use tonto_rules for a code and tonto_apply for one local repair. With neither source nor paths, it is about the active tonto file, or else the open workspace. Anti-patterns (RelOver, RepRel, DepPhase and the rest) are reported when the tonto.antiPatterns setting is on.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
