@@ -1,4 +1,5 @@
 import { AstUtils, GrammarAST } from 'langium';
+import { TontoTerminals } from './generated/ast.js';
 import { TontoGrammar } from './generated/grammar.js';
 
 /**
@@ -29,6 +30,15 @@ export function validOntologyName(value: string): boolean {
 // A package is a QualifiedName. Each segment must be usable outside a delimiter.
 const reserved = new Set(TontoGrammar().rules.filter(rule => rule.name === 'HardKeyword')
     .flatMap(rule => AstUtils.streamAllContents(rule).filter(GrammarAST.isKeyword).map(word => word.value).toArray()));
+
+const identifier = new RegExp('^' + TontoTerminals.ID.source + '$');
+
+/** A companion stem must be one Name and must retain its meaning as a URL segment. */
+export function companionStem(file: string): string | undefined {
+    if (!file.endsWith('.axioms')) return undefined;
+    const name = file.slice(0, -7);
+    return identifier.test(name) && !reserved.has(name) && !/[#\/]/.test(name) ? name : undefined;
+}
 
 export function validPackageName(value: string): boolean {
     return PACKAGE_NAME.test(value) && value.split('.').every(segment => !reserved.has(segment));

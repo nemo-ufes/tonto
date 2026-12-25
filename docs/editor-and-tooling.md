@@ -90,6 +90,14 @@ state Monday of fleet {
 
 The command edits the ontology header to read `ontology fleet axioms inventory`.
 Save the ontology file to make the same choice available on the command line.
+In `ontology fleet axioms inventory`, use **Go to Definition** on
+`inventory` to open `inventory.axioms`. Hover shows its header and leading
+`///` documentation. Completion after `axioms` or a comma offers available
+files beside the ontology file. A quick fix can correct a spelling, create
+a missing file or remove a duplicate. Renaming a file in the VS Code
+Explorer updates the list when the new file stays beside the ontology
+file and its stem is a valid, unused name.
+
 Companion files live beside the ontology file. The listed files
 are checked together, including duplicate definitions. An
 [individual declared in one](relational-extension.md#252-documents-of-axioms)

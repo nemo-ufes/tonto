@@ -8,6 +8,7 @@ import { authoredOntologies, newPackageEdit } from './lsp/ontology-actions.js';
 import { standaloneSymbols } from './lsp/standalone-completion.js';
 import { validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 import type { AxiomDocument } from './state/evaluate.js';
+import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
 import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
 
@@ -64,8 +65,11 @@ connection.onRequest('tonto/standalone', (request: StandaloneRequest) =>
 connection.onRequest('tonto/standaloneSymbols', (request: StandaloneRequest & { offset: number }) =>
     shared.workspace.WorkspaceLock.read(() => standaloneSymbols(publicationWorkspace(shared), request)));
 // The axioms that are checked together. An editor supplies unsaved axiom files.
-connection.onRequest('tonto/axiomSelections', ({ unsaved }: { unsaved: AxiomDocument[] }) => shared.workspace.WorkspaceLock.read(() =>
-    readSelections(publicationWorkspace(shared), new Map(unsaved.map(d => [d.source, d.text])))));
+connection.onRequest('tonto/axiomSelections', ({ unsaved }: { unsaved: AxiomDocument[] }) => shared.workspace.WorkspaceLock.read(() => {
+    const workspace = publicationWorkspace(shared), buffers = new Map(unsaved.map(d => [d.source, d.text]));
+    setCompanionBuffers(workspace, buffers);
+    return readSelections(workspace, buffers);
+}));
 connection.onRequest('tonto/standaloneMeaning', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => standaloneMeaning(shared, request)));
 connection.onRequest('tonto/standaloneReferences', (request: StandaloneName & { includeDeclaration?: boolean }) =>

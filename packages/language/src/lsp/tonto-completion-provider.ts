@@ -21,7 +21,8 @@ import { cannotShareInstances, wouldConflictWithLineage } from '../utils/disjoin
 import { foundingCandidatesInto, foundingOf, foundsHistorically } from '../utils/founding.js';
 import { createReverseLookup } from '../validation/incoming-relations.js';
 import type { ReverseLookup } from '../validation/incoming-relations.js';
-import { ownerOf, validationOntology } from '../publication/workspace.js';
+import { completeCompanions } from './axiom-references.js';
+import { ownerOf, publicationWorkspace, validationOntology } from '../publication/workspace.js';
 import { collectAncestors, isSameOrSpecializes } from '../utils/generalizations.js';
 import { admitsSupertype } from '../utils/nature-reasoning.js';
 import { admissibleAtRelationEnd, mayStandFirst, naturesFitStereotype } from '../validation/relation-end-natures.js';
@@ -738,7 +739,7 @@ export class TontoCompletionProvider extends DefaultCompletionProvider {
     private readonly services: LangiumServices;
 
     /** `@` is not an identifier character, so editors will not ask unless the server names it. */
-    override readonly completionOptions = { triggerCharacters: ['@'] };
+    override readonly completionOptions = { triggerCharacters: ['@', ','] };
 
     private readonly nodeLocator: AstNodeLocator;
     private readonly documents: LangiumDocuments;
@@ -830,6 +831,8 @@ export class TontoCompletionProvider extends DefaultCompletionProvider {
         if (insideComment(document, params)) {
             return CompletionList.create([], true);
         }
+        const companions = completeCompanions(publicationWorkspace(this.services.shared), document, params.position);
+        if (companions) return companions;
         const list = await super.getCompletion(document, params, cancelToken);
         const answered = whatFollowsARelation(document, params, list);
         return this.whatBelongsHere(document, params, answered);

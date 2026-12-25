@@ -53,7 +53,7 @@ import { ONTOLOGY_NAME_HINT, starterOntology, validOntologyName } from './onboar
 
 /** LSP completion kinds, named rather than numbered, since a reader is reading. */
 const KINDS: Record<number, string> = {
-    14: 'keyword', 15: 'snippet', 18: 'reference', 20: 'enum member'
+    14: 'keyword', 15: 'snippet', 17: 'file', 18: 'reference', 20: 'enum member'
 };
 
 /**
@@ -1342,6 +1342,12 @@ export class TontoSession {
         return { text, applied, left };
     }
 
+    /** Header findings come from companion selection, outside the structural document diagnostics. */
+    private headerRepairs(known: ReadonlyMap<string, LangiumDocument>, only?: ReadonlySet<string>) {
+        const problems = this.selections().problems.filter(p => known.has(p.source));
+        return forcedRepairs(problems.map(d => reportedAs(asError(d), uri => uri)), only, uri => known.has(uri));
+    }
+
     private async repairText(
         source: string, name: string, only?: ReadonlySet<string>
     ): Promise<{ text: string; applied: string[]; left: Reported[] }> {
@@ -1370,6 +1376,11 @@ export class TontoSession {
                         edits.push(...repair.flatMap(([, written]) => written));
                         applied.push(actions[0].title);
                     }
+                }
+                if (!edits.length) {
+                    const header = this.headerRepairs(known, only);
+                    edits.push(...header.edits.get(document.textDocument.uri) ?? []);
+                    applied.push(...header.titles);
                 }
                 next = edits.length > 0 ? applyEdits(text, document, edits) : text;
             } finally {
@@ -1439,6 +1450,11 @@ export class TontoSession {
                         titles.push(actions[0].title);
                     }
                 }
+            }
+            if (!edits.size) {
+                const header = this.headerRepairs(known, only);
+                for (const [uri, written] of header.edits) edits.set(uri, written);
+                titles.push(...header.titles);
             }
             const changes = [];
             for (const [uri, written] of edits) {

@@ -23,7 +23,8 @@ import type { ReverseLookup } from '../validation/incoming-relations.js';
 import { createReverseLookup } from '../validation/incoming-relations.js';
 import { isUltimateSortal } from '../validation/stereotype-model.js';
 import { ontologiesNamed, ownerAt } from './ontology-actions.js';
-import { ownerOf } from '../publication/workspace.js';
+import { companionInfo } from './axiom-references.js';
+import { ownerOf, publicationWorkspace } from '../publication/workspace.js';
 
 /**
  * tonto leaves an omitted multiplicity meaning exactly one, matching UML and
@@ -44,12 +45,14 @@ const DEFAULT_CARDINALITY = '[1]';
  */
 export class TontoHoverProvider extends AstNodeHoverProvider {
 
+    private readonly publication;
     private readonly documentation: DocumentationProvider;
     private readonly reverse: ReverseLookup;
     private readonly documents: LangiumDocuments;
 
     constructor(services: LangiumServices) {
         super(services);
+        this.publication = publicationWorkspace(services.shared);
         this.documentation = services.documentation.DocumentationProvider;
         const documents: LangiumDocuments = services.shared.workspace.LangiumDocuments;
         this.documents = documents;
@@ -73,6 +76,8 @@ export class TontoHoverProvider extends AstNodeHoverProvider {
      * names, which is what is wanted there.
      */
     override async getHoverContent(document: LangiumDocument, params: HoverParams): Promise<Hover | undefined> {
+        const companion = companionInfo(this.publication, document, params.position);
+        if (companion) return { range: companion.range, contents: { kind: 'plaintext', value: companion.summary } };
         const standard = await super.getHoverContent(document, params);
         if (standard) {
             return standard;
