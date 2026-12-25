@@ -94,7 +94,7 @@ test('an unpaired commitment requires both a supported endpoint and a whole', as
     const errors = await issues(alternative, more, 'membership-contradicts-definition');
     expect(errors).toMatchObject([
         { message: expect.stringMatching(/extra\.bearer = Cy.*AgreementPartner\(Cy\).*mediatedBy/) },
-        { code: 'multiplicity-violated', message: expect.stringMatching(/extra.*EconomicPositionPair.*\[1\]/) }
+        { code: 'multiplicity-violated', message: expect.stringMatching(/extra requires \[1\] EconomicPositionPair/) }
     ]);
 });
 

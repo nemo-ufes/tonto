@@ -1013,6 +1013,33 @@ export class Schema {
         return slot.name ?? ' end ' + this.slots.indexOf(slot);
     }
 
+    /** How a fact can name an association, by a verb or by the end at either side. */
+    associationOf(slot: Slot): string | undefined {
+        const verb = [...this.orientations].find(([r, s]) => r.name && s.forward === slot.forward)?.[0].name;
+        const end = [slot, slot.inverse!].find(s => s.name);
+        return verb ?? (end && `${end.owner}.${end.name}`);
+    }
+
+    /** Whether a fact can add to an association, itself or through one that specializes it. */
+    isReachable(slot: Slot): boolean {
+        return slot.defined || !!this.associationOf(slot) || [...slot.forward.specifics].some(s => !s.defined && this.isReachable(s));
+    }
+
+    /** What to write in the ontology so that a path can lead through an unnamed end. */
+    namingOf(slot: Slot): string {
+        const { relation, owner, target } = slot, meta = slot === slot.forward ? relation!.targetMeta : relation!.sourceMeta;
+        const type = target.slice(target.lastIndexOf('.') + 1), name = type[0].toLowerCase() + type.slice(1);
+        const isTaken = this.slots.some(s => s !== slot && s.owner === owner && (s.name === name || !s.name && s.target === target));
+        const flags = [meta?.isConst && 'const ', meta?.isAddOnly && 'addOnly '].filter(Boolean).join('');
+        return `Name the end at ${target} in the ontology${isTaken ? '' : `, as in "(${flags}${name}) ${type}"`}.`;
+    }
+
+    /** Advice for a member that has the name of a type at an unnamed end. */
+    unnamedEnd(types: ReadonlySet<string>, name: string): string {
+        const slot = this.slots.find(s => s.relation && !s.name && types.has(s.owner) && s.target.slice(s.target.lastIndexOf('.') + 1).toLowerCase() === name.toLowerCase());
+        return slot ? ` An end is not called by its type. ${this.namingOf(slot)}` : '';
+    }
+
     member(at: Location, types: Set<string>, name: string, former?: Set<string>): Slot {
         if (name.startsWith(' end ')) return this.slots[Number(name.slice(5))];
         const matches = this.slots.filter(s => s.name === name && types.has(s.owner));
@@ -1022,7 +1049,7 @@ export class Schema {
             (verb[1].name ? `Write ${verb[1].name}.` : `Name the end at ${verb[1].target}, or write ${name}(x, y).`));
         if (matches.length > 1) fail(at, 'short-reference-ambiguous',
             `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}. Restrict the path to instances of one of them, as in "…[${matches[0].owner}].${name}".`);
-        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.`);
+        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.${this.unnamedEnd(types, name)}`);
         this.refer(at, matches[0]);
         return matches[0];
     }

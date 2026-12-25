@@ -96,7 +96,7 @@ export class Population {
             });
             if (next.length === pending.length) {
                 for (const { at, entity, member, terms } of next) attempt(observer, () =>
-                    fail(terms?.[1] ?? at, 'navigation-end-unresolved', `No member ${member} on ${entity}.`, undefined, unclassified.has(entity)));
+                    fail(terms?.[1] ?? at, 'navigation-end-unresolved', `No member ${member} on ${entity}.${schema.unnamedEnd(this.types.get(entity) ?? new Set(), member)}`, undefined, unclassified.has(entity)));
                 break;
             }
             pending = next;
@@ -279,7 +279,7 @@ export class Population {
                 for (const [x, ys] of specific.data) {
                     for (const y of ys) if (!general.read(x).has(y)) {
                         fail(this.placeOf(x, general), 'subsets-violated',
-                            `${general.relation!.name ?? general.name} must include (${x}, ${y}).`);
+                            `${this.schema.associationOf(general) ?? `The association of ${general.owner} and ${general.target}`} must include (${x}, ${y}).`);
                     }
                 }
             }
@@ -299,6 +299,7 @@ export class Population {
                 }
             }
         }
+        const unnamed = new Set<Slot>();
         for (const slot of this.schema.slots) {
             // There is always one more value of a datatype, so only those in use are counted for.
             const owners = !this.schema.isDatatype(slot.owner) ? this.instances(slot.owner) : slot.relation ? slot.data.keys() : [];
@@ -313,9 +314,19 @@ export class Population {
                     }
                 }
                 if ((set.size < slot.bounds.lower && !this.history?.pending(slot, entity)) || set.size > slot.bounds.upper) {
-                    const name = slot.name ?? slot.relation?.name ?? slot.target;
+                    // A history gives its links by declaration. A state can only name them.
+                    if (!this.history && slot.relation && !this.schema.isReachable(slot)) {
+                        if (unnamed.has(slot.forward)) continue;
+                        unnamed.add(slot.forward);
+                        const end = [slot.forward, slot.forward.inverse!].find(s => s.bounds.upper === 1) ?? slot.forward;
+                        const { source, line, column } = this.schema.vocabulary.location(slot.relation);
+                        issues.push({ source, line, column, code: 'association-without-name',
+                            message: `${entity} requires ${slot.label} ${slot.target}, and no fact can relate them, since neither this association nor its ends have a name. ${this.schema.namingOf(end)}` });
+                        continue;
+                    }
+                    const through = slot.name ? undefined : this.schema.associationOf(slot);
                     issues.push({ source: at.source, line: at.line, column: at.column, code: 'multiplicity-violated',
-                        message: `${entity}.${name} requires ${slot.label}, found {${[...set].join(', ')}}.` });
+                        message: `${slot.name ? `${entity}.${slot.name} requires ${slot.label}` : `${entity} requires ${slot.label} ${slot.target}${through ? ` through ${through}` : ''}`}, found {${[...set].join(', ')}}.` });
                 }
             }
         }

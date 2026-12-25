@@ -682,7 +682,9 @@ enumeration, its participant there is such a value, as in
 literal. In an individual's body the receiver is implicit (§4.1).
 Use a named relation or a named end to assert a link in text. If neither
 has a name, the association remains legal and the host can identify it
-by declaration. Do not invent a name from its endpoints.
+by declaration. Do not invent a name from its endpoints. Where a state in
+text lacks a link that such an association requires, report
+`association-without-name` once, at its declaration, with the end to name.
 
 Preserve the order of values supplied for an `ordered` attribute by a
 host. For an attribute of an entity, a set literal specifies only

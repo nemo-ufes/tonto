@@ -58,7 +58,7 @@ describe('a four-leg relay', () => {
         const states = history.states.map(s => ({ ...s, links: s.links.filter(l => l.target !== 'l1' || l.source !== 'r') }));
         const result = await evaluateHistory({ ontology, history: { states }, position: 6, queries });
         expect(result.answers).toEqual([]);
-        expect(result.diagnostics[0]).toMatchObject({ code: 'multiplicity-violated', message: expect.stringContaining('position 2: l1.') });
+        expect(result.diagnostics[0]).toMatchObject({ code: 'multiplicity-violated', message: expect.stringContaining('position 2: l1 requires [1] Relay') });
     });
 
     test('three settled legs violate the bound and invariant only at completion', async () => {
