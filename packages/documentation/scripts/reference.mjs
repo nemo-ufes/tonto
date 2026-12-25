@@ -28,7 +28,7 @@ try {
     language = {
         guide: (await import('tonto-language/guide')).guide,
         rules: (await import('tonto-language/rules')).catalog,
-        patterns: (await import('tonto-language/patterns')).catalog,
+        patterns: (await import('tonto-language/pattern-catalog')).patternCatalog,
         tables: (await import('tonto-language/tables')).tablesJson,
     };
 } catch (error) {

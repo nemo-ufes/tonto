@@ -599,7 +599,8 @@ In an ontology with packages the clause follows the last bundle entry. An ontolo
 whether a state satisfies the axioms:
 \`tonto evaluate sales.tonto monday.state --query=Customer.instances\`, or
 \`tonto_evaluate\`. Try each axiom on a state that should satisfy it and on one
-that should not.
+that should not. Fourteen of the patterns that \`tonto patterns\` lists are axioms with two
+such states, for example \`defined-role\`, \`unique-in-context\` and \`no-overlap\`.
 
 A state can say what it should give, and \`tonto check\` then evaluates it too.
 \`expect: F\` takes a formula that has to hold in it. A state that should not

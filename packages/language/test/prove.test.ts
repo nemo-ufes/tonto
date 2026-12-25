@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TontoSession } from '../src/api.js';
+import { AXIOM_PATTERNS, axiomPatternFiles } from '../src/cli/axiom-patterns.js';
 import { run } from '../src/cli/index.js';
 import { findVampire, ProveError } from '../src/prove.js';
 import { runTool, ToolError, type ToolHost } from '../src/tools.js';
@@ -307,6 +308,18 @@ ${more}` });
         expect(await verdicts(totals('invariant modest: all c: Customer | c.spent < 3'), [], 1)).toEqual({ grown: ['the invariant adult'], onePurchase: 'calculation' });
         // A divisor that may be zero leaves the attribute without a value.
         expect(await verdicts({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ncontext Purchase { paid = 1 / copies }` }, [], 3)).toMatchObject({ onePurchase: 'refuted' });
+    });
+});
+
+describe.skipIf(!isInstalled)('the patterns for axioms', () => {
+    test('have axioms that leave every type possible, and conjectures that follow', async () => {
+        const reports = await Promise.all(AXIOM_PATTERNS.filter(({ axioms }) => axioms.includes('conjecture') || axioms.includes('invariant')).map(async pattern => {
+            const root = folder(Object.fromEntries(axiomPatternFiles(pattern).map(({ file, text }) => [file, text])));
+            const { ontologies: [{ consistency, claims, types }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 5 });
+            return { name: pattern.name, consistency, impossible: types!.impossible.map(t => t.type), unproved: claims.filter(c => c.verdict !== 'proved').map(c => c.name) };
+        }));
+        expect(reports.length).toBeGreaterThan(5);
+        for (const { name, ...found } of reports) expect(found, name).toEqual({ consistency: 'consistent', impossible: [], unproved: [] });
     });
 });
 

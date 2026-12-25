@@ -1,0 +1,493 @@
+/**
+ * The patterns for axioms: how to say what declarations cannot.
+ *
+ * Each has the ontology that it is about, the axioms, and two states of it.
+ * The first satisfies them and says what follows, and the second breaks the
+ * one that the pattern is about and says so. `pattern-catalog.ts` evaluates
+ * both, so neither an axiom that nothing satisfies nor one that excludes nothing
+ * passes for a pattern. This module holds only the texts, since an editor in a
+ * browser page offers them too.
+ */
+export interface AxiomPattern {
+    name: string;
+    group: string;
+    title: string;
+    intent: string;
+    /** What is easy to get wrong about it. */
+    note: string;
+    source: string;
+    /** The ontology file, which lists the axioms. */
+    model: string;
+    axioms: string;
+    /** A state that satisfies the axioms, and one that does not. */
+    states: readonly [string, string];
+}
+
+const DEFINITIONS = 'Axioms: definitions', CONSTRAINTS = 'Axioms: constraints', TIME = 'Axioms: order and time';
+
+const CASES: ReadonlyArray<readonly [name: string, group: string, title: string, intent: string, note: string, source: string,
+    texts: readonly [model: string, axioms: string, satisfied: string, broken: string]]> = [
+['defined-role', DEFINITIONS, 'A role defined by its relator',
+ 'Exactly those who stand in a relationship play the role, so nobody has to say it of each of them.',
+ 'The mediation already excludes a borrower without a loan, and a loan to anybody else. The definition says that the loans decide it, so a state gives those and leaves the borrowers out. Write `iff` only if the relationship is all it takes: if a borrower also has to be of age, the condition says that too.',
+ 'Guizzardi 2005, §4.4 (roles and the relators that found them)',
+ [`ontology library axioms lending
+kind Person
+kind Book
+role Borrower specializes Person
+relator Loan {
+    @mediation (loans) [1..*] -- [1] (const borrower) Borrower
+    @mediation (loans) [*] -- [1] (const book) Book
+}`,
+ `axioms lending of library
+Borrower iff some loans`,
+ `state Monday of library {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+    individual Dune instanceOf Book
+    individual L1 instanceOf Loan { borrower = Ana book = Dune }
+    expect: Borrower.instances = {Ana}
+}`,
+ `state NoLoan of library {
+    individual Bo instanceOf Borrower
+    expect violation of "membership-contradicts-definition"
+}`]],
+
+['defined-phase', DEFINITIONS, 'Phases with a threshold',
+ 'An intrinsic value decides which phase something is in.',
+ 'Define one phase by the value and the other as what remains. Two conditions of their own, such as `age > 18` and `age < 18`, leave the boundary to neither, and the generalization set, which is complete, then excludes everyone who is 18.',
+ 'Guizzardi 2005, §4.3 (phases and the intrinsic conditions that they rest on)',
+ [`ontology people axioms ages
+kind Person {
+    age: number
+}
+phase Child specializes Person
+phase Adult specializes Person
+disjoint complete genset lifeStages where Child, Adult specializes Person`,
+ `axioms ages of people
+Adult iff age >= 18
+Child iff not Adult(self)`,
+ `state Today of people {
+    individual Ana instanceOf Person { age = 18 }
+    individual Bo instanceOf Person { age = 17 }
+    expect: Adult.instances = {Ana}
+    expect: Child.instances = {Bo}
+}`,
+ `state TooYoung of people {
+    individual Bo instanceOf Adult { age = 17 }
+    expect violation of "membership-contradicts-definition"
+}`]],
+
+['derived-relation', DEFINITIONS, 'A relation that a path gives',
+ 'What relates two things is a chain of other relations, so the chain is all there is to say.',
+ 'Do not also give the pairs in a state: one that the path does not lead to is an error, and one that it does lead to adds nothing. A `@material` relation needs no axiom of this kind if its `derivedFrom` names the relator, which settles its pairs already. The bound `[0..4]` follows from that of the parents, and a check says so if the declaration has a weaker one.',
+ 'Halpin & Morgan 2008 (derived fact types)',
+ [`ontology family axioms kinship
+kind Person
+relation Person [*] -- hasParent -- [0..2] (const parents) Person
+relation Person [*] -- hasGrandparent -- [0..4] (const grandparents) Person`,
+ `axioms kinship of family
+hasGrandparent(p, g) iff g in p.parents.parents`,
+ `state ThreeGenerations of family {
+    individual Rosa instanceOf Person
+    individual Ana instanceOf Person { parents = {Rosa} }
+    individual Bo instanceOf Person { parents = {Ana} }
+    expect: Bo.grandparents = {Rosa}
+    expect: no Ana.grandparents
+}`,
+ `state WrongGrandparent of family {
+    individual Rosa instanceOf Person
+    individual Bo instanceOf Person { parents = {Rosa} grandparents = {Rosa} }
+    expect violation of "tuple-contradicts-definition"
+}`]],
+
+['computed-value', DEFINITIONS, 'A value that others give',
+ 'An attribute is computed, so it can never disagree with what it is computed from.',
+ 'A value that may be absent needs `else`, which says what the calculation then uses. Without it the sum has no value either, and the check asks for it. Restrict the inputs too: without `someNights` a stay of no nights would have a total.',
+ 'Warmer & Kleppe 2003 (derived values in OCL)',
+ [`ontology lodging axioms prices
+kind Person
+kind Room
+relator Stay {
+    nights: number
+    nightlyRate: number
+    discount: number [0..1]
+    total: number
+    @mediation (stays) [*] -- [1] (const guest) Person
+    @mediation (stays) [*] -- [1] (const room) Room
+}`,
+ `axioms prices of lodging
+context Stay {
+    total = nights * nightlyRate - (discount else 0)
+    invariant someNights: nights >= 1
+}`,
+ `state Weekend of lodging {
+    individual Ana instanceOf Person
+    individual Attic instanceOf Room
+    individual S1 instanceOf Stay { guest = Ana room = Attic nights = 2 nightlyRate = 80 }
+    individual S2 instanceOf Stay { guest = Ana room = Attic nights = 3 nightlyRate = 80 discount = 20 }
+    expect: S1.total = 160
+    expect: S2.total = 220
+}`,
+ `state NoNights of lodging {
+    individual Ana instanceOf Person
+    individual Attic instanceOf Room
+    individual S1 instanceOf Stay { guest = Ana room = Attic nights = 0 nightlyRate = 80 }
+    expect violation of someNights
+}`]],
+
+['exclusive-ends', CONSTRAINTS, 'Two ends that nobody shares',
+ 'Whoever is at one end of a relationship is not at the other end of the same one.',
+ 'This is about one sale at a time: Ana can sell one car and buy another. If nobody who sells may ever buy, the roles themselves are disjoint, which a `disjoint genset` in the ontology says.',
+ 'Halpin & Morgan 2008, ch. 6 (exclusion constraints)',
+ [`ontology market axioms sales
+kind Person
+kind Car
+relator Sale {
+    @mediation (sales) [*] -- soldBy -- [1] (const seller) Person
+    @mediation (purchases) [*] -- boughtBy -- [1] (const buyer) Person
+    @mediation (sales) [*] -- [1] (const car) Car
+}`,
+ `axioms sales of market
+context Sale {
+    disjoint seller, buyer
+}`,
+ `state TwoSales of market {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+    individual Beetle instanceOf Car
+    individual Mini instanceOf Car
+    individual S1 instanceOf Sale { seller = Ana buyer = Bo car = Beetle }
+    individual S2 instanceOf Sale { seller = Bo buyer = Ana car = Mini }
+    expect: Ana.sales.car = {Beetle}
+    expect: Ana.purchases.car = {Mini}
+}`,
+ `state SoldToHerself of market {
+    individual Ana instanceOf Person
+    individual Beetle instanceOf Car
+    individual S1 instanceOf Sale { seller = Ana buyer = Ana car = Beetle }
+    expect violation of "invariant-violated"
+}`]],
+
+['unique-in-context', CONSTRAINTS, 'A name that is unique within something',
+ 'A number or a name tells things apart only among those of the same whole.',
+ 'Name everything that the combination takes. `unique number` alone would allow only one seat 1 in all rooms together.',
+ 'Halpin & Morgan 2008, ch. 4 (external uniqueness constraints)',
+ [`ontology theater axioms seating
+kind Room {
+    @componenthood (room) [1] <>-- [2..*] (seats) Seat
+}
+kind Seat {
+    number: string
+}`,
+ `axioms seating of theater
+context Seat {
+    unique number, room
+}`,
+ `state TwoRooms of theater {
+    individual Main instanceOf Room
+    individual Studio instanceOf Room
+    individual Main1 instanceOf Seat { number = "1" room = Main }
+    individual Main2 instanceOf Seat { number = "2" room = Main }
+    individual Studio1 instanceOf Seat { number = "1" room = Studio }
+    individual Studio2 instanceOf Seat { number = "2" room = Studio }
+    expect: { s: Seat | s.number = "1" }.room = {Main, Studio}
+}`,
+ `state SameNumber of theater {
+    individual Main instanceOf Room
+    individual First instanceOf Seat { number = "1" room = Main }
+    individual Second instanceOf Seat { number = "1" room = Main }
+    expect violation of "invariant-violated"
+}`]],
+
+['connected-within-whole', CONSTRAINTS, 'Parts that relate only within their whole',
+ 'Two paths from a part lead to the same whole.',
+ 'Declaring that elevators serve floors allows an elevator to serve the floors of another building, and no multiplicity excludes that. Compare the two paths. Both sides are sets, so this also holds an elevator to one building for all the floors that it serves. If it may serve none, write `served.building subsets building`.',
+ 'OMG UML 2.5.1, §11.2 (connectors within a structured classifier)',
+ [`ontology buildings axioms elevators
+kind Building {
+    @componenthood (building) [1] <>-- [2..*] (floors) Floor
+    @componenthood (building) [1] <>-- [*] (elevators) Elevator
+}
+kind Floor
+kind Elevator
+relation Elevator [*] -- serves -- [2..*] (served) Floor`,
+ `axioms elevators of buildings
+context Elevator {
+    invariant ownBuilding: served.building = building
+}`,
+ `state OneTower of buildings {
+    individual Tower instanceOf Building
+    individual Ground instanceOf Floor { building = Tower }
+    individual Top instanceOf Floor { building = Tower }
+    individual Lift instanceOf Elevator { building = Tower served = {Ground, Top} }
+    expect: Tower.elevators.served = Tower.floors
+}`,
+ `state NextDoor of buildings {
+    individual Tower instanceOf Building
+    individual Annex instanceOf Building
+    individual Ground instanceOf Floor { building = Tower }
+    individual Top instanceOf Floor { building = Tower }
+    individual Cellar instanceOf Floor { building = Annex }
+    individual Attic instanceOf Floor { building = Annex }
+    individual Lift instanceOf Elevator { building = Tower served = {Ground, Attic} }
+    expect violation of ownBuilding
+}`]],
+
+['conditional-requirement', CONSTRAINTS, 'A value that is needed in some cases',
+ 'What is optional in general is mandatory, or excluded, under a condition.',
+ 'A multiplicity cannot depend on anything, so the attribute stays `[0..1]` and the axiom says when it has a value. With `iff` an application that is not rejected has no reason. With `implies` it could have one.',
+ 'Warmer & Kleppe 2003 (invariants with implies)',
+ [`ontology admissions axioms decisions
+enum Status {
+    pending,
+    accepted,
+    rejected
+}
+kind Person
+kind School
+relator Application {
+    status: Status
+    reason: string [0..1]
+    @mediation (applications) [*] -- [1] (const applicant) Person
+    @mediation (applications) [*] -- [1] (const school) School
+}`,
+ `axioms decisions of admissions
+context Application {
+    invariant explained: status = Status.rejected iff some reason
+}`,
+ `state Spring of admissions {
+    individual Ana instanceOf Person
+    individual Bo instanceOf Person
+    individual Conservatory instanceOf School
+    individual A1 instanceOf Application { applicant = Ana school = Conservatory status = Status.accepted }
+    individual A2 instanceOf Application { applicant = Bo school = Conservatory status = Status.rejected reason = "late" }
+    expect: { a: Application | some a.reason }.applicant = {Bo}
+}`,
+ `state Unexplained of admissions {
+    individual Ana instanceOf Person
+    individual Conservatory instanceOf School
+    individual A1 instanceOf Application { applicant = Ana school = Conservatory status = Status.rejected }
+    expect violation of explained
+}`]],
+
+['qualified-minimum', CONSTRAINTS, 'At least one member of some sort',
+ 'A group needs somebody who meets a condition, besides any others.',
+ 'A multiplicity counts every member, whoever it is. Do not write `all m in members | m.isLicensed`, which demands it of each. To ask for two of them, count: `#{ m: Person | m in members and m.isLicensed } >= 2`.',
+ 'W3C OWL 2 Structural Specification, §8.3 (qualified cardinality)',
+ [`ontology aviation axioms crews
+kind Person {
+    isLicensed: boolean
+}
+collective Crew {
+    @membership (crews) [*] <>-- [2..*] (members) Person
+}`,
+ `axioms crews of aviation
+context Crew {
+    invariant hasPilot: some m in members | m.isLicensed
+}`,
+ `state NightFlight of aviation {
+    individual Ana instanceOf Person { isLicensed = true }
+    individual Bo instanceOf Person { isLicensed = false }
+    individual Night instanceOf Crew { members = {Ana, Bo} }
+    expect: #Night.members = 2
+}`,
+ `state NoPilot of aviation {
+    individual Bo instanceOf Person { isLicensed = false }
+    individual Cleo instanceOf Person { isLicensed = false }
+    individual Night instanceOf Crew { members = {Bo, Cleo} }
+    expect violation of hasPilot
+}`]],
+
+['value-set-by-type', CONSTRAINTS, 'A limit that the type of a thing sets',
+ 'A value of a type of things holds for each of its instances.',
+ 'The limit belongs to the model, so it is an attribute of the high-order type and is given once for each model. An attribute of the bicycle would repeat it for each one, and the repetitions could disagree.',
+ 'Fonseca, Almeida, Guizzardi & Carvalho 2021 (ML2, regularity features)',
+ [`ontology cycling axioms loads
+kind Bicycle {
+    load: number
+}
+type BicycleModel {
+    maximumLoad: const number
+}
+@instantiation relation Bicycle [*] -- hasModel -- [1] (model) BicycleModel`,
+ `axioms loads of cycling
+context Bicycle {
+    invariant withinLimit: load <= model.maximumLoad
+}`,
+ `state Loaded of cycling {
+    subkind CityBike (instanceOf BicycleModel) specializes Bicycle
+    CityBike.maximumLoad = 120
+    individual bike17 instanceOf CityBike { load = 90 }
+    expect: bike17.model = {CityBike}
+}`,
+ `state Overloaded of cycling {
+    subkind CityBike (instanceOf BicycleModel) specializes Bicycle
+    CityBike.maximumLoad = 120
+    individual bike17 instanceOf CityBike { load = 130 }
+    expect violation of withinLimit
+}`]],
+
+['acyclic-dependency', TIME, 'A relation that never comes back',
+ 'Nothing depends on itself, neither directly nor through others.',
+ 'Excluding `self in prerequisites` alone still allows two courses that require each other. `acyclic` covers a chain of any length. Parthood needs no such axiom, since no part contains its own whole in any case.',
+ 'Halpin & Morgan 2008, ch. 7 (ring constraints)',
+ [`ontology teaching axioms curriculum
+kind Course
+relation Course [*] -- requires -- [*] (prerequisites) Course`,
+ `axioms curriculum of teaching
+context Course {
+    acyclic prerequisites
+}`,
+ `state Mathematics of teaching {
+    individual Algebra instanceOf Course
+    individual Calculus instanceOf Course { prerequisites = {Algebra} }
+    individual Analysis instanceOf Course { prerequisites = {Calculus} }
+    expect: Analysis.prerequisites+ = {Algebra, Calculus}
+}`,
+ `state Circular of teaching {
+    individual Algebra instanceOf Course { prerequisites = {Calculus} }
+    individual Calculus instanceOf Course { prerequisites = {Algebra} }
+    expect violation of "invariant-violated"
+}`]],
+
+['order-along-path', TIME, 'An order that a path follows',
+ 'Each step of a relation goes the same way on a scale, and therefore every chain of steps does.',
+ 'State it for one step. That it holds of all ancestors follows, and so does that nobody is their own ancestor, so neither is another invariant. Write such consequences as conjectures: `tonto prove` proves both of them from `older`, and a later change that breaks one is noticed.',
+ 'Halpin & Morgan 2008, ch. 7 (ring constraints)',
+ [`ontology genealogy axioms births
+kind Person {
+    @begin birthDate: const date
+}
+relation Person (children) [*] -- hasParent -- [0..2] (const parents) Person`,
+ `axioms births of genealogy
+context Person {
+    invariant older: all p in parents | p.birthDate < birthDate
+    conjecture ancestorsOlder: all a in parents+ | a.birthDate < birthDate
+    conjecture notOwnAncestor: not self in parents+
+}`,
+ `state ThreeGenerations of genealogy {
+    individual Rosa instanceOf Person { birthDate = date "1931-05-02" }
+    individual Ana instanceOf Person { birthDate = date "1958-11-20" parents = {Rosa} }
+    individual Bo instanceOf Person { birthDate = date "1990-03-14" parents = {Ana} }
+    expect: Bo.parents+ = {Ana, Rosa}
+}`,
+ `state YoungerParent of genealogy {
+    individual Rosa instanceOf Person { birthDate = date "1999-05-02" }
+    individual Ana instanceOf Person { birthDate = date "1958-11-20" parents = {Rosa} }
+    expect violation of older
+}`]],
+
+['within-period', TIME, 'Something that happens during something else',
+ 'The period of a part lies within that of its whole.',
+ 'That a talk is a part of a conference does not yet say when it took place. Compare both ends: a talk that began during the conference could still have ended after it. The limits are part of the period, hence `>=` and `<=`.',
+ 'Allen 1983 (the relations between intervals)',
+ [`ontology conferences axioms program
+kind Person
+event Conference {
+    @begin startedOn: const date
+    @end endedOn: const date
+    @structural (const conference) [1] <>-- [2..*] (const talks) Talk
+}
+event Talk {
+    @begin startedOn: const date
+    @end endedOn: const date
+}
+@participation relation Person (const attendees) [1..*] -- attended -- [*] (addOnly) Conference
+@participation relation Person (const speaker) [1] -- gave -- [*] (addOnly) Talk`,
+ `axioms program of conferences
+context Conference {
+    invariant inOrder: startedOn <= endedOn
+}
+context Talk {
+    invariant inOrder: startedOn <= endedOn
+    invariant duringConference: startedOn >= conference.startedOn and endedOn <= conference.endedOn
+}`,
+ `state Workshop of conferences {
+    individual Ana instanceOf Person
+    individual W instanceOf Conference { attendees = {Ana} startedOn = date "2026-06-01" endedOn = date "2026-06-02" }
+    individual Opening instanceOf Talk { conference = W speaker = Ana startedOn = date "2026-06-01" endedOn = date "2026-06-01" }
+    individual Closing instanceOf Talk { conference = W speaker = Ana startedOn = date "2026-06-02" endedOn = date "2026-06-02" }
+    expect: W.talks = {Opening, Closing}
+}`,
+ `state DayAfter of conferences {
+    individual Ana instanceOf Person
+    individual W instanceOf Conference { attendees = {Ana} startedOn = date "2026-06-01" endedOn = date "2026-06-02" }
+    individual Opening instanceOf Talk { conference = W speaker = Ana startedOn = date "2026-06-01" endedOn = date "2026-06-01" }
+    individual Closing instanceOf Talk { conference = W speaker = Ana startedOn = date "2026-06-03" endedOn = date "2026-06-03" }
+    expect violation of duringConference
+}`]],
+
+['no-overlap', TIME, 'Periods that do not overlap',
+ 'One thing serves one purpose at a time.',
+ 'Two periods are apart if either ends before the other begins, so the axiom needs both. Compare only distinct reservations: without `a != b` each one overlaps itself. With `<=`, a guest can arrive on the day when another leaves.',
+ 'Allen 1983 (the relations between intervals)',
+ [`ontology lodging axioms reservations
+kind Person
+kind Room
+relator Reservation {
+    arrival: const date
+    departure: const date
+    @mediation (reservations) [*] -- [1] (const guest) Person
+    @mediation (reservations) [*] -- [1] (const room) Room
+}`,
+ `axioms reservations of lodging
+context Reservation {
+    invariant inOrder: arrival < departure
+}
+context Room {
+    invariant oneAtATime: all a in reservations, b in reservations | a != b implies
+        a.departure <= b.arrival or b.departure <= a.arrival
+}`,
+ `state June of lodging {
+    individual Ana instanceOf Person
+    individual Attic instanceOf Room
+    individual R1 instanceOf Reservation { guest = Ana room = Attic arrival = date "2026-06-01" departure = date "2026-06-03" }
+    individual R2 instanceOf Reservation { guest = Ana room = Attic arrival = date "2026-06-03" departure = date "2026-06-04" }
+    expect: Attic.reservations = {R1, R2}
+}`,
+ `state DoubleBooked of lodging {
+    individual Ana instanceOf Person
+    individual Attic instanceOf Room
+    individual R1 instanceOf Reservation { guest = Ana room = Attic arrival = date "2026-06-01" departure = date "2026-06-03" }
+    individual R2 instanceOf Reservation { guest = Ana room = Attic arrival = date "2026-06-02" departure = date "2026-06-04" }
+    expect violation of oneAtATime
+}`]]
+];
+
+export const AXIOM_PATTERNS: readonly AxiomPattern[] = CASES.map(([name, group, title, intent, note, source, [model, axioms, ...states]]) =>
+    ({ name, group, title, intent, note, source, model, axioms, states }));
+
+const nameOf = (text: string) => /^\w+ (\w+)/.exec(text)![1];
+
+/** The files of a pattern, named as an author would name them: the ontology, its axioms and the two states. */
+export const axiomPatternFiles = ({ model, axioms, states }: AxiomPattern): { file: string; text: string }[] => [
+    { file: `${nameOf(model)}.tonto`, text: model }, { file: `${nameOf(axioms)}.axioms`, text: axioms }, ...states.map(text => ({ file: `${nameOf(text)}.state`, text }))
+];
+
+/** What an editor inserts into a document of axioms, which has a header already. */
+export const axiomPatternBody = ({ axioms }: AxiomPattern): string => axioms.slice(axioms.indexOf('\n') + 1);
+
+/**
+ * The axioms as an editor snippet. Whoever inserts them has an ontology with
+ * other names, so each name that the ontology of the pattern declares is a
+ * linked placeholder, and so is that of an invariant. A variable is not, since
+ * it means the same in any ontology.
+ */
+export function axiomPatternSnippet(pattern: AxiomPattern): string {
+    const body = axiomPatternBody(pattern), words = (text: string) => text.match(/[A-Za-z_]\w*/g) ?? [];
+    const declared = new Set(words(pattern.model)), named = new Set([...body.matchAll(/\b(?:invariant|conjecture) (\w+):/g)].map(match => match[1]));
+    const variables = new Set([...body.matchAll(/\b(?:all|some|no|one) ([^|{]*?)\|/g), ...body.matchAll(/^\w+\(([^)]*)\) iff/gm)].flatMap(match => match[1].split(',')).map(part => words(part)[0]));
+    const stops = new Map<string, number>();
+    const text = body.replace(/[\\$}]/g, character => `\\${character}`).replace(/[A-Za-z_]\w*/g, word => {
+        if (variables.has(word) || KEYWORDS.has(word) || !declared.has(word) && !named.has(word)) return word;
+        const known = stops.get(word);
+        if (known) return `\${${known}}`;
+        stops.set(word, stops.size + 1);
+        return `\${${stops.size}:${word}}`;
+    });
+    return `${text}$0`;
+}
+
+/** The words of both notations that a pattern could have in its ontology and in its axioms. */
+const KEYWORDS = new Set(['disjoint', 'complete', 'axioms', 'of', 'in', 'subsets']);

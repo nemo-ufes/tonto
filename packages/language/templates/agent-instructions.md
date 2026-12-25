@@ -18,7 +18,7 @@ valid.
 
 Run `tonto guide` before creating or changing model syntax. It summarizes the
 stereotypes, natures, association signatures, and specialization principles.
-Run `tonto patterns` before inventing a modeling shape, and
+Run `tonto patterns` before inventing a modeling shape or an axiom, and
 `tonto patterns <name>` for one that is relevant. Use
 `tonto explain <subject> <object>` to settle whether one stereotype may
 specialize another, and `tonto explain @<stereotype> [<nature> <nature>]` for

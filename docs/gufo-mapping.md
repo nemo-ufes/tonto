@@ -1673,7 +1673,7 @@ the exporter.
   sections 6 and 10. Model properties do not inherit gUFO's transitivity or
   functionality merely through alignment.
 - **Tests.**
-  - Every pattern in `tonto patterns` exports without error, and the result
+  - Every pattern for models in `tonto patterns` exports without error, and the result
     merged with a pinned gUFO 1.0.0 is consistent under HermiT (ROBOT
     `reason`). Run `validate-profile --profile DL` too and allow only the
     explicitly identified datatype-map exceptions: gUFO's existing

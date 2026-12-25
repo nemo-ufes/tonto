@@ -1,6 +1,6 @@
 ---
 title: "Patterns"
-description: "Validated models from the UFO and multi-level literature: what to write, where the rules say what not to."
+description: "Validated models from the UFO and multi-level literature, and validated axioms: what to write, where the rules say what not to."
 icon: "shapes"
 ---
 
@@ -9,18 +9,26 @@ small model that validates in silence, with what it is for, what is easy to
 get wrong about it, and where it comes from. Reach for one before inventing a
 shape.
 
+The last three groups are for [axioms](/language/axioms-and-states/): what
+declarations cannot say. Each has its ontology, the axioms, a state that
+satisfies them, and one that does not.
+
 In VS Code, run **Tonto: Insert Modeling Pattern...** on a blank line to
 insert one with its names linked, so renaming a class renames it throughout
-the inserted model. From a terminal:
+the inserted model. In an `.axioms` file, the command inserts the axioms of a
+pattern, with the names of its ontology selected one after the other for you to
+replace. From a terminal:
 
 ```bash
 npx tonto patterns
 npx tonto patterns role-and-relator
+npx tonto patterns no-overlap
 ```
 
 <Note>
 The <PatternCount /> patterns below are `tonto patterns --json` from
-tonto-language <Version />, each validated when the site was built.
+tonto-language <Version />, each validated when the site was built. That includes
+both states of each pattern for axioms.
 </Note>
 
 <PatternCatalog />

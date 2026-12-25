@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { AstUtils, EmptyFileSystem, GrammarUtils, URI, type AstNode, type LangiumDocument } from 'langium';
 import { NodeFileSystem } from 'langium/node';
@@ -98,7 +99,9 @@ export async function link(ontology: string, path?: string, extension?: Extensio
     const { workspace } = shared;
     await workspace.WorkspaceManager.initializeWorkspace([]);
     const publication = publicationWorkspace(shared);
-    if (path) publication.configure([workspaceRootOf(dirname(path))]);
+    // A draft can be held in a folder that nobody has made yet.
+    const folder = path && dirname(path);
+    if (folder) publication.configure([existsSync(folder) ? workspaceRootOf(folder) : folder]);
     const uri = path ? URI.file(canonicalPath(path)) : URI.parse('memory:///model.tonto');
     const state = extension?.state, header = state && extension.base.stateHeader();
     const prefix = ontology + '\n' + (header?.text ?? '');

@@ -6,6 +6,9 @@ import {
 } from '../generated/ast.js';
 import { getRelationSource } from '../utils/relations.js';
 
+export { AXIOM_PATTERNS, axiomPatternBody, axiomPatternSnippet } from './axiom-patterns.js';
+export type { AxiomPattern } from './axiom-patterns.js';
+
 /**
  * The modeling patterns, as models that run.
  *
@@ -483,7 +486,7 @@ export const PATTERN_GROUPS: string[] = [...new Set(PATTERNS.map(pattern => patt
  * answer names the closest patterns, by the words of their names and the
  * relation stereotypes their models use, and then every name, on one line.
  */
-export function missingPattern(name: string, patterns: readonly PatternCase[] = PATTERNS): string {
+export function missingPattern(name: string, patterns: readonly Pick<PatternCase, 'name' | 'model'>[] = PATTERNS): string {
     const words = (text: string): string[] => text
         .replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
         .split(/[^a-z0-9]+/).filter(word => word.length >= 3 && !['and', 'the', 'its'].includes(word));
@@ -564,6 +567,11 @@ export function patternInsertionProblem(source: string, offset: number): string 
         return 'A complete modeling pattern belongs between declarations, not inside a declaration body.';
     }
     return undefined;
+}
+
+/** The same for the axioms of a pattern, which go between the statements of a document of axioms. */
+export function axiomInsertionProblem(source: string, offset: number): string | undefined {
+    return isTopLevel(source, offset) ? undefined : 'A pattern has contexts of its own, so it belongs between statements, not inside a context.';
 }
 
 function withoutComments(text: string): string {

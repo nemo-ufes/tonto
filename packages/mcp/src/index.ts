@@ -7,7 +7,7 @@ import mcpPackage from '../package.json' with { type: 'json' };
 import { TontoSession } from 'tonto-language';
 import { guide } from 'tonto-language/guide';
 import { catalog } from 'tonto-language/rules';
-import { catalog as patternCatalog } from 'tonto-language/patterns';
+import { patternCatalog } from 'tonto-language/pattern-catalog';
 import { tablesJson } from 'tonto-language/tables';
 import { TOOLS, ToolError, fenced, runTool } from 'tonto-language/tools';
 import type { ToolHost, ToolInputSchema } from 'tonto-language/tools';
@@ -159,7 +159,7 @@ server.registerResource(
     {
         title: 'The modeling patterns',
         description: 'What to write, where the rules say what not to: each a small model that '
-            + 'validates in silence.',
+            + 'validates in silence, or axioms with a state that satisfies them and one that does not.',
         mimeType: 'application/json'
     },
     async uri => ({

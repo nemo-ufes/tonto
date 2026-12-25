@@ -56,9 +56,9 @@ The extension provides:
 | **Completion and snippets** | Find admissible stereotypes, types, relation ends, documentation tags, and common declaration shapes. |
 | **Hover and navigation** | Read a declaration's meaning, natures, inheritance, and multiplicities; go to definitions, find references, and rename across files. |
 | **Formatting and highlighting** | Keep the model consistently laid out and distinguish its semantic elements as you read. |
-| **Modeling patterns** | Run **Tonto: Insert Modeling Pattern...** on a blank line to insert a validated example with linked domain names. |
+| **Modeling patterns** | Run **Tonto: Insert Modeling Pattern...** on a blank line to insert a validated example with linked domain names. In an `.axioms` file, it inserts axioms. |
 
-The pattern catalog includes roles and their founding relators, phase partitions, parthood, constitution, causation, and multi-level modeling. Read a pattern when choosing a modeling shape: `npx tonto patterns` lists them in a source checkout, and `npx tonto patterns role-and-relator` shows one.
+The pattern catalog includes roles and their founding relators, phase partitions, parthood, constitution, causation, and multi-level modeling. Read a pattern when choosing a modeling shape: `npx tonto patterns` lists them in a source checkout, and `npx tonto patterns role-and-relator` shows one. For axioms it includes roles defined by their relators, computed values, uniqueness within a whole, acyclic dependencies, and periods that do not overlap.
 
 tonto checks a model as part of its workspace because relations in other files can establish whether a class is well formed. The optional `tonto.antiPatterns` setting adds advisory OntoUML anti-pattern diagnostics when reviewing a model.
 

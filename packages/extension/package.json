@@ -583,7 +583,7 @@
                 "toolReferenceName": "tontoPatterns",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "The modeling patterns",
-                "modelDescription": "Use before inventing the shape of a model: a role and the relator that founds it, parthood, events, multi-level types. Returns validated patterns from the UFO and multi-level literature and gUFO, each a small model with what it is for and what is easy to get wrong. Name one to get only that one.",
+                "modelDescription": "Use before inventing the shape of a model or an axiom: a role and the relator that founds it, parthood, multi-level types; a defined role, uniqueness, periods that do not overlap. Returns validated patterns, each with what is easy to get wrong. Name one to get only that one. For axioms, only that gives their text.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -955,7 +955,7 @@
                 },
                 {
                     "command": "tonto.insertPattern",
-                    "when": "editorLangId == tonto"
+                    "when": "editorLangId == tonto || editorLangId == tonto-axioms"
                 },
                 {
                     "command": "tonto.exportGufo",
@@ -1006,7 +1006,7 @@
                 },
                 {
                     "command": "tonto.insertPattern",
-                    "when": "editorLangId == tonto",
+                    "when": "editorLangId == tonto || editorLangId == tonto-axioms",
                     "group": "navigation@9"
                 },
                 {

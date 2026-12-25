@@ -372,6 +372,22 @@ describe('the tonto extension in VS Code', () => {
         rmSync(beliefs.fsPath);
     });
 
+    it('inserts a pattern for axioms, with the names of its ontology to replace', async () => {
+        const rules = vscode.Uri.file(path.join(workspace, 'booking.axioms'));
+        writeFileSync(rules.fsPath, 'axioms booking of hiring\n\n');
+        const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
+        editor.selection = new vscode.Selection(2, 0, 2, 0);
+        const inserting = vscode.commands.executeCommand('tonto.insertPattern');
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        // The first is the role that its relator defines.
+        await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+        await inserting;
+        assert.equal(editor.document.getText(), 'axioms booking of hiring\n\nBorrower iff some loans\n');
+        assert.equal(editor.document.getText(editor.selection), 'Borrower');
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        rmSync(rules.fsPath);
+    });
+
     describe('names that the ontology shares with axioms and states', () => {
         const files = {
             'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider { age: number [0..1] }\nrelation Rider -- rides -- [*] (bicycles) Bicycle\n',

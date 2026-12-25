@@ -92,6 +92,11 @@ is for, what is easy to get wrong about it, and where it comes from. The
 rules say what not to write; these say what to write. Reach for one before
 inventing a shape.
 
+Fourteen more are for axioms: a role defined by its relator, a value that others
+give, uniqueness within a whole, parts that relate only within their whole, periods
+that do not overlap. Each has its ontology, a state that satisfies the axioms and one
+that breaks them. `tonto_patterns` gives their texts when one is named.
+
 ### Comment with `//`, document with `///`
 
     /// A person, in the everyday sense.
@@ -205,8 +210,8 @@ expects, since one that breaks an invariant can be the point of an example.
 `tonto evaluate` and `tonto_evaluate` evaluate any state, with the axioms that
 the ontology declares and those that its imports bring along. An axiom that has only been checked may
 still say something other than what was meant, so write a state that should
-satisfy it and one that should not. Say so in them, and every later check tests
-the axioms again:
+satisfy it and one that should not. Each pattern for axioms has both (`npx tonto
+patterns no-overlap`). Say so in them, and every later check tests the axioms again:
 
     expect: Customer.instances = {Ana}
     expect violation of soldSomething
@@ -677,6 +682,9 @@ Breaking one of these fails a test rather than silently changing behavior.
   extension build writes `out/THIRD-PARTY-NOTICES.txt` from what esbuild
   bundled, and stops on a bundled package whose license is missing or not on
   the list in `packages/extension/third-party-notices.mjs`.
+- **Every pattern for axioms holds in one of its states and fails in the
+  other.** `src/cli/pattern-catalog.ts` evaluates both, so neither an axiom that
+  nothing satisfies nor one that excludes nothing is recommended.
 - **`tonto-language/core` gains no Node module.** It and `/patterns` are
   loaded by hosts without Node, such as an editor in a browser page.
   `test/core-entry.test.ts` lists each Node import they reach today and fails

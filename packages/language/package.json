@@ -21,6 +21,7 @@
         "./guide": "./out/cli/guide.js",
         "./rules": "./out/cli/rules.js",
         "./patterns": "./out/cli/patterns.js",
+        "./pattern-catalog": "./out/cli/pattern-catalog.js",
         "./tables": "./out/cli/tables.js",
         "./cli": "./out/cli/index.js",
         "./tools": "./out/tools.js",

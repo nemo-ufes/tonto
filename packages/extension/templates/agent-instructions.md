@@ -14,8 +14,8 @@ Use the CLI fallback below only when these tools are unavailable.
 
 Call `tonto_guide` before creating or changing model syntax. It summarizes the
 stereotypes, natures, association signatures, and specialization principles.
-Call `tonto_patterns` before inventing a modeling shape; request a named
-pattern when one is relevant. Use `tonto_explain` to settle a stereotype or
+Call `tonto_patterns` before inventing a modeling shape or an axiom; request a
+named pattern when one is relevant. Use `tonto_explain` to settle a stereotype or
 specialization question without drafting a model. Use `tonto_complete` at an
 unfinished position when admissible values are unclear.
 

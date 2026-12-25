@@ -437,11 +437,11 @@ export async function printRules(json: boolean, code?: string): Promise<number> 
  * clean is reported here rather than recommended in silence.
  */
 export async function printPatterns(json: boolean, name?: string): Promise<number> {
-    const { catalog, missingPattern } = await import('./patterns.js');
-    const all = await catalog();
+    const { missingPattern } = await import('./patterns.js'), { patternCatalog } = await import('./pattern-catalog.js');
+    const all = await patternCatalog();
     const patterns = name === undefined ? all : all.filter(pattern => pattern.name === name);
     if (patterns.length === 0) {
-        process.stderr.write(`${missingPattern(name ?? '')}\n`);
+        process.stderr.write(`${missingPattern(name ?? '', all)}\n`);
         return 2;
     }
     if (json) {
@@ -787,7 +787,9 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
     --json                   the verdicts, with the axioms of each proof
   tonto explain <a> <b>      may a stereotype specialize another? what does an
                              association relate? -- answered from the tables
-  tonto patterns [name]      the modeling patterns, each a model that validates
+  tonto patterns [name]      the patterns for models, each a model that validates,
+                             and for axioms, each with a state that satisfies
+                             them and one that does not
     --json                   the catalog as JSON
   tonto tables               the reference tables the checks consult, as JSON
   tonto guide                the language in one page; catalogs from the tables

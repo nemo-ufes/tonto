@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { catalog, missingPattern, patternSnippet, PATTERNS } from '../src/cli/patterns.js';
+import { axiomPatternFiles } from '../src/cli/axiom-patterns.js';
+import { axiomCatalog, patternCatalog } from '../src/cli/pattern-catalog.js';
+import { AXIOM_PATTERNS, axiomInsertionProblem, axiomPatternBody, axiomPatternSnippet, catalog, missingPattern, patternSnippet, PATTERNS } from '../src/cli/patterns.js';
+import { TontoSession } from '../src/api.js';
+import { formatStandalone } from '../src/state/format.js';
+import { runTool, type ToolHost } from '../src/tools.js';
 import { guide } from '../src/cli/guide.js';
 import { RULES } from '../src/cli/rules.js';
 
@@ -197,5 +202,56 @@ describe('a pattern asked for by a name it does not have', () => {
         for (const pattern of PATTERNS) expect(answer).toContain(pattern.name);
         expect(answer).not.toContain(PATTERNS[0].model);
         expect(answer.length).toBeLessThan(1500);
+    });
+});
+
+/** Axioms can be consistent and still say nothing, so each pattern has a state for either side of what it says. */
+describe('the patterns for axioms', () => {
+    test('each has axioms that are satisfied as it says, and broken as it says', async () => {
+        expect((await axiomCatalog()).flatMap(({ name, diagnostics }) => diagnostics.map(d => `${name}: ${d}`))).toEqual([]);
+        for (const { name, states: [satisfied, broken] } of AXIOM_PATTERNS) {
+            expect(satisfied, name).toMatch(/^ {4}expect: /m);
+            expect(satisfied, name).not.toContain('violation');
+            expect(broken, name).toMatch(/^ {4}expect violation of /m);
+        }
+    });
+
+    test('each says what it is for, and is laid out as the formatter does', async () => {
+        const session = new TontoSession();
+        for (const pattern of AXIOM_PATTERNS) {
+            for (const [text, least] of [[pattern.intent, 30], [pattern.note, 40], [pattern.source, 8]] as const) expect(text.length, pattern.name).toBeGreaterThan(least);
+            for (const { file, text } of axiomPatternFiles(pattern)) {
+                const laidOut = file.endsWith('.tonto') ? await session.formatText(`${text}\n`) : formatStandalone(file.endsWith('.state') ? 'state' : 'axioms', `${text}\n`);
+                expect(laidOut, `${pattern.name}: ${file}`).toBe(`${text}\n`);
+            }
+        }
+    });
+
+    test('none has the name of a pattern for models, and a wrong name lists both', async () => {
+        const all = await patternCatalog(), names = all.map(pattern => pattern.name);
+        expect(all).toHaveLength(PATTERNS.length + AXIOM_PATTERNS.length);
+        expect(new Set(names).size).toBe(names.length);
+        expect(names.every(name => /^[a-z][a-z-]*[a-z]$/.test(name))).toBe(true);
+        expect(missingPattern('overlap', all)).toMatch(/^No pattern "overlap"\. Closest: no-overlap\. All \d+: kind-and-subkind, .*no-overlap\.$/);
+    });
+
+    test('an agent gets their texts by name, and otherwise only what each is for', async () => {
+        const host = { display: (file: string) => file } as unknown as ToolHost, [all, one] = [await runTool('tonto_patterns', {}, host), await runTool('tonto_patterns', { name: 'no-overlap' }, host)];
+        expect(all.text).toMatch(/no-overlap {2}\[Axioms: order and time\] {2}Periods that do not overlap\n {2}One thing serves one purpose at a time\.$/);
+        expect(all.text).toContain('relator Employment {');
+        expect(one.text).toMatch(/\/\/ reservations\.axioms\n[^]*oneAtATime[^]*\/\/ DoubleBooked\.state\n[^]*expect violation of oneAtATime/);
+    });
+
+    test('an editor inserts the same statements, with a stop for each name of the ontology', () => {
+        for (const pattern of AXIOM_PATTERNS) {
+            const defaults = new Map<string, string>(), text = axiomPatternSnippet(pattern)
+                .replace(/\$\{(\d+):(\w+)\}/g, (_, stop: string, name: string) => { defaults.set(stop, name); return name; })
+                .replace(/\$\{(\d+)\}/g, (_, stop: string) => defaults.get(stop)!).replace(/\$0$/, '').replace(/\\([\\$}])/g, '$1');
+            expect(text, pattern.name).toBe(axiomPatternBody(pattern));
+            expect(defaults.size, pattern.name).toBeGreaterThan(1);
+        }
+        expect(axiomPatternSnippet(AXIOM_PATTERNS.find(pattern => pattern.name === 'derived-relation')!)).toBe('${1:hasGrandparent}(p, g) iff g in p.${2:parents}.${2}$0');
+        expect(axiomInsertionProblem('axioms a of b\n\n', 14)).toBeUndefined();
+        expect(axiomInsertionProblem('context Person {\n\n}', 17)).toMatch(/not inside a context\.$/);
     });
 });

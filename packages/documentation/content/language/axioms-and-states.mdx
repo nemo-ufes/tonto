@@ -397,6 +397,9 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
 | `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, and whether each conjecture follows |
 
+For axioms that come up often, such as uniqueness within a whole or periods that do
+not overlap, see the [patterns](/modeling/patterns/#axioms-definitions).
+
 A state shows that the axioms allow a situation or exclude it. It proves
 nothing about the situations that you did not write. A proof covers them all, and says
 nothing about whether the axioms are what you meant.

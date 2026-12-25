@@ -1,7 +1,7 @@
 import {
-    PATTERN_GROUPS, PATTERNS, patternInsertionProblem, patternSnippet
+    AXIOM_PATTERNS, axiomInsertionProblem, axiomPatternBody, axiomPatternSnippet, PATTERN_GROUPS, PATTERNS, patternInsertionProblem, patternSnippet
 } from 'tonto-language/patterns';
-import type { PatternCase } from 'tonto-language/patterns';
+import type { AxiomPattern, PatternCase } from 'tonto-language/patterns';
 import type {
     ExtensionContext, QuickPickItem, TextDocumentChangeEvent, TextEditor, TextEditorSelectionChangeEvent
 } from 'vscode';
@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 const COMMAND = 'tonto.insertPattern';
 
 interface PatternItem extends QuickPickItem {
-    pattern?: PatternCase;
+    pattern?: PatternCase | AxiomPattern;
 }
 
 interface OffsetRange {
@@ -39,9 +39,11 @@ async function insertPattern(): Promise<void> {
         return;
     }
 
-    const picked = await vscode.window.showQuickPick(patternItems(), {
-        title: 'Insert a tonto modeling pattern',
-        placeHolder: 'Choose a validated shape; its domain names become linked placeholders',
+    const forAxioms = editor!.document.languageId === 'tonto-axioms';
+    const picked = await vscode.window.showQuickPick(patternItems(forAxioms), {
+        title: forAxioms ? 'Insert a tonto pattern for axioms' : 'Insert a tonto modeling pattern',
+        placeHolder: forAxioms ? 'Choose what to say; the names become linked placeholders for those of your ontology'
+            : 'Choose a validated shape; its domain names become linked placeholders',
         matchOnDescription: true,
         matchOnDetail: true
     });
@@ -50,7 +52,8 @@ async function insertPattern(): Promise<void> {
     // The picker does not hold the editor still. Re-read it so a switch to a
     // different tab never inserts the chosen model into an unintended file.
     editor = vscode.window.activeTextEditor;
-    const problem = insertionProblem(editor);
+    const problem = insertionProblem(editor)
+        ?? ((editor!.document.languageId === 'tonto-axioms') === forAxioms ? undefined : 'This pattern belongs in a file of the other kind. Nothing was inserted.');
     if (problem) {
         void vscode.window.showWarningMessage(problem);
         return;
@@ -67,7 +70,7 @@ async function insertPattern(): Promise<void> {
     const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
     const leading = before.length > 0 && !before.endsWith(`${eol}${eol}`) ? eol : '';
     const trailing = after.startsWith(`${eol}${eol}`) ? '' : eol;
-    const body = (await patternSnippet(picked.pattern)).replace(/\n/g, eol);
+    const { pattern } = picked, body = ('axioms' in pattern ? axiomPatternSnippet(pattern) : await patternSnippet(pattern)).replace(/\n/g, eol);
     const inserted = await editor!.insertSnippet(
         new vscode.SnippetString(`${leading}${body}${trailing}`),
         line.range,
@@ -77,7 +80,7 @@ async function insertPattern(): Promise<void> {
         void vscode.window.showErrorMessage(`tonto could not insert the "${picked.pattern.title}" pattern.`);
         return;
     }
-    const patternLength = picked.pattern.model.replace(/\n/g, eol).length;
+    const patternLength = ('axioms' in pattern ? axiomPatternBody(pattern) : pattern.model).replace(/\n/g, eol).length;
     patternSession = PatternSession.start(editor!, start + leading.length, patternLength);
 }
 
@@ -197,10 +200,11 @@ function updatedRange(range: OffsetRange, changes: readonly vscode.TextDocumentC
     return { start: range.start + before, end: range.end + before + inside };
 }
 
-function patternItems(): PatternItem[] {
-    return PATTERN_GROUPS.flatMap(group => [
+function patternItems(forAxioms: boolean): PatternItem[] {
+    const patterns = forAxioms ? AXIOM_PATTERNS : PATTERNS;
+    return (forAxioms ? [...new Set(AXIOM_PATTERNS.map(pattern => pattern.group))] : PATTERN_GROUPS).flatMap(group => [
         { label: group, kind: vscode.QuickPickItemKind.Separator },
-        ...PATTERNS.filter(pattern => pattern.group === group).map(pattern => ({
+        ...patterns.filter(pattern => pattern.group === group).map(pattern => ({
             label: pattern.title,
             description: pattern.name,
             detail: `${pattern.intent} ${pattern.note} — ${pattern.source}`,
@@ -211,8 +215,8 @@ function patternItems(): PatternItem[] {
 
 /** Why the active selection cannot safely receive a pattern. */
 function insertionProblem(editor: TextEditor | undefined): string | undefined {
-    if (!editor || editor.document.languageId !== 'tonto') {
-        return 'Open a tonto model before inserting a modeling pattern.';
+    if (!editor || !['tonto', 'tonto-axioms'].includes(editor.document.languageId)) {
+        return 'Open a tonto model or a document of axioms before inserting a pattern.';
     }
     if (editor.selections.length !== 1 || !editor.selection.isEmpty) {
         return 'Place one cursor on a blank line between declarations before inserting a modeling pattern.';
@@ -221,5 +225,6 @@ function insertionProblem(editor: TextEditor | undefined): string | undefined {
     if (line.text.trim() !== '') {
         return 'Place the cursor on a blank line between declarations before inserting a modeling pattern.';
     }
-    return patternInsertionProblem(editor.document.getText(), editor.document.offsetAt(editor.selection.active));
+    const problem = editor.document.languageId === 'tonto-axioms' ? axiomInsertionProblem : patternInsertionProblem;
+    return problem(editor.document.getText(), editor.document.offsetAt(editor.selection.active));
 }

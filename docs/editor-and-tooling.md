@@ -19,7 +19,9 @@ installing the VSIX does not need a separate Node.js installation. See
 
 On a blank package-level line, **Tonto: Insert Modeling Pattern...** opens
 the validated pattern catalog. The inserted domain names are linked: changing
-a declaration updates its references in the inserted model. **Tonto: Open
+a declaration updates its references in the inserted model. In an `.axioms` file the
+same command offers the patterns for axioms, whose names are then those to replace
+by the names of your ontology. **Tonto: Open
 Language Guide** displays the guide. Its catalogs are printed from the
 validator's tables; the principles beside them are prose.
 
@@ -244,8 +246,8 @@ applies repairs forced by their rule; `--fix=<code>` selects specific rules,
 including a repair that needs a deliberate choice. Standard input (`-`)
 supports an unsaved draft. `format` prints the layout of a `.tonto`,
 `.axioms` or `.state` file. `rules` explains each diagnostic with a minimal
-example; `patterns` shows validated models to write instead; `explain` asks
-whether a stereotype or relation-end combination is admissible.
+example; `patterns` shows validated models to write instead, and axioms with a
+state that satisfies them and one that does not; `explain` asks whether a stereotype or relation-end combination is admissible.
 
 `npx tonto gufo model.tonto` previews the optional gUFO/Turtle export.
 `--write` writes the ontology's Turtle beside its ontology file. The editor

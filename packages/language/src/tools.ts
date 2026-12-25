@@ -2,7 +2,8 @@ import type { Reported, TontoSession } from './api.js';
 import type { ProofReport } from './proofs.js';
 import { explainText } from './cli/index.js';
 import { guide } from './cli/guide.js';
-import { catalog as patternCatalog, missingPattern } from './cli/patterns.js';
+import { patternCatalog } from './cli/pattern-catalog.js';
+import { missingPattern } from './cli/patterns.js';
 import { catalog as ruleCatalog } from './cli/rules.js';
 import { tablesJson } from './cli/tables.js';
 import { isAbsolute, resolve } from 'node:path';
@@ -530,18 +531,20 @@ export const TOOLS: readonly ToolDefinition[] = [
         name: 'tonto_patterns',
         title: 'The modeling patterns',
         progress: 'Reading the tonto patterns…',
-        description: () => 'Use before inventing the shape of a model: a role and the relator that founds it, parthood, '
-            + 'events, multi-level types. Returns validated patterns from the UFO and multi-level literature and gUFO, each '
-            + 'a small model with what it is for and what is easy to get wrong. Name one to get only that one.',
+        description: () => 'Use before inventing the shape of a model or an axiom: a role and the relator that founds it, parthood, '
+            + 'multi-level types; a defined role, uniqueness, periods that do not overlap. Returns validated patterns, each '
+            + 'with what is easy to get wrong. Name one to get only that one. For axioms, only that gives their text.',
         input: { type: 'object', properties: { name: { type: 'string', description: 'A pattern name, e.g. "role-and-relator". Omit for all.' } } },
         run: async input => {
             const name = string(input, 'name');
             const all = await patternCatalog();
             const patterns = name === undefined ? all : all.filter(pattern => pattern.name === name);
-            if (patterns.length === 0) throw new ToolError(missingPattern(name ?? ''));
-            const text = patterns.map(pattern => `${pattern.name}  [${pattern.group}]  ${pattern.title}\n  ${pattern.intent}\n  ${pattern.note}\n`
-                + pattern.model.split('\n').map(line => `      ${line}`).join('\n') + `\n  -- ${pattern.source}`).join('\n\n');
-            return { text, data: { patterns } };
+            if (patterns.length === 0) throw new ToolError(missingPattern(name ?? '', all));
+            // An agent asks for all of them to choose one, and a pattern for axioms has four files.
+            const isBrief = (pattern: typeof all[number]) => name === undefined && 'axioms' in pattern;
+            const text = patterns.map(pattern => `${pattern.name}  [${pattern.group}]  ${pattern.title}\n  ${pattern.intent}`
+                + (isBrief(pattern) ? '' : `\n  ${pattern.note}\n${pattern.example.split('\n').map(line => `      ${line}`).join('\n')}\n  -- ${pattern.source}`)).join('\n\n');
+            return { text, data: { patterns: patterns.map(pattern => isBrief(pattern) ? { name: pattern.name, group: pattern.group, title: pattern.title, intent: pattern.intent } : pattern) } };
         }
     },
     {
