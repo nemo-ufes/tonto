@@ -54,6 +54,9 @@ export interface Example {
     readonly gives?: Statement['gives'];
 }
 
+/** What tells whether two claims are the same, before any problem is written. */
+export const topicOf = ({ axiom: { variables, domain, condition }, types }: Claim): string => keyOf({ op: types?.join() ?? '', domain, condition }, variables);
+
 /** A claim with what a prover is asked about it. */
 export interface Question extends Claim {
     readonly problem: Problem;
@@ -65,7 +68,17 @@ export interface Question extends Claim {
 
 /** With `isClaim`, a counterexample is wanted that is a state of the ontology. Whether something is possible at all is up to the ontologies that import it too. */
 function problemOf(theory: Theory, isClaim = false): Problem {
-    const { text, names, origins } = tptpOf(theory, ''), reduced = withoutTotals(theory), open = finiteOf(reduced, ''), searches: Search[] = [];
+    return lazily(tptpOf(theory, ''), () => searchesOf(theory, isClaim));
+}
+
+/** Most of the time goes into writing the searches, and a proof that is known needs none. */
+const lazily = ({ text, names, origins }: Omit<Problem, 'searches'>, write: () => readonly Search[]): Problem => {
+    let searches: readonly Search[] | undefined;
+    return { text, names, origins, get searches() { return searches ??= write(); } };
+};
+
+function searchesOf(theory: Theory, isClaim: boolean): readonly Search[] {
+    const reduced = withoutTotals(theory), open = finiteOf(reduced, ''), searches: Search[] = [];
     const add = ({ text, names, origins }: TptpProblem, isExact: boolean, doubt: Search['doubt'], share: number) => searches.push({ text, names, origins, isExact, doubt, share });
     const whole = isClaim || !open ? { ...reduced, checks: [...reduced.checks, ...completing(reduced)] } : reduced;
     // If the axioms calculate, a search knows a few numbers only.
@@ -74,7 +87,7 @@ function problemOf(theory: Theory, isClaim = false): Problem {
         if (isClaim) add(finiteOf(whole, '')!, true, 'unconfirmed', 3 / 4);
         add(open, !isClaim, 'kinds', 1);
     }
-    return { text, names, origins, searches };
+    return searches;
 }
 
 /**
@@ -86,7 +99,8 @@ export function leavingOut(problem: Problem, isOut: (cause: Cause) => boolean): 
         const cause = one.origins.get(name);
         return cause?.label && isOut(cause) ? '' : all;
     }) });
-    return { ...rest(problem), searches: problem.searches.map(rest) };
+    const { text, names, origins } = problem;
+    return lazily(rest({ text, names, origins }), () => problem.searches.map(rest));
 }
 
 /** The same with only these of them. */
@@ -137,7 +151,8 @@ function neededBy(idle: Axiom | undefined): string[] {
 
 export function questionOf(theory: Theory, claim: Claim): Question {
     const idle = idleOf(claim.axiom);
-    return { ...claim, problem: about(theory, claim.axiom, true), ...idle && { idle: about(theory, idle) }, needs: neededBy(idle) };
+    let problem: Problem | undefined, condition: Problem | undefined;
+    return { ...claim, needs: neededBy(idle), get problem() { return problem ??= about(theory, claim.axiom, true); }, get idle() { return condition ??= idle && about(theory, idle); } };
 }
 
 /** What to ask about the types of an ontology, each of which should be able to have instances. */
@@ -161,7 +176,7 @@ export function typesOf(theory: Theory, consistency: Problem): Types {
             return { name: type, types: [type], isNamed: true, isQuery: false, at, axiom: { code: 'type-always-empty', name: type, at, variables: [x], domain, condition: FALSE } };
         }),
         // The same problem for each question, with a line more. An ontology can have hundreds of types.
-        together: types => ({ ...consistency, text: more(consistency.text, consistency.names, types), searches: consistency.searches.map(search => ({ ...search, text: more(search.text, search.names, types) })) })
+        together: types => lazily({ ...consistency, text: more(consistency.text, consistency.names, types) }, () => consistency.searches.map(search => ({ ...search, text: more(search.text, search.names, types) })))
     };
 }
 

@@ -1456,10 +1456,11 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                         }
                     })]);
                 // It is said of the axioms, and not of each state or history that is checked with them.
+                let excluded: string[] | undefined;
                 if (staticOnly && texts.length && !isImported && !violated.length && !('state' in request || 'history' in request)) {
-                    new Emptiness(theory(), at => texts.some(([label]) => label === at.source), notices.add);
+                    excluded = new Emptiness(theory(), at => texts.some(([label]) => label === at.source), notices.add).reported;
                 }
-                return { found: finish(violated), model, ...about, theory: further => theory('queries' in request ? request.queries : undefined, further) };
+                return { found: finish(violated), model, ...about, theory: further => ({ ...theory('queries' in request ? request.queries : undefined, further), excluded }) };
             }
         }
         instant = undefined;

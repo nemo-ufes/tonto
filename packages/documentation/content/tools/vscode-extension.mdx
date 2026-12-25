@@ -71,7 +71,10 @@ it runs, and the answer then takes its place:
 - **Says nothing** means that nothing can satisfy its condition, and shows the axioms that
   exclude it.
 
-An edit of the ontology or of its axioms removes the answers. **Prove all** above the
+An edit takes back only the answers that it concerns. A proof stays as long as the axioms that it uses
+do, and a counterexample as long as it satisfies the axioms. Otherwise **Was proved: ask again**
+stands there, and **Prove the rest** above the header asks only what is no longer known. The answers are still
+there when you open the workspace again. **Prove all** above the
 header also finds axioms that contradict each other, and types that can have no
 instance. **Why there can be no …** then lists the axioms that exclude the type together, and
 **Problems** has a warning at each. An invariant that follows from other axioms gets **Follows from

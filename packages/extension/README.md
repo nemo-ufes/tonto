@@ -97,7 +97,8 @@ answer appears in its place: click **Proved** to see the axioms that the proof u
 header, or **Tonto: Prove Conjectures**, asks about every conjecture, and also whether the
 axioms contradict each other or leave a type without any possible instance. An invariant that
 already follows from the others gets **Follows from other axioms: show why**, and a quick fix that
-turns it into a conjecture or removes it. In a
+turns it into a conjecture or removes it. An edit takes back only the answers that it concerns, and
+**Prove the rest** asks about those. In a
 terminal `tonto prove` does the same, and agents have `tonto_prove`. The exports to Alloy and TPTP
 ask about each conjecture too.
 

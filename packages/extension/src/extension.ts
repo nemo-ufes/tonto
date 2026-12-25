@@ -51,6 +51,8 @@ function startLanguageClient(context: ExtensionContext): LanguageClient {
         synchronize: {
             fileEvents: vscode.workspace.createFileSystemWatcher('**/*.tonto')
         },
+        // Proofs take time, so what the prover said outlasts the window. Without a folder there is no place for it.
+        initializationOptions: { proofs: context.storageUri?.scheme === 'file' ? vscode.Uri.joinPath(context.storageUri, 'proofs.json').fsPath : undefined },
         // The server's index holds no axioms and states, which use the names of the ontology.
         middleware: {
             provideRenameEdits: (document, position, newName, token, next) =>

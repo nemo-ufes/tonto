@@ -48,6 +48,7 @@ import type { Claim } from './state/questions.js';
 import type { Theory } from './state/theory.js';
 import { premisesOf, proofsOf, type Inquiry, type Place, type Premises, type ProofReport, type ProvedOntology } from './proofs.js';
 import { findVampire, ProveError } from './prove.js';
+import { ProofMemory } from './proof-memory.js';
 import { TRANSLATIONS, type TranslationName } from './translations.js';
 import { replaceModelFiles, writeWorkspaceFiles } from './exports.js';
 import type { ExportedFile, WorkspaceFileChange } from './exports.js';
@@ -482,6 +483,8 @@ export class TontoSession {
 
     private readonly services: ReturnType<typeof createTontoServices>;
     private ready: Promise<void> | undefined;
+    /** An author asks again after each change, and most of what was asked is still the same. */
+    private readonly proofs = new ProofMemory();
 
     constructor(private readonly options: SessionOptions = {}) {
         // Always the real one. This file reads and writes files itself, so
@@ -970,7 +973,7 @@ export class TontoSession {
         if (diagnostics.length) return { ontologies: [], diagnostics: sorted(diagnostics) };
         const ontologies: ProvedOntology[] = [];
         // A prover needs nothing but the text of its problems, so other requests go on meanwhile.
-        for (const { premises, inquiry } of posed) ontologies.push(await proofsOf(premises, inquiry, { program, seconds, exclusive: work => this.oneAtATime(work) }));
+        for (const { premises, inquiry } of posed) ontologies.push(await proofsOf(premises, inquiry, { program, seconds, memory: this.proofs, exclusive: work => this.oneAtATime(work) }));
         return { ontologies, diagnostics: [] };
     }
 

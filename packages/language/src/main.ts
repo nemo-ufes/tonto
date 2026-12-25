@@ -9,6 +9,7 @@ import { DocumentState, URI } from 'langium';
 import { authoredOntologies, newPackageEdit } from './lsp/ontology-actions.js';
 import { standaloneSymbols } from './lsp/standalone-completion.js';
 import { validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
+import { ProofMemory } from './proof-memory.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
@@ -78,16 +79,33 @@ connection.onRequest('tonto/axiomSelections', ({ unsaved }: { unsaved: AxiomDocu
     setCompanionBuffers(workspace, buffers);
     return readSelections(workspace, buffers);
 }));
+/** An editor without a place to keep them has lost no answer that it shows. */
+function keepProofs(): void {
+    try {
+        proofs.save();
+    } catch (error) {
+        connection.console.warn(`What Vampire answered could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+
+// What a prover said outlasts the server if the editor names a file for it.
+let proofs = new ProofMemory();
+shared.lsp.LanguageServer.onInitialize(({ initializationOptions }) => {
+    const file = (initializationOptions as { proofs?: string } | undefined)?.proofs;
+    if (file) proofs = new ProofMemory(file);
+});
 connection.onRequest('tonto/standaloneProof', async (request: StandaloneProofRequest, token) => {
     // An editor cancels when a text that was read changes, and the prover then has to stop.
     const stop = new AbortController(), listener = token.onCancellationRequested(() => stop.abort());
     try {
-        return await standaloneProof(shared, request, stop.signal);
+        return await standaloneProof(shared, request, proofs, stop.signal);
     } catch (error) {
         if (!stop.signal.aborted) throw error;
         return new ResponseError(LSPErrorCodes.RequestCancelled, 'The proof was stopped.');
     } finally {
         listener.dispose();
+        // Also what was found before it was stopped.
+        if (!request.isRecall) keepProofs();
     }
 });
 connection.onRequest('tonto/spareInvariants', (request: SpareInvariantsRequest) =>

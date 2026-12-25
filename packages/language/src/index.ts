@@ -6,7 +6,7 @@ export type { StandaloneMeaning, StandaloneRequest, StandaloneSymbol } from './l
 export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
 export type { SpareInvariantsRequest } from './lsp/spare-invariants.js';
 export type { StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
-export { axiomsIn, conjecturesIn } from './standalone-check.js';
+export { axiomsIn, conjecturesIn, type Stated } from './standalone-check.js';
 export { emptyIn, exampleText, examplesIn, explainedConflict, explainedInvariant, renderExamples, renderProofs, someOf, tally } from './proof-report.js';
 export type { AxiomConflict, AxiomExamples, ShownExample, ImpossibleType, Place, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant } from './proofs.js';
 export { formatStandalone } from './state/format.js';

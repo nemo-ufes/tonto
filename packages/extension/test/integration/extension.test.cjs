@@ -359,15 +359,16 @@ describe('the tonto extension in VS Code', () => {
         const press = async line => { const { command, arguments: given } = (await lenses()).find(l => l.line === line); await vscode.commands.executeCommand(command, ...given); };
         await eventually(async () => (await lenses()).length === 3, 15000, 'a lens on the header and on each conjecture');
         assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove']);
+        assert.match((await lenses())[0].tooltip, /^Ask the theorem prover Vampire whether the axioms contradict each other, /);
         // Neither the document nor the ontology is saved for this.
         const edit = new vscode.WorkspaceEdit();
         edit.replace(beliefs, new vscode.Range(3, 0, 4, 0), 'conjecture nobody: no Person.instances\n');
         await vscode.workspace.applyEdit(edit);
         await press(2);
-        assert.deepEqual(await titles(), ['0 Prove all', '2 Proved', '3 Prove']);
+        assert.deepEqual(await titles(), ['0 Prove the rest', '2 Proved', '3 Prove']);
         assert.match((await lenses())[1].tooltip, /^No axiom is needed for it\./);
         await press(3);
-        assert.deepEqual(await titles(), ['0 Prove all', '2 Proved', '3 Refuted: show counterexample']);
+        assert.deepEqual(await titles(), ['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample']);
         await press(3);
         const shown = await eventually(() => vscode.window.activeTextEditor?.document.uri.scheme === 'untitled' && vscode.window.activeTextEditor.document, 5000, 'the counterexample');
         assert.equal(path.basename(shown.uri.path), 'NobodyFails.state');
@@ -375,30 +376,40 @@ describe('the tonto extension in VS Code', () => {
         assert.match(shown.getText(), /^state NobodyFails of hiring \{\n {4}individual \w+ instanceOf Person\n {4}expect violation of nobody\n\}/);
         await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         assert.equal(existsSync(path.join(workspace, 'NobodyFails.state')), false);
-        // A verdict is about the texts as they were.
-        const further = new vscode.WorkspaceEdit();
-        further.insert(beliefs, new vscode.Position(4, 0), 'conjecture endless: all e: Employee | Person(e)\n');
-        await vscode.workspace.applyEdit(further);
-        assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove', '4 Prove']);
+        // An edit takes back only what it concerns.
+        const change = async (range, text) => { const next = new vscode.WorkspaceEdit(); next.replace(beliefs, range, text); await vscode.workspace.applyEdit(next); };
+        const become = async expected => { await eventually(async () => (await titles()).join() === expected.join(), 5000, expected.join()).catch(async () => assert.deepEqual(await titles(), expected)); };
+        await change(new vscode.Range(4, 0, 4, 0), 'conjecture endless: #Employee.instances < 7\n');
+        await become(['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample', '4 Prove']);
+        // Neither do the others go while a statement is being written, nor when they move.
+        await change(new vscode.Range(1, 0, 1, 0), '// What we believe\ninvariant half: Per');
+        await become(['0 Prove the rest', '2 Show examples', '3 Proved', '4 Refuted: show counterexample', '5 Prove']);
+        // The person who refutes it is no longer possible.
+        await change(new vscode.Range(2, 0, 3, 0), 'invariant none: no Person.instances\n');
+        await become(['0 Prove the rest', '2 Show examples', '3 Proved', '4 Was refuted: ask again', '5 Prove']);
+        await change(new vscode.Range(1, 0, 3, 0), '\n');
+        await become(['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample', '4 Prove']);
         const running = press(4);
         await eventually(async () => (await titles()).includes('4 Proving with Vampire…'), 5000, 'the running proof');
         await vscode.commands.executeCommand('tonto.stopProving');
         await running;
-        assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove', '4 Prove']);
+        assert.deepEqual(await titles(), ['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample', '4 Prove']);
         await vscode.window.showTextDocument(doc);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(beliefs.fsPath);
     });
 
     it('shows which axioms leave a type without any possible instance', async () => {
+        // One of the two is about how many there are, so the check while typing does not find this by itself.
         const rules = vscode.Uri.file(path.join(workspace, 'heights.axioms'));
-        writeFileSync(rules.fsPath, 'axioms heights of hiring\n\ninvariant tall: all p: Person | Employee(p)\ninvariant small: no Employee.instances\ninvariant other: #Employee.instances < 9\nconjecture people: all e: Employee | Person(e)\n');
+        writeFileSync(rules.fsPath, 'axioms heights of hiring\n\ninvariant tall: some Person.instances implies some Employee.instances\ninvariant small: #Employee.instances < 1\ninvariant other: #Employee.instances < 9\nconjecture people: all e: Employee | Person(e)\n');
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
         const header = async (line = 0) => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).filter(({ range }) => range.start.line === line).map(({ command }) => command);
         await eventually(async () => (await header()).length === 1, 15000, 'a lens on the header');
         const [{ title, tooltip, command, arguments: given }] = await header();
-        assert.equal(title, '$(play) Prove all');
-        assert.match(tooltip, /^Ask the theorem prover Vampire /);
+        // The conjecture says what one of another ontology file said, so it can be known already.
+        assert.match(title, /^\$\(play\) Prove (all|the rest)$/);
+        assert.match(tooltip, /Vampire/);
         void vscode.commands.executeCommand(command, ...given);
         const [whole, why] = await eventually(async () => { const all = await header(); return all.some(l => l.title.startsWith('$(warning)')) && all; }, 15000, 'the conflict');
         assert.match(whole.title, /^\$\(warning\) The axioms are consistent only without an instance of /);
@@ -414,14 +425,19 @@ describe('the tonto extension in VS Code', () => {
         // The same axioms are not reported again for the conjecture alone.
         await vscode.commands.executeCommand('tonto.proveConjecture', rules, new vscode.Position(5, 0));
         assert.equal(vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty').length, 2);
-        // A click lists both statements, and an edit takes everything back.
+        // A click lists both statements, and only an edit of one of them takes this back.
         await vscode.commands.executeCommand(why.command, ...why.arguments);
         await vscode.commands.executeCommand('closeReferenceSearch');
         const edit = new vscode.WorkspaceEdit();
         edit.delete(rules, new vscode.Range(4, 0, 5, 0));
         await vscode.workspace.applyEdit(edit);
-        assert.deepEqual((await header()).map(l => l.title), ['$(play) Prove all']);
-        assert.deepEqual(vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty' && d.message.includes('because of this')), []);
+        await eventually(async () => (await header())[0].title === '$(play) Prove the rest', 5000, 'the open questions');
+        assert.equal((await header())[1].title, why.title);
+        const small = new vscode.WorkspaceEdit();
+        small.delete(rules, new vscode.Range(3, 0, 4, 0));
+        await vscode.workspace.applyEdit(small);
+        await eventually(async () => (await header()).length === 1, 5000, 'no conflict');
+        assert.deepEqual(vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty'), []);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(rules.fsPath);
     });
@@ -446,7 +462,8 @@ describe('the tonto extension in VS Code', () => {
         assert.ok(turn && remove, actions.map(a => a.title).join());
         await vscode.workspace.applyEdit(turn.edit);
         assert.equal(document.lineAt(3).text, 'conjecture twice: #Person.instances < 3');
-        // What was found is about the text as it was.
+        // What follows from the other is known already. What this one follows from is gone.
+        await eventually(async () => (await lenses(3))[0].title === '$(check) Proved', 5000, 'the conjecture');
         assert.deepEqual((await lenses(2)).map(l => l.title), ['$(beaker) Show examples']);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(rules.fsPath);

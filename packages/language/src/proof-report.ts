@@ -55,9 +55,9 @@ export function explainedConflict(conflict: AxiomConflict, display: (file: strin
 
 /** What the verdict on one claim rests on, without the counterexample. With `isShort`, a conflict is explained elsewhere. */
 export function explained(claim: ProvedClaim, conflicts: readonly AxiomConflict[], display: (file: string) => string, seconds: number, isShort = false): string {
-    const { file, verdict, uses, doubt, isIdle, missing, state } = claim, conflict = claim.conflict === undefined ? undefined : conflicts[claim.conflict];
+    const { file, verdict, uses, doubt, seconds: tried = seconds, isIdle, missing, state } = claim, conflict = claim.conflict === undefined ? undefined : conflicts[claim.conflict];
     if (verdict === 'refuted') return state === undefined ? 'The axioms admit a situation in which it is false, for which no state could be written.' : 'The axioms admit a state in which it is false.';
-    if (verdict === 'undecided') return why(doubt!, seconds);
+    if (verdict === 'undecided') return why(doubt!, Math.round(tried * 10) / 10);
     if (!isIdle) return from(uses, display, file) || 'No axiom is needed for it. What the ontology declares of its types is enough.';
     // What the proof uses would only be another way to say so.
     return [missing === undefined ? 'It says nothing, since nothing can satisfy its condition.' : `It says nothing, since no state can have an instance of ${missing}.`,

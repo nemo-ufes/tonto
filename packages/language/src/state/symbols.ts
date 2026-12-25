@@ -62,11 +62,14 @@ export function contentOf(kind: string, text: string): string {
 
 /** Whether a text has none of these at its top level, outside every bracket. */
 export function lacks(text: string, pattern: RegExp): boolean {
-    let depth = 0, outside = '';
-    for (const c of text) {
-        if ('([{'.includes(c)) depth++;
-        if (!depth) outside += c;
-        if (')]}'.includes(c)) depth--;
+    // Each part of a long formula is asked about, so what can be told at once is.
+    if (!pattern.test(text)) return true;
+    let depth = 0, from = 0, outside = '';
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (c === '(' || c === '[' || c === '{') {
+            if (!depth++) outside += text.slice(from, i);
+        } else if ((c === ')' || c === ']' || c === '}') && !--depth) from = i + 1;
     }
-    return !pattern.test(outside);
+    return !pattern.test(depth ? outside : outside + text.slice(from));
 }

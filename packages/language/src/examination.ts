@@ -1,5 +1,5 @@
 import type { LangiumSharedServices } from 'langium/lsp';
-import type { Examine } from './prove.js';
+import type { Examine, Shown } from './prove.js';
 import { evaluateStandaloneState, type StandaloneFinding } from './standalone-check.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import type { Unsaved } from './state/imports.js';
@@ -36,14 +36,28 @@ export class Examination {
         }
         const shown = situation.shown;
         if (!claim || claim.types) return { shown };
-        const without = await this.least(situation, isExample), found = situation.write(header, '', without), plain = this.introduced(claim) + found;
-        // The state says what it is an example of, so that every later check tests it.
-        for (const expected of await this.expectations(claim, found, title)) {
-            const marked = this.introduced(claim) + situation.write(header, expected, without);
-            if (!(await this.evaluate(marked, title)).findings.some(d => d.severity === 'error' || !claim.example && this.isAbout(claim, d))) return { state: formatStandalone('state', marked) ?? marked, shown, ...await this.messageOf(claim, found, title) };
-        }
-        return { state: formatStandalone('state', plain) ?? plain, shown, ...await this.messageOf(claim, found, title) };
+        const without = await this.least(situation, isExample);
+        return { shown, ...await this.presented(situation.write(header, '', without), title, claim) };
     };
+
+    /**
+     * Whether a state that was found for a claim is still an example, now that the axioms are others or the claim
+     * has another name. The caller holds the lock of the workspace.
+     */
+    readonly again = async (plain: string, claim: Claim): Promise<Shown | undefined> => {
+        const title = claim.example?.title ?? this.titleOf(claim), text = plain.replace(/^state \S+ of \S+/, `state ${title} of ${this.theory.name}`);
+        return await this.shows(text, title, claim) ? this.presented(text, title, claim) : undefined;
+    };
+
+    /** A state that says what it is an example of, so that every later check tests it. */
+    private async presented(plain: string, title: string, claim: Claim): Promise<Shown> {
+        const introduced = this.introduced(claim), message = await this.messageOf(claim, plain, title), shown = (text: string): Shown => ({ state: formatStandalone('state', text) ?? text, plain, ...message });
+        for (const expected of await this.expectations(claim, plain, title)) {
+            const marked = introduced + plain.trimEnd().replace(/\}$/, `${expected}\n}`);
+            if (!(await this.evaluate(marked, title)).findings.some(d => d.severity === 'error' || !claim.example && this.isAbout(claim, d))) return shown(marked);
+        }
+        return shown(introduced + plain);
+    }
 
     private titleOf(claim?: Claim): string {
         if (!claim?.isNamed) return 'Counterexample';

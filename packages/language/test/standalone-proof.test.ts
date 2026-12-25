@@ -1,11 +1,12 @@
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { URI } from 'langium';
 import { NodeFileSystem } from 'langium/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { spareInvariants } from '../src/lsp/spare-invariants.js';
+import { ProofMemory } from '../src/proof-memory.js';
 import { standaloneProof } from '../src/lsp/standalone-proof.js';
 import { applyEdits } from '../src/api.js';
 import { axiomsIn, conjecturesIn } from '../src/standalone-check.js';
@@ -28,14 +29,32 @@ async function editor(files: Record<string, string>, proves = '=> person(E))') {
     return {
         folder, shared,
         ask: (name: string, { unsaved = {}, ...given }: { unsaved?: Record<string, string>; at?: { line: number; column: number }; examples?: boolean } = {}, signal?: AbortSignal) =>
-            standaloneProof(shared, { source: uri(name), unsaved: Object.entries(unsaved).map(([one, text]) => ({ source: uri(one), text })), seconds: 1, ...given }, signal)
+            standaloneProof(shared, { source: uri(name), unsaved: Object.entries(unsaved).map(([one, text]) => ({ source: uri(one), text })), seconds: 1, ...given }, new ProofMemory(), signal)
     };
 }
 
+test('an answer names the files that it rests on, so that no other edit puts it in doubt', async () => {
+    const { ask } = await editor({
+        'people.tonto': 'ontology people axioms names\nkind Person { age: number }\n',
+        'names.axioms': 'axioms names of people\ncontext Person { invariant born: age >= 0 }\n',
+        'hiring.tonto': 'ontology hiring axioms beliefs\nimport people from <people.tonto>\nrole Employee specializes people.Person\n',
+        'beliefs.axioms': 'axioms beliefs of hiring\nconjecture: all e: Employee | people.Person(e)\n',
+        'draft.axioms': 'axioms draft of hiring\nconjecture: all e: Employee | people.Person(e)\n',
+        'other.tonto': 'ontology other axioms apart\nkind Stone\n',
+        'apart.axioms': 'axioms apart of other\nconjecture: no Stone.instances\n'
+    });
+    const read = async (name: string) => (await ask(name)).reads?.map(file => basename(file)).sort();
+    expect(await read('beliefs.axioms')).toEqual(['beliefs.axioms', 'hiring.tonto', 'names.axioms', 'people.tonto']);
+    expect(await read('draft.axioms')).toEqual(['draft.axioms', 'hiring.tonto', 'names.axioms', 'people.tonto']);
+    expect(await read('apart.axioms')).toEqual(['apart.axioms', 'other.tonto']);
+});
+
 test('each conjecture is found where it begins', () => {
-    expect(conjecturesIn(beliefs)).toEqual([{ line: 3, column: 1 }, { line: 5, column: 5 }]);
+    expect(conjecturesIn(beliefs)).toEqual([{ line: 3, column: 1, said: 'conjecture employeesArePeople : all e : Employee | Person ( e )' }, { line: 5, column: 5, said: 'conjecture : no Person . instances' }]);
     // Also beside an error, and not where a name is only like the word.
-    expect(conjecturesIn('axioms a of b\ninvariant conjecture: 1 +\nconjecture other: true')).toEqual([{ line: 3, column: 1 }]);
+    expect(conjecturesIn('axioms a of b\ninvariant conjecture: 1 +\nconjecture other: true')).toMatchObject([{ line: 3, column: 1 }]);
+    // What it says does not depend on comments and spaces.
+    expect(conjecturesIn('axioms a of b\n\n  conjecture  other:true // so\n  and   true\n')).toEqual([{ line: 3, column: 3, said: 'conjecture other : true\nand true' }]);
 });
 
 test('each axiom that examples can show is found where it begins', () => {

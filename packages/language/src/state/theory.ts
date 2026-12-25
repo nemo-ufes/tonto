@@ -67,6 +67,8 @@ export interface Theory {
     /** The document of each label in a location, and whether an imported ontology brings it along. */
     readonly documents: ReadonlyMap<string, { file: string; imported: boolean }>;
     readonly queries: readonly Query[];
+    /** The types of which the check of the axioms says itself that they can have no instance. */
+    readonly excluded?: readonly string[];
 }
 
 /** An expression that has been checked, whose value a query asks for. One that is `optional` is left out if it has an error. */

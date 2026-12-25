@@ -31,6 +31,8 @@ export interface ProvedClaim extends Place {
     uses: ProofStep[];
     /** Why it is undecided. */
     doubt?: Doubt;
+    /** How long the prover tried then. */
+    seconds?: number;
     /** Whether nothing can satisfy its condition, so that it is true without saying anything. */
     isIdle?: boolean;
     /** The type of which its condition needs an instance, if that is why. */
@@ -59,6 +61,8 @@ export interface AxiomConflict {
     conjecture?: string;
     /** The axioms of which it is known to be enough to leave out one, for the first of the types to have an instance. */
     cures: ProofStep[];
+    /** Whether a check says of the first of the types itself, without a prover, that the axioms exclude it. */
+    isReported?: true;
 }
 
 /** An invariant that says nothing that does not follow from everything else. */
@@ -113,7 +117,16 @@ export interface ProvedOntology {
     examples?: AxiomExamples[];
     /** For each formula that was given, a state in which it is true. */
     situations?: (ShownExample & { formula: string })[];
+    /** What nothing is known of, if the answer is from memory only. */
+    open?: {
+        /** The conjectures without a verdict, with the one that they had when the axioms were others. */
+        claims: OpenClaim[];
+        /** Whether it is not known if the axioms are consistent, if some type can have instances, or if some invariant follows from the others. */
+        isRest: boolean;
+    };
 }
+
+export interface OpenClaim extends Place { name: string; earlier?: 'proved' | 'refuted' }
 
 export interface ProofReport { ontologies: ProvedOntology[]; diagnostics: Reported[] }
 
@@ -160,7 +173,7 @@ export interface Inquiry {
  * evaluation of a situation that the prover describes.
  */
 export async function proofsOf({ root, theory, claims, statements, isConsistent, examination }: Premises, { isAsked, types, invariants, examples, isSituation }: Inquiry,
-    { exclusive, ...options }: Pick<ProveOptions, 'program' | 'seconds' | 'signal'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
+    { exclusive, ...options }: Pick<ProveOptions, 'program' | 'seconds' | 'signal' | 'memory' | 'isRecall'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
     const placeOf = ({ source, line, column }: Location): Place => ({ file: pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source), line, column });
     const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
     const isOwn = ({ source }: Location) => !theory.documents.get(source)?.imported;
@@ -173,11 +186,12 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         ...examples && { examples: examplesOf(theory, statements.filter(s => isOwn(s.at) && examples(s, placeOf(s.at))).sort(byPlace)) },
         ...isSituation && { situations: situationsOf(theory) }
     };
-    const found = await prove(plan, { ...options, isConsistent, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)) });
+    const found = await prove(plan, { ...options, isConsistent, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)), reexamine: (plain, claim) => exclusive(() => examination.again(plain, claim)) });
     return {
         ontology: theory.name, file: pathOf(root.uri.toString()), consistency: found.consistency,
         conflicts: found.conflicts.map(({ uses, types, claim, cures }) => ({
-            uses: steps(uses), types: types.map(({ claim, below }) => ({ type: claim.name, ...placeOf(claim.at), below: [...below] })), ...claim && { conjecture: claim.name }, cures: steps(cures)
+            uses: steps(uses), types: types.map(({ claim, below }) => ({ type: claim.name, ...placeOf(claim.at), below: [...below] })), ...claim && { conjecture: claim.name }, cures: steps(cures),
+            ...types.length && theory.excluded?.includes(types[0].claim.name) && { isReported: true as const }
         })),
         claims: questions.flatMap(question => {
             const answer = found.answers.get(question);
@@ -190,6 +204,7 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
             undecidedInvariants: found.invariants.undecided.map(claim => claim.name)
         },
         ...examples && { examples: found.examples.map(({ statement: { name, kind, at }, satisfied, broken }) => ({ name, kind, ...placeOf(at), satisfied: shown(satisfied), ...broken && { broken: shown(broken) } })) },
-        ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) }
+        ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) },
+        ...found.open && { open: { claims: [...found.open.questions].map(([{ name, at }, earlier]) => ({ name, ...placeOf(at), ...earlier && { earlier } })), isRest: found.open.isRest } }
     };
 }

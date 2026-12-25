@@ -8,7 +8,7 @@ import { linkedVocabulary } from './state/link.js';
 import { tokenize } from './state/parse.js';
 import { statements, type Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
-import { StateError, type StateDiagnostic } from './state/syntax.js';
+import { StateError, type StateDiagnostic, type Token } from './state/syntax.js';
 import type { Theory } from './state/theory.js';
 import { translate, type TranslationName } from './translations.js';
 
@@ -24,15 +24,24 @@ export function standaloneFormat(text: string): Format | undefined {
     return (first.text === 'axioms' || first.text === 'state') && name ? first.text : undefined;
 }
 
+/** Where a statement of a document begins, and what it says without its comments and its layout within a line. */
+export interface Stated { line: number; column: number; said: string }
+
+const stated = (tokens: readonly Token[], { from, to }: { from: number; to: number }): Stated => ({
+    line: tokens[from].line, column: tokens[from].column,
+    // The last token is the end of the text.
+    said: tokens.slice(from, to).filter(token => token.text).reduce((text, token, i, all) => `${text}${!i ? '' : all[i - 1].line === token.line ? ' ' : '\n'}${token.text}`, '')
+});
+
 /** Where a document of axioms states its conjectures, also one with an error elsewhere. */
-export function conjecturesIn(text: string): { line: number; column: number }[] {
+export function conjecturesIn(text: string): Stated[] {
     const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text;
     return statements('axioms', tokens).found.filter(({ from }) => word(from) === 'conjecture' && [word(from + 1), word(from + 2)].includes(':'))
-        .map(({ from }) => ({ line: tokens[from].line, column: tokens[from].column }));
+        .map(one => stated(tokens, one));
 }
 
 /** Where a document of axioms has one that states can show by examples: an invariant, or the definition of a type, a relation or an attribute. */
-export function axiomsIn(text: string): { line: number; column: number }[] {
+export function axiomsIn(text: string): Stated[] {
     const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text, { found } = statements('axioms', tokens);
     const isInContext = (from: number) => found.some(s => word(s.from) === 'context' && s.from < from && from < s.end);
     const isAxiom = (from: number): boolean => {
@@ -45,7 +54,7 @@ export function axiomsIn(text: string): { line: number; column: number }[] {
         if (word(last) === '(') last = tokens.findIndex((t, i) => i > last && t.text === ')') + 1;
         return word(last) === 'iff' || word(last) === '=' && isInContext(from);
     };
-    return found.filter(({ from }) => isAxiom(from)).map(({ from }) => ({ line: tokens[from].line, column: tokens[from].column }));
+    return found.filter(({ from }) => isAxiom(from)).map(one => stated(tokens, one));
 }
 
 /** No check proves a conjecture, and one that reports nothing could be taken for a proof. */

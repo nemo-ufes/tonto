@@ -20,6 +20,12 @@ const found = async (axioms: string, ontology = planets) => {
     return warnings.filter(w => w.code === 'type-always-empty').map(({ line, column, message }) => `${line}:${column} ${message}`);
 };
 
+test('whoever asks a prover is told which types were reported', async () => {
+    const excluded = async (axioms: string) => (await resolveAxioms({ ontology: planets, axioms })).theory!.excluded;
+    expect(await excluded('invariant: no GasGiant.instances')).toEqual(['GasGiant', 'HotJupiter']);
+    expect(await excluded('invariant: #GasGiant.instances < 1')).toEqual([]);
+});
+
 describe('a type that can have no instances', () => {
     test.each([
         ['a definition that takes what a disjoint set leaves', 'IceGiant iff not GasGiant(self)',

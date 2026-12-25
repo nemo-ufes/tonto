@@ -1,10 +1,12 @@
 import { URI } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
 import { examplesIn, exampleText, explained } from '../proof-report.js';
+import type { ProofMemory } from '../proof-memory.js';
 import { premisesOf, proofsOf, type Place, type Premises, type ProvedOntology } from '../proofs.js';
 import { findVampire, nameOf, ProveError } from '../prove.js';
 import { publicationWorkspace } from '../publication/workspace.js';
 import type { AxiomDocument } from '../state/evaluate.js';
+import { consistencyOf } from '../state/questions.js';
 import { problemsFor, readSelections, rootOf, selectionFor } from '../state/selection.js';
 import { StateError, type StateDiagnostic } from '../state/syntax.js';
 import { pathOf } from '../utils/paths.js';
@@ -19,6 +21,8 @@ export interface StandaloneProofRequest {
     at?: { line: number; column: number };
     /** Whether examples are wanted of the axiom that begins there, and no proof. */
     examples?: boolean;
+    /** Whether to say only what is known from before, which takes no prover. */
+    isRecall?: boolean;
     seconds: number;
 }
 
@@ -29,20 +33,33 @@ export interface StandaloneProof {
     reasons?: string[];
     /** Who found it, with its version. */
     prover?: string;
+    /** The same as long as the axioms and the declarations say the same, whatever the conjectures are. */
+    basis?: string;
+    /** The files that the answer rests on: those of the ontology and of its axioms, and what they import. */
+    reads?: string[];
     problem?: { message: string; at?: Place; isProverMissing?: boolean };
 }
 
-/** Asks a prover about the texts as an editor holds them. The lock of the workspace is free while the prover runs. */
-export async function standaloneProof(shared: LangiumSharedServices, { source, unsaved, at, examples, seconds }: StandaloneProofRequest, signal?: AbortSignal): Promise<StandaloneProof> {
+/**
+ * Asks a prover about the texts as an editor holds them, except for what it is remembered to have said.
+ * The lock of the workspace is free while the prover runs.
+ */
+export async function standaloneProof(shared: LangiumSharedServices, { source, unsaved, at, examples, isRecall, seconds }: StandaloneProofRequest, memory: ProofMemory, signal?: AbortSignal): Promise<StandaloneProof> {
     const exclusive = <T>(work: () => Promise<T>) => shared.workspace.WorkspaceLock.read(work), problem = (d: StateDiagnostic): StandaloneProof =>
         ({ problem: { message: d.message, at: { file: pathOf(d.source), line: d.line, column: d.column } } });
     try {
-        const program = findVampire(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text])), examples));
-        if ('code' in read) return problem(read);
+        const program = isRecall ? '' : findVampire(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text])), examples));
+        const isNothingKnown = isRecall && memory.isEmpty;
+        if ('code' in read) return isNothingKnown ? {} : problem(read);
+        const basis = memory.read(consistencyOf(read.theory)).key;
+        const reads = [...new Set([source, ...[...read.theory.documents.values()].map(d => d.file), ...publicationWorkspace(shared).selected([read.root]).documents.map(d => d.uri.toString())]
+            .filter(uri => uri.startsWith('file:')).map(pathOf))];
+        if (isNothingKnown) return { basis, reads };
         const own = pathOf(source), isAxioms = source.endsWith('.axioms');
         const isHere = (_: unknown, { file, line, column }: Place) => !isAxioms || file === own && (!at || at.line === line && at.column === column), display = (file: string) => pathOf(file).split(/[\\/]/).at(-1)!;
-        const [prover, found] = await Promise.all([nameOf(program), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at, ...!at && { invariants: (place: Place) => isHere(undefined, place) } }, { program, seconds, signal, exclusive })]);
-        return { found, prover, reasons: examples ? found.examples?.flatMap(one => examplesIn(one).map(({ what, shown }) => exampleText(what, shown, display, seconds, one.file)))
+        const [prover, found] = await Promise.all([isRecall ? memory.prover : nameOf(program), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at, ...!at && { invariants: (place: Place) => isHere(undefined, place) } }, { program, seconds, memory, isRecall, signal, exclusive })]);
+        if (!isRecall) memory.prover = prover;
+        return { found, prover, basis, reads, reasons: examples ? found.examples?.flatMap(one => examplesIn(one).map(({ what, shown }) => exampleText(what, shown, display, seconds, one.file)))
             : found.claims.map(claim => explained(claim, found.conflicts, display, seconds)) };
     } catch (error) {
         if (error instanceof StateError) return problem(error.diagnostic);

@@ -268,6 +268,15 @@ context Guide { invariant cuts: some logs  invariant spares: no logs  invariant 
         })).toEqual([['Guide', 'cuts,spares', 2], ['Visitor', 'plants,leaves', 2]]);
     });
 
+    test('says which of the conflicts a check reports by itself', async () => {
+        const root = folder({
+            'park.tonto': 'ontology park axioms rules\nkind Person\nkind Tree\nkind Bench',
+            'rules.axioms': 'axioms rules of park\ninvariant deserted: no Person.instances\ninvariant bare: #Tree.instances < 1'
+        });
+        const { ontologies: [{ conflicts }] } = await new TontoSession({ workspace: root }).prove([root]);
+        expect(conflicts.map(({ types: [{ type }], isReported = false }) => [type, isReported])).toEqual([['Person', true], ['Tree', false]]);
+    });
+
     test('says once that whatever specializes an impossible type is impossible too', async () => {
         const root = folder({
             'zoo.tonto': 'ontology zoo axioms rules\nkind Animal { legs: number }\nsubkind Bird specializes Animal\nsubkind Penguin specializes Bird\nsubkind Snake specializes Animal',

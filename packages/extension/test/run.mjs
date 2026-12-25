@@ -6,7 +6,7 @@
  *
  * On Linux without a display, run it under `xvfb-run -a`.
  */
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,9 @@ try {
         launchArgs: [workspace, `--user-data-dir=${userData}`,
             '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes']
     });
+    // The next window reads what the prover said from there.
+    const kept = readdirSync(join(userData, 'User', 'workspaceStorage'), { recursive: true });
+    if (!kept.some(file => String(file).endsWith('proofs.json'))) throw new Error('What the prover said was not kept.');
 } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

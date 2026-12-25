@@ -33,6 +33,11 @@ export class Emptiness {
         this.report();
     }
 
+    /** The types that something reported here excludes, those below them among them. */
+    get reported(): string[] {
+        return [...this.empty.keys()].filter(type => [...this.theory.schema.lineage.get(type)!].some(t => this.empty.get(t)?.some(i => this.isAxiom(i))));
+    }
+
     private is(type: string): Formula {
         return { op: 'instance', of: read(this.x), type };
     }

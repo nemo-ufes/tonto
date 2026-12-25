@@ -315,8 +315,8 @@ and about types without instances. **Tonto: Prove Conjectures** does the latter
 from the ontology too. The question is about the texts as they are on the
 screen, saved or not. The verdict then takes the place of **Prove**, and a click on it
 shows the statements that the proof uses, or opens the counterexample as a new
-state, or tells why there is neither. It disappears when the ontology or its axioms
-change, since it says nothing about the new text. If axioms exclude a type, **Why there can
+state, or tells why there is neither. After an edit, whatever is [still known](#53-what-stays-known-after-a-change)
+stays, and Vampire is asked only about the rest. If axioms exclude a type, **Why there can
 be no …** beside the verdict lists them, and each has a warning in **Problems** that links to the
 others. **Prove all** also finds the [invariants that say nothing new](#52-invariants-that-say-nothing-new). The output channel **tonto Proofs** has the whole answer, with the version of
 Vampire that gave it. While Vampire runs, **Proving with Vampire…** stands above the conjecture. If it
@@ -468,6 +468,32 @@ the answer says `Whether … follows from the others is undecided.` Such an inva
 
 With `--json`, each ontology has `redundant`, with `uses` for each, `isIdle` if it says nothing and `stays` if it has to stay,
 and `undecidedInvariants`.
+
+### 5.3 What stays known after a change
+
+A proof takes time, so no question is asked twice. The editor and the MCP server remember what Vampire
+answered, by what each question says. Comments, the layout, the place of a statement and
+the names of conjectures and invariants are no part of it.
+
+| What was found | Stays known as long as |
+|---|---|
+| A proof | every statement that it uses still says the same. Further axioms make no difference. |
+| A counterexample | an evaluation finds that the state still satisfies the axioms and makes the conjecture false. This takes no prover. |
+| That a type can have instances | the axioms are the same, or an evaluation confirms the state with an instance of it. |
+| That an invariant does not follow from the others | the axioms are the same. |
+| Undecided | the axioms are the same. With more time, the question is asked again. |
+
+So a change of one conjecture leaves the verdicts on all others as they are. An added invariant
+leaves every proof, and each counterexample that satisfies it. An invariant that is turned into a
+conjecture is proved at once, if it was known to follow from the others.
+
+**In the editor**, each verdict stays above its conjecture while you write, and is looked at again
+when you pause. If a changed axiom takes it away, **Was proved: ask again** or **Was refuted: ask
+again** stands in its place. **Prove the rest** above the header asks only what is not known. A proof
+that is under way goes on if you edit another conjecture, and stops if the axioms change. What
+was found is kept with the other data that VS Code has of the workspace, so it is there after the window was closed.
+
+`tonto prove` in a terminal asks everything anew each time.
 
 ## 6. Showing an axiom by examples
 
