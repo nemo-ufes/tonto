@@ -6,9 +6,8 @@ import type { AxiomDocument } from './evaluate.js';
 import { kindOf } from './expressions.js';
 import { Vocabulary } from './link.js';
 import { parseInput, tokenize } from './parse.js';
-import { navigation } from './schema.js';
 import { axiomPlace } from './selection.js';
-import { isName, type Auxiliary, type Constraint, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
+import { isName, navigation, type Auxiliary, type Constraint, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
 
 /** What an editor holds in place of some files, by their URIs. */
 export type Unsaved = ReadonlyMap<string, string>;

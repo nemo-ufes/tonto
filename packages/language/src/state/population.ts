@@ -1,7 +1,7 @@
 import { findCycle } from '../utils/relation-graph.js';
 import { isUltimateSortal } from '../validation/stereotype-model.js';
 import { checkOrders, Identity } from './identity.js';
-import { classified, completed, declared, declassified } from './repairs.js';
+import { claimed, classified, completed, contextual, declared, declassified, together } from './repairs.js';
 import { attempt, fail, isName, type Fact, type Ground, type Location, type Remedy, type StateDiagnostic } from './syntax.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
@@ -99,14 +99,35 @@ export class Population {
                 return attempt(observer, () => { settled = settle(f); }) && !settled;
             });
             if (next.length === pending.length) {
-                for (const { at, entity, member, terms } of next) attempt(observer, () =>
-                    fail(terms?.[1] ?? at, 'navigation-end-unresolved', `No member ${member} on ${entity}.${schema.unnamedEnd(this.types.get(entity) ?? new Set(), member)}`,
-                        { consequent: unclassified.has(entity), remedy: schema.memberNear(terms?.[1] ?? at, this.types.get(entity) ?? new Set(), member) }));
+                for (const fact of next) attempt(observer, () => {
+                    const { entity, member } = fact, at = fact.terms?.[1] ?? fact.at, { hint, remedy } = this.missing(fact, at);
+                    fail(at, 'navigation-end-unresolved', `No member ${member} on ${entity}.${hint}`,
+                        { consequent: unclassified.has(entity), remedy: together(remedy, schema.memberNear(at, this.types.get(entity) ?? new Set(), member)) });
+                });
                 break;
             }
             pending = next;
             this.inferClassifications();
         }
+    }
+
+    /** Who has the member that something lacks, and what to write if that was meant. */
+    private missing({ entity, member, terms }: Fact & { kind: 'slot' }, at: Location): { hint: string; remedy?: Remedy } {
+        const { schema } = this, known = this.types.get(entity) ?? new Set<string>(), hint = schema.unnamedEnd(known, member);
+        if (hint || this.history) return { hint };
+        const declaring = schema.declaring(at, member), above = schema.lineage.get(entity), inherited = declaring.find(type => above?.has(type));
+        if (inherited) {
+            const isEquation = inherited === entity && schema.isOwn(at, entity) && !schema.slots.some(s => s.owner === entity && s.name === member && s.ordered);
+            return !at.source.startsWith('axioms') ? { hint: ' Its instances have it, so name the one that this fact is about.' }
+                : { hint: ` Its instances have it. For what holds of each of them, write "context ${entity} { ${isEquation ? '' : 'invariant: '}${member} = … }".`,
+                    remedy: isEquation ? contextual(at, entity) : undefined };
+        }
+        const types = declaring.filter(type => this.identity.admits(entity, type, [...known])).slice(0, 3);
+        if (!types.length) return { hint: '' };
+        // A fact in the body of a declaration has the name from there.
+        const place = schema.locations.get(entity)!, isInBody = terms?.[0].line === place.line && terms[0].column === place.column && place.source === 'state' && at.source === 'state';
+        return { hint: ` Instances of ${types.join(' or ')} have it. If ${entity} is one, say so, as in "${types[0]}(${entity})".`,
+            remedy: isInBody ? classified(place, () => types, schema.types) : together(...types.map(type => claimed(at, entity, type))) };
     }
 
     /** What the facts say of defined types and relations, and which sets they say are complete: for a translation to check. */

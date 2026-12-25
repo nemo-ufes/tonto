@@ -4,8 +4,8 @@ import { hasImmutableInstances } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { atom, Expander, isFresh, mentions, named } from './expand.js';
 import { classesOf, enumerationOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
-import { navigation, type Schema, type Slot } from './schema.js';
-import { StateError, type Definition, type Expression, type Location } from './syntax.js';
+import type { Schema, Slot } from './schema.js';
+import { navigation, StateError, type Definition, type Expression, type Location } from './syntax.js';
 
 /**
  * How what an expression yields can change while its subject exists

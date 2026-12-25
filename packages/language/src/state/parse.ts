@@ -4,7 +4,7 @@ import { createAxiomServices } from '../axioms-module.js';
 import type { Axiomatization, Query, StateDescription } from '../generated-axioms/ast.js';
 import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-messages.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { Converter } from './convert.js';
+import { Converter, needsContext } from './convert.js';
 import { declaredIn, statements, suspects, type Statement } from './recovery.js';
 import { nearest, Page } from './repairs.js';
 import { syntaxRepairs } from './syntax-repairs.js';
@@ -91,6 +91,23 @@ function unexpected(format: Format, text: string, offset: number): string {
     if (character === '@' && format === 'axioms') return 'An axiom adds no relation. Write this relation in the ontology.';
     if (/["']/.test(character)) return 'Expected a closed string.';
     return `Unexpected \`${character}\`.`;
+}
+
+/**
+ * An equation outside the context of its type. A fact begins in the same way,
+ * so the parser goes wrong only at what a fact cannot compute.
+ */
+function outsideContext(tokens: IToken[], start: number, i: number): Advice | undefined {
+    let last = start;
+    while (tokens[last + 1]?.image === '.') last += 2;
+    if (!isName(tokens[start]?.image) || tokens[last + 1]?.image !== '=' || i <= last + 1 || open(tokens, start).length) return undefined;
+    const computes = tokens.slice(last + 2, i + 1).find(({ image }, j, { [j + 1]: next }) =>
+        ['#', '(', '|', ...operators, ...connectives, ...quantifiers].includes(image) && !(image === '-' && /^\d/.test(next?.image ?? '')))?.image;
+    if (!computes) return undefined;
+    const member = tokens[last].image, owner = tokens.slice(start, last - 1).map(t => t.image).join('');
+    if (!owner) return { at: start, message: needsContext(member) };
+    return tokens.some(({ image }, j) => image === 'individual' && tokens[j + 1]?.image === owner) ? { at: i, message: computesNothing(computes) }
+        : { at: start, message: `A fact computes nothing. For an equation about every ${owner}, write "context ${owner} { ${member} = … }".` };
 }
 
 /** Outside every bracket of a document of axioms. */
@@ -206,6 +223,8 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0): Adv
     if (introduced) return introduced;
     // Only here does a state have an expression.
     const isFormula = format === 'state' && tokens[statement]?.image === 'expect' && tokens[statement + 1]?.image === ':';
+    const equation = format === 'axioms' ? outsideContext(tokens, statement, i) : undefined;
+    if (equation) return equation;
     const known = format !== 'axioms' ? undefined : top ? atTopLevel(tokens, i) : brackets.length === 1 ? inBlock(tokens, bracket!, i) : undefined;
     if (known) return known;
     if (word === ',' && bracket !== undefined && tokens[bracket].image === '{' && !listsValues(tokens, bracket, i)) {

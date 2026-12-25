@@ -22,6 +22,9 @@ const isOperand = (node: ast.Expression) => ast.isGrouping(node) || ast.isNaviga
     ast.isApplication(node) || ast.isNameReference(node) || ast.isSelfReference(node) || ast.isComprehension(node) || ast.isSetExpression(node) ||
     ast.isTextValue(node) || ast.isStructuredValue(node) || ast.isStringLiteral(node) || ast.isNumberLiteral(node) || ast.isBooleanLiteral(node) || ast.isTemporalLiteral(node);
 
+/** For an equation at the top level that names no type. */
+export const needsContext = (member: string) => `This equation needs the context of a type. Write "context … { ${member} = … }".`;
+
 /**
  * Turns the parsed document into what the evaluator reads. The grammar admits
  * a few things that have two readings, or that belong elsewhere, so that they
@@ -360,7 +363,7 @@ export class Converter {
         if (slot.length !== (local ? 1 : 2)) {
             const { text } = slot[0];
             if (!local && ast.isValueFact(node) && ast.isAxiomatization(node.$container)) {
-                fail(at, 'syntax-error', `This equation needs the context of a type. Write "context … { ${text} = … }".`);
+                fail(at, 'syntax-error', needsContext(text));
             }
             fail(this.place(slot), 'syntax-error', local ? `Write a fact about ${local.text} without its name, as in "${slot.at(-1)!.text} = …".`
                 : `A fact names one entity and one of its members, as in "${slot.length > 1 ? `${text}.${slot[1].text}` : `Ana.${text}`} = …".`, { remedy: local && slot.length === 2 && text === local.text

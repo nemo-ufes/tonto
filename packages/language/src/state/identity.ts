@@ -111,6 +111,12 @@ export class Identity {
         return !this.exclusion(entity, candidate, known);
     }
 
+    /** Whether something of these types can also have another one, with no type below both of them. */
+    admits(entity: string, candidate: string, known: string[]): boolean {
+        return this.available(candidate) && this.possible(entity, candidate, known) &&
+            known.every(t => this.sharesAncestor(candidate, t) || [candidate, t].some(one => this.schema.definitions.has(one)));
+    }
+
     coverage(entity: string, specifics: string[], known: string[]): { choices: string[]; reasons: string[] } {
         const choices: string[] = [], reasons: string[] = [];
         for (const specific of specifics) {

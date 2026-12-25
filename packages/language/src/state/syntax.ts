@@ -210,6 +210,8 @@ export const comparisons = ['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets'];
 export const operators = [...comparisons, '+', '-', '&', '*', '/'];
 export const connectives = ['and', 'or', 'implies', 'iff', 'not', 'else'];
 export const quantifiers = ['all', 'some', 'no', 'one'];
+/** The steps that lead from a type or an individual without a declaration. */
+export const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 export const isName = (word = '') => identifier.test(word) && ![...operators, ...connectives, ...quantifiers].includes(word);
 
 export function emptyInput(): Input {

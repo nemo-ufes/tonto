@@ -20,11 +20,11 @@ import { Names, type NamedPlace } from './names.js';
 import { Notices, type Notify } from './notices.js';
 import { Partitions } from './partitions.js';
 import { change, insert, onPage, repair, similar, together, type Page } from './repairs.js';
-import { navigation, Schema, type Founding, type Slot } from './schema.js';
+import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Evaluated, type Theory } from './theory.js';
 import { pageOf, parseInput, parseQuery } from './parse.js';
-import { attempt, emptyInput, fail, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
+import { attempt, emptyInput, fail, navigation, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;

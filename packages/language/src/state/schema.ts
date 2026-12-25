@@ -12,14 +12,13 @@ import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { inDocumentOrder, readsBackwards, writeMultiplicity } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
-import { attempt, fail, isName, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Remedy } from './syntax.js';
+import { attempt, fail, isName, navigation, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Remedy } from './syntax.js';
 import { change, nearest, onPage, relocated, renamed, repair, separateFacts, similar, statementAt, together, type Page, type Types } from './repairs.js';
 import { OntologyEdits } from './ontology-edits.js';
 import { enumerationOf, kindOf, mismatch, type Kind, type Receiver, type Structure, type Values } from './expressions.js';
 import { isTemporal, readTemporal } from './temporal.js';
 import type { Notify } from './notices.js';
 
-export const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 const definableRelations = ['material', 'comparative', 'mediation', 'participation'];
 
 /** One relator or extrinsic mode of the ground reaches a pair through these two links. */
@@ -1154,6 +1153,16 @@ export class Schema {
 
     memberNames(at: Location, types: ReadonlySet<string>): string[] {
         return this.slots.flatMap(s => s.name && types.has(s.owner) && this.seesMember(at, s) ? [s.name] : []);
+    }
+
+    /** The types that declare a member of this name themselves. */
+    declaring(at: Location, name: string): string[] {
+        return [...new Set(this.slots.filter(s => s.name === name && this.classes.has(s.owner) && this.seesMember(at, s)).map(s => s.owner))];
+    }
+
+    /** Whether a definition of what a type declares can be written here. */
+    isOwn(at: Location, type: string): boolean {
+        return ownerOf(this.classes.get(type)!) === this.ontologyAt(at);
     }
 
     /** The types that have a member of this name, with what specializes them. */

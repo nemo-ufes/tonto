@@ -1,5 +1,5 @@
-import { navigation, type Schema } from './schema.js';
-import { fail, type Auxiliary, type Definition, type Expression, type Location } from './syntax.js';
+import type { Schema } from './schema.js';
+import { fail, navigation, type Auxiliary, type Definition, type Expression, type Location } from './syntax.js';
 
 export function atom(at: Location, name: string): Expression {
     return { at, op: 'atom', name, args: [] };

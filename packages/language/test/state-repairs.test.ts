@@ -60,7 +60,7 @@ enum Size { small, medium, large }
 kind Person { age: number  name: string  size: Size [0..1] }
 kind Car
 subkind SportsCar specializes Car
-phase Adult specializes Person
+phase Adult specializes Person { license: string [0..1] }
 relation Person (owners) [*] -- owns -- [*] (cars) Car`;
 
 describe('what people write by mistake', () => {
@@ -81,6 +81,11 @@ describe('what people write by mistake', () => {
         // The language says it in another way.
         ['Adult(p) iff p.age >= 18', 'Write "Adult iff …"', 'Adult iff self.age >= 18'],
         ['context Person { invariant a: 0 < age < 150 }', 'Write "… and age < …"', 'context Person { invariant a: 0 < age and age < 150 }'],
+        // An equation about every instance, outside the context of the type.
+        ['Person.age = #cars + 1', 'Write "context Person { age = … }"', 'context Person {\n    age = #cars + 1\n}'],
+        ['Person.age = #(Person.cars & Car.instances) // so far', 'Write "context Person { age = … }"', 'context Person {\n    age = #(cars & Car.instances)\n} // so far'],
+        ['Person.name = "Ana"', 'Write "context Person { name = … }"', 'context Person {\n    name = "Ana"\n}'],
+        ['Person.size = Person.size', 'Write "context Person { size = … }"', 'context Person {\n    size = size\n}'],
         // Misspelled words and names.
         ['individual Herbie instanceof Car', 'Change to "instanceOf"', 'individual Herbie instanceOf Car'],
         ['invarient ok: some Person.instances', 'Change to "invariant"', 'invariant ok: some Person.instances'],
@@ -95,7 +100,10 @@ describe('what people write by mistake', () => {
         ['subkind Van specialises Car', 'Change to "specializes"', 'subkind Van specializes Car'],
         ['subkind Van Car', 'Insert "specializes"', 'subkind Van specializes Car'],
         ['invariant a: some Car.instances', 'Write "expect: …"', 'expect: some Car.instances'],
-        ['individual Herbie instanceOf Crr', 'Change to "Car"', 'individual Herbie instanceOf Car']
+        ['individual Herbie instanceOf Crr', 'Change to "Car"', 'individual Herbie instanceOf Car'],
+        // Only an adult has a license.
+        ['individual Ana instanceOf Person { age = 40 name = "A" license = "B" }', 'Change Person to Adult', 'individual Ana instanceOf Adult { age = 40 name = "A" license = "B" }'],
+        ['individual Ana instanceOf Person\n    Ana.license = "B"', 'Add "Adult(Ana)"', 'individual Ana instanceOf Person\n    Adult(Ana)\n    Ana.license = "B"']
     ];
 
     test.each(['axioms', 'state'] as const)('can be corrected in one step: %s', async format => {
@@ -107,6 +115,22 @@ describe('what people write by mistake', () => {
             expect(repair, `${wrong}: ${repairs.map(r => r.title).join(', ') || 'no repair'}`).toBeDefined();
             expect(repaired(example, repair!, files, nameOf)[format]).toBe(document(right)[format]);
         }
+    });
+
+    test('a fact about a member that something lacks says who has it', async () => {
+        const said = async (example: Partial<AxiomExample>) => (await check({ ontology: shop, ...example })).result.diagnostics.map(d => d.message);
+        const inShop = (line: string) => said({ axioms: `axioms rules of shop\n${line}` });
+        expect(await inShop('individual Ana instanceOf Person\nAna.license = "B"')).toEqual(['No member license on Ana. Instances of Adult have it. If Ana is one, say so, as in "Adult(Ana)".']);
+        expect(await inShop('Person.name = "Ana"')).toEqual(['No member name on Person. Its instances have it. For what holds of each of them, write "context Person { name = … }".']);
+        // Only the type that declares something can define it.
+        expect(await inShop('Adult.name = "Ana"')).toEqual(['No member name on Adult. Its instances have it. For what holds of each of them, write "context Adult { invariant: name = … }".']);
+        expect(await said({ state: 'state S of shop { Person.name = "Ana" }' })).toEqual(['No member name on Person. Its instances have it, so name the one that this fact is about.']);
+        // No car is a person.
+        expect(await inShop('individual Herbie instanceOf Car\nHerbie.license = "B"')).toEqual(['No member license on Herbie.']);
+        // What computes nothing is a fact, which an individual can have and a type cannot.
+        expect(await inShop('individual Ana instanceOf Person\nAna.age = 3 + 4')).toEqual(['A fact gives values with "=" or "in", and computes nothing, so "+" has no place here.']);
+        expect(await inShop('Person.age = 3 + 4')).toEqual(['A fact computes nothing. For an equation about every Person, write "context Person { age = … }".']);
+        expect(await inShop('age = 3 + 4')).toEqual(['This equation needs the context of a type. Write "context … { age = … }".']);
     });
 
     test('a document keeps its line endings, and other statements their mistakes', async () => {

@@ -1,6 +1,6 @@
 import { AstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
-import { connectives, isName, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
+import { connectives, isName, navigation, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
 const { findNodeForKeyword, findNodeForProperty } = GrammarUtils;
 
@@ -384,14 +384,44 @@ export const declassified = (at: Location, excluding: readonly string[], { key, 
     });
 });
 
-/** Declare an individual that a fact names, before the statement with the fact. */
-export const declared = (at: Location, name: string, type: string): Remedy => onPage(at, page => {
+/** The statement of a document that something is in. */
+function outermost(page: Page, at: Location): AstNode | undefined {
     const offset = page.offset(at);
-    const [outer] = [...page.nodes].filter(n => ast.isStateDescription(n.$container) || ast.isAxiomatization(n.$container))
-        .filter(({ $cstNode: cst }) => cst!.offset <= offset && offset < cst!.end);
-    if (!outer || !isName(name) || !isWritable(type)) return [];
-    const { offset: from } = outer.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, from))![0];
-    return [repair(`Declare ${name} as an instance of ${type}`, [page.edit(from, from, `individual ${name} instanceOf ${type}\n${indent}`)])];
+    return [...page.nodes].find(({ $container: outer, $cstNode: cst }) => (ast.isStateDescription(outer) || ast.isAxiomatization(outer)) &&
+        cst!.offset <= offset && offset < cst!.end);
+}
+
+/** A statement on a line of its own, before the one that needs it. */
+function preceded(page: Page, at: Location, title: string, text: string): Repair[] {
+    const statement = outermost(page, at);
+    if (!statement) return [];
+    const { offset } = statement.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0];
+    return [repair(title, [page.edit(offset, offset, `${text}\n${indent}`)])];
+}
+
+/** Declare an individual that a fact names, before the statement with the fact. */
+export const declared = (at: Location, name: string, type: string): Remedy => onPage(at, page => isName(name) && isWritable(type)
+    ? preceded(page, at, `Declare ${name} as an instance of ${type}`, `individual ${name} instanceOf ${type}`) : []);
+
+/** Say that something has a type, before a fact that relies on it. */
+export const claimed = (at: Location, name: string, type: string): Remedy => onPage(at, page => isWritable(name) && isWritable(type)
+    ? preceded(page, at, `Add "${type}(${name})"`, `${type}(${name})`) : []);
+
+/** A fact about a type that was meant for each of its instances. */
+export const contextual = (at: Location, owner: string): Remedy => onPage(at, page => {
+    const fact = outermost(page, at);
+    if (!ast.isValueFact(fact) || !isWritable(owner)) return [];
+    const { offset, end } = fact.$cstNode!, member = fact.slot.segments.at(-1)!, prefix = `${owner}.`;
+    let value = '', from = findNodeForKeyword(fact.$cstNode, '=')!.end;
+    for (const read of fact.values) {
+        // Within the context, its members need no type in front of them.
+        const { offset, text } = read.$cstNode!;
+        if (!ast.isDottedName(read) || !text.startsWith(prefix) || navigation.includes(text.slice(prefix.length))) continue;
+        value += page.text.slice(from, offset);
+        from = offset + prefix.length;
+    }
+    value = (value + page.text.slice(from, end)).trim();
+    return [repair(`Write "context ${owner} { ${member} = … }"`, [page.edit(offset, end, `context ${owner} {\n    ${member} = ${value}\n}`)])];
 });
 
 /** A fact that gives all values of an attribute or an end gets those that other facts add. */

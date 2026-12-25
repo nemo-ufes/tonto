@@ -1,6 +1,6 @@
 import { statements, type Format, type Statement } from './recovery.js';
 import { nearest, onPage, repair, type Page } from './repairs.js';
-import { comparisons, connectives, isName, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
+import { comparisons, connectives, isName, navigation, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
 /** What the parser stopped at, with the statements that may have caused it. */
 export interface Misfit {
@@ -146,6 +146,26 @@ function* advised(text: string, format: Format, tokens: readonly Token[], i: num
     }
 }
 
+/** `Cake.share = weight / 3`, which is about every cake. */
+function* contextual(text: string, tokens: readonly Token[], { token: start, suspects }: Misfit): Generator<Attempt> {
+    const word = (j: number) => tokens[j]?.text ?? '', statement = suspects.at(-1);
+    let last = start;
+    while (word(last + 1) === '.') last += 2;
+    if (statement?.from !== start || last === start || word(last + 1) !== '=' || last + 2 >= statement.end) return;
+    const { offset, text: final } = tokens[statement.end - 1], to = offset + final.length;
+    const type = tokens.slice(start, last - 1).map(t => t.text), owner = type.join(''), member = word(last);
+    let value = '', from = tokens[last + 2].offset;
+    for (let j = last + 2; j < statement.end; j++) {
+        // Within the context, its members need no type in front of them.
+        const step = j + type.length + 1;
+        if (word(j - 1) === '.' || word(step - 1) !== '.' || navigation.includes(word(step)) || type.some((part, k) => part !== word(j + k))) continue;
+        value += text.slice(from, tokens[j].offset);
+        from = tokens[step].offset;
+    }
+    yield { title: `Write "context ${owner} { ${member} = … }"`, changes: [{ from: tokens[start].offset, to,
+        text: `context ${owner} {\n    ${member} = ${value + text.slice(from, to)}\n}` }] };
+}
+
 /** The start of the operand that ends before a token. */
 function operand(tokens: readonly Token[], before: number): number {
     let depth = 0, i = before;
@@ -252,7 +272,7 @@ export const syntaxRepairs = (format: Format, text: string, misfit: Misfit, toke
         const isThere = ({ to }: Change) => page.text.slice(to).trimStart()[0] === text.slice(to).trimStart()[0];
         // The first group with something to offer is the one that explains the error.
         for (const group of cut === 'operand' ? [] : [
-            foreignOperators(text, tokens, misfit), advised(text, format, tokens, token), closed(text, offset), misspelled(text, format, tokens, at),
+            foreignOperators(text, tokens, misfit), advised(text, format, tokens, token), ...format === 'axioms' ? [contextual(text, tokens, misfit)] : [], closed(text, offset), misspelled(text, format, tokens, at),
             exchanged(tokens, [token, token - 1]), ...insertions, removed(text, tokens, [token, token - 1], offset)
         ]) {
             const found = new Map<string, Attempt>();
