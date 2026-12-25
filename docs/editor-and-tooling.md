@@ -322,3 +322,22 @@ Modeling tools return proposed source or edits; they do not silently rewrite
 and never replace one; the gUFO export tool can write generated Turtle when
 explicitly asked to do so. The shared tool definitions keep the editor and MCP answers
 consistent.
+
+### Evaluation while editing
+
+Automatic state evaluation has a 100 ms work budget. If it runs out, the
+editor keeps the static diagnostics and shows `evaluation-incomplete` instead
+of treating the state or its expectations as satisfied. **Evaluate State**
+allows five seconds. If that also runs out, use `tonto evaluate` for an
+unrestricted evaluation. These are cooperative limits on evaluation, not
+on parsing or structural checking; the language server still performs the
+work in its own process. Editing cancels superseded requests.
+
+Axiom files listed together share one diagnostic check. Repeated hovers and
+reference requests reuse checked readings; structural rebuilds and changes
+to saved, unsaved or imported axioms invalidate them. The cache is bounded
+and scoped to the current structural ontology.
+
+For repeatable performance measurements after building, run
+`node scripts/benchmark-axioms.mjs`. It reports warmed medians and checks
+that an interrupted evaluation never returns a successful test count.

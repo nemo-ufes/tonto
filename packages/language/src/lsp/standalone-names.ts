@@ -5,6 +5,7 @@ import type { Location, Position, Range, TextEdit, WorkspaceEdit } from 'vscode-
 import { isImport } from '../generated/ast.js';
 import { closureOf, publicationWorkspace, type OntologyUnit, type PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, type AxiomDocument } from '../state/evaluate.js';
+import { importedAxioms } from '../state/imports.js';
 import { link, linkedVocabulary, type Vocabulary } from '../state/link.js';
 import { Insight, relocated } from '../state/insight.js';
 import type { NamedPlace, Place } from '../state/names.js';
@@ -36,7 +37,11 @@ export interface StandaloneRename {
 
 /** Documents that are checked together. The names of a state are also those of its axioms, which are read once. */
 interface Group { ontology: string; axioms: AxiomDocument[]; state?: AxiomDocument }
-export interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[]; imported: string[]; insight?: Insight }
+export interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[]; imported: string[]; insight?: Insight; incomplete?: string }
+
+// A structural rebuild replaces ontology units. Weak keys release the old ASTs,
+// while the bounded entries keep repeated hovers from retaining every edit.
+const readingCache = new WeakMap<OntologyUnit, Map<string, Promise<Reading>>>();
 
 export const key = ({ source, line, column }: Place) => [line, column, source].join(' ');
 const range = ({ line, column }: Place, length: number): Range =>
@@ -64,8 +69,30 @@ export function declarationOf(document: LangiumDocument, node: AstNode): Place {
 
 /** What the names of a group refer to. A static check says so, in whatever it can read. */
 async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument[], insight?: Insight): Promise<Reading> {
+    const unsaved = new Map(all.map(d => [d.source, d.text]));
+    const dependencies = importedAxioms(model, unsaved).map(({ unit, documents, problem }) => [unit.id, documents, problem]);
+    const key = JSON.stringify([group, all, dependencies, !!insight]);
+    let cached = readingCache.get(model.root);
+    if (!cached) readingCache.set(model.root, cached = new Map());
+    const previous = cached.get(key);
+    if (previous) return previous;
+    const pending = readFresh(model, group, all, insight);
+    cached.set(key, pending);
+    if (cached.size > 16) cached.delete(cached.keys().next().value!);
+    try {
+        const reading = await pending;
+        if (reading.incomplete && cached.get(key) === pending) cached.delete(key);
+        return reading;
+    } catch (error) {
+        if (cached.get(key) === pending) cached.delete(key);
+        throw error;
+    }
+}
+
+async function readFresh(model: Vocabulary, group: Group, all: readonly AxiomDocument[], insight?: Insight): Promise<Reading> {
     const root = model.root.root!, names: NamedPlace[] = [];
-    const { diagnostics, imported = [] } = await checkStandalone(model, group.axioms, group.state?.text, { names, insight, unsaved: new Map(all.map(d => [d.source, d.text])) });
+    const { diagnostics, imported = [], incomplete } = await checkStandalone(model, group.axioms, group.state?.text,
+        { names, insight, unsaved: new Map(all.map(d => [d.source, d.text])), budget: { milliseconds: 100 } });
     const uri = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? group.state!.source
         : /^\w+:\/\//.test(source) ? source : URI.file(source).toString();
     const located = <T extends Place>(place: T): T => ({ ...place, source: uri(place.source) });
@@ -79,7 +106,7 @@ async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument
         insight.stated = insight.stated.map(s => relocated(s, located));
         insight.classified = insight.classified.map(located);
     }
-    return { ...group, model, imported, insight, diagnostics: diagnostics.map(located), names: [...headers, ...names]
+    return { ...group, model, imported, insight, incomplete, diagnostics: diagnostics.map(located), names: [...headers, ...names]
         .map(name => located({ ...name, targets: name.targets.map(located) })).filter(name => sources.has(name.source)) };
 }
 

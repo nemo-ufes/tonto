@@ -206,6 +206,10 @@ export interface Structure {
 }
 
 export interface Scope {
+    /** An interactive evaluation may stop between expressions or assignments. */
+    checkpoint?(): void;
+    /** Static checks and readings that collect values must visit every binding. */
+    readonly shortCircuit?: boolean;
     /** Optional inspection during a static check at an editor position. */
     inspect?(at: Location, subject?: Values): void;
     /** Tell an editor which variable or `let` is named here. */
@@ -421,6 +425,7 @@ export function* assignments(domains: Domain[], scope: Scope, facts: Facts, repo
         const name = names[index];
         if (!name) return yield* assignments(rest, scope, facts, report, exists, element);
         for (const item of items.length ? items : [undefined]) {
+            scope.checkpoint?.();
             // Two variables of one name never share a fact, not even where a
             // `let` that binds one is used in the scope of the other.
             const path = `?${name.text}@${name.line}-${name.column}`;
@@ -433,15 +438,27 @@ export function* assignments(domains: Domain[], scope: Scope, facts: Facts, repo
     yield* bind(0, scope, within, exists, element);
 }
 
+/** These comparisons cannot reveal a missing value or another finding in a later binding. */
+function totalComparison(expr: Expression, bound: ReadonlySet<string>): boolean {
+    if (expr.op === 'atom') return !expr.namespace && bound.has(expr.name!);
+    return ['=', '!=', 'and', 'or', 'not', 'implies', 'iff'].includes(expr.op) && expr.args.every(arg => totalComparison(arg, bound));
+}
+
 function quantify(expr: Expression, scope: Scope, facts: Facts, report: Report): boolean {
     const { at, name, domains, args: [body] } = expr;
     const inner = name === 'no' ? negated(report) : report;
     if (report.notify) checkCombinations(expr, e => pathOf(e, scope), report.notify);
     let met = 0, failed = 0;
+    const mayStop = scope.shortCircuit && domains!.every(d => !!d.type) && totalComparison(body, new Set(domains!.flatMap(d => d.names.map(n => n.text))));
     for (const { exists, ...context } of assignments(domains!, scope, facts, report)) {
         const holds = formula(body.at, evaluate(body, context.scope, context.facts, inner), report);
         if (exists && holds) met++;
         else if (exists) failed++;
+        if (mayStop && exists) {
+            if (name === 'all' && failed) return false;
+            if (name === 'some' && met) return true;
+            if (name === 'no' && met || name === 'one' && met > 1) return false;
+        }
     }
     switch (name) {
         case 'all': return !failed;
@@ -639,6 +656,7 @@ function checkInclusion(at: Location, { path, lack, kind }: Values, { notify, de
 
 /** `present` holds the paths that the enclosing formula or type guarantees. */
 export function evaluate(expr: Expression, scope: Scope, present: Facts, report: Report, expected?: Kind): Result {
+    scope.checkpoint?.();
     // At the place of a `let` is its name, which stands for its body alone.
     const observed = report.unobserved || expr.op.startsWith('let') ? undefined : scope.observe?.(expr.at, expr);
     const result = compute(expr, scope, present, report, expected);

@@ -65,8 +65,10 @@ connection.onRequest('tonto/newPackage', (params: { ontology: string; name: stri
 
 // The standalone grammars share the linked ontology, but have no place
 // in the structural index, even temporarily while an editor is typing.
-connection.onRequest('tonto/standalone', (request: StandaloneRequest) =>
-    shared.workspace.WorkspaceLock.read(() => validateStandalone(publicationWorkspace(shared), request)));
+connection.onRequest('tonto/standalone', (request: StandaloneRequest, token) =>
+    shared.workspace.WorkspaceLock.read(() => validateStandalone(publicationWorkspace(shared), request, {
+        milliseconds: request.evaluate ? 5000 : 100, canceled: () => token.isCancellationRequested
+    })));
 connection.onRequest('tonto/standaloneSymbols', (request: StandaloneRequest & { offset: number }) =>
     shared.workspace.WorkspaceLock.read(() => standaloneSymbols(publicationWorkspace(shared), request)));
 // The axioms that are checked together. An editor supplies unsaved axiom files.

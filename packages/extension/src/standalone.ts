@@ -180,14 +180,20 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
     // The edits of a repair hold for the texts of the check that found it, and for no later ones.
     let repairable = { revision: -1, found: new Map<string, Repairable[]>() };
     let timer: NodeJS.Timeout | undefined;
+    let active: vscode.CancellationTokenSource | undefined;
     const waiting = new Set<() => void>();
 
     async function refresh(evaluate?: vscode.TextDocument): Promise<boolean> {
         clearTimeout(timer);
         const version = ++revision;
+        active?.cancel();
+        const stop = new vscode.CancellationTokenSource();
+        active = stop;
         try {
-            return await check(version, evaluate);
+            return await check(version, stop.token, evaluate);
         } finally {
+            if (active === stop) active = undefined;
+            stop.dispose();
             // Any other check than the last is followed by one.
             if (version === revision) for (const go of waiting) go();
         }
@@ -205,7 +211,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         return repairable.revision === revision ? repairable.found.get(uri) ?? [] : [];
     }
 
-    async function check(version: number, evaluate?: vscode.TextDocument): Promise<boolean> {
+    async function check(version: number, token: vscode.CancellationToken, evaluate?: vscode.TextDocument): Promise<boolean> {
         const next = new Map<string, StateResult>();
         const rows = new Map<string, vscode.Diagnostic[]>(), offered = new Map<string, Repairable[]>();
         const add = (source: string, d: vscode.Diagnostic, repairs?: Repair[], create?: Creation) => {
@@ -235,15 +241,21 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             try {
                 const request = await withAxioms(doc, selections);
                 if (version !== revision) return false;
+                // Listed axiom files are one check, regardless of which is open.
+                if (request.ontology && request.axioms?.length) request.document = request.axioms[0];
                 const snapshot = JSON.stringify(request);
                 // Following a violation into a previously closed axiom file
                 // must keep the evaluation visible until an input changes.
                 // An explicit run replaces the previous state's results.
                 const previous = evaluate ? undefined : checked.get(snapshot);
-                const result = previous ?? await client.sendRequest<StateResult>('tonto/standalone', { ...request, evaluate: doc === evaluate });
+                const result = next.get(snapshot) ?? previous ?? await client.sendRequest<StateResult>('tonto/standalone', { ...request, evaluate: doc === evaluate }, token);
+                if (version !== revision) return false;
                 next.set(snapshot, result);
+                if (result.incomplete) add(doc.uri.toString(), diagnostic(
+                    result.incomplete + (doc === evaluate ? ' No verdict was reached about this state.' : ' Run Evaluate State to allow more time.'),
+                    'evaluation-incomplete', 1, 1, vscode.DiagnosticSeverity.Warning, doc));
                 if (doc === evaluate) {
-                    valid = !result.diagnostics.length && !isPartial;
+                    valid = !result.diagnostics.length && !result.incomplete && !isPartial;
                     violated = !!result.expected?.length;
                     refuting = !!result.warnings?.some(d => d.code === 'conjecture-refuted');
                 }
@@ -271,6 +283,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
 
     const schedule = () => {
         revision++;
+        active?.cancel();
         clearTimeout(timer);
         timer = setTimeout(() => void refresh(), 180);
     };
@@ -296,7 +309,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             if (e.contentChanges.length && !e.document.isDirty && standalone(e.document)) checked.clear();
             changed(e.document);
         }),
-        { dispose() { revision++; clearTimeout(timer); for (const go of waiting) go(); } },
+        { dispose() { revision++; active?.cancel(); clearTimeout(timer); for (const go of waiting) go(); } },
         vscode.commands.registerCommand('tonto.selectAxioms', () => selectAxioms(client)),
         vscode.commands.registerCommand('tonto.evaluateState', () => {
             const doc = vscode.window.activeTextEditor?.document;
