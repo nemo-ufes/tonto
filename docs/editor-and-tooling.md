@@ -71,6 +71,19 @@ in `fleet.tonto`. The same scope rules apply to parameters and local
 `let` bindings. A membership test can make further members available
 within a [guarded expression](relational-extension.md#824-refinement-within-a-conjunction).
 
+Hover shows what the checker knows at that place. On `serial` it says
+`bike.serial: string [1]`, the type of the path and how many values it can
+have in any state.
+
+| On | Hover shows |
+|---|---|
+| A path | Its type, the number of values that the [whole path can have](relational-extension.md#841-multiplicities-implied-by-definitions), as in `self.loans.books: Book [0..*]`, and which step can leave it without any. After a test such as `some dueOn and`, `dueOn` is `[1]`. |
+| A variable or `self` | The inferred type and what binds it. Where a test narrows the type, both types. |
+| A `let` | Its parameters, its result and its text. |
+| A type, an attribute or an end | Its declaration and documentation, and the axioms that define or constrain it, with links to them. |
+| A keyword or a sign | What it says, above all where a value is missing. |
+| A name in a state | What the state and its axioms give: the instances of a type, the types of an individual, and values that come from a definition or from the other end of a link. In a formula after `expect:`, the result of each part. |
+
 Now open `Monday.state`.
 
 ```tonto

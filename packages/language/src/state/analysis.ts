@@ -4,6 +4,7 @@ import { hasImmutableInstances } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { atom, Expander, isFresh, mentions, named } from './expand.js';
 import { classesOf, enumerationOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
+import { defaulted, single, stepped, united, type Bounds } from './intervals.js';
 import type { Schema, Slot } from './schema.js';
 import { navigation, StateError, type Definition, type Expression, type Location } from './syntax.js';
 
@@ -20,9 +21,7 @@ export interface Reading {
     because?: { at: Location; text: string };
 }
 
-export interface Interval {
-    lower: number;
-    upper: number;
+export interface Interval extends Bounds {
     /** False where nothing is known, which is no evidence of an unbounded set. */
     known: boolean;
 }
@@ -61,7 +60,7 @@ export interface Partners extends Reading, Interval {}
 class Unknown extends Error {}
 
 const fixed: Reading = { change: Change.Fixed };
-const one: Interval = { lower: 1, upper: 1, known: true };
+const one: Interval = { ...single, known: true };
 const any: Interval = { lower: 0, upper: Infinity, known: false };
 
 const worst = (...readings: Reading[]): Reading =>
@@ -71,8 +70,6 @@ const worst = (...readings: Reading[]): Reading =>
 // lapses with the first value of E and `one E` with the second.
 const still = (reading: Reading, at: Location, text: string): Reading => reading.change === Change.Growing
     ? { change: Change.Mutable, because: { at, text } } : { change: reading.change, because: reading.because };
-
-const times = (a: number, b: number) => a && b ? a * b : 0;
 
 type Hop = { slot: Slot; closure?: '+' | '*' } | { type: string };
 interface Edge { from: string; to: string; hops: Hop[]; test: () => Reading }
@@ -294,16 +291,14 @@ export class Analysis {
         if (op === '#') return datum('number', still(left, at, 'a count of them changes'));
         if (op === 'set') {
             const kind = values.find(v => v.kind !== 'empty')?.kind ?? 'empty';
-            return { kind, types: values.flatMap(v => v.types), own: false, ...worst(...values), known: values.every(v => v.known),
-                lower: Math.max(0, ...values.map(v => v.lower)), upper: values.reduce((sum, v) => sum + v.upper, 0) };
+            return { kind, types: values.flatMap(v => v.types), own: false, ...worst(...values), known: values.every(v => v.known), ...united(values) };
         }
         // An unknown name can be applied to nothing at all.
         if (!left) throw new Unknown();
         const types = [...left.types, ...right?.types ?? []], own = values.every(v => v.own);
         if (op === 'else') {
             return { kind: left.kind === 'empty' ? right.kind : left.kind, types, own, known: left.known && right.known,
-                ...worst(still(left, at, 'the default stops applying'), still(right, at, 'the default grows')),
-                lower: left.lower || Math.min(1, right.lower), upper: Math.max(left.upper, right.upper) };
+                ...worst(still(left, at, 'the default stops applying'), still(right, at, 'the default grows')), ...defaulted(left, right) };
         }
         if (op === '&') {
             const smaller = left.upper <= right.upper ? left : right;
@@ -317,8 +312,7 @@ export class Analysis {
         }
         if (op === '-') return { ...left, ...worst(left, still(right, at, 'what it leaves out grows')), lower: 0 };
         if (op !== '+') throw new Unknown();
-        return { kind: left.kind === 'empty' ? right.kind : left.kind, types, own, ...worst(left, right), known: left.known && right.known,
-            lower: Math.max(left.lower, right.lower), upper: left.upper + right.upper };
+        return { kind: left.kind === 'empty' ? right.kind : left.kind, types, own, ...worst(left, right), known: left.known && right.known, ...united([left, right]) };
     }
 
     private datum({ at, name, attributes = [], args }: Expression, context: Context): Value {
@@ -349,12 +343,11 @@ export class Analysis {
         const aspect = source.own && slot.relation?.stereotype === 'characterization' && slot !== slot.forward && this.isIntrinsic(slot.target);
         const relational = !source.own || !aspect && this.isRelational(slot);
         context.reads.push({ at, label, change: change.change, relational, slot });
-        const lower = source.lower && this.schema.least(slot), upper = times(source.upper, slot.bounds.upper);
         return {
             ...worst(source, { change: change.change, because: { at, text: `${label} can ${change.change === Change.Growing ? 'grow' : 'change'}` } }),
             // The city of an address belongs to whatever has the address.
             kind: slot.kind, own: aspect || source.own && slot.kind !== 'entity', types: [this.schema.receiverOf(slot.target)], known: source.known,
-            lower: closure === '*' ? Math.max(source.lower && 1, lower) : lower, upper: closure ? Infinity : upper
+            ...stepped(source, { lower: this.schema.least(slot), upper: slot.bounds.upper }, closure)
         };
     }
 
@@ -511,11 +504,7 @@ export class Analysis {
             const label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
             reading = worst(reading, { change, because: { at: this.schema.placeOf(slot.owner), text: `${label} can ${change === Change.Growing ? 'grow' : 'change'}` } });
             // A minimum applies to the instances of the type that declares it.
-            const before = lower;
-            lower = lower && (types.has(slot.owner) ? this.schema.least(slot) : 0);
-            // The start is among them, if there is one.
-            if (closure === '*') lower = Math.max(before && 1, lower);
-            upper = closure ? Infinity : times(upper, slot.bounds.upper);
+            ({ lower, upper } = stepped({ lower, upper }, { lower: types.has(slot.owner) ? this.schema.least(slot) : 0, upper: slot.bounds.upper }, closure));
             types = this.schema.lineageOf(slot.target);
         }
         return { ...reading, lower: tests.length ? 0 : lower, upper, known: true };

@@ -1,4 +1,4 @@
-import { checkAuxiliary, classesOf, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { boundsOf, checkAuxiliary, classesOf, collection, evaluate, formula, guarantees, kindOf, mismatch, operands, type Kind, rebase, render, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
 import { isClassDeclaration, type Relation } from '../generated/ast.js';
 import { importedAxioms, qualificationsOf, readImported, type ImportedAxioms, type Unsaved } from './imports.js';
 import { axiomPlace, readSelections } from './selection.js';
@@ -16,6 +16,8 @@ import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { isRigid } from '../validation/stereotype-model.js';
+import { Insight } from './insight.js';
+import { stepped, type Bounds } from './intervals.js';
 import { Names, type NamedPlace } from './names.js';
 import { Notices, type Notify } from './notices.js';
 import { Partitions } from './partitions.js';
@@ -172,6 +174,7 @@ class Evaluator implements Evaluated {
     private readonly conditions = new Map<string, Set<string>>();
     /** The members that every instance of a type has, by their paths. */
     private readonly mandatory = new Map<string, string[]>();
+    private readonly multiplicities = new Map<Slot, Bounds>();
     private readonly identities = new WeakMap<object, number>();
     private identified = 0;
     private readonly axiom: Report;
@@ -260,7 +263,7 @@ class Evaluator implements Evaluated {
         const problem: Report = (at, code, message, lack, remedy) => lack && !lack.contingent && whole.has(at) ? absent(lack, remedy) : fail(at, code, message, { remedy });
         // The guarded condition has names that nobody wrote. The original is
         // evaluated once the links are known.
-        const report = plan ? problem : this.reporting(slot ? undefined : def.name, problem);
+        const report = plan ? Object.assign(problem, { unobserved: true }) : this.reporting(slot ? undefined : def.name, problem);
         // Resolve names and check the body even for an empty candidate domain.
         for (const entity of candidates.length ? candidates : [undefined]) {
             const self = this.self(owner, entity, 'self', !slot);
@@ -334,6 +337,7 @@ class Evaluator implements Evaluated {
                 const bindings = new Map([[def.parameter!, this.participant(slot.owner, a, variable(def.parameter))],
                     [def.second!, this.participant(slot.target, b, variable(def.second))]]);
                 const sites = this.isObserved ? new Map(def.participants?.map(p => [p.text, p])) : undefined;
+                for (const p of def.participants ?? []) this.observer?.insight?.observe(p, p)?.(bindings.get(p.text)!);
                 const context = { self: bindings.get('self'), bindings, sites, helpers: def.helpers };
                 const holds = formula(def.at, this.run(def.body, context, this.reporting(def.name)));
                 if (holds && a && b) slot.link(a, b);
@@ -489,6 +493,7 @@ class Evaluator implements Evaluated {
             const result = this.navigate(at, subject, name);
             if (!navigation.includes(name)) this.repeat(at, subject, name, closure, result);
             result.single = false;
+            result.bounds = result.member && stepped(boundsOf(subject), this.multiplicity(result.member), closure);
             // Further steps reach the types of these types.
             result.instances = undefined;
             // Specialization is already transitive. For instantiation,
@@ -547,7 +552,14 @@ class Evaluator implements Evaluated {
         const items = receivers.flatMap(x => [...slot.read(x)]);
         const alternatives = this.alternatives(slot.target);
         return { ...values(slot.kind, items, alternatives, subject.single && slot.bounds.upper === 1), lack: this.lackOf(subject, slot, name),
+            member: slot, bounds: stepped(boundsOf(subject), this.multiplicity(slot)),
             given: slot.bounds.lower ? `${slot.owner}.${name} is ${slot.label}` : this.schema.least(slot) ? 'every specific of a complete set has one' : 'the definition of its type tests for one' };
+    }
+
+    private multiplicity(slot: Slot): Bounds {
+        const known = this.multiplicities.get(slot) ?? { lower: this.schema.least(slot), upper: slot.bounds.upper };
+        this.multiplicities.set(slot, known);
+        return known;
     }
 
     // Add what further steps reach to the result of the first one (§9.3).
@@ -668,6 +680,7 @@ class Evaluator implements Evaluated {
                 const site = bindings.has(name) ? sites?.get(name) : reusable(name)?.at;
                 if (site) observer.resolved!(at, name, [site]);
             }),
+            observe: observer?.insight?.observe,
             implied: type => this.implied(type),
             lineage: type => this.schema.lineageOf(type) ?? [],
             path: name => {
@@ -1109,10 +1122,10 @@ export async function resolveAxioms(request: TranslationRequest, linked?: Vocabu
 
 /** Reuse the server's linked structural documents under its workspace lock. */
 export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string,
-    { evaluate = false, queries, names, unsaved }: { evaluate?: boolean; queries?: readonly string[]; names?: NamedPlace[]; unsaved?: Unsaved } = {}): Promise<StateResult> {
+    { evaluate = false, queries, names, insight, unsaved }: { evaluate?: boolean; queries?: readonly string[]; unsaved?: Unsaved } & Findings = {}): Promise<StateResult> {
     const file = model.root.root!;
     return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms, unsaved,
-        ...state === undefined ? {} : { state, queries } }, !evaluate || state === undefined, model, names);
+        ...state === undefined ? {} : { state, queries } }, !evaluate || state === undefined, model, { names, insight });
 }
 
 /** The same for a history, whose types are not linked again as those of a state are. */
@@ -1120,16 +1133,22 @@ export function checkHistory(model: Vocabulary, request: Omit<HistoryRequest, 'o
     return evaluateInput({ ...request, ontology: model.root.root!.textDocument.getText() }, false, model);
 }
 
+/** What an editor asks a check to fill in beside its diagnostics. */
+interface Findings { names?: NamedPlace[]; insight?: Insight }
+
 /** An evaluation ends at its first error, so a static check then looks for all of them. */
-async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary, names?: NamedPlace[],
+async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary, { names, insight }: Findings = {},
     imports: Imports = {}): Promise<StateResult> {
-    const result = await evaluateOnce(request, staticOnly, imports, linked, names);
+    const result = await evaluateOnce(request, staticOnly, imports, linked, { names, insight });
     // A state that says what it should give is a test, so a check runs it.
-    if (staticOnly && result.title && !result.found.diagnostics.length) {
-        const evaluated: NamedPlace[] = [], { found } = await evaluateOnce(request, false, imports, result.model, names && evaluated);
+    // Whoever looks at any other state sees what the axioms make of it.
+    if (staticOnly && !result.found.diagnostics.length && (result.title || insight && 'state' in request)) {
+        const evaluated: Findings = { names: names && [], insight: insight && new Insight() };
+        const { found } = await evaluateOnce(request, false, imports, result.model, evaluated);
         const isNew = (n: NamedPlace) => !names!.some(other => other.source === n.source && other.line === n.line && other.column === n.column);
-        names?.push(...evaluated.filter(isNew));
-        return tested(result.found, result.title, found);
+        names?.push(...evaluated.names!.filter(isNew));
+        insight?.add(evaluated.insight!);
+        return result.title ? tested(result.found, result.title, found) : result.found;
     }
     if (staticOnly || !result.stopped || 'history' in request) return result.found;
     const { found } = await evaluateOnce(request, true, imports, result.model);
@@ -1212,7 +1231,7 @@ const headerOf = (at: Location, name: string) => onPage(at, page => {
     return [repair(`Change to "${name}"`, [page.edit(offset, offset + text.length, name)])];
 });
 
-async function evaluateOnce(request: AxiomRequest | TranslationRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, names?: NamedPlace[]): Promise<Evaluation> {
+async function evaluateOnce(request: AxiomRequest | TranslationRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, { names, insight }: Findings = {}): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
     let instant: number | undefined;
     const files = new Map<string, string>(), brought = new Set<string>();
@@ -1248,9 +1267,11 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         }
     };
     const resolved: Observer['resolved'] = names && ((...found) => index!.add(...found));
-    const observer: Observer | undefined = staticOnly ? { lost, tolerate, resolved } : names && { resolved };
-    const collect = () => names?.push(...index!.all.map(found => ({ ...found, source: files.get(found.source) ?? found.source,
-        targets: found.targets.map(t => ({ ...t, source: files.get(t.source) ?? t.source })) })));
+    const observer: Observer | undefined = staticOnly ? { lost, tolerate, resolved, insight } : (names || insight) && { resolved, insight };
+    const collect = (schema: Schema, population: Population) => {
+        names?.push(...index!.all.map(found => ({ ...found, source: nameOf(found.source), targets: found.targets.map(t => ({ ...t, source: nameOf(t.source) })) })));
+        insight?.complete(schema, nameOf, staticOnly ? undefined : population);
+    };
     try {
         const { ontology, ontologyPath: path } = request;
         // Link before adding state headers. A local type cannot repair the ontology.
@@ -1313,20 +1334,21 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         const history = 'history' in request ? new Timeline(schema, name, request.history) : undefined;
         const facts = [...axioms, state].flatMap(d => d.facts);
         const last = 'position' in request ? request.position : 0;
-        let evaluator!: Evaluator;
+        let evaluator!: Evaluator, population!: Population;
         for (let i = 0; i <= last; i++) {
             if (history) instant = i;
-            const population = new Population(schema, history?.begin(i, facts) ?? facts, history);
+            population = new Population(schema, history?.begin(i, facts) ?? facts, history);
             evaluator = new Evaluator(schema, population, plans, refused, notices.add, staticOnly);
             const issues = evaluator.check();
             history?.finish(population);
             violated.push(...errors, ...issues);
             if (staticOnly || violated.some(d => !violations!.covers(d))) {
                 // The names of what the state expects are known even so.
-                if (names && !staticOnly) evaluator.test(() => {});
-                collect();
+                if (observer && !staticOnly) evaluator.test(() => {});
+                collect(schema, population);
                 const documents = new Map([...files].map(([label, file]) => [label, { file, imported: brought.has(label) }]));
-                return { found: finish(violated), model, title, theory: () => new TheoryBuilder(schema, population, evaluator, plans).build(documents, 'state' in request && !!request.state,
+                const settled = population;
+                return { found: finish(violated), model, title, theory: () => new TheoryBuilder(schema, settled, evaluator, plans).build(documents, 'state' in request && !!request.state,
                     ('queries' in request ? request.queries ?? [] : []).map((text, i) => {
                         const expr = parseQuery(text, i, qualifications), result = evaluator.run(expr, {}, () => {});
                         return { text, expr, kind: typeof result === 'boolean' ? 'boolean' : result.kind, isFormula: typeof result === 'boolean' };
@@ -1343,7 +1365,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             }
         }) satisfies Report, { notify: asking(notices.add) });
         const failed = [...violations!.absent(violated), ...evaluator.test(Object.assign((...found: Parameters<Report>) => doubt(...found), { notify: doubt.notify, settled: true }))];
-        collect();
+        collect(schema, population);
         const answers = ('queries' in request ? request.queries ?? [] : []).map((query, index) => ({
             query, result: render(evaluator.run(parseQuery(query, index, qualifications), {}, doubt))
         }));

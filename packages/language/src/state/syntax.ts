@@ -1,5 +1,6 @@
 import type { Range } from 'vscode-languageserver';
 import { TontoTerminals } from '../generated/ast.js';
+import type { Insight } from './insight.js';
 import type { Page } from './repairs.js';
 
 export interface Location {
@@ -62,6 +63,8 @@ export interface Observer {
      * arrive here, with names that are not written at their place.
      */
     resolved?(at: Location, name: string, targets: Location[], owner?: Location): void;
+    /** Takes what is inferred of each expression. */
+    readonly insight?: Insight;
 }
 
 /** Whether an action ended without an error. A check without an observer stops at the first one. */

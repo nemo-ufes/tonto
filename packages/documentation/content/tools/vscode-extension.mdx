@@ -23,6 +23,13 @@ Problems, quick fixes, completion, hover, navigation, rename, highlighting and
 formatting also work in `.axioms` and `.state` files. See
 [Axioms and states](/language/axioms-and-states/).
 
+Hover in these files shows what the checker infers. A path has a type and a
+number of values, as in `self.loans.books: Book [0..*]`, with the step that can
+leave it empty. A variable has its type and what binds it, and a type, an
+attribute or an end the axioms that define or constrain it. In a state, hover
+also shows what the axioms give to an individual, and the result of each part
+of a formula after `expect:`.
+
 The workspace is validated together: editing a file revalidates the files
 that refer to it and the files it points at.
 

@@ -101,6 +101,11 @@ export class TontoHoverProvider extends AstNodeHoverProvider {
     }
 
     protected override getAstNodeHoverContent(node: AstNode): MaybePromise<string | undefined> {
+        return this.card(node);
+    }
+
+    /** What a declaration says, wherever its name is hovered. Axioms and states ask for it too. */
+    card(node: AstNode): string | undefined {
         const sections = this.describe(node);
         const comment = this.documentation.getDocumentation(node);
         if (comment) {
@@ -110,7 +115,10 @@ export class TontoHoverProvider extends AstNodeHoverProvider {
     }
 
     private describe(node: AstNode): string[] {
-        if (isOntology(node)) return [`**ontology** \`${node.name}\``, '', ontologyForm(node)];
+        if (isOntology(node)) {
+            const axioms = node.axioms.map(name => `\`${name}.axioms\``).join(', ');
+            return [`**ontology** \`${node.name}\``, '', ontologyForm(node), ...axioms ? ['', `*axioms*: ${axioms}`] : []];
+        }
         if (isBundleEntry(node)) return [`**bundle** \`${node.name}\` from \`${node.location}\``];
         if (isClassDeclaration(node)) {
             return this.describeClass(node);
@@ -278,10 +286,10 @@ export class TontoHoverProvider extends AstNodeHoverProvider {
     }
 }
 
-/** `@begin birth: Date [0..1]`, as the member list writes it. */
+/** `@begin birth: const Date [0..1]`, as the member list writes it. */
 function attributeSignature(node: Attribute): string {
-    const stereotypes = node.stereotypes.map(s => `@${s} `).join('');
-    return `${stereotypes}${node.name}: ${node.type?.$refText ?? '?'}${cardinalityText(node).replace(/`/g, '')}`;
+    const written = [...node.stereotypes.map(s => `@${s}`), `${node.name}:`, ...attributeFlags(node), node.type?.$refText ?? '?'];
+    return written.join(' ') + cardinalityText(node).replace(/`/g, '');
 }
 
 function attributeFlags(node: Attribute): string[] {
@@ -303,15 +311,22 @@ function cardinalityLiteral(cardinality: { lowerBound: number | string; upperBou
 /**
  * A one-line rendering of a relation, close to how it is written -- except
  * that omitted multiplicities are filled in with the implicit `[1]`, so both
- * ends always read explicitly.
+ * ends always read explicitly. The names of the ends are what axioms navigate by.
  */
-function relationSignature(relation: Relation): string {
+export function relationSignature(relation: Relation): string {
     const source = getRelationSource(relation);
     const sourceName = source && 'name' in source ? source.name : '?';
     const stereotype = relation.stereotype ? `@${relation.stereotype} ` : '';
     const left = relation.sourceCardinality ? cardinalityLiteral(relation.sourceCardinality) : DEFAULT_CARDINALITY;
     const right = relation.targetCardinality ? cardinalityLiteral(relation.targetCardinality) : DEFAULT_CARDINALITY;
-    return `${stereotype}${sourceName} ${left} ${notationLiteral(relation)} ${right} ${relation.target?.$refText ?? '?'}`;
+    return `${stereotype}${sourceName} ${endLiteral(relation.sourceMeta)}${left} ${notationLiteral(relation)} ${right} ${endLiteral(relation.targetMeta)}${relation.target?.$refText ?? '?'}`;
+}
+
+/** `(const staff subsets Team.members) `, or nothing for an end that says nothing of itself. */
+function endLiteral(end: RelationEndMetaAttributes | undefined): string {
+    const words = end ? [end.isConst && 'const', end.isAddOnly && 'addOnly', end.name, end.subsets && `subsets ${end.subsets.$refText}`,
+        end.redefines && `redefines ${end.redefines.$refText}`].filter(Boolean) : [];
+    return words.length ? `(${words.join(' ')}) ` : '';
 }
 
 /**

@@ -6,6 +6,7 @@ import { isImport } from '../generated/ast.js';
 import { closureOf, publicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, type AxiomDocument } from '../state/evaluate.js';
 import { link, linkedVocabulary, type Vocabulary } from '../state/link.js';
+import { Insight } from '../state/insight.js';
 import type { NamedPlace, Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
 import { statements } from '../state/recovery.js';
@@ -35,9 +36,9 @@ export interface StandaloneRename {
 
 /** Documents that are checked together. The names of a state are also those of its axioms, which are read once. */
 interface Group { ontology: string; axioms: AxiomDocument[]; state?: AxiomDocument }
-interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[]; imported: string[] }
+export interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[]; imported: string[]; insight?: Insight }
 
-const key = ({ source, line, column }: Place) => [line, column, source].join(' ');
+export const key = ({ source, line, column }: Place) => [line, column, source].join(' ');
 const range = ({ line, column }: Place, length: number): Range =>
     ({ start: { line: line - 1, character: column - 1 }, end: { line: line - 1, character: column - 1 + length } });
 const isState = (source: string) => source.endsWith('.state');
@@ -62,9 +63,9 @@ function declarationOf(document: LangiumDocument, node: AstNode): Place {
 }
 
 /** What the names of a group refer to. A static check says so, in whatever it can read. */
-async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument[]): Promise<Reading> {
+async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument[], insight?: Insight): Promise<Reading> {
     const root = model.root.root!, names: NamedPlace[] = [];
-    const { diagnostics, imported = [] } = await checkStandalone(model, group.axioms, group.state?.text, { names, unsaved: new Map(all.map(d => [d.source, d.text])) });
+    const { diagnostics, imported = [] } = await checkStandalone(model, group.axioms, group.state?.text, { names, insight, unsaved: new Map(all.map(d => [d.source, d.text])) });
     const uri = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? group.state!.source
         : /^\w+:\/\//.test(source) ? source : URI.file(source).toString();
     const located = <T extends Place>(place: T): T => ({ ...place, source: uri(place.source) });
@@ -73,12 +74,17 @@ async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument
         const tokens = tokenize(source, text), header = standaloneHeader(tokens);
         return header ? [{ ...tokens[1], targets: [tokens[1]] }, { ...header, targets: [declarationOf(root, model.root.declaration!)] }] : [];
     });
-    return { ...group, model, imported, diagnostics: diagnostics.map(located), names: [...headers, ...names]
+    if (insight) {
+        insight.inferred = insight.inferred.map(located);
+        insight.stated = insight.stated.map(s => ({ ...located(s), targets: s.targets.map(located) }));
+        insight.classified = insight.classified.map(located);
+    }
+    return { ...group, model, imported, insight, diagnostics: diagnostics.map(located), names: [...headers, ...names]
         .map(name => located({ ...name, targets: name.targets.map(located) })).filter(name => sources.has(name.source)) };
 }
 
 /** The readings of every document, or of those that are read together with one. */
-async function readings(shared: LangiumSharedServices, files: StandaloneFiles, uri?: string): Promise<Reading[]> {
+export async function readings(shared: LangiumSharedServices, files: StandaloneFiles, uri?: string, isDeep = false): Promise<Reading[]> {
     const workspace = publicationWorkspace(shared), models = new Map<string, Vocabulary | undefined>(), result: Reading[] = [];
     for (const group of groups(files)) {
         if (uri && !own(group).some(d => d.source === uri)) continue;
@@ -95,20 +101,20 @@ async function readings(shared: LangiumSharedServices, files: StandaloneFiles, u
             }
         }
         const model = models.get(root);
-        if (model) result.push(await read(model, group, files.documents));
+        if (model) result.push(await read(model, group, files.documents, isDeep ? new Insight() : undefined));
     }
     return result;
 }
 
-function nameAt(found: Reading[], uri: string, { line, character }: Position): NamedPlace | undefined {
+export function nameAt(found: Reading[], uri: string, { line, character }: Position): NamedPlace | undefined {
     return found.flatMap(r => r.names).find(n => n.source === uri && n.line === line + 1 &&
         n.column - 1 <= character && character <= n.column - 1 + n.text.length);
 }
 
-class Declarations {
-    private readonly services: LangiumServices;
+export class Declarations {
+    readonly services: LangiumServices;
 
-    constructor(private readonly shared: LangiumSharedServices) {
+    constructor(readonly shared: LangiumSharedServices) {
         this.services = shared.ServiceRegistry.getServices(URI.parse('memory:///model.tonto')) as LangiumServices;
     }
 
@@ -146,7 +152,7 @@ class Declarations {
     }
 }
 
-const isStructural = ({ source }: Place) => !/\.(axioms|state)$/.test(source);
+export const isStructural = ({ source }: Place) => !/\.(axioms|state)$/.test(source);
 
 /** Inverse declarations of one association can both name an end, which then has two places. */
 function together(found: Reading[], targets: Place[]): Map<string, Place> {
@@ -188,13 +194,13 @@ export async function standaloneMeaning(shared: LangiumSharedServices, request: 
 }
 
 /** Axioms that came with an import, which an editor does not send along. */
-function saved(source: string): AxiomDocument | undefined {
+export function saved(source: string): AxiomDocument | undefined {
     const path = URI.parse(source).fsPath;
     return existsSync(path) ? { source, text: readFileSync(path, 'utf8') } : undefined;
 }
 
 /** Whatever has this name, for a statement or an ontology with an error. */
-function namesakes(shared: LangiumSharedServices, request: StandaloneName): StandaloneMeaning[] {
+export function namesakes(shared: LangiumSharedServices, request: StandaloneName): StandaloneMeaning[] {
     const group = groups(request).find(g => own(g).some(d => d.source === request.uri)), document = request.documents.find(d => d.source === request.uri);
     const { line, character } = request.position;
     const word = document && tokenize('', document.text).find(t => t.line === line + 1 && t.column - 1 <= character && character <= t.column - 1 + t.text.length);
@@ -202,13 +208,13 @@ function namesakes(shared: LangiumSharedServices, request: StandaloneName): Stan
     return standaloneSymbols(publicationWorkspace(shared), { ...group, document, offset: word.offset }, true).filter(s => s.label === word.text && s.location);
 }
 
-function tokenAt({ source, text }: AxiomDocument, place: Place): { tokens: Token[]; index: number } {
+export function tokenAt({ source, text }: AxiomDocument, place: Place): { tokens: Token[]; index: number } {
     const tokens = tokenize(source, text);
     return { tokens, index: tokens.findIndex(t => t.line === place.line && t.column === place.column) };
 }
 
 /** What a name is that a document of axioms or a state declares. */
-function kindOf(document: AxiomDocument, place: Place): string {
+export function kindOf(document: AxiomDocument, place: Place): string {
     const { tokens, index } = tokenAt(document, place), before = tokens[index - 1]?.text ?? '';
     return ['let', 'individual', 'invariant', 'axioms', 'state'].includes(before) || Object.hasOwn(STEREOTYPES, before) ? before : 'variable';
 }

@@ -69,17 +69,17 @@ Write standalone axioms in a `.axioms` file beginning with
 `state Today of people { individual Ana instanceOf Person }` supplies
 a population. Both refer to the workspace ontology named `people`.
 
-The editor checks names and types as you work. Completion offers what fits at
-the cursor, and **Quick Fix** offers repairs, some of which change the
-ontology. Renaming a declaration of
-the ontology also changes the axioms and states that use it, and **Format
-Document** works in both. In the state editor, run
-**Tonto: Select Axiom Files...** to choose the axioms for that ontology,
-then **Tonto: Evaluate State** to check the population. Violations appear
-in **Problems**. The choice is written in the ontology header, so
-`tonto check` and `tonto evaluate` use it too, and so does the
-`tonto_evaluate` tool that agents call. Axiom files that are not
-listed there remain independent drafts.
+The editor checks names and types as you work. Hover shows the inferred type of
+a variable or a path, how many values it can have, and the axioms that define
+or constrain what is named. Completion offers what fits at the cursor, and
+**Quick Fix** offers repairs, some of which change the ontology. Renaming a
+declaration of the ontology also changes the axioms and states that use it, and
+**Format Document** works in both. In the state editor, run **Tonto: Select
+Axiom Files...** to choose the axioms for that ontology, then **Tonto: Evaluate
+State** to check the population. Violations appear in **Problems**. The choice
+is written in the ontology header, so `tonto check` and `tonto evaluate` use it
+too, and so does the `tonto_evaluate` tool that agents call. Axiom files that
+are not listed there remain independent drafts.
 
 A state can say what it should give, as in `expect: Adult.instances = {Ana}`,
 or what it should break, as in `expect violation of plausible`. It is then

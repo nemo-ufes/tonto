@@ -66,7 +66,13 @@ ask whether to delete it, and a build waits for the answer.
   static check cannot test the formulas of a state, since the types of an
   individual come from the definitions. So a state with expectations is
   evaluated once its static check finds no error.
-- `src/lsp/standalone-names.ts` answers for hover, definitions, references
+- `src/state/insight.ts` keeps what a check infers of each expression: its
+  type, how many values it can have, why it may have none and, for a state,
+  its result. Only hover asks for it. `src/lsp/standalone-hover.ts` writes
+  the text, and `src/lsp/standalone-words.ts` explains keywords and signs.
+  The bounds follow the rules of `src/state/intervals.ts`, as do those that
+  `src/state/analysis.ts` compares with a declared multiplicity.
+- `src/lsp/standalone-names.ts` answers for definitions, references
   and rename from those names. Before it offers a rename it checks the
   changed documents, and each name must still refer to what it did.
 - `src/state/repairs.ts` writes the repairs of axioms and states, and

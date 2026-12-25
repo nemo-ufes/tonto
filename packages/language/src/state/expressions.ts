@@ -1,5 +1,6 @@
 import { checkCombinations } from './combinations.js';
 import type { Notify, Severity } from './notices.js';
+import { defaulted, united, type Bounds } from './intervals.js';
 import { calculate, compareNumbers } from './numbers.js';
 import { eachOf, inclusion, instancesCompared, presence, setsCompared, together, unwrapped, withoutTest } from './repairs.js';
 import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
@@ -57,6 +58,17 @@ export interface Values {
     // The type whose definition is being checked against this entity. Its own
     // minimums hold only once the entity is known to be an instance.
     candidate?: string;
+    /** How many there can be, for a reader. The checks need only `single` and `lack`. */
+    bounds?: Bounds;
+    /** The attribute or the end whose values these are. */
+    member?: Slot;
+}
+
+/** How many values there can be, whatever a state contains. */
+export function boundsOf({ single: isSingle, lack, bounds }: Values): Bounds {
+    const upper = isSingle ? 1 : bounds?.upper ?? Infinity;
+    // A test can ensure a value that no multiplicity does.
+    return { lower: lack ? 0 : Math.min(upper, Math.max(1, bounds?.lower ?? 1)), upper };
 }
 
 export interface Report {
@@ -69,19 +81,21 @@ export interface Report {
     readonly excludes?: boolean;
     /** The formula is about the state at hand alone, so a value that it has cannot be absent. */
     readonly settled?: boolean;
+    /** The formula stands for another one, so an editor learns nothing about what is written. */
+    readonly unobserved?: boolean;
 }
 
 /** The same report, passing on only findings of one severity. */
 function only(severity: Severity, report: Report, problem: Report = report): Report {
-    const { notify, defines, excludes, settled } = report;
+    const { notify, defines, excludes, settled, unobserved } = report;
     return Object.assign(((...args) => problem(...args)) satisfies Report,
-        { defines, excludes, settled, notify: notify && ((...[found, ...rest]: Parameters<Notify>) => { if (found === severity) notify(found, ...rest); }) });
+        { defines, excludes, settled, unobserved, notify: notify && ((...[found, ...rest]: Parameters<Notify>) => { if (found === severity) notify(found, ...rest); }) });
 }
 
 /** The same report for a formula that counts when it is false. */
 function negated(report: Report): Report {
-    const { notify, defines, excludes } = report;
-    return defines ? Object.assign(((...args) => report(...args)) satisfies Report, { notify, defines, excludes: !excludes }) : report;
+    const { notify, defines, excludes, unobserved } = report;
+    return defines ? Object.assign(((...args) => report(...args)) satisfies Report, { notify, defines, unobserved, excludes: !excludes }) : report;
 }
 
 /** In an axiom the first problem ends the evaluation. */
@@ -194,6 +208,8 @@ export interface Scope {
     inspect?(at: Location, subject?: Values): void;
     /** Tell an editor which variable or `let` is named here. */
     refer?(at: Location, name: string): void;
+    /** Where an editor wants to know what an expression or a variable at this place stands for. */
+    observe?(at: Location, subject: object): ((result: Result) => void) | undefined;
     /** The path that a name stands for, such as `self.loans` for `loans`. */
     path(name: string): string;
     /** The paths from `self` that every instance of a type has. */
@@ -401,7 +417,8 @@ function* assignments(domains: Domain[], scope: Scope, facts: Facts, report: Rep
             // Two variables of one name never share a fact, not even where a
             // `let` that binds one is used in the scope of the other.
             const path = `?${name.text}@${name.line}-${name.column}`;
-            const value = { ...values(range.kind, item === undefined ? [] : [item], range.alternatives, true), path };
+            const value = { ...values(range.kind, item === undefined ? [] : [item], range.alternatives, true), path, member: range.member };
+            if (!report.unobserved) scope.observe?.(name, name)?.(value);
             const known = new Set([...facts, ...value.kind === 'entity' ? scope.guaranteed(value) : []]);
             yield* bind(index + 1, scope.bind(name, name.text, value), known, exists && item !== undefined, value);
         }
@@ -436,7 +453,7 @@ function comprehend({ at, domains, args: [body] }: Expression, scope: Scope, fac
         const holds = formula(body.at, evaluate(body, context.scope, context.facts, report), report);
         // The filter holds for every value that remains, and so do its guarantees.
         const { alternatives } = classify(element, guarantees(body, context.scope).whenTrue, scope);
-        result ??= { ...values(element.kind, [], alternatives, source?.single), lack: { reason: 'the selection may be empty', contingent: true } };
+        result ??= { ...values(element.kind, [], alternatives, source?.single), bounds: source?.bounds, member: element.member, lack: { reason: 'the selection may be empty', contingent: true } };
         if (exists && holds) for (const item of element.items) result.items.add(item);
     }
     return result!;
@@ -449,11 +466,13 @@ const silent: Report = () => {};
  * it. Absent operands are reported where it is used, since a test there may
  * exclude them. Hints concern the text itself, so they are given here alone.
  */
-export function checkAuxiliary({ parameters = [], formula: isFormula, body }: Auxiliary, scope: Scope, facts: Facts, report: Report): void {
+export function checkAuxiliary({ at, parameters = [], formula: isFormula, body }: Auxiliary, scope: Scope, facts: Facts, report: Report): void {
     const typical = parameters.map(p => [p.name, scope.typical(p)] as const);
     const inner = typical.reduce((s, [name, value]) => s.bind(name, name.text, value), scope);
+    if (!report.unobserved) for (const [name, value] of typical) scope.observe?.(name, name)?.(value);
     const known = new Set([...facts, ...typical.flatMap(([, value]) => value.kind === 'entity' ? scope.guaranteed(value) : [])]);
     const result = evaluate(body, inner, known, only('hint', report, silent));
+    if (!report.unobserved) scope.observe?.(at, body)?.(result);
     if (isFormula) formula(body.at, result, silent);
     else collection(body.at, result);
 }
@@ -609,6 +628,14 @@ function checkInclusion(at: Location, { path, lack, kind }: Values, { notify, de
 
 /** `present` holds the paths that the enclosing formula or type guarantees. */
 export function evaluate(expr: Expression, scope: Scope, present: Facts, report: Report, expected?: Kind): Result {
+    // At the place of a `let` is its name, which stands for its body alone.
+    const observed = report.unobserved || expr.op.startsWith('let') ? undefined : scope.observe?.(expr.at, expr);
+    const result = compute(expr, scope, present, report, expected);
+    observed?.(result);
+    return result;
+}
+
+function compute(expr: Expression, scope: Scope, present: Facts, report: Report, expected?: Kind): Result {
     const { at, op, name } = expr;
     const known = (value: Values): Values => value.lack && value.path && present.has(value.path)
         ? { ...value, lack: undefined, given: 'a test or a type already ensures it' } : value;
@@ -639,7 +666,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         if (isHelper(local) || op === 'atom' && !expr.namespace && (local || scope.isBound(name!))) scope.refer?.(at, name!);
         if (isHelper(local)) checkArguments(expr, local, scope, present, report);
         const expansion = op === 'atom' ? local : call(expr, scope);
-        if (expansion) return evaluate(expansion.body, expansion.scope, present, only('warning', report));
+        if (expansion) return evaluate(expansion.body, expansion.scope, present, Object.assign(only('warning', report), { unobserved: true }));
     }
     const head = op === '.' && expr.args[0].op === 'atom' ? expr.args[0] : undefined;
     const literal = head && isFree(head, scope) ? scope.literal(at, head.name!, name!, head.at) : undefined;
@@ -675,7 +702,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
         return holds;
     }
     if (op === 'set') {
-        const result = values('empty', [], [], sets.length <= 1);
+        const result = { ...values('empty', [], [], sets.length <= 1), bounds: united(sets.map(boundsOf)) };
         if (sets.every(part => part.lack)) result.lack = sets[0]?.lack ?? { reason: 'the set is empty' };
         for (const part of sets) {
             if (!part.single) fail(at, 'operand-may-be-multivalued', 'Expected a single set entry.');
@@ -694,7 +721,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     const kind = combine(at, left, right);
     if (op === 'else') {
         const result = left.items.size ? left : right;
-        return { ...values(kind, result.items, [...left.alternatives, ...right.alternatives], left.single && right.single),
+        return { ...values(kind, result.items, [...left.alternatives, ...right.alternatives], left.single && right.single), bounds: defaulted(boundsOf(left), boundsOf(right)),
             lack: left.lack && right.lack };
     }
     if (['=', '!=', 'in', 'subsets', '&', '-'].includes(op)) {
@@ -748,12 +775,13 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
     }
     const selection = { reason: left.lack?.reason ?? 'the selection may be empty', contingent: true };
     if (op === '&') {
+        const [{ upper }] = [left, right].map(boundsOf).sort((x, y) => x.upper - y.upper);
         return { ...values(kind, a.filter(x => right.items.has(x)), intersection(left.alternatives, right.alternatives), left.single || right.single),
-            lack: selection };
+            bounds: { lower: 0, upper }, lack: selection };
     }
     if (kind === 'number' || op === '*' || op === '/') return arithmetic(at, op, left, right, present, report);
-    if (op === '-') return { ...values(kind, a.filter(x => !right.items.has(x)), left.alternatives, left.single), lack: selection };
-    return { ...values(kind, [...a, ...b], [...left.alternatives, ...right.alternatives]), lack: left.lack && right.lack };
+    if (op === '-') return { ...values(kind, a.filter(x => !right.items.has(x)), left.alternatives, left.single), bounds: left.bounds, lack: selection };
+    return { ...values(kind, [...a, ...b], [...left.alternatives, ...right.alternatives]), bounds: united([left, right].map(boundsOf)), lack: left.lack && right.lack };
 }
 
 function arithmetic(at: Location, op: string, left: Values, right: Values, present: Facts, report: Report): Values {

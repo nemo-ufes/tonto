@@ -136,7 +136,9 @@ describe('the tonto extension in VS Code', () => {
         const defs = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', axioms, pos);
         assert.ok(defs.some(d => d.uri.toString() === hiring.toString()));
         const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', axioms, pos);
-        assert.ok(hovers.some(h => h.contents.some(c => c.value?.includes('kind Person'))));
+        assert.ok(hovers.some(h => h.contents.some(c => c.value?.includes('**kind** `Person`'))));
+        const typed = await vscode.commands.executeCommand('vscode.executeHoverProvider', axioms, new vscode.Position(1, 34));
+        assert.ok(typed.some(h => h.contents.some(c => c.value?.includes('Person.instances: Person [0..*]')) && h.range.start.character === 31), JSON.stringify(typed));
         const choices = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', axioms, pos);
         assert.ok(choices.items.some(item => item.label === 'Person'));
         await vscode.window.showTextDocument(docs[1]);

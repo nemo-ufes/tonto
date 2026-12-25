@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { LanguageClient, Location, Range } from 'vscode-languageclient/node';
+import type { Hover, LanguageClient, Location, MarkupContent, Range } from 'vscode-languageclient/node';
 import { claimLines, formatStandalone, rootOf, selectionFor, standaloneOntology, withSelection } from 'tonto-language';
 import type { AxiomSelections, Repair, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateResult } from 'tonto-language';
 
@@ -326,10 +326,8 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, FIX_ALL] }),
         vscode.languages.registerHoverProvider(selector, {
             async provideHover(doc, pos, token) {
-                const found = await meaning(doc, pos, token);
-                if (found.length) return new vscode.Hover(found.map(s => new vscode.MarkdownString()
-                    .appendCodeblock(s.detail, 'tonto').appendText(s.documentation ? '\n' + s.documentation : '')));
-                return undefined;
+                const found = await client.sendRequest<Hover | null>('tonto/standaloneHover', nameAt(await filesOf(client, doc), doc, pos), token);
+                return found ? new vscode.Hover(new vscode.MarkdownString((found.contents as MarkupContent).value), client.protocol2CodeConverter.asRange(found.range)) : undefined;
             }
         }),
         vscode.languages.registerDefinitionProvider(selector, {

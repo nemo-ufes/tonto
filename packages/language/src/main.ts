@@ -10,6 +10,7 @@ import { validateStandalone, type StandaloneRequest } from './lsp/standalone.js'
 import type { AxiomDocument } from './state/evaluate.js';
 import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
+import { standaloneHover } from './lsp/standalone-hover.js';
 import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
 
 const connection = createConnection(ProposedFeatures.all);
@@ -70,6 +71,8 @@ connection.onRequest('tonto/axiomSelections', ({ unsaved }: { unsaved: AxiomDocu
     setCompanionBuffers(workspace, buffers);
     return readSelections(workspace, buffers);
 }));
+connection.onRequest('tonto/standaloneHover', (request: StandaloneName) =>
+    shared.workspace.WorkspaceLock.read(() => standaloneHover(shared, request)));
 connection.onRequest('tonto/standaloneMeaning', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => standaloneMeaning(shared, request)));
 connection.onRequest('tonto/standaloneReferences', (request: StandaloneName & { includeDeclaration?: boolean }) =>
