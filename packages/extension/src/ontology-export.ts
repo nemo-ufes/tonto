@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { workspaceRootOf, writeBeside as writeExport } from 'tonto-language';
-import type { ExportedFile, WorkspaceOntology } from 'tonto-language';
+import type { ExportedFile, Reported, WorkspaceOntology } from 'tonto-language';
 import type { TextDocument, Uri } from 'vscode';
 import * as vscode from 'vscode';
 
@@ -8,9 +8,11 @@ import * as vscode from 'vscode';
  * What every export of ontologies does in the editor, whatever its format:
  * which ontologies it is of, which workspace it reads, saving the model
  * first, and writing each ontology's files beside its ontology file
- * (docs/ontology-publication.md, section 11). The gUFO export is the first
- * format and the plain OWL export the second; each adds only what is its own.
+ * (docs/ontology-publication.md, section 11). Each format adds only what is
+ * its own.
  */
+
+type ExportDiagnostic = Pick<Reported, 'file' | 'line' | 'column' | 'endLine' | 'endColumn' | 'severity' | 'code' | 'message'>;
 
 /** One ontology to export, and the file beside which its exported files go. */
 export interface Target {
@@ -100,7 +102,7 @@ export async function targetDocument(resource?: Uri): Promise<TextDocument | und
 
 export async function saveChangedModelFiles(root: string): Promise<boolean> {
     const changed = vscode.workspace.textDocuments.filter(document =>
-        document.languageId === 'tonto'
+        ['tonto', 'tonto-axioms', 'tonto-state'].includes(document.languageId)
         && document.uri.scheme === 'file'
         && document.isDirty
         && isInside(root, document.uri.fsPath));
@@ -143,4 +145,52 @@ export function displayUri(uri: Uri): string {
 
 export function count(amount: number, singular: string): string {
     return `${amount} ${singular}${amount === 1 ? '' : 's'}`;
+}
+
+/** What an export has to say about the model, in its output and in Problems. */
+export function reportDiagnostics(
+    diagnostics: readonly ExportDiagnostic[],
+    output: vscode.OutputChannel,
+    problems: vscode.DiagnosticCollection,
+    name: string
+): void {
+    if (diagnostics.length === 0) {
+        output.appendLine(`No ${name} mapping diagnostics.`);
+        return;
+    }
+
+    const byFile = new Map<string, vscode.Diagnostic[]>();
+    for (const entry of diagnostics) {
+        const place = entry.file ? `${displayPath(entry.file)}:${entry.line}:${entry.column}  ` : '';
+        output.appendLine(`${place}${entry.severity.padEnd(11)} ${entry.code.padEnd(42)} ${entry.message}`);
+        if (!entry.file) continue;
+
+        const diagnostic = new vscode.Diagnostic(rangeOf(entry), entry.message, severityOf(entry.severity));
+        diagnostic.code = entry.code;
+        diagnostic.source = `tonto ${name}`;
+        const entries = byFile.get(entry.file) ?? [];
+        entries.push(diagnostic);
+        byFile.set(entry.file, entries);
+    }
+    for (const [file, entries] of byFile) problems.set(vscode.Uri.file(file), entries);
+    output.appendLine('');
+}
+
+function rangeOf(entry: ExportDiagnostic): vscode.Range {
+    const startLine = Math.max(0, entry.line - 1);
+    const startColumn = Math.max(0, entry.column - 1);
+    const endLine = Math.max(startLine, entry.endLine - 1);
+    const endColumn = endLine === startLine
+        ? Math.max(startColumn, entry.endColumn - 1)
+        : Math.max(0, entry.endColumn - 1);
+    return new vscode.Range(startLine, startColumn, endLine, endColumn);
+}
+
+function severityOf(severity: string): vscode.DiagnosticSeverity {
+    switch (severity) {
+        case 'error': return vscode.DiagnosticSeverity.Error;
+        case 'warning': return vscode.DiagnosticSeverity.Warning;
+        case 'information': return vscode.DiagnosticSeverity.Information;
+        default: return vscode.DiagnosticSeverity.Hint;
+    }
 }

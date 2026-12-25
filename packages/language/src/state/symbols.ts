@@ -1,0 +1,52 @@
+import type { Location } from './syntax.js';
+
+/** What a translation cannot say, with the axiom that says it. */
+export interface Omission { at: Location; name: string; reason: string }
+
+/** The text of an exported theory, and what is missing from it. */
+export interface Translation {
+    text: string;
+    omitted: Omission[];
+    /** Set if the numbers of the language can differ from those of the axioms, to say where that shows. */
+    approximated?: string;
+}
+
+/** Thrown where a formula has no counterpart in the language of the translation. */
+export class Untranslatable extends Error {}
+
+/**
+ * Names for a language that has other rules for them than Tonto. Two
+ * declarations never share one, however alike their names are.
+ */
+export class Symbols {
+    private readonly given = new Map<string, string>();
+    private readonly taken = new Set<string>();
+
+    /** Comparing without case keeps apart what a reader or a file system would confuse. */
+    constructor(reserved: Iterable<string> = [], private readonly shape: (word: string) => string = word => word) {
+        for (const word of reserved) this.taken.add(word.toLowerCase());
+    }
+
+    of(key: string, wanted = key): string {
+        const known = this.given.get(key);
+        if (known) return known;
+        const base = this.shape(plain(wanted));
+        let name = base;
+        for (let i = 2; this.taken.has(name.toLowerCase()); i++) name = `${base}_${i}`;
+        this.taken.add(name.toLowerCase());
+        this.given.set(key, name);
+        return name;
+    }
+}
+
+/** A name of letters, digits and underscores, which every one of the languages takes. */
+export function plain(name: string): string {
+    const word = name.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9_]/gu, c => /[\p{L}\p{N}]/u.test(c) ? `u${c.codePointAt(0)!.toString(16)}` : '_').replace(/^_+(?=\w)/, '');
+    return /^[A-Za-z]/.test(word) ? word : `n${word}`;
+}
+
+/** What a value says without the marks that a state writes it with, such as `date "2026-01-05"`. */
+export function contentOf(kind: string, text: string): string {
+    if (kind === 'string') return JSON.parse(text) as string;
+    return kind === 'date' || kind === 'time' || kind === 'datetime' ? /"(.*)"$/.exec(text)![1] : text;
+}

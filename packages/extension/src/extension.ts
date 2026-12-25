@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import type { LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node';
 import { DidChangeConfigurationNotification, LanguageClient, TransportKind } from 'vscode-languageclient/node';
 import { registerGufoExport } from './gufo-export.js';
+import { registerLogicExports } from './logic-export.js';
 import { registerLanguageModelTools } from './language-model-tools.js';
 import { registerNewPackage } from './new-package.js';
 import { registerOnboarding } from './onboarding.js';
@@ -17,6 +18,7 @@ export function activate(context: ExtensionContext): void {
     registerOnboarding(context, () => client);
     registerNewPackage(context, () => client);
     registerGufoExport(context);
+    registerLogicExports(context);
     registerPatternInsertion(context);
     registerLanguageModelTools(context);
     client = startLanguageClient(context);

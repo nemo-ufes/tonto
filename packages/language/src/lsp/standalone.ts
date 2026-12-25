@@ -46,7 +46,7 @@ export function ontologyNamed(workspace: PublicationWorkspace, name: string, sou
     return { count: declared.length, unit: declared.length === 1 ? workspace.units.find(u => u.root?.uri.toString() === declared[0].uri) : undefined };
 }
 
-function target(workspace: PublicationWorkspace, { document, ontology }: StandaloneRequest) {
+export function target(workspace: PublicationWorkspace, { document, ontology }: StandaloneRequest) {
     const state = document.source.endsWith('.state');
     const tokens = tokenize(document.source, document.text);
     const header = standaloneHeader(tokens);

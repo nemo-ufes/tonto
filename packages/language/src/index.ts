@@ -9,13 +9,15 @@ export { readSelections, rootOf, selectionFor, withSelection } from './state/sel
 export type { AxiomSelection, AxiomSelections } from './state/selection.js';
 export { checkAxioms, evaluateHistory, evaluateState } from './state/evaluate.js';
 export type { AxiomDocument, AxiomRequest, HistoryRequest, StateRequest, StateResult } from './state/evaluate.js';
+export { isTranslation, TRANSLATIONS, TRANSLATION_CONDITIONS } from './translations.js';
+export type { TranslationName } from './translations.js';
 export type { SimulationHistory } from './state/simulator.js';
 export type { StateDiagnostic } from './state/syntax.js';
 export { TontoSession, collectFiles, collectStandaloneFiles, workspaceRootOf, applyEdits, ontologyNameProblem } from './api.js';
 export { writeBeside, writeInto } from './exports.js';
 export type { ExportedFile, WrittenFile } from './exports.js';
 export type { ModelChange } from './model-diff.js';
-export type { Difference, Reported, SavedValidation, SessionOptions, WorkspaceOntology } from './api.js';
+export type { Difference, Reported, SavedValidation, SessionOptions, TranslatedModel, WorkspaceOntology } from './api.js';
 export { fetchSummary } from './publication/workspace.js';
 export type { FetchResult } from './publication/workspace.js';
 export * from './utils/relations.js';

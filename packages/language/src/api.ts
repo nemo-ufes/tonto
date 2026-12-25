@@ -34,14 +34,16 @@ import { createReverseLookup } from './validation/incoming-relations.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath } from './utils/paths.js';
 import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
-import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, type StandaloneFinding } from './standalone-check.js';
+import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
 import { readSelections, rootOf, selectionFor, type AxiomSelections } from './state/selection.js';
+import type { AxiomDocument } from './state/evaluate.js';
 import type { StateDiagnostic } from './state/syntax.js';
+import { TRANSLATIONS, type TranslationName } from './translations.js';
 import { replaceModelFiles, writeWorkspaceFiles } from './exports.js';
-import type { WorkspaceFileChange } from './exports.js';
+import type { ExportedFile, WorkspaceFileChange } from './exports.js';
 import { authoredOntologies, newPackageEdit, splitOneFileOntologyFiles } from './lsp/ontology-actions.js';
 import type { AuthoredOntology } from './lsp/ontology-actions.js';
 import { ONTOLOGY_NAME_HINT, starterOntology, validOntologyName } from './onboarding.js';
@@ -69,6 +71,12 @@ const validationChannel = channel('tonto.validateFiles');
 export interface SavedValidation {
     diagnostics: Reported[];
     checked: Array<{ file: string; sha256: string }>;
+}
+
+/** The files of an export to a language of logic: one for each ontology, or for each state that was asked for. */
+export interface TranslatedModel {
+    files: ExportedFile[];
+    diagnostics: Reported[];
 }
 
 /** What a state says under the axioms of its ontology. */
@@ -818,6 +826,62 @@ export class TontoSession {
                 axioms.map(source => ({ source, text: readSource(source) })), queries);
             return { diagnostics: sorted(findings.map(reported)), answers, expected: expected.map(reported), tested, axioms: [...axioms, ...imported].map(pathOf) };
         });
+    }
+
+    /**
+     * Exports ontologies to a language of logic together with the axioms that
+     * `tonto.json` lists for them, unless others are given. Of a state, the
+     * export has its facts as well, and answers the queries when it is run.
+     */
+    async translate(format: TranslationName, given: { files: readonly string[] } | { source: string },
+        { axioms, queries = [] }: { axioms?: readonly string[]; queries?: readonly string[] } = {}): Promise<TranslatedModel> {
+        if ('source' in given && standaloneFormat(given.source) !== 'state') {
+            return this.oneAtATime(async () => {
+                const { document, leave } = await this.enter(given.source, 'draft');
+                try {
+                    // Which ontology a text is of is only known once it is indexed with the others.
+                    await this.services.shared.workspace.DocumentBuilder.build(this.generationDocuments([document]), { validation: true });
+                    return await this.translated(format, this.ontologyFiles([document]), axioms, queries, document.uri.toString());
+                } finally {
+                    await leave();
+                }
+            });
+        }
+        return this.oneAtATime(async () => {
+            await this.open();
+            const paths = 'files' in given ? given.files : [], states = paths.filter(path => path.endsWith('.state'));
+            const wanted = new Set('files' in given && !states.length ? this.collect([...paths]) : []);
+            await this.syncWorkspace(wanted);
+            const subject = (source: string, text: string): Subject => ({ state: { source, text }, name: basename(pathOf(source), '.state'), ontology: standaloneOntology(text) });
+            if ('source' in given) {
+                const { scratch } = this.placeOf(standaloneOntology(given.source), 'draft.state', this.selections());
+                return this.translated(format, [subject(scratch, given.source)], axioms, queries, scratch);
+            }
+            const sources = states.map(path => URI.file(this.spelled(canonicalPath(path))).toString());
+            return this.translated(format, states.length ? sources.map(source => subject(source, readSource(source))) : this.ontologyFiles(this.documents(wanted)), axioms, queries);
+        });
+    }
+
+    private ontologyFiles(documents: LangiumDocument[]): Subject[] {
+        return [...publicationWorkspace(this.services.shared).selected(documents).units].flatMap(({ root, name }) => root ? [{ root, name, ontology: name }] : []);
+    }
+
+    private async translated(format: TranslationName, subjects: readonly Subject[], given: readonly string[] | undefined, queries: readonly string[], draft?: string): Promise<TranslatedModel> {
+        const selections = this.selections(), files: ExportedFile[] = [], diagnostics: Reported[] = [];
+        const { extension } = TRANSLATIONS[format];
+        for (const subject of subjects) {
+            const source = 'root' in subject ? subject.root.uri.toString() : subject.state.source, root = rootOf(selections.roots, source), { name, ontology } = subject;
+            // With a listed file missing, the export would lack its axioms and not say so.
+            const problems = given ? [] : selections.problems.filter(d => d.source === `${root}/tonto.json`);
+            const axioms = given?.map(path => URI.file(this.spelled(canonicalPath(path))).toString())
+                ?? selections.selected.find(s => s.root === root && s.ontology === ontology)?.files ?? [];
+            const file = `${name}.${extension}`, result: StandaloneTranslation = problems.length ? { findings: problems.map(asError) }
+                : await translateStandalone(this.services.shared, format, subject, axioms.map(source => ({ source, text: readSource(source) })), queries, file);
+            diagnostics.push(...result.findings.map(d => reportedAs(d, d.source === draft ? 'draft' : d.source.startsWith('query ') ? d.source : pathOf(d.source))));
+            // Unsaved text has no file beside which its export could go.
+            if (result.text !== undefined) files.push({ ontology: ontology!, file, content: result.text, source: source === draft ? undefined : pathOf(source) });
+        }
+        return { files, diagnostics: sorted(diagnostics) };
     }
 
     /** Split a saved one-file ontology into its ontology file and package file. */
@@ -1744,6 +1808,9 @@ export class TontoSession {
         return sorted(reported);
     }
 }
+
+/** What an export is of, with the name of its file. */
+type Subject = ({ root: LangiumDocument } | { state: AxiomDocument }) & { name: string; ontology: string | undefined };
 
 const sorted = (reported: Reported[]) => reported.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
 const fingerprint = (text: string) => createHash('sha256').update(text).digest('hex');

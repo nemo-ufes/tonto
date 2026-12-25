@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { delimiter, dirname, join, relative, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { collectFiles, collectStandaloneFiles, workspaceRootOf, TontoSession } from '../api.js';
-import { writeBeside, writeInto, writeSingleExport } from '../exports.js';
+import { writeBeside, writeInto, writeSingleExport, type WrittenFile } from '../exports.js';
 import type { GufoDiagnostic, GufoResult } from '../gufo.js';
 import { URI } from 'langium';
 import { formatStandalone } from '../state/format.js';
 import { parseInput } from '../state/parse.js';
 import { StateError, type StateDiagnostic } from '../state/syntax.js';
 import type { StateResult } from '../state/evaluate.js';
+import { isTranslation, TRANSLATIONS, type TranslationName } from '../translations.js';
 import { article } from '../validation/wording.js';
 import { fetchSummary, parseLocations } from '../publication/workspace.js';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -744,6 +745,18 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              reference to gUFO: <name>.owl.ttl beside each
                              ontology file with --write; takes the options
                              of tonto gufo but --direct-specializations
+  tonto datalog [paths...]   export the ontologies of these files, together with
+                             the axioms that tonto.json lists for them, as a
+                             Datalog program for Soufflé. For a .state file, the
+                             program has its facts, and lists what they violate
+    --write                  write <name>.dl beside each ontology file or state
+    --out=<file>             write the one program to this file
+    --out-dir=<dir>          write each program into <dir>
+    --axioms=<file.axioms>   use these axioms instead of the listed ones
+                             (repeatable)
+    --query=<expression>     output the answer to a query as well (repeatable)
+    --workspace=<dir>        load this directory as the workspace
+    --json                   the programs or output paths, and diagnostics
   tonto explain <a> <b>      may a stereotype specialize another? what does an
                              association relate? -- answered from the tables
   tonto patterns [name]      the modeling patterns, each a model that validates
@@ -861,6 +874,59 @@ async function evaluateCommand(args: string[]): Promise<number> {
     return result.diagnostics.length ? 1 : 0;
 }
 
+/** `tonto datalog` and the other exports to a language of logic. */
+async function translateCommand(format: TranslationName, args: string[]): Promise<number> {
+    const { name, extension } = TRANSLATIONS[format];
+    const valued = (flag: string) => args.filter(x => x.startsWith(flag + '=')).map(x => x.slice(flag.length + 1));
+    const paths = args.filter(x => !x.startsWith('-') || x === '-');
+    const axioms = valued('--axioms'), queries = valued('--query'), out = valued('--out'), outDir = valued('--out-dir'), workspace = valued('--workspace');
+    const json = args.includes('--json'), write = args.includes('--write');
+    const known = paths.length + axioms.length + queries.length + out.length + outDir.length + workspace.length + Number(json) + Number(write);
+    const isStdin = paths.includes('-');
+    if (args.length !== known || [axioms, queries, out, outDir, workspace].some(all => all.includes('')) || workspace.length > 1 || out.length + outDir.length + Number(write) > 1 ||
+        isStdin && (paths.length > 1 || write) || paths.some(path => path.endsWith('.axioms'))) {
+        process.stderr.write(`Usage: tonto ${format} [<ontology.tonto> ... | <file.state> ... | -] [--axioms=<file.axioms> ...] [--query=<expression> ...] ` +
+            '[--write | --out=<file> | --out-dir=<dir>] [--workspace=<dir>] [--json]\n');
+        return 2;
+    }
+    const targets = paths.length ? paths : ['.'];
+    const session = new TontoSession({ workspace: workspace.length ? resolve(workspace[0]) : isStdin ? undefined : [...new Set(targets.map(target => workspaceRootOf(target)))] });
+    const { files, diagnostics } = await session.translate(format, isStdin ? { source: await readStdin() } : { files: targets },
+        { axioms: axioms.length ? axioms : undefined, queries });
+    const isFailed = diagnostics.some(d => d.severity === 'error'), root = process.cwd();
+    const located = diagnostics.map(d => ({ ...d, file: isAbsolute(d.file) && !relative(root, d.file).startsWith('..') ? relative(root, d.file) : d.file }));
+    if (!isFailed && !files.length) {
+        process.stderr.write('no ontology found\n');
+        return 1;
+    }
+    const isPrinted = !write && !out.length && !outDir.length;
+    if (!isFailed && files.length > 1 && (out.length || isPrinted && !json)) {
+        process.stderr.write(`The ${name} export is ${files.length} files (${files.map(f => f.file).join(', ')}). Write them with --write, or into a directory with --out-dir=<dir>.\n`);
+        return 1;
+    }
+    let outputs: WrittenFile[] = [];
+    try {
+        if (!isFailed && write) outputs = writeBeside(files);
+        else if (!isFailed && outDir.length) {
+            mkdirSync(resolve(outDir[0]), { recursive: true });
+            outputs = writeInto(resolve(outDir[0]), '.', files);
+        } else if (!isFailed && out.length) {
+            writeSingleExport(resolve(out[0]), files[0].content, isStdin ? [] : targets.filter(path => /\.\w+$/.test(path)));
+            outputs = [{ ontology: files[0].ontology, path: resolve(out[0]) }];
+        }
+    } catch (error) {
+        process.stderr.write(`tonto: could not write the .${extension} file. ${error instanceof Error ? error.message : String(error)}\n`);
+        return 2;
+    }
+    if (json) process.stdout.write(JSON.stringify({ ...isPrinted ? { files } : { outputs }, diagnostics: located }, undefined, 2) + '\n');
+    else {
+        if (isPrinted && !isFailed) process.stdout.write(files[0].content);
+        for (const { path } of outputs) process.stderr.write(`wrote ${relative(root, path) || path}\n`);
+        for (const d of located) process.stderr.write(`${d.file}:${d.line}:${d.column} ${d.severity} [${d.code}] ${d.message}\n`);
+    }
+    return isFailed ? 1 : 0;
+}
+
 async function dispatch(argv: string[]): Promise<number> {
     const [command, ...rest] = argv;
     if (command === '--version' || command === '-V') {
@@ -874,6 +940,7 @@ async function dispatch(argv: string[]): Promise<number> {
         return 0;
     }
     if (command === 'evaluate') return evaluateCommand(rest);
+    if (command !== undefined && isTranslation(command)) return translateCommand(command, rest);
     if (command === 'fetch') {
         const flags = rest.filter(argument => argument.startsWith('--'));
         const workspace = flags.find(flag => flag.startsWith('--workspace='))?.slice('--workspace='.length) ?? process.cwd();

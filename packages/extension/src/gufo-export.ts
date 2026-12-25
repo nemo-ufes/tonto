@@ -1,10 +1,10 @@
 import * as path from 'node:path';
 import { TontoSession, exportCode, fetchSummary, validGufoNamespaceIri } from 'tonto-language';
-import type { ExportAlignment, GufoDiagnostic, GufoOptions, GufoResult, GufoSeverity } from 'tonto-language';
+import type { ExportAlignment, GufoDiagnostic, GufoOptions, GufoResult } from 'tonto-language';
 import type { ExtensionContext, Uri } from 'vscode';
 import * as vscode from 'vscode';
 import {
-    chooseOntologies, count, displayPath, displayUri, saveChangedModelFiles, targetDocument, workspaceRoot, writeBeside
+    chooseOntologies, count, displayPath, displayUri, reportDiagnostics, saveChangedModelFiles, targetDocument, workspaceRoot, writeBeside
 } from './ontology-export.js';
 import type { Target } from './ontology-export.js';
 
@@ -211,7 +211,7 @@ async function exportGufo(
             if (result.publicationVerified) output.appendLine('Publication verified against the original import locations.');
         }
         output.appendLine('');
-        reportDiagnostics(reported, output, problems, format);
+        reportDiagnostics(reported, output, problems, format.name);
 
         if (written.length === 0) {
             output.show(true);
@@ -325,51 +325,4 @@ async function addNamespaceAnnotation(location: PackageLocation, namespaceIri: s
         throw new Error(`Could not save ${displayPath(location.file)} after adding @namespace.`);
     }
     return true;
-}
-
-function reportDiagnostics(
-    diagnostics: readonly GufoDiagnostic[],
-    output: vscode.OutputChannel,
-    problems: vscode.DiagnosticCollection,
-    format: ExportFormat
-): void {
-    if (diagnostics.length === 0) {
-        output.appendLine(`No ${format.name} mapping diagnostics.`);
-        return;
-    }
-
-    const byFile = new Map<string, vscode.Diagnostic[]>();
-    for (const entry of diagnostics) {
-        const place = entry.file ? `${displayPath(entry.file)}:${entry.line}:${entry.column}  ` : '';
-        output.appendLine(`${place}${entry.severity.padEnd(11)} ${entry.code.padEnd(42)} ${entry.message}`);
-        if (!entry.file) continue;
-
-        const diagnostic = new vscode.Diagnostic(rangeOf(entry), entry.message, severityOf(entry.severity));
-        diagnostic.code = entry.code;
-        diagnostic.source = `tonto ${format.name}`;
-        const entries = byFile.get(entry.file) ?? [];
-        entries.push(diagnostic);
-        byFile.set(entry.file, entries);
-    }
-    for (const [file, entries] of byFile) problems.set(vscode.Uri.file(file), entries);
-    output.appendLine('');
-}
-
-function rangeOf(entry: GufoDiagnostic): vscode.Range {
-    const startLine = Math.max(0, entry.line - 1);
-    const startColumn = Math.max(0, entry.column - 1);
-    const endLine = Math.max(startLine, entry.endLine - 1);
-    const endColumn = endLine === startLine
-        ? Math.max(startColumn, entry.endColumn - 1)
-        : Math.max(0, entry.endColumn - 1);
-    return new vscode.Range(startLine, startColumn, endLine, endColumn);
-}
-
-function severityOf(severity: GufoSeverity): vscode.DiagnosticSeverity {
-    switch (severity) {
-        case 'error': return vscode.DiagnosticSeverity.Error;
-        case 'warning': return vscode.DiagnosticSeverity.Warning;
-        case 'information': return vscode.DiagnosticSeverity.Information;
-        case 'hint': return vscode.DiagnosticSeverity.Hint;
-    }
 }

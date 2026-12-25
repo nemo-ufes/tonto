@@ -1,0 +1,181 @@
+import type { Kind } from './expressions.js';
+import type { Slot } from './schema.js';
+
+/**
+ * First-order formulas over the declarations of an ontology, into which every
+ * axiom is resolved before it is translated. No sets, auxiliaries or implicit
+ * receivers are left: an expression that denotes a set has become the
+ * condition for one value to be in it. Each translation then needs a reading
+ * of these few forms, and never of the expression language again.
+ */
+export interface Variable { readonly id: number; readonly name: string; readonly kind: Kind }
+
+export type Term =
+    | { readonly op: 'variable'; readonly variable: Variable }
+    /** An individual, or a type taken as an entity. */
+    | { readonly op: 'entity'; readonly name: string }
+    /** A value as a state writes it. */
+    | { readonly op: 'value'; readonly kind: Kind; readonly text: string }
+    | { readonly op: 'count'; readonly variable: Variable; readonly body: Formula }
+    | { readonly op: 'arithmetic'; readonly operator: string; readonly args: readonly [Term, Term] };
+
+export type Comparison = '=' | '!=' | '<' | '<=' | '>' | '>=';
+
+export type Formula =
+    | { readonly op: 'and' | 'or'; readonly args: readonly Formula[] }
+    | { readonly op: 'not'; readonly arg: Formula }
+    | { readonly op: 'implies' | 'iff'; readonly args: readonly [Formula, Formula] }
+    | { readonly op: 'some'; readonly variable: Variable; readonly body: Formula }
+    /** Every value that satisfies the first formula satisfies the second. */
+    | { readonly op: 'all'; readonly variable: Variable; readonly args: readonly [Formula, Formula] }
+    /** Membership in a class, a datatype or an enumeration. With `composed`, of a value that an axiom puts together from its attributes. */
+    | { readonly op: 'instance'; readonly of: Term; readonly type: string; readonly composed?: boolean }
+    | { readonly op: 'nature'; readonly of: Term; readonly nature: string }
+    /**
+     * Membership in a type that a term stands for. The candidates are the
+     * defined types that this could be, so that a definition depends on those
+     * alone. With `repeated`, through one or more steps.
+     */
+    | { readonly op: 'classified'; readonly of: Term; readonly type: Term; readonly candidates: readonly string[]; readonly repeated?: boolean }
+    | { readonly op: 'specializes'; readonly specific: Term; readonly general: Term }
+    /** A link, read from the owner of the slot, or the value of an attribute. */
+    | { readonly op: 'link'; readonly slot: Slot; readonly left: Term; readonly right: Term }
+    /** One or more links, each through one of these slots. */
+    | { readonly op: 'reach'; readonly slots: readonly Slot[]; readonly left: Term; readonly right: Term }
+    | { readonly op: 'compare'; readonly operator: Comparison; readonly left: Term; readonly right: Term };
+
+export const TRUE: Formula = { op: 'and', args: [] };
+export const FALSE: Formula = { op: 'or', args: [] };
+const isTrue = (f: Formula) => f.op === 'and' && !f.args.length;
+const isFalse = (f: Formula) => f.op === 'or' && !f.args.length;
+
+export const read = (variable: Variable): Term => ({ op: 'variable', variable });
+export const entity = (name: string): Term => ({ op: 'entity', name });
+export const number = (n: number): Term => ({ op: 'value', kind: 'number', text: String(n) });
+export const truth = (value: boolean): Term => ({ op: 'value', kind: 'boolean', text: String(value) });
+
+export function and(...args: Formula[]): Formula {
+    const flat = args.flatMap(f => f.op === 'and' ? f.args : [f]);
+    if (flat.some(isFalse)) return FALSE;
+    return flat.length === 1 ? flat[0] : { op: 'and', args: flat };
+}
+
+export function or(...args: Formula[]): Formula {
+    const flat = args.flatMap(f => f.op === 'or' ? f.args : [f]);
+    if (flat.some(isTrue)) return TRUE;
+    return flat.length === 1 ? flat[0] : { op: 'or', args: flat };
+}
+
+export function not(arg: Formula): Formula {
+    if (isTrue(arg)) return FALSE;
+    if (isFalse(arg)) return TRUE;
+    return arg.op === 'not' ? arg.arg : { op: 'not', arg };
+}
+
+export const implies = (a: Formula, b: Formula): Formula => isTrue(a) ? b : isFalse(a) || isTrue(b) ? TRUE : { op: 'implies', args: [a, b] };
+export const iff = (a: Formula, b: Formula): Formula => isTrue(a) ? b : isTrue(b) ? a : { op: 'iff', args: [a, b] };
+
+export function sameTerm(a: Term, b: Term): boolean {
+    if (a.op === 'variable') return b.op === 'variable' && a.variable === b.variable;
+    if (a.op === 'entity') return b.op === 'entity' && a.name === b.name;
+    return a.op === 'value' && b.op === 'value' && a.kind === b.kind && a.text === b.text;
+}
+
+export function compare(operator: Comparison, left: Term, right: Term): Formula {
+    if (sameTerm(left, right)) return ['=', '<=', '>='].includes(operator) ? TRUE : FALSE;
+    // Two names are two entities, and one spelling is one value of every kind that is not compared by its size.
+    if ((operator === '=' || operator === '!=') && left.op === right.op && (left.op === 'entity' ||
+        left.op === 'value' && (left.kind === 'boolean' || left.kind === 'string' || left.kind.startsWith('enum ')))) return operator === '=' ? FALSE : TRUE;
+    return { op: 'compare', operator, left, right };
+}
+
+/** The parts of a formula, with a copy that has other parts in their place. */
+function parts(f: Formula): { terms: readonly Term[]; formulas: readonly Formula[]; with(terms: Term[], formulas: Formula[]): Formula } {
+    switch (f.op) {
+        case 'and': return { terms: [], formulas: f.args, with: (_, args) => and(...args) };
+        case 'or': return { terms: [], formulas: f.args, with: (_, args) => or(...args) };
+        case 'not': return { terms: [], formulas: [f.arg], with: (_, [arg]) => not(arg) };
+        case 'implies': return { terms: [], formulas: f.args, with: (_, [a, b]) => implies(a, b) };
+        case 'iff': return { terms: [], formulas: f.args, with: (_, [a, b]) => iff(a, b) };
+        case 'some': return { terms: [], formulas: [f.body], with: (_, [body]) => some(f.variable, body) };
+        case 'all': return { terms: [], formulas: f.args, with: (_, [a, b]) => all(f.variable, a, b) };
+        case 'instance': case 'nature': return { terms: [f.of], formulas: [], with: ([of]) => ({ ...f, of }) };
+        case 'classified': return { terms: [f.of, f.type], formulas: [], with: ([of, type]) => ({ ...f, of, type }) };
+        case 'specializes': return { terms: [f.specific, f.general], formulas: [], with: ([specific, general]) => ({ ...f, specific, general }) };
+        case 'link': case 'reach': return { terms: [f.left, f.right], formulas: [], with: ([left, right]) => ({ ...f, left, right }) };
+        case 'compare': return { terms: [f.left, f.right], formulas: [], with: ([left, right]) => compare(f.operator, left, right) };
+    }
+}
+
+export function substitute(f: Formula, variable: Variable, by: Term): Formula {
+    const { terms, formulas, with: rebuild } = parts(f);
+    return rebuild(terms.map(t => replace(t, variable, by)), formulas.map(g => substitute(g, variable, by)));
+}
+
+function replace(term: Term, variable: Variable, by: Term): Term {
+    if (term.op === 'variable') return term.variable === variable ? by : term;
+    if (term.op === 'count') return { ...term, body: substitute(term.body, variable, by) };
+    if (term.op === 'arithmetic') return { ...term, args: [replace(term.args[0], variable, by), replace(term.args[1], variable, by)] };
+    return term;
+}
+
+/** The variables that a formula or a term mentions and does not bind, in the order of their first mention. */
+export function free(f: Formula): Set<Variable> {
+    const { terms, formulas } = parts(f), found = new Set([...terms.flatMap(t => [...freeIn(t)]), ...formulas.flatMap(g => [...free(g)])]);
+    if (f.op === 'some' || f.op === 'all') found.delete(f.variable);
+    return found;
+}
+
+export function freeIn(term: Term): Set<Variable> {
+    if (term.op === 'variable') return new Set([term.variable]);
+    if (term.op === 'arithmetic') return new Set(term.args.flatMap(t => [...freeIn(t)]));
+    const found = term.op === 'count' ? free(term.body) : new Set<Variable>();
+    if (term.op === 'count') found.delete(term.variable);
+    return found;
+}
+
+/** What a formula requires a variable to equal, if a conjunct says so. */
+function determined(conjuncts: readonly Formula[], variable: Variable): { at: number; term: Term } | undefined {
+    for (const [at, f] of conjuncts.entries()) {
+        if (f.op !== 'compare' || f.operator !== '=') continue;
+        const [own, other] = f.left.op === 'variable' && f.left.variable === variable ? [f.left, f.right] : [f.right, f.left];
+        if (own.op === 'variable' && own.variable === variable && ['variable', 'entity', 'value'].includes(other.op) && !freeIn(other).has(variable)) return { at, term: other };
+    }
+    return undefined;
+}
+
+export function some(variable: Variable, body: Formula): Formula {
+    if (isTrue(body) || isFalse(body)) return body;
+    if (body.op === 'or') return or(...body.args.map(f => some(variable, f)));
+    const conjuncts = body.op === 'and' ? body.args : [body];
+    const value = determined(conjuncts, variable);
+    if (value) return and(...conjuncts.filter((_, i) => i !== value.at).map(f => substitute(f, variable, value.term)));
+    // What does not mention the variable is no concern of the quantifier.
+    const [inner, outer] = [true, false].map(inside => conjuncts.filter(f => free(f).has(variable) === inside));
+    const nested = inner.length ? { op: 'some' as const, variable, body: and(...inner) } : TRUE;
+    return outer.length ? and(...outer, nested) : nested;
+}
+
+export function all(variable: Variable, domain: Formula, body: Formula): Formula {
+    if (isTrue(body) || isFalse(domain)) return TRUE;
+    if (domain.op === 'or') return and(...domain.args.map(f => all(variable, f, body)));
+    const conjuncts = domain.op === 'and' ? domain.args : [domain];
+    const value = determined(conjuncts, variable);
+    if (value) return implies(and(...conjuncts.filter((_, i) => i !== value.at).map(f => substitute(f, variable, value.term))), substitute(body, variable, value.term));
+    if (isFalse(body)) return not(some(variable, domain));
+    return { op: 'all', variable, args: [domain, body] };
+}
+
+/** Every formula and term within a formula, itself first. */
+export function* walk(f: Formula): Generator<Formula | Term> {
+    yield f;
+    const { terms, formulas } = parts(f);
+    for (const t of terms) yield* walkTerm(t);
+    for (const g of formulas) yield* walk(g);
+}
+
+function* walkTerm(term: Term): Generator<Formula | Term> {
+    yield term;
+    if (term.op === 'count') yield* walk(term.body);
+    if (term.op === 'arithmetic') for (const t of term.args) yield* walkTerm(t);
+}

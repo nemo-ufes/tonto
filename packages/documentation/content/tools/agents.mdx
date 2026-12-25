@@ -1,6 +1,6 @@
 ---
 title: "Agents"
-description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty-two tools over MCP."
+description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty-three tools over MCP."
 icon: "bot"
 ---
 
@@ -52,7 +52,7 @@ turn.
 
 ## The tools
 
-The same twenty-two tools are registered over MCP and as VS Code language-model
+The same twenty-three tools are registered over MCP and as VS Code language-model
 tools, from one definition:
 
 | Tool | What it answers |
@@ -74,6 +74,7 @@ tools, from one definition:
 | `tonto_ast` | The parsed model as JSON, documentation included. |
 | `tonto_gufo` | The gUFO Turtle, previewed or written beside each ontology file. |
 | `tonto_owl` | The plain OWL Turtle, previewed or written beside each ontology file. |
+| `tonto_translate` | An ontology with its axioms, or a state, as a program for another engine. |
 | `tonto_ontologies` | The workspace's ontologies. |
 | `tonto_new` | A new one-file ontology, or a package added to one. |
 | `tonto_split` | A one-file ontology split into its ontology file and package file. |

@@ -13,6 +13,7 @@ checks. A positive Datalog program selects the empty one.
 That difference is a reason to [resolve the endpoint dependency](relational-extension.md#831-resolving-an-endpoint-dependency)
 before evaluating the rules. The rewritten sale recovers all six
 links. The proposal still rejects every remaining definition cycle.
+The [Datalog export](logic-exports.md#2-datalog) implements this analysis.
 Datalog gives us an executable account of much of the proposed
 [state evaluation procedure](relational-extension.md#95-evaluation-order).
 Allowing every program an engine can run would change the language.

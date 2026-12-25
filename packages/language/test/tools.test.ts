@@ -41,8 +41,9 @@ describe('the tools agents call, defined once for every host', () => {
         const declared = JSON.stringify(TOOLS.map(tool => ({ name: tool.name, description: tool.description(VSCODE_CAPABILITIES), input: tool.input })));
         // Raised from 12,000 for tonto_owl, the plain OWL export, whose input
         // is tonto_gufo's: its description says only how it differs. Again
-        // from 13,500 for tonto_evaluate, a question no other tool answers.
-        expect(declared.length).toBeLessThan(14_300);
+        // from 13,500 for tonto_evaluate, a question no other tool answers, and
+        // from 14,300 for tonto_translate, which is one tool for every language.
+        expect(declared.length).toBeLessThan(16_000);
     });
 
     test('are the ones that the documents count and list', () => {

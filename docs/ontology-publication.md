@@ -1110,9 +1110,8 @@ spellings should be settled with the rule catalog during implementation:
 
 ## 11. Exports and publication
 
-An export writes an ontology in another format. gUFO-aligned Turtle is the
-first and plain OWL the second; others will follow, and this section says
-what every one of them does. An exporter consumes the ontology ownership established by the model
+An export writes an ontology in another format: gUFO-aligned Turtle, plain
+OWL, or a language of logic. This section says what every one of them does. An exporter consumes the ontology ownership established by the model
 loader. It MUST NOT infer a separate ontology from a package name, folder or
 unannotated package. Each declared ontology exports its owned package set; a
 model with a package of no ontology has an error and does not export.
@@ -1161,7 +1160,15 @@ one it chose: a plain OWL document whose dependency resolves to the gUFO
 export imports gUFO through it. Different file names do not keep the two
 apart; only resolution does.
 
-### 11.3 Hosting
+### 11.3 Exports to languages of logic
+
+These exports write an ontology together with its axioms, for a tool that runs
+or proves them ([logic exports](logic-exports.md)). A file is about one
+ontology, `shop.dl` for Datalog, and holds what it needs of its imports, since
+these languages have no counterpart to `owl:imports`. The file for a state goes
+beside that state and is named after it.
+
+### 11.4 Hosting
 
 For the conventional deployment, authors publish the existing ontology and
 package files at the locations used by their references, with the exported

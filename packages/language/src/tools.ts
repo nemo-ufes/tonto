@@ -9,6 +9,7 @@ import { standaloneFormat } from './standalone-check.js';
 import { writeBeside, writeInto } from './exports.js';
 import type { WrittenFile } from './exports.js';
 import type { ExportAlignment } from './gufo.js';
+import { isTranslation, TRANSLATIONS } from './translations.js';
 
 /**
  * The tools agents call, defined once.
@@ -673,6 +674,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     },
     exportTool('gufo'),
     exportTool('plain-owl'),
+    translateTool(),
     {
         name: 'tonto_fetch',
         title: 'Retrieve the imported ontologies',
@@ -737,6 +739,59 @@ export function vscodeToolContributions(capabilities: ToolCapabilities): Array<R
         modelDescription: tool.description(capabilities),
         inputSchema: tool.input
     }));
+}
+
+/** The exports to languages of logic, which differ for a caller only in the language. */
+function translateTool(): ToolDefinition {
+    const formats = Object.entries(TRANSLATIONS), names = formats.map(([format]) => format).join(', ');
+    return {
+        name: 'tonto_translate',
+        title: 'Export to a language of logic',
+        progress: 'Translating the ontology and its axioms…',
+        description: host => `Use to run an ontology and its axioms in another tool: ${formats.map(([, { purpose }]) => purpose).join('; ')}. `
+            + 'Returns one file per ontology, with the axioms that tonto.json lists for it, or per .state file, whose facts it then has. '
+            + 'Whatever has no translation is reported. With paths, write puts each file beside its ontology file or state, and outDir puts them in one workspace directory. '
+            + 'To evaluate a state, tonto_evaluate needs no other tool.'
+            + (host.filesByDefault ? ` With neither source nor paths, ${host.filesByDefault}.` : ''),
+        input: {
+            type: 'object',
+            properties: {
+                format: { type: 'string', description: `One of ${names}.` },
+                source: { type: 'string', description: 'The model or the state as text.' },
+                paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto or .state files, relative to the workspace, instead of source.' },
+                axioms: { type: 'array', items: { type: 'string' }, description: 'Saved .axioms files, instead of the listed ones.' },
+                queries: { type: 'array', items: { type: 'string' }, description: 'Expressions that the file answers too, e.g. Customer.instances.' },
+                write: { type: 'boolean', description: 'Write beside each ontology file or state. Needs paths.' },
+                outDir: { type: 'string', description: 'A workspace directory to write into instead. Needs paths.' }
+            },
+            required: ['format']
+        },
+        run: async (input, host) => {
+            const format = required(input, 'format').toLowerCase(), outDir = string(input, 'outDir'), write = flag(input, 'write') === true;
+            if (!isTranslation(format)) throw new ToolError(`There is no export to "${format}". Give one of ${names}.`);
+            if (write && outDir !== undefined) throw new ToolError('Give write or outDir, not both.');
+            const { source, files } = sourceOrFiles(input, host), isWriting = write || outDir !== undefined;
+            if (isWriting && source !== undefined) throw new ToolError('Writing an export needs saved files as paths, not source text.');
+            const given = strings(input, 'axioms'), axioms = given?.length ? host.files(given) : undefined;
+            const other = axioms?.find(one => !one.endsWith('.axioms')) ?? files?.find(one => one.endsWith('.axioms'));
+            if (other !== undefined) throw new ToolError(`An export is of .tonto or .state files, and .axioms files go in axioms. ${host.display(other)} is in the wrong list.`);
+            const result = await host.session(files).translate(format, source !== undefined ? { source } : { files: files! }, { axioms, queries: strings(input, 'queries') });
+            const { name, comment } = TRANSLATIONS[format], isFailed = result.diagnostics.some(d => d.severity === 'error');
+            let written: WrittenFile[] = [];
+            if (isWriting && !isFailed) {
+                const root = host.workspaceRoot(files);
+                try {
+                    written = write ? writeBeside(result.files, root) : writeInto(root, outDir!, result.files);
+                } catch (error) {
+                    throw new ToolError(`Could not write the ${name} export: ${error instanceof Error ? error.message : String(error)}`);
+                }
+            }
+            const notices = result.diagnostics.length ? renderDiagnostics(result.diagnostics, host) : 'Everything was translated.';
+            const texts = isFailed ? 'Nothing was exported.' : written.length ? `Wrote ${written.map(file => host.display(file.path)).join(', ')}.`
+                : result.files.map(file => `${comment} ${file.file}\n${fenced(file.content, format)}`).join('\n\n');
+            return { ...isFailed ? { isError: true } : {}, text: [texts, notices].join('\n\n'), data: { files: result.files, written, diagnostics: result.diagnostics } };
+        }
+    };
 }
 
 /**

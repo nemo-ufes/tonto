@@ -208,6 +208,11 @@ the axioms again:
     expect: Customer.instances = {Ana}
     expect violation of soldSomething
 
+`tonto datalog sales.tonto --write` exports an ontology with its axioms as a
+Soufflé program, `sales.dl`, and `tonto datalog monday.state` one that has the
+facts of a state. What has no counterpart there is reported as withheld
+(docs/logic-exports.md).
+
 ### Ask instead of experimenting
 
     npx tonto explain phase role                 # may a phase specialize a role?
@@ -266,7 +271,7 @@ place.
 
 `packages/mcp` exposes the same things as tools. They are defined once, in
 `packages/language/src/tools.ts`, and VS Code's language-model tools are the
-same twenty-two. Start it with a workspace
+same twenty-three. Start it with a workspace
 directory if the model has `import`s:
 
     npx tonto-mcp /path/to/models
@@ -298,6 +303,7 @@ protocol at all.
 | `tonto_ast` | the parsed model as JSON, `///` documentation included |
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
 | `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
+| `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |
 | `tonto_new` | start a one-file ontology, or add a package to one with its bundle entry |
 | `tonto_split` | split a saved one-file ontology into its ontology file and package file |

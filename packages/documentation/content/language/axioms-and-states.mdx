@@ -287,6 +287,25 @@ retrieved from the web comes without its axioms, and an evaluation tells you so.
 A state shows that the axioms allow a situation or exclude it. It proves
 nothing about the situations that you did not write.
 
+## Take the axioms to another tool
+
+`tonto datalog library.tonto --write` writes `library.dl`, a program for the
+Datalog engine [Soufflé](https://souffle-lang.github.io/) with the axioms that
+`tonto.json` lists. Given a state, it writes a program with the facts of that
+state:
+
+```sh
+tonto datalog friday.state --write
+souffle -D - friday.dl
+```
+
+The program prints the borrowers and everything else that is defined, and a
+table `violation` with what the facts break. In the editor, run **Tonto:
+Export to Datalog...** on the ontology or on the state. An axiom that has no
+counterpart in the other language is left out, and a warning says so.
+[Exports to languages of logic](https://github.com/nemo-ufes/tonto/blob/main/docs/logic-exports.md)
+gives the details.
+
 ## Go further
 
 - [Evaluate a bicycle fleet](https://github.com/nemo-ufes/tonto/blob/main/docs/examples/fleet/README.md)

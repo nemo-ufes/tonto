@@ -233,14 +233,15 @@ export interface Scope {
     define(auxiliary: Auxiliary): Scope;
 }
 
-const isHelper = (local?: Deferred | Helper): local is Helper => !!local && 'formula' in local;
+export const isHelper = (local?: Deferred | Helper): local is Helper => !!local && 'formula' in local;
 
 /** The scope of a body in which each parameter abbreviates its argument. */
 function substitute({ scope, parameters }: Helper, args: Expression[], from: Scope): Scope {
     return parameters!.reduce((inner, { name }, i) => inner.bind(name, name.text, { body: args[i], scope: from }), scope);
 }
 
-function call(expr: Expression, scope: Scope): Deferred | undefined {
+/** The body of the auxiliary that an application uses, in which each parameter abbreviates its argument. */
+export function call(expr: Expression, scope: Scope): Deferred | undefined {
     const local = expr.op === 'predicate' ? scope.local(expr.name!) : undefined;
     return isHelper(local) && local.parameters?.length === expr.args.length
         ? { body: local.body, scope: substitute(local, expr.args, scope) } : undefined;
@@ -252,7 +253,7 @@ export function rebase(paths: Iterable<string>, entity: string): string[] {
 }
 
 /** The paths that have a value wherever this one has: shorter ones, and those with fewer filters. */
-function prefixes(path = ''): Set<string> {
+export function prefixes(path = ''): Set<string> {
     const result = new Set(path ? [path] : []);
     for (const p of result) {
         // A filter can hold a dot too, as in `self.employer[registry.Company]`.
@@ -278,7 +279,7 @@ const filtered = (path?: string, by?: string) => path && by && `${path}[${by}]`;
 const counted = (path?: string) => path && '#' + path;
 
 // A qualified name denotes a declaration, whatever else has its last part.
-const abbreviated = ({ name, namespace }: Expression, scope: Scope) => namespace ? undefined : scope.local(name!);
+export const abbreviated = ({ name, namespace }: Expression, scope: Scope) => namespace ? undefined : scope.local(name!);
 
 function pathOf(expr: Expression, names: Scope): string | undefined {
     const local = expr.op === 'atom' ? abbreviated(expr, names) : call(expr, names);
@@ -546,14 +547,14 @@ function construct({ at, name, attributes, args }: Expression, scope: Scope, fac
 }
 
 /** A name that no variable, `let` or member claims, which can therefore be a literal. */
-const isFree = ({ name, namespace }: Expression, scope: Scope) => !!namespace ||
+export const isFree = ({ name, namespace }: Expression, scope: Scope) => !!namespace ||
     kindOf(name!) === 'entity' && !scope.local(name!) && !scope.isBound(name!) && scope.path(name!) === name;
 
 /** The operations whose operands hold values of the same type as the result. */
-const uniform = ['set', 'else', '+', '-', '&'];
+export const uniform = ['set', 'else', '+', '-', '&'];
 
 /** The names in an operand that could be literals. A qualified one denotes a declaration. */
-const names = (expr: Expression): Expression[] => expr.op === 'atom' ? expr.namespace ? [] : [expr] : uniform.includes(expr.op) ? expr.args.flatMap(names) : [];
+export const names = (expr: Expression): Expression[] => expr.op === 'atom' ? expr.namespace ? [] : [expr] : uniform.includes(expr.op) ? expr.args.flatMap(names) : [];
 
 /** Two operands of one type, of which either can say what a bare literal in the other means. */
 export function operands([a, b]: Expression[], scope: Scope, present: Facts, report: Report): [Result, Result] {
@@ -574,7 +575,7 @@ export function operands([a, b]: Expression[], scope: Scope, present: Facts, rep
 // in the right one. A test that only a later one repeats is not redundant,
 // or `some a and some a` would lose both.
 const later = 'later ';
-const adding = (facts: Facts, further: Iterable<string>): Facts =>
+export const adding = (facts: Facts, further: Iterable<string>): Facts =>
     new Set([...facts, ...[...further].filter(f => !facts.has(f)).flatMap(f => [f, later + f])]);
 
 /** A path as its author could write it. */

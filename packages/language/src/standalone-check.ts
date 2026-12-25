@@ -1,12 +1,15 @@
 import type { LangiumDocument } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
-import { ontologyNamed, standaloneOntology, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
+import { URI } from 'langium';
+import { ontologyNamed, standaloneOntology, target, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 import { publicationWorkspace } from './publication/workspace.js';
-import type { AxiomDocument, StateResult } from './state/evaluate.js';
+import { resolveAxioms, type AxiomDocument, type StateResult } from './state/evaluate.js';
+import { linkedVocabulary } from './state/link.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
-import type { StateDiagnostic } from './state/syntax.js';
+import { StateError, type StateDiagnostic } from './state/syntax.js';
+import { translate, type TranslationName } from './translations.js';
 
 export interface StandaloneFinding extends StateDiagnostic {
     severity: 'error' | 'warning' | 'information' | 'hint';
@@ -63,6 +66,44 @@ export async function evaluateStandaloneState(shared: LangiumSharedServices, sta
     const texts = new Map([state, ...axioms].map(({ source, text }) => [source, text]));
     for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
     return answer(shared, [{ document: state, axioms, evaluate: true, queries }], texts);
+}
+
+export interface StandaloneTranslation {
+    findings: StandaloneFinding[];
+    /** Absent if something in the ontology, the axioms or the state is wrong. */
+    text?: string;
+    ontology?: string;
+}
+
+/**
+ * Translate one ontology with its axioms, or one state of it. The caller
+ * names the ontology file, or the state whose header names the ontology.
+ */
+export async function translateStandalone(shared: LangiumSharedServices, format: TranslationName, subject: { root: LangiumDocument } | { state: AxiomDocument },
+    axioms: readonly AxiomDocument[], queries: readonly string[], file: string): Promise<StandaloneTranslation> {
+    const workspace = publicationWorkspace(shared), state = 'state' in subject ? subject.state : undefined;
+    const texts = new Map([...state ? [state] : [], ...axioms].map(({ source, text }) => [source, text]));
+    for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
+    let ontology = '';
+    const located = (severity: StandaloneFinding['severity']) => (d: StateDiagnostic): StandaloneFinding => {
+        const source = d.source === 'ontology' ? ontology : d.source === 'state' ? state!.source : d.source;
+        return { ...d, source, severity, ...endOf(d, texts.get(source)) };
+    };
+    try {
+        const root = 'root' in subject ? subject.root : target(workspace, { document: subject.state }).root!;
+        ontology = root.uri.toString();
+        await shared.workspace.DocumentBuilder.build(workspace.selected([root]).documents, { validation: true });
+        const text = root.textDocument.getText(), request = { ontology: text, ontologyPath: root.uri.fsPath, axioms };
+        const { found, theory } = await resolveAxioms(state ? { ...request, state: state.text, queries } : { ...request, queries }, linkedVocabulary(workspace, root));
+        if (!theory) return { findings: found.diagnostics.map(located('error')) };
+        const named = (source: string) => decodeURIComponent(URI.parse(source).path.split('/').at(-1)!);
+        const listed = [ontology, ...axioms.map(a => a.source), ...state ? [state.source] : []].map(named);
+        const { text: translated, warnings, information } = translate(theory, format, file, listed.join(', '));
+        return { findings: [...warnings.map(located('warning')), ...information.map(located('information'))], text: translated, ontology: theory.name };
+    } catch (error) {
+        if (!(error instanceof StateError)) throw error;
+        return { findings: [error.diagnostic].map(located('error')) };
+    }
 }
 
 async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>): Promise<StandaloneAnswer> {

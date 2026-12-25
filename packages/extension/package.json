@@ -161,6 +161,11 @@
                 "category": "Tonto"
             },
             {
+                "command": "tonto.exportDatalog",
+                "title": "Export to Datalog...",
+                "category": "Tonto"
+            },
+            {
                 "command": "tonto.selectAxioms",
                 "title": "Select Axiom Files...",
                 "category": "Tonto"
@@ -781,6 +786,59 @@
                 }
             },
             {
+                "name": "tonto_translate",
+                "displayName": "Export to a language of logic",
+                "toolReferenceName": "tontoTranslate",
+                "canBeReferencedInPrompt": true,
+                "userDescription": "Export to a language of logic",
+                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that computes what follows from the facts and lists what they violate. Returns one file per ontology, with the axioms that tonto.json lists for it, or per .state file, whose facts it then has. Whatever has no translation is reported. With paths, write puts each file beside its ontology file or state, and outDir puts them in one workspace directory. To evaluate a state, tonto_evaluate needs no other tool. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": {
+                            "type": "string",
+                            "description": "One of datalog."
+                        },
+                        "source": {
+                            "type": "string",
+                            "description": "The model or the state as text."
+                        },
+                        "paths": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Saved .tonto or .state files, relative to the workspace, instead of source."
+                        },
+                        "axioms": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Saved .axioms files, instead of the listed ones."
+                        },
+                        "queries": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Expressions that the file answers too, e.g. Customer.instances."
+                        },
+                        "write": {
+                            "type": "boolean",
+                            "description": "Write beside each ontology file or state. Needs paths."
+                        },
+                        "outDir": {
+                            "type": "string",
+                            "description": "A workspace directory to write into instead. Needs paths."
+                        }
+                    },
+                    "required": [
+                        "format"
+                    ]
+                }
+            },
+            {
                 "name": "tonto_fetch",
                 "displayName": "Retrieve the imported ontologies",
                 "toolReferenceName": "tontoFetch",
@@ -858,6 +916,10 @@
                     "when": "workspaceFolderCount > 0"
                 },
                 {
+                    "command": "tonto.exportDatalog",
+                    "when": "workspaceFolderCount > 0"
+                },
+                {
                     "command": "tonto.selectAxioms",
                     "when": "editorLangId == tonto-state || editorLangId == tonto-axioms"
                 },
@@ -896,6 +958,11 @@
                     "command": "tonto.exportOwlSnapshot",
                     "when": "editorLangId == tonto && resourceScheme == file",
                     "group": "navigation@13"
+                },
+                {
+                    "command": "tonto.exportDatalog",
+                    "when": "(editorLangId == tonto || editorLangId == tonto-state) && resourceScheme == file",
+                    "group": "navigation@14"
                 }
             ]
         },

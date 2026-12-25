@@ -19,6 +19,8 @@ import { Names, type NamedPlace } from './names.js';
 import { Notices, type Notify } from './notices.js';
 import { Partitions } from './partitions.js';
 import { navigation, Schema, type Founding, type Slot } from './schema.js';
+import type { Place } from './resolve.js';
+import { TheoryBuilder, type Evaluated, type Theory } from './theory.js';
 import { parseInput, parseQuery } from './parse.js';
 import { attempt, emptyInput, fail, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type StateDiagnostic } from './syntax.js';
 
@@ -40,6 +42,8 @@ export interface StateRequest {
 }
 
 export type AxiomRequest = Omit<StateRequest, 'state' | 'queries'>;
+/** Queries of an export without a state are about whatever facts it is run with. */
+export type TranslationRequest = StateRequest | Omit<StateRequest, 'state'>;
 
 export interface HistoryRequest extends Omit<StateRequest, 'state'> {
     history: SimulationHistory;
@@ -153,7 +157,7 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
     return result;
 }
 
-class Evaluator {
+class Evaluator implements Evaluated {
     // Classifiers, attributes and both orientations of a relation share
     // one dependency stack, so a mixed cycle keeps every intervening read.
     private readonly active = new Map<Definition | Slot, string>();
@@ -453,6 +457,16 @@ class Evaluator {
         return getDirectGeneralizations(this.schema.classes.get(classifier)!).every(p => this.possibleReceiver(type, this.schema.vocabulary.key(p)));
     }
 
+    /** The definitions that a step to types or instances depends on. */
+    private reachable({ alternatives }: Values, step: string): [string, Definition][] {
+        // The types of an unrelated individual cannot depend on the
+        // role being computed. Use static alternatives even on empty paths.
+        const { classes, definitions } = this.schema;
+        return [...definitions].filter(([type]) => alternatives.some(({ types }) => step === 'types'
+            ? [...types].every(t => !cannotShareInstances(classes.get(t)!, classes.get(type)!))
+            : types.size && [...types].every(t => this.possibleReceiver(type, t))));
+    }
+
     private navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values {
         if (subject.kind !== 'entity') {
             subject = this.schema.withOwners(subject);
@@ -486,13 +500,7 @@ class Evaluator {
         const receivers = [...subject.items];
         if (navigation.includes(name)) this.observer?.resolved?.(at, name, []);
         if (name === 'types') {
-            // The types of an unrelated individual cannot depend on the
-            // role being computed. Use static alternatives even on empty paths.
-            for (const [type, def] of this.schema.definitions) {
-                const target = this.schema.classes.get(type)!;
-                if (subject.alternatives.some(r => [...r.types].every(t =>
-                    !cannotShareInstances(this.schema.classes.get(t)!, target)))) this.compute(def, type);
-            }
+            for (const [type, def] of this.reachable(subject, name)) this.compute(def, type);
             return { ...values('entity', receivers.flatMap(x => [...this.population.types.get(x)!]), [{ types: new Set(), bases: new Set() }]),
                 instances: subject.named ? undefined : subject.alternatives, lack: subject.lack };
         }
@@ -504,11 +512,7 @@ class Evaluator {
                 // receivers. A defined type that can be selected still
                 // contributes a dependency, including in an empty state.
                 if (this.active.size && !this.schema.classes.has(subject.path ?? '')) {
-                    for (const [type, def] of this.schema.definitions) {
-                        if (subject.alternatives.some(r => r.types.size && [...r.types].every(t => this.possibleReceiver(type, t)))) {
-                            this.compute(def, type);
-                        }
-                    }
+                    for (const [type, def] of this.reachable(subject, name)) this.compute(def, type);
                 }
                 return { ...values('entity', receivers.flatMap(x => this.instances(x)), bases.map(b => this.schema.receiver(b))), extension: true, lack };
             }
@@ -613,6 +617,9 @@ class Evaluator {
         this.schema.entity(at, name, 'navigation-end-unresolved');
         const current = this.population.types.get(name)!;
         const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
+        // A query or an expectation that is read before any definition is evaluated can ask about members of a type that only a definition gives.
+        if (this.staticOnly && /^(query|state)/.test(at.source)) receiver.former = new Set([...current, ...this.reachable({ ...values('entity', []), alternatives: [receiver] }, 'types')
+            .flatMap(([type]) => [...this.schema.lineage.get(type)!])]);
         return { ...values('entity', [name], [receiver], true), path: name, named: true };
     }
 
@@ -854,6 +861,22 @@ class Evaluator {
         return issues;
     }
 
+    place(context: Context): Place {
+        return { scope: this.scope(context), facts: this.present(context) };
+    }
+
+    typical(type: string, path: string, candidate = false): Values {
+        return candidate ? this.self(type, undefined, path, true) : this.participant(type, undefined, path);
+    }
+
+    possible(type: string, classifier: string): boolean {
+        return this.possibleReceiver(type, classifier);
+    }
+
+    selectable(subject: Values, step: string): string[] {
+        return this.reachable(subject, step).map(([type]) => type);
+    }
+
     /** The two sides of an equation that fails. */
     private compared(body: Expression, context: Context, report: Report): string {
         if (body.op !== '=') return '';
@@ -1043,6 +1066,20 @@ export function checkAxioms(request: AxiomRequest): Promise<StateResult> {
     return evaluateInput(request, true);
 }
 
+/**
+ * The axioms in first-order logic, for a translation, with the facts of a
+ * state if there is one. Axioms with an error have no meaning to translate.
+ */
+export async function resolveAxioms(request: TranslationRequest, linked?: Vocabulary): Promise<{ found: StateResult; theory?: Theory }> {
+    const { found, theory } = await evaluateOnce(request, true, {}, linked);
+    try {
+        return { found, theory: found.diagnostics.length ? undefined : theory?.() };
+    } catch (error) {
+        if (!(error instanceof StateError)) throw error;
+        return { found: { ...found, diagnostics: [error.diagnostic] } };
+    }
+}
+
 /** Reuse the server's linked structural documents under its workspace lock. */
 export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string,
     { evaluate = false, queries, names, unsaved }: { evaluate?: boolean; queries?: readonly string[]; names?: NamedPlace[]; unsaved?: Unsaved } = {}): Promise<StateResult> {
@@ -1086,7 +1123,7 @@ function tested(read: StateResult, { source, line, column }: Location, found: St
 }
 
 /** The title of a state that has expectations is where a violation of it is reported. */
-interface Evaluation { found: StateResult; model?: Vocabulary; stopped?: boolean; title?: Location }
+interface Evaluation { found: StateResult; model?: Vocabulary; stopped?: boolean; title?: Location; theory?: () => Theory }
 
 /**
  * The errors of each document from its beginning to its end. They are found in
@@ -1133,7 +1170,7 @@ function* unreadImports({ aliases, qualifiers }: Vocabulary): Generator<[Locatio
     }
 }
 
-async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, names?: NamedPlace[]): Promise<Evaluation> {
+async function evaluateOnce(request: AxiomRequest | TranslationRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, names?: NamedPlace[]): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
     let instant: number | undefined;
     const files = new Map<string, string>(), brought = new Set<string>();
@@ -1238,7 +1275,12 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
                 // The names of what the state expects are known even so.
                 if (names && !staticOnly) evaluator.test(() => {});
                 collect();
-                return { found: finish(violated), model, title };
+                const documents = new Map([...files].map(([label, file]) => [label, { file, imported: brought.has(label) }]));
+                return { found: finish(violated), model, title, theory: () => new TheoryBuilder(schema, population, evaluator, plans).build(documents,
+                    ('queries' in request ? request.queries ?? [] : []).map((text, i) => {
+                        const expr = parseQuery(text, i, qualifications), result = evaluator.run(expr, {}, () => {});
+                        return { text, expr, kind: typeof result === 'boolean' ? 'boolean' : result.kind };
+                    })) };
             }
         }
         instant = undefined;

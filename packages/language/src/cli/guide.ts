@@ -589,6 +589,10 @@ satisfy the axioms says which one it breaks, \`expect violation of soldSomething
 or gives the code of a rule, \`expect violation of "multiplicity-violated"\`. That
 violation is then no error, and any other still is.
 
+\`tonto datalog sales.tonto\` writes an ontology with its axioms as a program for
+the Datalog engine Soufflé, and \`tonto datalog monday.state\` one with the facts
+of a state. For MCP it is \`tonto_translate\`.
+
 ## Further modeling cautions
 
 A role is founded on a relationship that may cease to exist: an \`Employee\`,
