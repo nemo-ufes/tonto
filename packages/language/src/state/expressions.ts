@@ -31,6 +31,8 @@ export interface Lack {
     contingent?: boolean;
     /** Gives the optional step a value in every state. */
     remedy?: Remedy;
+    /** What to write instead, where a test with "some" would vouch for nothing. */
+    advice?: string;
 }
 
 export interface Values {
@@ -170,8 +172,8 @@ function requireCompatible(at: Location, operation: string, left: Receiver[], ri
 function requirePresent(at: Location, operand: string, value: Values, report: Report, index?: number): void {
     if (value.lack && !(report.settled && value.items.size)) {
         report(at, 'operand-may-be-absent', `${operand} may be absent, because ${value.lack.reason}. ` +
-            'Test it with "some … and" or "some … implies", or give a default with "(… else …)".', value.lack,
-            together(index === undefined ? undefined : presence(at, index), value.lack.contingent ? undefined : value.lack.remedy));
+            (value.lack.advice ?? 'Test it with "some … and" or "some … implies", or give a default with "(… else …)".'), value.lack,
+            together(index === undefined || value.lack.advice ? undefined : presence(at, index), value.lack.contingent ? undefined : value.lack.remedy));
     }
 }
 
@@ -795,6 +797,8 @@ function arithmetic(at: Location, op: string, left: Values, right: Values, prese
     const mayDivideByZero = op === '/' && !right.nonzero && !(right.constant && b && b !== '0') && !(right.path && present.has(right.path + ':nonzero'));
     // Report a step that may be absent before a divisor that may be zero.
     const lack = [left.lack, right.lack].find(l => l && !l.contingent) ?? left.lack ?? right.lack ??
-        (mayDivideByZero ? { reason: 'the divisor may be zero', contingent: true } : undefined);
+        (mayDivideByZero ? { reason: 'the divisor may be zero', contingent: true,
+            // Only a divisor that is a path can be tested beforehand.
+            advice: (right.path ? 'Test the divisor first, as in "units != 0 implies …", or give' : 'Give') + ' a default, as in "((total / units) else 0)".' } : undefined);
     return { ...values('number', answer === undefined ? [] : [answer], [], true), lack, constant: left.constant && right.constant };
 }

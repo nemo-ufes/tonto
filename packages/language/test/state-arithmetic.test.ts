@@ -69,6 +69,20 @@ test.each([
     expect(result.diagnostics[0]?.code).toBe(code);
 });
 
+test.each([
+    ['subtotal / units > 3', 'Test the divisor first, as in "units != 0 implies …", or give a default, as in "((total / units) else 0)".', 'units != 0 implies subtotal / units > 3'],
+    ['subtotal / (units - 1) > 3', 'Give a default, as in "((total / units) else 0)".', '((subtotal / (units - 1)) else 0) > 3'],
+    ['let q = subtotal / units | some q implies q > 3', 'Test the divisor first, as in "units != 0 implies …", or give a default, as in "((total / units) else 0)".',
+        'let q = ((subtotal / units) else 0) | q > 3']
+])('what to write for a divisor that may be zero: %s', async (body, advice, instead) => {
+    const check = (text: string) => run([], 'context Order { invariant: ' + text + ' }');
+    const [found] = (await check(body)).diagnostics;
+    expect(found).toMatchObject({ code: 'operand-may-be-absent', message: expect.stringContaining('because the divisor may be zero. ' + advice) });
+    // A test with "some" would leave the error.
+    expect(found.repairs).toBeUndefined();
+    expect((await check(instead)).diagnostics.filter(d => d.code !== 'invariant-violated')).toEqual([]);
+});
+
 describe('an equation with a divisor that may be zero (relational-extension §8.4.3)', () => {
     const shop = ontology + '\nrole Bulk specializes Order';
     const average = 'context Order { total = subtotal / units }';

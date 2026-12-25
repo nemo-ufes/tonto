@@ -112,7 +112,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: products, axioms: 'axioms prices of shop\ninvariant affordable: all p in Product.instances | p.price < "100"' }],
 ['invalid-temporal-literal', VALUES, 'A date, a time or a datetime is written as in ISO 8601, and has to exist.',
  { ontology: 'ontology clinic\nkind Patient { admittedOn: date }', axioms: 'axioms admissions of clinic\ncontext Patient {\n    invariant recent: admittedOn > date "2025-02-30"\n}' }],
-['operand-may-be-absent', VALUES, 'The value can be missing, and then the comparison is false without anyone having said what should hold. State it, as in "some weight implies weight < 30", or give a default with "else". The same holds for a divisor that can be zero. In a query this is a warning.',
+['operand-may-be-absent', VALUES, 'The value can be missing, and then the comparison is false without anyone having said what should hold. State it, as in "some weight implies weight < 30", or give a default with "else". A divisor that can be zero is tested with "units != 0 implies …". In a query this is a warning.',
  { ontology: products, axioms: 'axioms shipping of shop\ncontext Product {\n    invariant light: weight < 30\n}' }],
 ['operand-may-be-multivalued', VALUES, 'An order can have several products, so "products.price" can be several numbers, and "<" compares two. Say which are meant, as in "all p in products | p.price < 1000".',
  { ontology: products, axioms: 'axioms shipping of shop\ncontext Order {\n    invariant small: products.price < 1000\n}' }],
