@@ -35,7 +35,7 @@ a history](examples/fleet/README.md#when-does-a-bicycle-style-exist).
 | What changes in a history? | [Temporal interpretation](temporal-integration.md#4-temporal-interpretation) |
 | How can an ontology limit the available types? | [Closing a higher-order extension](#36-closing-a-higher-order-extension) |
 | How do I assert a link, a classification or an exact set? | [Facts](#4-facts) |
-| Which declarations and facts can I combine? | [Provisional grammar](#43-provisional-grammar) |
+| Which declarations and facts can I combine? | [Grammar](#43-grammar) |
 | What can a checker infer or reject? | [Evaluation](#5-evaluating-a-state) · [Acceptance cases](#6-acceptance-cases) |
 | What remains undecided? | [Deferred questions](#7-deferred-questions) |
 
@@ -225,7 +225,7 @@ subkind RoadBike (instanceOf BikeStyle) specializes Bicycle
 individual bike41 instanceOf RoadBike
 ```
 
-A declaration introduces one entity. Provisionally, an individual can
+A declaration introduces one entity. An individual can
 omit `instanceOf` or list one or more classifiers after it. For example,
 `individual Acme instanceOf Agent, LegalEntity` asserts both memberships.
 `individual Acme` with separate `Agent(Acme)` and `LegalEntity(Acme)`
@@ -242,7 +242,7 @@ axiom, replace a definition or change the list of specifics in an
 ontology's generalization set. Recheck affected
 constraints even when their declarations are in the ontology.
 
-**Provisional scope for state-local types.** A state may declare a
+**Scope of state-local types.** A state may declare a
 qualifying type, specify its specializations and memberships, and supply
 facts about it. Defer new attributes, associations, generalization sets
 and an `iff` definition of the new type. Definitions already in the
@@ -674,7 +674,7 @@ a document of axioms. For example,
 `Ana.loans = Bo.loans` can be evaluated as a query, or expected. It supplies no
 loans to either person, so it is no fact.
 
-**Provisional fact syntax.** Use named entities as participants and
+**Fact syntax.** Use named entities as participants and
 ground values as member values. These are references, literals, enumeration
 values and [values of a datatype](relational-extension.md#542-values-of-a-datatype),
 whose attributes are ground too. Where a relation ends in a datatype or an
@@ -712,7 +712,7 @@ L1.borrower = Ana
 L1.bike = bike17
 ```
 
-**Provisional member lookup.** Collect explicit classifications across
+**Member lookup.** Collect explicit classifications across
 the relevant contributions before resolving members. Include inherited
 and statically forced classifications (§3.7). A member spelling cannot
 select a sortal. Reject classifications that imply distinct ultimate
@@ -720,7 +720,9 @@ sortals. For example, if `Employee` specializes the kind `Person`,
 both classifications draw identity from Person. If `Employee` declares
 `employeeNumber`, then `Employee(Ana)` makes `Ana.employeeNumber`
 available even when Ana is declared as a Person. Being a Person alone
-does not establish that Ana is an Employee.
+does not establish that Ana is an Employee. Neither does a definition of
+`Employee` that holds for Ana, since its result comes later. Name
+the types that have the member in the error, and offer the classification.
 
 Apply the same rule to classifiers. A separate `BikeStyle(RoadBike)`
 makes `RoadBike.terrain` available just as the inline membership does.
@@ -775,7 +777,7 @@ An expression that tests a result must never supply the evidence for
 that result. The [rules for defined elements](relational-extension.md#29-assertions-about-defined-types-and-members)
 apply equally to assertions in the ontology, its imports and the state.
 
-### 4.3 Provisional grammar
+### 4.3 Grammar
 
 Use the [relational grammar](relational-extension.md#55-core-grammar)
 for names, literals, predicate names and set literals. The following
@@ -1076,7 +1078,7 @@ pairs unchanged.
   belong to a document of axioms. An ontology that could name them itself
   would need its own rules for publishing, importing and exporting them.
 - **Definitions and facts.** Defer a definition of a type introduced by a state
-  (§3.1) and expressions beyond the provisional ground facts in §4.
+  (§3.1) and expressions beyond the ground facts in §4.
   Arbitrary state-local constraints remain deferred independently of
   these questions.
 - **Situations.** A situation individual can be named and classified.

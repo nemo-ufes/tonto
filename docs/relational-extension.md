@@ -469,7 +469,7 @@ memberConstraint ::= "unique" name ("," name)* | "disjoint" name ("," name)+
 
 A `condition` is a formula with no `iff` of its own outside parentheses
 or a binding's body (§5.5). `individualDecl` and `fact` are those of the
-[instances extension](instances-extension.md#43-provisional-grammar).
+[instances extension](instances-extension.md#43-grammar).
 Section 5.5 gives the shared expression grammar.
 
 An equation defines an attribute, or an association through an end
@@ -1863,11 +1863,10 @@ computed total of `11`. Entities retain their identity. Two distinct
 height qualities with the same numeric value still count as two
 qualities (§2.7.4).
 
-**Provisional datatype semantics.** Pending the separate refinement of
-Tonto datatypes, interpret `number` as rational. Read finite decimals
+**Exact numbers.** Interpret `number` as rational. Read finite decimals
 exactly and perform arithmetic without intermediate rounding. For
 example, `(1 / 3) * 3 = 1` holds. Division by zero still yields the
-empty set. Use the same provisional rules for facts, definitions and
+empty set. Use the same rules for facts, definitions and
 queries, including same-type temporal comparisons (§5.4) and the
 set-valued reading of ordered attributes (§2.4).
 
@@ -3964,11 +3963,14 @@ since only the author knows which one was meant.
 For a `syntax-error`, offer the word or sign that the text can only have
 meant, such as `and` for `&&` or `invariant` for `invarient`. Where
 something is missing or left over, offer to insert or remove it. Offer
-none of these unless the statement can then be read.
+none of these unless the statement can then be read. An equation outside
+the context of its type is a frequent case, since a fact begins in the same
+way. For `Order.total = subtotal + shippingCost`, offer
+`context Order { total = subtotal + shippingCost }`.
 
 | Code | Severity | Condition | Detail and repair |
 |---|---|---|---|
-| `navigation-end-unresolved` | error | Unknown end or use of `self` or implicit navigation where no receiver is in scope | Receiver type and available ends. A near name is offered as `Change to "…"`. For a member of a type that a test establishes for `self`, offer the explicit `self.` form (§3.4). |
+| `navigation-end-unresolved` | error | Unknown end or use of `self` or implicit navigation where no receiver is in scope | Receiver type and available ends. A near name is offered as `Change to "…"`. For a member of a type that a test establishes for `self`, offer the explicit `self.` form (§3.4). For a fact, name the types that have the member and offer the missing classification, as in `Adult(Ana)`, `batchSafe: false`. If the entity is itself such a type, offer the equation in its context. |
 | `navigation-by-relation-name` | error | A relation's verb name used as a navigation step | Offer the appropriate named end if available. |
 | `member-navigated-from-classifier` | error | A member of a classifier's instances navigated from the classifier entity (`Person.employers`) | Offer `Person.instances.employers`. |
 | `path-head-hides-member` | warning | A namespace hides a member of the implicit `self` at a path head (§3.4) | Name both readings. Offer the explicit `self.` form. |
@@ -5269,7 +5271,7 @@ sections apply until these questions are resolved.
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Intended anti-pattern situations | How should an author record that a situation reported by an anti-pattern check is intended (§2.10.1)? |
-| Datatypes (provisional) | Revisit exact rational arithmetic (§5.1), rounding, temporal comparisons, ordered values and the notation of §5.4.2 in the separate datatype design. Say what a value is if its datatype has attributes and also specializes a built-in one or an enumeration. Decide how to represent results with no finite decimal expansion in RDF. |
+| Datatypes | Settle rounding and precision in the separate datatype design. Say what a value is if its datatype has attributes and also specializes a built-in one or an enumeration. Decide how to represent results with no finite decimal expansion in RDF. |
 | Sequences | What expressions could determine order as well as membership for an `ordered` attribute? |
 | Temporal arithmetic | How should durations, calendar units and elapsed time interact with temporal values? |
 | Repeated roles | If a person leaves a role and later resumes it, does a `const` end reset or retain its earlier values? Keep it fixed within each [continuous spell](temporal-integration.md#multiplicity-and-a-deadline). |

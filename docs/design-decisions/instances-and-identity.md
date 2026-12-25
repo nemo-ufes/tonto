@@ -77,7 +77,7 @@ from a union of redefinitions.
 
 ## INS-04 Limits on what a state may declare
 
-**Provisional**
+**Accepted**
 
 **Question.** Should a state become a second place to extend the
 ontology or impose arbitrary formulas?
@@ -94,8 +94,8 @@ supplying either person's loans. It is already useful as a query.
 
 **Consequence.** Keep queries independent of population evidence. For
 textual links use a named relation or end. Hosts may use declaration
-identity for unnamed associations. Revisit richer value forms with the
-datatype design.
+identity for unnamed associations. What such a constraint would test in one
+state can be [expected](relational-language.md#rel-48-a-state-can-say-what-it-expects) there.
 
 [Local declarations](../instances-extension.md#31-introducing-an-entity) · [Facts](../instances-extension.md#4-facts) · [Deferred forms](../instances-extension.md#7-deferred-questions)
 
@@ -175,7 +175,7 @@ definitions. This local inference does not prove general coverage.
 
 ## INS-08 Member lookup across contributions
 
-**Provisional**
+**Accepted**
 
 **Question.** Should `Ana.employeeNumber` resolve when Ana is declared
 as Person and a second document asserts Employee? Should spelling a
@@ -191,7 +191,9 @@ RoadBike no `terrain` property on the classifier itself. A separate
 `BikeStyle(RoadBike)` supplies the missing classification.
 
 **Consequence.** Do not let loading order, a member spelling or a later
-query result select a classification. Collapse repeated paths to the
+query result select a classification. If `Adult iff age >= 18` and Ana is 40,
+a state still says `Adult(Ana)` before it gives her a member that only adults
+have. The error names the types that have the member. Collapse repeated paths to the
 same declaration. Report unrelated members of the same name as
 ambiguous. A defined membership used for lookup still needs verification.
 

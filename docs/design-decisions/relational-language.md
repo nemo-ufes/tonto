@@ -184,7 +184,7 @@ are unchanged.
 
 ## REL-08 Arithmetic and ordered values
 
-**Provisional**
+**Accepted**
 
 **Question.** How much datatype policy must the first evaluator settle
 before the separate datatype design?
@@ -200,8 +200,9 @@ determine which comes first.
 
 **Consequence.** Division by zero yields the empty set. Defer equations
 defining ordered attributes, sequence syntax, temporal arithmetic and
-the RDF representation of nonterminating decimals. Revisit these
-choices with datatype refinement.
+the RDF representation of nonterminating decimals. They belong to the
+datatype design, and add to these rules without changing them. Until then no
+formula can use the order or the repetition of values.
 
 [Attribute equations](../relational-extension.md#24-defining-the-values-of-an-attribute) · [Datatype rules](../relational-extension.md#51-values-and-sets) · [Open questions](../relational-extension.md#13-open-questions)
 
@@ -1308,7 +1309,7 @@ individuals of a state without any axiom, as for the types of an ontology.
 
 ## REL-46 The values of a datatype carry its name
 
-**Provisional**
+**Accepted**
 
 **Question.** `datatype Address` declares a street and a city, and
 `datatype CPF` declares nothing. How does an axiom or a state write one of
@@ -1341,7 +1342,7 @@ no notation, because neither form gives both parts.
 
 ## REL-47 Which values count at the opposite end
 
-**Provisional**
+**Accepted**
 
 **Question.** In `relation Person (fans) [1..*] -- likes -- [*] Color`,
 every color needs a fan. In `relation Person (residents) [2..*] -- livesAt

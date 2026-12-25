@@ -103,7 +103,7 @@ are local to each topic and imply no chronology.
 | REL-05 | [Helpers have lexical scope](relational-language.md#rel-05-helpers-have-lexical-scope) | Accepted |
 | REL-06 | [A ground may leave the extension open](relational-language.md#rel-06-a-ground-may-leave-the-extension-open) | Accepted |
 | REL-07 | [Navigation returns sets even at multiplicity one](relational-language.md#rel-07-navigation-returns-sets-even-at-multiplicity-one) | Accepted |
-| REL-08 | [Arithmetic and ordered values](relational-language.md#rel-08-arithmetic-and-ordered-values) | Provisional |
+| REL-08 | [Arithmetic and ordered values](relational-language.md#rel-08-arithmetic-and-ordered-values) | Accepted |
 | REL-09 | [Compact bindings and repeated navigation](relational-language.md#rel-09-compact-bindings-and-repeated-navigation) | Accepted |
 | REL-10 | [Typing set expressions](relational-language.md#rel-10-typing-set-expressions) | Accepted |
 | REL-11 | [Positive membership tests in comprehensions](relational-language.md#rel-11-positive-membership-tests-in-comprehensions) | Accepted |
@@ -141,8 +141,8 @@ are local to each topic and imply no chronology.
 | REL-43 | [Axioms and states have formats of their own](relational-language.md#rel-43-axioms-and-states-have-formats-of-their-own) | Accepted |
 | REL-44 | [The ontology lists the axioms checked together](relational-language.md#rel-44-the-ontology-lists-the-axioms-checked-together) | Accepted |
 | REL-45 | [Parts never form a cycle](relational-language.md#rel-45-parts-never-form-a-cycle) | Accepted |
-| REL-46 | [The values of a datatype carry its name](relational-language.md#rel-46-the-values-of-a-datatype-carry-its-name) | Provisional |
-| REL-47 | [Which values count at the opposite end](relational-language.md#rel-47-which-values-count-at-the-opposite-end) | Provisional |
+| REL-46 | [The values of a datatype carry its name](relational-language.md#rel-46-the-values-of-a-datatype-carry-its-name) | Accepted |
+| REL-47 | [Which values count at the opposite end](relational-language.md#rel-47-which-values-count-at-the-opposite-end) | Accepted |
 | REL-48 | [A state can say what it expects](relational-language.md#rel-48-a-state-can-say-what-it-expects) | Accepted |
 | REL-49 | [An import brings the axioms along](relational-language.md#rel-49-an-import-brings-the-axioms-along) | Accepted |
 
@@ -153,11 +153,11 @@ are local to each topic and imply no chronology.
 | INS-01 | [A complete state needs no clock](instances-and-identity.md#ins-01-a-complete-state-needs-no-clock) | Accepted |
 | INS-02 | [Names distinguish entities within a state](instances-and-identity.md#ins-02-names-distinguish-entities-within-a-state) | Accepted |
 | INS-03 | [Facts supply evidence and exact sets add obligations](instances-and-identity.md#ins-03-facts-supply-evidence-and-exact-sets-add-obligations) | Accepted |
-| INS-04 | [Limits on what a state may declare](instances-and-identity.md#ins-04-limits-on-what-a-state-may-declare) | Provisional |
+| INS-04 | [Limits on what a state may declare](instances-and-identity.md#ins-04-limits-on-what-a-state-may-declare) | Accepted |
 | INS-05 | [Identity can be required before its source is known](instances-and-identity.md#ins-05-identity-can-be-required-before-its-source-is-known) | Accepted |
 | INS-06 | [Evidence for joint classification](instances-and-identity.md#ins-06-evidence-for-joint-classification) | Accepted |
 | INS-07 | [Inference by elimination needs an exhaustive candidate set](instances-and-identity.md#ins-07-inference-by-elimination-needs-an-exhaustive-candidate-set) | Accepted |
-| INS-08 | [Member lookup across contributions](instances-and-identity.md#ins-08-member-lookup-across-contributions) | Provisional |
+| INS-08 | [Member lookup across contributions](instances-and-identity.md#ins-08-member-lookup-across-contributions) | Accepted |
 
 ### Multi-level modeling
 
