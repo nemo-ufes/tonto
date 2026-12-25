@@ -245,6 +245,8 @@ export interface Examples {
     readonly satisfied: readonly Sought[];
     /** One that it alone excludes, for each of the things that an invariant says. */
     readonly broken?: readonly Sought[];
+    /** The types that it is about. */
+    readonly needs: readonly string[];
 }
 
 /** An example of each statement. The theory has to have what they want among its queries. */
@@ -253,7 +255,7 @@ export function examplesOf(theory: Theory, statements: readonly Statement[]): Ex
     return statements.map(statement => {
         const { at, name, kind, isNamed, title, wanted, gives } = statement, axioms = said.get(placeOf(at)) ?? [], rest = without(theory, axioms);
         return {
-            statement,
+            statement, needs: gives ? [gives.type] : [...new Set(axioms.flatMap(axiom => neededBy(idleOf(axiom))))],
             satisfied: wanted.flatMap(({ formula, isNeeded }) => {
                 const claim = asked.get(formula), example = { title: kind === 'invariant' ? `${title}Holds` : `${title}Example`, gives };
                 return claim ? [{ claim: { ...claim, example }, problem: () => about(theory, claim.axiom, true), isNeeded }] : [];

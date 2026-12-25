@@ -7,7 +7,8 @@ export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/st
 export type { SpareInvariantsRequest } from './lsp/spare-invariants.js';
 export type { StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
 export { axiomsIn, conjecturesIn, type Stated } from './standalone-check.js';
-export { emptyIn, exampleText, examplesIn, explainedConflict, explainedInvariant, renderExamples, renderProofs, someOf, tally } from './proof-report.js';
+export { renderExamples, viewOf, type ExampleView } from './example-report.js';
+export { emptyIn, explainedConflict, explainedInvariant, renderProofs, someOf, tally } from './proof-report.js';
 export type { AxiomConflict, AxiomExamples, ShownExample, ImpossibleType, Place, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant } from './proofs.js';
 export { formatStandalone } from './state/format.js';
 export { readSelections, rootOf, selectionFor } from './state/selection.js';

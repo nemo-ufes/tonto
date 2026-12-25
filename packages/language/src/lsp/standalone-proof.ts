@@ -1,6 +1,7 @@
 import { URI } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
-import { examplesIn, exampleText, explained } from '../proof-report.js';
+import { viewOf, type ExampleView } from '../example-report.js';
+import { explained } from '../proof-report.js';
 import type { ProofMemory } from '../proof-memory.js';
 import { premisesOf, proofsOf, type Place, type Premises, type ProvedOntology } from '../proofs.js';
 import { findVampire, nameOf, ProveError } from '../prove.js';
@@ -29,8 +30,10 @@ export interface StandaloneProofRequest {
 /** What a prover found, with each claim in words, or what keeps it from being asked. */
 export interface StandaloneProof {
     found?: ProvedOntology;
-    /** For each claim, what its verdict rests on. For each example of an axiom, what its state shows, or why there is none. */
+    /** For each claim, what its verdict rests on. */
     reasons?: string[];
+    /** What to show of the axiom that examples are wanted of. */
+    view?: ExampleView;
     /** Who found it, with its version. */
     prover?: string;
     /** The same as long as the axioms and the declarations say the same, whatever the conjectures are. */
@@ -59,8 +62,8 @@ export async function standaloneProof(shared: LangiumSharedServices, { source, u
         const isHere = (_: unknown, { file, line, column }: Place) => !isAxioms || file === own && (!at || at.line === line && at.column === column), display = (file: string) => pathOf(file).split(/[\\/]/).at(-1)!;
         const [prover, found] = await Promise.all([isRecall ? memory.prover : nameOf(program), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, types: !at, ...!at && { invariants: (place: Place) => isHere(undefined, place) } }, { program, seconds, memory, isRecall, signal, exclusive })]);
         if (!isRecall) memory.prover = prover;
-        return { found, prover, basis, reads, reasons: examples ? found.examples?.flatMap(one => examplesIn(one).map(({ what, shown }) => exampleText(what, shown, display, seconds, one.file)))
-            : found.claims.map(claim => explained(claim, found.conflicts, display, seconds)) };
+        const [example] = found.examples ?? [];
+        return { found, prover, basis, reads, ...example && { view: viewOf(example, found.conflicts, { display, seconds }) }, reasons: found.claims.map(claim => explained(claim, found.conflicts, display, seconds)) };
     } catch (error) {
         if (error instanceof StateError) return problem(error.diagnostic);
         if (error instanceof ProveError) return { problem: { message: error.message, isProverMissing: error.isMissing } };

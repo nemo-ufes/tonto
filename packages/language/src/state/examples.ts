@@ -18,6 +18,8 @@ export interface Statement {
     readonly kind: 'invariant' | 'definition';
     /** Whether a state can expect a violation of it by its name. */
     readonly isNamed: boolean;
+    /** The type in whose context it is written. */
+    readonly owner?: string;
     /** How to call its examples. */
     readonly title: string;
     /** The most telling first, and one that asks for nothing last. */
@@ -158,15 +160,15 @@ class Statements {
         const { schema } = this, found: Statement[] = [];
         for (const def of schema.invariants) {
             const { at, owner, name, unnamed } = def;
-            found.push({ at, kind: 'invariant', isNamed: !unnamed, wanted: this.ofInvariant(def), title: this.title(unnamed ? `line ${at.line}` : name, owner),
+            found.push({ at, owner, kind: 'invariant', isNamed: !unnamed, wanted: this.ofInvariant(def), title: this.title(unnamed ? `line ${at.line}` : name, owner),
                 name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}` });
         }
         for (const { source: { at, owner, form, members }, slots } of schema.constraints) {
             const name = `${form} ${members.map(m => m.text).join(', ')}`;
-            found.push({ at, kind: 'invariant', isNamed: false, wanted: this.ofConstraint(owner, form, slots), title: this.title(name, owner), name });
+            found.push({ at, owner, kind: 'invariant', isNamed: false, wanted: this.ofConstraint(owner, form, slots), title: this.title(name, owner), name });
         }
         const definition = (def: Definition, name: string, wanted: Wanted[], gives?: Statement['gives']) =>
-            found.push({ at: def.at, kind: 'definition', isNamed: false, wanted: this.tidy(wanted), title: this.title(name), name, gives });
+            found.push({ at: def.at, owner: def.owner, kind: 'definition', isNamed: false, wanted: this.tidy(wanted), title: this.title(name), name, gives });
         for (const [type, def] of schema.definitions) if (!schema.historical.has(def)) definition(def, type, this.ofType(type), { type });
         for (const slot of schema.slots) if (slot.equation) definition(slot.equation, nameOf(schema, slot), this.ofMember(slot, slot.equation.body), { type: slot.owner, member: slot.name });
         for (const slot of schema.relations) if (slot.predicate) {

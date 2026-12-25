@@ -1,15 +1,27 @@
 import type { LangiumSharedServices } from 'langium/lsp';
-import type { Examine, Shown } from './prove.js';
-import { evaluateStandaloneState, type StandaloneFinding } from './standalone-check.js';
+import { changeOf, Changes, spareIn, type Mentioned } from './contrast.js';
+import type { Compare, Examine, Shown } from './prove.js';
+import { evaluateStandaloneState, statementAt, type StandaloneFinding } from './standalone-check.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import type { Unsaved } from './state/imports.js';
 import { formatStandalone } from './state/format.js';
+import { Draft, type Fact } from './state/draft.js';
+import type { Kind } from './state/expressions.js';
+import { tokenize } from './state/parse.js';
 import type { Claim, Search } from './state/questions.js';
 import { Situation, type Part } from './state/situation.js';
+import type { Location } from './state/syntax.js';
+import { isTemporal, readTemporal } from './state/temporal.js';
 import type { Theory } from './state/theory.js';
 
 /** How long to look for a smaller example, in milliseconds. */
 const PATIENCE = 400;
+
+/** How long to look for the smallest change that breaks an invariant, and then for what has no part in it. */
+const [SEARCHING, SORTING] = [3000, 1000];
+
+/** Above the individuals of an example that an invariant does not concern. */
+export const REST = '// The rest is only here because the ontology or other axioms require it.';
 
 /** For how many individuals an example says what a definition gives them. */
 const FEW = 3;
@@ -48,6 +60,49 @@ export class Examination {
         const title = claim.example?.title ?? this.titleOf(claim), text = plain.replace(/^state \S+ of \S+/, `state ${title} of ${this.theory.name}`);
         return await this.shows(text, title, claim) ? this.presented(text, title, claim) : undefined;
     };
+
+    /** What an author wrote where a statement begins. */
+    textOf({ source, line, column }: Location): string {
+        const file = this.theory.documents.get(source)?.file ?? source;
+        return statementAt(this.axioms.find(document => document.source === file)?.text ?? '', { line, column });
+    }
+
+    /** The names and the values in a statement, and then the values in the other axioms, which it can depend on. */
+    private mentionedIn(at: Location): Mentioned {
+        const own = tokenize('', this.textOf(at)), all = [...own, ...this.axioms.flatMap(({ text }) => tokenize('', text))], values = new Map<Kind, string[]>();
+        const add = (kind: Kind, value: string) => { if (!values.get(kind)?.includes(value)) values.set(kind, [...values.get(kind) ?? [], value]); };
+        for (const [i, { text }] of all.entries()) {
+            const type = all[i - 1]?.text ?? '';
+            if (/^\d/.test(text)) add('number', text);
+            else if (text.startsWith('"')) {
+                const value = isTemporal(type) ? readTemporal(type, text.slice(1, -1)) : text;
+                if (value) add(isTemporal(type) ? type : 'string', value);
+            }
+        }
+        return { names: own.map(token => token.text).filter(text => /^[\p{L}_]/u.test(text)), values };
+    }
+
+    /**
+     * Two states of which one breaks an invariant, and that differ in as little as possible. The lock of the
+     * workspace is taken for each evaluation, so that whoever writes meanwhile does not wait.
+     */
+    comparing(exclusive: <T>(work: () => Promise<T>) => Promise<T>, signal?: AbortSignal): Compare {
+        return async ({ statement, satisfied, broken }, holds, fails) => {
+            const wanted = holds.claim ?? [...satisfied].reverse().find(one => one.isNeeded)?.claim ?? satisfied.at(-1)?.claim, claim = fails.claim ?? broken?.[0]?.claim;
+            if (!wanted || !claim) return undefined;
+            const within = (milliseconds: number) => { const until = performance.now() + milliseconds; return () => performance.now() > until || !!signal?.aborted; };
+            const [title, other] = [wanted, claim].map(one => one.example!.title), [allowed, forbidden] = [holds, fails].map(({ plain }) => plain === undefined ? undefined : Draft.read(plain));
+            const trial = { allows: (draft: Draft) => exclusive(() => this.shows(draft.write(), title, wanted)), forbids: (draft: Draft) => exclusive(() => this.shows(draft.write(), other, claim)) };
+            const mentioned = this.mentionedIn(statement.at), pair = holds.verdict === 'none' ? undefined : await new Changes(this.theory.schema, mentioned, trial, within(SEARCHING)).least({ allowed, forbidden });
+            const wrong = pair?.forbidden ?? forbidden;
+            if (!wrong) return undefined;
+            const differences = pair?.allowed.differences(pair.forbidden) ?? [], changed = new Set(differences.flatMap(one => 'fact' in one ? one.fact.flatMap(fact => fact ? [fact.owner, `${fact.owner}.${fact.name}`] : []) : 'individual' in one ? one.individual.flatMap(member => member?.name ?? []) : []));
+            const breaks = (draft: Draft) => exclusive(async () => (await this.evaluate(draft.write(), other)).findings.some(d => this.isAbout(claim, d))), spare = await spareIn(wrong, changed, new Set(mentioned.names), breaks, within(SORTING));
+            const write = (draft: Draft, name: string) => draft.arranged(spare.individuals, (fact: Fact) => spare.facts.has(`${fact.owner}.${fact.name}`), REST).write({ header: `state ${name} of ${this.theory.name} {` });
+            const present = (draft: Draft, name: string, about: Claim) => exclusive(() => this.presented(write(draft, name), name, about));
+            return { ...pair && { satisfied: await present(pair.allowed, title, wanted), change: changeOf(pair) }, broken: await present(wrong, other, claim) };
+        };
+    }
 
     /** A state that says what it is an example of, so that every later check tests it. */
     private async presented(plain: string, title: string, claim: Claim): Promise<Shown> {

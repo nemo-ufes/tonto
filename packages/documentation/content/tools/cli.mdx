@@ -56,10 +56,10 @@ cat draft.tonto | tonto check - --json --workspace=.
 
 | Command | What it does |
 | --- | --- |
-| `tonto examples <ontology.tonto>` | For each invariant, a state that satisfies it and one that breaks it and nothing else. For each definition, a state with an instance or a value of it. Needs [Vampire](https://vprover.github.io/). Exit status 0 only if every state was found. See [See what an axiom says](/language/axioms-and-states/#see-what-an-axiom-says). |
+| `tonto examples <ontology.tonto>` | For each invariant, a state that the axioms allow and the smallest change to it that the invariant forbids. For each definition, a state with an instance or a value of it. Needs [Vampire](https://vprover.github.io/). Exit status 0 only if every state was found. See [See what an axiom says](/language/axioms-and-states/#see-what-an-axiom-says). |
 | `--axiom=<name>` | Show only this invariant, or what this definition is of. Repeat it for more. |
 | `--where=<formula>` | Find a state in which this is true instead. Repeat it for more. |
-| `--write` | Save each state as a `.state` file beside the axioms. A file that is already there is left as it is. |
+| `--write` | Save each state as a `.state` file beside the axioms, the forbidden ones too. A file that is already there is left as it is. |
 | `--time=<seconds>` | How long to look for each. 10 if absent. |
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
 | `--json` | The states as JSON, and why one was not found. |

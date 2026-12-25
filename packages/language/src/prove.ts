@@ -83,10 +83,24 @@ export interface Found {
     /** What excludes one. */
     readonly uses: readonly Cause[];
     readonly doubt?: Doubt;
+    /** What it is an example of, and its text without what it says of that. */
+    readonly claim?: Claim;
+    readonly plain?: string;
 }
 
 /** The examples of an axiom. No state breaks a definition. */
-export interface Exemplified { readonly statement: Statement; readonly satisfied: Found; readonly broken?: Found }
+export interface Exemplified {
+    readonly statement: Statement;
+    readonly satisfied: Found;
+    readonly broken?: Found;
+    /** The only thing in which the two states differ, in words. */
+    readonly change?: string;
+    /** The type of which there can be no instance, if that is why there is no example. */
+    readonly missing?: string;
+}
+
+/** Two examples of an invariant that differ in as little as possible, or one of them with what matters first. */
+export type Compare = (asked: Examples, satisfied: Found, broken: Found) => Promise<{ readonly satisfied?: Shown; readonly broken?: Shown; readonly change?: string } | undefined>;
 
 export interface Answers {
     /** Whether the axioms contradict each other, in which case everything follows from them and no claim is examined. */
@@ -243,14 +257,14 @@ class Prover {
             if (isBare) continue;
             if (plain !== undefined && claim) {
                 const found = await this.options.reexamine?.(plain, claim);
-                if (found) return { op: 'model', ...found };
+                if (found) return { op: 'model', plain, ...found };
             } else if (key === asked.key) return { op: 'model' };
             else if (output !== undefined) {
                 // The search that found it was one for other axioms.
                 const found = await this.examine(output, { ...problem.searches[0], isExact: false }, claim);
                 if (found.doubt) continue;
                 found.shown?.forEach(type => this.shown.add(type));
-                return { op: 'model', state: found.state, message: found.message };
+                return { op: 'model', state: found.state, message: found.message, plain: found.plain };
             }
         }
         const silence = memory!.silenceOf(asked, 'ask');
@@ -545,8 +559,8 @@ class Prover {
         for (const { claim, problem, isNeeded } of all) {
             const asked = await this.written(problem), found = await this.ask(asked, claim, isNeeded ? this.seconds : Math.min(this.seconds, 3));
             if (found.op === 'model') {
-                const { state, message } = found;
-                if (state !== undefined) return { verdict: 'found', state, message, uses: [] };
+                const { state, message, plain } = found;
+                if (state !== undefined) return { verdict: 'found', state, message, plain, claim, uses: [] };
                 unwritten ??= { verdict: 'found', uses: [] };
             } else if (found.op === 'nothing') doubt ??= found.doubt;
             else {
@@ -658,6 +672,7 @@ export interface ProveOptions {
     readonly isConsistent: boolean;
     readonly examine: Examine;
     readonly reexamine?: Reexamine;
+    readonly compare?: Compare;
     /** What the prover said before. It is asked only what this does not answer. */
     readonly memory?: ProofMemory;
     /** Whether to ask only the memory, which needs no prover. */
@@ -690,9 +705,12 @@ export async function prove({ consistency, questions, types, isEveryType, invari
                 : found.op === 'model' ? { verdict: 'refuted', uses: [], ...found.state !== undefined && { state: found.state }, milliseconds } : { verdict: 'undecided', uses: [], doubt: found.doubt, seconds: found.seconds, milliseconds });
         }),
         ...isEveryType ? [prover.possible(types).then(found => { possible = found; })] : []
-    ]), exemplified = Promise.all(examples.map(async ({ statement, satisfied, broken }): Promise<Exemplified> => {
-        const [holds, fails] = await Promise.all([prover.example(satisfied), broken && prover.violation(broken)]);
-        return { statement, satisfied: holds, ...fails && { broken: fails } };
+    ]), exemplified = Promise.all(examples.map(async (asked): Promise<Exemplified> => {
+        const { statement, satisfied, broken } = asked, [holds, fails] = await Promise.all([prover.example(satisfied), broken && prover.violation(broken)]);
+        if (!fails) return { statement, satisfied: holds };
+        // One state can be enough to find the other one, of which the prover may not know.
+        const near = [holds, fails].some(found => found.verdict === 'none') && fails.plain === undefined ? undefined : await options.compare?.(asked, holds, fails), better = (found: Found, shown?: Shown): Found => shown ? { verdict: 'found', uses: [], ...shown } : found;
+        return { statement, satisfied: better(holds, near?.satisfied), broken: better(fails, near?.broken), ...near?.change !== undefined && { change: near.change } };
     })), shown = Promise.all(situations.map(async sought => ({ claim: sought.claim, found: await prover.example([sought]) })));
     await Promise.all([decided, exemplified, shown]);
     signal?.throwIfAborted();
@@ -721,6 +739,11 @@ export async function prove({ consistency, questions, types, isEveryType, invari
         if (missing) answers.set(question, { ...answers.get(question)!, missing });
         else unmet.push({ problem: question.idle!, uses, of: question });
     }
+    // An axiom about a type that can have no instance is not what is wrong, and a state that breaks it would only distract from that.
+    const explained = await Promise.all((await exemplified).map(async (one, i): Promise<Exemplified> => {
+        const missing = one.satisfied.verdict === 'none' ? await missingOf(examples[i].needs) : undefined;
+        return missing === undefined ? one : { statement: one.statement, satisfied: one.satisfied, missing };
+    }));
     const { implied, undecided } = await prover.implied(invariants ?? []), followed: Implied[] = [];
     // Whatever is said of an impossible type follows. What is wrong is that the type is impossible, and the conflict says so.
     for (const reason of implied) if (!reason.isIdle || !await missingOf(reason.one.needs)) followed.push(reason);
@@ -728,7 +751,7 @@ export async function prove({ consistency, questions, types, isEveryType, invari
     // A condition that contradicts itself is in conflict with nothing.
     const conflicts = (await prover.conflictsOf(empty, unmet)).filter(({ uses, types }) => uses.length || types.length);
     signal?.throwIfAborted();
-    return { consistency: !first || first.op === 'model' ? 'consistent' : 'undecided', conflicts, answers, examples: await exemplified, situations: await shown, ...possible && { types: possible },
+    return { consistency: !first || first.op === 'model' ? 'consistent' : 'undecided', conflicts, answers, examples: explained, situations: await shown, ...possible && { types: possible },
         ...invariants && { invariants: { undecided, redundant } },
         ...isRecall && { open: { questions: unasked, isRest: first?.op === 'nothing' && !!first.isUnasked || doubtful.some(one => one.isUnasked) || prover.unasked.size > 0 } } };
 }

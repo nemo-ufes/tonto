@@ -242,11 +242,11 @@ something worth saying, write it as a `conjecture`: every state still tests it.
     npx tonto examples sales.tonto               # what each axiom allows and forbids
     npx tonto examples sales.tonto --axiom=soldSomething --write
 
-This finds, also with Vampire, a state that satisfies each invariant and one that breaks it
-and nothing else, and a state with an instance or a value of each definition. Read them after
-writing or changing axioms: something impossible in a state that satisfies them all means that
-an axiom is missing, and something acceptable in one that breaks an invariant means that this is
-too strong. `--write` saves them beside the axioms as tests, and `--where=<formula>` asks for a state in
+This finds, also with Vampire, a state that the axioms allow and the smallest change to it that
+an invariant forbids, for each invariant, and a state with an instance or a value of each
+definition. Read them after writing or changing axioms: something impossible in a state that is
+allowed means that an axiom is missing, and a forbidden change that is acceptable means that the
+invariant is too strong. `--write` saves the states beside the axioms as tests, and `--where=<formula>` asks for a state in
 which a formula is true (docs/logic-exports.md, section 6).
 
 A type that the axioms leave without any possible instance is reported as
@@ -355,7 +355,7 @@ protocol at all.
 | `tonto_ast` | the parsed model as JSON, `///` documentation included |
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
 | `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
-| `tonto_examples` | for each axiom, a state that satisfies it and one that breaks only it, or a state in which a formula is true; needs Vampire |
+| `tonto_examples` | for each invariant, a state that the axioms allow and the smallest change that it forbids, or a state in which a formula is true; needs Vampire |
 | `tonto_prove` | whether each conjecture of an ontology, or a formula, holds in every state that the axioms admit; needs Vampire |
 | `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog, Alloy, TPTP |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |

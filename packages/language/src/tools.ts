@@ -11,7 +11,8 @@ import { conjecturesIn, standaloneFormat, unprovedText } from './standalone-chec
 import { writeBeside, writeInto } from './exports.js';
 import type { ExportedFile, WrittenFile } from './exports.js';
 import type { ExportAlignment } from './gufo.js';
-import { renderExamples, renderProofs } from './proof-report.js';
+import { renderExamples } from './example-report.js';
+import { renderProofs } from './proof-report.js';
 import { ProveError } from './prove.js';
 import { isTranslation, TRANSLATIONS } from './translations.js';
 
@@ -791,7 +792,7 @@ function examplesTool(): ToolDefinition {
         name: 'tonto_examples',
         title: 'Show axioms by examples',
         progress: 'Looking for states that show what the axioms say…',
-        description: host => 'Use after writing or changing axioms, to see whether they say what was meant. For each invariant, finds a state that satisfies it and one that breaks only it, '
+        description: host => 'Use after writing or changing axioms, to see if they say what was meant. For each invariant, finds a state that the axioms allow and the smallest change it forbids, '
             + 'and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. '
             + 'With where, finds a state in which a formula is true. Needs the theorem prover Vampire.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),

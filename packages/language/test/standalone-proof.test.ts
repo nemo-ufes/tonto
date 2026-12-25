@@ -94,9 +94,16 @@ describe.skipIf(process.platform === 'win32')('an editor', () => {
 
     test('asks for the examples of one axiom by its place, and is told why there is none', async () => {
         const { ask } = await editor({ 'hiring.tonto': hiring, 'beliefs.axioms': beliefs }, 'nothing of this');
-        const { found, reasons } = await ask('beliefs.axioms', { at: { line: 2, column: 1 }, examples: true });
+        const { found, view } = await ask('beliefs.axioms', { at: { line: 2, column: 1 }, examples: true });
         expect(found).toMatchObject({ claims: [], examples: [{ name: 'alike', kind: 'invariant', line: 2, satisfied: { verdict: 'undecided', doubt: 'time' }, broken: { verdict: 'undecided' } }] });
-        expect(reasons).toEqual(['Whether a state gives it something to say is undecided. None was found in 1 second. More time may settle it.', 'Whether a state breaks it alone is undecided. None was found in 1 second. More time may settle it.']);
+        expect(view).toEqual({ tests: [], text: `// invariant alike: all a: Employee, b: Employee | Person(a) and Person(b)
+
+// Whether the axioms allow a state that it says something of is undecided. None was found in 1 second.
+//     More time may settle it.
+
+// Whether it forbids anything that the other axioms allow is undecided. None was found in 1 second.
+//     More time may settle it.
+` });
         expect((await ask('beliefs.axioms', { at: { line: 3, column: 1 }, examples: true })).found!.examples).toEqual([]);
     });
 

@@ -102,10 +102,11 @@ turns it into a conjecture or removes it. An edit takes back only the answers th
 terminal `tonto prove` does the same, and agents have `tonto_prove`. The exports to Alloy and TPTP
 ask about each conjecture too.
 
-Vampire also shows what an axiom says. **Show examples** above an invariant opens a state that
-satisfies it and one that breaks it and nothing else. Above a definition it opens a state with an
-instance or a value of it. Read them to find out whether the axiom says what you meant, and save
-those that are worth keeping as tests. In a terminal `tonto examples` does the same, and agents
+Vampire also shows what an axiom says. **Show what it allows and forbids** above an
+invariant opens a state that the axioms allow, beside the same state with the smallest change that the
+invariant forbids. **Show an example** above a definition opens a state with an instance or a value of
+it. Read them to find out whether the axiom says what you meant. **Save as Tests**, at the top of
+that editor, saves the states beside the axioms, and every later check tests the axioms with them. In a terminal `tonto examples` does the same, and agents
 have `tonto_examples`.
 
 **Tonto: Export to Datalog...** writes the ontology with its axioms, or a state

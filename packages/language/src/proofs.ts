@@ -96,6 +96,14 @@ export interface AxiomExamples extends Place {
     satisfied: ShownExample;
     /** A state that breaks this invariant and no other axiom. */
     broken?: ShownExample;
+    /** The only thing in which that one differs from the one that satisfies it, in words. Without this, they were found apart from each other. */
+    change?: string;
+    /** The axiom as its author wrote it, with the type that it is written for. */
+    text: string;
+    owner?: string;
+    /** The type of which there can be no instance, if that is why there is no example, and the conflict that excludes it by its place in the list. */
+    missing?: string;
+    conflict?: number;
 }
 
 /** What a prover found of the conjectures of one ontology. */
@@ -186,7 +194,8 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         ...examples && { examples: examplesOf(theory, statements.filter(s => isOwn(s.at) && examples(s, placeOf(s.at))).sort(byPlace)) },
         ...isSituation && { situations: situationsOf(theory) }
     };
-    const found = await prove(plan, { ...options, isConsistent, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)), reexamine: (plain, claim) => exclusive(() => examination.again(plain, claim)) });
+    const found = await prove(plan, { ...options, isConsistent, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)), reexamine: (plain, claim) => exclusive(() => examination.again(plain, claim)), compare: examination.comparing(exclusive, options.signal) });
+    const conflictOf = (type: string | undefined) => found.conflicts.findIndex(({ types }) => types.some(({ claim, below }) => claim.name === type || below.includes(type ?? '')));
     return {
         ontology: theory.name, file: pathOf(root.uri.toString()), consistency: found.consistency,
         conflicts: found.conflicts.map(({ uses, types, claim, cures }) => ({
@@ -195,7 +204,7 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         })),
         claims: questions.flatMap(question => {
             const answer = found.answers.get(question);
-            const conflict = found.conflicts.findIndex(({ types, claim }) => claim === question || types.some(({ claim, below }) => claim.name === answer?.missing || below.includes(answer?.missing ?? '')));
+            const own = found.conflicts.findIndex(({ claim }) => claim === question), conflict = own < 0 ? conflictOf(answer?.missing) : own;
             return answer ? [{ name: question.name, ...placeOf(question.at), ...answer, uses: steps(answer.uses), ...conflict >= 0 && { conflict } }] : [];
         }),
         ...found.types && { undecidedTypes: found.types.undecided.map(({ claim }) => claim.name) },
@@ -203,7 +212,9 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
             redundant: found.invariants.redundant.map(({ claim, uses, ...how }) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses), ...how })),
             undecidedInvariants: found.invariants.undecided.map(claim => claim.name)
         },
-        ...examples && { examples: found.examples.map(({ statement: { name, kind, at }, satisfied, broken }) => ({ name, kind, ...placeOf(at), satisfied: shown(satisfied), ...broken && { broken: shown(broken) } })) },
+        ...examples && { examples: found.examples.map(({ statement: { name, kind, at, owner }, satisfied, broken, change, missing }) => ({
+            name, kind, ...placeOf(at), text: examination.textOf(at), ...owner !== undefined && { owner }, satisfied: shown(satisfied), ...broken && { broken: shown(broken) }, ...change !== undefined && { change }, ...missing !== undefined && { missing, conflict: conflictOf(missing) }
+        })) },
         ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) },
         ...found.open && { open: { claims: [...found.open.questions].map(([{ name, at }, earlier]) => ({ name, ...placeOf(at), ...earlier && { earlier } })), isRest: found.open.isRest } }
     };

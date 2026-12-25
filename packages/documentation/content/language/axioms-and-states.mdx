@@ -358,8 +358,8 @@ concerns has to be proved again.
 ### See what an axiom says
 
 An axiom without errors can still say something other than what you meant. Vampire can also
-show you. For each invariant, `tonto examples` finds a state that satisfies it and one that breaks
-it and nothing else:
+show you. For each invariant, `tonto examples` finds a state that the axioms allow, and the
+smallest change to it that the invariant forbids:
 
 ```sh
 tonto examples library.tonto --axiom=dueLater
@@ -367,54 +367,40 @@ tonto examples library.tonto --axiom=dueLater
 
 ```text
 lending.axioms:12:5  Loan.dueLater
-    This state satisfies it:
+    Allowed:
         state DueLaterHolds of library {
-            individual book1 instanceOf Book {
-                title = "A"
-                acquiredOn = date "2026-01-02"
-            }
-            individual borrower1 instanceOf Person
             individual loan1 instanceOf Loan {
-                borrower = borrower1
-                book = book1
                 lentOn = date "2026-01-02"
                 dueOn = date "2026-01-03"
+                borrower = borrower1
+                book = book1
             }
-            expect: some l: Loan | some l.lentOn and some l.dueOn
-        }
-    This state breaks it and nothing else. dueLater fails for loan1, where lentOn = date "2026-01-02" and dueOn = date "2026-01-02":
-        state DueLaterFails of library {
+            // The rest is only here because the ontology or other axioms require it.
             individual book1 instanceOf Book {
                 title = "A"
                 acquiredOn = date "2026-01-02"
             }
             individual borrower1 instanceOf Person
-            individual loan1 instanceOf Loan {
-                borrower = borrower1
-                book = book1
-                lentOn = date "2026-01-02"
-                dueOn = date "2026-01-02"
-            }
-            expect violation of dueLater
+            expect: some l: Loan | some l.lentOn and some l.dueOn
         }
+    Forbidden with loan1.lentOn = date "2026-01-03" instead of date "2026-01-02": dueLater fails for loan1, where lentOn = date "2026-01-03" and dueOn = date "2026-01-03".
 ```
 
-The second state is worth a thought. A book lent for a few hours is due on the day it was lent, and
+What is forbidden is worth a thought. A book lent for a few hours is due on the day it was lent, and
 this invariant forbids that. If the library lends books that way, write `lentOn <= dueOn`.
 
-- If a state that satisfies the axioms has something that should be impossible, an axiom is
-  missing.
-- If a state that breaks an invariant has something that should be allowed, the invariant is too
-  strong.
+- If a state that is allowed has something that should be impossible, an axiom is missing.
+- If a change that is forbidden should be allowed, the invariant is too strong.
 
 A definition such as that of `Borrower` gets one state, with someone who is a borrower and someone who
-is not. If no state breaks an invariant, it follows from the others, and the answer names
-them. If nothing can meet its condition, it says nothing.
+is not. An invariant that forbids nothing follows from the others, and the answer names
+them. If the axioms leave no possible instance of the type that an invariant is about, the answer is
+which axioms do so.
 
-Without `--axiom`, the command shows every axiom. With `--write`, it saves the states beside the axioms.
+Without `--axiom`, the command shows every axiom. With `--write`, it saves the states beside the axioms, the forbidden ones too.
 Each says what it expects, so every later check tests it. To find out whether something is possible,
 describe it: `--where='some b: Borrower | b.bookCount > 1'`. Agents use `tonto_examples`. In VS Code, click
-**Show examples** above an axiom.
+**Show what it allows and forbids** above an invariant, or **Show an example** above a definition.
 
 ### A type that nothing can be
 
@@ -474,7 +460,7 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 | The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
 | `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, and whether each conjecture follows |
-| `tonto examples`, `tonto_examples`, **Show examples**, with Vampire installed | The axioms, for every possible state | A state that satisfies each axiom, and one that breaks it and nothing else, for you to judge |
+| `tonto examples`, `tonto_examples`, **Show what it allows and forbids**, with Vampire installed | The axioms, for every possible state | A state that the axioms allow, and the smallest change that each invariant forbids, for you to judge |
 
 For axioms that come up often, such as uniqueness within a whole or periods that do
 not overlap, see the [patterns](/modeling/patterns/#axioms-definitions).

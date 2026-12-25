@@ -383,10 +383,10 @@ describe('the tonto extension in VS Code', () => {
         await become(['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample', '4 Prove']);
         // Neither do the others go while a statement is being written, nor when they move.
         await change(new vscode.Range(1, 0, 1, 0), '// What we believe\ninvariant half: Per');
-        await become(['0 Prove the rest', '2 Show examples', '3 Proved', '4 Refuted: show counterexample', '5 Prove']);
+        await become(['0 Prove the rest', '2 Show what it allows and forbids', '3 Proved', '4 Refuted: show counterexample', '5 Prove']);
         // The person who refutes it is no longer possible.
         await change(new vscode.Range(2, 0, 3, 0), 'invariant none: no Person.instances\n');
-        await become(['0 Prove the rest', '2 Show examples', '3 Proved', '4 Was refuted: ask again', '5 Prove']);
+        await become(['0 Prove the rest', '2 Show what it allows and forbids', '3 Proved', '4 Was refuted: ask again', '5 Prove']);
         await change(new vscode.Range(1, 0, 3, 0), '\n');
         await become(['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample', '4 Prove']);
         const running = press(4);
@@ -453,7 +453,7 @@ describe('the tonto extension in VS Code', () => {
         await eventually(async () => (await lenses(3)).length === 2, 15000, 'the redundant invariant');
         assert.match((await lenses(0))[0].title, /, 2 redundant invariants$/);
         const [implied, examples] = await lenses(3);
-        assert.deepEqual([implied.title, examples.title], ['$(info) Follows from other axioms: show why', '$(beaker) Show examples']);
+        assert.deepEqual([implied.title, examples.title], ['$(info) Follows from other axioms: show why', '$(beaker) Show what it allows and forbids']);
         assert.equal(implied.tooltip, 'Follows from the invariant once (line 3).');
         const hints = vscode.languages.getDiagnostics(rules).filter(d => d.message.startsWith('This follows'));
         assert.deepEqual(hints.map(d => [d.range.start.line, d.severity]), [[2, vscode.DiagnosticSeverity.Hint], [3, vscode.DiagnosticSeverity.Hint]]);
@@ -464,33 +464,44 @@ describe('the tonto extension in VS Code', () => {
         assert.equal(document.lineAt(3).text, 'conjecture twice: #Person.instances < 3');
         // What follows from the other is known already. What this one follows from is gone.
         await eventually(async () => (await lenses(3))[0].title === '$(check) Proved', 5000, 'the conjecture');
-        assert.deepEqual((await lenses(2)).map(l => l.title), ['$(beaker) Show examples']);
+        assert.deepEqual((await lenses(2)).map(l => l.title), ['$(beaker) Show what it allows and forbids']);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(rules.fsPath);
     });
 
-    it('shows an axiom by a state that satisfies it and one that breaks it', async () => {
+    it('shows what an axiom allows beside the smallest change that it forbids', async () => {
         const rules = vscode.Uri.file(path.join(workspace, 'limits.axioms'));
-        writeFileSync(rules.fsPath, 'axioms limits of hiring\n\ninvariant few: #Person.instances < 2\n');
+        writeFileSync(rules.fsPath, 'axioms limits of hiring\n\ninvariant few: #Person.instances < 2\nEmployee iff Person(self)\n');
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
-        const lenses = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).map(({ range, command }) => ({ line: range.start.line, ...command }));
-        await eventually(async () => (await lenses()).length === 2, 15000, 'a lens on the header and on the invariant');
-        const { title, command, arguments: given } = (await lenses())[1];
-        assert.equal(title, '$(beaker) Show examples');
-        await vscode.commands.executeCommand(command, ...given);
-        const states = () => ['FewHolds.state', 'FewFails.state'].flatMap(name => vscode.workspace.textDocuments.find(d => path.basename(d.uri.path) === name) ?? []);
-        await eventually(() => states().length === 2, 5000, `both states, and not ${vscode.workspace.textDocuments.map(d => d.uri)}`);
-        const [holds, fails] = states().map(d => d.getText());
-        assert.match(holds, /^state FewHolds of hiring \{\n {4}individual \w+ instanceOf Person\n {4}expect: some Person\.instances\n\}/);
-        assert.equal(fails.match(/instanceOf Person/g).length, 2);
-        assert.match(fails, /expect violation of few/);
-        // The axioms keep the focus, since there is more than one state to look at.
+        const lenses = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).map(({ command }) => command);
+        await eventually(async () => (await lenses()).length === 3, 15000, 'a lens on the header and on both axioms');
+        const [, few, employee] = await lenses(), shown = input => vscode.window.tabGroups.all.flatMap(group => group.tabs).find(tab => tab.input instanceof input && (tab.input.modified ?? tab.input.uri).scheme === 'tonto-example');
+        assert.deepEqual([few.title, employee.title], ['$(beaker) Show what it allows and forbids', '$(beaker) Show an example']);
+        await vscode.commands.executeCommand(few.command, ...few.arguments);
+        const both = await eventually(() => shown(vscode.TabInputTextDiff), 5000, 'the two states');
+        assert.match(both.label, /few: allowed ↔ forbidden$/);
+        const [allowed, forbidden] = await Promise.all([both.input.original, both.input.modified].map(async uri => (await vscode.workspace.openTextDocument(uri)).getText()));
+        assert.equal(allowed.match(/instanceOf Person/g).length, 1);
+        assert.equal(forbidden.match(/instanceOf Person/g).length, 2);
+        // What an example is for in a check says nothing to a reader.
+        assert.doesNotMatch(allowed + forbidden, /expect/);
+        assert.equal((await vscode.workspace.openTextDocument(both.input.modified)).languageId, 'tonto-state');
+        // The axioms keep the focus, since the examples are about them.
         assert.equal(vscode.window.activeTextEditor.document.uri.toString(), rules.toString());
-        for (const { uri } of states()) {
-            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
-            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
-        }
-        rmSync(rules.fsPath);
+        await vscode.commands.executeCommand('tonto.saveExamples', both.input.modified);
+        const [holds, fails] = ['FewHolds.state', 'FewFails.state'].map(name => path.join(workspace, name)), read = file => readFileSync(file, 'utf8');
+        assert.match(read(holds), /^state FewHolds of hiring \{\n {4}individual \w+ instanceOf Person\n {4}expect: some Person\.instances\n\}/);
+        assert.match(read(fails), /expect violation of few/);
+        // Both are there already, so this writes no others.
+        await vscode.commands.executeCommand('tonto.saveExamples', both.input.modified);
+        assert.equal(existsSync(path.join(workspace, 'FewHolds2.state')), false);
+        await vscode.window.tabGroups.close(both);
+        // There is nothing beside a single state to compare it with.
+        await vscode.commands.executeCommand(employee.command, ...employee.arguments);
+        const one = await eventually(() => shown(vscode.TabInputText), 5000, 'the example');
+        assert.match((await vscode.workspace.openTextDocument(one.input.uri)).getText(), /individual \w+ instanceOf Person/);
+        await vscode.window.tabGroups.close(one);
+        for (const file of [holds, fails, rules.fsPath]) rmSync(file);
     });
 
     it('inserts a pattern for axioms, with the names of its ontology to replace', async () => {

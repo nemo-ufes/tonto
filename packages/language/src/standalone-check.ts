@@ -40,6 +40,14 @@ export function conjecturesIn(text: string): Stated[] {
         .map(one => stated(tokens, one));
 }
 
+/** The text of the statement that begins somewhere, as its author wrote it, or nothing if none does. */
+export function statementAt(text: string, { line, column }: { line: number; column: number }): string {
+    const tokens = tokenize('', text), one = statements('axioms', tokens).found.find(({ from }) => tokens[from].line === line && tokens[from].column === column);
+    if (!one) return '';
+    const last = tokens.slice(one.from, one.to).filter(token => token.text).at(-1)!;
+    return text.slice(tokens[one.from].offset, last.offset + last.text.length);
+}
+
 /** Where a document of axioms has one that states can show by examples: an invariant, or the definition of a type, a relation or an attribute. */
 export function axiomsIn(text: string): Stated[] {
     const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text, { found } = statements('axioms', tokens);

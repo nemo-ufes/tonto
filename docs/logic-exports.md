@@ -504,37 +504,48 @@ tonto examples shop.tonto --where='some p: Purchase | p.total > 100'
 ```
 
 An axiom that has been checked may still say something other than what was meant. `tonto
-examples`, and `tonto_examples` for agents, show what it says. For each invariant, Vampire
-looks for a state that satisfies it, and for one that breaks it and nothing else:
+examples`, and `tonto_examples` for agents, show what it says. For each invariant, they give a state that the axioms allow, and the smallest
+change to it that this invariant forbids and no other axiom does:
 
 ```text
 rules.axioms:3:20  Customer.adult
-    This state satisfies it:
+    Allowed:
         state AdultHolds of shop {
             individual customer1 instanceOf Person {
                 age = 18
+                name = "A"
             }
-            …
+            individual purchase1 instanceOf Purchase {
+                buyer = customer1
+                items = {product1}
+                total = 18
+            }
+            // The rest is only here because the ontology or other axioms require it.
+            individual product1 instanceOf Product {
+                price = 0
+            }
             expect: some c: Customer | some c.age
         }
-    This state breaks it and nothing else. adult fails for customer1, where age = 17:
-        state AdultFails of shop {
-            individual customer1 instanceOf Person {
-                age = 17
-            }
-            …
-            expect violation of adult
-        }
+    Forbidden with customer1.age = 17 instead of 18: adult fails for customer1, where age = 17.
 ```
 
-Read both. If the first has something that should be impossible, an axiom is missing. If the
-second has something that should be allowed, the axiom is too strong. A definition gets one state,
+Read both. If the state has something that should be impossible, an axiom is missing. If the
+change should be allowed, the axiom is too strong. A definition gets one state,
 with an instance or a value of what it defines, and if possible with something that could
 have been one and is not.
 
+**How the change is found.** Vampire finds one state that satisfies all the axioms and one that breaks only this
+invariant, which seldom have much in common. From each of them, single changes are then tried: another value,
+one link more or less, another type, an individual more or less. What the invariant mentions comes first. Each
+change is evaluated and counts only if all the axioms hold on one side and only this one fails on the other. A number,
+date or time is moved to where the invariant begins to fail, which is why the example has 18 and 17, and not
+100 and 0. The search takes a few seconds at most. If no single change does it, the answer has both
+states as Vampire found them.
+
 Each state is evaluated, as a counterexample to a conjecture is, and has no more in it than it
 needs. It says what it expects. With `--write`, each is saved as a `.state` file beside the
-axioms, and every later check tests it. A file that is there already is left as it is.
+axioms, the one with the forbidden change too, and every later check tests it. A file that is there already is
+left as it is. `--json` has both states in full.
 
 **What a state that satisfies an invariant has to show.** An empty state satisfies most of them.
 The state therefore has something that the invariant is about. For
@@ -543,7 +554,10 @@ is two people with an email address. If there is no such state, a simpler one is
 condition of the invariant. If nothing can meet that, the invariant says nothing, and the
 answer says so, with the axioms and declarations that prevent it.
 
-**An invariant that nothing breaks** follows from the other axioms and the declarations. The
+**If the type that an axiom is about can have no instance**, there is nothing to show. The answer is then
+which axioms exclude it together, once for all the axioms that this concerns.
+
+**An invariant that forbids nothing** follows from the other axioms and the declarations. The
 answer names those that it follows from. That is what `tonto prove --invariants` reports as `redundant`.
 
 **With `--where`**, the command looks for a state that satisfies the axioms and in which a formula is
@@ -554,8 +568,10 @@ The searches have the limits of [section 5](#5-proving-a-conjecture). `--time` g
 for each state, 10 if absent. The exit status is 0 if every state was found, 1 if not, and 2 if
 the question could not be asked.
 
-**In the editor**, **Show examples** above an invariant or a definition opens the states beside it. They are not
-saved. Save one to keep it.
+**In the editor**, **Show what it allows and forbids** above an invariant compares the two states side by side,
+with only the change marked. **Show an example** above a definition opens its state. Both open beside the axioms, are not
+files, and leave out what a test expects. **Save as Tests** at the top of that editor writes the states
+beside the axioms, as `--write` does.
 
 ## 7. Tests
 

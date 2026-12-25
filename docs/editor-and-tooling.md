@@ -215,9 +215,10 @@ and **Prove the rest** above the header asks about the others.
 since they follow from the other axioms or from the ontology. **Follows from other axioms: show why** above one
 lists those, and a quick fix turns it into a conjecture or removes it. `tonto prove --invariants` lists them too.
 
-To see what an axiom says, click **Show examples** above it. Vampire then finds a state that
-satisfies it, and for an invariant also one that breaks it and nothing else, and the editor
-opens them beside the axioms. [`tonto examples`](logic-exports.md#6-showing-an-axiom-by-examples) and
+To see what an invariant says, click **Show what it allows and forbids** above it. Vampire then finds a state
+that the axioms allow, and the editor compares it with the same state after the smallest change that the
+invariant forbids. **Show an example** does this for a definition, with a single state. Neither is saved
+unless you click **Save as Tests**. [`tonto examples`](logic-exports.md#6-showing-an-axiom-by-examples) and
 `tonto_examples` do this for all the axioms of an ontology.
 
 ```sh

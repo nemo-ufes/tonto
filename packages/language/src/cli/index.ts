@@ -10,7 +10,8 @@ import { parseInput } from '../state/parse.js';
 import { StateError } from '../state/syntax.js';
 import type { StateResult } from '../state/evaluate.js';
 import { ProveError } from '../prove.js';
-import { examplesIn, isAllProved, isAllShown, renderExamples, renderProofs } from '../proof-report.js';
+import { isAllShown, renderExamples } from '../example-report.js';
+import { isAllProved, renderProofs } from '../proof-report.js';
 import { conjecturesIn, standaloneFormat, unprovedText } from '../standalone-check.js';
 import { isTranslation, TRANSLATIONS, type TranslationName } from '../translations.js';
 import { article } from '../validation/wording.js';
@@ -787,10 +788,10 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
     --workspace=<dir>        load this directory as the workspace
     --json                   the verdicts, with the axioms of each proof
   tonto examples [paths...]  show what the axioms say: for each invariant, a state
-                             that satisfies it and one that breaks it and nothing
-                             else, and for each definition, a state with an
-                             instance or a value of it. The states are found with
-                             Vampire, and each is evaluated. A .axioms file stands
+                             that they allow and the smallest change to it that
+                             this one forbids, and for each definition, a state
+                             with an instance or a value of it. The states are
+                             found with Vampire, and each is evaluated. A .axioms file stands
                              for its own axioms. Exits 0 if every state was found
     --axiom=<name>           only this one: an invariant, or what a definition is
                              of (repeatable)
@@ -1017,7 +1018,7 @@ const examplesCommand = (args: string[]): Promise<number> => askProver(args, {
     if (!isOn('json') && report.ontologies.length) process.stdout.write(renderExamples(report, display, seconds) + '\n');
     let isWritten = true;
     if (isOn('write')) for (const { file, examples = [], situations = [] } of report.ontologies) {
-        const states = [...examples.flatMap(one => examplesIn(one).map(({ shown }) => ({ beside: one.file, state: shown.state }))), ...situations.map(({ state }) => ({ beside: file, state }))];
+        const states = [...examples.flatMap(({ file: beside, satisfied, broken }) => [satisfied, broken].map(shown => ({ beside, state: shown?.state }))), ...situations.map(({ state }) => ({ beside: file, state }))];
         for (const { beside, state } of states) if (state !== undefined) isWritten = saveState(state, dirname(beside), display) && isWritten;
     }
     return isWritten && isAllShown(report) ? 0 : 1;

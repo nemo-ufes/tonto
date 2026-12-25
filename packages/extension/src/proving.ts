@@ -1,8 +1,9 @@
 import * as path from 'node:path';
-import { axiomsIn, conjecturesIn, emptyIn, examplesIn, explainedConflict, explainedInvariant, renderExamples, renderProofs, someOf, tally } from 'tonto-language';
-import type { AxiomConflict, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
+import { axiomsIn, conjecturesIn, emptyIn, explainedConflict, explainedInvariant, renderExamples, renderProofs, someOf, tally } from 'tonto-language';
+import type { AxiomConflict, ExampleView, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
+import { ExampleDocuments } from './examples.js';
 import { count, displayPath } from './ontology-export.js';
 import { allFiles, editOf } from './standalone.js';
 
@@ -44,6 +45,8 @@ function writtenIn(all: readonly Stated[]): Written[] {
     });
 }
 const statementsIn = (text: string) => ({ conjectures: writtenIn(conjecturesIn(text)), axioms: writtenIn(axiomsIn(text)) });
+/** Whether a statement is a rule that a state can break. What a definition gives is computed. */
+const isRule = ({ said }: Written) => /^(invariant( \S+)? :|(unique|disjoint|acyclic) (?!(iff|\(|=|\.) ))/.test(said);
 const statementAt = (text: string, at: vscode.Position): Written | undefined => Object.values(statementsIn(text)).flat().find(one => one.at.isEqual(at));
 
 /** What is known of a statement. Lines that follow it can be the beginning of another one, which is still being written. */
@@ -65,7 +68,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     /** For each document that was looked at, the files that the answer rests on, until one of them changes. */
     const looked = new Map<string, ReadonlySet<string>>();
     let doubts = 0;
-    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,tonto.json}');
+    const documents = new ExampleDocuments(), watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,tonto.json}');
     let last: Promise<unknown> = Promise.resolve(), pause: NodeJS.Timeout | undefined, recalling: vscode.CancellationTokenSource | undefined, latest: Promise<void> | undefined, isNothingKnown = false;
 
     const textOf = (uri: vscode.Uri) => vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString())?.getText();
@@ -174,17 +177,17 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     }
 
     /** What the prover says, unless something is wrong, which is then shown. */
-    async function answer(run: Run, seconds: number): Promise<{ ontology: ProvedOntology; reasons: string[]; prover: string } | undefined> {
+    async function answer(run: Run, seconds: number): Promise<{ ontology: ProvedOntology; view?: ExampleView; prover: string } | undefined> {
         const { uri, about, examples, stop: { token } } = run;
         run.basis = await recall(uri, token);
         // It can have waited for others, and moved.
         const text = textOf(uri), at = about && Object.values(statementsIn(text ?? '')).flat().find(one => keyOf(one) === keyOf(about))?.at;
         if (token.isCancellationRequested || about && !at) return undefined;
         const request: StandaloneProofRequest = { ...requestOf(uri, seconds), examples, ...at && { at: { line: at.line + 1, column: at.character + 1 } } };
-        const { found, reasons = [], prover = 'Vampire', problem } = await client.sendRequest<StandaloneProof>('tonto/standaloneProof', request, token);
+        const { found, view, prover = 'Vampire', problem } = await client.sendRequest<StandaloneProof>('tonto/standaloneProof', request, token);
         if (token.isCancellationRequested) return undefined;
         if (problem) { void explain(problem); return undefined; }
-        return { ontology: found!, reasons, prover };
+        return { ontology: found!, view, prover };
     }
 
     /** The whole answer, with who gave it. */
@@ -193,23 +196,29 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         output.appendLine(`Answered by ${prover}.\n\n${answer}`);
     }
 
-    /** The states that show what an axiom says, each in an editor of its own, and why there is none where one is missing. */
+    /** What an axiom allows and forbids, beside it. */
     async function showExamples(run: Run, seconds: number): Promise<void> {
         const answered = await answer(run, seconds);
         if (!answered) return;
-        const { ontology, reasons, prover } = answered, [axiom] = ontology.examples ?? [];
+        const { ontology, view, prover } = answered, [axiom] = ontology.examples ?? [];
         tell(prover, renderExamples({ ontologies: [ontology] }, displayPath, seconds));
-        const shown = axiom ? examplesIn(axiom).map(({ shown }) => shown) : [], missing = reasons.filter((_, i) => shown[i]?.state === undefined);
-        for (const { state } of shown) if (state !== undefined) await openState(state, run.uri, true);
-        if (axiom && !missing.length) return;
-        const isUndecided = shown.some(s => s.verdict === 'undecided') && seconds < LONGER, [more, details] = [`Try for ${LONGER} Seconds`, 'Show Details'];
-        const message = axiom ? `${axiom.name}: ${missing.join(' ')}` : ontology.consistency === 'contradictory' ? 'The axioms contradict each other, so no state satisfies them.' : 'There is no axiom here that a state could show.';
-        // The answer can come much later, when the prover has long been free.
-        void vscode.window.showInformationMessage(message, ...isUndecided ? [more] : [], details).then(choice => {
-            if (choice === more) return exemplify(run.uri, run.about!, LONGER);
-            if (choice === details) output.show(true);
-            return undefined;
-        });
+        if (!axiom || !view) {
+            void vscode.window.showWarningMessage(ontology.consistency === 'contradictory' ? 'The axioms contradict each other, so no state satisfies them.' : 'There is no axiom here that a state could show.');
+            return;
+        }
+        // The answer can come much later, when the prover has long been free, so nobody waits for a choice.
+        const conflict = axiom.conflict === undefined ? undefined : ontology.conflicts[axiom.conflict];
+        if (conflict) {
+            const axioms = conflict.uses.filter(use => use.isAxiom).length, which = 'Show Which', places = written(conflict.uses).map(use => use.location);
+            const because = axioms ? `${axioms > 1 ? `${axioms} axioms exclude them together` : 'one axiom excludes them'}` : 'the ontology excludes them';
+            void vscode.window.showWarningMessage(`There can be no instance of ${axiom.missing}, so there is nothing to show of ${axiom.name}: ${because}.`, ...places.length ? [which] : []).then(choice =>
+                choice && vscode.commands.executeCommand('editor.action.peekLocations', run.uri, positionOf(axiom), places, 'peek'));
+            return;
+        }
+        await documents.show(axiom.name, view, run.uri);
+        if (seconds >= LONGER || ![axiom.satisfied, axiom.broken].some(shown => shown?.verdict === 'undecided')) return;
+        const more = `Try for ${LONGER} Seconds`;
+        void vscode.window.showInformationMessage(`${axiom.name}: not every state was found in ${seconds} seconds.`, more).then(choice => choice && exemplify(run.uri, run.about!, LONGER));
     }
 
     async function ask(run: Run, seconds: number): Promise<ProvedOntology | undefined> {
@@ -368,8 +377,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         };
         const axiom = (one: Written): vscode.CodeLens[] => {
             const { at } = one, { invariant, reason } = findingOf(known, one);
-            return [...invariant ? [lens(at, `$(info) ${redundancy(invariant)}`, reason, 'tonto.showProof', uri, at)] : [], ...isRunning(one, true) ? working(at, 'Looking for examples with Vampire…')
-                : [lens(at, '$(beaker) Show examples', 'Have the theorem prover Vampire find a state that satisfies this axiom, and one that breaks it and nothing else', 'tonto.showExamples', uri, at)]];
+            return [...invariant ? [lens(at, `$(info) ${redundancy(invariant)}`, reason, 'tonto.showProof', uri, at)] : [], ...isRunning(one, true) ? working(at, `Looking for ${isRule(one) ? 'what it allows and forbids' : 'an example'} with Vampire…`)
+                : [lens(at, `$(beaker) ${isRule(one) ? 'Show what it allows and forbids' : 'Show an example'}`, `Have the theorem prover Vampire find ${isRule(one) ? 'a state that the axioms allow, and the smallest change that this one forbids' : 'a state with an example of what this defines'}`, 'tonto.showExamples', uri, at)]];
         };
         return [...header(), ...conjectures.flatMap(one => isRunning(one, false) ? working(one.at, PROVING) : [conjecture(one)]), ...axioms.flatMap(axiom)];
     }
@@ -397,7 +406,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         if (!one) throw new Error('No statement begins there.');
         return one;
     };
-    context.subscriptions.push(output, problems, changed, watcher, { dispose: stopAll },
+    context.subscriptions.push(output, problems, changed, watcher, documents.register(), { dispose: stopAll },
         vscode.languages.registerCodeLensProvider({ scheme: 'file', language: 'tonto-axioms' }, { onDidChangeCodeLenses: changed.event, provideCodeLenses: lensesOf }),
         vscode.languages.registerCodeActionsProvider({ scheme: 'file', language: 'tonto-axioms' }, { provideCodeActions: spare }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
         vscode.commands.registerCommand('tonto.proveConjectures', proveAll),
@@ -426,9 +435,9 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     later();
 }
 
-/** A counterexample or an example as a document that was not saved, beside the axioms. Saving it keeps it as a test of them. */
-async function openState(text: string, axioms: vscode.Uri, preserveFocus = false): Promise<void> {
-    const place = { viewColumn: vscode.ViewColumn.Beside, preserveFocus, preview: false };
+/** A counterexample as a document that was not saved, beside the axioms. Saving it keeps it as a test of them. */
+async function openState(text: string, axioms: vscode.Uri): Promise<void> {
+    const place = { viewColumn: vscode.ViewColumn.Beside, preview: false };
     const name = /^state\s+(\S+)/m.exec(text)?.[1] ?? 'Counterexample', open = vscode.workspace.textDocuments;
     for (let i = 1; ; i++) {
         const file = vscode.Uri.joinPath(axioms, '..', `${name}${i === 1 ? '' : i}.state`), uri = file.with({ scheme: 'untitled' });

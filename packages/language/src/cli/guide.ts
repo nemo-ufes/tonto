@@ -556,10 +556,10 @@ proof uses, \`refuted\`, with a state in which it is false, or \`undecided\`. If
 contradict each other, it says so instead, since anything follows from those.
 
 To see what the axioms say, let Vampire give examples. \`tonto examples sales.tonto\`, or
-\`tonto_examples\`, finds for each invariant a state that satisfies it and one that breaks
-it and nothing else, and for each definition a state with an instance or a value of it. If one of
-the first kind has something that should be impossible, an axiom is missing. If one of the second kind has
-something that should be allowed, the invariant is too strong. The answer also says which
+\`tonto_examples\`, finds for each invariant a state that the axioms allow and the smallest change to it that
+this invariant forbids, and for each definition a state with an instance or a value of it. If a
+state has something that should be impossible, an axiom is missing. If a change that is forbidden
+should be allowed, the invariant is too strong. The answer also says which
 invariants follow from the others or say nothing. Write such an invariant as a \`conjecture\` to
 keep it as a test that constrains nothing. \`--axiom=<name>\` asks about one,
 \`--where=<formula>\` asks for a state in which a formula is true, and \`--write\` saves the states as tests.

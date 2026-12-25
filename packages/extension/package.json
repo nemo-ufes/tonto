@@ -189,6 +189,12 @@
                 "command": "tonto.proveConjectures",
                 "title": "Prove Conjectures",
                 "category": "Tonto"
+            },
+            {
+                "command": "tonto.saveExamples",
+                "title": "Save as Tests",
+                "category": "Tonto",
+                "icon": "$(save-all)"
             }
         ],
         "walkthroughs": [
@@ -806,7 +812,7 @@
                 "toolReferenceName": "tontoExamples",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Show axioms by examples",
-                "modelDescription": "Use after writing or changing axioms, to see whether they say what was meant. For each invariant, finds a state that satisfies it and one that breaks only it, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Needs the theorem prover Vampire. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use after writing or changing axioms, to see if they say what was meant. For each invariant, finds a state that the axioms allow and the smallest change it forbids, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Needs the theorem prover Vampire. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -1035,6 +1041,17 @@
                 {
                     "command": "tonto.proveConjectures",
                     "when": "(editorLangId == tonto || editorLangId == tonto-axioms) && resourceScheme == file"
+                },
+                {
+                    "command": "tonto.saveExamples",
+                    "when": "resourceScheme == tonto-example"
+                }
+            ],
+            "editor/title": [
+                {
+                    "command": "tonto.saveExamples",
+                    "when": "resourceScheme == tonto-example",
+                    "group": "navigation@1"
                 }
             ],
             "editor/context": [
