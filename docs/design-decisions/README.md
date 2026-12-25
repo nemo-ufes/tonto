@@ -225,5 +225,5 @@ are local to each topic and imply no chronology.
 | VER-12 | [Explicit possibility declarations](verification.md#ver-12-explicit-possibility-declarations) | Deferred |
 | VER-13 | [Conjectures are written beside the axioms](verification.md#ver-13-conjectures-are-written-beside-the-axioms) | Accepted |
 | VER-14 | [A valid state refutes a conjecture](verification.md#ver-14-a-valid-state-refutes-a-conjecture) | Accepted |
-| VER-15 | [A type that the axioms leave empty is a warning](verification.md#ver-15-a-type-that-the-axioms-leave-empty-is-a-warning) | Provisional |
-| VER-16 | [A prover answers proved, refuted or undecided](verification.md#ver-16-a-prover-answers-proved-refuted-or-undecided) | Provisional |
+| VER-15 | [A type that the axioms leave empty is a warning](verification.md#ver-15-a-type-that-the-axioms-leave-empty-is-a-warning) | Accepted |
+| VER-16 | [A prover answers proved, refuted or undecided](verification.md#ver-16-a-prover-answers-proved-refuted-or-undecided) | Accepted |

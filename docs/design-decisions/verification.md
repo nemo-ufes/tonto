@@ -368,7 +368,7 @@ conjectures of an imported ontology, write states of that ontology.
 
 ## VER-15 A type that the axioms leave empty is a warning
 
-**Provisional** · Extends [VER-01](#ver-01-separate-the-judgments-a-checker-can-make)
+**Accepted** · Extends [VER-01](#ver-01-separate-the-judgments-a-checker-can-make)
 and [VER-09](#ver-09-refinements-preserve-possibility-commitments).
 
 **Question.** Planets are terrestrial, gas giants or ice giants, and nothing is two of
@@ -389,13 +389,13 @@ with it the states that help to find what is wrong.
 
 **Consequence.** Silence does not establish that a type can have instances.
 A contradiction between two amounts, or one that involves a second individual, is
-not reported. Reconsider the severity if authors overlook the warning.
+not reported.
 
 [Types without possible instances](../relational-extension.md#101-types-without-possible-instances)
 
 ## VER-16 A prover answers proved, refuted or undecided
 
-**Provisional** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms)
+**Accepted** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms)
 and [VER-14](#ver-14-a-valid-state-refutes-a-conjecture).
 
 **Question.** An author asks whether a conjecture follows from the axioms. A theorem
@@ -424,7 +424,6 @@ situation that needs infinitely many things is no counterexample.
 **Consequence.** A conjecture that is plainly wrong can stay undecided, as where the
 axioms calculate. The answer names the reason, and a state that shows the
 counterexample settles it. Another prover, or a search made for tonto, can replace
-the present one without a change to what the answers mean. Reconsider
-the first part of the decision if excluding a contradiction takes most of the time.
+the present one without a change to what the answers mean.
 
 [Proving a conjecture](../logic-exports.md#5-proving-a-conjecture) · [Conjectures](../relational-extension.md#2102-conjectures)
