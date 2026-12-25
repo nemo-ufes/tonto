@@ -110,6 +110,7 @@ tried its axioms on states, as its instructions ask, shows in
 `packages/language/test/agent-evals-axioms.test.ts` has right answers to each case,
 which pass, and mistakes, each with the requirements that have to notice it. If a
 run shows a right answer that fails or a mistake that passes, add it there first.
+[The baseline](baseline-axioms-2026-12-25.md) has a first run of each.
 
 ## Prepared workspaces
 

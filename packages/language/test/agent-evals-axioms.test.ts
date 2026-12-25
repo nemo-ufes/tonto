@@ -93,7 +93,7 @@ context Assignment {
 };
 
 const correct: Files = {
-    'safety.axioms': cases.correct.files['safety.axioms'].replace('authorizations.machine subsets assignments.machine', 'assignments.machine subsets authorizations.machine').replace('mentor != self', 'not (self in mentor+)'),
+    'safety.axioms': cases.correct.files['safety.axioms'].replace('authorizations.machine subsets assignments.machine', 'assignments.machine subsets authorizations.machine').replace('not (self in mentor)', 'not (self in mentor+)'),
     'Circle.state': cases.correct.files['Circle.state'].replace('Bo.mentor = Ana\n', 'Bo.mentor = Ana\n    expect violation of noCircle\n')
 };
 
@@ -226,6 +226,13 @@ invariant licensedSkipper: all a: Assignment | a.isSkipper = true implies some a
 };
 
 describe('the tasks about axioms', () => {
+    test('give states to correct that are judged the wrong way round', async () => {
+        const folder = saved('correct', {}), session = new TontoSession({ workspace: folder });
+        const codes = async (file: string) => (await session.evaluateState({ file: join(folder, file) })).diagnostics.map(d => d.code);
+        expect(await codes('Tuesday.state')).toEqual(['invariant-violated']);
+        expect(await codes('Circle.state')).toEqual([]);
+    });
+
     test('each have an answer here, and ask for what they check', () => {
         expect(Object.keys(answers)).toEqual(Object.keys(cases));
         for (const [name, { prompt, axioms, creates = [], states = [], mutants = [], files }] of Object.entries(cases)) {
@@ -244,8 +251,11 @@ describe('the tasks about axioms', () => {
             }
         });
 
-        test('does not pass as it is given', async () => {
+        test('does not pass as it is given, and says so only where the notation is wrong', async () => {
             expect((await failed(name, {})).length).toBeGreaterThan(0);
+            const found = await reported(name, {});
+            if (name === 'translate') expect(found.every(d => d.startsWith('syntax-error rules.axioms'))).toBe(true);
+            else expect(found).toEqual([]);
         });
 
         test.each(mistakes)('notices %s', async (_, files, noticedBy) => {

@@ -263,7 +263,7 @@ context Operator {
 
 context Person {
     // Nobody learns from themself, not even through the mentors of their mentor.
-    invariant noCircle: mentor != self
+    invariant noCircle: not (self in mentor)
 }
 `,
             'Tuesday.state': `// This is an ordinary day, and nothing is wrong with it.
