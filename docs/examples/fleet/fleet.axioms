@@ -1,6 +1,6 @@
 axioms rentals of fleet
 
-individual Ana instanceOf Person
+individual Ana: Person
 MountainBike.terrain = "trails"
 
 definition: Borrower iff some loans

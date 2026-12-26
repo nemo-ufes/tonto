@@ -63,10 +63,10 @@ context Purchase {
 `;
 
 export const SAMPLE_STATE = `state Monday of sales {
-    individual Ana instanceOf Person
-    individual Bo instanceOf Person
-    individual Bread instanceOf Product
-    individual P1 instanceOf Purchase {
+    individual Ana: Person
+    individual Bo: Person
+    individual Bread: Product
+    individual P1: Purchase {
         buyer = Ana
         product = Bread
         units = 3

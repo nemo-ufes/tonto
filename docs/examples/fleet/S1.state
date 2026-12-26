@@ -2,11 +2,11 @@ state S1 of fleet {
     subkind RoadBike (instanceOf BikeStyle) specializes Bicycle
     RoadBike.terrain = "roads"
 
-    individual Bo instanceOf Person
-    individual bike17 instanceOf MountainBike
-    individual bike41 instanceOf RoadBike
+    individual Bo: Person
+    individual bike17: MountainBike
+    individual bike41: RoadBike
 
-    individual L1 instanceOf Loan {
+    individual L1: Loan {
         borrower = Ana
         bike = bike17
     }

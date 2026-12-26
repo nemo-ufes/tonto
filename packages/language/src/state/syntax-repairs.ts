@@ -28,10 +28,10 @@ const keywords: Readonly<Record<Format, readonly string[]>> = {
 
 const closers = [')', ']', '}'];
 
-/** What can be missing between two tokens, and what only stands there if nothing else does. */
+/** What can be missing between two tokens, and what only stands there if nothing else does. A colon says what `instanceOf` does, so one of them is enough. */
 const missing: Readonly<Record<Format, readonly (readonly string[])[]>> = {
-    axioms: [closers, [':', '|', ',', 'iff', '=', 'instanceOf', 'in'], ['of', '{']],
-    state: [closers, [',', '=', 'instanceOf', 'specializes', 'in', ':'], ['of', '{']]
+    axioms: [closers, [':', '|', ',', 'iff', '=', 'in'], ['of', '{']],
+    state: [closers, [',', '=', ':', 'specializes', 'in'], ['of', '{']]
 };
 
 /** What someone can have meant by another sign, such as `all p in staff: …`. */

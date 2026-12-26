@@ -263,9 +263,9 @@ export class Situation {
         const lines = things.flatMap(({ element, types, further, introduced }) => {
             const name = names.get(element)!, known = this.named.has(element) ? this.contents.typesOf(name) : undefined, all = together(types, further);
             if (known) return all.filter(t => !known.some(k => schema.lineage.get(k)!.has(t))).map(t => `${t}(${name})`);
-            if (introduced) return [`${introduced.stereotype} ${name} (instanceOf ${all.join(', ')}) specializes ${together(introduced.above, introduced.further).join(', ')}`, ...written(element, `${name}.`)];
+            if (introduced) return [`${introduced.stereotype} ${name} (: ${all.join(', ')}) specializes ${together(introduced.above, introduced.further).join(', ')}`, ...written(element, `${name}.`)];
             const own = written(element);
-            return [`individual ${name} instanceOf ${all.join(', ')}${own.length ? ` {\n${own.join('\n')}\n}` : ''}`];
+            return [`individual ${name}: ${all.join(', ')}${own.length ? ` {\n${own.join('\n')}\n}` : ''}`];
         });
         for (const [element, name] of this.named) lines.push(...written(element, `${name}.`));
         return `${header} {\n${[...lines, ...claims, last].filter(Boolean).join('\n')}\n}\n`;

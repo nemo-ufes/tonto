@@ -289,15 +289,15 @@ rules.axioms:4:1  proved  grown
 rules.axioms:5:1  refuted  onePurchase
     The axioms admit a state in which it is false:
         state OnePurchaseFails of shop {
-            individual customer1 instanceOf Person {
+            individual customer1: Person {
                 age = 18
             }
-            individual product1 instanceOf Product
-            individual purchase1 instanceOf Purchase {
+            individual product1: Product
+            individual purchase1: Purchase {
                 buyer = customer1
                 product = product1
             }
-            individual purchase2 instanceOf Purchase {
+            individual purchase2: Purchase {
                 buyer = customer1
                 product = product1
             }
@@ -563,13 +563,13 @@ fleet.axioms:12:1  independent  severalBikes
     It is true here:
         // Independence: severalBikes is true here.
         state SeveralBikesTrue of fleet {
-            individual mountainBike1 instanceOf MountainBike
-            individual mountainBike2 instanceOf MountainBike
-            individual loan1 instanceOf Loan {
+            individual mountainBike1: MountainBike
+            individual mountainBike2: MountainBike
+            individual loan1: Loan {
                 borrower = Ana
                 bike = mountainBike2
             }
-            individual loan2 instanceOf Loan {
+            individual loan2: Loan {
                 borrower = Ana
                 bike = mountainBike1
             }
@@ -629,17 +629,17 @@ change to it that this invariant forbids and no other axiom does:
 rules.axioms:3:20  Customer.adult
     Allowed:
         state AdultHolds of shop {
-            individual customer1 instanceOf Person {
+            individual customer1: Person {
                 age = 18
                 name = "A"
             }
-            individual purchase1 instanceOf Purchase {
+            individual purchase1: Purchase {
                 buyer = customer1
                 items = {product1}
                 total = 18
             }
             // The rest is only here because the ontology or other axioms require it.
-            individual product1 instanceOf Product {
+            individual product1: Product {
                 price = 0
             }
             expect: some c: Customer | some c.age

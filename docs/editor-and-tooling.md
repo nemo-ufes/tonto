@@ -90,8 +90,8 @@ Now open `Monday.state`.
 
 ```tonto
 state Monday of fleet {
-    individual Blue instanceOf Bicycle { serial = "A37" }
-    individual Red instanceOf Bicycle { serial = "A37" }
+    individual Blue: Bicycle { serial = "A37" }
+    individual Red: Bicycle { serial = "A37" }
 }
 ```
 

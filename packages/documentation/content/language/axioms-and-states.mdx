@@ -105,19 +105,19 @@ them.
 
 ```state group=library file=friday.state
 state Friday of library {
-    individual Ana instanceOf Person
-    individual Bo instanceOf Person
+    individual Ana: Person
+    individual Bo: Person
 
-    individual copy1 instanceOf Book {
+    individual copy1: Book {
         title = "Dom Casmurro"
         acquiredOn = date "2024-03-12"
     }
-    individual copy2 instanceOf Book {
+    individual copy2: Book {
         title = "Vidas Secas"
         acquiredOn = date "2026-05-04"
     }
 
-    individual L1 instanceOf Loan {
+    individual L1: Loan {
         borrower = Ana
         book = copy1
         lentOn = date "2026-05-29"
@@ -131,7 +131,7 @@ is stated for Bo, Bo has none. Give each individual its mandatory values, and
 leave out what the axioms define. The state does not say that Ana is a
 borrower. That follows from the loan.
 
-A colon can stand for `instanceOf`: `individual Ana: Person` says the same.
+`individual Ana instanceOf Person` says the same as `individual Ana: Person`.
 
 ## Evaluate it
 
@@ -170,12 +170,12 @@ days before the library acquired the book.
 
 ```state invalid group=library file=april.state
 state April of library {
-    individual Bo instanceOf Person
-    individual copy2 instanceOf Book {
+    individual Bo: Person
+    individual copy2: Book {
         title = "Vidas Secas"
         acquiredOn = date "2026-05-04"
     }
-    individual L2 instanceOf Loan {
+    individual L2: Loan {
         borrower = Bo
         book = copy2
         lentOn = date "2026-04-30"
@@ -201,13 +201,13 @@ brace. After `expect:` comes a formula that has to be true.
 
 ```state group=library file=friday-tested.state
 state FridayTested of library {
-    individual Ana instanceOf Person
-    individual Bo instanceOf Person
-    individual copy1 instanceOf Book {
+    individual Ana: Person
+    individual Bo: Person
+    individual copy1: Book {
         title = "Dom Casmurro"
         acquiredOn = date "2024-03-12"
     }
-    individual L1 instanceOf Loan {
+    individual L1: Loan {
         borrower = Ana
         book = copy1
         lentOn = date "2026-05-29"
@@ -224,12 +224,12 @@ invariant it breaks:
 
 ```state group=library file=april-tested.state
 state AprilTested of library {
-    individual Bo instanceOf Person
-    individual copy2 instanceOf Book {
+    individual Bo: Person
+    individual copy2: Book {
         title = "Vidas Secas"
         acquiredOn = date "2026-05-04"
     }
-    individual L2 instanceOf Loan {
+    individual L2: Loan {
         borrower = Bo
         book = copy2
         lentOn = date "2026-04-30"
@@ -277,22 +277,22 @@ In this state, Ana has two loans.
 
 ```state warns group=library file=saturday.state
 state Saturday of library {
-    individual Ana instanceOf Person
-    individual copy1 instanceOf Book {
+    individual Ana: Person
+    individual copy1: Book {
         title = "Dom Casmurro"
         acquiredOn = date "2024-03-12"
     }
-    individual copy2 instanceOf Book {
+    individual copy2: Book {
         title = "Vidas Secas"
         acquiredOn = date "2026-05-04"
     }
-    individual L1 instanceOf Loan {
+    individual L1: Loan {
         borrower = Ana
         book = copy1
         lentOn = date "2026-05-29"
         dueOn = date "2026-06-12"
     }
-    individual L2 instanceOf Loan {
+    individual L2: Loan {
         borrower = Ana
         book = copy2
         lentOn = date "2026-05-30"
@@ -328,22 +328,22 @@ The axioms of library are consistent, every type can have instances, and every r
 lending.axioms:15:5  refuted  Borrower.oneLoanEach
     The axioms admit a state in which it is false:
         state OneLoanEachFails of library {
-            individual book1 instanceOf Book {
+            individual book1: Book {
                 title = "A"
                 acquiredOn = date "2026-01-02"
             }
-            individual book2 instanceOf Book {
+            individual book2: Book {
                 title = "B"
                 acquiredOn = date "2026-01-02"
             }
-            individual borrower1 instanceOf Person
-            individual loan1 instanceOf Loan {
+            individual borrower1: Person
+            individual loan1: Loan {
                 borrower = borrower1
                 book = book1
                 lentOn = date "2026-01-02"
                 dueOn = date "2026-01-03"
             }
-            individual loan2 instanceOf Loan {
+            individual loan2: Loan {
                 borrower = borrower1
                 book = book2
                 lentOn = date "2026-01-02"
@@ -435,18 +435,18 @@ tonto examples library.tonto --axiom=dueLater
 lending.axioms:12:5  Loan.dueLater
     Allowed:
         state DueLaterHolds of library {
-            individual loan1 instanceOf Loan {
+            individual loan1: Loan {
                 lentOn = date "2026-01-02"
                 dueOn = date "2026-01-03"
                 borrower = borrower1
                 book = book1
             }
             // The rest is only here because the ontology or other axioms require it.
-            individual book1 instanceOf Book {
+            individual book1: Book {
                 title = "A"
                 acquiredOn = date "2026-01-02"
             }
-            individual borrower1 instanceOf Person
+            individual borrower1: Person
             expect: some l: Loan | some l.lentOn and some l.dueOn
         }
     Forbidden with loan1.lentOn = date "2026-01-03" instead of date "2026-01-02": dueLater fails for loan1, where lentOn = date "2026-01-03" and dueOn = date "2026-01-03".

@@ -174,7 +174,7 @@ function withoutKeyword(format: Format, tokens: IToken[], i: number): Advice | u
         if (['instanceOf', 'specializes'].includes(name.image)) return { at: at - 1, message: `Give a name before "${name.image}", as in "${keyword.image} ${isType ? 'RoadBike specializes Bicycle' : 'Ana instanceOf Person'}".` };
         if (word) return { at, message: `Write "${word}" here, and not "${other.image}".` };
         return { at, message: isType ? `Write "${keyword.image} ${name.image} specializes ${other.image}" to give the supertype.`
-            : `Write "individual ${name.image} instanceOf ${other.image}" to give the type.` };
+            : `Write "individual ${name.image}: ${other.image}" to give the type.` };
     }
     return undefined;
 }
@@ -436,7 +436,7 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
         const remedy = reported.size < repaired ? repairsOf(format, rest, place, error) : undefined;
         if (!reported.has(offset)) attempt(observer, () => fail(place, 'syntax-error', message, { remedy }));
         reported.add(offset);
-        introduced.push(...[...(meant?.text ?? '').matchAll(/\bindividual (\S+)/g)].map(([, name]) => name));
+        introduced.push(...[...(meant?.text ?? '').matchAll(/\bindividual ([^\s:]+)/g)].map(([, name]) => name));
         if (offset >= text.length && unclosed && !closed) {
             // An unfinished document can still be read as far as it goes.
             rest += '}'.repeat(unclosed);

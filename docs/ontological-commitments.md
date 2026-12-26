@@ -125,7 +125,7 @@ without introducing a new type of borrower.
 Start with [S1](examples/fleet/S1.state). In a copy add this loan.
 
 ```tonto
-individual L2 instanceOf Loan {
+individual L2: Loan {
     borrower = Ana
     bike = bike41
 }

@@ -41,7 +41,7 @@ describe('classifier instances in §3.4', () => {
         }
     });
 
-    test.each([state, state.replace('individual scooter17 instanceOf Scooter', '')])('a state-local subtype still needs identity %#', async t => {
+    test.each([state, state.replace('individual scooter17: Scooter', '')])('a state-local subtype still needs identity %#', async t => {
         expect(await invalid(transport, t, 'invalid-ultimate-sortal')).toContain('Scooter');
     });
 
@@ -104,7 +104,7 @@ describe('generalization sets in §3.5', () => {
         await invalid(complete, v, 'coverage-violated');
         await invalid(vehicles, v.replace('Vehicle\n', 'Car, Bicycle\n'), 'disjointness-violated');
         for (const model of [vehicles, complete]) {
-            await invalid(model, v.replace('instanceOf Vehicle', 'instanceOf Car subkind Scooter specializes Vehicle'), 'invalid-ultimate-sortal');
+            await invalid(model, v.replace(': Vehicle', ': Car subkind Scooter specializes Vehicle'), 'invalid-ultimate-sortal');
         }
     });
 

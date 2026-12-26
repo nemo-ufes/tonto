@@ -82,7 +82,7 @@ conjecture independent: all p: Borrower | p.age > 17`));
         expect(found.map(claim => claim.kind)).toEqual(['conjecture', ...Array(7).fill('independence')]);
         // The whole formula is denied, and not what it says of each instance.
         const { sides } = found[2];
-        expect(sides!.true).toMatchObject({ verdict: 'found', uses: [], state: expect.stringMatching(/^\/\/ Independence: Person\.old is true here\.\nstate OldTrue of fleet \{\n {4}individual \w+ instanceOf \w+[^]*\n {4}expect: all p: Person \| p\.age > 60\n\}\n$/) });
+        expect(sides!.true).toMatchObject({ verdict: 'found', uses: [], state: expect.stringMatching(/^\/\/ Independence: Person\.old is true here\.\nstate OldTrue of fleet \{\n {4}individual \w+: \w+[^]*\n {4}expect: all p: Person \| p\.age > 60\n\}\n$/) });
         expect(sides!.false).toMatchObject({ verdict: 'found', state: expect.stringMatching(/^\/\/ Independence: Person\.old is false here\.\nstate OldFalse of fleet \{[^]*\n {4}expect: not \(all p: Person \| p\.age > 60\)\n\}\n$/) });
         // What the axioms admit of a settled one is still told to a program.
         expect(found[5].sides).toMatchObject({ true: { verdict: 'none', uses: [{ label: 'the invariant few' }] }, false: { verdict: 'found' } });
@@ -98,7 +98,7 @@ independence impossible: all p: Person | p.age > 3 and p.age < 2 implies p.age =
         expect(young).toMatchObject({ verdict: 'independent', sides: { true: { isVacuous: true, isAlwaysVacuous: true, state: expect.stringContaining('is true here.\n// Nothing here satisfies its condition.\nstate') } } });
         expect(young.sides!.false).not.toHaveProperty('isVacuous');
         // Without a loan it would be true as well, and that would show nothing.
-        expect(open).toMatchObject({ verdict: 'independent', sides: { true: { state: expect.stringMatching(/instanceOf Loan[^]*instanceOf Loan/) } } });
+        expect(open).toMatchObject({ verdict: 'independent', sides: { true: { state: expect.stringMatching(/: Loan[^]*: Loan/) } } });
         expect(open.sides!.true).not.toHaveProperty('isVacuous');
         // With two ages, somebody could satisfy the condition.
         expect(impossible).toMatchObject({ verdict: 'refuted', forced: true, isIdle: true, uses: [{ label: 'the multiplicity [1] of Person.age' }] });

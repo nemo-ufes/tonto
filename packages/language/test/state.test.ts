@@ -162,9 +162,9 @@ describe('the fleet in instances-extension §1', () => {
         withFact('hasStyle(bike17, MountainBike)'),
         withFact('MountainBike.fleetSize = 1.0'),
         withFact('bike17 in Ana.bikes no Bo.loans'),
-        state.replace('instanceOf MountainBike', 'instanceOf Bicycle\nhasStyle(bike17, MountainBike)'),
-        state.replace('instanceOf MountainBike', 'instanceOf Bicycle, MountainBike'),
-        state.replace('Bo instanceOf Person', 'Bo Person(Bo)'),
+        state.replace(': MountainBike', ': Bicycle\nhasStyle(bike17, MountainBike)'),
+        state.replace(': MountainBike', ' instanceOf Bicycle, MountainBike'),
+        state.replace('Bo: Person', 'Bo Person(Bo)'),
         unclassified.replace('individual Bo', 'BikeStyle(RoadBike) individual Bo'),
         state.replace('borrower = Ana', '').replace('individual L1', 'Ana.loans = L1 individual L1'),
         state.replace('borrower = Ana', 'Ana in borrower'),
@@ -183,7 +183,7 @@ describe('the fleet in instances-extension §1', () => {
     test('empty populations, simultaneous calls and stable ontology scope', async () => {
         const [a, b, c] = await Promise.all([
             results({ state: withoutLoan, queries: ['Borrower.instances', 'no Ana.bikes', 'Borrower(Ana)'] }),
-            results({ state: state.replace('individual bike41 instanceOf RoadBike', ''), queries: ['RoadBike.fleetSize'] }),
+            results({ state: state.replace('individual bike41: RoadBike', ''), queries: ['RoadBike.fleetSize'] }),
             results({ state: withFact('individual loans instanceOf Person'), queries: ['Borrower.instances'] })
         ]);
         expect([a, b, c]).toEqual([['{}', 'true', 'false'], ['0'], ['{Ana}']]);
@@ -240,7 +240,7 @@ describe('the fleet in instances-extension §1', () => {
 
     test('invariant on the style population also covers unpopulated types', async () => {
         const axioms = 'invariant availableStyles: BikeStyle.instances = {MountainBike}';
-        const error = await invalid({ axioms, state: state.replace('individual bike41 instanceOf RoadBike', '') }, 'invariant-violated');
+        const error = await invalid({ axioms, state: state.replace('individual bike41: RoadBike', '') }, 'invariant-violated');
         expect(error.message).toContain('RoadBike');
         expect(await results({ axioms: 'invariant availableStyles: {MountainBike} subsets BikeStyle.instances' })).toEqual(expected);
     });
@@ -291,7 +291,7 @@ describe('the fleet in instances-extension §1', () => {
     });
 
     test('a link can establish the type needed by an earlier member fact', async () => {
-        const changed = state.replace('individual L1 instanceOf Loan {', 'individual L1 {')
+        const changed = state.replace('individual L1: Loan {', 'individual L1 {')
             .replace('bike = bike17\n    }', 'bike = bike17\n    } Ana.loans = L1');
         expect(await results({ state: changed })).toEqual(expected);
     });

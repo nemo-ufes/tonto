@@ -147,7 +147,7 @@ export class Population {
         const test = isState ? 'expect' : 'invariant';
         return {
             said: member === 'types' ? 'The types of something follow from what is said of it.' : `The instances of ${entity} follow from what is said of each of them.`,
-            hint: `${pairs.length ? ` Write "${type}(${name})"${isState ? ` or "individual ${name} instanceOf ${type}"` : ''}.` : ''} To test the whole set, write "${test}: ${entity}.${member} = …".`,
+            hint: `${pairs.length ? ` Write "${type}(${name})"${isState ? ` or "individual ${name}: ${type}"` : ''}.` : ''} To test the whole set, write "${test}: ${entity}.${member} = …".`,
             remedy: isKnown ? prefixed(at, `${test}: `) : isPossible ? asserted(at, pairs.map(([name, type]) => `${type}(${name})`)) : undefined
         };
     }
@@ -203,7 +203,7 @@ export class Population {
                 if (this.schema.classes.has(entity)) fail(at, 'invalid-ultimate-sortal',
                     `${written} classifies individuals, and ${entity} is a type.${this.schema.lineage.get(entity)!.has(written) ? '' : ` If each of its instances is an instance of ${written}, let ${entity} specialize ${written} where it is declared.`}`);
                 const { stereotype, general } = this.asSpecialization(type), attribute = this.schema.slots.find(s => s.name && !s.relation && this.schema.lineage.get(type)!.has(s.owner));
-                fail(at, 'invalid-ultimate-sortal', `The instances of ${written} are types, and ${entity} is declared as an individual. ${at.source.startsWith('axioms') ? 'In the ontology, write' : 'Write'} "${stereotype} ${entity} (instanceOf ${type}) specializes ${general ?? '…'}"` +
+                fail(at, 'invalid-ultimate-sortal', `The instances of ${written} are types, and ${entity} is declared as an individual. ${at.source.startsWith('axioms') ? 'In the ontology, write' : 'Write'} "${stereotype} ${entity} (: ${type}) specializes ${general ?? '…'}"` +
                     `${attribute ? `, and what it has in a fact of its own, as in "${entity}.${attribute.name} = …"` : ''}.`, { remedy: general ? asType(at, entity, stereotype, general) : undefined });
             }
             for (const base of this.schema.bases.get(parent) ?? []) {

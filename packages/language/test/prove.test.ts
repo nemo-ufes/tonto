@@ -79,20 +79,20 @@ rules.axioms:4:1  proved  grown
 rules.axioms:5:1  refuted  onePurchase
     The axioms admit a state in which it is false:
         state OnePurchaseFails of shop {
-            individual customer1 instanceOf Person {
+            individual customer1: Person {
                 age = 18
                 spent = 18
             }
-            individual product1 instanceOf Product {
+            individual product1: Product {
                 price = 18
             }
-            individual purchase1 instanceOf Purchase {
+            individual purchase1: Purchase {
                 buyer = customer1
                 product = product1
                 copies = 18
                 total = 18
             }
-            individual purchase2 instanceOf Purchase {
+            individual purchase2: Purchase {
                 buyer = customer1
                 product = product1
                 copies = 18
@@ -448,7 +448,7 @@ conjecture cars: no c: Car | Insurable(c)`
         });
         const { ontologies: [{ claims, conflicts, undecided }] } = await new TontoSession({ workspace: root }).prove([root], { seconds: 2 });
         expect(claims.map(({ name, verdict, doubt }) => [name, doubt ?? verdict])).toEqual([['people', 'refuted'], ['agents', 'kinds'], ['insured', 'kinds'], ['cars', 'kinds']]);
-        expect(claims[0].state).toContain('individual organization1 instanceOf Organization\n');
+        expect(claims[0].state).toContain('individual organization1: Organization\n');
         expect({ conflicts, undecided }).toEqual({ conflicts: [], undecided: [] });
     });
 

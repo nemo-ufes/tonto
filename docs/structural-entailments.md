@@ -53,7 +53,7 @@ and replace the material declaration as below.
 
 In [S1](examples/fleet/S1.state), `Borrower.instances` is `{Ana}` and
 `borrows(Ana, bike17)` is true. Change Bo's declaration to
-`individual Bo instanceOf Borrower` and the evaluator reports a missing
+`individual Bo: Borrower` and the evaluator reports a missing
 loan for Bo. It creates no loan. Two optional mediations, as in
 [Worker](relational-extension.md#76-defining-worker), leave open whether a
 worker needs at least one of them. Requiring both would exclude a worker
@@ -102,7 +102,7 @@ disjoint genset raceRules where ClassACompetitionBike, ElectricBike specializes 
 
 ```tonto
 state Race of catalog {
-    individual bike17 instanceOf ClassACompetitionBike
+    individual bike17: ClassACompetitionBike
 }
 ```
 

@@ -47,7 +47,7 @@ axioms. The six answers stay the same. The position links already require Ana
 and Bo to be partners. Every partner must be mediated by a pair or
 agreement, and both mediations lead back to positions.
 
-Try adding `individual Cy instanceOf AgreementPartner` to the state.
+Try adding `individual Cy: AgreementPartner` to the state.
 With no position for Cy, no mediation reaches Cy either. The evaluator
 reports `multiplicity-violated` on `Cy.mediatedBy`. See the
 [argument in both directions](../../structural-entailments.md#who-is-an-agreement-partner).
@@ -75,7 +75,7 @@ last to the axioms.
 |---|---|
 | Add `mediates(sale, Ana)` inside Sale | The claim agrees. Bo remains a partner. |
 | Add `sale.partners = {Ana}` | Exact equality fails. Bo is unexpected. |
-| Declare `individual Cy instanceOf Person` and replace Ana with Cy only in payment and paymentClaim | Each pair still has two partners. The agreement has three and exceeds its bound. |
+| Declare `individual Cy: Person` and replace Ana with Cy only in payment and paymentClaim | Each pair still has two partners. The agreement has three and exceeds its bound. |
 | Change the target of `counterparty` to Person | The path no longer establishes partner membership. The definition cycle remains even in an empty state. |
 | Change `agreement.pairs.pairPartners` to `agreement.pairs.partners` | The agreement now reads the general relation that depends on it. The evaluator reports a cycle. |
 
@@ -83,8 +83,8 @@ Finally, add the following declarations inside Sale, keeping the
 alternative definition of the role.
 
 ```tonto
-individual Cy instanceOf Person
-individual extra instanceOf Commitment {
+individual Cy: Person
+individual extra: Commitment {
     bearer = Cy
     counterparty = Ana
 }

@@ -110,7 +110,7 @@ ultimate sortal explicitly?
 a classifier presented as an instance. An open description may leave
 the choice unresolved. A complete state must determine it.
 
-**Reason.** `individual Ana instanceOf Agent` can express what is
+**Reason.** `individual Ana: Agent` can express what is
 known. A separate `Employee(Ana)` may establish Person through
 specialization. Requiring the kind again would duplicate a consequence.
 The name Ana settles which entity is meant, independently of how its

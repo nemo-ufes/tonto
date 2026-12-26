@@ -1,4 +1,4 @@
 state T of transport {
     subkind Scooter (instanceOf VehicleCategory) specializes Vehicle
-    individual scooter17 instanceOf Scooter
+    individual scooter17: Scooter
 }

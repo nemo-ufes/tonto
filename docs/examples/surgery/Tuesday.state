@@ -1,24 +1,24 @@
 state Tuesday of surgery {
-    individual Mercy instanceOf Hospital
-    individual StLuke instanceOf Hospital
+    individual Mercy: Hospital
+    individual StLuke: Hospital
 
-    individual Ana instanceOf Person { licenseNumber = 101 }
+    individual Ana: Person { licenseNumber = 101 }
     // Somebody typed Ana's number for Bo.
-    individual Bo instanceOf Person { licenseNumber = 101 }
-    individual Cy instanceOf Person
+    individual Bo: Person { licenseNumber = 101 }
+    individual Cy: Person
 
-    individual anaAtMercy instanceOf StaffAppointment { provider = Ana hospital = Mercy }
+    individual anaAtMercy: StaffAppointment { provider = Ana hospital = Mercy }
     // Entered a second time.
-    individual anaAtMercyAgain instanceOf StaffAppointment { provider = Ana hospital = Mercy }
-    individual boAtMercy instanceOf StaffAppointment { provider = Bo hospital = Mercy }
-    individual cyAtMercy instanceOf StaffAppointment { provider = Cy hospital = Mercy }
+    individual anaAtMercyAgain: StaffAppointment { provider = Ana hospital = Mercy }
+    individual boAtMercy: StaffAppointment { provider = Bo hospital = Mercy }
+    individual cyAtMercy: StaffAppointment { provider = Cy hospital = Mercy }
 
-    individual anaOverseesBo instanceOf Supervision { supervisee = Bo overseer = Ana }
-    individual boOverseesCy instanceOf Supervision { supervisee = Cy overseer = Bo }
-    individual cyOverseesAna instanceOf Supervision { supervisee = Ana overseer = Cy }
+    individual anaOverseesBo: Supervision { supervisee = Bo overseer = Ana }
+    individual boOverseesCy: Supervision { supervisee = Cy overseer = Bo }
+    individual cyOverseesAna: Supervision { supervisee = Ana overseer = Cy }
 
     // Bo is on the staff of an operation on Bo.
-    individual kneeRepair instanceOf SurgicalCase { staff = {Ana, Bo} patient = Bo venue = Mercy }
+    individual kneeRepair: SurgicalCase { staff = {Ana, Bo} patient = Bo venue = Mercy }
     // Nobody here is appointed at StLuke.
-    individual appendectomy instanceOf SurgicalCase { staff = Ana patient = Cy venue = StLuke }
+    individual appendectomy: SurgicalCase { staff = Ana patient = Cy venue = StLuke }
 }

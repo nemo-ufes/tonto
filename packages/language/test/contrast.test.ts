@@ -37,8 +37,8 @@ async function trialOf(axioms: string, wanted = 'true') {
     };
 }
 const state = (body: string) => Draft.read(`state S of shop {\n${body}\n}\n`);
-const person = (name: string, facts = '', type = 'Person') => `individual ${name} instanceOf ${type} {\nname = "${name}"\nage = 30\n${facts ? `${facts}\n` : ''}}`;
-const purchase = (facts: string, items = 'items = {milk}') => `individual sale instanceOf Purchase {\nbuyer = ann\n${items}\nstatus = Status.open\nisPaid = true\n${facts}\n}\n${person('ann')}\nindividual milk instanceOf Product {\nprice = 2\n}\nindividual tea instanceOf Product {\nprice = 3\n}`;
+const person = (name: string, facts = '', type = 'Person') => `individual ${name}: ${type} {\nname = "${name}"\nage = 30\n${facts ? `${facts}\n` : ''}}`;
+const purchase = (facts: string, items = 'items = {milk}') => `individual sale: Purchase {\nbuyer = ann\n${items}\nstatus = Status.open\nisPaid = true\n${facts}\n}\n${person('ann')}\nindividual milk instanceOf Product {\nprice = 2\n}\nindividual tea instanceOf Product {\nprice = 3\n}`;
 
 /** The change that is found from one of the two states. */
 async function least(axioms: string, start: { allowed?: string; forbidden?: string }, wanted?: string): Promise<string | undefined> {
@@ -97,22 +97,22 @@ test('what an invariant does not concern stands apart', async () => {
     expect([...individuals]).toEqual(['ann', 'tea']);
     expect([...facts]).toEqual(['sale.buyer', 'sale.status', 'sale.isPaid', 'milk.price']);
     expect(draft.arranged(individuals, fact => facts.has(`${fact.owner}.${fact.name}`), '// The rest.').write()).toBe(`state S of shop {
-individual sale instanceOf Purchase {
+individual sale: Purchase {
 items = {milk}
 total = 101
 buyer = ann
 status = Status.open
 isPaid = true
 }
-individual milk instanceOf Product {
+individual milk: Product {
 price = 2
 }
 // The rest.
-individual ann instanceOf Person {
+individual ann: Person {
 name = "ann"
 age = 30
 }
-individual tea instanceOf Product {
+individual tea: Product {
 price = 3
 }
 }
@@ -121,8 +121,10 @@ price = 3
 
 describe('a draft', () => {
     test('reads what a state says and writes the same again', () => {
-        const text = 'state S of shop {\nsubkind Model1 (instanceOf Model) specializes Bicycle\nModel1.load = 3\nindividual a instanceOf Person, shop.Buyer {\nname = "a, {b} \\" = c"\nprice = Money { amount = 1 currency = "EUR" }\nlinks = {b, c}\n}\nindividual b instanceOf Person\nAna.age = 3\nknows(a, b)\nexpect: some a.links\nexpect violation of few\n}\n', draft = Draft.read(text);
+        const text = 'state S of shop {\nsubkind Model1 (instanceOf Model) specializes Bicycle\nModel1.load = 3\nindividual a: Person, shop.Buyer {\nname = "a, {b} \\" = c"\nprice = Money { amount = 1 currency = "EUR" }\nlinks = {b, c}\n}\nindividual b: Person\nAna.age = 3\nknows(a, b)\nexpect: some a.links\nexpect violation of few\n}\n', draft = Draft.read(text);
         expect(draft.write()).toBe(text);
+        // An editor can remember a state that an earlier version wrote.
+        expect(Draft.read(text.replaceAll(/^individual (\w): /gm, 'individual $1 instanceOf ')).write()).toBe(text);
         expect(draft.facts.map(f => [f.owner, f.name, f.values.length])).toEqual([['Model1', 'load', 1], ['a', 'name', 1], ['a', 'price', 1], ['a', 'links', 2], ['Ana', 'age', 1]]);
         expect(draft.individuals.map(one => one.types)).toEqual([['Person', 'shop.Buyer'], ['Person']]);
         expect(draft.expectations).toEqual(['some a.links']);
@@ -142,7 +144,7 @@ describe('what an editor shows', () => {
     test('is the same text twice, but for what matters', () => {
         const allowed = state(person('ann')), forbidden = allowed.giving(allowed.facts[1], ['17']);
         const view = viewOf(example({ allowed, forbidden }, 'adult fails for ann, where age = 17.'), [], { display: file => file, seconds: 10 }), [left, right] = [view.allowed!, view.forbidden!].map(text => text.split('\n'));
-        expect(left.slice(0, 7)).toEqual(['// context Person {', '//     invariant adult: age >= 18', '//         or name = "ann"', '// }', '// Forbidden with ann.age = 17 instead of 30: adult fails for ann, where age = 17.', 'state Adult of shop {', '    individual ann instanceOf Person {']);
+        expect(left.slice(0, 7)).toEqual(['// context Person {', '//     invariant adult: age >= 18', '//         or name = "ann"', '// }', '// Forbidden with ann.age = 17 instead of 30: adult fails for ann, where age = 17.', 'state Adult of shop {', '    individual ann: Person {']);
         expect(left.flatMap((line, i) => line === right[i] ? [] : [line.trim(), right[i].trim()])).toEqual(['age = 30 // allowed', 'age = 17 // forbidden']);
         expect(view.tests.map(text => text.split('\n')[0])).toEqual(['state AdultHolds of shop {', 'state AdultFails of shop {']);
     });
@@ -150,7 +152,7 @@ describe('what an editor shows', () => {
     test('marks what only one of the two states has', () => {
         const forbidden = state(`${person('ann')}\n${person('bob')}`), view = viewOf(example({ allowed: forbidden.without(new Set(['bob'])), forbidden }, ''), [], { display: file => file, seconds: 10 });
         expect(view.allowed).not.toContain('// allowed');
-        expect(view.forbidden).toContain('individual bob instanceOf Person { // forbidden with this\n');
+        expect(view.forbidden).toContain('individual bob: Person { // forbidden with this\n');
         expect(view.forbidden).toContain('// Forbidden with bob as well.\n');
     });
 });

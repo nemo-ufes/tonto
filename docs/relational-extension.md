@@ -597,7 +597,7 @@ them and state facts about them.
 ```tonto
 axioms rentals of fleet
 
-individual Ana instanceOf Person
+individual Ana: Person
 MountainBike.terrain = "trails"
 ```
 
@@ -5395,7 +5395,7 @@ axioms. Allow the source locations to differ.
 | Explicit participant types in a structural definition head | Syntax error. Infer them from the declaration. Require types in parameterized `let` declarations |
 | Unknown target, even with a well-typed body | `definition-target-unresolved`. No vocabulary is created |
 | `role Worker specializes Person` or `relation Person -- knows -- Person` in a document of axioms | Syntax error. Say that it belongs in the ontology |
-| `individual Ana instanceOf Person` in one document of axioms, and `Ana` in another or in a state | One person. A second declaration gives `duplicate-name` with both locations |
+| `individual Ana: Person` in one document of axioms, and `Ana` in another or in a state | One person. A second declaration gives `duplicate-name` with both locations |
 | An axiom names an individual that only the state declares | `navigation-end-unresolved` or `unresolved-reference` |
 | `MountainBike.terrain = "trails"` among the axioms and `"roads"` in a state | `exact-set-mismatch` |
 | Two definitions of one element, even in different documents | `definition-duplicate` with both locations |

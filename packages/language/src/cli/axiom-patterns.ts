@@ -42,14 +42,14 @@ relator Loan {
  `axioms lending of library
 definition: Borrower iff some loans`,
  `state Monday of library {
-    individual Ana instanceOf Person
-    individual Bo instanceOf Person
-    individual Dune instanceOf Book
-    individual L1 instanceOf Loan { borrower = Ana book = Dune }
+    individual Ana: Person
+    individual Bo: Person
+    individual Dune: Book
+    individual L1: Loan { borrower = Ana book = Dune }
     expect: Borrower.instances = {Ana}
 }`,
  `state NoLoan of library {
-    individual Bo instanceOf Borrower
+    individual Bo: Borrower
     expect violation of "membership-contradicts-definition"
 }`]],
 
@@ -68,13 +68,13 @@ disjoint complete genset lifeStages where Child, Adult specializes Person`,
 definition: Adult iff age >= 18
 definition: Child iff not Adult(self)`,
  `state Today of people {
-    individual Ana instanceOf Person { age = 18 }
-    individual Bo instanceOf Person { age = 17 }
+    individual Ana: Person { age = 18 }
+    individual Bo: Person { age = 17 }
     expect: Adult.instances = {Ana}
     expect: Child.instances = {Bo}
 }`,
  `state TooYoung of people {
-    individual Bo instanceOf Adult { age = 17 }
+    individual Bo: Adult { age = 17 }
     expect violation of "membership-contradicts-definition"
 }`]],
 
@@ -89,15 +89,15 @@ relation Person [*] -- hasGrandparent -- [0..4] (const grandparents) Person`,
  `axioms kinship of family
 definition: hasGrandparent(p, g) iff g in p.parents.parents`,
  `state ThreeGenerations of family {
-    individual Rosa instanceOf Person
-    individual Ana instanceOf Person { parents = {Rosa} }
-    individual Bo instanceOf Person { parents = {Ana} }
+    individual Rosa: Person
+    individual Ana: Person { parents = {Rosa} }
+    individual Bo: Person { parents = {Ana} }
     expect: Bo.grandparents = {Rosa}
     expect: no Ana.grandparents
 }`,
  `state WrongGrandparent of family {
-    individual Rosa instanceOf Person
-    individual Bo instanceOf Person { parents = {Rosa} grandparents = {Rosa} }
+    individual Rosa: Person
+    individual Bo: Person { parents = {Rosa} grandparents = {Rosa} }
     expect violation of "tuple-contradicts-definition"
 }`]],
 
@@ -122,17 +122,17 @@ context Stay {
     invariant someNights: nights >= 1
 }`,
  `state Weekend of lodging {
-    individual Ana instanceOf Person
-    individual Attic instanceOf Room
-    individual S1 instanceOf Stay { guest = Ana room = Attic nights = 2 nightlyRate = 80 }
-    individual S2 instanceOf Stay { guest = Ana room = Attic nights = 3 nightlyRate = 80 discount = 20 }
+    individual Ana: Person
+    individual Attic: Room
+    individual S1: Stay { guest = Ana room = Attic nights = 2 nightlyRate = 80 }
+    individual S2: Stay { guest = Ana room = Attic nights = 3 nightlyRate = 80 discount = 20 }
     expect: S1.total = 160
     expect: S2.total = 220
 }`,
  `state NoNights of lodging {
-    individual Ana instanceOf Person
-    individual Attic instanceOf Room
-    individual S1 instanceOf Stay { guest = Ana room = Attic nights = 0 nightlyRate = 80 }
+    individual Ana: Person
+    individual Attic: Room
+    individual S1: Stay { guest = Ana room = Attic nights = 0 nightlyRate = 80 }
     expect violation of someNights
 }`]],
 
@@ -153,19 +153,19 @@ context Sale {
     disjoint seller, buyer
 }`,
  `state TwoSales of market {
-    individual Ana instanceOf Person
-    individual Bo instanceOf Person
-    individual Beetle instanceOf Car
-    individual Mini instanceOf Car
-    individual S1 instanceOf Sale { seller = Ana buyer = Bo car = Beetle }
-    individual S2 instanceOf Sale { seller = Bo buyer = Ana car = Mini }
+    individual Ana: Person
+    individual Bo: Person
+    individual Beetle: Car
+    individual Mini: Car
+    individual S1: Sale { seller = Ana buyer = Bo car = Beetle }
+    individual S2: Sale { seller = Bo buyer = Ana car = Mini }
     expect: Ana.sales.car = {Beetle}
     expect: Ana.purchases.car = {Mini}
 }`,
  `state SoldToHerself of market {
-    individual Ana instanceOf Person
-    individual Beetle instanceOf Car
-    individual S1 instanceOf Sale { seller = Ana buyer = Ana car = Beetle }
+    individual Ana: Person
+    individual Beetle: Car
+    individual S1: Sale { seller = Ana buyer = Ana car = Beetle }
     expect violation of "disjoint seller, buyer"
 }`]],
 
@@ -185,18 +185,18 @@ context Seat {
     unique number, room
 }`,
  `state TwoRooms of theater {
-    individual Main instanceOf Room
-    individual Studio instanceOf Room
-    individual Main1 instanceOf Seat { number = "1" room = Main }
-    individual Main2 instanceOf Seat { number = "2" room = Main }
-    individual Studio1 instanceOf Seat { number = "1" room = Studio }
-    individual Studio2 instanceOf Seat { number = "2" room = Studio }
+    individual Main: Room
+    individual Studio: Room
+    individual Main1: Seat { number = "1" room = Main }
+    individual Main2: Seat { number = "2" room = Main }
+    individual Studio1: Seat { number = "1" room = Studio }
+    individual Studio2: Seat { number = "2" room = Studio }
     expect: { s: Seat | s.number = "1" }.room = {Main, Studio}
 }`,
  `state SameNumber of theater {
-    individual Main instanceOf Room
-    individual First instanceOf Seat { number = "1" room = Main }
-    individual Second instanceOf Seat { number = "1" room = Main }
+    individual Main: Room
+    individual First: Seat { number = "1" room = Main }
+    individual Second: Seat { number = "1" room = Main }
     expect violation of "unique number, room"
 }`]],
 
@@ -217,20 +217,20 @@ context Elevator {
     invariant ownBuilding: served.building = building
 }`,
  `state OneTower of buildings {
-    individual Tower instanceOf Building
-    individual Ground instanceOf Floor { building = Tower }
-    individual Top instanceOf Floor { building = Tower }
-    individual Lift instanceOf Elevator { building = Tower served = {Ground, Top} }
+    individual Tower: Building
+    individual Ground: Floor { building = Tower }
+    individual Top: Floor { building = Tower }
+    individual Lift: Elevator { building = Tower served = {Ground, Top} }
     expect: Tower.elevators.served = Tower.floors
 }`,
  `state NextDoor of buildings {
-    individual Tower instanceOf Building
-    individual Annex instanceOf Building
-    individual Ground instanceOf Floor { building = Tower }
-    individual Top instanceOf Floor { building = Tower }
-    individual Cellar instanceOf Floor { building = Annex }
-    individual Attic instanceOf Floor { building = Annex }
-    individual Lift instanceOf Elevator { building = Tower served = {Ground, Attic} }
+    individual Tower: Building
+    individual Annex: Building
+    individual Ground: Floor { building = Tower }
+    individual Top: Floor { building = Tower }
+    individual Cellar: Floor { building = Annex }
+    individual Attic: Floor { building = Annex }
+    individual Lift: Elevator { building = Tower served = {Ground, Attic} }
     expect violation of ownBuilding
 }`]],
 
@@ -257,17 +257,17 @@ context Application {
     invariant explained: status = Status.rejected iff some reason
 }`,
  `state Spring of admissions {
-    individual Ana instanceOf Person
-    individual Bo instanceOf Person
-    individual Conservatory instanceOf School
-    individual A1 instanceOf Application { applicant = Ana school = Conservatory status = Status.accepted }
-    individual A2 instanceOf Application { applicant = Bo school = Conservatory status = Status.rejected reason = "late" }
+    individual Ana: Person
+    individual Bo: Person
+    individual Conservatory: School
+    individual A1: Application { applicant = Ana school = Conservatory status = Status.accepted }
+    individual A2: Application { applicant = Bo school = Conservatory status = Status.rejected reason = "late" }
     expect: { a: Application | some a.reason }.applicant = {Bo}
 }`,
  `state Unexplained of admissions {
-    individual Ana instanceOf Person
-    individual Conservatory instanceOf School
-    individual A1 instanceOf Application { applicant = Ana school = Conservatory status = Status.rejected }
+    individual Ana: Person
+    individual Conservatory: School
+    individual A1: Application { applicant = Ana school = Conservatory status = Status.rejected }
     expect violation of explained
 }`]],
 
@@ -287,15 +287,15 @@ context Crew {
     invariant hasPilot: some m: members | m.isLicensed
 }`,
  `state NightFlight of aviation {
-    individual Ana instanceOf Person { isLicensed = true }
-    individual Bo instanceOf Person { isLicensed = false }
-    individual Night instanceOf Crew { members = {Ana, Bo} }
+    individual Ana: Person { isLicensed = true }
+    individual Bo: Person { isLicensed = false }
+    individual Night: Crew { members = {Ana, Bo} }
     expect: #Night.members = 2
 }`,
  `state NoPilot of aviation {
-    individual Bo instanceOf Person { isLicensed = false }
-    individual Cleo instanceOf Person { isLicensed = false }
-    individual Night instanceOf Crew { members = {Bo, Cleo} }
+    individual Bo: Person { isLicensed = false }
+    individual Cleo: Person { isLicensed = false }
+    individual Night: Crew { members = {Bo, Cleo} }
     expect violation of hasPilot
 }`]],
 
@@ -318,13 +318,13 @@ context Bicycle {
  `state Loaded of cycling {
     subkind CityBike (instanceOf BicycleModel) specializes Bicycle
     CityBike.maximumLoad = 120
-    individual bike17 instanceOf CityBike { load = 90 }
+    individual bike17: CityBike { load = 90 }
     expect: bike17.model = {CityBike}
 }`,
  `state Overloaded of cycling {
     subkind CityBike (instanceOf BicycleModel) specializes Bicycle
     CityBike.maximumLoad = 120
-    individual bike17 instanceOf CityBike { load = 130 }
+    individual bike17: CityBike { load = 130 }
     expect violation of withinLimit
 }`]],
 
@@ -340,14 +340,14 @@ context Course {
     acyclic prerequisites
 }`,
  `state Mathematics of teaching {
-    individual Algebra instanceOf Course
-    individual Calculus instanceOf Course { prerequisites = {Algebra} }
-    individual Analysis instanceOf Course { prerequisites = {Calculus} }
+    individual Algebra: Course
+    individual Calculus: Course { prerequisites = {Algebra} }
+    individual Analysis: Course { prerequisites = {Calculus} }
     expect: Analysis.prerequisites+ = {Algebra, Calculus}
 }`,
  `state Circular of teaching {
-    individual Algebra instanceOf Course { prerequisites = {Calculus} }
-    individual Calculus instanceOf Course { prerequisites = {Algebra} }
+    individual Algebra: Course { prerequisites = {Calculus} }
+    individual Calculus: Course { prerequisites = {Algebra} }
     expect violation of "acyclic prerequisites"
 }`]],
 
@@ -367,14 +367,14 @@ context Person {
     conjecture notOwnAncestor: not self in parents+
 }`,
  `state ThreeGenerations of genealogy {
-    individual Rosa instanceOf Person { birthDate = date "1931-05-02" }
-    individual Ana instanceOf Person { birthDate = date "1958-11-20" parents = {Rosa} }
-    individual Bo instanceOf Person { birthDate = date "1990-03-14" parents = {Ana} }
+    individual Rosa: Person { birthDate = date "1931-05-02" }
+    individual Ana: Person { birthDate = date "1958-11-20" parents = {Rosa} }
+    individual Bo: Person { birthDate = date "1990-03-14" parents = {Ana} }
     expect: Bo.parents+ = {Ana, Rosa}
 }`,
  `state YoungerParent of genealogy {
-    individual Rosa instanceOf Person { birthDate = date "1999-05-02" }
-    individual Ana instanceOf Person { birthDate = date "1958-11-20" parents = {Rosa} }
+    individual Rosa: Person { birthDate = date "1999-05-02" }
+    individual Ana: Person { birthDate = date "1958-11-20" parents = {Rosa} }
     expect violation of older
 }`]],
 
@@ -404,17 +404,17 @@ context Talk {
     invariant duringConference: startedOn >= conference.startedOn and endedOn <= conference.endedOn
 }`,
  `state Workshop of conferences {
-    individual Ana instanceOf Person
-    individual W instanceOf Conference { attendees = {Ana} startedOn = date "2026-06-01" endedOn = date "2026-06-02" }
-    individual Opening instanceOf Talk { conference = W speaker = Ana startedOn = date "2026-06-01" endedOn = date "2026-06-01" }
-    individual Closing instanceOf Talk { conference = W speaker = Ana startedOn = date "2026-06-02" endedOn = date "2026-06-02" }
+    individual Ana: Person
+    individual W: Conference { attendees = {Ana} startedOn = date "2026-06-01" endedOn = date "2026-06-02" }
+    individual Opening: Talk { conference = W speaker = Ana startedOn = date "2026-06-01" endedOn = date "2026-06-01" }
+    individual Closing: Talk { conference = W speaker = Ana startedOn = date "2026-06-02" endedOn = date "2026-06-02" }
     expect: W.talks = {Opening, Closing}
 }`,
  `state DayAfter of conferences {
-    individual Ana instanceOf Person
-    individual W instanceOf Conference { attendees = {Ana} startedOn = date "2026-06-01" endedOn = date "2026-06-02" }
-    individual Opening instanceOf Talk { conference = W speaker = Ana startedOn = date "2026-06-01" endedOn = date "2026-06-01" }
-    individual Closing instanceOf Talk { conference = W speaker = Ana startedOn = date "2026-06-03" endedOn = date "2026-06-03" }
+    individual Ana: Person
+    individual W: Conference { attendees = {Ana} startedOn = date "2026-06-01" endedOn = date "2026-06-02" }
+    individual Opening: Talk { conference = W speaker = Ana startedOn = date "2026-06-01" endedOn = date "2026-06-01" }
+    individual Closing: Talk { conference = W speaker = Ana startedOn = date "2026-06-03" endedOn = date "2026-06-03" }
     expect violation of duringConference
 }`]],
 
@@ -440,17 +440,17 @@ context Room {
         a.departure <= b.arrival or b.departure <= a.arrival
 }`,
  `state June of lodging {
-    individual Ana instanceOf Person
-    individual Attic instanceOf Room
-    individual R1 instanceOf Reservation { guest = Ana room = Attic arrival = date "2026-06-01" departure = date "2026-06-03" }
-    individual R2 instanceOf Reservation { guest = Ana room = Attic arrival = date "2026-06-03" departure = date "2026-06-04" }
+    individual Ana: Person
+    individual Attic: Room
+    individual R1: Reservation { guest = Ana room = Attic arrival = date "2026-06-01" departure = date "2026-06-03" }
+    individual R2: Reservation { guest = Ana room = Attic arrival = date "2026-06-03" departure = date "2026-06-04" }
     expect: Attic.reservations = {R1, R2}
 }`,
  `state DoubleBooked of lodging {
-    individual Ana instanceOf Person
-    individual Attic instanceOf Room
-    individual R1 instanceOf Reservation { guest = Ana room = Attic arrival = date "2026-06-01" departure = date "2026-06-03" }
-    individual R2 instanceOf Reservation { guest = Ana room = Attic arrival = date "2026-06-02" departure = date "2026-06-04" }
+    individual Ana: Person
+    individual Attic: Room
+    individual R1: Reservation { guest = Ana room = Attic arrival = date "2026-06-01" departure = date "2026-06-03" }
+    individual R2: Reservation { guest = Ana room = Attic arrival = date "2026-06-02" departure = date "2026-06-04" }
     expect violation of oneAtATime
 }`]]
 ];

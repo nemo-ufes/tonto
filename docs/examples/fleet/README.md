@@ -30,7 +30,7 @@ Try `--query='borrows(Bo, bike41)'`. The result is `false`. Now add
 in the same state.
 
 ```tonto
-individual L2 instanceOf Loan {
+individual L2: Loan {
     borrower = Bo
     bike = bike41
 }
@@ -68,7 +68,7 @@ the borrower definition in `lending.axioms`.
 ```tonto
 axioms lending of fleet
 
-individual Ana instanceOf Person
+individual Ana: Person
 
 definition: Borrower iff some loans
 ```

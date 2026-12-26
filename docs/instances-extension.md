@@ -80,7 +80,7 @@ state the terrain of mountain bikes, which hold in every state.
 ```tonto
 axioms rentals of fleet
 
-individual Ana instanceOf Person
+individual Ana: Person
 MountainBike.terrain = "trails"
 
 definition: Borrower iff some loans
@@ -104,11 +104,11 @@ state S1 of fleet {
     subkind RoadBike (instanceOf BikeStyle) specializes Bicycle
     RoadBike.terrain = "roads"
 
-    individual Bo instanceOf Person
-    individual bike17 instanceOf MountainBike
-    individual bike41 instanceOf RoadBike
+    individual Bo: Person
+    individual bike17: MountainBike
+    individual bike41: RoadBike
 
-    individual L1 instanceOf Loan {
+    individual L1: Loan {
         borrower = Ana
         bike = bike17
     }
@@ -222,16 +222,16 @@ types (§3.4). Compare these declarations from §1.
 
 ```tonto
 subkind RoadBike (instanceOf BikeStyle) specializes Bicycle
-individual bike41 instanceOf RoadBike
+individual bike41: RoadBike
 ```
 
 A declaration introduces one entity. An individual can
-omit `instanceOf` or list one or more classifiers after it. For example,
-`individual Acme instanceOf Agent, LegalEntity` asserts both memberships.
+omit its classifiers or list one or more after a colon. For example,
+`individual Acme: Agent, LegalEntity` asserts both memberships.
 `individual Acme` with separate `Agent(Acme)` and `LegalEntity(Acme)`
 asserts the same facts. In either form §3.7 still applies.
-A colon can stand for `instanceOf`, as in `individual Acme: Agent, LegalEntity`
-and `subkind RoadBike (: BikeStyle) specializes Bicycle`
+The word `instanceOf` says the same as the colon, as in `individual Acme instanceOf Agent, LegalEntity`.
+In the parentheses after the name of a type, either can stand too, as in `subkind RoadBike (: BikeStyle) specializes Bicycle`
 ([relational extension, §3.1.1](relational-extension.md#311-several-instanceof-entries)).
 Further memberships can be asserted about that same entity
 without declaring it again. For example, `Borrower(Ana)` concerns the
@@ -322,8 +322,8 @@ kind Person
 state Finals of examinations {
     type ExaminationFormat (instanceOf ExaminationClassificationScheme)
     subkind FormatX (instanceOf ExaminationFormat) specializes Examination
-    individual exam1 instanceOf FormatX
-    individual Ana instanceOf Person
+    individual exam1: FormatX
+    individual Ana: Person
     took(Ana, exam1)
 }
 ```
@@ -376,7 +376,7 @@ category VehicleType of types isPowerType
 ```tonto
 state T of transport {
     subkind Scooter specializes Vehicle
-    individual scooter17 instanceOf Scooter
+    individual scooter17: Scooter
 }
 ```
 
@@ -450,7 +450,7 @@ disjoint genset vehiclesByKind where Car, Bicycle specializes Vehicle
 
 ```tonto
 state V of vehicles {
-    individual v instanceOf Vehicle
+    individual v: Vehicle
 }
 ```
 
@@ -635,7 +635,7 @@ type OrganizationKind
 ```tonto
 axioms registered of organizations
 
-individual Acme instanceOf Agent
+individual Acme: Agent
 LegalEntity(Acme)
 ```
 
@@ -710,7 +710,7 @@ A member equation in an individual's body has that individual as its
 receiver. The declaration of `L1` in §1 is equivalent to the following.
 
 ```tonto
-individual L1 instanceOf Loan
+individual L1: Loan
 L1.borrower = Ana
 L1.bike = bike17
 ```
@@ -912,8 +912,8 @@ state S2 of fleet {
     subkind TandemBike (instanceOf BikeStyle) specializes Bicycle
     TandemBike.terrain = "roads"
 
-    individual bike17 instanceOf MountainBike
-    individual bike52 instanceOf Bicycle
+    individual bike17: MountainBike
+    individual bike52: Bicycle
 
     expect violation of inUse, Bicycle.style [1]
 }
@@ -943,8 +943,8 @@ that each `Bicycle` has a `serial: string`, and that its context has
 
 ```tonto
 state S3 of fleet {
-    individual bike60 instanceOf MountainBike { serial = "A1" }
-    individual bike61 instanceOf MountainBike { serial = "A1" }
+    individual bike60: MountainBike { serial = "A1" }
+    individual bike61: MountainBike { serial = "A1" }
 
     expect violation of "unique serial"
 }
@@ -1014,7 +1014,7 @@ exercise a subset of the cases. The full table gives the target behavior.
 | Add `Ana.loans = {}` | The inverse of `L1.borrower` contributes the unexpected L1 |
 | Add `Ana.loans = {L1, L1}` | The equality holds. Repetition changes no bound |
 | Also assert `hasStyle(bike17, MountainBike)` | One membership and one style for bike17 |
-| Replace `individual bike17 instanceOf MountainBike` with `individual bike17 instanceOf Bicycle` and `hasStyle(bike17, MountainBike)` | Same classification and fleet size |
+| Replace `individual bike17: MountainBike` with `individual bike17: Bicycle` and `hasStyle(bike17, MountainBike)` | Same classification and fleet size |
 | Remove bike41 | RoadBike remains a style with a computed fleet size of zero |
 | Add `MountainBike.fleetSize = 1.0` | Agrees with the computed count by value equality |
 | Give bike17 both styles | Violates the single-style bound |
@@ -1050,35 +1050,35 @@ a matching claim held by the other person.
 
 ```tonto
 state Sale of exchange {
-    individual Ana instanceOf Person
-    individual Bo instanceOf Person
+    individual Ana: Person
+    individual Bo: Person
 
-    individual delivery instanceOf Commitment {
+    individual delivery: Commitment {
         bearer = Ana
         counterparty = Bo
     }
-    individual deliveryClaim instanceOf Claim {
+    individual deliveryClaim: Claim {
         bearer = Bo
         counterparty = Ana
     }
-    individual payment instanceOf Commitment {
+    individual payment: Commitment {
         bearer = Bo
         counterparty = Ana
     }
-    individual paymentClaim instanceOf Claim {
+    individual paymentClaim: Claim {
         bearer = Ana
         counterparty = Bo
     }
 
-    individual goods instanceOf EconomicPositionPair {
+    individual goods: EconomicPositionPair {
         commitment = delivery
         claim = deliveryClaim
     }
-    individual price instanceOf EconomicPositionPair {
+    individual price: EconomicPositionPair {
         commitment = payment
         claim = paymentClaim
     }
-    individual sale instanceOf EconomicAgreement {
+    individual sale: EconomicAgreement {
         pairs = {goods, price}
     }
 }
@@ -1119,7 +1119,7 @@ pairs unchanged.
 | Finals in §3.4, presenting the format before or after FormatX | Resolve both higher-order levels. Only exam1 instantiates FormatX. |
 | Remove the scheme membership of ExaminationFormat in Finals | Reject the ungrounded higher level even though FormatX has a classification. |
 | Open `organizations` in §3.7 | Leave the common subtype and ultimate sortal unresolved. The ontology permits a state to supply both. |
-| Give Acme both classifications in one `instanceOf` list or both as separate facts after `individual Acme` | Same result in Registry. A written `instanceOf` without an entry is a syntax error. |
+| Give Acme both classifications in one list or both as separate facts after `individual Acme` | Same result in Registry. A colon or `instanceOf` without an entry is a syntax error. |
 | Declare an individual without any asserted or entailed classification in a complete state | Report the missing ultimate sortal. |
 | Registry without `Corporation(Acme)`, with Corporation the sole admissible common subtype | Infer the membership and both inherited classifications. |
 | Add a second eligible kind and leave Acme's kind unresolved | Require a classification in the state. Asserting either one suffices. Asserting both violates uniqueness. |

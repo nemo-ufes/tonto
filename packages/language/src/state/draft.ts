@@ -60,7 +60,7 @@ export class Draft {
         const [header, ...lines] = text.split('\n').map(line => line.trim()).filter(Boolean), parts: Part[] = [];
         lines.pop();
         for (let i = 0; i < lines.length; i++) {
-            const line = lines[i], [, name, types, opens] = /^individual (\S+) instanceOf (.+?)( \{)?$/.exec(line) ?? [];
+            const line = lines[i], [, name, types, opens] = /^individual (\S+?)(?::| instanceOf) (.+?)( \{)?$/.exec(line) ?? [];
             if (name) {
                 const facts: Fact[] = [];
                 if (opens) while (lines[++i] !== '}') {
@@ -173,7 +173,7 @@ export class Draft {
         const lines = this.parts.flatMap(part => {
             if (part.op === 'line') return [noted(part.text, part.text)];
             if (part.op === 'fact') return [noted(`${part.fact.owner}.${sayFact(part.fact)}`, part.fact)];
-            const { individual } = part, { name, types, facts } = individual, head = `individual ${name} instanceOf ${types.join(', ')}`;
+            const { individual } = part, { name, types, facts } = individual, head = `individual ${name}: ${types.join(', ')}`;
             return facts.length ? [noted(`${head} {`, individual), ...facts.map(fact => noted(sayFact(fact), fact)), '}'] : [noted(head, individual)];
         });
         return `${header}\n${lines.join('\n')}\n}\n`;

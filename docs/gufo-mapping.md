@@ -1946,7 +1946,7 @@ definition: Worker iff some employments
 definition: Employee iff some e: employments | e.fullTime
 definition: worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o
 context Person { invariant twoJobs: #employments <= 2 }
-individual Ana instanceOf Person
+individual Ana: Person
 ```
 
 ### 19.1 Individuals

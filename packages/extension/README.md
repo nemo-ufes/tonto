@@ -66,7 +66,7 @@ tonto checks a model as part of its workspace because relations in other files c
 
 Write standalone axioms in a `.axioms` file beginning with
 `axioms staffing of people`. A `.state` file such as
-`state Today of people { individual Ana instanceOf Person }` supplies
+`state Today of people { individual Ana: Person }` supplies
 a population. Both refer to the workspace ontology named `people`.
 
 The editor checks names and types as you work. Hover shows the inferred type of

@@ -509,7 +509,7 @@ const introductions: Rule = (r, format) => {
         if (['with', 'having', 'where'].includes(open) && from + 1 < last) return ` { ${r.slice(from + 1, last)} }`;
         return from === last ? '' : Object.hasOwn(closing, open) && close === last - 1 ? close === from + 1 ? '' : ` {${r.text.slice(r.end(from), r.start(close))}}` : undefined;
     };
-    const gives = word === ':' && !isEquated ? ':' : ' instanceOf', written = (types: string, after: string) => names.map(name => `individual ${name}${gives} ${types}${after}`).join('\n    ');
+    const gives = /^instanceof$/i.test(word) ? ' instanceOf' : ':', written = (types: string, after: string) => names.map(name => `individual ${name}${gives} ${types}${after}`).join('\n    ');
     if (isIntroduced && isCapital(r.word(r.afterName(type) - 1))) {
         let after = r.afterName(type);
         while (r.word(after) === ',' && isCapital(r.word(r.afterName(after + 1) - 1))) after = r.afterName(after + 1);
@@ -524,8 +524,8 @@ const introductions: Rule = (r, format) => {
     if (facts === undefined) return undefined;
     // Without any facts, the first word can also be a stereotype that does not exist.
     const name = r.word(after), kind = r.slice(0, after);
-    return r.step(0, last, `individual ${name} instanceOf ${kind}${facts}`, facts ? `Write "individual ${name} instanceOf ${kind}" to introduce an individual.`
-        : `"${kind}" is no stereotype. Declare a type as in "subkind ${name} specializes …", or an individual as in "individual ${name} instanceOf ${kind}".`, !facts);
+    return r.step(0, last, `individual ${name}: ${kind}${facts}`, facts ? `Write "individual ${name}: ${kind}" to introduce an individual.`
+        : `"${kind}" is no stereotype. Declare a type as in "subkind ${name} specializes …", or an individual as in "individual ${name}: ${kind}".`, !facts);
 };
 
 /** `name: "Ana", tags: ["a", "b"]` within the facts of an individual. */

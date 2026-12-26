@@ -471,7 +471,7 @@ export const classified = (at: Location, choices: () => readonly string[], { key
         const [general, ...others] = node.types.filter(t => above(choice).has(key(name(t))));
         const edits = general ? [page.edit(general.$cstNode!.offset, general.$cstNode!.end, choice), ...others.map(t => entry(page, t))]
             : node.types.length ? [page.edit(node.types.at(-1)!.$cstNode!.end, node.types.at(-1)!.$cstNode!.end, `, ${choice}`)]
-                : [page.edit(end, end, ` instanceOf ${choice}`)];
+                : [page.edit(end, end, `: ${choice}`)];
         return repair(general ? `Change ${name(general)} to ${choice}` : `Add ${choice}`, edits);
     });
 });
@@ -514,7 +514,7 @@ function preceded(page: Page, at: Location, title: string, text: string): Repair
 
 /** Declare an individual that a fact names, before the statement with the fact. */
 export const declared = (at: Location, name: string, type: string): Remedy => onPage(at, page => isName(name) && isWritable(type)
-    ? preceded(page, at, `Declare ${name} as an instance of ${type}`, `individual ${name} instanceOf ${type}`) : []);
+    ? preceded(page, at, `Declare ${name} as an instance of ${type}`, `individual ${name}: ${type}`) : []);
 
 /** Say that something has a type, before a fact that relies on it. */
 export const claimed = (at: Location, name: string, type: string): Remedy => onPage(at, page => isWritable(name) && isWritable(type)
@@ -540,7 +540,7 @@ export const prefixed = (at: Location, words: string): Remedy => onPage(at, page
 export const asType = (at: Location, name: string, stereotype: string, general: string): Remedy => onPage(at, page => {
     const node = outermost(page, at);
     if (at.source !== 'state' || !ast.isIndividual(node) || node.name !== name || node.types.length !== 1 || !node.facts.every(f => ast.isValueFact(f) && f.slot.segments.length === 1)) return [];
-    const { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0], header = `${stereotype} ${name} (instanceOf ${node.types[0].segments.join('.')}) specializes ${general}`;
+    const { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0], header = `${stereotype} ${name} (: ${node.types[0].segments.join('.')}) specializes ${general}`;
     return [repair(`Write "${header}"`, [page.edit(offset, end, [header, ...node.facts.map(f => `${name}.${f.$cstNode!.text}`)].join('\n' + indent))])];
 });
 

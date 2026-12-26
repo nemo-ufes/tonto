@@ -487,7 +487,7 @@ export class Converter {
             }
             const remedy = change(at, nearest(item.stereotype, Object.keys(STEREOTYPES)));
             fail(at, 'syntax-error', `"${item.stereotype}" is no stereotype. Declare a type as in "subkind ${item.name} specializes …", ` +
-                `or an individual as in "individual ${item.name} instanceOf …".`, { remedy });
+                `or an individual as in "individual ${item.name}: …".`, { remedy });
         }
         const name = this.name(item);
         this.input.classifiers.push(name);

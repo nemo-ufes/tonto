@@ -19,7 +19,7 @@ describe('a four-leg relay', () => {
         const result = await evaluateState({ ontology, state, queries });
         expect(result.diagnostics).toEqual([]);
         expect(result.answers.map(a => a.result)).toEqual(['true', 'false', '3', 'true', '{r}', '{Ana, Bo, Cy}', 'true', 'true']);
-        const claim = state.replace('instanceOf Relay', 'instanceOf FourRunnerRelay');
+        const claim = state.replace('r: Relay', 'r: FourRunnerRelay');
         const invalid = await evaluateState({ ontology, state: claim });
         expect(invalid.diagnostics[0].code).toBe('membership-contradicts-definition');
     });

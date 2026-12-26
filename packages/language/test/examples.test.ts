@@ -202,7 +202,7 @@ rules.axioms:5:5  Loan.paid
             'loads.axioms': 'axioms loads of cycling\ncontext Bicycle { invariant withinLimit: load <= model.maximumLoad }\nconjecture light: all b: Bicycle | b.load < 100\n' };
         const root = folder(files), { ontologies: [{ examples: [example] = [] }] } = await new TontoSession({ workspace: root }).examples([root]);
         expect(example).toMatchObject({ name: 'Bicycle.withinLimit', satisfied: { verdict: 'found' }, broken: { verdict: 'found' } });
-        for (const state of [example.satisfied.state, example.broken!.state]) expect(state).toMatch(/subkind BicycleModel1 \(instanceOf BicycleModel\) specializes Bicycle\n {4}BicycleModel1\.maximumLoad = \d+\n {4}individual bicycle1 instanceOf BicycleModel1 \{\n {8}load = \d+/);
+        for (const state of [example.satisfied.state, example.broken!.state]) expect(state).toMatch(/subkind BicycleModel1 \(: BicycleModel\) specializes Bicycle\n {4}BicycleModel1\.maximumLoad = \d+\n {4}individual bicycle1: BicycleModel1 \{\n {8}load = \d+/);
         expect((await tonto(root, 'prove', root)).out).toMatch(/refuted {2}light\n {4}The axioms admit a state in which it is false:\n {8}state LightFails of cycling \{\n {12}subkind BicycleModel1/);
     });
 

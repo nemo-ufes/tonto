@@ -63,7 +63,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: clinic, others: { 'archive/clinic.tonto': 'ontology clinic\nkind Patient' }, axioms: 'axioms admissions of clinic\ninvariant admitted: some Patient.instances' }],
 ['imported-axioms-invalid', NAMES, 'An import brings along the axioms that the imported ontology declares. There is an error in them, so nothing can be concluded from them here either. Correct it in the file that the message names.',
  { ontology: '/// @namespace https://example.org/hiring#\nontology hiring\nimport people from <people.tonto>\nkind Company', others: { 'people.tonto': '/// @namespace https://example.org/people#\n' + people }, listed: 'people',
-   axioms: 'axioms rules of people\ninvariant plausible: all p: Person | p.aeg < 150', state: 'state Monday of hiring {\n    individual Ana instanceOf people.Person { age = 200 }\n}' }],
+   axioms: 'axioms rules of people\ninvariant plausible: all p: Person | p.aeg < 150', state: 'state Monday of hiring {\n    individual Ana: people.Person { age = 200 }\n}' }],
 ['wrong-ontology', NAMES, 'The document is listed for one ontology and its header names another. Correct the header, or move the entry to the ontology that the axioms are about.',
  { ontology: clinic, listed: 'clinic', axioms: 'axioms admissions of hospital\ninvariant admitted: some Patient.instances' }],
 ['invalid-ontology', NAMES, 'The ontology has an error of its own, so what its names mean is not settled. Axioms and states are checked once "tonto check" finds no error in the ontology.',
@@ -71,11 +71,11 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
 ['syntax-error', NAMES, 'The statement does not follow the grammar of axioms and states. The message says what was expected where the reading stopped, or how Tonto says what is written in the notation of OCL, logic or Alloy. The statements after it are checked all the same.',
  { ontology: clinic, axioms: 'axioms admissions of clinic\ninvariant admitted some Patient.instances' }],
 ['duplicate-name', NAMES, 'An individual, a type, an enumeration and a datatype need distinct names, also across the axioms and the state that are checked together. An individual that the axioms name exists in every state, so a state uses it without declaring it again.',
- { ontology: clinic, axioms: 'axioms staff of clinic\nindividual Ana instanceOf Patient', state: 'state Monday of clinic {\n    individual Ana instanceOf Patient { name = "Ana" }\n}' }],
+ { ontology: clinic, axioms: 'axioms staff of clinic\nindividual Ana: Patient', state: 'state Monday of clinic {\n    individual Ana: Patient { name = "Ana" }\n}' }],
 ['unresolved-reference', NAMES, 'Nothing with this name is visible here. In a state, an individual of the axioms is visible only if the ontology lists those axioms, or "tonto evaluate" is given them. Axioms never see the individuals of a state.',
- { ontology: clinic, state: 'state Monday of clinic {\n    individual Ana instanceOf Patient { name = "Ana" }\n    Bo.name = "Bo"\n}' }],
+ { ontology: clinic, state: 'state Monday of clinic {\n    individual Ana: Patient { name = "Ana" }\n    Bo.name = "Bo"\n}' }],
 ['expected-classifier', NAMES, 'After "instanceOf" and "context", and after the ":" of an individual, comes the name of a class. This is the name of an individual, of a datatype or of an enumeration. Only a variable can also go through the values of an expression, as in "all c: cars".',
- { ontology: hiring, axioms: 'axioms staff of hiring\nindividual Acme instanceOf Company\nindividual Ana instanceOf Acme' }],
+ { ontology: hiring, axioms: 'axioms staff of hiring\nindividual Acme: Company\nindividual Ana: Acme' }],
 ['navigation-end-unresolved', NAMES, 'A path goes from an entity to an attribute or to the named end of an association, and the type that the path has reached has none with this name. A bare name can also be a variable, an individual or a type, and there is none of those either. A fact gives a type to one individual, as in "Employee(Ana)", and not a set of instances to a type.',
  { ontology: hiring, axioms: 'axioms staff of hiring\ninvariant employed: all p: Person | some p.employer' }],
 ['navigation-by-relation-name', NAMES, 'A path takes the name of an end, such as "employers", which says what it leads to. The verb between the ends names the association as a whole and tests a pair, as in "worksFor(p, c)".',
@@ -88,7 +88,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: 'ontology hiring\nkind Person\nkind Company\nrelation Person [*] -- recommends -- [*] Company\nrelation Company [*] -- recommends -- [*] Person',
    axioms: 'axioms staff of hiring\ninvariant noFavors: no p: Person, c: Company | recommends(p, c)' }],
 ['parameter-names-declaration', NAMES, 'The names in the head of a definition, and those that "all", "some" and "let" bind, are variables. "definition: worksFor(Ana, c) iff ..." would define the relation for everyone, though it reads like a statement about Ana. Choose a name that no type or individual has.',
- { ontology: hiring, axioms: 'axioms staff of hiring\nindividual Ana instanceOf Person\ndefinition: worksFor(Ana, c) iff c in Company.instances' }],
+ { ontology: hiring, axioms: 'axioms staff of hiring\nindividual Ana: Person\ndefinition: worksFor(Ana, c) iff c in Company.instances' }],
 ['bound-variable-names-namespace', NAMES, 'A package or an imported ontology has the name of this variable, so "people.age" could begin with either. Choose another name for the variable.',
  { ontology: 'ontology hiring\nimport people from <people.tonto>\nrole Applicant specializes people.Person\nkind Company\nrelator Application {\n    @mediation [*] -- [1] (const applicant) Applicant\n    @mediation [*] -- [1] (const company) Company\n}',
    others: { 'people.tonto': '/// @namespace https://example.org/people#\nontology people\nkind Person { age: number }' }, axioms: 'axioms rules of hiring\ninvariant ofAge: all people: Applicant.instances | people.age >= 16' }],
@@ -193,7 +193,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
  { ontology: 'ontology fleet\nkind Bicycle\ntype Model\nmixin Style of types\nsubkind RoadBike (instanceOf Model) specializes Bicycle\nsubkind MountainBike (instanceOf Model) specializes Bicycle\n@instantiation relation Bicycle [*] -- hasStyle -- [1] Style\ndisjoint complete genset byStyle { general Bicycle categorizer Style specifics RoadBike, MountainBike }', axioms: 'axioms styles of fleet\ninvariant stocked: some Bicycle.instances' }],
 
 ['unsupported-datatype', LIMITS, 'This datatype has attributes and specializes a built-in datatype or an enumeration, or it specializes several of those. A value is written with its attributes, as in Address { city = "Rome" }, or like one of the datatype specialized, as in "Rome", and no notation has both. Give the datatype an attribute for the second part.',
- { ontology: 'ontology post\ndatatype Code specializes string { country: const string }\nkind Parcel { code: Code }', state: 'state Monday of post {\n    individual p1 instanceOf Parcel { code = Code { country = "BR" } }\n}' }],
+ { ontology: 'ontology post\ndatatype Code specializes string { country: const string }\nkind Parcel { code: Code }', state: 'state Monday of post {\n    individual p1: Parcel { code = Code { country = "BR" } }\n}' }],
 ['unsupported-power-type', LIMITS, 'The preview reads a power type only as "category X of types isPowerType". The instances of a power type are all the subtypes of its base, among them types of different kinds.',
  { ontology: 'ontology cars\nkind Car { @instantiation [*] -- [1..*] CarType }\ntype CarType isPowerType', axioms: 'axioms models of cars\ninvariant stocked: some Car.instances' }],
 ['unsupported-ground', DEFINITIONS, 'What the relation is derived from does not connect its two ends. An extrinsic mode inheres in the one and depends on the other, as a love inheres in the lover and depends on the beloved. A relator mediates both. Correct the ends, or derive the relation from what connects them.',
@@ -232,20 +232,20 @@ historicalRoleMixin Alumnus of functional-complexes derivedFrom Person.graduated
  { ontology: 'ontology roads\nkind Chassis\nkind Car\nrelation Car [*] -- isBuiltOn -- [1] (chassis) Chassis', axioms: 'axioms registry of roads\ncontext Car {\n    unique chassis\n}' }],
 
 ['invariant-violated', STATES, 'This state does not satisfy a constraint of the axioms. For an invariant in a context, the message names the instance that fails, and for any invariant it gives the values that make it false. Either the state is wrong, or the constraint says more than is meant.',
- { ontology: people, axioms: 'axioms ages of people\ncontext Person {\n    invariant plausible: age < 130\n}', state: 'state Census of people {\n    individual Ana instanceOf Person { age = 340 }\n}' }],
+ { ontology: people, axioms: 'axioms ages of people\ncontext Person {\n    invariant plausible: age < 130\n}', state: 'state Census of people {\n    individual Ana: Person { age = 340 }\n}' }],
 ['conjecture-refuted', STATES, 'A conjecture says what should follow from the axioms. This state satisfies them all and makes it false, so it does not follow. If the situation is possible, correct or remove the conjecture. If it is not, an axiom is missing, which can be the conjecture itself with "invariant" in place of "conjecture". A state that is meant as the counterexample says so with "expect violation of".',
- { ontology: hiring, axioms: 'axioms staff of hiring\ncontext Person {\n    conjecture oneJob: #employers <= 1\n}', state: 'state Monday of hiring {\n    individual Acme instanceOf Company\n    individual Globex instanceOf Company\n    individual Ana instanceOf Person { employers = {Acme, Globex} }\n}' }],
+ { ontology: hiring, axioms: 'axioms staff of hiring\ncontext Person {\n    conjecture oneJob: #employers <= 1\n}', state: 'state Monday of hiring {\n    individual Acme: Company\n    individual Globex: Company\n    individual Ana: Person { employers = {Acme, Globex} }\n}' }],
 ['multiplicity-violated', STATES, 'An instance has fewer or more values than the multiplicity in the ontology allows. A state is taken as complete, so a value that it does not give is missing and not unknown. If the state is meant to be an example of this, say so with "expect violation of", the name of the attribute or end, and its multiplicity, as in Car.holder [1].',
- { ontology: 'ontology roads\nkind Person\nkind Car\nrelation Car [*] -- isRegisteredTo -- [1] (holder) Person', state: 'state Monday of roads {\n    individual herbie instanceOf Car\n}' }],
+ { ontology: 'ontology roads\nkind Person\nkind Car\nrelation Car [*] -- isRegisteredTo -- [1] (holder) Person', state: 'state Monday of roads {\n    individual herbie: Car\n}' }],
 ['association-without-name', STATES, 'The ontology requires a link that no fact can state. A fact names an association by its verb, as in worksFor(Ana, Acme), or by one of its ends, as in Ana.employer = Acme. The type at an end is no name for it, since two associations can lead to one type. Name an end of this one in the ontology.',
- { ontology: 'ontology shop\nkind Person\nkind Product\nrelator Purchase {\n    @mediation (purchases) [*] -- [1] (const buyer) Person\n    @mediation [*] -- [1] (const) Product\n}', state: 'state Monday of shop {\n    individual Ana instanceOf Person\n    individual P1 instanceOf Purchase { buyer = Ana }\n}' }],
+ { ontology: 'ontology shop\nkind Person\nkind Product\nrelator Purchase {\n    @mediation (purchases) [*] -- [1] (const buyer) Person\n    @mediation [*] -- [1] (const) Product\n}', state: 'state Monday of shop {\n    individual Ana: Person\n    individual P1: Purchase { buyer = Ana }\n}' }],
 ['exact-set-mismatch', STATES, '"employers = Acme" says that Acme is the only employer, and another fact of the state adds one. Write all of them between braces, or relate each with "worksFor(Ana, Acme)", which leaves room for others.',
- { ontology: hiring, state: 'state Monday of hiring {\n    individual Acme instanceOf Company\n    individual Globex instanceOf Company\n    individual Ana instanceOf Person { employers = Acme }\n    worksFor(Ana, Globex)\n}' }],
+ { ontology: hiring, state: 'state Monday of hiring {\n    individual Acme: Company\n    individual Globex: Company\n    individual Ana: Person { employers = Acme }\n    worksFor(Ana, Globex)\n}' }],
 ['membership-contradicts-definition', STATES, 'The state puts an individual in a type whose definition does not hold for it. Correct what the definition reads. A definition decides membership, so the state need not claim it.',
- { ontology: adults, axioms: 'axioms ages of people\ndefinition: Adult iff age >= 18', state: 'state Census of people {\n    individual Bo instanceOf Adult { age = 12 }\n}' }],
+ { ontology: adults, axioms: 'axioms ages of people\ndefinition: Adult iff age >= 18', state: 'state Census of people {\n    individual Bo: Adult { age = 12 }\n}' }],
 ['tuple-contradicts-definition', STATES, 'The state relates two individuals, and the definition of the relation does not hold for them. Correct what the definition reads. The pairs that satisfy it are related without being listed.',
  { ontology: 'ontology people\nkind Person\nrelation Person [*] -- isParentOf -- [*] (children) Person\nrelation Person [*] -- isGrandparentOf -- [*] Person', axioms: 'axioms families of people\ndefinition: isGrandparentOf(g, p) iff p in g.children.children',
-   state: 'state Family of people {\n    individual Ana instanceOf Person { children = Bo }\n    individual Bo instanceOf Person\n    isGrandparentOf(Ana, Bo)\n}' }],
+   state: 'state Family of people {\n    individual Ana: Person { children = Bo }\n    individual Bo: Person\n    isGrandparentOf(Ana, Bo)\n}' }],
 ['definition-exceeds-ground', STATES, 'What a relation or a role is derived from is needed for it, also where a definition says when it holds. Somebody works for a company only through an employment, and here the definition gives a pair that has none. Add the missing instance to the state, or make the definition read the ground.',
  { ontology: `ontology hiring
 kind Person
@@ -256,16 +256,16 @@ relator Employment {
     @mediation [*] -- [1] (const employer) Company
 }
 @material relation Person [*] -- worksFor -- [*] Company derivedFrom Employment`, axioms: 'axioms staff of hiring\ndefinition: worksFor(p, c) iff c in p.prospects',
-   state: 'state Monday of hiring {\n    individual Acme instanceOf Company\n    individual Ana instanceOf Person { prospects = Acme }\n}' }],
+   state: 'state Monday of hiring {\n    individual Acme: Company\n    individual Ana: Person { prospects = Acme }\n}' }],
 ['comparative-not-supervenient', STATES, 'A comparative relation follows from the qualities that it compares. Two pairs with the same values are both related or both not, and here only one is. Add the missing pair, or define the relation with "iff".',
  { ontology: heights.replace(' { age: number }', ''),
    state: `state Class of people {
-    individual Ana instanceOf Person { height = h1 }
-    individual Bo instanceOf Person { height = h2 }
-    individual Cy instanceOf Person { height = h3 }
-    individual h1 instanceOf Height { centimeters = 180 }
-    individual h2 instanceOf Height { centimeters = 170 }
-    individual h3 instanceOf Height { centimeters = 170 }
+    individual Ana: Person { height = h1 }
+    individual Bo: Person { height = h2 }
+    individual Cy: Person { height = h3 }
+    individual h1: Height { centimeters = 180 }
+    individual h2: Height { centimeters = 170 }
+    individual h3: Height { centimeters = 170 }
     tallerThan(Ana, Bo)
 }` }],
 ['domain-rests-on-claim', STATES, 'A definition selects among the instances of the supertypes. That this individual is one of them follows only from the claim that the definition is to confirm. Write the supertype as a fact of its own.',
@@ -275,16 +275,16 @@ role Student specializes Person
 role Tutor specializes Student
 kind Course
 relation Person [*] -- teaches -- [*] (courses) Course`, axioms: 'axioms staff of school\ndefinition: Tutor iff some courses',
-   state: 'state Term of school {\n    individual logic instanceOf Course\n    individual Ana instanceOf Tutor { courses = logic }\n}' }],
+   state: 'state Term of school {\n    individual logic: Course\n    individual Ana: Tutor { courses = logic }\n}' }],
 ['coverage-violated', STATES, 'The generalization set is complete, so each instance of the general type is in at least one of the specifics. Say which. If something else already excludes them all, the message says what.',
- { ontology: ages + 'disjoint complete genset byAge { general Person specifics Child, Adult }', state: 'state Census of people {\n    individual Ana instanceOf Person { age = 40 }\n}' }],
+ { ontology: ages + 'disjoint complete genset byAge { general Person specifics Child, Adult }', state: 'state Census of people {\n    individual Ana: Person { age = 40 }\n}' }],
 ['disjointness-violated', STATES, 'The generalization set is disjoint, and this individual is in two of the specifics. Remove one of them, or remove "disjoint" from the set.',
- { ontology: ages + 'disjoint complete genset byAge { general Person specifics Child, Adult }', state: 'state Census of people {\n    individual Ana instanceOf Child, Adult { age = 17 }\n}' }],
+ { ontology: ages + 'disjoint complete genset byAge { general Person specifics Child, Adult }', state: 'state Census of people {\n    individual Ana: Child, Adult { age = 17 }\n}' }],
 ['parthood-cycle', STATES, 'Nothing is a part of itself, directly or through its parts. This holds for parts of every kind together, so a component of a member counts too. One of the links is wrong, or it has the diamond at the wrong end.',
- { ontology: 'ontology units\nkind Unit { @componenthood [0..1] <>-- [*] (subunits) Unit }', state: 'state Now of units {\n    individual Sales instanceOf Unit { subunits = Support }\n    individual Support instanceOf Unit { subunits = Sales }\n}' }],
+ { ontology: 'ontology units\nkind Unit { @componenthood [0..1] <>-- [*] (subunits) Unit }', state: 'state Now of units {\n    individual Sales: Unit { subunits = Support }\n    individual Support: Unit { subunits = Sales }\n}' }],
 ['subsets-violated', STATES, 'A relation that specializes another holds only where the general one does. A pair that the state gives is added to the general relation. One that a definition gives is not, so the state has to give it for the general relation too, or the definition has to read that relation.',
  { ontology: 'ontology sports\nkind Player { appearances: number }\nkind Team\nrelation Team [*] -- fields -- [*] (players) Player\nrelation Team [*] -- fieldsVeteran -- [*] (veterans) Player specializes fields',
-   axioms: 'axioms squads of sports\ndefinition: fieldsVeteran(t, p) iff t in Team.instances and p.appearances > 100', state: 'state Season of sports {\n    individual Reds instanceOf Team\n    individual Ana instanceOf Player { appearances = 140 }\n}' }],
+   axioms: 'axioms squads of sports\ndefinition: fieldsVeteran(t, p) iff t in Team.instances and p.appearances > 100', state: 'state Season of sports {\n    individual Reds: Team\n    individual Ana: Player { appearances = 140 }\n}' }],
 ['redefinition-violated', STATES, 'An end that redefines another has the same values for the instances of its class, and here the other has more. Make the two agree, or write "subsets" if the new end only selects among the values.',
  { ontology: `ontology sports
 kind Player { age: number }
@@ -293,28 +293,28 @@ kind Team {
 }
 subkind YouthTeam specializes Team {
     [*] -- fieldsJunior -- [*] (juniors redefines players) Player specializes fields
-}`, axioms: 'axioms squads of sports\ndefinition: fieldsJunior(t, p) iff p in t.players and p.age < 21', state: 'state Season of sports {\n    individual Colts instanceOf YouthTeam\n    individual Ana instanceOf Player { age = 19 }\n    individual Bo instanceOf Player { age = 23 }\n    fields(Colts, Ana)\n    fields(Colts, Bo)\n}' }],
+}`, axioms: 'axioms squads of sports\ndefinition: fieldsJunior(t, p) iff p in t.players and p.age < 21', state: 'state Season of sports {\n    individual Colts: YouthTeam\n    individual Ana: Player { age = 19 }\n    individual Bo: Player { age = 23 }\n    fields(Colts, Ana)\n    fields(Colts, Bo)\n}' }],
 ['invalid-ultimate-sortal', STATES, 'Every individual has one ultimate sortal, such as a kind, which says what it is. The types given here lead to none, to several, or leave a choice. Name the kind. An instance of a type of types, such as a product model, is a type itself, so a state declares it as one, as in "subkind Compact (instanceOf CarModel) specializes Car".',
- { ontology: 'ontology shop\ncategory Customer of functional-complexes\nkind Person specializes Customer\nkind Company specializes Customer', state: 'state Monday of shop {\n    individual Ana instanceOf Customer\n}' }],
+ { ontology: 'ontology shop\ncategory Customer of functional-complexes\nkind Person specializes Customer\nkind Company specializes Customer', state: 'state Monday of shop {\n    individual Ana: Customer\n}' }],
 ['incompatible-classifications', STATES, 'Nothing can be an instance of both types, because their natures differ or the ontology keeps them apart. Remove one of the two.',
- { ontology: 'ontology clinic\nkind Patient\ncategory Incident of events\nevent Fall specializes Incident', state: 'state Monday of clinic {\n    individual Ana instanceOf Patient, Incident\n}' }],
+ { ontology: 'ontology clinic\nkind Patient\ncategory Incident of events\nevent Fall specializes Incident', state: 'state Monday of clinic {\n    individual Ana: Patient, Incident\n}' }],
 ['missing-common-subtype', STATES, 'Two types that share no supertype have a common instance only through a type that specializes both. The ontology has none, so it does not foresee such an individual. Add the type, or one of the two specializations.',
- { ontology: 'ontology insurance\nkind Person\nkind Car\ncategory InsuredItem of functional-complexes\nkind House specializes InsuredItem', state: 'state Monday of insurance {\n    individual herbie instanceOf Car, InsuredItem\n}' }],
+ { ontology: 'ontology insurance\nkind Person\nkind Car\ncategory InsuredItem of functional-complexes\nkind House specializes InsuredItem', state: 'state Monday of insurance {\n    individual herbie: Car, InsuredItem\n}' }],
 ['instance-of-redundant', STATES, 'Every instance of the one type is also an instance of the other. Remove the more general one from the list.',
- { ontology: adults, state: 'state Census of people {\n    individual Ana instanceOf Adult, Person { age = 40 }\n}' }],
+ { ontology: adults, state: 'state Census of people {\n    individual Ana: Adult, Person { age = 40 }\n}' }],
 ['categorizer-enumeration-violated', STATES, 'The generalization set lists all the instances of its categorizer, and the state adds another. If further types can come, the ontology has to say so. Remove "complete" there, and write [0..1] at the categorizer.',
  { ontology: 'ontology fleet\nkind Bicycle\ntype Style\n@instantiation relation Bicycle [*] -- hasStyle -- [1] Style\nsubkind RoadBike specializes Bicycle\nsubkind MountainBike specializes Bicycle\ndisjoint complete genset byStyle { general Bicycle categorizer Style specifics RoadBike, MountainBike }',
    state: 'state Season of fleet {\n    subkind TouringBike (instanceOf Style) specializes Bicycle\n}' }],
 ['order-conflict', STATES, 'A type is one level above its instances. These classifications would put one type on two levels at once. Remove the one that is wrong.',
  { ontology: 'ontology exams\nkind Examination\ntype Format\n@instantiation relation Examination [*] -- hasFormat -- [*] Format\ntype Scheme', state: 'state Term of exams {\n    Scheme(Format)\n    Scheme(Examination)\n}' }],
 ['expectation-failed', STATES, 'The state says with "expect:" what should hold in it, and it does not. Either the facts or an axiom say something else than was meant, or the expectation is wrong. The message gives the values that make it false.',
- { ontology: adults, axioms: 'axioms ages of people\ndefinition: Adult iff age >= 18', state: 'state Census of people {\n    individual Ana instanceOf Person { age = 17 }\n    expect: Adult.instances = {Ana}\n}' }],
+ { ontology: adults, axioms: 'axioms ages of people\ndefinition: Adult iff age >= 18', state: 'state Census of people {\n    individual Ana: Person { age = 17 }\n    expect: Adult.instances = {Ana}\n}' }],
 ['expected-violation-absent', STATES, 'A state that says "expect violation of" is an example of what the axioms exclude, and they do not exclude this one. Change its facts so that it breaks the rule, or correct the axiom that lets it pass. After the name of a conjecture, it says that the state is a counterexample to it.',
- { ontology: people, axioms: 'axioms ages of people\ncontext Person {\n    invariant plausible: age < 130\n}', state: 'state Census of people {\n    individual Ana instanceOf Person { age = 34 }\n    expect violation of plausible\n}' }],
+ { ontology: people, axioms: 'axioms ages of people\ncontext Person {\n    invariant plausible: age < 130\n}', state: 'state Census of people {\n    individual Ana: Person { age = 34 }\n    expect violation of plausible\n}' }],
 ['expected-violation-unresolved', STATES, 'After "expect violation of" comes the name of an invariant or a conjecture. One that has no name is quoted as the axioms have it, and so is a constraint such as "unique email". If two classes have the same one, put the class in front, as in Person."age < 130". A multiplicity goes with the name of its attribute or end, as in Person.name [1], or before that of the opposite end if its own has none. Another rule of the language goes by its code. The codes "invariant-violated" and "multiplicity-violated" are not enough, since a state can violate several invariants and multiplicities.',
- { ontology: people, axioms: 'axioms ages of people\ncontext Person {\n    invariant: age < 130\n}', state: 'state Census of people {\n    individual Ana instanceOf Person { age = 340 }\n    expect violation of "age < 120"\n}' }],
+ { ontology: people, axioms: 'axioms ages of people\ncontext Person {\n    invariant: age < 130\n}', state: 'state Census of people {\n    individual Ana: Person { age = 340 }\n    expect violation of "age < 120"\n}' }],
 ['expectation-not-tested', STATES, 'Some violations leave nothing to evaluate, such as that of an individual of two kinds, since every definition could depend on it. The state breaks what it expects to break, but nothing else that it expects can be tested. No violation at all is left in a counterexample to a conjecture, either. Write that in a state without this violation.',
- { ontology: hiring, state: 'state Monday of hiring {\n    individual Ana instanceOf Person, Company\n    expect violation of "invalid-ultimate-sortal"\n    expect: Person.instances = {Ana}\n}' }],
+ { ontology: hiring, state: 'state Monday of hiring {\n    individual Ana: Person, Company\n    expect violation of "invalid-ultimate-sortal"\n    expect: Person.instances = {Ana}\n}' }],
 
 ['invalid-history', HISTORIES, 'The file is not a history as the simulator writes it. The message says what is wrong and at which position. An event, for example, is "occurring" or "settled", and anything that can still change is "mutable".',
  { ontology: races, history: { states: [state([event('final', 'mutable', 'races::Race')])] } }],
@@ -328,7 +328,7 @@ subkind YouthTeam specializes Team {
 ['unsupported-value', HISTORIES, 'An attribute has a string, a number or a boolean in a history, an object with the attributes of its datatype, or a list of these. Leave an attribute without a value out.',
  { ontology: people, history: { states: [state([{ ...person('Ana', 'people::Person'), values: { age: null } }])] } }],
 ['missing-temporal-scope', HISTORIES, 'The axioms hold at every position of a history, and this fact can change. Put it in the states in which it holds. A fact that never changes can stay in the axioms, such as what kind of thing an individual is.',
- { ontology: 'ontology people\nkind Person\nphase Adult specializes Person', axioms: 'axioms residents of people\nindividual Ana instanceOf Adult', history: { states: [state([person('Ana', 'people::Person')])] } }],
+ { ontology: 'ontology people\nkind Person\nphase Adult specializes Person', axioms: 'axioms residents of people\nindividual Ana: Adult', history: { states: [state([person('Ana', 'people::Person')])] } }],
 ['const-changed', HISTORIES, 'The attribute or the end is "const", so it keeps its value for as long as the individual exists. Correct the history, or remove "const" if the value can change.',
  { ontology: 'ontology roads\nkind Car { chassisNumber: const string }', history: { states: ['WBA31', 'WBA13'].map(chassisNumber => state([{ ...person('herbie', 'roads::Car'), values: { chassisNumber } }])) } }],
 ['add-only-removed', HISTORIES, 'The attribute or the end is "addOnly", so it can gain values and lose none. Correct the history, or remove "addOnly" if a value can be taken away.',

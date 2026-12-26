@@ -374,7 +374,7 @@ describe('the tonto extension in VS Code', () => {
         const shown = await eventually(() => vscode.window.activeTextEditor?.document.uri.scheme === 'untitled' && vscode.window.activeTextEditor.document, 5000, 'the counterexample');
         assert.equal(path.basename(shown.uri.path), 'NobodyFails.state');
         assert.equal(shown.languageId, 'tonto-state');
-        assert.match(shown.getText(), /^state NobodyFails of hiring \{\n {4}individual \w+ instanceOf Person\n {4}expect violation of nobody\n\}/);
+        assert.match(shown.getText(), /^state NobodyFails of hiring \{\n {4}individual \w+: Person\n {4}expect violation of nobody\n\}/);
         await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         assert.equal(existsSync(path.join(workspace, 'NobodyFails.state')), false);
         // An edit takes back only what it concerns.
@@ -412,7 +412,7 @@ describe('the tonto extension in VS Code', () => {
         assert.deepEqual(await titles(2), ['Independent', 'Show where it is true', 'Show where it is false']);
         await press(3);
         assert.deepEqual(await titles(3), ['Not independent: always true, show why']);
-        for (const [i, name, body] of [[1, 'CrowdedTrue', /\{\n( {4}individual \w+ instanceOf Person\n){2} {4}expect: #Person\.instances > 1\n/], [2, 'CrowdedFalse', /\{\n {4}expect: not \(#Person\.instances > 1\)\n/]]) {
+        for (const [i, name, body] of [[1, 'CrowdedTrue', /\{\n( {4}individual \w+: Person\n){2} {4}expect: #Person\.instances > 1\n/], [2, 'CrowdedFalse', /\{\n {4}expect: not \(#Person\.instances > 1\)\n/]]) {
             await press(2, i);
             const shown = await eventually(() => { const { document } = vscode.window.activeTextEditor ?? {}; return document?.uri.scheme === 'untitled' && path.basename(document.uri.path) === `${name}.state` && document; }, 5000, name);
             assert.match(shown.getText(), body);
@@ -683,8 +683,8 @@ describe('the tonto extension in VS Code', () => {
         assert.match(both.label, /few: forbidden ↔ allowed$/);
         // What stands on the left is marked in red, and what stands on the right in green.
         const [forbidden, allowed] = await Promise.all([both.input.original, both.input.modified].map(async uri => (await vscode.workspace.openTextDocument(uri)).getText()));
-        assert.equal(allowed.match(/instanceOf Person/g).length, 1);
-        assert.equal(forbidden.match(/instanceOf Person/g).length, 2);
+        assert.equal(allowed.match(/individual \w+: Person/g).length, 1);
+        assert.equal(forbidden.match(/individual \w+: Person/g).length, 2);
         // What an example is for in a check says nothing to a reader.
         assert.doesNotMatch(allowed + forbidden, /expect/);
         assert.equal((await vscode.workspace.openTextDocument(both.input.modified)).languageId, 'tonto-state');
@@ -692,7 +692,7 @@ describe('the tonto extension in VS Code', () => {
         assert.equal(vscode.window.activeTextEditor.document.uri.toString(), rules.toString());
         await vscode.commands.executeCommand('tonto.saveExamples', both.input.modified);
         const [holds, fails] = ['FewHolds.state', 'FewFails.state'].map(name => path.join(workspace, name)), read = file => readFileSync(file, 'utf8');
-        assert.match(read(holds), /^state FewHolds of hiring \{\n {4}individual \w+ instanceOf Person\n {4}expect: some Person\.instances\n\}/);
+        assert.match(read(holds), /^state FewHolds of hiring \{\n {4}individual \w+: Person\n {4}expect: some Person\.instances\n\}/);
         assert.match(read(fails), /expect violation of few/);
         // Both are there already, so this writes no others.
         await vscode.commands.executeCommand('tonto.saveExamples', both.input.modified);
@@ -701,7 +701,7 @@ describe('the tonto extension in VS Code', () => {
         // There is nothing beside a single state to compare it with.
         await vscode.commands.executeCommand(employee.command, ...employee.arguments);
         const one = await eventually(() => shown(vscode.TabInputText), 5000, 'the example');
-        assert.match((await vscode.workspace.openTextDocument(one.input.uri)).getText(), /individual \w+ instanceOf Person/);
+        assert.match((await vscode.workspace.openTextDocument(one.input.uri)).getText(), /individual \w+: Person/);
         await vscode.window.tabGroups.close(one);
         for (const file of [holds, fails, rules.fsPath]) rmSync(file);
     });

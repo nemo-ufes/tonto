@@ -79,7 +79,7 @@ describe('what people write by mistake', () => {
         ['invariant a: all p in Person.instances: p.age > 0', 'Change to "|"', 'invariant a: all p in Person.instances | p.age > 0'],
         ['invariant a: some Person.instances)', 'Remove ")"', 'invariant a: some Person.instances'],
         ['context Person { invariant a: some (cars & SportsCar.instances }', 'Insert ")"', 'context Person { invariant a: some (cars & SportsCar.instances) }'],
-        ['individual Ana Person', 'Insert "instanceOf"', 'individual Ana instanceOf Person'],
+        ['individual Ana Person', 'Insert ":"', 'individual Ana: Person'],
         ['individual Ana instanceOf Person Person', 'Remove "Person"', 'individual Ana instanceOf Person'],
         ['individual Ana instanceOf instanceOf Person', 'Remove "instanceOf"', 'individual Ana instanceOf Person'],
         ['individual Ana instanceOf Person Adult', 'Insert ","', 'individual Ana instanceOf Person, Adult'],
@@ -127,9 +127,9 @@ describe('what people write by mistake', () => {
         ['individual Ana instanceOf Person { age = 40 name = "A" license = "B" }', 'Change Person to Adult', 'individual Ana instanceOf Adult { age = 40 name = "A" license = "B" }'],
         ['individual Ana instanceOf Person\n    Ana.license = "B"', 'Add "Adult(Ana)"', 'individual Ana instanceOf Person\n    Adult(Ana)\n    Ana.license = "B"'],
         // An instance of a type of types is a type.
-        ['individual Fox instanceOf CarModel', 'Write "subkind Fox (instanceOf CarModel) specializes Car"', 'subkind Fox (instanceOf CarModel) specializes Car'],
-        ['individual Fox instanceOf CarModel { doors = 3 }\n    individual Herbie instanceOf Fox', 'Write "subkind Fox (instanceOf CarModel) specializes Car"',
-            'subkind Fox (instanceOf CarModel) specializes Car\n    Fox.doors = 3\n    individual Herbie instanceOf Fox'],
+        ['individual Fox instanceOf CarModel', 'Write "subkind Fox (: CarModel) specializes Car"', 'subkind Fox (: CarModel) specializes Car'],
+        ['individual Fox instanceOf CarModel { doors = 3 }\n    individual Herbie instanceOf Fox', 'Write "subkind Fox (: CarModel) specializes Car"',
+            'subkind Fox (: CarModel) specializes Car\n    Fox.doors = 3\n    individual Herbie instanceOf Fox'],
         // What instances a type has is said of each of them.
         ['individual Ana instanceOf Person\n    individual Bo instanceOf Person\n    Adult.instances = {Ana, Bo}', 'Write "Adult(Ana)", "Adult(Bo)"',
             'individual Ana instanceOf Person\n    individual Bo instanceOf Person\n    Adult(Ana)\n    Adult(Bo)'],
@@ -161,9 +161,9 @@ describe('what people write by mistake', () => {
     test('an individual that has to be a type is told so once, and how to write it', async () => {
         const said = async (body: string, ontology = shop) => (await check({ ontology, state: `state S of shop {\n    ${body}\n}` })).result.diagnostics.map(d => [d.message, d.repairs?.length ?? 0]);
         expect(await said('individual Fox instanceOf CarModel\n    individual Herbie instanceOf Fox')).toEqual([[
-            'The instances of CarModel are types, and Fox is declared as an individual. Write "subkind Fox (instanceOf CarModel) specializes Car", and what it has in a fact of its own, as in "Fox.doors = …".', 1]]);
+            'The instances of CarModel are types, and Fox is declared as an individual. Write "subkind Fox (: CarModel) specializes Car", and what it has in a fact of its own, as in "Fox.doors = …".', 1]]);
         // Without a type that they specialize, or with every instance known already, there is nothing to offer.
-        expect(await said('individual red instanceOf Hue', shop + '\ntype Hue')).toEqual([['The instances of Hue are types, and red is declared as an individual. Write "subkind red (instanceOf Hue) specializes …".', 0]]);
+        expect(await said('individual red instanceOf Hue', shop + '\ntype Hue')).toEqual([['The instances of Hue are types, and red is declared as an individual. Write "subkind red (: Hue) specializes …".', 0]]);
         const enumerated = shop.replace('[0..1] (model)', '[1] (model)') + '\nsubkind Fox specializes Car\nsubkind Golf specializes Car\ndisjoint complete genset models { general Car categorizer CarModel specifics Fox, Golf }';
         expect(await said('Fox.doors = 3\n    Golf.doors = 5\n    individual Polo instanceOf CarModel', enumerated)).toEqual([[expect.stringContaining('are types, and Polo is declared as an individual.'), 0]]);
         expect(await said('Car(SportsCar)')).toEqual([['Car classifies individuals, and SportsCar is a type.', 0]]);
@@ -173,7 +173,7 @@ describe('what people write by mistake', () => {
     test('the instances of a type cannot be given as a whole', async () => {
         const said = async (example: Partial<AxiomExample>) => (await check({ ontology: shop, ...example })).result.diagnostics.map(d => [d.message, d.repairs?.map(r => r.title) ?? []]);
         expect(await said({ state: 'state S of shop { individual Ana instanceOf Person Adult.instances = {Ana} }' })).toEqual([[
-            'The instances of Adult follow from what is said of each of them. Write "Adult(Ana)" or "individual Ana instanceOf Adult". To test the whole set, write "expect: Adult.instances = …".', ['Write "Adult(Ana)"']]]);
+            'The instances of Adult follow from what is said of each of them. Write "Adult(Ana)" or "individual Ana: Adult". To test the whole set, write "expect: Adult.instances = …".', ['Write "Adult(Ana)"']]]);
         expect(await said({ state: 'state S of shop { Adult.instances = {} }' })).toEqual([[
             'The instances of Adult follow from what is said of each of them. To test the whole set, write "expect: Adult.instances = …".', []]]);
         // No car is an adult, and nobody has said who Bo is.
