@@ -145,6 +145,22 @@ function quickFixes({ diagnostic, repairs, create }: Repairable): vscode.CodeAct
     return actions;
 }
 
+/** An invariant or a conjecture written in a context instead of at the level of the document, or the other way around. */
+async function movesOf(client: LanguageClient, doc: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.CodeAction[]> {
+    let found: Repair[];
+    try {
+        found = await client.sendRequest<Repair[]>('tonto/movedAxiom', nameAt(await allFiles(client), doc, position), token);
+    } catch {
+        // Quick fixes are offered along with it, and should not go because of it.
+        return [];
+    }
+    return found.map(move => {
+        const action = new vscode.CodeAction(move.title, vscode.CodeActionKind.RefactorRewrite);
+        action.edit = editOf(move);
+        return action;
+    });
+}
+
 /** The same kind as the server's for a model, so that one setting fixes every file on saving. */
 const FIX_ALL = vscode.CodeActionKind.SourceFixAll.append('tonto');
 
@@ -331,13 +347,14 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         vscode.languages.registerCodeActionsProvider([...selector, { scheme: 'file', language: 'tonto' }], {
             async provideCodeActions(doc, range, { only }, token) {
                 const wants = (kind: vscode.CodeActionKind) => !only || only.contains(kind);
-                if (!wants(vscode.CodeActionKind.QuickFix) && !(wants(FIX_ALL) && standalone(doc))) return [];
+                const moves = wants(vscode.CodeActionKind.RefactorRewrite) && doc.languageId === 'tonto-axioms' ? movesOf(client, doc, range.start, token) : [];
+                if (!wants(vscode.CodeActionKind.QuickFix) && !(wants(FIX_ALL) && standalone(doc))) return moves;
                 const uri = doc.uri.toString(), found = await currentRepairs(uri, token);
-                return [...wants(vscode.CodeActionKind.QuickFix) ? found.filter(f => f.diagnostic.range.intersection(range)).flatMap(quickFixes) : [],
+                return [...await moves, ...wants(vscode.CodeActionKind.QuickFix) ? found.filter(f => f.diagnostic.range.intersection(range)).flatMap(quickFixes) : [],
                     // The server answers for a model.
                     ...wants(FIX_ALL) && standalone(doc) ? fixAll(uri, found) : []];
             }
-        }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, FIX_ALL] }),
+        }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite, FIX_ALL] }),
         vscode.languages.registerHoverProvider(selector, {
             async provideHover(doc, pos, token) {
                 const found = await client.sendRequest<Hover | null>('tonto/standaloneHover', nameAt(await filesOf(client, doc), doc, pos), token);

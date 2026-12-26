@@ -191,6 +191,14 @@ editor evaluates such a state while you type, and every check above does too.
 A violation that the state does not expect is reported at its name, since many
 states can break the same invariant.
 
+An invariant or a conjecture can be written in a `context` or
+[at the level of the document](relational-extension.md#253-contexts). With the cursor on it, *Write this at document
+level* and *Write this in the context of "X"* turn one form into the other. The
+edit adds or removes the variable, `self` and the names that are read from it, takes the comments
+along, and changes the states that name the axiom with its class, as in
+`expect violation of Bicycle.numbered`. It is offered only if every axiom means exactly the same
+afterwards. An invariant that uses a `let` of its context, for instance, has to stay there.
+
 If the axioms have a [conjecture](relational-extension.md#2102-conjectures), any
 state can refute it. The editor and every check above look for that in each state, and
 report `conjecture-refuted` at the name of a valid one that does. The quick fix

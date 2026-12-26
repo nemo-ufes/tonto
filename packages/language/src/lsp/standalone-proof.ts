@@ -1,4 +1,4 @@
-import { URI } from 'langium';
+import { URI, type LangiumDocument } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
 import { viewOf, type ExampleView } from '../example-report.js';
 import { explained } from '../proof-report.js';
@@ -77,7 +77,8 @@ export async function standaloneProof(shared: LangiumSharedServices, { source, u
     }
 }
 
-async function premisesFor(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>, isExemplified?: boolean): Promise<Premises | StateDiagnostic> {
+/** The ontology that a file belongs to, with the axioms that are read together, or what is wrong with their list. */
+export function axiomsWith(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>): { root: LangiumDocument; name: string; axioms: AxiomDocument[] } | StateDiagnostic {
     const workspace = publicationWorkspace(shared), selections = readSelections(workspace, unsaved);
     const read = (uri: string): AxiomDocument => ({ source: uri, text: unsaved.get(uri) ?? workspace.fileSystem.readFileSync(URI.parse(uri)) });
     const unitOf = () => {
@@ -91,6 +92,12 @@ async function premisesFor(shared: LangiumSharedServices, source: string, unsave
     const [missing] = problemsFor(selections, rootOf(selections.roots, header), name);
     if (missing) return missing;
     const isDraft = source.endsWith('.axioms') && !listed.includes(source);
-    const { premises, findings } = await premisesOf(shared, root!, name, (isDraft ? [source] : listed).map(read), [], { unsaved, isExemplified });
+    return { root: root!, name, axioms: (isDraft ? [source] : listed).map(read) };
+}
+
+async function premisesFor(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>, isExemplified?: boolean): Promise<Premises | StateDiagnostic> {
+    const found = axiomsWith(shared, source, unsaved);
+    if ('code' in found) return found;
+    const { premises, findings } = await premisesOf(shared, found.root, found.name, found.axioms, [], { unsaved, isExemplified });
     return premises ?? findings.find(d => d.severity === 'error')!;
 }

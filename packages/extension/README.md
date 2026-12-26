@@ -88,6 +88,10 @@ A state can say what it should give, as in `expect: Adult.instances = {Ana}`,
 or what it should break, as in `expect violation of plausible`. It is then
 tested while you type, and by every `tonto check`.
 
+With the cursor on an invariant or a conjecture, *Write this at document level* and *Write this in the
+context of "X"* turn `context Loan { invariant dueLater: lentOn < dueOn }` into
+`invariant dueLater: all l: Loan | l.lentOn < l.dueOn`, and back.
+
 Write `conjecture oneBikeEach: #loans <= 1` in the axioms for what you believe
 follows from them. It constrains nothing, and a valid state that makes it false
 gets a warning. If the theorem prover [Vampire](https://vprover.github.io/) is

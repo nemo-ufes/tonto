@@ -550,6 +550,24 @@ describe('the tonto extension in VS Code', () => {
         rmSync(rules.fsPath);
     });
 
+    it('moves an axiom between a context and the level of the document', async () => {
+        const rules = vscode.Uri.file(path.join(workspace, 'levels.axioms')), inside = 'axioms levels of hiring\n\ncontext Employee {\n    // Also while on leave.\n    invariant known: Person(self)\n}\n';
+        writeFileSync(rules.fsPath, inside);
+        const { document } = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
+        const move = async (line, title) => {
+            const offered = async () => (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', rules, new vscode.Range(line, 6, line, 6), 'refactor')).filter(a => a.title.startsWith('Write this'));
+            const [action, ...others] = await eventually(async () => { const all = await offered(); return all.length > 0 && all; }, 15000, title);
+            assert.deepEqual([action.title, others], [title, []]);
+            await vscode.workspace.applyEdit(action.edit);
+        };
+        await move(4, 'Write this at document level');
+        assert.equal(document.getText(), 'axioms levels of hiring\n\n// Also while on leave.\ninvariant known: all e: Employee | Person(e)\n');
+        await move(3, 'Write this in the context of "Employee"');
+        assert.equal(document.getText(), inside);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        rmSync(rules.fsPath);
+    });
+
     it('shows what an axiom allows beside the smallest change that it forbids', async () => {
         const rules = vscode.Uri.file(path.join(workspace, 'limits.axioms'));
         writeFileSync(rules.fsPath, 'axioms limits of hiring\n\ninvariant few: #Person.instances < 2\nEmployee iff Person(self)\n');

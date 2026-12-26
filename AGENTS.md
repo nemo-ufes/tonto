@@ -668,6 +668,10 @@ two spellings. The two forms of a relation say the same thing --
 one and the reference for the other -- so moving one is a move, and the test
 for it is that the model says exactly what it said before.
 
+Axiom files have the same pair for an invariant or a conjecture, *Write this at document
+level* / *Write this in the context of "X"* (`packages/language/src/lsp/move-axiom.ts`). There the
+test is made each time: a move is offered only if every axiom resolves to the same formula after it.
+
 ### Verify by running, not by reading
 
 This codebase is full of rules about a formal system, and reading them is not

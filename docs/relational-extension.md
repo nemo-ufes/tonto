@@ -632,6 +632,9 @@ context Loan {
   the name alone tells an end from an attribute.
 - An invariant applies to every instance of `T`, including subtype
   instances. The same holds for a [constraint on ends and attributes](#2101-constraints-on-ends-and-attributes).
+  Outside a context, `invariant builtByLoanDate: all l: Loan | l.bike.builtOn <= l.startedOn` says
+  the same. A state names it `builtByLoanDate` there, and `Loan.builtByLoanDate` or
+  `builtByLoanDate` in the context.
 - In each case, `self` denotes the current instance. For `context
   BikeStyle`, that instance can itself be a classifier such as `MountainBike`.
 - To define an association here, write an equation for a named end.

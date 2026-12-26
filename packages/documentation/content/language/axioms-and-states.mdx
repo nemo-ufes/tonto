@@ -84,6 +84,17 @@ context Loan {
   before it has it. Returning a book late is possible, so no invariant should
   exclude it.
 
+An invariant can also stand outside a context and name what it is about. This one says the
+same as `dueLater`:
+
+```tonto fragment
+invariant dueLater: all l: Loan | l.lentOn < l.dueOn
+```
+
+In VS Code, *Write this at document level* and *Write this in the context of "Loan"* turn one into
+the other. They are offered where the cursor is on an invariant or a conjecture. States that
+expect a violation of `Loan.dueLater` are changed too.
+
 `borrows` has no definition. It is derived from `Loan`, whose mediations
 already determine who borrows what.
 
