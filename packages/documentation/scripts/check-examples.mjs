@@ -134,7 +134,8 @@ for (const page of (await pages(content)).sort()) {
             }
             const reported = await session.validateFiles(files);
             const errors = reported.filter(item => item.severity === 'error');
-            const isMeant = item => written.some(one => one.language === 'state' && one.meta.warns && join(folder, one.meta.file ?? FILES.state) === item.file);
+            // A check warns of what a state breaks, which "invalid" has said already.
+            const isMeant = item => written.some(one => one.language === 'state' && (one.meta.warns || one.meta.invalid) && join(folder, one.meta.file ?? FILES.state) === item.file);
             const warnings = reported.filter(item => item.severity !== 'error' && !isMeant(item));
             const first = group[0];
             const where = `${name}:${first.line}`;

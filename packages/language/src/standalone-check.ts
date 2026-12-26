@@ -84,9 +84,9 @@ export const unprovedText = ({ unprovedConjectures, unprovedIndependences }: Unp
 /**
  * Check documents of axioms and states by their URIs, as an editor does while
  * they are open. Axioms that are listed together are read together, whichever
- * of them is asked about. What a state violates is reported only if it says
- * what it expects, since one that breaks an invariant can be the point of an
- * example. Whether it refutes a conjecture is reported of any state.
+ * of them is asked about. Each state is evaluated. What it violates is an
+ * error if it says what it expects, and otherwise a warning, since one that
+ * breaks an invariant can be the point of an example.
  */
 export async function checkStandaloneDocuments(shared: LangiumSharedServices, sources: readonly string[], selections: AxiomSelections,
     read: (source: string) => string): Promise<{ findings: StandaloneFinding[]; texts: Map<string, string> }> {

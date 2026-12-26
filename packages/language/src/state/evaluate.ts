@@ -1232,10 +1232,9 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
 async function evaluateControlled(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, linked: Vocabulary | undefined,
     { names, insight, budget }: Findings, imports: Imports): Promise<StateResult> {
     const result = await evaluateOnce(request, staticOnly, imports, linked, { names, insight, budget });
-    // A state that says what it should give is a test, so a check runs it.
-    // Whoever looks at any other state sees what the axioms make of it.
-    // Whether it refutes a conjecture is worth knowing of any state, and is so only of a valid one.
-    if (staticOnly && !result.found.diagnostics.length && (result.isTest || result.hasConjectures || insight && 'state' in request)) {
+    // A check evaluates every state. One that says what it should give is a test, and fails if it gives anything else.
+    // Any other can be an example of what it violates or refutes, so that is a warning.
+    if (staticOnly && !result.found.diagnostics.length && 'state' in request) {
         const evaluated: Findings = { names: names && [], insight: insight && new Insight(), budget };
         let found: StateResult;
         try {
@@ -1251,8 +1250,8 @@ async function evaluateControlled(request: AxiomRequest | StateRequest | History
         }
         insight?.add(evaluated.insight!);
         if (result.isTest) return tested(result.found, result.title!, naming(found, result.undeclared));
-        const refuted = found.warnings?.filter(isRefutation) ?? [];
-        return refuted.length ? { ...result.found, warnings: [...result.found.warnings ?? [], ...refuted.map(d => within(d, result.title!))] } : result.found;
+        const noticed = [...found.diagnostics, ...found.warnings?.filter(isRefutation) ?? []].map(d => within(d, result.title!));
+        return noticed.length ? { ...result.found, warnings: [...result.found.warnings ?? [], ...noticed] } : result.found;
     }
     const isUntested = result.isTest && result.found.diagnostics.length > 0;
     if (staticOnly || !(result.stopped || isUntested) || 'history' in request) return result.found;
@@ -1289,8 +1288,6 @@ interface Evaluation {
     title?: Location;
     /** Whether the state says what it expects. */
     isTest?: boolean;
-    /** Whether the state could refute a conjecture. */
-    hasConjectures?: boolean;
     /** The names in what the state expects that nothing has. */
     undeclared?: StateDiagnostic[];
     theory?: (further?: Further) => Theory;
@@ -1368,11 +1365,14 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         return { ...d, source: nameOf(d.source), message: instant === undefined ? d.message : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {} };
     };
     let violations: ExpectedViolations | undefined;
-    const about: Pick<Evaluation, 'title' | 'isTest' | 'hasConjectures'> = {}, refuted: StateDiagnostic[] = [];
+    const about: Pick<Evaluation, 'title' | 'isTest'> = {}, refuted: StateDiagnostic[] = [];
     const finish = (found: StateDiagnostic[], answers: StateResult['answers'] = []): StateResult => {
-        const isExpected = (d: StateDiagnostic) => !!violations?.covers(d), diagnostics = found.filter(d => !isExpected(d)), expected = found.filter(isExpected);
-        const result: StateResult = { diagnostics: (staticOnly ? inOrder(diagnostics, leading) : diagnostics).map(report), answers };
-        if (expected.length) result.expected = expected.map(report);
+        const isExpected = (d: StateDiagnostic) => !!violations?.covers(d), diagnostics = found.filter(d => !isExpected(d)), known = found.filter(isExpected);
+        // A state that says nothing of itself can be an example of what it violates.
+        const listing = !staticOnly && about.isTest === false && 'state' in request ? violations?.listing(diagnostics) : undefined, marked = listing?.length ? expected(...listing) : undefined;
+        const reported = marked ? diagnostics.map(d => ({ ...d, remedy: together(d.remedy, marked) })) : staticOnly ? inOrder(diagnostics, leading) : diagnostics;
+        const result: StateResult = { diagnostics: reported.map(report), answers };
+        if (known.length) result.expected = known.map(report);
         instant = undefined;
         // What can be said of imported axioms is said where they are checked on their own.
         const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s, diagnostics).filter(d => !brought.has(d.source)).map(report));
@@ -1454,7 +1454,6 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         about.title = state.title;
         about.isTest = state.expectations.length + state.violations.length > 0;
         const schema = new Schema(vocabulary, state, axioms, notices.add, observer);
-        about.hasConjectures = 'state' in request && schema.conjectures.length > 0;
         violations = new ExpectedViolations(schema, state.violations);
         formulas = state.expectations;
         schema.checkBases();

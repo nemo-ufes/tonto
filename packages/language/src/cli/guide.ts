@@ -621,14 +621,14 @@ file with every state. List several by name, as in \`axioms pricing, eligibility
 In an ontology with packages the clause follows the last bundle entry. An ontology that imports
 \`sales\` gets these axioms too, and writes \`sales.Ana\` for their individual
 \`Ana\`. \`tonto check\` and MCP's
-\`tonto_validate\` check names, syntax and types. Only an evaluation tells
-whether a state satisfies the axioms:
+\`tonto_validate\` check names, syntax and types, and whether each state
+satisfies the axioms. To ask what holds in a state, use
 \`tonto evaluate sales.tonto monday.state --query=Customer.instances\`, or
 \`tonto_evaluate\`. Try each axiom on a state that should satisfy it and on one
 that should not. Fourteen of the patterns that \`tonto patterns\` lists are axioms with two
 such states, for example \`defined-role\`, \`unique-in-context\` and \`no-overlap\`.
 
-A state can say what it should give, and \`tonto check\` then evaluates it too.
+What a state violates is a warning until the state says what it should give, and then an error.
 \`expect: F\` takes a formula that has to hold in it. A state that should not
 satisfy the axioms says which one it breaks, \`expect violation of soldSomething\`.
 Quote one that has no name as it is written, \`expect violation of "unique email"\`,

@@ -67,8 +67,8 @@ ask whether to delete it, and a build waits for the answer.
   also hears what each name refers to, which `src/state/names.ts` collects.
 - `src/state/expectations.ts` says which violations a state expects. A
   static check cannot test the formulas of a state, since the types of an
-  individual come from the definitions. So a state with expectations is
-  evaluated once its static check finds no error.
+  individual come from the definitions. So a state is evaluated once its static
+  check finds no error, and what it violates is a warning if it expects nothing.
 - `src/state/insight.ts` keeps what a check infers of each expression: its
   type, how many values it can have, why it may have none and, for a state,
   its result. Only hover asks for it. `src/lsp/standalone-hover.ts` writes

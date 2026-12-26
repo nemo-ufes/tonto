@@ -2,7 +2,7 @@
 
 After `npm run build`, run these commands from the repository root.
 Both examples use [the same ontology](relay.tonto) and
-[axioms](relay.axioms). A relay has four legs. Each leg has one runner.
+[axioms](relay.axioms), which its header lists. A relay has four legs. Each leg has one runner.
 A person ran in the relay if they ran at least one of its legs.
 
 ```tonto
@@ -16,7 +16,7 @@ the other two.
 
 ```sh
 d=docs/examples/relay
-node packages/language/bin/tonto.js evaluate $d/relay.tonto $d/Heat.state --axioms=$d/relay.axioms \
+node packages/language/bin/tonto.js evaluate $d/relay.tonto $d/Heat.state \
   --query='#r.legs' --query=r.runners --query=r.runnerCount --query='FourRunnerRelay(r)'
 ```
 
@@ -41,7 +41,7 @@ finishes at 6. Ana dies at 7.
 ```sh
 for n in 2 6 7; do
   node packages/language/bin/tonto.js evaluate $d/relay.tonto $d/history.json \
-    --axioms=$d/relay.axioms --at="$n" --query=l1.runner --query='Relay(r)' --query='FourRunnerRelay(r)' \
+    --at="$n" --query=l1.runner --query='Relay(r)' --query='FourRunnerRelay(r)' \
     --query=r.runnerCount --query='ranIn(Ana, r)' --query=Ana.relaysRun \
     --query='RelayRunner(Ana)' --query='Person(Ana)'
 done

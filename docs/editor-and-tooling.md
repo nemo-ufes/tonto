@@ -145,9 +145,9 @@ from the beginning. A document with a syntax error stays as it is.
 
 Editing checks the syntax, references and types in open documents and
 the axioms listed with them. It lists every error it can tell apart, at most one
-syntax error for each statement. Run **Evaluate State** to check completeness,
-multiplicities and the truth of invariants against one population.
-Reevaluate after edits. State-local classifiers are private to that
+syntax error for each statement. Once a state has none, the editor evaluates it, and
+warns of the multiplicities, invariants and other rules that the state violates.
+**Evaluate State** does the same with more time, and says when the state is valid. State-local classifiers are private to that
 state. Structural `.tonto` files keep their existing grammar.
 
 A violated invariant says why, as in `dueLater fails for L2, where lentOn =
@@ -191,9 +191,10 @@ name is quoted, as in `expect violation of "unique serial"`, and a multiplicity 
 end, as in `expect violation of Bicycle.style [1]`. Completion offers all of these, the
 quotations also between quotation marks that are already there. A quotation leads to
 its axiom, and renaming a member or a class changes each entry that mentions it. The
-editor evaluates such a state while you type, and every check above does too.
-A violation that the state does not expect is reported at its name, since many
-states can break the same invariant.
+editor evaluates every state while you type, and so does every check above. What a state violates is
+an error if the state expects something else, and a warning if it expects nothing. The quick fix of the
+warning adds `expect violation of` with everything that the state violates. The violation of an
+axiom is reported at the name of the state, since many states can break the same invariant.
 
 An invariant, a conjecture or an independence claim can be written in a `context` or
 [at the level of the document](relational-extension.md#253-contexts). With the cursor on it, *Write this at document

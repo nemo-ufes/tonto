@@ -3101,7 +3101,7 @@ pair. Each agreement consists of two such pairs. Each pair and the
 agreement itself mediate exactly two distinct people.
 
 ```tonto
-ontology exchange
+ontology exchange axioms exchange
 
 kind Person
 role AgreementPartner specializes Person

@@ -69,7 +69,8 @@ Write standalone axioms in a `.axioms` file beginning with
 `state Today of people { individual Ana: Person }` supplies
 a population. Both refer to the workspace ontology named `people`.
 
-The editor checks names and types as you work. Hover shows the inferred type of
+The editor checks names and types as you work, and warns of what a state
+violates. Hover shows the inferred type of
 a variable or a path, how many values it can have, and the axioms that define
 or constrain what is named. Completion offers what fits at the cursor, and
 **Quick Fix** offers repairs, some of which change the ontology. It also
@@ -87,8 +88,8 @@ ontology shows the listed axioms that are about it.
 A state can say what it should give, as in `expect: Adult.instances = {Ana}`,
 or what it should break, as in `expect violation of plausible` or, for an axiom
 without a name, `expect violation of "age < 130"`. A multiplicity goes with its
-end, as in `expect violation of Loan.book [1]`. The state is then
-tested while you type, and by every `tonto check`.
+end, as in `expect violation of Loan.book [1]`. Anything else that the state
+gives is then an error, while you type and in every `tonto check`.
 
 With the cursor on an invariant, a conjecture or an independence claim, *Write this at document level* and *Write this in the
 context of "X"* turn `context Loan { invariant dueLater: lentOn < dueOn }` into

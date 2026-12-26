@@ -1378,17 +1378,15 @@ does a state that should be impossible say so, without an error in every check?
 A rule of the language goes by its code, as in
 `expect violation of "disjointness-violated"`. An axiom without a name is
 [quoted](#rel-52-a-state-quotes-an-axiom-that-has-no-name), and a multiplicity goes
-[with its end](#rel-53-a-state-writes-a-multiplicity-with-the-end-that-has-it). A check evaluates a state that
-expects something, and no other state.
+[with its end](#rel-53-a-state-writes-a-multiplicity-with-the-end-that-has-it). A check evaluates such a state,
+and [every other one](#rel-56-a-check-evaluates-every-state).
 
 **Reason.** The expected result belongs beside the facts that produce it, where
 an author changes both together. A separate file of tests would need names for
 states and could go out of date unnoticed. The colon separates the formula from
 a fact, and it is the one that an invariant has. Without it, `expect(Ana)`
 could be a claim or a formula in parentheses. The codes are quoted because they
-name a rule of the tool and nothing in the domain. Evaluating every state in a
-check would report an error in each counterexample that says nothing of
-itself.
+name a rule of the tool and nothing in the domain.
 
 **Consequence.** A state that expects a violation passes only if it occurs and
 no other does. An expectation is no axiom: it is about one state, supplies no
@@ -1592,3 +1590,27 @@ The parameter of an auxiliary still needs a type, since it goes through nothing.
 generated states write the colon, for a variable and for an individual. The formatter leaves the spelling of the author.
 
 [Bindings](../relational-extension.md#6-typed-comprehension-and-quantification) · [Instantiation](../relational-extension.md#311-several-instanceof-entries)
+
+## REL-56 A check evaluates every state
+
+**Accepted** · Extends [REL-48](#rel-48-a-state-can-say-what-it-expects).
+
+**Question.** Two states leave out the same link, so in both a planetary system belongs to no galaxy. One
+has an `expect:` and the check reports the missing galaxy. The other has none and the check is
+silent. How does its author find out?
+
+**Decision.** Evaluate every state in a check. What a state violates is an error if the state says
+what it expects, and a warning if it does not. The repair of the warning writes `expect violation of`
+with everything that the state violates.
+
+**Reason.** REL-48 first left out every state that expects nothing, so that a counterexample would not
+bring an error into each check. The silence looked like approval. A counterexample can now say which
+axiom or multiplicity it breaks, so a state that says nothing is more likely to have a mistake
+than to be one. Nobody has said which, so it is no error. Listing only some
+of what the state violates would turn the rest into errors, and so the repair lists all of it.
+
+**Consequence.** `tonto check` still succeeds with such a state, since only an error makes it fail. A state is evaluated with the
+axioms that its ontology lists. If a file of axioms is not listed yet, its definitions are missing, and what they would give
+can be reported as absent.
+
+[What a state expects](../instances-extension.md#51-what-a-state-expects) · [Evaluating a state](../instances-extension.md#5-evaluating-a-state)

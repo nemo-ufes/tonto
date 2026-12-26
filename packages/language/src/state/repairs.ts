@@ -578,12 +578,13 @@ export function contextFor(text: string, tokens: readonly Token[]): { title: str
         text: `context ${owner} {\n    definition: ${member} = ${value + text.slice(from, final.offset + final.text.length)}\n}` };
 }
 
-/** Keep a state as a known counterexample to a conjecture. */
-export const expected = (name: string): Remedy => pages => {
+/** Keep a state as a known example of what it violates or refutes. A title has no room for a long list. */
+export const expected = (...entries: string[]): Remedy => pages => {
     const page = pages.get('state'), last = page?.tokens.filter(t => t.text).at(-1);
     if (!page || last?.text !== '}') return [];
-    const line = `expect violation of ${name}`, isAlone = /(^|[\r\n])[ \t]*$/.test(page.text.slice(0, last.offset));
-    return [repair(name.includes('"') ? `Write ${line}` : `Write "${line}"`, [page.edit(last.offset, last.offset, isAlone ? `    ${line}\n` : ` ${line} `)])];
+    const line = `expect violation of ${entries.join(', ')}`, isAlone = /(^|[\r\n])[ \t]*$/.test(page.text.slice(0, last.offset));
+    const title = entries.length > 2 ? `Write "expect violation of …" with all ${entries.length} that this state violates` : line.includes('"') ? `Write ${line}` : `Write "${line}"`;
+    return [repair(title, [page.edit(last.offset, last.offset, isAlone ? `    ${line}\n` : ` ${line} `)])];
 };
 
 /** A fact that gives all values of an attribute or an end gets those that other facts add. */

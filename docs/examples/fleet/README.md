@@ -104,8 +104,8 @@ node packages/language/bin/tonto.js evaluate $d/fleet.tonto $d/S1.state --query=
 ```
 
 The first checks names and types in all three files and prints one hint
-about the role `Borrower`. It does not evaluate the state. The second
-answers `Borrower.instances = {Ana}`.
+about the role `Borrower`. It also evaluates the state, which violates
+nothing. The second answers `Borrower.instances = {Ana}`.
 
 `evaluate` names the ontology, so the header is optional. A header
 must name that ontology. Both files, and the state, can use the name

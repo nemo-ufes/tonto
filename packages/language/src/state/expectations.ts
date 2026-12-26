@@ -162,6 +162,17 @@ export class ExpectedViolations {
         this.all.push({ at, name, isConjecture, covers: d => d.code === code && statements.some(({ at: { source, line, column } }) => d.source === source && d.line === line && d.column === column) });
     }
 
+    /** What a state writes to expect all of these, which has to be all that it violates: any other violation is then an error. */
+    listing(found: readonly StateDiagnostic[]): string[] {
+        const entries = found.map(d => {
+            if (d.code === MULTIPLICITY) return d.slot && this.multiplicities.to(d.slot);
+            const statement = OF_AXIOMS.has(d.code) ? this.references.at(d) : undefined;
+            return statement ? this.references.to(statement, !!statement.name) : RULES.has(d.code) ? `"${d.code}"` : undefined;
+        });
+        const written = new Set(entries.flatMap(entry => entry ?? []));
+        return entries.every(Boolean) ? [...written] : [];
+    }
+
     covers(found: StateDiagnostic): boolean {
         return this.isExpected(found) || this.open.some(entry => concerns(entry, found));
     }

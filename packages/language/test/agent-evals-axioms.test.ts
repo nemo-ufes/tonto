@@ -255,7 +255,8 @@ describe('the tasks about axioms', () => {
             expect((await failed(name, {})).length).toBeGreaterThan(0);
             const found = await reported(name, {});
             if (name === 'translate') expect(found.every(d => d.startsWith('syntax-error rules.axioms'))).toBe(true);
-            else expect(found).toEqual([]);
+            // The check now shows one of the two mistakes that this task is about.
+            else expect(found.filter(d => !(name === 'correct' && d.startsWith('invariant-violated Tuesday.state')))).toEqual([]);
         });
 
         test.each(mistakes)('notices %s', async (_, files, noticedBy) => {

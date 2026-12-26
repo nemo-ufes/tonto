@@ -9,7 +9,7 @@ After `npm run build`, run this command from the repository root.
 
 ```sh
 d=docs/examples/exchange
-node packages/language/bin/tonto.js evaluate $d/exchange.tonto $d/Sale.state --axioms=$d/exchange.axioms \
+node packages/language/bin/tonto.js evaluate $d/exchange.tonto $d/Sale.state \
   --query=goods.pairPartners --query=price.pairPartners \
   --query=sale.agreementPartners --query=sale.partners \
   --query=Ana.mediatedBy --query=Bo.mediatedBy
@@ -24,8 +24,8 @@ Ana.mediatedBy = {goods, price, sale}
 Bo.mediatedBy = {goods, price, sale}
 ```
 
-The [ontology](exchange.tonto) declares the relations. Its
-[axioms](exchange.axioms) define who each pair mediates. Follow the commitment and claim to their bearers and counterparties.
+The [ontology](exchange.tonto) declares the relations. The
+[axioms](exchange.axioms) that its header lists define who each pair mediates. Follow the commitment and claim to their bearers and counterparties.
 Both paths reach the same two people. The agreement takes the union of
 its pairs' partners, so each person counts once.
 
@@ -55,7 +55,7 @@ reports `multiplicity-violated` on `Cy.mediatedBy`. See the
 ## Try a different definition of partner
 
 Replace the definition of the role in a copy of the axioms and run the
-same queries with that copy.
+same queries with that copy, which `--axioms` names.
 
 ```tonto
 definition: AgreementPartner iff some mediatedBy

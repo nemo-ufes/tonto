@@ -273,7 +273,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         progress: 'Evaluating the state…',
         description: host => 'Use to test axioms on an example, or to ask what holds in one. Evaluates one .state with the axioms that '
             + 'its ontology and its imports declare. Returns what the state violates, with the instances and values involved, or that it '
-            + 'is valid, which conjectures it refutes, and a result for each query. tonto_validate checks only names, syntax and types, and evaluates only states with expectations or conjectures to refute.'
+            + 'is valid, which conjectures it refutes, and a result for each query. tonto_validate evaluates saved states too, and answers no queries.'
             + (host.filesByDefault ? ' With neither source nor path, it is about the active state.' : ''),
         input: {
             type: 'object',

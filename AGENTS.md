@@ -218,8 +218,8 @@ Write `ontology sales axioms pricing, eligibility` to include `pricing.axioms`
 and `eligibility.axioms` beside the ontology file. In a bundled ontology,
 put the clause after the last bundle entry. Unlisted files are drafts.
 
-`tonto check` reads both, and `--fix` repairs both. It reports what a state violates only if the state says what it
-expects, since one that breaks an invariant can be the point of an example.
+`tonto check` reads both, and `--fix` repairs both. It evaluates every state. What a state violates is an error if the
+state says what it expects, and otherwise a warning, since one that breaks an invariant can be the point of an example.
 `tonto evaluate` and `tonto_evaluate` evaluate any state, with the axioms that
 the ontology declares and those that its imports bring along. An axiom that has only been checked may
 still say something other than what was meant, so write a state that should

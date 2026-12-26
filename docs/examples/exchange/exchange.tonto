@@ -1,4 +1,4 @@
-ontology exchange
+ontology exchange axioms exchange
 
 kind Person
 role AgreementPartner specializes Person

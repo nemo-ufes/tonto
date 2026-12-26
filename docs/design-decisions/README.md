@@ -151,6 +151,7 @@ are local to each topic and imply no chronology.
 | REL-53 | [A state writes a multiplicity with the end that has it](relational-language.md#rel-53-a-state-writes-a-multiplicity-with-the-end-that-has-it) | Accepted |
 | REL-54 | [A definition begins with `definition:`](relational-language.md#rel-54-a-definition-begins-with-definition) | Accepted |
 | REL-55 | [A colon binds and `in` tests](relational-language.md#rel-55-a-colon-binds-and-in-tests) | Accepted |
+| REL-56 | [A check evaluates every state](relational-language.md#rel-56-a-check-evaluates-every-state) | Accepted |
 
 ### Instances and identity
 

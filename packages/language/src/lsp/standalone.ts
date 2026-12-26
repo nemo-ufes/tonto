@@ -19,7 +19,7 @@ export interface StandaloneRequest {
     /** Supplied only for a document of axioms that is listed for an ontology. */
     ontology?: string;
     axioms?: AxiomDocument[];
-    /** A state that says what it expects is evaluated even without this. */
+    /** Whether what the state violates is an error even if it does not say what it expects. */
     evaluate?: boolean;
     /** Asked of a state that is evaluated. */
     queries?: readonly string[];

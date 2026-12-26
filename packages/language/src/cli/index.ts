@@ -709,9 +709,9 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto check [paths...]     validate .tonto, .axioms and .state files (a
                              directory is searched, "-" reads one from stdin);
                              the axioms that an ontology declares
-                             are checked together; what a state violates is
-                             reported only if it says what it expects, and a
-                             conjecture that it refutes always
+                             are checked together; each state is evaluated, and
+                             what it violates is an error if it says what it
+                             expects, and otherwise a warning
     --json                   machine-readable diagnostics, with every repair
                              (stdin --fix returns repaired text in "text")
     --fix[=<code,...>]       apply the repairs a rule forces; those that decide

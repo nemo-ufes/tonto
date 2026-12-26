@@ -1,4 +1,4 @@
-ontology race
+ontology race axioms relay
 
 kind Person
 event Leg
