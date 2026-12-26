@@ -100,7 +100,7 @@ class Reader {
     constructor(readonly text: string, tokenize: (text: string) => Token[]) { this.tokens = tokenize(text); }
 
     word(i: number): string { return this.tokens[i]?.text ?? ''; }
-    start(i: number): number { return this.tokens[i]?.offset ?? this.text.length; }
+    start(i: number): number { return i < 0 ? 0 : this.tokens[i]?.offset ?? this.text.length; }
     end(i: number): number { return this.start(i) + this.word(i).length; }
     /** The text of some tokens, with whatever is between them. */
     slice(from: number, to: number): string { return from < to ? this.text.slice(this.start(from), this.end(to - 1)) : ''; }
@@ -596,8 +596,8 @@ const rules: Readonly<Record<Format | 'query', readonly Rule[]>> = {
 /** These say how a whole statement begins, which matters more than what else is in it. */
 const structural: readonly Rule[] = [heads, definitions, introductions];
 
-/** No statement needs as many steps. The limit keeps two rules from undoing each other forever. */
-const enough = 60;
+/** No statement needs as many steps. The limit keeps two rules from undoing each other forever, and one that repeats a part of the text from doubling it each time. */
+const enough = 60, longest = (text: string) => 4 * text.length + 1000;
 
 /**
  * A statement with everything in it that belongs to another language said in
@@ -615,7 +615,7 @@ export function translated(format: Format | 'query', text: string, tokenize: (te
         if (!step) break;
         const { from, to, text: replacement, said, isGuess, isLength } = step, at = origin[from];
         const next = r.text.slice(0, from) + replacement + r.text.slice(to);
-        if (next === r.text) break;
+        if (next === r.text || next.length > longest(text)) break;
         steps++;
         if (said && !isWhole && (structural.includes(rule!) || !first || at < first.at)) first = { said, at };
         isWhole ||= structural.includes(rule!);
@@ -667,7 +667,9 @@ export function braced(text: string, tokenize: (text: string) => Token[]): Trans
     const isOf = r.word(2) === 'of', isOpen = r.word(4) === '{', rest = r.word(4) === ':' ? 5 : 4;
     if (isOf && isOpen || !isOf && !['for', 'about', 'in'].includes(r.word(2))) return undefined;
     const header = `state ${r.word(1)} of ${r.word(3)} {`;
-    const body = isOpen ? r.text.slice(r.end(4)) : `${r.text.slice(r.end(rest - 1)).trimEnd()}\n}\n`;
+    // Only the first of the two can be missing.
+    const depth = r.tokens.reduce((depth, { text }) => depth + (text === '{' ? 1 : text === '}' ? -1 : 0), 0), inside = r.text.slice(r.end(rest - 1));
+    const body = isOpen ? r.text.slice(r.end(4)) : depth < 0 ? inside : `${inside.trimEnd()}\n}\n`;
     return { text: r.text.slice(0, r.start(0)) + header + body, at: r.start(isOf ? 4 : 2), isSafe: true,
         said: isOf ? `What a state holds goes in braces, as in "${header} … }".` : `Write "state ${r.word(1)} of ${r.word(3)}" to say whose state this is.` };
 }

@@ -4,7 +4,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import * as ast from '../generated-axioms/ast.js';
 import { checkStandaloneDocuments, theoryOf } from '../standalone-check.js';
-import { and, conjuncts, isVariable, keyOf, not, or, some, type Formula } from '../state/logic.js';
+import { and, keyOf, not, or, some, type Formula } from '../state/logic.js';
 import { comments, pageOf, tokenize } from '../state/parse.js';
 import { References } from '../state/references.js';
 import { repair, type Page } from '../state/repairs.js';
@@ -78,12 +78,20 @@ function domainOf({ formula }: Statement): { formula: ast.QuantifiedFormula; dom
 
 /** What breaks an axiom. It is the same whether the axiom says that all satisfy something or that none breaks it. */
 function exceptions(f: Formula): Formula {
-    if (f.op === 'all') return some(f.variable, and(f.args[0], exceptions(f.args[1])));
+    if (f.op === 'all') return some(f.variable, and(plain(f.args[0]), exceptions(f.args[1])));
     if (f.op === 'and') return or(...f.args.map(exceptions));
-    return not(f);
+    if (f.op === 'or') return and(...f.args.map(exceptions));
+    return f.op === 'not' ? plain(f.arg) : not(plain(f));
 }
 
-const exceptionsTo = ({ variables, domain, condition }: Axiom): Formula => variables.reduceRight((f, v) => some(v, f), and(domain, exceptions(condition)));
+/** The same formula, which denies no more than it has to: `no c: Customer | c.a != c.b` says that `c.a = c.b` for all of them. */
+function plain(f: Formula): Formula {
+    if (f.op === 'not') return exceptions(f.arg);
+    if (f.op === 'some') return some(f.variable, plain(f.body));
+    return f.op === 'and' ? and(...f.args.map(plain)) : f.op === 'or' ? or(...f.args.map(plain)) : f;
+}
+
+const exceptionsTo = ({ variables, domain, condition }: Axiom): Formula => variables.reduceRight((f, v) => some(v, f), and(plain(domain), exceptions(condition)));
 const statementsOf = ({ checks, conjectures }: Theory) => [...checks.filter(c => c.code === 'invariant-violated'), ...conjectures];
 const meaningsOf = (theory: Theory) => statementsOf(theory).map(axiom => `${axiom.code} ${keyOf(exceptionsTo(axiom))}`).sort();
 
@@ -143,8 +151,9 @@ class Mover {
         const [label] = [...theory.documents].find(([, { file }]) => pathOf(file) === pathOf(page.source)) ?? [], { invariants, conjectures } = theory.schema, own = node.$cstNode!.offset;
         const isHere = ({ at }: Pick<Axiom, 'at'>) => at.source === label && page.offset(at) === own, axiom = statementsOf(theory).find(isHere), definition = [...invariants, ...conjectures].find(isHere);
         if (label === undefined || !axiom || !definition) return undefined;
-        const { helpers, owner = typeIn(axiom) } = definition;
-        return owner === undefined ? undefined : new Mover(theory, page, node, label, axiom, owner, new Set([...helpers?.document ?? [], ...helpers?.block?.auxiliaries ?? []].map(a => a.name)));
+        // Outside of a context, the type is that of the first variable.
+        const { helpers, owner = domainOf(node)?.type.segments.join('.') } = definition;
+        return owner === undefined || !theory.schema.lineage.has(owner) ? undefined : new Mover(theory, page, node, label, axiom, owner, new Set([...helpers?.document ?? [], ...helpers?.block?.auxiliaries ?? []].map(a => a.name)));
     }
 
     /** The texts to try, the plainest first. */
@@ -239,13 +248,6 @@ class Mover {
 
 /** Whether a path can begin with a name. */
 const isWord = (name: string) => ![...connectives, ...quantifiers, ...navigation, 'in', 'subsets', 'self', 'true', 'false'].includes(name);
-
-/** The type whose instances an axiom without a context speaks of. */
-function typeIn(axiom: Axiom): string | undefined {
-    const f = exceptionsTo(axiom);
-    if (f.op !== 'some') return undefined;
-    return conjuncts(f.body).flatMap(one => one.op === 'instance' && isVariable(one.of, f.variable) ? [one.type] : [])[0];
-}
 
 /** Whether a variable or a local `let` has this name where a node stands. */
 function isBound(node: AstNode, name: string): boolean {

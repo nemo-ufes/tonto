@@ -47,8 +47,8 @@ export function conjecturesIn(text: string): Stated[] {
 export function statementAt(text: string, { line, column }: { line: number; column: number }): string {
     const tokens = tokenize('', text), one = statements('axioms', tokens).found.find(({ from }) => known(tokens, from).line === line && known(tokens, from).column === column);
     if (!one) return '';
-    const last = tokens.slice(one.from, one.to).filter(token => token.text).at(-1)!;
-    return text.slice(tokens[one.from].offset, last.offset + last.text.length);
+    const last = tokens.slice(one.from, one.to).filter(token => token.text).at(-1);
+    return !last ? '' : text.slice(tokens[one.from].offset, last.offset + last.text.length);
 }
 
 /** Where a document of axioms has one that states can show by examples: an invariant, or the definition of a type, a relation or an attribute. */

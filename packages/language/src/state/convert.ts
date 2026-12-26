@@ -2,6 +2,7 @@ import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
+import { inItsContext, withoutContext, writtenConstraint } from './constraint-text.js';
 import { meaningOf } from './idioms.js';
 import { chainApart, change, defaultApart, inContext, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
 import { attached, attempt, emptyInput, fail, quoted, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
@@ -372,7 +373,14 @@ export class Converter {
 
     private fact(node: ast.Fact, local?: Name): void {
         if (ast.isClaim(node)) {
-            const { text: name, ...at } = this.dotted(node.predicate), [left, right] = node.arguments.map(a => this.ground(a));
+            const { text: name, ...at } = this.dotted(node.predicate);
+            // With two members or one it reads as a fact, though nothing in one is named by a path.
+            const constraint = writtenConstraint(CstUtils.flattenCst(node.$cstNode!).filter(t => !t.hidden).map(t => t.text).toArray());
+            if (constraint?.owner) {
+                const { offset, end } = node.$cstNode!, written = inItsContext(constraint);
+                fail(at, 'syntax-error', withoutContext(name, written), { remedy: onPage(at, page => [repair(`Write "${written}"`, [page.edit(offset, end, written)], true)]) });
+            }
+            const [left, right] = node.arguments.map(a => this.ground(a));
             if (right) this.input.facts.push({ at, terms: [left.at, right.at], kind: 'pair', name, left: left.value, right: right.value });
             else if (!ast.isDottedName(node.arguments[0])) fail(left.at, 'syntax-error', `${name}(…) classifies an individual, and this is a value.`);
             else this.input.facts.push({ at, terms: [left.at, at], kind: 'membership', type: name, entity: left.value as string });
@@ -425,7 +433,7 @@ export class Converter {
         else if (ast.isContext(statement)) this.context(statement);
         else if (ast.isAuxiliary(statement)) this.helpers.document.push(this.auxiliary(statement));
         else if (ast.isConstraint(statement)) {
-            fail(this.at(statement.$cstNode), 'syntax-error', `This constraint needs the context of a type. Write "context … { ${statement.form} … }".`);
+            fail(this.at(statement.$cstNode), 'syntax-error', withoutContext(statement.form));
         } else if (ast.isIndividual(statement)) this.individual(statement);
         else this.fact(statement);
     }

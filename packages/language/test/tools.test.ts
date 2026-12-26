@@ -214,6 +214,12 @@ describe('the tools agents call, defined once for every host', () => {
         expect(await runTool('tonto_rules', { code: 'no-such-rule' }, host)).toMatchObject({ isError: true });
         expect(await runTool('tonto_apply', { source: 'ontology a' }, host)).toMatchObject({ isError: true, text: '"code" is required.' });
         expect(await runTool('tonto_nothing', {}, host)).toMatchObject({ isError: true });
+        // Axioms and states are no model, and an empty one would be the wrong answer about them.
+        for (const tool of ['tonto_digest', 'tonto_ast', 'tonto_gufo', 'tonto_owl']) {
+            expect(await runTool(tool, { source: 'state S of a {}' }, host)).toEqual({ isError: true, text: 'This tool reads a model, and the source is a state. Use tonto_validate or tonto_evaluate for it.' });
+            expect(await runTool(tool, { source: 'axioms rules of a' }, host)).toMatchObject({ isError: true, text: expect.stringContaining('a document of axioms') });
+        }
+        expect(await runTool('tonto_gufo', { source: '' }, host)).toMatchObject({ text: expect.stringContaining('Nothing to export') });
     });
 
     test('write an export beside its ontology file, and list the workspace\'s ontologies', async () => {

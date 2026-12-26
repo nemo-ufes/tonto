@@ -2,7 +2,7 @@ import { checkCombinations } from './combinations.js';
 import type { Notify, Severity } from './notices.js';
 import { defaulted, united, type Bounds } from './intervals.js';
 import { calculate, compareNumbers } from './numbers.js';
-import { eachOf, inclusion, instancesCompared, instantiated, named, presence, setsCompared, together, typedDomain, unwrapped, withoutTest } from './repairs.js';
+import { applied, askedFor, eachOf, inclusion, instancesCompared, instantiated, named, presence, setsCompared, together, typedDomain, unwrapped, withoutTest } from './repairs.js';
 import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
 import { fail, type Auxiliary, type Domain, type Expression, type Location, type Name, type Parameter, type Remedy } from './syntax.js';
 import type { Slot } from './schema.js';
@@ -137,13 +137,34 @@ export function mismatch(at: Location, message: string, remedy?: Remedy): never 
     fail(at, 'expression-type-mismatch', message, { remedy });
 }
 
-export function formula(at: Location, result: Result, report: Report = strict): boolean {
+/** What an expression says where something has to be true or false. */
+export function formula(expr: Expression, result: Result, scope: Scope, report: Report = strict): boolean {
     if (typeof result === 'boolean') return result;
     if (result.kind === 'boolean' && result.single) {
-        requirePresent(at, 'This Boolean value', result, report);
+        requirePresent(expr.at, 'This Boolean value', result, report);
         return result.items.has('true');
     }
-    return mismatch(at, 'Expected a formula.');
+    return noFormula(expr.at, result, scope);
+}
+
+const kindNames: Partial<Record<Kind, string>> = { string: 'a string', number: 'a number', date: 'a date', time: 'a time', datetime: 'a datetime' };
+
+/** A type, a number or a set says nothing by itself. What to ask of it depends on what it is. */
+function noFormula(at: Location, value: Values, scope: Scope): never {
+    const { kind, single: isSingle, lack } = value, path = spoken(value.path), said = path ?? '…', isEntity = kind === 'entity', need = ', and a condition has to be true or false. ';
+    if (path && isTypeItself(value)) {
+        const isFit = (name: string) => {
+            const subject = scope.isBound(name) || name === 'self' ? scope.atom(at, name) : undefined;
+            return subject?.kind === 'entity' && subject.single && !scope.incompatibility(subject.alternatives, [scope.receiver(path)]);
+        };
+        mismatch(at, `${path} is a type${need}Write "${path}(x)" to ask whether x is an instance of it.`, applied(at, path, isFit));
+    }
+    if (kind === 'empty') mismatch(at, 'A set without values is neither true nor false. Write what has to hold.');
+    if (kind === 'boolean') mismatch(at, `${path ?? 'This'} can have several values${need}Write "true in ${said}" to ask whether it has this one.`);
+    const what = !isSingle ? isEntity ? 'stands for individuals' : 'can have several values' : isEntity ? 'is an individual' : `is ${kindNames[kind] ?? 'a value'}`;
+    const compared = isSingle && !isEntity ? `ompare it, as in "${said} ${kind === 'number' ? '> 0' : '= …'}"` : undefined, asked = lack && `rite "some ${said}" to ask whether there is ${isSingle ? 'one' : 'any'}`;
+    const advice = compared ? `C${compared}${asked ? `, or w${asked}` : ''}` : asked ? `W${asked}` : isSingle ? `Write what has to hold of it, as in "some ${said}.…"` : `Write what has to hold of them, as in "all x in ${said} | …"`;
+    mismatch(at, `${path ?? 'This'} ${what}${need}${advice}.`, asked ? askedFor(at) : undefined);
 }
 
 export function collection(at: Location, result: Result): Values {
@@ -451,7 +472,7 @@ function quantify(expr: Expression, scope: Scope, facts: Facts, report: Report):
     let met = 0, failed = 0;
     const mayStop = scope.shortCircuit && domains!.every(d => !!d.type) && totalComparison(body, new Set(domains!.flatMap(d => d.names.map(n => n.text))));
     for (const { exists, ...context } of assignments(domains!, scope, facts, report)) {
-        const holds = formula(body.at, evaluate(body, context.scope, context.facts, inner), report);
+        const holds = formula(body, evaluate(body, context.scope, context.facts, inner), context.scope, report);
         if (exists && holds) met++;
         else if (exists) failed++;
         if (mayStop && exists) {
@@ -474,7 +495,7 @@ function comprehend({ at, domains, args: [body] }: Expression, scope: Scope, fac
     const source = type ? undefined : collection(at, evaluate(range!, scope, facts, report));
     let result: Values | undefined;
     for (const { exists, element, ...context } of assignments(domains!, scope, facts, report)) {
-        const holds = formula(body.at, evaluate(body, context.scope, context.facts, report), report);
+        const holds = formula(body, evaluate(body, context.scope, context.facts, report), context.scope, report);
         // The filter holds for every value that remains, and so do its guarantees.
         const { alternatives } = classify(element, guarantees(body, context.scope).whenTrue, scope);
         result ??= { ...values(element.kind, [], alternatives, source?.single), bounds: source?.bounds, member: element.member, lack: { reason: 'the selection may be empty', contingent: true } };
@@ -499,7 +520,7 @@ export function checkAuxiliary({ at, name, parameters = [], formula: isFormula, 
     if (!report.unobserved) scope.observe?.(at, body)?.(result);
     if (!isFormula && typeof result === 'boolean') mismatch(body.at, `${name} stands for a formula here. Write "let ${name}${parameters.length ? '(…)' : ''} iff …" to name one.`, named(at, 'iff'));
     if (isFormula && typeof result !== 'boolean' && result.kind !== 'boolean') mismatch(body.at, `${name} stands for a value here. Write "let ${name}${parameters.length ? '(…)' : ''} = …" to name one.`, named(at, '='));
-    if (isFormula) formula(body.at, result, silent);
+    if (isFormula) formula(body, result, inner, silent);
 }
 
 function checkArguments({ at, name, args }: Expression, { parameters = [] }: Helper, scope: Scope, facts: Facts, report: Report): void {
@@ -674,8 +695,8 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
         const [p, q] = expr.args.map(arg => guarantees(arg, scope));
         const left = op === 'iff' ? [] : op === 'or' ? p.whenFalse : p.whenTrue;
         const right = op === 'iff' ? [] : op === 'and' ? q.whenTrue : q.whenFalse;
-        const a = formula(at, evaluate(expr.args[0], scope, adding(present, right), op === 'implies' ? negated(report) : report), report);
-        const b = formula(at, evaluate(expr.args[1], scope, new Set([...present, ...left]), report), report);
+        const a = formula(expr.args[0], evaluate(expr.args[0], scope, adding(present, right), op === 'implies' ? negated(report) : report), scope, report);
+        const b = formula(expr.args[1], evaluate(expr.args[1], scope, new Set([...present, ...left]), report), scope, report);
         return op === 'and' ? a && b : op === 'or' ? a || b : op === 'implies' ? !a || b : a === b;
     }
     if (op === 'quantifier') return quantify(expr, scope, present, report);
@@ -707,7 +728,7 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
         if (expr.namespace) scope.outranks(at, expr.namespace);
         return known(classify(expr.namespace ? scope.declared(at, name!) : scope.atom(at, name!, expected, present), present, scope, at));
     }
-    if (op === 'not') return !formula(at, args[0], report);
+    if (op === 'not') return !formula(expr.args[0], args[0], scope, report);
     const sets = args.map(arg => collection(at, arg));
     const [left, right] = sets;
     if (op === '.') {

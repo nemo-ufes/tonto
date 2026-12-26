@@ -1,6 +1,6 @@
 import { pathsBetween } from './accumulated.js';
 import type { Kind } from './expressions.js';
-import { and, compare, free, freeIn, not, or, read, renewed, some, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { and, compare, free, freeIn, hasCount, not, or, read, renewed, separated, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Slot } from './schema.js';
 import { Symbols, Untranslatable } from './symbols.js';
 import { kindsOf, type Axiom, type Rule, type Theory } from './theory.js';
@@ -55,6 +55,8 @@ export class Sparql {
     private readonly rules = new Map<string | Slot, Rule>();
     private ids = 0;
     private self?: Subject;
+    /** How many tests with "EXISTS" are around what is being written. */
+    private depth = 0;
     /** The datatype of each variable for a value with attributes, which are what tells two of them apart. */
     private readonly structures = new Map<Variable, string>();
 
@@ -298,8 +300,8 @@ export class Sparql {
     }
 
     /** The groups of patterns that together match where every one of some formulas holds. */
-    private group(formulas: readonly Formula[], outer: Outer, start: readonly Part[] = []): Part[][] {
-        const pending = [...formulas], taken = [...start];
+    private group(formulas: readonly Formula[], outer: Outer, start: readonly Part[] = [], quantified: ReadonlySet<Variable> = new Set()): Part[][] {
+        const pending = [...formulas], taken = [...start], here = new Set(quantified);
         const isBound = (v: Variable) => outer.bound.has(v) || taken.some(part => part.binds.includes(v));
         const take = (test: (f: Formula) => boolean) => {
             const at = pending.findIndex(test);
@@ -311,6 +313,7 @@ export class Sparql {
             const conjunction = take(f => f.op === 'and' || f.op === 'some');
             if (conjunction) {
                 pending.push(...conjunction.op === 'and' ? conjunction.args : conjunction.op === 'some' ? [conjunction.body] : []);
+                if (conjunction.op === 'some') here.add(conjunction.variable);
                 continue;
             }
             const negation = take(f => f.op === 'not' && ['and', 'or', 'implies', 'all', 'compare', 'not'].includes(f.arg.op));
@@ -323,7 +326,8 @@ export class Sparql {
             const atom = take(f => ['instance', 'link', 'reach'].includes(f.op) && !isComposed(f)) ?? take(f => ['nature', 'classified', 'specializes'].includes(f.op)) ?? take(isComposed);
             if (atom) {
                 if (this.isKnown(atom)) continue;
-                const definition = this.unfolded(atom);
+                const plain = separated(atom, term => term.op === 'count' || term.op === 'arithmetic', () => this.fresh({ name: 'n', kind: 'number' }));
+                const definition = plain === atom ? this.unfolded(atom) : plain;
                 if (definition) pending.push(definition);
                 else taken.push(...this.pattern(atom, isBound));
                 continue;
@@ -332,7 +336,13 @@ export class Sparql {
                 a.op === 'variable' && !isBound(a.variable) && [...freeIn(b)].every(isBound)));
             if (equation?.op === 'compare') {
                 const [own, other] = equation.left.op === 'variable' && !isBound(equation.left.variable) ? [equation.left, equation.right] : [equation.right, equation.left];
-                const { pieces, added } = this.operand(other, outer, taken), { variable } = own as { variable: Variable };
+                const { variable } = own as { variable: Variable };
+                // Only this group reads the variable, so what it equals can take its place.
+                if (here.has(variable) && !hasCount(other)) {
+                    pending.splice(0, pending.length, ...pending.map(f => substitute(f, variable, other)));
+                    continue;
+                }
+                const { pieces, added } = this.operand(other, outer, taken);
                 const type = other.op === 'variable' && this.structures.get(other.variable);
                 if (type) this.structures.set(variable, type);
                 taken.push(...added, { form: 'value', pieces: ['BIND(', ...pieces, ' AS ', variable, ')'], binds: [variable], needs: [...freeIn(other), ...added.flatMap(p => p.binds)] });
@@ -341,7 +351,7 @@ export class Sparql {
             const choice = pending.findIndex(f => f.op === 'or' && ![...free(f)].every(isBound));
             if (choice >= 0) {
                 const [f] = pending.splice(choice, 1) as (Formula & { op: 'or' })[];
-                return f.args.flatMap(arg => this.group([arg, ...pending], outer, taken));
+                return f.args.flatMap(arg => this.group([arg, ...pending], outer, taken, here));
             }
             break;
         }
@@ -396,7 +406,7 @@ export class Sparql {
             case 'compare': {
                 const few = this.few(f);
                 if (few) return this.test(few, outer);
-                if (this.hasCount(f.left) || this.hasCount(f.right)) return this.exists(f, outer);
+                if (hasCount(f.left) || hasCount(f.right)) return this.exists(f, outer);
                 const equal = ['=', '!='].includes(f.operator) && f.left.op !== 'arithmetic' && f.right.op !== 'arithmetic' ? this.equal(f.left, f.right) : undefined;
                 if (equal && this.isAttributed(equal)) return [f.operator === '=' ? '' : '!', ...equal];
                 return ['(', ...this.operand(f.left, outer, []).pieces, ` ${f.operator} `, ...this.operand(f.right, outer, []).pieces, ')'];
@@ -422,13 +432,11 @@ export class Sparql {
         }
     }
 
-    private hasCount(term: Term): boolean {
-        return term.op === 'count' || term.op === 'arithmetic' && term.args.some(t => this.hasCount(t));
-    }
-
     private exists(f: Formula, outer: Outer, isAbsent = false): (string | Variable)[] {
         if (this.isKnown(f)) return [String(!isAbsent)];
+        this.depth++;
         const bodies = this.group([f], outer);
+        this.depth--;
         if (!bodies.length) return [String(isAbsent)];
         // Each alternative is a test of its own, since a filter within one of a "UNION" would not see the values from outside.
         const tests = bodies.map(body => [isAbsent ? 'NOT EXISTS { ' : 'EXISTS { ', ...this.lines(body).flatMap((line, i) => [...i ? [' '] : [], ...line]), ' }']);
@@ -443,15 +451,25 @@ export class Sparql {
         if (term.op === 'value' && term.kind === 'number' && term.text.startsWith('-')) return { pieces: [`(${this.terms.value('number', term.text)})`], added: [] };
         if (term.op !== 'count') return { pieces: this.comparable(term), added: [], term };
         const { variable, body } = term, outside = [...free(body)].filter(v => v !== variable && v !== this.self?.variable);
-        const own = this.self ? [this.self.variable] : [], context = this.grounding(outside, [...outer.parts, ...taken]);
-        const inner: Outer = { bound: new Set(own), parts: [] }, bodies = this.group([body], inner, context);
+        const self = this.self ? [this.self.variable] : [], context = this.grounding(outside, [...outer.parts, ...taken]);
+        const inner: Outer = { bound: new Set(self), parts: [] }, bodies = this.group([body], inner, context);
         if (!isIdentified(variable.kind)) for (const found of bodies) this.requireRepresentative(variable, found, body, context, inner);
         const [some, n] = [this.fresh({ name: 'found', kind: 'number' }), this.fresh({ name: 'n', kind: 'number' })];
-        const groups = bodies.map(found => this.lines(found).flatMap((line, i) => [...i ? [' '] : [], ...line]));
-        const inside = groups.length === 1 ? groups[0] : groups.flatMap((group, i) => [i ? ' UNION { ' : '{ ', ...group, ' }']);
-        const listed = [' $this', ...outside.flatMap(v => [' ', v])];
-        return { pieces: [n], added: [{ form: 'value', binds: [n], needs: outside, pieces: ['OPTIONAL { SELECT', ...listed, ' (COUNT(DISTINCT ', variable, ') AS ', some, ') WHERE { ', ...inside, ' } GROUP BY', ...listed,
-            ' } BIND(COALESCE(', some, ', 0) AS ', n, ')'] }] };
+        const binds = context.flatMap(part => part.binds).filter(v => v !== this.self?.variable);
+        const written = (found: readonly Part[]) => this.lines(found).flatMap((line, i) => [...i ? [' '] : [], ...line]);
+        const groups = bodies.map(written), inside = groups.length === 1 ? groups[0] : groups.flatMap((group, i) => [i ? ' UNION { ' : '{ ', ...group, ' }']);
+        const total = [' (COUNT(DISTINCT ', variable, ') AS '], isRead = (part: Part) => part.form !== 'pattern' && part.pieces.some(p => typeof p !== 'string' && binds.includes(p));
+        if (!this.depth || !bodies.some(found => found.some(isRead))) {
+            const listed = [' $this', ...outside.flatMap(v => [' ', v])];
+            return { pieces: [n], added: [{ form: 'value', binds: [n], needs: outside, pieces: ['OPTIONAL { SELECT', ...listed, ...total, some, ') WHERE { ', ...inside, ' } GROUP BY', ...listed, ' } BIND(COALESCE(', some, ', 0) AS ', n, ')'] }] };
+        }
+        // Within "EXISTS", rdflib 7.6 hides from the conditions of a nested group what a group around it has bound too. So this one
+        // has variables of its own, counts for all of their values, also where there is nothing, and is compared from outside.
+        // An "OPTIONAL" would hide them in the same way.
+        const copies = new Map(binds.map(v => [v, this.fresh(v)])), renamed = (pieces: readonly (string | Variable)[]) => pieces.map(p => typeof p === 'string' ? p : copies.get(p) ?? p);
+        const listed = renamed([' $this', ...outside.flatMap(v => [' ', v])]), same = outside.flatMap((v, i) => [...i ? [' && '] : [], ...this.equal(read(copies.get(v)!), read(v))]);
+        return { pieces: [n], added: [{ form: 'value', binds: [n, ...outside.map(v => copies.get(v)!)], needs: outside, pieces: ['{ SELECT', ...listed, ...total, n, ') WHERE { { ', ...renamed(written(context)), ' }',
+            ...groups.flatMap(group => [' UNION { ', ...renamed(group), ' }']), ' } GROUP BY', ...listed, ' } FILTER(', ...same, ')'] }] };
     }
 
     /** Counts the terms of one value once: only the first of them in the order of their texts. */
@@ -492,7 +510,8 @@ export class Sparql {
         // The types that are asked about are those of the ontology, not the vocabulary in which it is written.
         if (this.self?.natures.has('types')) bodies = bodies.map(parts => [...parts, this.filter(['!REGEX(STR(', this.self!.variable, `), '^http://(www.w3.org/|purl.org/nemo/gufo#)')`], [this.self!.variable])]);
         const groups = bodies.map(body => this.lines(body).map(line => line.map(p => typeof p === 'string' ? p : names(p)).join('')));
-        if (!groups.length) return '{ FILTER(false) }';
+        // Not "FILTER(false)", which rdflib 7.6, and so pySHACL, takes for true.
+        if (!groups.length) return '{ FILTER(1 = 0) }';
         const inside = groups.length === 1 ? groups[0].map(line => `  ${line}`) : groups.map((lines, i) => `  ${i ? 'UNION ' : ''}{ ${lines.join(' ')} }`);
         return ['{', ...inside, '}'].join('\n');
     }

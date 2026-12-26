@@ -298,7 +298,7 @@ class Evaluator implements Evaluated {
                 if (!suits(set, slot)) mismatch(def.at, `${slot.name} requires ${slot.target}.`);
                 if (slot.bounds.lower && set.lack && !set.lack.contingent) absent(set.lack, together(this.optional(slot), set.lack.remedy), false);
                 if (entity) slot.data.set(entity, set.items);
-            } else if (formula(def.at, value) && entity) {
+            } else if (formula(plan?.test ?? def.body, value, this.scope({ helpers: def.helpers, self })) && entity) {
                 this.population.types.get(entity)!.add(owner);
             }
         }
@@ -354,7 +354,7 @@ class Evaluator implements Evaluated {
                 const sites = this.isObserved ? new Map(def.participants?.map(p => [p.text, p])) : undefined;
                 for (const p of def.participants ?? []) this.observer?.insight?.observe(p, p)?.(bindings.get(p.text)!);
                 const context = { self: bindings.get('self'), bindings, sites, helpers: def.helpers };
-                const holds = formula(def.at, this.run(def.body, context, this.reporting(def.name)));
+                const holds = this.holds(def.body, context, this.reporting(def.name));
                 if (holds && a && b) slot.link(a, b);
             };
             let tested = false;
@@ -558,6 +558,9 @@ class Evaluator implements Evaluated {
             if (general && !this.schema.isMember(at, new Set([...types, ...former]), name)) fail(at, 'member-navigated-from-classifier',
                 `${name} belongs to the instances of ${general} and not to the type itself. Write ${spoken(subject.path) ?? '…'}.instances.${name}.`,
                 { remedy: insert(at, 'instances.', `Write "${spoken(subject.path) ?? '…'}.instances.${name}"`) });
+            // A type that is no instance of one that the ontology declares has members of its own only.
+            if (!types.size && ![...former].length) fail(at, 'navigation-end-unresolved', `${spoken(subject.path) ?? 'This'} is a type, and neither it nor its instances have ${name}. A path goes on from a type with ` +
+                `${navigation.slice(0, -1).map(n => `"${n}"`).join(', ')} or "${navigation.at(-1)}".`, { remedy: this.schema.memberNear(at, types, name) });
         }
         const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
         const [slot] = members;
@@ -662,6 +665,11 @@ class Evaluator implements Evaluated {
 
     run(expr: Expression, context: Context = {}, report: Report = this.axiom, expected?: Kind): Result {
         return evaluate(expr, this.scope(context), this.present(context), report, expected);
+    }
+
+    /** Whether a formula is true. What is no formula is reported where it stands. */
+    private holds(body: Expression, context: Context, report: Report, absent?: Report): boolean {
+        return formula(body, this.run(body, context, report), this.scope(context), absent);
     }
 
     private present({ self, bindings }: Context): Set<string> {
@@ -873,7 +881,7 @@ class Evaluator implements Evaluated {
             const candidates = this.candidates(def.name);
             const isSound = attempt(this.observer, () => {
                 for (const x of candidates.length ? candidates : [undefined]) {
-                    const holds = formula(def.at, this.run(def.body, { helpers: def.helpers, self: this.self(def.name, x, 'self', true) }, this.reporting(def.name)));
+                    const holds = this.holds(def.body, { helpers: def.helpers, self: this.self(def.name, x, 'self', true) }, this.reporting(def.name));
                     if (x && holds !== this.population.has(x, def.name)) {
                         fail(def.at, 'membership-contradicts-definition', `${def.name}(${x}) disagrees with its computed links.`);
                     }
@@ -946,10 +954,10 @@ class Evaluator implements Evaluated {
     }
 
     /** The instances for which an invariant or a conjecture is false, or one exception without an instance if it is about none. */
-    private *exceptions({ owner, body, at, helpers }: Definition, report = this.axiom): Generator<{ entity?: string; found: string }> {
+    private *exceptions({ owner, body, helpers }: Definition, report = this.axiom): Generator<{ entity?: string; found: string }> {
         const domain = owner ? this.instances(owner) : [];
         for (const entity of domain.length ? domain : [undefined]) {
-            const context = { self: owner ? this.self(owner, entity) : undefined, helpers }, holds = formula(at, this.run(body, context, report));
+            const context = { self: owner ? this.self(owner, entity) : undefined, helpers }, holds = this.holds(body, context, report);
             if (!this.staticOnly && !holds && (!owner || entity)) yield { entity, found: this.because(body, context) };
         }
     }
@@ -984,7 +992,7 @@ class Evaluator implements Evaluated {
         const issues: StateDiagnostic[] = [];
         for (const { at, name, body, helpers } of this.schema.expectations) {
             try {
-                if (formula(at, this.run(body, { helpers }, report), report)) continue;
+                if (this.holds(body, { helpers }, report, report)) continue;
                 issues.push({ source: at.source, line: at.line, column: at.column, code: 'expectation-failed',
                     message: `"${name}" is false in this state${this.because(body, { helpers })}` });
             } catch (error) {

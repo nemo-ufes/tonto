@@ -206,6 +206,28 @@ export const readAsPath = (at: Location, member: string, isSingle: boolean): Rem
     return [repair(`Write "${text}"`, [page.edit(offset, end, value && ast.isNegation(node.$container) ? `(${text})` : text)], true)];
 });
 
+/** For a type where a condition belongs: ask whether what is spoken of there is an instance. The innermost variable that can be one is meant. */
+export const applied = (at: Location, type: string, isFit: (name: string) => boolean): Remedy => onPage(at, page => {
+    const { from, to } = extent(page, at), found: string[] = [];
+    // The use of a "let" can stand for a type.
+    if (page.text.slice(from, to) !== type) return [];
+    for (let node = [...page.nodes].filter(n => n.$cstNode?.offset === from).at(-1); node?.$container; node = node.$container) {
+        const { $container: outer, $containerProperty: property } = node;
+        const domains = ast.isQuantifiedFormula(outer) && property === 'body' ? outer.domains : ast.isComprehension(outer) && property === 'condition' ? [outer.domain] : [];
+        found.push(...domains.flatMap(d => d.variables.map(v => v.name)).reverse(), ...ast.isDefinition(outer) ? outer.head.arguments.map(a => a.$cstNode!.text).reverse() : [], ...ast.isContext(outer) || ast.isDefinition(outer) ? ['self'] : []);
+    }
+    const subject = found.find(isFit);
+    return [subject !== undefined ? repair(`Write "${type}(${subject})"`, [page.edit(from, to, `${type}(${subject})`)]) : undefined];
+});
+
+/** For a path where a condition belongs: ask whether it leads to anything. */
+export const askedFor = (at: Location): Remedy => onPage(at, page => {
+    const node = page.find(at, ast.isNavigation, n => findNodeForProperty(n.$cstNode, 'member')) ?? page.find(at, ast.isNameReference);
+    if (!node || !isPath(node)) return [];
+    const { $container: outer } = node, isDenied = ast.isNegation(outer), text = `${isDenied ? 'no' : 'some'} ${textOf(node)}`, { offset, end } = (isDenied ? outer : node).$cstNode!;
+    return [repair(`Write "${text}"`, [page.edit(offset, end, text)])];
+});
+
 /** For a `let` that names a formula with "=", or a value with "iff". */
 export const named = (at: Location, sign: string): Remedy => onPage(at, page => {
     const operator = findNodeForProperty(page.find(at, ast.isAuxiliary)?.$cstNode, 'operator');

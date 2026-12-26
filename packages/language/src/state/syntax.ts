@@ -248,6 +248,7 @@ export interface Token extends Location {
 
 export const comparisons = ['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets'];
 export const operators = [...comparisons, '+', '-', '&', '*', '/'];
+export const constraints = ['unique', 'disjoint', 'acyclic'];
 export const connectives = ['and', 'or', 'implies', 'iff', 'not', 'else'];
 export const quantifiers = ['all', 'some', 'no', 'one'];
 /** The steps that lead from a type or an individual without a declaration. */

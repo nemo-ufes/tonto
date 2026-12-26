@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { canonicalPath, canonicalRealPath, underRoot } from '../utils/paths.js';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { AstUtils, URI } from 'langium';
 import type { AstNode, LangiumDocument, LangiumSharedCoreServices } from 'langium';
 import { isModel, isOntologyBody, isPackage } from '../generated/ast.js';
@@ -281,6 +281,13 @@ export class PublicationWorkspace {
         if (document.uri.scheme !== 'file') return this.roots[0];
         const path = document.uri.fsPath;
         return this.roots.filter(root => path === root || path.startsWith(root + sep)).sort((a, b) => b.length - a.length)[0] ?? this.roots[0];
+    }
+
+    /** What to call a file in a message: two files of different folders can have one name, and even that of the file that the message is in. */
+    pathInWorkspace(document: LangiumDocument): string {
+        const root = document.uri.scheme === 'file' ? this.rootOf(document) : undefined;
+        const path = root === undefined ? '' : relative(root, document.uri.fsPath);
+        return path && !path.startsWith('..') ? path.split(sep).join('/') : basename(document.uri.path);
     }
 
     private mappingsOf(root: string | undefined): Record<string, string> {
@@ -600,7 +607,7 @@ export class PublicationWorkspace {
             // Each root is a workspace of its own, and names need only differ within one.
             const twin = entries.find(other => other !== unit && other.declaration!.name === unit.declaration!.name
                 && this.rootOf(other.root!) === this.rootOf(unit.root!));
-            if (twin) problem(unit.declaration!, 'ontology-name-clash', `Ontology "${unit.name}" is also declared in ${basename(twin.root!.uri.path)}; the ontologies of one workspace need distinct names.`, 'name');
+            if (twin) problem(unit.declaration!, 'ontology-name-clash', `Ontology "${unit.name}" is also declared in ${this.pathInWorkspace(twin.root!)}; the ontologies of one workspace need distinct names.`, 'name');
         }
         // A package that names its ontology is unbundled until that ontology's file bundles it.
         const declared = new Map<string, Package[]>();
@@ -612,7 +619,7 @@ export class PublicationWorkspace {
                 const oneFile = named[0].packages.some(isOntologyBody);
                 problem(pkg, 'package-not-bundled', oneFile
                     ? `Package "${pkg.name}" says it is in ontology "${pkg.owner}", a one-file ontology that bundles nothing. Split "${pkg.owner}" into an ontology file and a package to bundle more.`
-                    : `Package "${pkg.name}" says it is in ontology "${pkg.owner}", but ${basename(named[0].root!.uri.path)} does not bundle it.`, 'owner');
+                    : `Package "${pkg.name}" says it is in ontology "${pkg.owner}", but ${this.pathInWorkspace(named[0].root!)} does not bundle it.`, 'owner');
             } else if (!named.length) {
                 problem(pkg, 'ontology-file-missing', `No ontology file for "${pkg.owner}" is in this workspace. Package "${pkg.name}" is checked with the other packages in "${pkg.owner}", but cannot be published until an ontology file bundles it.`, 'owner', !this.options.publication);
             }

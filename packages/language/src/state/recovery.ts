@@ -16,8 +16,8 @@ export interface Statement {
     cut?: Cut;
 }
 
-/** The token after which something is missing. Unless it certainly is, only the next statement shows it. */
-export interface Cut { at: number; next?: Statement }
+/** The token after which something is missing, or a word or a brace that has no place there. Unless it certainly is so, only the next statement shows it. */
+export interface Cut { at: number; next?: Statement; isCertain?: boolean; isStray?: boolean; isUnopened?: boolean }
 
 /** The words that a formula follows, after a colon and perhaps a name. */
 export const conditions = ['invariant', 'conjecture'];
@@ -26,6 +26,19 @@ export const conditions = ['invariant', 'conjecture'];
 const endsOperand = ({ text, closure }: Token) => closure || /^["')\]}\d]/.test(text) || isName(text) || ['true', 'false', 'self'].includes(text);
 
 const beginsStatement = ({ text }: Token) => isName(text) || /^["'\d]/.test(text) || ['no', 'true', 'false', 'self'].includes(text);
+
+/** The token after the types that the declaration of an individual or of a type gives it, if it gives any. */
+export function afterTypes(format: Format, tokens: readonly Token[], from: number, to: number): number | undefined {
+    const word = (i: number) => tokens[i]?.text ?? '';
+    const introduces = word(from) === 'individual' ? 'instanceOf' : format === 'state' && Object.hasOwn(STEREOTYPES, word(from)) ? 'specializes' : undefined;
+    let last = introduces ? tokens.findIndex((t, i) => i > from + 1 && i < to && t.text === introduces) : -1;
+    if (last < 0) return undefined;
+    do {
+        last++;
+        while (word(last + 1) === '.') last += 2;
+    } while (word(++last) === ',');
+    return last;
+}
 
 /**
  * Tells the statements of a document apart without parsing it, for a document
@@ -78,15 +91,34 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
         !(['instanceOf', 'specializes', 'of'].includes(word(i)) && i > current.from + 1 && word(i - 1) !== '.' && word(current.from) !== 'context' && keyword(current.from));
     /** The current statement cannot end before this token if a bracket is open or an operand is missing. */
     const cut = (i: number) => {
-        const at = brackets.at(-1) ?? (i > current.from && !ends(i - 1) ? i - 1 : undefined);
-        if (at !== undefined) current.cut = { at };
+        const at = brackets.at(-1) ?? (i > current.from && !ends(i - 1) ? i - 1 : undefined), stray = strayIn(i);
+        if (stray !== undefined) current.cut = { at: stray, isStray: true, isCertain: true };
+        else if (at !== undefined) current.cut = { at };
+        else if (isNameOnly(i)) current.cut = { at: i - 1, isCertain: true };
+    };
+    /** No statement is a name and nothing else. The parser would look for the rest of it in those that follow. */
+    const isNameOnly = (to: number) => to > current.from && !(isHeader && !current.from) && tokens.slice(current.from, to).every((t, j) => t.text && (j % 2 ? t.text === '.' : isName(t.text)));
+    /** The word after the types of an individual, as in `individual Ana instanceOf Person foo`, unless it begins a statement on the same line. */
+    const strayIn = (to: number) => {
+        const last = afterTypes(format, tokens, current.from, to);
+        if (last === undefined) return undefined;
+        // `instanceOf instanceOf Person` reads the second one as the name of a type.
+        if (last < to && ['instanceOf', 'specializes'].includes(word(last - 1)) && word(last - 2) === word(last - 1)) return last - 1;
+        return last < to && isName(word(last)) && tokens[last].line === tokens[last - 1].line && !keyword(last) && word(last) !== 'expect' && !['.', '=', '(', 'in'].includes(word(last + 1)) ? last : undefined;
     };
     const isHeader = ['axioms', 'state'].includes(word(0)) && isName(word(1)) && word(2) === 'of';
     // The items of a state are within its braces, where nothing else is a block of their level.
     const outermost = format === 'state' ? 1 : 0;
+    let excess = tokens.reduce((excess, { text }) => excess + (text === '}' ? 1 : text === '{' ? -1 : 0), 0);
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i], { text } = token;
-        if (isHeader && i < 4) continue;
+        // Below a header without the name of its ontology, the first word of the next statement would pass for that.
+        if (isHeader && !current.from && i === 3 && opensLine(i) && keyword(i)) {
+            current.cut = { at: 2, isCertain: true };
+            close(i);
+            begin(i);
+        }
+        if (isHeader && i < 4 && !current.from) continue;
         if (isHeader && format === 'axioms' && i === 4 && !current.from) {
             close(i);
             begin(i);
@@ -97,7 +129,7 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
                 cut(i);
                 close(i);
                 begin(i);
-                if (before.cut && !isKeyword) before.cut.next = current;
+                if (before.cut && !isKeyword && !before.cut.isCertain) before.cut.next = current;
             }
         }
         // No block nests in another, so the one before this lacks its closing brace.
@@ -122,7 +154,13 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
         if (text === '}') {
             const block = blocks.at(-1);
             // A brace on a line of its own closes the block, even after a statement that leaves one open.
-            if (block && (!brackets.length || opensLine(i) && token.column <= tokens[block.from].column)) {
+            if (block && blocks.length === outermost && excess > 0 && tokens[i + 1]?.text) {
+                // It would end the state before the rest of it, so it belongs to the statement before it, which lacks the other brace.
+                excess--;
+                current.cut = { at: i, isCertain: true, isUnopened: true };
+                close(i + 1);
+                begin(i + 1);
+            } else if (block && (!brackets.length || opensLine(i) && token.column <= tokens[block.from].column)) {
                 cut(i);
                 close(i);
                 block.end = i + 1;

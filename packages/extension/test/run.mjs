@@ -4,7 +4,8 @@
  * opens a fresh workspace with a model in it, and runs test/integration in
  * the extension host. Build first; this tests out/, as the .vsix ships it.
  *
- * On Linux without a display, run it under `xvfb-run -a`.
+ * On Linux without a display, run it under `xvfb-run -a`. With TONTO_TEST_GREP,
+ * only the tests run whose names match it.
  */
 import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -65,7 +66,7 @@ try {
         vscodeExecutablePath: process.env.VSCODE_EXECUTABLE_PATH,
         extensionDevelopmentPath: resolve(here, '..'),
         extensionTestsPath: resolve(here, 'integration', 'index.cjs'),
-        extensionTestsEnv: { TONTO_TEST_WORKSPACE: workspace, VAMPIRE: prover },
+        extensionTestsEnv: { TONTO_TEST_WORKSPACE: workspace, VAMPIRE: prover, TONTO_TEST_GREP: process.env.TONTO_TEST_GREP },
         // A user-data folder of its own, and short: VS Code's IPC socket is
         // made in it, and a socket path over 103 characters cannot be bound.
         launchArgs: [workspace, `--user-data-dir=${userData}`,
@@ -73,7 +74,7 @@ try {
     });
     // The next window reads what the prover said from there.
     const kept = readdirSync(join(userData, 'User', 'workspaceStorage'), { recursive: true });
-    if (!kept.some(file => String(file).endsWith('proofs.json'))) throw new Error('What the prover said was not kept.');
+    if (!process.env.TONTO_TEST_GREP && !kept.some(file => String(file).endsWith('proofs.json'))) throw new Error('What the prover said was not kept.');
 } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

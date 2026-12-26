@@ -53,7 +53,8 @@ export function ontologyNamed(workspace: PublicationWorkspace, name: string, sou
     const all = authoredOntologies(workspace).filter(o => o.name === name), own = all.filter(o => rootOf(roots, o.uri) === root);
     // A draft that a session holds is in no workspace, and is there for each of them.
     const declared = own.length ? own : all.filter(o => !root || !rootOf(roots, o.uri));
-    return { count: declared.length, unit: declared.length === 1 ? workspace.units.find(u => u.root?.uri.toString() === declared[0].uri) : undefined };
+    const units = declared.map(o => workspace.units.find(u => u.root?.uri.toString() === o.uri)!);
+    return { count: declared.length, unit: units.length === 1 ? units[0] : undefined, files: units.map(unit => workspace.pathInWorkspace(unit.root!)).sort() };
 }
 
 export function target(workspace: PublicationWorkspace, { document, ontology }: StandaloneRequest) {
@@ -68,9 +69,9 @@ export function target(workspace: PublicationWorkspace, { document, ontology }: 
             { remedy: together(...own.map(name => insert(tokens[0], `axioms ${title} of ${name}\n\n`, `Write "axioms ${title} of ${name}"`))) });
     }
     const name = ontology ?? header!.text;
-    const { count, unit } = ontologyNamed(workspace, name, document.source);
+    const { count, unit, files } = ontologyNamed(workspace, name, document.source);
     return unit ?? fail(header ?? tokens[0], count ? 'ambiguous-ontology' : 'unknown-ontology',
-        count ? 'Several ontology files declare ' + name + '. Open a workspace with one declaration.'
+        count ? `Several ontology files declare ${name}: ${files.length > 3 ? `${files.slice(0, 3).join(', ')} and ${files.length - 3} more` : `${files.slice(0, -1).join(', ')} and ${files.at(-1)}`}. Give them distinct names, or put a tonto.json in the folder of one of them to make it a workspace of its own.`
             : 'No ontology file declares ' + name + ' in this workspace.', { remedy: header && !count ? change(header, similarOntologies(name, ontologiesBeside(workspace, document.source))) : undefined });
 }
 

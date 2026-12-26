@@ -166,7 +166,36 @@ kind Person {
 }
 relation Person (holder) [0..1] -- identifiedBy -- [*] (numbers) PassportNumber`;
 
+const clubs = `ontology clubs
+kind Person { age: number nickname: string [0..1] }
+kind Club { sizes: number [*] }
+relation Person [*] -- knows -- [*] (friends) Person
+relation Club (clubs) [*] -- admits -- [*] (members) Person`;
+
+/** Each compares a count in a place of its own: with a value of an attribute, inside a quantifier, or twice. */
+const counting = `axioms rules of clubs
+context Club { invariant sized: #members in sizes }
+context Person {
+    invariant oneself: Person(self)
+    invariant welcome: #(self + friends) in clubs.sizes
+}
+invariant eldest: one p: Person | #{ q: Person | q.age > p.age } = 0
+invariant sociable: some p in Person.instances | all c in p.clubs | #(p + p.friends) = #c.members and #(p + p.friends) < 3`;
+
 export const TRANSLATED_STATES: readonly TranslatedState[] = [
+    { name: 'counts among values, and what is absent on both sides', ontology: clubs, axioms: counting, queries: ['#Chess.members in Go.sizes', '#Go.members in Chess.sizes and #Go.members in Go.sizes',
+        'Ana.nickname = Bo.nickname and Ana.nickname = Ana.nickname', 'Ana.nickname != Bo.nickname and Ana.age != Bo.age', '{ p: Person | p.nickname = Bo.nickname }', '{ c: Club | #c.members in c.sizes and #c.members > 1 and #c.members < 3 }'], state: `state Monday of clubs {
+    individual Ana instanceOf Person { age = 30 friends = Bo }
+    individual Bo instanceOf Person { age = 40 friends = Ana }
+    individual Cy instanceOf Person { age = 20 nickname = "C" }
+    individual Chess instanceOf Club { sizes = {2, 3} members = {Ana, Bo} }
+    individual Go instanceOf Club { sizes = {1, 4} members = Cy }
+}` },
+    { name: 'counts among values that are none of them', ontology: clubs, axioms: counting, queries: [], state: `state Tuesday of clubs {
+    individual Ana instanceOf Person { age = 30 friends = Bo }
+    individual Bo instanceOf Person { age = 30 }
+    individual Chess instanceOf Club { sizes = 3 members = {Ana, Bo} }
+}` },
     { name: 'phases, a role founded on a relator, and invariants', ontology: library, axioms: lending, queries: ['Adult.instances', 'Borrower.instances', '#Loan.instances', 'Bo.age', 'Adult.instances - Borrower.instances'], state: `state Monday of library {
     individual Emma instanceOf Book { title = "Emma" }
     individual Ana instanceOf Person { age = 30 name = "Ana" }

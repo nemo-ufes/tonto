@@ -112,6 +112,24 @@ function parts(f: Formula): { terms: readonly Term[]; formulas: readonly Formula
     }
 }
 
+export const hasCount = (term: Term): boolean => term.op === 'count' || term.op === 'arithmetic' && term.args.some(hasCount);
+
+/**
+ * What an atom or its negation says, with a variable in the place of each
+ * argument that an engine takes in an equation only.
+ */
+export function separated(f: Formula, isSeparate: (term: Term) => boolean, fresh: () => Variable): Formula {
+    const atom = f.op === 'not' ? f.arg : f, { terms, formulas, with: rebuild } = parts(atom), equations: [Variable, Formula][] = [];
+    if (!terms.some(isSeparate)) return f;
+    const plain = rebuild(terms.map(term => {
+        if (!isSeparate(term)) return term;
+        const variable = fresh();
+        equations.push([variable, compare('=', read(variable), term)]);
+        return read(variable);
+    }), [...formulas]);
+    return equations.reduce((inner, [variable, equation]) => some(variable, and(equation, inner)), f.op === 'not' ? not(plain) : plain);
+}
+
 export function substitute(f: Formula, variable: Variable, by: Term): Formula {
     const { terms, formulas, with: rebuild } = parts(f);
     return rebuild(terms.map(t => replace(t, variable, by)), formulas.map(g => substitute(g, variable, by)));

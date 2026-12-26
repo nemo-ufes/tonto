@@ -179,7 +179,7 @@ describe('a mistake is reported where it is', () => {
         ['axioms', 'definition: Worker iff\n    some x in jobs, y in x.tasks | x.a = 3 and', '2:44 Something is missing after "and".'],
         ['axioms', 'definition: Worker iff some jobs\ncontext Loan { definition: total = 3 + }', '2:38 Something is missing after "+".'],
         ['axioms', 'Worker if some jobs', "1:8 Expecting 'iff', '=', '{', 'in' or '(' but found `if`."],
-        ['axioms', 'individual', "1:11 Expecting a name, '.', '=', '{' or '(' but found the end of the file."],
+        ['axioms', 'individual', '1:1 Something is missing after "individual".'],
         ['axioms', 'definition: Worker iff a 3 b', '1:26 Only a fact begins with a value, as in "3 in …". Otherwise an operator is missing before it.'],
         ['axioms', 'definition: Worker iff some jobs\naxioms a of b', '2:1 Write the header "axioms … of …" once, before everything else.'],
         ['axioms', "context C { name = 'Ana }", '1:20 Expected a closed string.'],

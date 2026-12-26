@@ -197,7 +197,7 @@ export class Partitions {
 
     private holds(general: string, def: Definition, witness: Witness): boolean {
         const { body, scope } = this.reading(general, def, witness);
-        return formula(def.at, evaluate(body, scope, new Set(), strict));
+        return formula(body, evaluate(body, scope, new Set(), strict), scope);
     }
 
     private reading(general: string, def: Definition, witness: Witness): { body: Expression; scope: Scope } {

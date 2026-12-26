@@ -80,6 +80,10 @@ describe('what people write by mistake', () => {
         ['invariant a: some Person.instances)', 'Remove ")"', 'invariant a: some Person.instances'],
         ['context Person { invariant a: some (cars & SportsCar.instances }', 'Insert ")"', 'context Person { invariant a: some (cars & SportsCar.instances) }'],
         ['individual Ana Person', 'Insert "instanceOf"', 'individual Ana instanceOf Person'],
+        ['individual Ana instanceOf Person Person', 'Remove "Person"', 'individual Ana instanceOf Person'],
+        ['individual Ana instanceOf instanceOf Person', 'Remove "instanceOf"', 'individual Ana instanceOf Person'],
+        ['individual Ana instanceOf Person Adult', 'Insert ","', 'individual Ana instanceOf Person, Adult'],
+        ['definition: Adult iff iff age >= 18', 'Remove "iff"', 'definition: Adult iff age >= 18'],
         // The language says it in another way.
         // One repair for what another language writes and for the word that a definition begins with.
         ['Adult iff age >= 18 && cars->notEmpty()', 'Write "definition: Adult iff age >= 18 and some cars"', 'definition: Adult iff age >= 18 and some cars'],
@@ -110,6 +114,7 @@ describe('what people write by mistake', () => {
         ['individual Herbie instanceof Car', 'Change to "instanceOf"', 'individual Herbie instanceOf Car'],
         ['subkind Van specialises Car', 'Change to "specializes"', 'subkind Van specializes Car'],
         ['subkind Van Car', 'Insert "specializes"', 'subkind Van specializes Car'],
+        ['individual Ana instanceOf Person cars', 'Remove "cars"', 'individual Ana instanceOf Person'],
         ['invariant a: some Car.instances', 'Write "expect: …"', 'expect: some Car.instances'],
         ['individual Herbie instanceOf Crr', 'Change to "Car"', 'individual Herbie instanceOf Car'],
         // Only an adult has a license.
@@ -136,6 +141,15 @@ describe('what people write by mistake', () => {
             expect(repair, `${wrong}: ${repairs.map(r => r.title).join(', ') || 'no repair'}`).toBeDefined();
             expect(repaired(example, repair!, files, nameOf)[format]).toBe(document(right)[format]);
         }
+    });
+
+    test('a state gets the brace that it lacks', async () => {
+        const wrong = { ontology: shop, state: 'state S of shop\n    individual Herbie instanceOf Car\n}' }, { files, result, nameOf } = await check(wrong);
+        const [repair] = result.diagnostics.flatMap(d => d.repairs ?? []);
+        expect(repair.title).toBe('Insert "{"');
+        const next = repaired(wrong, repair, files, nameOf);
+        expect(next.state).toBe('state S of shop {\n    individual Herbie instanceOf Car\n}');
+        expect((await check(next)).result.diagnostics).toEqual([]);
     });
 
     test('an individual that has to be a type is told so once, and how to write it', async () => {
@@ -188,6 +202,56 @@ describe('what people write by mistake', () => {
         expect(await inShop('individual Ana instanceOf Person\nAna.age = 3 + 4')).toEqual(['A fact gives values with "=" or "in", and computes nothing, so "+" has no place here.']);
         expect(await inShop('Person.age = 3 + 4')).toEqual(['A fact computes nothing. For an equation about every Person, write "context Person { definition: age = … }".']);
         expect(await inShop('age = 3 + 4')).toEqual(['This equation needs the context of a type. Write "context … { definition: age = … }".']);
+    });
+
+    test('a constraint loses its parentheses, and gets the context that its members name', async () => {
+        const fixed = async (axioms: string) => {
+            const example = { ontology: 'ontology shop\nkind Person { name: string age: number [0..1] [0..*] -- knows -- [0..*] (friends) Person }\nkind Car', axioms: `axioms rules of shop\n${axioms}` };
+            const { files, result, nameOf } = await check(example), [{ message, repairs = [] }] = result.diagnostics, [only, ...others] = repairs;
+            expect(others).toEqual([]);
+            const after = only && repaired(example, only, files, nameOf);
+            expect(after && (await check(after)).result.diagnostics).toEqual(only && []);
+            return [message, after?.axioms?.split('\n').slice(1).join('\n')];
+        };
+        const outside = (written: string) => `A constraint names attributes or ends of one type, in the context of that type. Write "${written}".`;
+        expect(await fixed('context Person { unique (name, age) }')).toEqual(['A constraint has no parentheses. Write "unique name, age".', 'context Person { unique name, age }']);
+        expect(await fixed('context Person { acyclic(friends) }')).toEqual(['A constraint has no parentheses. Write "acyclic friends".', 'context Person { acyclic friends }']);
+        // With one member or two it reads as a fact, and with three as nothing.
+        for (const members of ['Person.name', 'Person.name, Person.age', 'Person.name, Person.age, Person.friends']) {
+            const written = `context Person { unique ${members.replaceAll('Person.', '')} }`;
+            for (const text of [`unique ${members}`, `unique (${members})`]) expect(await fixed(`${text}\nlet x = 1`)).toEqual([outside(written), `${written}\nlet x = 1`]);
+        }
+        expect(await fixed('unique Person.name, Car.name')).toEqual([outside('context … { unique … }'), undefined]);
+        for (const types of ['Person, Car', '(Person, Car)']) {
+            expect(await fixed(`disjoint ${types}`)).toEqual([outside('context … { disjoint … }') + ' Which types are disjoint is declared in the ontology.', undefined]);
+        }
+        // Nothing would be left to be disjoint from.
+        expect(await fixed('context Person { disjoint friends, friends }')).toEqual(['disjoint names friends twice.', undefined]);
+    });
+
+    test('what is neither true nor false says what it is, and how to ask about it', async () => {
+        const ontology = 'ontology shop axioms rules\nkind Person { name: string age: number [0..1] flags: boolean [0..*] [0..*] -- knows -- [0..*] (friends) Person }\nsubkind Woman specializes Person\nkind Car\nphase Adult specializes Person';
+        const fixed = async (formula: string, before = 'invariant: ') => {
+            const example = { ontology, axioms: `axioms rules of shop\n${before}${formula}` }, { files, result, nameOf } = await check(example), [{ message, column, repairs = [] }] = result.diagnostics;
+            const after = repairs.map(r => repaired(example, r, files, nameOf));
+            for (const one of after) expect((await check(one)).result.diagnostics).toEqual([]);
+            return [`${column - before.length} ${message}`, ...after.map(one => one.axioms!.split('\n')[1].slice(before.length))];
+        };
+        const needs = 'and a condition has to be true or false.', isType = (type: string) => `${type} is a type, ${needs} Write "${type}(x)" to ask whether x is an instance of it.`;
+        expect(await fixed('all p: Person | Woman')).toEqual([`17 ${isType('Woman')}`, 'all p: Person | Woman(p)']);
+        // The car is nearer, and can be no woman.
+        expect(await fixed('all p: Person, c: Car | Woman')).toEqual([`25 ${isType('Woman')}`, 'all p: Person, c: Car | Woman(p)']);
+        expect(await fixed('Woman')).toEqual([`1 ${isType('Woman')}`]);
+        expect(await fixed('Woman or some friends }', 'context Person { invariant: ')).toEqual([`1 ${isType('Woman')}`, 'Woman(self) or some friends }']);
+        expect(await fixed('Woman', 'definition: Adult iff ')).toEqual([`1 ${isType('Woman')}`, 'Woman(self)']);
+        expect(await fixed('all p: Person | p.friends')).toEqual([`19 p.friends stands for individuals, ${needs} Write "some p.friends" to ask whether there is any.`, 'all p: Person | some p.friends']);
+        expect(await fixed('all p: Person | not p.friends')).toEqual([`23 p.friends stands for individuals, ${needs} Write "some p.friends" to ask whether there is any.`, 'all p: Person | no p.friends']);
+        expect(await fixed('all p: Person | p.age')).toEqual([`19 p.age is a number, ${needs} Compare it, as in "p.age > 0", or write "some p.age" to ask whether there is one.`, 'all p: Person | some p.age']);
+        expect(await fixed('all p: Person | p.name')).toEqual([`19 p.name is a string, ${needs} Compare it, as in "p.name = …".`]);
+        expect(await fixed('all p: Person | p.flags')).toEqual([`19 p.flags can have several values, ${needs} Write "true in p.flags" to ask whether it has this one.`]);
+        expect(await fixed('all p: Person | p')).toEqual([`17 p is an individual, ${needs} Write what has to hold of it, as in "some p.…".`]);
+        // What a "let" abbreviates is not written here.
+        expect(await fixed('all p: Person | f(p)', 'let f(p: Person) = Woman  invariant: ')).toEqual([`17 ${isType('Woman')}`]);
     });
 
     test('a document keeps its line endings, and other statements their mistakes', async () => {

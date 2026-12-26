@@ -1,5 +1,7 @@
-import { conditions, statements, type Format, type Statement } from './recovery.js';
+import { STEREOTYPES } from '../validation/stereotype-model.js';
+import { afterTypes, conditions, statements, type Format, type Statement } from './recovery.js';
 import { arrowed, foreign, masked, quantified } from './idioms.js';
+import { inItsContext, writtenConstraint } from './constraint-text.js';
 import { contextFor, nearest, onPage, repair, type Page } from './repairs.js';
 import { comparisons, connectives, isName, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
@@ -11,7 +13,7 @@ export interface Misfit {
     token: number;
     suspects: readonly Statement[];
     /** Whether a bracket is left open here, or an operand is missing that only the author knows. */
-    cut?: 'bracket' | 'operand';
+    cut?: 'bracket' | 'operand' | 'stray' | 'unopened';
 }
 
 /** A change to the text, by its offsets. */
@@ -42,6 +44,10 @@ const superfluous = [',', ';', '.', ':', '|', ')', ']', '}'];
 /** A longer document takes too long to read again for each attempt. */
 export const limit = 40_000;
 const offered = 3;
+
+function* both(...groups: Iterable<Attempt>[]): Generator<Attempt> {
+    for (const group of groups) yield* group;
+}
 
 /** Everything but some statements, and the blocks that they are in, becomes blank. Nothing changes its place. */
 export function isolated(text: string, format: Format, tokens: readonly Token[], suspects: readonly Pick<Statement, 'from' | 'end'>[]): string {
@@ -107,15 +113,22 @@ function* advised(text: string, format: Format, tokens: readonly Token[], i: num
         const from = conditions.includes(word(i)) ? i : i - 1, colon = word(from + 1) === ':' ? from + 1 : from + 2;
         if (conditions.includes(word(from)) && word(colon) === ':') yield { title: 'Write "expect: …"', changes: [{ from: tokens[from].offset, to: end(colon), text: 'expect:' }] };
     }
+    if (format === 'axioms') {
+        const isInContext = word(i) === '(', from = isInContext ? i - 1 : i, constraint = writtenConstraint(tokens.map(t => t.text), from);
+        if (constraint && (isInContext || constraint.owner)) {
+            const written = isInContext ? `${constraint.form} ${constraint.members}` : inItsContext(constraint);
+            yield { title: `Write "${written}"`, batchSafe: true, changes: [{ from: tokens[from].offset, to: end(constraint.end - 1), text: written }] };
+        }
+    }
     // `definition: worksFor(x: Person, y: Company) iff …`
     if (format === 'axioms' && word(i) === ':' && isName(word(i - 1))) {
         const changes: Change[] = [];
         let last = i;
         for (; tokens[last] && word(last) !== ')'; last++) {
-            if (word(last) !== ':') continue;
+            if (word(last) !== ':' || !tokens[last + 1]) continue;
             let type = last + 1;
             while (word(type + 1) === '.') type += 2;
-            changes.push({ from: end(last - 1), to: end(type), text: '' });
+            if (tokens[type]) changes.push({ from: end(last - 1), to: end(type), text: '' });
         }
         if (word(last + 1) === 'iff') yield { title: 'Leave the types out', changes };
     }
@@ -198,6 +211,11 @@ function* exchanged(tokens: readonly Token[], at: readonly number[]): Generator<
 function isFree(tokens: readonly Token[], from: number, at: number, word: string): boolean {
     // `iff` would make a type of a word that begins a statement.
     if (word !== ':' && !closers.includes(word) && at === from + 1 && ['definition', ...conditions, 'context'].includes(tokens[from].text)) return false;
+    // A header goes on with "of".
+    if (!from && word !== 'of' && word !== '{' && ['axioms', 'state'].includes(tokens[0].text) && at < 4) return false;
+    if (word === 'of') return !from || tokens[at - 1].text === 'violation';
+    if (word === 'instanceOf') return tokens[at - 2]?.text === 'individual' && tokens[at - 1].text !== word || tokens[at - 1].text === '(';
+    if (word === 'specializes') return Object.hasOwn(STEREOTYPES, tokens[from].text) && !tokens.slice(from, at).some(t => t.text === word);
     if (word === '{') return ['context', 'individual', 'state'].includes(tokens[from].text) && tokens.slice(from + 1, at).every(t => isName(t.text) || ['.', ',', 'instanceOf', 'of'].includes(t.text));
     if (!['iff', '='].includes(word)) return true;
     // No statement has two of its own.
@@ -223,6 +241,21 @@ function* inserted(text: string, tokens: readonly Token[], j: number, { suspects
         const opening = word === '}' ? tokens.slice(0, at).map(t => t.text).lastIndexOf('{') : -1;
         const before = word === '}' ? tokens[opening]?.line === tokens[at - 1].line ? ' ' : '\n' : [')', ']', ':', ','].includes(word) ? '' : ' ';
         yield { title: `Insert "${word}"`, changes: [{ from, to: from, text: before + word + next }] };
+    }
+}
+
+/** For a brace that nothing opens. The other one follows the types of an individual. */
+function* opened(text: string, format: Format, tokens: readonly Token[], token: number, { suspects }: Misfit): Generator<Attempt> {
+    const [{ from }] = suspects, at = afterTypes(format, tokens, from, token), { offset } = tokens[token], before = at === undefined ? undefined : tokens[at - 1];
+    if (before) yield { title: 'Insert "{"', changes: [{ from: before.offset + before.text.length, to: before.offset + before.text.length, text: ' {' }] };
+    yield { title: 'Remove "}"', changes: [{ from: text.slice(0, offset).trimEnd().length, to: offset + 1, text: '' }] };
+}
+
+/** A word that is there twice, or that has no place where it is. */
+function* superseded(tokens: readonly Token[], token: number, isStray: boolean): Generator<Attempt> {
+    for (const j of isStray ? [token] : [token, token - 1, token + 1]) {
+        const { text: written, offset } = tokens[j] ?? { text: '', offset: 0 }, before = tokens[j - 1], isDouble = !!written && before?.text === written;
+        if (isStray || isDouble && !/^[()[\]{}#-]$/.test(written)) yield { title: `Remove "${written}"`, changes: [{ from: before.offset + before.text.length, to: offset + written.length, text: '' }], batchSafe: isDouble };
     }
 }
 
@@ -253,8 +286,9 @@ function* closed(text: string, offset: number): Generator<Attempt> {
 /**
  * One small change after which the statement can be read. Each of them is
  * tried, since where the parser stops says little about what the author meant.
+ * `misreadings` counts the statements that a text still leaves without a meaning, if it can be parsed.
  */
-export const syntaxRepairs = (format: Format, text: string, misfit: Misfit, tokenize: (text: string) => Token[], parses: (text: string) => boolean): Remedy =>
+export const syntaxRepairs = (format: Format, text: string, misfit: Misfit, tokenize: (text: string) => Token[], misreadings: (text: string) => number | undefined): Remedy =>
     onPage(misfit.at, page => {
         const { offset, token, suspects, cut } = misfit;
         if (text.length > limit) return [];
@@ -262,20 +296,25 @@ export const syntaxRepairs = (format: Format, text: string, misfit: Misfit, toke
         // A misspelled keyword can pass for a name, and then the parser stops only after a few more words.
         const at = [0, -1, 1, -2, -3, -4, -5, -6].map(d => token + d).filter(j => j >= 0), places = [token, token - 1, token + 1];
         const insertions = missing[format].flatMap(words => places.map(j => inserted(text, tokens, j, misfit, words)));
+        const [first] = suspects, beyond = tokens[suspects.at(-1)?.end ?? 0]?.offset ?? text.length;
+        /** What is wrong with the other statements of the document is not for this repair to answer. */
+        let others: number | undefined;
+        const isRead = (whole: string) => (misreadings(whole) ?? Infinity) <= (others ??= first ? misreadings(text.slice(0, tokens[first.from].offset) + text.slice(beyond)) ?? 0 : 0);
         /** Statements with an earlier error are blank by now, and nothing goes where they are. */
         const isThere = ({ to }: Change) => page.text.slice(to).trimStart()[0] === text.slice(to).trimStart()[0];
         const last = tokens.findIndex(t => t.offset === offset), isFullStop = cut === 'operand' && tokens[last]?.text === '.' && /[\d)\]}"']$/.test(tokens[last - 1]?.text ?? '');
         // The first group with something to offer is the one that explains the error.
-        for (const group of isFullStop ? [removed(text, tokens, [last], offset, misfit)] : cut === 'operand' ? [] : [
+        for (const group of isFullStop ? [removed(text, tokens, [last], offset, misfit)] : cut === 'operand' ? [] : cut === 'unopened' ? [opened(text, format, tokens, token, misfit)] : cut === 'stray' ? [both(superseded(tokens, token, true), tokens[token - 1].text === tokens[token].text ? [] : inserted(text, tokens, token, misfit, [',']))] : [
+            superseded(tokens, token, false),
             foreignOperators(text, tokens, misfit), advised(text, format, tokens, token), ...format === 'axioms' ? [contextual(text, tokens, misfit)] : [], closed(text, offset), misspelled(text, format, tokens, at),
             exchanged(tokens, [token, token - 1]), ...insertions, removed(text, tokens, [token, token - 1], offset, misfit)
         ]) {
             const found = new Map<string, Attempt>();
             for (const attempt of group) {
-                const after = applied(rest, attempt.changes), opensBlock = /[{}]|context|individual|state|axioms|of"/.test(attempt.title);
+                const after = applied(rest, attempt.changes), opensBlock = /[{}]|context|individual|state|axioms|of"/.test(attempt.title) || cut === 'unopened';
                 if (found.has(after) || !attempt.changes.every(isThere)) continue;
                 // These also decide what the statements after them belong to.
-                if (parses(after) || opensBlock && parses(applied(text, attempt.changes))) found.set(after, attempt);
+                if (misreadings(after) === 0 || opensBlock && isRead(applied(text, attempt.changes))) found.set(after, attempt);
                 if (found.size === offered) break;
             }
             if (found.size) return [...found.values()].map(({ title, changes, batchSafe }) => written(page, title, changes, !!batchSafe && found.size === 1));

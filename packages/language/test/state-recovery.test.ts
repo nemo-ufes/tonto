@@ -85,6 +85,50 @@ role Employee specializes Person
 kind Company
 relation Person (staff) [*] -- worksFor -- [*] (employers) Company`;
 
+describe('half of a statement', () => {
+    const rest = 'definition: Adult iff age >= 18\ninvariant few: #Person.instances < 100';
+
+    test.each<[string, string[]]>([
+        ['Adu', ['2:1 Something is missing after "Adu".']],
+        ['definition', ['2:1 Something is missing after "definition".']],
+        ['definition: Adu', ["2:13 Expecting 'iff' or '=' after \"Adu\"."]],
+        ['invariant', ['2:1 Something is missing after "invariant".']],
+        ['let', ['2:1 Something is missing after "let".']],
+        ['let cheap', ["2:5 Expecting '=' or 'iff' after \"cheap\"."]],
+        ['individual instanceOf Person', ['2:12 Give a name before "instanceOf", as in "individual Ana instanceOf Person".']],
+        ['individual Ana instanceOf Person foo', ['2:34 "foo" has no place here. Separate several types with commas.']],
+        ['individual Ana instanceOf Person Person', ['2:34 "Person" is here twice.']],
+        ['individual Ana instanceOf instanceOf Person', ['2:27 "instanceOf" is here twice.']]
+    ])('is reported where it is, and what follows is read: %s', (line, said) => {
+        const { errors, input } = reading('axioms', `axioms a of b\n${line}\n${rest}`);
+        expect(errors).toEqual(said);
+        expect(input.definitions.map(d => d.name)).toEqual(['Adult', 'few']);
+    });
+
+    test.each<[string, string]>([
+        ['individual Ana instanceOf Person cars { age = 20 }', '2:34 "cars" has no place here. Separate several types with commas.'],
+        ['individual Ana instanceOf { age = 20 }', '2:16 Something is missing after "instanceOf".'],
+        ['individual Ana instanceOf Person\ncars', '3:1 Something is missing after "cars".']
+    ])('does the same in a state: %s', (line, said) => {
+        const { errors, input } = reading('state', `state S of b {\n${line}\nindividual Bo instanceOf Person\n}`);
+        expect(errors).toEqual([said]);
+        expect(input.individuals.map(i => i.text)).toContain('Bo');
+    });
+
+    test('a state that a brace too many or too few surrounds', () => {
+        const body = '\n    individual Ana instanceOf Person\n    individual Bo instanceOf Person\n';
+        expect(reading('state', `state S of b${body}}`).errors).toEqual(['2:5 What a state holds goes in braces, as in "state S of b { … }".']);
+        expect(reading('state', `state S of b {\n    }${body}}`).errors).toEqual(['2:5 This "}" has no "{" before it.']);
+    });
+
+    // An extension host once ran out of memory over this.
+    test('a stray comma before a statement ends', () => {
+        const { errors } = reading('state', 'state S of b {\n    individual Ana instanceOf Person\n    ,x: A = {Ana}\n}');
+        expect(errors.length).toBeGreaterThan(0);
+        expect(errors.every(e => e.startsWith('3:'))).toBe(true);
+    }, 5_000);
+});
+
 describe('a document with errors of several kinds', () => {
     const said = async (axioms: string) => (await checkAxioms({ ontology: hiring, axioms })).diagnostics.map(d => `${d.line} ${d.code}`);
 

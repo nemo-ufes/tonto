@@ -86,6 +86,10 @@ describe('a move of an axiom between a context and the level of the document', (
         expect(await inside('no p: Person | some f in p.friends | f.age > p.age')).toBe('invariant x: no f in friends | f.age > age');
         expect(await inside('no p: Person, f in p.friends | f.age > p.age')).toBe('invariant x: no f in friends | f.age > age');
         expect(await inside('no p: Person | Customer(p)')).toBe('invariant x: not Customer(self)');
+        expect(await inside('no p: Person | p.friends != Person.instances')).toBe('invariant x: not (friends != Person.instances)');
+        // A part that does not depend on the person leaves it a statement about each of them.
+        expect(await inside('all p: Person, c: Customer | c.age > 3 or p in c.friends')).toBe('invariant x: all c: Customer | c.age > 3 or self in c.friends');
+        expect(await inside('all p: Person, c: Customer | c.age > 3')).toBe('invariant x: all c: Customer | c.age > 3');
         expect(await moved(`${header}context Person { invariant x: no f in friends | f.age > age }`, 'x:')).toEqual([OUT, `${header}invariant x: no p: Person, f in p.friends | f.age > p.age`]);
     });
 

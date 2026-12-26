@@ -191,6 +191,13 @@ function mappings(input: Record<string, unknown>, key: string): Record<string, s
     return value as Record<string, string>;
 }
 
+/** The text of a model. Axioms and states are read by tools of their own, and would look here like a model that is empty or wrong. */
+function modelText(input: Record<string, unknown>): string {
+    const source = required(input, 'source'), format = standaloneFormat(source);
+    if (format) throw new ToolError(`This tool reads a model, and the source is ${format === 'state' ? 'a state' : 'a document of axioms'}. Use tonto_validate or ${format === 'state' ? 'tonto_evaluate' : 'tonto_prove'} for it.`);
+    return source;
+}
+
 /** Text or files, never both: both is a caller who thinks the answer covers the files too. */
 function sourceOrFiles(input: Record<string, unknown>, host: ToolHost, only?: 'models'): { source?: string; files?: string[] } {
     const source = string(input, 'source');
@@ -416,7 +423,7 @@ export const TOOLS: readonly ToolDefinition[] = [
             + 'what the model has not said yet. Use tonto_ast for the tree itself.',
         input: { type: 'object', properties: { source: SOURCE }, required: ['source'] },
         run: async (input, host) => {
-            const digest = await host.session().digestOf(required(input, 'source'));
+            const digest = await host.session().digestOf(modelText(input));
             const lines = [
                 digest.errors > 0 ? `${digest.errors} error${digest.errors === 1 ? '' : 's'}: what follows is read from a model `
                     + 'that does not validate, and may be partial. Call tonto_validate.' : '',
@@ -500,7 +507,7 @@ export const TOOLS: readonly ToolDefinition[] = [
             + 'declaration with its /// documentation as $documentation; refused for a model with errors.',
         input: { type: 'object', properties: { source: SOURCE }, required: ['source'] },
         run: async (input, host) => {
-            const source = required(input, 'source');
+            const source = modelText(input);
             const session = host.session();
             const diagnostics = await session.validateText(source);
             const ast = await session.astOf(source);
@@ -928,6 +935,7 @@ function exportTool(alignment: ExportAlignment): ToolDefinition {
             const outDir = string(input, 'outDir');
             if (write && outDir !== undefined) throw new ToolError('Give write or outDir, not both.');
             const { source, files } = sourceOrFiles(input, host, 'models');
+            if (source !== undefined) modelText(input);
             const writing = write || outDir !== undefined;
             if (writing && source !== undefined) throw new ToolError('Writing an export needs saved files as paths, not source text.');
             const root = writing ? host.workspaceRoot(files) : undefined;
@@ -940,7 +948,7 @@ function exportTool(alignment: ExportAlignment): ToolDefinition {
             const session = sessionFor(input, host, files);
             const result = source !== undefined ? await session.gufoText(source, options) : await session.gufoFiles(files!, options);
             const errors = result.diagnostics.filter(diagnostic => diagnostic.severity === 'error');
-            const notices = result.diagnostics.length === 0 ? 'No export diagnostics.'
+            const notices = result.diagnostics.length === 0 ? result.files.length ? 'No export diagnostics.' : 'Nothing to export: there is no ontology in what was given. Give its ontology file.'
                 : result.diagnostics.map(diagnostic => `${diagnostic.file ? `${host.display(diagnostic.file)}:` : ''}${diagnostic.line}:${diagnostic.column}  `
                     + `${diagnostic.severity}  ${diagnostic.code}\n    ${diagnostic.message}`).join('\n');
             let written: WrittenFile[] = [];

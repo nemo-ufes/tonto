@@ -1,5 +1,5 @@
 import type { Kind } from './expressions.js';
-import { and, compare, not, or, some, walk, free, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { and, compare, hasCount, not, or, separated, some, walk, free, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Slot } from './schema.js';
 import { contentOf, Symbols, Untranslatable, type Omission, type Translation } from './symbols.js';
 import { kindsOf, sortedThings, type Axiom, type Rule, type Theory } from './theory.js';
@@ -37,6 +37,8 @@ function step(f: Formula): Formula {
         default: return f;
     }
 }
+
+const COUNT = 'count : { ';
 
 const isAtom = (f: Formula) => ['instance', 'nature', 'classified', 'specializes', 'link', 'reach'].includes(f.op);
 
@@ -248,13 +250,19 @@ class Datalog {
             const relation = this.auxiliary(body, outside, [variable], literals, 'counted');
             counted = [relation, '(', ...outside.flatMap(v => [v, ', ']), '_)'];
         }
-        const aggregate = ['count : { ', ...counted, ' }'];
+        const aggregate = [COUNT, ...counted, ' }'];
         return { pieces: this.numeral === 'float' && !isWhole ? ['to_float(', n, ')'] : [n], added: [{ pieces: [n, ' = ', ...aggregate], binds: [n], needs: outside }] };
+    }
+
+    /** A formula as `opened` gives it, in which no relation has a count as its argument. */
+    private separated(f: Formula): Formula {
+        const g = opened(f);
+        return isAtom(g.op === 'not' ? g.arg : g) ? separated(g, hasCount, () => ({ id: -++this.counts, name: 'n', kind: 'number' })) : g;
     }
 
     /** The bodies of the rules that together hold where every one of some formulas does. */
     private bodies(formulas: readonly Formula[], literals: readonly Literal[]): Literal[][] {
-        const pending = formulas.map(opened), taken = [...literals];
+        const pending = formulas.map(f => this.separated(f)), taken = [...literals];
         const isBound = (vs: Iterable<Variable>) => [...vs].every(v => taken.some(l => l.binds.includes(v)));
         for (;;) {
             const at = pending.findIndex(isAtom);
@@ -265,7 +273,7 @@ class Datalog {
             const nested = pending.findIndex(f => f.op === 'and' || f.op === 'some');
             if (nested >= 0) {
                 const [f] = pending.splice(nested, 1);
-                pending.push(...(f.op === 'and' ? f.args : f.op === 'some' ? [f.body] : []).map(opened));
+                pending.push(...(f.op === 'and' ? f.args : f.op === 'some' ? [f.body] : []).map(g => this.separated(g)));
                 continue;
             }
             // An equation gives a value to a variable that no relation lists.
@@ -305,14 +313,23 @@ class Datalog {
         return isFalse ? [] : [taken];
     }
 
-    private texts({ pieces }: Literal): string {
+    private texts({ pieces }: Pick<Literal, 'pieces'>): string {
         return pieces.map(p => typeof p === 'string' ? p : `?${p.id}`).join('');
     }
 
     /** The text of a rule, in which each variable has a name of its own. */
     private written(head: readonly (string | Variable)[], body: readonly Literal[]): string {
-        const symbols = new Symbols(reserved);
-        let distinct = [...new Map(body.map(l => [this.texts(l), l.pieces])).values()], mentions = [...head, ...distinct.flat()];
+        const symbols = new Symbols(reserved), counts = new Map<string, Variable>(), same = new Map<string | Variable, Variable>();
+        // Soufflé 2.5 ends with a memory fault if a rule counts the same twice, so the second count goes by the variable of the first.
+        for (const { pieces: [n, , ...counted] } of body) {
+            if (typeof n === 'string' || counted[0] !== COUNT) continue;
+            const key = this.texts({ pieces: counted }), first = counts.get(key);
+            if (first) same.set(n, first);
+            else counts.set(key, n);
+        }
+        const once = (pieces: readonly (string | Variable)[]) => pieces.map(p => same.get(p) ?? p);
+        head = once(head);
+        let distinct = [...new Map(body.map(l => once(l.pieces)).map(pieces => [this.texts({ pieces }), pieces])).values()], mentions = [...head, ...distinct.flat()];
         for (let before = Infinity; distinct.length < before;) {
             before = distinct.length;
             // An equation for a value that nothing reads says only that there is one, as there always is.
@@ -508,7 +525,7 @@ const listed = (variables: readonly Variable[]) => variables.flatMap((v, i): (st
 /** Whether an atom has a variable as one of its arguments, and once. */
 function isSimple(f: Formula, variable: Variable): boolean {
     const terms = f.op === 'link' ? [f.left, f.right] : f.op === 'instance' ? [f.of] : [];
-    return terms.filter(t => t.op === 'variable' && t.variable === variable).length === 1;
+    return terms.filter(t => t.op === 'variable' && t.variable === variable).length === 1 && !terms.some(hasCount);
 }
 
 export function datalogOf(theory: Theory, title: string): Translation {

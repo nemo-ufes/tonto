@@ -1,4 +1,5 @@
 import type { AstNode } from 'langium';
+import { withoutContext } from './constraint-text.js';
 import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isGeneralizationSet, isRelation, type Attribute, type Cardinality, type ClassDeclaration, type GeneralizationSet, type Relation, type RelationEndTarget } from '../generated/ast.js';
 import { BUILTIN_DATATYPE_NAMES } from '../workspace/builtin-datatypes.js';
 import { closureOf, ownerOf, type OntologyUnit } from '../publication/workspace.js';
@@ -12,7 +13,7 @@ import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { inDocumentOrder, readsBackwards, writeMultiplicity } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
-import { attempt, fail, isName, navigation, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Remedy } from './syntax.js';
+import { attempt, constraints, fail, isName, navigation, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Remedy } from './syntax.js';
 import { isAbsent, propertyOf } from './idioms.js';
 import { change, nearest, onPage, relocated, renamed, repair, restated, separateFacts, similar, statementAt, together, valueMeant, withoutFact, type Page, type Types } from './repairs.js';
 import { OntologyEdits } from './ontology-edits.js';
@@ -692,7 +693,10 @@ export class Schema {
     private constrained({ at, owner, form, members }: Constraint): Slot[] {
         const slots = members.map((member, i) => {
             if (members.findIndex(m => m.text === member.text) < i) {
-                fail(member, 'constraint-member-repeated', `${form} names ${member.text} twice.`, { remedy: onPage(member, page => [repair('Remove the repetition', [this.entry(page, member)])]) });
+                fail(member, 'constraint-member-repeated', `${form} names ${member.text} twice.`, {
+                    // Nothing can be disjoint from itself alone.
+                    remedy: form === 'disjoint' && members.length < 3 ? undefined : onPage(member, page => [repair('Remove the repetition', [this.entry(page, member)])])
+                });
             }
             return this.member(member, this.lineage.get(owner)!, member.text);
         });
@@ -1093,7 +1097,7 @@ export class Schema {
             const qualified = matches.map(([r, slot]) => `${slot.owner}.${r.name}`);
             fail(at, `${kind}-${matches.length ? 'ambiguous' : 'unresolved'}`, matches.length
                 ? `Several relations are named ${name}. Write ${qualified.join(' or ')}.`
-                : `No relation is named ${name}.`, { consequent: this.observer?.lost?.has(name),
+                : constraints.includes(name) ? withoutContext(name) : `No relation is named ${name}.`, { consequent: this.observer?.lost?.has(name),
                 remedy: qualified.length ? change(at, matches.flatMap(([, slot], i) => fits(slot) ? [qualified[i]] : [])) : similar(at, name, () => [...others(), ...[...this.orientations.keys()].flatMap(r => r.name && this.sees(at, r) ? [this.vocabulary.key(r)] : [])]) });
         }
         const [[relation, slot]] = matches;
@@ -1274,7 +1278,7 @@ export class Schema {
         if (matches.length > 1) fail(at, 'short-reference-ambiguous',
             `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}, and a path cannot say which. Give one of them another name in the ontology.`);
         const property = propertyOf(name);
-        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on {${[...types].join(', ')}}.${property ? ` ${property}` : this.unnamedEnd(types, name)}`,
+        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on ${[...types].join(', ')}.${property ? ` ${property}` : this.unnamedEnd(types, name)}`,
             { remedy: property ? restated(at, n => this.declares(n)) : this.memberNear(at, types, name) });
         this.refer(at, matches[0]);
         return matches[0];

@@ -54,6 +54,8 @@ describe('the command-line interface', () => {
         expect((await tonto(...args)).out).toBe('State valid.\n');
         expect((await tonto(...args, '--bad-option')).code).toBe(2);
         expect(await tonto('evaluate', axioms, state)).toEqual({ code: 2, out: '', err: `tonto: expected the ontology in a .tonto file, found ${axioms}\n` });
+        expect(await tonto('evaluate', ontology, axioms)).toEqual({ code: 2, out: '', err: `tonto: expected a state in a .state file, found ${axioms}\n` });
+        for (const file of [axioms, state]) expect(await tonto('ast', file)).toMatchObject({ code: 2, out: '', err: expect.stringContaining('expected a model') });
         const more = join(dir, 'more.axioms');
         writeFileSync(more, 'invariant alone: #Person.instances = 1\n\ninvariant populated: some Person.instances');
         const repeated = await tonto(...args, '--axioms=' + more);

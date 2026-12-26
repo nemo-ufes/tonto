@@ -148,7 +148,8 @@ async function checkStdin(options: CheckOptions): Promise<number> {
     // exit status -- repairing a model does not make an error it could not
     // repair go away, and returning 0 regardless said it did.
     const fixed = options.fix ? await session.fixText(source, 'stdin', options.only) : undefined;
-    const reported = fixed?.left ?? await session.validateText(source);
+    const reported = (fixed?.left ?? await session.validateText(source)).map(entry => entry.code !== 'unknown-ontology' || options.workspace ? entry
+        : { ...entry, message: `${entry.message} Text from stdin is in no folder, so name the one of its ontology with --workspace=<dir>.` });
     if (options.json) {
         const counts = Object.fromEntries(SEVERITY
             .map(name => [name, reported.filter(entry => entry.severity === name).length]));
@@ -294,6 +295,10 @@ export async function ast(paths: string[]): Promise<number> {
     const source = paths[0] === undefined || paths[0] === '-'
         ? await readStdin()
         : readFileSync(paths[0], 'utf8');
+    if (standaloneFormat(source) || /\.(axioms|state)$/.test(paths[0] ?? '')) {
+        process.stderr.write('tonto: expected a model, as a .tonto file holds it. The syntax tree of axioms and states is not available.\n');
+        return 2;
+    }
     process.stdout.write(JSON.stringify(await new TontoSession().astOf(source), undefined, 2) + '\n');
     return 0;
 }
@@ -870,6 +875,10 @@ async function evaluateCommand(args: string[]): Promise<number> {
     }
     if (!files[0].endsWith('.tonto')) {
         process.stderr.write(`tonto: expected the ontology in a .tonto file, found ${files[0]}\n`);
+        return 2;
+    }
+    if (files[1].endsWith('.tonto') || files[1].endsWith('.axioms')) {
+        process.stderr.write(`tonto: expected a state in a .state file, found ${files[1]}\n`);
         return 2;
     }
     const { evaluateHistory, evaluateState } = await import('../state/evaluate.js');

@@ -675,6 +675,13 @@ describe('ontology names', () => {
         expect(model.diagnostics(1)).toEqual(['a.tonto ontology-name-clash', 'b.tonto ontology-name-clash']);
     });
 
+    test('that clash in files of one name are told apart by their folders', async () => {
+        const model = await workspace({ 'old/shop.tonto': 'ontology shop\nkind A\n', 'new/shop.tonto': 'ontology shop\nkind B\n' });
+        const said = (file: string) => model.document(file).diagnostics!.map(d => d.message).join();
+        expect(said('new/shop.tonto')).toContain('is also declared in old/shop.tonto;');
+        expect(said('old/shop.tonto')).toContain('is also declared in new/shop.tonto;');
+    });
+
     test('renamed to lowercase take their members along', async () => {
         const { after, workspace } = await repaired({
             'shop.tonto': 'ontology Shop bundles catalog from <catalog.tonto>\n', 'catalog.tonto': 'package catalog in Shop\nkind Product\n'

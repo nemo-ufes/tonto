@@ -91,7 +91,7 @@ describe('the values of a datatype (relational-extension §5.4)', () => {
         ['{ home = Address { street = "Sete" } }', 'multiplicity-violated: Address.city requires [1], found {}.'],
         ['{ home = Address { city = {"Rome", "Oslo"} } }', 'multiplicity-violated: Address.city requires [1], found {"Rome", "Oslo"}.'],
         ['{ home = Address { city = 3 } }', 'expression-type-mismatch: Expected string for Address.city, found 3.'],
-        ['{ home = Address { town = "Rome" } }', 'navigation-end-unresolved: No member town on {Address}.'],
+        ['{ home = Address { town = "Rome" } }', 'navigation-end-unresolved: No member town on Address.'],
         ['{ home = Address { city = "Rome" city = "Oslo" } }', 'syntax-error: city already has a value here. Several values go in braces, as in "city = {…, …}".'],
         ['{ home = Address { city = "Rome", street = "Sete" } }', 'syntax-error: Nothing separates two facts or two attributes, so leave out the comma. Several values of one go in braces, as in "… = {…, …}".'],
         ['{ home = Address "Rome" }', 'expression-type-mismatch: Address declares attributes. Give the value of each, as in Address { street = … }.'],
@@ -111,6 +111,7 @@ describe('the values of a datatype (relational-extension §5.4)', () => {
         ['Address(self)', 'expression-type-mismatch: Address expects a value of a datatype.'],
         ['others[Person] = others', 'expression-type-mismatch: Person selects entities.'],
         ['some others.types', 'expression-type-mismatch: types requires an entity.'],
+        ['some Person.instance', 'navigation-end-unresolved: Person is a type, and neither it nor its instances have instance. A path goes on from a type with "types", "instances", "supertypes" or "subtypes".'],
         ['self { city = "x" } in others', 'syntax-error: Only the name of a datatype takes a text or attributes, as in "Address { city = … }".'],
         ['some a: Address | true', 'binding-over-datatype: Address is a datatype, whose values cannot be listed. Name the values, as in "x in ages".']
     ])('an axiom cannot say %s', async (formula, message) => {

@@ -297,7 +297,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const known = answers.get(uri.toString()), about = at && statementAt(textOf(uri) ?? '', at);
         if (!known) return;
         const { ontology, prover } = known, { claim, invariant, reason = '' } = about ? findingOf(known, about) : {}, conflict = index ?? claim?.conflict ?? (ontology.consistency === 'contradictory' ? 0 : undefined);
-        const uses = conflict === undefined ? (invariant ?? claim)?.uses ?? [] : ontology.conflicts[conflict]!.uses, places = written(uses).map(use => use.location);
+        // What was clicked can be about an answer that has changed since, with fewer conflicts.
+        const uses = (conflict === undefined ? invariant ?? claim : ontology.conflicts[conflict])?.uses ?? [], places = written(uses).map(use => use.location);
         if (claim?.verdict === 'refuted' && claim.state !== undefined) return openState(claim.state, uri);
         if (claim?.verdict === 'undecided') {
             const more = `Try for ${LONGER} Seconds`;
@@ -440,7 +441,12 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             later();
         }),
         // What was found before the window was loaded, or the document closed, is still known.
-        vscode.workspace.onDidOpenTextDocument(({ languageId }) => { if (languageId === 'tonto-axioms') later(); }),
+        vscode.workspace.onDidOpenTextDocument(({ languageId, uri }) => {
+            if (languageId !== 'tonto-axioms') return;
+            // A look at a closed document found no statements that a verdict could stand above.
+            looked.delete(uri.toString());
+            later();
+        }),
         // What an open editor shows is what was read, and it says so itself when it follows its file.
         ...[watcher.onDidChange, watcher.onDidCreate, watcher.onDidDelete].map(event => event(uri => {
             // Another ontology can have come to list the axioms, or to have the same name.

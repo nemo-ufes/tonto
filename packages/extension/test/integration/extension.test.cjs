@@ -400,6 +400,28 @@ describe('the tonto extension in VS Code', () => {
         rmSync(beliefs.fsPath);
     });
 
+    it('still knows what was proved after the ontology changes while the axioms are closed', async () => {
+        const closed = vscode.Uri.file(path.join(workspace, 'closed.axioms')), before = readFileSync(hiring.fsPath, 'utf8');
+        writeFileSync(closed.fsPath, 'axioms closed of hiring\n\nconjecture: all e: Employee | Person(e)\n');
+        // An editor that a command opens lets go of its document as soon as it is closed.
+        const show = () => vscode.commands.executeCommand('vscode.open', closed, { preview: false }), isOpen = () => vscode.workspace.textDocuments.some(d => d.uri.toString() === closed.toString());
+        const lens = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', closed)).find(({ range }) => range.start.line === 2)?.command;
+        await show();
+        const { title, command, arguments: given } = await eventually(lens, 15000, 'the lens on the conjecture');
+        // Another test can have asked the same.
+        if (title === '$(play) Prove') await vscode.commands.executeCommand(command, ...given);
+        await eventually(async () => (await lens()).title === '$(check) Proved', 5000, 'the proof');
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await eventually(() => !isOpen(), 15000, 'the document to be closed');
+        writeFileSync(hiring.fsPath, `${before}\n// Nothing else.\n`);
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        await show();
+        await eventually(async () => (await lens())?.title === '$(check) Proved', 5000, 'the verdict').catch(async () => assert.equal((await lens())?.title, '$(check) Proved'));
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        writeFileSync(hiring.fsPath, before);
+        rmSync(closed.fsPath);
+    });
+
     it('asks Vampire several questions at a time, says which wait, and stops them one by one', async () => {
         // As many as the language server allows on this computer.
         const most = Math.max(1, Math.min(4, require('node:os').availableParallelism() >> 2)), count = most + 1;

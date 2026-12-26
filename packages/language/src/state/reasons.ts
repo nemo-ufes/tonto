@@ -132,7 +132,7 @@ class Reasons {
     }
 }
 
-const truth = (expr: Expression, scope: Scope, present: Facts) => formula(expr.at, evaluate(expr, scope, present, silent), silent);
+const truth = (expr: Expression, scope: Scope, present: Facts) => formula(expr, evaluate(expr, scope, present, silent), scope, silent);
 
 /** Whether an expression is about a variable that the same quantifier binds, whose values are not told. */
 function isLocal({ op, name, args }: Expression, domains: NonNullable<Expression['domains']>): boolean {

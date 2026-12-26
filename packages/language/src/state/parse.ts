@@ -1,15 +1,16 @@
-import type { AstNode } from 'langium';
+import { GrammarUtils, type AstNode } from 'langium';
 import type { IToken } from 'chevrotain';
 import { createAxiomServices } from '../axioms-module.js';
 import type { Axiomatization, Query, StateDescription } from '../generated-axioms/ast.js';
 import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-messages.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
+import { inItsContext, withoutContext, writtenConstraint } from './constraint-text.js';
 import { Converter, needsContext } from './convert.js';
 import { asDefinition, braced, isBareFormula, isTotal, misread, noTotal, translated } from './idioms.js';
 import { conditions, declaredIn, statements, suspects, type Statement } from './recovery.js';
 import { nearest, onPage, Page, rewritten } from './repairs.js';
 import { isolated, limit as readable, syntaxRepairs } from './syntax-repairs.js';
-import { attached, attempt, comparisons, connectives, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Location, type Observer, type Remedy, type Token } from './syntax.js';
+import { attached, attempt, comparisons, connectives, constraints, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Location, type Observer, type Remedy, type Token } from './syntax.js';
 
 export type { Token };
 
@@ -136,6 +137,7 @@ function inBlock(tokens: IToken[], bracket: number, i: number): Advice | undefin
     while (tokens[start - 1]?.image === '.') start -= 2;
     if (tokens[start - 1]?.image !== 'context' || !isName(name)) return undefined;
     const owner = tokens.slice(start, bracket).map(t => t.image).join('');
+    if (word === '(' && constraints.includes(name)) return { at: i, message: `A constraint has no parentheses. Write "${name} ${writtenConstraint(tokens.map(t => t.image), i - 1)?.members ?? '…'}".` };
     return word === '(' ? { at: i - 1, message: `Define a relation outside the context, as in "definition: ${owner}.${name}(x, y) iff …".` }
         : word === 'iff' ? { at: i - 1, message: `Define a type outside the context, as in "definition: ${name} iff …".` } : undefined;
 }
@@ -169,6 +171,7 @@ function withoutKeyword(format: Format, tokens: IToken[], i: number): Advice | u
             ['instanceOf', 'specializes', 'of', 'individual', 'context', 'definition', ...conditions, 'let'].includes(other.image) ||
             ['.', '=', '(', 'in', 'iff'].includes(tokens[at + 1]?.image)) continue;
         const [word] = nearest(other.image, [isType ? 'specializes' : 'instanceOf']);
+        if (['instanceOf', 'specializes'].includes(name.image)) return { at: at - 1, message: `Give a name before "${name.image}", as in "${keyword.image} ${isType ? 'RoadBike specializes Bicycle' : 'Ana instanceOf Person'}".` };
         if (word) return { at, message: `Write "${word}" here, and not "${other.image}".` };
         return { at, message: isType ? `Write "${keyword.image} ${name.image} specializes ${other.image}" to give the supertype.`
             : `Write "individual ${name.image} instanceOf ${other.image}" to give the type.` };
@@ -236,6 +239,8 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0): Adv
     if (equation) return equation;
     const known = format !== 'axioms' ? undefined : top ? atTopLevel(tokens, i) : brackets.length === 1 ? inBlock(tokens, bracket!, i) : undefined;
     if (known) return known;
+    const constraint = format === 'axioms' && !open(tokens, statement).length ? writtenConstraint(tokens.map(t => t.image), statement) : undefined;
+    if (constraint) return { at: statement, message: withoutContext(constraint.form, constraint.owner && inItsContext(constraint)) };
     if (word === ',' && bracket !== undefined && tokens[bracket].image === '{' && !listsValues(tokens, bracket, i)) {
         return { at: i, message: 'No comma belongs here. Several values of one attribute go in braces, as in "… = {…, …}".' };
     }
@@ -254,7 +259,7 @@ interface SyntaxError {
     message: string;
     /** The token that the message is about, by its index. */
     token: number;
-    cut?: 'bracket' | 'operand';
+    cut?: 'bracket' | 'operand' | 'stray' | 'unopened';
     /** The statements that may have caused it, the likeliest one first. */
     suspects: Statement[];
     meant?: Meant;
@@ -324,8 +329,14 @@ function meantBy(format: Format, text: string, found: readonly Statement[], at: 
  */
 function unlike(format: Format, value: AstNode, text: string): number | undefined {
     const arrow = misread(text);
-    return arrow || format !== 'state' ? arrow?.offset : unlikeItem(value)?.offset;
+    return arrow || format === 'query' ? arrow?.offset : format === 'state' ? unlikeItem(value)?.offset : swallowed(value as Axiomatization);
 }
+
+/** An unfinished `invariant` takes the word that begins the next statement for its name, as in `invariant` above `definition: Adult iff …`. */
+const swallowed = ({ statements = [] }: Axiomatization): number | undefined => statements.flatMap((s): AstNode[] => s.$type === 'Context' ? s.items : [s]).flatMap(s => {
+    const name = ['Invariant', 'Conjecture'].includes(s.$type) ? GrammarUtils.findNodeForProperty(s.$cstNode, 'name') : undefined;
+    return name && ['definition', 'invariant', 'conjecture'].includes(name.text) && name.range.start.line > s.$cstNode!.range.start.line ? [name.offset] : [];
+})[0];
 
 const unlikeItem = (value: AstNode) => (value as StateDescription).items?.find(i => i.$type === 'StateType' ? i.name && !Object.hasOwn(STEREOTYPES, i.stereotype)
     : i.$type === 'ValueFact' && i.slot?.segments.length === 1 && i.values.some(v => v.$type === 'GroundDatum'))?.$cstNode;
@@ -356,19 +367,23 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
     if (meant) return { value, error: { ...place(meant.at), message: meant.said, token: reached, suspects: [meant.statement], meant } };
     const arrow = misread(text);
     if (arrow && isTotal(arrow.name) && upTo(arrow.offset) <= reached) return { value, error: { ...place(arrow.offset), message: noTotal(arrow.name), token: reached, suspects: suspects(found, reached).slice(-1), isFinal: true } };
-    if (strange !== undefined) return { value };
+    if (strange !== undefined && (format !== 'axioms' || arrow)) return { value };
     // `subkind C D` and the next line can still look like the start of another statement.
     if (isLexical && (format === 'query' || !withoutKeyword(format, tokens, upTo(lexical.offset)))) {
         const { offset, line, column } = lexical;
         return { value, error: { offset, line: line!, column: column!, message: unexpected(format, text, offset), token: upTo(offset) + 1, suspects: suspects(found, upTo(offset)).slice(-1) } };
     }
-    const i = isLexical ? upTo(lexical.offset) : first.offset < text.length ? upTo(first.offset) : tokens.length;
+    const i = isLexical ? upTo(lexical.offset) : strange !== undefined ? reached : first.offset < text.length ? upTo(first.offset) : tokens.length;
     const cut = found.find(({ cut }) => cut && cut.at < i && (!cut.next || i <= cut.next.to)), known = cut ? undefined : advice(format, tokens, i, found.filter(s => s.from <= i).at(-1)?.from);
-    const at = tokens[cut ? cut.cut!.at : known?.at ?? i], blamed = cut ? [cut] : suspects(found, known?.at ?? i).slice(known ? -1 : 0);
+    // An unfinished statement is noticed only at the next one, or at the end of its block, where nothing is wrong.
+    const awaited = !cut && !known && i > 0 && i < tokens.length && tokens[i - 1].startLine! < tokens[i].startLine! ? /^Expecting (.+) but found/.exec(first?.message ?? '')?.[1] : undefined;
+    const lacking = awaited && (!awaited.includes(',') || tokens[i].image === '}' || found.some(s => s.from === i && s.head)) ? awaited : undefined;
+    const at = tokens[cut ? cut.cut!.at : known?.at ?? (lacking ? i - 1 : i)], blamed = cut ? [cut] : suspects(found, known?.at ?? i).slice(known ? -1 : 0);
+    const { isStray, isUnopened } = cut?.cut ?? {}, isOpen = !!cut && !isStray && ['(', '{', '['].includes(at.image);
     return { value, error: { offset: at?.startOffset ?? text.length, ...at ? { line: at.startLine!, column: at.startColumn! } : end(text),
-        message: cut ? ['(', '{', '['].includes(at.image) ? `This "${at.image}" is not closed.` : `Something is missing after "${at.image}".`
-            : known?.message ?? first.message, token: cut ? i : known?.at ?? i, suspects: blamed,
-        cut: cut && (['(', '{', '['].includes(at.image) ? 'bracket' : 'operand') } };
+        message: isStray ? tokens[cut!.cut!.at - 1].image === at.image ? `"${at.image}" is here twice.` : `"${at.image}" has no place here. Separate several types with commas.` : isUnopened ? 'This "}" has no "{" before it.' : isOpen ? `This "${at.image}" is not closed.`
+            : cut || lacking?.includes(',') ? `Something is missing after "${at.image}".` : lacking ? `Expecting ${lacking} after "${at.image}".` : known?.message ?? first.message,
+        token: isStray || isUnopened ? cut!.cut!.at : known?.at ?? i, suspects: blamed, cut: isStray ? 'stray' : isUnopened ? 'unopened' : isOpen ? 'bracket' : cut && 'operand' } };
 }
 
 /** Whether a text can be read as it stands. */
@@ -377,8 +392,19 @@ function parses(format: Format, text: string): boolean {
     return !lexerErrors.length && !parserErrors.length;
 }
 
+/** How many statements of a text still say nothing, such as a fact about two entities. Nothing for a text that cannot be parsed. */
+function misreadings(format: 'axioms' | 'state', text: string): number | undefined {
+    const { value, lexerErrors, parserErrors } = languages()[format].parser.LangiumParser.parse<StateDescription | Axiomatization>(text);
+    if (lexerErrors.length || parserErrors.length) return undefined;
+    let count = 0;
+    const converter = new Converter('', undefined, { tolerate: ({ diagnostic }) => { if (diagnostic.code === 'syntax-error') count++; } });
+    if (format === 'state') converter.state(value as StateDescription);
+    else converter.axioms(value as Axiomatization);
+    return count;
+}
+
 const repairsOf = (format: 'axioms' | 'state', text: string, at: Location, error: SyntaxError): Remedy =>
-    error.isFinal ? () => [] : error.meant ? onPage(at, page => [rewritten(page, error.meant!)]) : syntaxRepairs(format, text, { at, ...error }, t => tokenize(at.source, t).slice(0, -1), t => parses(format, t));
+    error.isFinal ? () => [] : error.meant ? onPage(at, page => [rewritten(page, error.meant!)]) : syntaxRepairs(format, text, { at, ...error }, t => tokenize(at.source, t).slice(0, -1), t => misreadings(format, t));
 
 /** Nobody goes through more suggestions than these, and each takes several attempts at reading a statement. */
 const repaired = 10;
@@ -404,6 +430,8 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
     const reported = new Set<number>(), left = new Set(tokens), introduced: string[] = [];
     let rest = text, closed = false;
     while (error) {
+        // The braces that are added below are nobody's mistake.
+        if (closed && error.offset >= text.length) reported.add(error.offset);
         const { offset, message, suspects, meant } = error, place = { source, line: error.line, column: error.column };
         const remedy = reported.size < repaired ? repairsOf(format, rest, place, error) : undefined;
         if (!reported.has(offset)) attempt(observer, () => fail(place, 'syntax-error', message, { remedy }));

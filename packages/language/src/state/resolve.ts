@@ -164,7 +164,9 @@ export class Resolver {
             if (x) return this.member(x, b, place, second);
             if (y) return this.member(y, a, place, first);
             const value = this.variable(a, place, first)!;
-            return some(value, and(this.member(read(value), a, place, first), this.member(read(value), b, place, second)));
+            const shared = some(value, and(this.member(read(value), a, place, first), this.member(read(value), b, place, second)));
+            // Two sets without a value are equal too. An axiom settles first that there is one, and a query need not.
+            return left.lack && right.lack ? or(shared, and(not(this.exists(a, place)), not(this.exists(b, place)))) : shared;
         }
         return and(this.included(a, b, place, first, second), this.included(b, a, place, second, first));
     }
