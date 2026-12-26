@@ -1556,7 +1556,8 @@ export class TontoCodeActionProvider implements CodeActionProvider {
             case 'partition-single-specific':
                 return asArray(this.removeKeyword(document, diagnostic, 'complete', 'Make the generalization set incomplete'));
             case 'datatype-specializes-non-abstract':
-                return asArray(this.removeDatatypeSpecialization(document, diagnostic));
+            case 'enumeration-specialization':
+                return asArray(this.removeOffendingSpecialization(document, diagnostic));
             case 'end-holds-more-than-general':
             case 'redefinition-weakens-lower-bound':
                 // One code, two shapes: an end that overrides another carries
@@ -2624,7 +2625,8 @@ export class TontoCodeActionProvider implements CodeActionProvider {
      * any siblings and removing the keyword entirely when it was the only one.
      */
     private removeOffendingSpecialization(document: LangiumDocument, diagnostic: Diagnostic): CodeAction | undefined {
-        const owner = this.nodeAt(document, diagnostic, isClassDeclaration);
+        const owner = this.nodeAt(document, diagnostic, isClassDeclaration)
+            ?? this.nodeAt(document, diagnostic, (node): node is Datatype | Enumeration => isDatatype(node) || isEnumeration(node));
         if (!owner || owner.specializes.length === 0) {
             return undefined;
         }
@@ -2650,7 +2652,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
      * keyword with it when it was the only entry and the joining comma
      * otherwise.
      */
-    private specializationRemoval(owner: ClassDeclaration, index: number): TextEdit | undefined {
+    private specializationRemoval(owner: ClassDeclaration | Datatype | Enumeration, index: number): TextEdit | undefined {
         const targetRange = owner.specializes[index]?.$refNode?.range;
         if (!targetRange) {
             return undefined;
@@ -4141,20 +4143,6 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         const span = previous ? { start: previous, end: range.end } : next ? { start: range.start, end: next } : range;
         return this.edit(document, diagnostic, `Remove "${target.$refText}" from the specifics`, [
             { range: span, newText: '' }
-        ]);
-    }
-
-    /** A datatype may only specialize an abstract-individual class; drop the clause. */
-    private removeDatatypeSpecialization(document: LangiumDocument, diagnostic: Diagnostic): CodeAction | undefined {
-        const datatype = this.nodeAt(document, diagnostic, isDatatype);
-        const keyword = datatype && GrammarUtils.findNodeForKeyword(datatype.$cstNode, 'specializes');
-        const nodes = datatype && GrammarUtils.findNodesForProperty(datatype.$cstNode, 'specializes');
-        const last = nodes && nodes[nodes.length - 1];
-        if (!keyword || !last) {
-            return undefined;
-        }
-        return this.edit(document, diagnostic, 'Remove the specialization', [
-            { range: { start: keyword.range.start, end: last.range.end }, newText: '' }
         ]);
     }
 

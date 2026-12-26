@@ -129,12 +129,35 @@ is another address, so each component is `const`.
 
 An `enum` is a closed set of named values:
 
-```tonto
-enum Color { red, green, blue }
+```tonto group=lamps file=lamps.tonto
+ontology lamps axioms colors
 
-kind House {
-    exteriorColor: Color
+enum Color { white, yellow, orange, blue }
+
+kind Lamp {
+    color: Color
 }
+subkind SodiumLamp specializes Lamp
+```
+
+These literals are all its values, so an enumeration specializes no datatype and no
+other enumeration. If a more specific class admits only some of them, keep the type and say so
+in an [axiom](/language/axioms-and-states/):
+
+```axioms group=lamps file=colors.axioms
+axioms colors of lamps
+
+context SodiumLamp {
+    invariant: color in {yellow, orange}
+}
+```
+
+A class of abstract individuals can group several enumerations and datatypes:
+
+```tonto
+abstractum Shade
+enum Color specializes Shade { red, green, blue }
+enum Gray specializes Shade { light, dark }
 ```
 
 ## Attribute or quality?

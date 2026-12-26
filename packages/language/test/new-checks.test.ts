@@ -263,7 +263,7 @@ describe('what depends on something must have it', () => {
 describe('a specialization cycle', () => {
     test.each([
         ['datatype A specializes A', 1],
-        ['datatype A specializes B\nenum B specializes A { blue, red }', 2],
+        ['datatype A specializes B\ndatatype B specializes A', 2],
         ['kind Node { [*] -- next -- [*] Node specializes next }', 1],
         ['kind Node\nrelation Node [*] -- next -- [*] Node specializes step\n'
             + 'relation Node [*] -- step -- [*] Node specializes next', 2]
@@ -3031,6 +3031,46 @@ describe('an abstractum classifies abstract individuals', () => {
         await expectNoErrors('package p\nabstractum Color\ndatatype RGB specializes Color');
         await expectError('package p\nkind Person\ndatatype Address specializes Person',
             /can only specialize a class whose instances are abstract individuals/);
+    });
+});
+
+describe('an enumeration has exactly its own literals', () => {
+    const errors = async (body: string) => (await validate(`package p\n${body}`)).diagnostics.filter(d => d.severity === 1).map(d => [d.code, d.message.split('. ')[0]]);
+
+    test.each([
+        ['another enumeration', 'enum Color { red, ochre }\nenum Signal specializes Color { red }', 'Signal', 'Color'],
+        ['a datatype', 'datatype Color\nenum Signal specializes Color { red }', 'Signal', 'Color'],
+        ['a datatype with attributes', 'datatype Address { zip: const Zip }\ndatatype Zip\nenum Office specializes Address { rome }', 'Office', 'Address'],
+        ['a built-in datatype', 'enum Code specializes string { a, b }', 'Code', 'string']
+    ])('so it does not specialize %s', async (_, body, specific, general) => {
+        expect(await errors(body)).toEqual([['enumeration-specialization', `"${specific}" cannot specialize "${general}"`]]);
+    });
+
+    test('and no datatype specializes it', async () => {
+        expect(await errors('enum Color { red }\ndatatype Light specializes Color')).toEqual([['enumeration-specialization', '"Light" cannot specialize "Color"']]);
+    });
+
+    test('but a class of abstract individuals can group it with other types', async () => {
+        for (const general of ['abstractum Shade', 'category Shade of abstract-individuals']) {
+            expect(await errors(`${general}\nenum Color specializes Shade { red }\ndatatype Tint specializes Shade`)).toEqual([]);
+        }
+        expect(await errors('kind Place\nenum Office specializes Place { rome }')).toEqual([['datatype-specializes-non-abstract', expect.stringContaining('"Office" can only specialize')]]);
+    });
+
+    test('the repair takes only the supertype that is wrong, and is left to the author', async () => {
+        const session = new TontoSession(), model = 'ontology p\nabstractum Shade\nenum Color specializes Shade, string { red }\n';
+        const [found] = (await session.validateText(model)).filter(d => d.code === 'enumeration-specialization');
+        expect(found.fixes.map(f => [f.title, f.batchSafe])).toEqual([['Remove "string" from the specialization list', false]]);
+        // Not with the batch, and by name when it is asked for.
+        expect((await session.fixText(model)).applied).toEqual([]);
+        expect((await session.fixText(model, undefined, new Set(['enumeration-specialization']))).text).toContain('enum Color specializes Shade { red }');
+    });
+
+    test('completion offers only what each can specialize', async () => {
+        const session = new TontoSession(), model = 'ontology p\nabstractum Shade\nkind Place\ndatatype Zip\nenum Color { red }\n';
+        const offered = async (line: string) => (await session.completionsAt(model + line, 5, line.length)).map(p => p.label).filter(l => ['Shade', 'Place', 'Zip', 'Color', 'string', 'Other'].includes(l)).sort();
+        expect(await offered('enum Other specializes ')).toEqual(['Shade']);
+        expect(await offered('datatype Other specializes ')).toEqual(['Shade', 'Zip', 'string']);
     });
 });
 

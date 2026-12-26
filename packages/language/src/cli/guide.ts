@@ -489,6 +489,11 @@ different value. Use an attribute when a value describes a property of an
 individual; a relation to a datatype or enumeration is also possible, but
 usually says the same property less directly.
 
+The values of an enumeration are exactly its own literals, so it specializes no datatype
+and no other enumeration. Where a more specific class admits only some of them, keep the
+type and write an axiom, \`invariant: exteriorColor in {red, green}\`. An \`abstractum\` can
+group enumerations and datatypes: \`enum Color specializes Shade { red, green, blue }\`.
+
   @begin   the instant the individual began to exist
   @end     the instant it ceased to
 

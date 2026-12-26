@@ -104,6 +104,8 @@ interface ClassGroup {
     closed?: boolean;
 }
 
+const linkName = ({ forward: { relation, owner, target }, name }: Slot): string => relation!.name ?? `${owner}.${name ?? target}`;
+
 // Only an ontology assertion closes the list. Equality observed while
 // evaluating a query, or an inclusion of the listed specifics, cannot.
 function closesList(def: Definition, categorizer: string, specifics: string[]): boolean {
@@ -405,10 +407,9 @@ export class Schema {
         return [...found];
     }
 
-    /** The built-in datatypes and the enumerations among what a datatype specializes. */
+    /** The built-in datatypes among what a datatype specializes. */
     private sourcesOf(type: RelationEndTarget): Kind[] {
-        return [...new Set(this.ancestry(type).flatMap((t): Kind[] => isEnumeration(t) ? [enumerationOf(this.nameOf(t))]
-            : BUILTIN_DATATYPE_NAMES.has(t.name) && !ownerOf(t) ? [t.name as Kind] : []))];
+        return [...new Set(this.ancestry(type).flatMap(t => BUILTIN_DATATYPE_NAMES.has(t.name) && !ownerOf(t) ? [t.name as Kind] : []))];
     }
 
     // The values of `datatype Email specializes string` are strings. One with
@@ -431,7 +432,7 @@ export class Schema {
         own.declarations.push(attr);
         const [general] = generals, slot = general ? general.refined(own) : own;
         if (general && general.kind !== kind) fail(this.vocabulary.location(attr), 'unsupported-datatype',
-            `The values of ${general.owner}.${attr.name} and of ${owner}.${attr.name} are the same, but those of ${general.target} and of ${target} are not written alike. Give both attributes a type of one kind.`);
+            `The values of ${general.owner}.${attr.name} and of ${owner}.${attr.name} are the same, but ${this.unlike(general, own)} Give both the same type, or types whose values are written alike.`);
         this.attributes.set(attr, slot);
         (general ? this.refinements : this.slots).push(slot);
         if (slot.unique && !generals.some(g => g.unique)) this.uniques.push(slot);
@@ -567,8 +568,8 @@ export class Schema {
         if (kind !== 'data') mismatch(at, `A value of ${name} is a ${kind}, and is written as one, without the name ${name}.`);
         const attributes = this.attributesOf(this.valueTypes.get(name)!), sources = this.sourcesOf(this.values.get(name) as RelationEndTarget);
         if (sources.length) fail(at, 'unsupported-datatype', attributes.length
-            ? `${name} has attributes and also specializes ${sources.map(s => s.replace('enum ', '')).join(' and ')}, so its values cannot be written. Give it an attribute for that part instead.`
-            : `${name} specializes ${sources.map(s => s.replace('enum ', '')).join(' and ')}, and no value is of both. Keep one of them.`);
+            ? `${name} has attributes and also specializes ${sources.join(' and ')}, so its values cannot be written. Give it an attribute for that part instead.`
+            : `${name} specializes ${sources.join(' and ')}, and no value is of both. Keep one of them.`);
         if (structured && !attributes.length) mismatch(at, `${name} declares no attributes. Write its values as a text, as in ${name} "…".`);
         if (!structured && attributes.length) mismatch(at, `${name} declares attributes. Give the value of each, as in ${name} { ${attributes[0].name} = … }.`);
         return name;
@@ -648,6 +649,14 @@ export class Schema {
             (slot.kind !== 'data' ? '' : at.source.startsWith('history[') ? ` A simulator gives ${this.example(slot.target).endsWith('"') ? 'its text as a string' : 'an object with its attributes'}.`
                 : ` Its values are written with the name of the datatype, as in ${this.example(slot.target)}.`), isScalar ? valueMeant(at, slot.kind) : undefined);
         return value;
+    }
+
+    /** What the values at two ends look like in a state, where they differ in that. */
+    private unlike(a: Slot, b: Slot): string {
+        const scalar: Partial<Record<Kind, string>> = { number: 'a number', string: 'a string', boolean: 'true or false', date: 'a date', time: 'a time', datetime: 'a date with a time' };
+        const says = ({ kind, target }: Slot) => kind === 'entity' ? `an instance of ${target} is an individual`
+            : `a value of ${target} is ${kind === 'data' ? `written as ${this.example(target)}` : scalar[kind] ?? 'a literal'}`;
+        return `${says(a)} and ${says(b)}.`;
     }
 
     private example(type: string): string {
@@ -731,14 +740,18 @@ export class Schema {
         }
     }
 
-    private specialization(general: Slot, specific: Slot): void {
+    /** The two can share their links only if the values at each end have one form. An abstract class can be above a datatype, whose values are no individuals. */
+    private specialization(general: Slot, specific: Slot, at: () => Location): void {
+        const [a, b] = general.kind !== specific.kind ? [general, specific] : [general.inverse!, specific.inverse!];
+        if (a.kind !== b.kind) fail(at(), 'unsupported-datatype',
+            `Every link of ${linkName(specific)} is one of ${linkName(general)}, but ${this.unlike(a, b)} Give both ends the same type, or types whose values are written alike.`);
         general.forward.specifics.add(general === general.forward ? specific : specific.inverse!);
     }
 
     private linkSpecializations(): void {
         for (const [relation, slot] of this.orientations) {
             for (const parent of directSupertypes(relation)) {
-                if (isRelation(parent)) this.specialization(this.orientations.get(parent)!, slot);
+                if (isRelation(parent)) this.specialization(this.orientations.get(parent)!, slot, () => this.vocabulary.location(relation, 'specializes'));
             }
             for (const end of [slot, slot.inverse!]) {
                 const meta = end === slot ? relation.targetMeta : relation.sourceMeta;
@@ -747,7 +760,7 @@ export class Schema {
                 const other = this.orientations.get(ref.$container)!;
                 const general = ref === ref.$container.targetMeta ? other : other.inverse!;
                 if (meta?.redefines) end.redefines = general;
-                this.specialization(general, end);
+                this.specialization(general, end, () => this.vocabulary.location(meta!));
             }
         }
     }

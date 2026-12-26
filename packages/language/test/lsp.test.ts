@@ -2068,8 +2068,11 @@ describe('mechanical repairs', () => {
     });
 
     test('a datatype specializing a class loses the clause', async () => {
-        expect(await repaired('package p\nkind A\ndatatype D specializes A', 'datatype-specializes-non-abstract'))
-            .toContain('datatype D');
+        for (const word of ['datatype D', 'enum D']) {
+            const fixed = await repaired(`package p\nkind A\n${word} specializes A { }`, 'datatype-specializes-non-abstract');
+            expect(fixed).toContain(word);
+            expect(fixed).not.toContain('specializes');
+        }
     });
 
     test('an overriding end is brought inside the one it draws from, and no further', async () => {

@@ -128,6 +128,8 @@ principles and checked against transcribed fixtures.
 Two grammar cases also changed: `powertype` was accepted without an entry in
 the nature-compatibility table, and enumeration specialization admitted only
 a limited number of targets while other specialization lists allowed more.
+An enumeration now specializes only a class of abstract individuals
+([REL-61](design-decisions/relational-language.md#rel-61-an-enumeration-has-exactly-its-own-literals)).
 The current power-type form is
 `isPowerType`.
 

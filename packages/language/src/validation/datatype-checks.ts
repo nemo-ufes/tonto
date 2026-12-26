@@ -1,6 +1,6 @@
 import type { ValidationAcceptor } from 'langium';
 import type { Attribute, Datatype, Enumeration, RelationEndTarget } from '../generated/ast.js';
-import { isClassDeclaration } from '../generated/ast.js';
+import { isClassDeclaration, isEnumeration } from '../generated/ast.js';
 import { classifiesOnly } from '../utils/nature-reasoning.js';
 import { directSupertypes } from '../utils/generalizations.js';
 import { getBounds } from './cardinality-checks.js';
@@ -80,22 +80,42 @@ function findAttributeCycle(current: DatatypeLike, start: DatatypeLike, visited:
     return undefined;
 }
 
+/**
+ * Whether the values of the one can all be values of the other. An enumeration
+ * has exactly its own literals, so nothing else is among them and they are
+ * among no others: a literal is no text, and has no attributes. A class of
+ * abstract individuals says nothing of what its instances look like, so either
+ * can stand below one.
+ */
+export function mayValueTypeSpecialize(specific: DatatypeLike, general: RelationEndTarget): boolean {
+    return isClassDeclaration(general) ? classifiesOnly(general, 'abstract-individuals')
+        : !isEnumeration(specific) && !isEnumeration(general);
+}
+
 export function checkDatatypeSpecializationTarget(datatype: DatatypeLike, accept: ValidationAcceptor): void {
     datatype.specializes.forEach((ref, index) => {
         const target = ref.ref;
-        if (!target) {
+        if (!target || mayValueTypeSpecialize(datatype, target)) {
+            return;
+        }
+        if (!isClassDeclaration(target)) {
+            accept(
+                'error',
+                isEnumeration(datatype)
+                    ? `"${datatype.name}" cannot specialize "${target.name}". The values of an enumeration are exactly its own literals, and none of them is a value of "${target.name}". To group it with other types of values, let it specialize a class of abstract individuals.`
+                    : `"${datatype.name}" cannot specialize "${target.name}". The values of an enumeration are exactly its own literals, and they are the values of no other type. Use "${target.name}" itself, and say in an axiom which of its literals are meant.`,
+                { node: datatype, property: 'specializes', code: 'enumeration-specialization', index }
+            );
             return;
         }
         // Asked of the natures, not the stereotype: `abstractum` is the
         // stereotype for abstract individuals, and a `class of
         // abstract-individuals` or a `category` restricted to them classifies
         // the same things.
-        if (isClassDeclaration(target) && !classifiesOnly(target, 'abstract-individuals')) {
-            accept(
-                'error',
-                `"${datatype.name}" can only specialize a class whose instances are abstract individuals -- an "abstractum", or a class restricted to "abstract-individuals" -- not "${target.name}".`,
-                { node: datatype, property: 'specializes', code: 'datatype-specializes-non-abstract', index }
-            );
-        }
+        accept(
+            'error',
+            `"${datatype.name}" can only specialize a class whose instances are abstract individuals -- an "abstractum", or a class restricted to "abstract-individuals" -- not "${target.name}".`,
+            { node: datatype, property: 'specializes', code: 'datatype-specializes-non-abstract', index }
+        );
     });
 }

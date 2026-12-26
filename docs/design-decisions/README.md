@@ -156,6 +156,7 @@ are local to each topic and imply no chronology.
 | REL-58 | [The ontology says which attribute is unique](relational-language.md#rel-58-the-ontology-says-which-attribute-is-unique) | Accepted |
 | REL-59 | [Disjoint compares two sets](relational-language.md#rel-59-disjoint-compares-two-sets) | Accepted |
 | REL-60 | [A constraint is the formula of an invariant](relational-language.md#rel-60-a-constraint-is-the-formula-of-an-invariant) | Accepted |
+| REL-61 | [An enumeration has exactly its own literals](relational-language.md#rel-61-an-enumeration-has-exactly-its-own-literals) | Accepted |
 
 ### Instances and identity
 

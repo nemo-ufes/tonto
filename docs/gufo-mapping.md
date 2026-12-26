@@ -429,10 +429,11 @@ general sub-datatype axiom corresponding to tonto's `specializes`. The choice
 therefore belongs to a datatype's whole specialization component, not to one
 declaration in isolation.
 
-- Build the undirected components of user-declared datatypes and enumerations
-  connected by `specializes`. A component is **reified** if it contains an
-  enumeration, a datatype with an attribute (including an inherited
-  attribute), or a specialization edge to a class whose possible natures are
+- Build the undirected components of user-declared datatypes connected by
+  `specializes`. An enumeration is a component of its own, since it specializes
+  no datatype and none specializes it. A component is **reified** if it is an
+  enumeration, or contains a datatype with an attribute (including an inherited
+  attribute) or a specialization edge to a class whose possible natures are
   only `abstract-individuals` -- an `abstractum`, or a `class` /
   `category` / `mixin` `of abstract-individuals`. Every datatype in such a
   component is an `owl:Class`, `a gufo:AbstractIndividualType`, and

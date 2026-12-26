@@ -16,6 +16,7 @@ import {
     isClassDeclaration, isGeneralizationSet, isRelation, isRelationEndMetaAttributes
 } from '../generated/ast.js';
 import type { TontoScopeProvider } from '../references/tonto-scope-provider.js';
+import { mayValueTypeSpecialize } from '../validation/datatype-checks.js';
 import { admits } from '../validation/derivation-checks.js';
 import { cannotShareInstances, wouldConflictWithLineage } from '../utils/disjointness.js';
 import { foundingCandidatesInto, foundingOf, foundsHistorically } from '../utils/founding.js';
@@ -1386,7 +1387,7 @@ export class TontoCompletionProvider extends DefaultCompletionProvider {
      * same rules the validators enforce so completion never proposes something
      * that would immediately be flagged as an error.
      *
-     * Only `specializes` on a class is filtered. A candidate that cannot be
+     * `specializes` is filtered on a class, a datatype and an enumeration. A candidate that cannot be
      * resolved -- or either side stereotyped plain `class`, which carries no
      * ontological commitment -- is left in the list: the point is to remove
      * choices known to be wrong, not to guess.
@@ -1475,6 +1476,10 @@ export class TontoCompletionProvider extends DefaultCompletionProvider {
             if (specifics) {
                 return !specifics.includes(candidate) && specifics.every(specific => canSpecializeAcross(specific, candidate));
             }
+        }
+        if (refInfo.property === 'specializes' && (isDatatype(container) || isEnumeration(container))) {
+            return candidate !== container && (isClassDeclaration(candidate) || isDatatype(candidate) || isEnumeration(candidate))
+                && mayValueTypeSpecialize(container, candidate);
         }
         if (!isClassDeclaration(candidate)) {
             return true;

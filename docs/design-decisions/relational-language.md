@@ -1645,7 +1645,7 @@ than its name and its values, so there is only one answer.
 
 **Consequence.** The gUFO and plain OWL exports write one property, with a restriction on the more specific class for what it adds. Renaming
 one of the declarations renames all of them. An attribute that shares its name with an inherited one and means something
-else needs another name. An enumeration cannot narrow another in the preview, since each has literals of its own.
+else needs another name. No enumeration narrows another ([REL-61](#rel-61-an-enumeration-has-exactly-its-own-literals)).
 
 [Specialization, inheritance and redefinition](../relational-extension.md#212-specialization-inheritance-and-redefinition)
 
@@ -1723,3 +1723,33 @@ equivalent formula with `one` or `no` shows what is compared.
 invariant. A state quotes one without a name as `"unique patient, staff"`.
 
 [Constraints on ends and attributes](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Documents of axioms](../relational-extension.md#252-documents-of-axioms)
+
+## REL-61 An enumeration has exactly its own literals
+
+**Accepted**
+
+**Question.** A lamp has a `Color`, and a sodium lamp is only yellow or orange. May the author write
+`enum SodiumColor specializes Color { yellow, orange }`?
+
+**Decision.** No. An enumeration specializes neither a datatype nor another enumeration, and no datatype specializes an
+enumeration. A class of abstract individuals can still group enumerations and datatypes, as in `abstractum Shade` and
+`enum Color specializes Shade { red, green, blue }`.
+
+**Reason.** Specialization says that each instance of the specific type is an instance of the general one. The literals of an enumeration
+are all its values, and they are its own: `SodiumColor.orange` is not `Color.orange`, although the names are the same. So
+no value of `SodiumColor` is a value of `Color`, and the declaration contradicts itself. Reading the two as the same value because their
+names agree would make a name decide identity, and nothing would say what a literal without a counterpart means. The same holds
+under a datatype, whose values are written in another way, and for a datatype under an enumeration, which has no further values
+for it to have.
+
+The type is not what differs here. A sodium lamp has a color like any other lamp, and fewer of them are possible. That is a constraint,
+written in the context of `SodiumLamp` as `invariant: color in {yellow, orange}`.
+
+A class of abstract individuals has no list of its instances, so nothing is contradicted when the literals of an enumeration are among them.
+
+**Consequence.** `enumeration-specialization` reports the declaration, and its quick fix removes the supertype. In the preview, an end of an
+enumeration cannot subset one of an abstract class, because the first has literals and the second individuals. `unsupported-datatype` says so,
+as it does for two datatypes whose values are not written alike. What the instances of such a class are in a state is an
+[open question](../relational-extension.md#13-open-questions).
+
+[Values of an enumeration](../language-design.md#values-of-an-enumeration) · [Specialization, inheritance and redefinition](../relational-extension.md#212-specialization-inheritance-and-redefinition)

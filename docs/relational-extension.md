@@ -1556,6 +1556,10 @@ therefore applies to its instances with these values, and
   attribute (§2.5.3). In the more specific type, write an invariant.
 - Two unrelated attributes of one name stay two attributes, so a type that
   inherits both cannot declare the name again (`attribute-refines-several`).
+- An enumeration has no more specific types
+  ([REL-61](design-decisions/relational-language.md#rel-61-an-enumeration-has-exactly-its-own-literals)).
+  To admit only some of its literals, write an invariant such as
+  `color in {yellow, orange}`.
 
 An association end is different. Each belongs to an association with links of
 its own, so an end with the name of an inherited one is another end and hides it.
@@ -2542,9 +2546,14 @@ context Person {
   another fact.
 
 A datatype that has attributes and also specializes a built-in datatype
-or an enumeration has no notation for its values
-([§13](#13-open-questions)). Such an ontology can still be evaluated as
-long as nothing writes one. See
+has no notation for its values ([§13](#13-open-questions)). Such an
+ontology can still be evaluated as long as nothing writes one.
+
+Where the values of one declaration are among those of another, both need
+values that are written alike. An end that subsets another, a relation that
+specializes another and an attribute declared again are refused with
+`unsupported-datatype` if one side has individuals and the other literals,
+as with an `abstractum` and an enumeration that specializes it. See
 [REL-46](design-decisions/relational-language.md#rel-46-the-values-of-a-datatype-carry-its-name).
 
 ### 5.5 Core grammar
@@ -5620,7 +5629,7 @@ sections apply until these questions are resolved.
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Intended anti-pattern situations | How should an author record that a situation reported by an anti-pattern check is intended (§2.10.1)? |
-| Datatypes | Settle rounding and precision in the separate datatype design. Say what a value is if its datatype has attributes and also specializes a built-in one or an enumeration. Decide how to represent results with no finite decimal expansion in RDF. |
+| Datatypes | Settle rounding and precision in the separate datatype design. Say what a value is if its datatype has attributes and also specializes a built-in one. Say what the instances of a class of abstract individuals are when a datatype or an enumeration specializes it, and how a state writes them. Decide how to represent results with no finite decimal expansion in RDF. |
 | Sequences | What expressions could determine order as well as membership for an `ordered` attribute? |
 | Temporal arithmetic | How should durations, calendar units and elapsed time interact with temporal values? |
 | Repeated roles | If a person leaves a role and later resumes it, does a `const` end reset or retain its earlier values? Keep it fixed within each [continuous spell](temporal-integration.md#multiplicity-and-a-deadline). |

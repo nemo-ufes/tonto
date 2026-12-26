@@ -143,6 +143,25 @@ with the name of an inherited one is another end, and hides it. The warning
 `end-hides-inherited` offers `subsets` and `redefines` to say how the two relate.
 See [REL-57](design-decisions/relational-language.md#rel-57-an-attribute-declared-again-is-the-inherited-one).
 
+### Values of an enumeration
+
+The values of an enumeration are exactly its own literals. It therefore
+specializes neither a datatype nor another enumeration, and no datatype
+specializes it. `enumeration-specialization` reports either. That a more
+specific class admits only some of the literals is
+[said in an axiom](relational-extension.md#212-specialization-inheritance-and-redefinition),
+such as `invariant: color in {yellow, orange}` for sodium lamps.
+
+A class of abstract individuals can group an enumeration with other types of values:
+
+```tonto
+abstractum Shade
+enum Color specializes Shade { red, green, blue }
+enum Gray specializes Shade { light, dark }
+```
+
+See [REL-61](design-decisions/relational-language.md#rel-61-an-enumeration-has-exactly-its-own-literals).
+
 ### Approval and event ends
 
 In the [examination example](examples/settlement/README.md#withdrawal-of-approval),

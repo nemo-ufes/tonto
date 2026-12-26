@@ -356,6 +356,22 @@ describe('the command-line interface', () => {
         expect(code).toBe(0);
     });
 
+    /** The axioms that a section of the guide quotes in its prose. */
+    const quotedIn = async (heading: string) => {
+        const section = (await tonto('guide')).out.split(/^(?=#{2,3} )/m).find(text => text.startsWith(`${heading}\n`))!;
+        return { section, quoted: [...section.replace(/\s+/g, ' ').matchAll(/`((?:invariant|conjecture|independence)(?: \w+)?: [^`]+)`/g)].map(match => match[1]) };
+    };
+
+    test('its section on datatypes quotes an axiom that its example can have', async () => {
+        const { section, quoted } = await quotedIn('### Datatypes and values');
+        expect(quoted).toHaveLength(1);
+        const example = section.match(/^ {4}datatype[^]*?^ {4}kind House \{[^]*?^ {4}\}/m)![0];
+        const folder = project(`ontology houses axioms colors\n${example}\nsubkind BrickHouse specializes House\nabstractum Shade\n`
+            + `${section.replace(/\s+/g, ' ').match(/`(enum Color specializes Shade [^`]+)`/)![1].replace('Color', 'Hue')}`);
+        writeFileSync(join(folder, 'colors.axioms'), `axioms colors of houses\ncontext BrickHouse { ${quoted[0]} }\n`);
+        expect(await new TontoSession({ workspace: folder }).validateFiles([folder])).toEqual([]);
+    });
+
     describe('its section on axioms and states', () => {
         const evaluated = async (queries: string[], { axioms = SAMPLE_AXIOMS, state = SAMPLE_STATE } = {}) => {
             const folder = project(SAMPLE.replace('ontology sales', 'ontology sales axioms rules'));
@@ -386,7 +402,7 @@ describe('the command-line interface', () => {
         });
 
         test('quotes axioms and claims that its example can have', async () => {
-            const quoted = [...(await tonto('guide')).out.replace(/\s+/g, ' ').matchAll(/`((?:invariant|conjecture|independence)(?: \w+)?: [^`]+)`/g)].map(match => match[1]);
+            const { quoted } = await quotedIn('## Axioms and states (preview)');
             expect(quoted.map(text => text.split(/[ :]/)[0])).toEqual(['invariant', 'invariant', 'conjecture', 'independence']);
             const placed = quoted.map(text => /: unique /.test(text) ? `context Purchase { ${text} }` : text);
             const { checked, codes } = await evaluated([], { axioms: `${SAMPLE_AXIOMS}${placed.join('\n')}\n` });

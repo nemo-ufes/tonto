@@ -385,6 +385,8 @@ const CASES: ReadonlyArray<readonly [string, string, string, Exclude<RuleCase['m
  { docs: ['ontology law\npackage LegalRegistry\nkind Statute'], focus: 0 }],
 ['datatype-specializes-non-abstract', 'Hygiene', 'A datatype may only specialize a class whose instances are abstract individuals \u2014 an "abstractum", or any class restricted to that nature. Asked of the natures, not the stereotype.',
  'kind Place\ndatatype Address specializes Place'],
+['enumeration-specialization', 'Hygiene', 'An enumeration says which its values are: exactly its own literals. They cannot also be the values of a datatype, since a literal is no text and has no attributes, nor those of another enumeration, which has literals of its own. For the same reason no datatype specializes an enumeration. An enumeration can still specialize a class of abstract individuals, which groups types of values and says nothing about how those look. For an attribute that takes only some of the literals in a more specific class, declare one enumeration and write an axiom, as in "invariant: paint in {red, green}".',
+ 'enum Color { red, green, ochre }\nenum SignalColor specializes Color { red, green }'],
 // --- Anti-patterns ------------------------------------------------------
 ['RelSpec', 'Anti-patterns', 'A relation between more specific types than one it resembles may need to specialize it.',
  'kind Person\nkind Organization\nrole Executive specializes Person\nrole Employer specializes Organization\nrelation Organization [1] -- employs -- [0..*] Person\nrelation Employer [1] -- appoints -- [0..*] Executive'],

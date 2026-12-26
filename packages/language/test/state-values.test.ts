@@ -151,6 +151,32 @@ context Person {
     });
 });
 
+describe('an end that takes its values from another one', () => {
+    const model = (types: string, general: string, specific: string) => `ontology lamps\n${types}\nkind Thing { [*] -- [*] (all) ${general} }\nsubkind Lamp specializes Thing { [*] -- [*] (own subsets Thing.all) ${specific} }`;
+    const check = async (ontology: string) => said(await evaluateState({ ontology, state: 'state S of lamps { individual l: Lamp }' }));
+
+    // A prover has a sort for each form, and a state would have a set that nothing can be compared with.
+    test.each([
+        ['abstractum Shade\nenum Color specializes Shade { red }', 'Shade', 'Color', 'an instance of Shade is an individual and a value of Color is a literal'],
+        ['abstractum Shade\ndatatype Tint specializes Shade', 'Shade', 'Tint', 'an instance of Shade is an individual and a value of Tint is written as Tint "…"'],
+        ['datatype Quantity\ndatatype Weight specializes Quantity, number', 'Quantity', 'Weight', 'a value of Quantity is written as Quantity "…" and a value of Weight is a number']
+    ])('needs values that are written alike: %s', async (types, general, specific, reason) => {
+        expect(await check(model(types, general, specific))).toEqual([`unsupported-datatype: Every link of Lamp.own is one of Thing.all, but ${reason}. Give both ends the same type, or types whose values are written alike.`]);
+    });
+
+    test('as a relation does that specializes another', async () => {
+        expect(await check('ontology lamps\nabstractum Shade\nenum Color specializes Shade { red }\nkind Thing\nsubkind Lamp specializes Thing\n' +
+            'relation Thing [*] -- hasShade -- [*] Shade\nrelation Lamp [*] -- hasColor -- [*] Color specializes hasShade'))
+            .toEqual([expect.stringContaining('unsupported-datatype: Every link of hasColor is one of hasShade, but')]);
+    });
+
+    test('and has them where the types only narrow a built-in datatype or one with attributes', async () => {
+        for (const [types, general, specific] of [['datatype Email specializes string', 'string', 'Email'], ['datatype Address { zip: const string }\ndatatype Abroad specializes Address { country: const string }', 'Address', 'Abroad'], ['enum Color { red }', 'Color', 'Color']]) {
+            expect(await check(model(types, general, specific))).toEqual([]);
+        }
+    });
+});
+
 describe('relations to values', () => {
     test('are read in both directions', async () => {
         expect(await ask('Ana.favorites', 'Color.red.fans', '{ c: Color | no c.fans }', 'likes(Ana, red)', 'likes(Ana, Color.blue)', 'Bo.addresses.residents',
