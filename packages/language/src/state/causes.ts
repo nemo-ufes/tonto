@@ -22,7 +22,8 @@ export function causeOf(part: Axiom | Rule): Cause {
     }
     const { code, name, end } = part;
     switch (code) {
-        case 'specialization': case 'nature': case 'endpoint': return {};
+        case 'specialization': case 'nature': case 'endpoint': case 'values': return {};
+        case 'literals': return { at, label: `the literals of ${name}` };
         case 'unique-violated': return { at, label: `the declaration that ${name}` };
         case 'invariant-violated': return { at, form: 'invariant', label: /^Invariant ["']/.test(name) ? 'the i' + name.slice(1) : `the invariant ${name}` };
         case 'membership-contradicts-definition': return { at, form: 'definition', label: `the definition of ${name}`, isDefinitionOf: name };

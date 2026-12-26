@@ -160,7 +160,9 @@ enum Color specializes Shade { red, green, blue }
 enum Gray specializes Shade { light, dark }
 ```
 
-See [REL-61](design-decisions/relational-language.md#rel-61-an-enumeration-has-exactly-its-own-literals).
+The literals are then instances of `Shade`, in every state and without a declaration, and so are the
+values of a datatype below it. See [REL-61](design-decisions/relational-language.md#rel-61-an-enumeration-has-exactly-its-own-literals)
+and [REL-62](design-decisions/relational-language.md#rel-62-literals-and-values-are-instances-of-the-class-above-them).
 
 ### Approval and event ends
 

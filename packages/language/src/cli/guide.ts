@@ -492,7 +492,9 @@ usually says the same property less directly.
 The values of an enumeration are exactly its own literals, so it specializes no datatype
 and no other enumeration. Where a more specific class admits only some of them, keep the
 type and write an axiom, \`invariant: exteriorColor in {red, green}\`. An \`abstractum\` can
-group enumerations and datatypes: \`enum Color specializes Shade { red, green, blue }\`.
+group enumerations and datatypes: \`enum Color specializes Shade { red, green, blue }\`. The
+literals and values are then instances of \`Shade\`, and a state writes \`shade = Color.red\` for an
+end typed by it. Never declare an individual for each literal.
 
   @begin   the instant the individual began to exist
   @end     the instant it ceased to

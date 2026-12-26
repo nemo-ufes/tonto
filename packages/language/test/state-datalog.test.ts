@@ -72,3 +72,14 @@ test('an axiom without a translation is reported, with what depends on it', asyn
     ]);
     expect(text).not.toContain('payable');
 });
+
+test('a value below a class that only an equation puts together is reported, with what depends on it', async () => {
+    const { warnings } = await program({
+        ontology: 'ontology school\nabstractum Grade\ndatatype PointGrade specializes Grade { points: const number }\nkind Exam { points: number (exams) [*] -- gradedWith -- [0..1] (grade) Grade }',
+        axioms: 'context Exam {\n    definition: grade = PointGrade { points = points }\n    invariant enough: points > 4\n}'
+    });
+    expect(warnings.map(d => d.message)).toEqual([
+        'The Datalog export leaves out grade, since it puts together a value of PointGrade, and a rule selects among the values that there are.',
+        'The Datalog export leaves out Exam.grade [0..1], since it depends on grade, for which there are no rules here.'
+    ]);
+});

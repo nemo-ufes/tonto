@@ -1,4 +1,4 @@
-import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, type Attribute, type ClassDeclaration, type Datatype, type Relation } from '../generated/ast.js';
+import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, type Attribute, type ClassDeclaration, type Datatype, type Enumeration, type Relation } from '../generated/ast.js';
 import { ownerOf, type PublicationWorkspace } from '../publication/workspace.js';
 import { expressionScope, type AxiomDocument, type ExpressionScope } from '../state/evaluate.js';
 import { RULES } from '../state/expectations.js';
@@ -166,7 +166,7 @@ class Declarations {
     readonly members: Member[] = [];
     readonly classes = new Map<string, ClassDeclaration>();
     readonly datatypes = new Map<string, Datatype>();
-    readonly enumerations = new Set<string>();
+    private readonly enumerations = new Map<string, Enumeration>();
     /** The types that each individual is introduced with. */
     readonly types = new Map<string, string[]>();
     private readonly relations = new Map<string, (string | undefined)[]>();
@@ -184,7 +184,7 @@ class Declarations {
             if (key.includes('::')) continue;
             this.symbols.push(structuralSymbol(model, d)!);
             if (isEnumeration(d)) {
-                this.enumerations.add(key);
+                this.enumerations.set(key, d);
                 for (const l of d.literals) this.symbols.push({ ...structuralSymbol(model, l)!, label: key + '.' + l.name });
                 continue;
             }
@@ -264,11 +264,36 @@ class Declarations {
         return found.filter(m => !found.some(other => other.symbol.label === m.symbol.label && other.owner !== m.owner && this.lineageOf(other.owner).includes(m.owner)));
     }
 
-    /** A class or a datatype with everything that it specializes. */
+    /** A class, a datatype or an enumeration with everything that it specializes. */
     private lineageOf(type: string): string[] {
         const owners = new Set([type, ...this.ancestors(type)]);
-        for (const owner of owners) for (const { ref } of this.datatypes.get(owner)?.specializes ?? []) if (isDatatype(ref) && ownerOf(ref)) owners.add(this.model.key(ref));
+        for (const owner of owners) for (const { ref } of (this.datatypes.get(owner) ?? this.enumerations.get(owner))?.specializes ?? []) if (ref && ownerOf(ref)) {
+            for (const above of [this.model.key(ref), ...this.ancestors(this.model.key(ref))]) owners.add(above);
+        }
         return [...owners];
+    }
+
+    /** The enumerations and datatypes below a class of abstract individuals, whose literals and values are among its instances. */
+    private isBelowClass(type: string): boolean {
+        return !this.classes.has(type) && this.lineageOf(type).some(above => this.classes.has(above));
+    }
+
+    /** Whether a name that only some places take fits at this one. */
+    admits({ kind, label }: StandaloneSymbol, role: Role, filtered: readonly string[]): boolean {
+        // Of the literals, only an individual has facts of its own.
+        if (kind === 'literal') return ['statement', 'slot'].includes(role) && this.isBelowClass(label.slice(0, label.lastIndexOf('.')));
+        // The type of a variable is not known here.
+        return role === 'filter' && ['datatype', 'enumeration'].includes(kind) && (filtered.length ? filtered.some(type => this.lineageOf(label).includes(type) || this.lineageOf(type).includes(label)) : this.isBelowClass(label));
+    }
+
+    /** Whether the instances of a class can be gone through, which the values of a datatype among them prevent. */
+    isListable(type: string): boolean {
+        return ![...this.datatypes.keys()].some(name => this.lineageOf(name).includes(type));
+    }
+
+    /** The types that no other one of them specializes. */
+    narrowest(types: ReadonlySet<string>): string[] {
+        return [...types].filter(type => ![...types].some(other => other !== type && this.lineageOf(other).includes(type)));
     }
 
     private ancestors(type: string): string[] {
@@ -278,7 +303,7 @@ class Declarations {
 
     /** What a path leads to from the instances of some types. Its first part can also name an individual, or a class for its instances. */
     reached([first = '', ...path]: string[], within: readonly string[] | undefined): string[] {
-        let types: readonly string[] = first === 'self' ? within ?? [] : this.types.get(first) ?? (this.classes.has(first) ? [first] : []);
+        let types: readonly string[] = first === 'self' ? within ?? [] : this.types.get(first) ?? (this.classes.has(first) || this.enumerations.has(first) && this.isBelowClass(first) ? [first] : []);
         if (this.model.namespaces.has(first)) {
             let key = first;
             while (path.length && !types.length) {
@@ -287,6 +312,7 @@ class Declarations {
                 if (name) types = this.types.get(name) ?? [name];
             }
         }
+        if (this.enumerations.get(types[0])?.literals.some(literal => literal.name === path[0])) path.shift();
         const through = (types: readonly string[], name: string) => this.of(types).filter(m => m.symbol.label === name).slice(0, 1).map(m => m.target);
         if (!types.length && within) types = through(within, first);
         for (const name of path) if (name !== 'instances') types = through(types, name);
@@ -301,8 +327,9 @@ class Declarations {
 
     /** Whether a symbol can be a value where one of these types is expected. An individual can have further types. */
     isExpected({ kind, label }: StandaloneSymbol, expected: readonly string[]): boolean {
-        if (kind === 'literal') return expected.some(type => label.startsWith(type + '.'));
-        if (kind === 'datatype') return expected.includes(label) || !!this.datatypes.get(label)?.specializes.some(({ ref }) => isDatatype(ref) && this.isExpected({ kind, label: this.model.key(ref), detail: '' }, expected));
+        // The literals and values below a class are among its instances, and can be among those of another class below that one.
+        if (kind === 'literal' || kind === 'datatype') return this.lineageOf(kind === 'literal' ? label.slice(0, label.lastIndexOf('.')) : label)
+            .some(type => expected.some(other => type === other || this.classes.has(type) && this.ancestors(other).includes(type)));
         return kind === 'individual' && !!this.types.get(label)?.some(type => expected.some(other => type === other || this.ancestors(type).includes(other) || this.ancestors(other).includes(type)));
     }
 }
@@ -353,7 +380,6 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     }
     const declared = new Declarations(model, imported, document, others), { symbols, members, classes, datatypes, qualifications } = declared;
     const namespaces = ranked(Rank.Qualified, words(model.namespaces, 'Qualifier', 'qualifier'));
-    const kinds = role && fitting[role], fits = symbols.filter(s => !kinds || kinds.includes(s.kind));
     if (scope && isAfterDot) {
         const { members: slots, steps } = scope;
         return sorted([...ranked(Rank.Member, members.filter(m => slots.some(s => s.owner === m.owner && s.name === m.symbol.label)).map(m => m.symbol)), ...ranked(Rank.Word, step(steps))]);
@@ -371,6 +397,8 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         if (format === 'axioms' && tokens[i + 1].text === 'iff') candidate = classes.has(t.text) ? t.text : undefined;
     }
     const context = blocks.at(-1) ?? (candidate ? [candidate] : undefined);
+    const filtered = role === 'filter' ? declared.reached(pathBefore(before, place!.introducer), context) : [], isListed = role === 'range' || place && before[place.introducer]?.text === 'context';
+    const kinds = role && fitting[role], fits = symbols.filter(s => !kinds || (kinds.includes(s.kind) ? !isListed || s.kind !== 'class' || declared.isListable(s.label) : declared.admits(s, role, filtered)));
     if (isAfterDot) {
         const full = qualified(fits);
         for (const [key, name] of qualifications) {
@@ -404,7 +432,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         } else if (!['=', '!='].includes(before[at]?.text)) return [];
         const left = text.slice(0, before[at].offset).trimEnd() + '.';
         const compared = role === 'expression' ? scopeAt?.(left, before.slice(0, at), left.length) : undefined;
-        if (compared?.kind) return compared.kind.startsWith('enum ') ? [compared.kind.slice(5)] : compared.types.length ? compared.types.flatMap(t => [...t]) : [compared.kind];
+        if (compared?.kind) return compared.kind.startsWith('enum ') ? compared.kind.slice(5).split('|') : compared.types.length ? compared.types.flatMap(t => declared.narrowest(t)) : [compared.kind];
         return declared.reached(pathBefore(before, at), context);
     }
     const isGiven = (s: StandaloneSymbol) => declared.isExpected(s, expected);

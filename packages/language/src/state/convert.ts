@@ -402,12 +402,15 @@ export class Converter {
             }
             const [left, right] = node.arguments.map(a => this.ground(a));
             if (right) this.input.facts.push({ at, terms: [left.at, right.at], kind: 'pair', name, left: left.value, right: right.value });
+            else if (typeof left.value !== 'string') this.input.facts.push({ at, terms: [left.at, at], kind: 'claim', type: name, value: left.value });
             else if (!ast.isDottedName(node.arguments[0])) fail(left.at, 'syntax-error', `${name}(…) classifies an individual, and this is a value.`);
-            else this.input.facts.push({ at, terms: [left.at, at], kind: 'membership', type: name, entity: left.value as string });
+            else this.input.facts.push({ at, terms: [left.at, at], kind: 'membership', type: name, entity: left.value });
             return;
         }
         const at = this.at(node.$cstNode), slot = this.segments(node.slot);
-        if (slot.length !== (local ? 1 : 2)) {
+        // In `LetterGrade.A.points = 9` it is a literal that has the member. Whoever looks it up knows whether it is one.
+        const isOfLiteral = !local && slot.length === 3;
+        if (slot.length !== (local ? 1 : 2) && !isOfLiteral) {
             const { text } = slot[0];
             if (!local && ast.isValueFact(node) && ast.isAxiomatization(node.$container)) {
                 fail(at, 'syntax-error', needsContext(text));
@@ -416,7 +419,8 @@ export class Converter {
                 : `A fact names one entity and one of its members, as in "${slot.length > 1 ? `${text}.${slot[1].text}` : `Ana.${text}`} = …".`, { remedy: local && slot.length === 2 && text === local.text
                 ? onPage(at, page => { const [from, to] = [slot[0].qualifier[0] ?? slot[0].node, slot[1].node]; return [repair(`Leave ${text} out`, [page.edit(from.offset, to.offset, '')], true)]; }) : undefined });
         }
-        const [entity, member] = [...local ? [local] : [], ...slot.map((s): Name => ({ ...this.place([s]), text: s.text }))];
+        const [entity, member] = [...local ? [local] : [], ...(isOfLiteral ? [slot.slice(0, 2), slot.slice(2)] : slot.map(s => [s]))
+            .map((parts): Name => ({ ...this.place(parts), text: parts.map(s => s.text).join('.') }))];
         const values = ast.isValueFact(node) ? node.values.map(v => this.ground(v)) : ast.isMemberFact(node)
             ? [ast.isDottedName(node.value) && (node.structured || node.text !== undefined) ? this.content(node.value, node) : this.ground(node.value)] : [];
         const fact: Fact = { at, terms: [entity, member, ...values.map(v => v.at)], kind: 'slot', entity: entity.text, member: member.text,

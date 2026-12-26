@@ -152,7 +152,8 @@ class Tptp {
     }
 
     private atom(name: string): string {
-        return this.declare('entity', `entity ${name}`, this.schema.classes.has(name) ? `${name}_type` : name, this.sort('entity'), this.schema.classes.has(name) ? `the type ${name}` : name);
+        const wanted = this.schema.classes.has(name) ? `${name}_type` : this.schema.isValue(name) ? this.contents.valueLabel(name) : name;
+        return this.declare('entity', `entity ${name}`, wanted, this.sort('entity'), this.schema.classes.has(name) ? `the type ${name}` : name);
     }
 
     private constant(kind: Kind, text: string): string {
@@ -535,10 +536,10 @@ class Tptp {
     private titled = 0;
 
     /** Exactly what a predicate holds of. */
-    private extension(name: string, kinds: readonly Kind[], rows: readonly (readonly string[])[]): string {
+    private extension(name: string, kinds: readonly Kind[], rows: readonly (readonly string[])[], except = falsehood): string {
         const variables = ['X', 'Y'].slice(0, kinds.length), head = `${name}(${variables.join(', ')})`;
         const cases = rows.map(row => all(row.map((value, i) => `${variables[i]} = ${this.constant(kinds[i], value)}`)));
-        return this.statement(name, 'axiom', quantified('!', variables.map((v, i) => `${v}: ${this.sort(kinds[i])}`), same(head, any(cases))));
+        return this.statement(name, 'axiom', quantified('!', variables.map((v, i) => `${v}: ${this.sort(kinds[i])}`), implied(negated(except), same(head, any(cases)))));
     }
 
     private axiomText({ variables, domain, condition }: Axiom): string {
@@ -554,7 +555,7 @@ class Tptp {
                 // A definition says that much of what it defines.
                 if (head === undefined || defined.has(head)) continue;
                 const name = typeof head === 'string' ? this.type(head) : this.field(head);
-                add(`${name}_${{ specialization: 'specializes', nature: 'nature', endpoint: 'ends' }[code] ?? 'subsets'}`, this.axiomText(axiom), causeOf(axiom));
+                add(`${name}_${{ specialization: 'specializes', nature: 'nature', endpoint: 'ends', literals: 'literals', values: 'values' }[code] ?? 'subsets'}`, this.axiomText(axiom), causeOf(axiom));
             }
             if (kinds.length > 1 && this.isFinite) {
                 // With a constant for each kind, every situation would have as many things as there are kinds. Each has a number here, in binary.
@@ -567,15 +568,25 @@ class Tptp {
         }
         for (const slot of fields) if (!slot.relation && !defined.has(slot)) {
             const [owner, value] = [slot.owner, slot.target].map((t, i) => schema.classes.has(t) || schema.isStructured(t) ? `${this.type(t)}(${'XY'[i]})` : truth), kind = contents.ownerKind(slot);
-            if (!isState || kind === 'data') add(`${this.field(slot)}_ends`, quantified('!', [`X: ${this.sort(kind)}`, `Y: ${this.sort(slot.kind)}`], implied(`${this.field(slot)}(X, Y)`, all([owner, value]))));
+            if (!isState || schema.isStructured(slot.owner)) add(`${this.field(slot)}_ends`, quantified('!', [`X: ${this.sort(kind)}`, `Y: ${this.sort(slot.kind)}`], implied(`${this.field(slot)}(X, Y)`, all([owner, value]))));
         }
         if (isState) {
-            for (const name of schema.classes.keys()) if (!defined.has(name)) lines.push(this.extension(this.type(name), ['entity'], things.filter(x => population.has(x, name)).map(x => [x])));
-            for (const [slot, pairs] of this.pairs) if (contents.ownerKind(slot) !== 'data' || slot.relation) lines.push(this.extension(this.field(slot), [contents.ownerKind(slot), slot.kind], pairs));
+            // There are more values than those that the state has, so only for something else is it known what it is.
+            const others = things.filter(x => !schema.isValue(x)), below = (type: string) => schema.valuesBelow(type).filter(t => schema.grouped.has(t));
+            for (const name of schema.classes.keys()) if (!defined.has(name)) {
+                const X = [`X: ${this.sort('entity')}`], values = below(name).map(t => `${this.type(t)}(X)`), own = `${this.type(name)}(X)`, are = (sign: string, all: readonly string[]) => all.map(x => `X ${sign} ${this.atom(x)}`);
+                if (schema.isDatatype(name)) add(this.type(name), quantified('!', X, implied(own, all(are('!=', others)))));
+                else if (values.length) add(this.type(name), quantified('!', X, same(own, any([...are('=', others.filter(x => population.has(x, name))), ...values]))));
+                else lines.push(this.extension(this.type(name), ['entity'], things.filter(x => population.has(x, name)).map(x => [x])));
+            }
+            for (const [slot, pairs] of this.pairs) if (slot.relation || !schema.isStructured(slot.owner)) {
+                const values = slot.relation ? [] : below(slot.owner).map(t => `${this.type(t)}(X)`), kinds = [contents.ownerKind(slot), slot.kind];
+                lines.push(values.length ? this.extension(this.field(slot), kinds, pairs.filter(([x]) => !schema.isValue(x)), any(values)) : this.extension(this.field(slot), kinds, pairs));
+            }
         } else {
-            for (const x of things) for (const t of contents.typesOf(x)) add(`${this.atom(x)}_${this.type(t)}`, `${this.type(t)}(${this.atom(x)})`, { label: `the facts about ${x}` });
-            for (const [slot, pairs] of this.pairs) if (contents.ownerKind(slot) !== 'data' || slot.relation) {
-                for (const [a, b] of pairs) add(this.field(slot), `${this.field(slot)}(${this.constant(contents.ownerKind(slot), a)}, ${this.constant(slot.kind, b)})`, { label: `the facts about ${contents.ownerKind(slot) === 'entity' ? a : b}` });
+            for (const x of things) for (const t of contents.typesOf(x)) add(`${this.atom(x)}_${this.type(t)}`, `${this.type(t)}(${this.atom(x)})`, schema.typeOf(x) === t ? { at: schema.placeOf(t), label: `the literals of ${t}` } : { label: `the facts about ${x}` });
+            for (const [slot, pairs] of this.pairs) if (slot.relation || !schema.isStructured(slot.owner)) {
+                for (const [a, b] of pairs) if (slot.relation || !schema.isValue(a)) add(this.field(slot), `${this.field(slot)}(${this.constant(contents.ownerKind(slot), a)}, ${this.constant(slot.kind, b)})`, { label: `the facts about ${contents.ownerKind(slot) === 'entity' ? a : b}` });
             }
         }
         if (hasTypes) this.typesAsThings(add);
@@ -611,10 +622,16 @@ class Tptp {
 
     /** What makes two values with attributes one, and what the named ones are. */
     private values(): string[] {
-        const { schema, contents } = this, structures = contents.structures(), names = [...structures.keys()], lines: string[] = [];
+        return (['data', 'entity'] as const).flatMap(kind => this.valuesOf(kind));
+    }
+
+    /** Those below a class are things. */
+    private valuesOf(kind: Kind): string[] {
+        const { schema, contents } = this, structures = contents.structures(), names = [...structures.keys()].filter(name => schema.kindOfType(name) === kind), lines: string[] = [];
         if (!names.length) return lines;
-        const sort = this.sort('data'), add = (name: string, text: string) => { if (text !== truth) lines.push(this.statement(name, 'axiom', text)); }, is = (type: string, v = 'V') => `${this.type(type)}(${v})`;
-        const known = [...contents.values()], alikes = contents.alike(new Set([...known, ...this.constants.get('data')?.keys() ?? []])).map(value => this.constant('data', value));
+        const sort = this.sort(kind), add = (name: string, text: string) => { if (text !== truth) lines.push(this.statement(name, 'axiom', text)); }, is = (type: string, v = 'V') => `${this.type(type)}(${v})`;
+        const known = [...contents.values()].filter(value => schema.kindOfType(contents.datatypeOf(value)) === kind);
+        const alikes = contents.alike(new Set([...known, ...this.constants.get(kind)?.keys() ?? []])).map(value => this.constant(kind, value));
         for (const name of names) {
             const parents = contents.structuresAbove(name);
             for (const p of parents) add(`${this.type(name)}_specializes`, `! [V: ${sort}]: (${is(name)} => ${is(p)})`);
@@ -624,7 +641,7 @@ class Tptp {
                 add(`${this.type(name)}_apart`, `! [V: ${sort}]: ${common.length ? `((${is(name)} & ${is(other)}) => ${unit(any(common.map(n => is(n))))})` : `~ (${is(name)} & ${is(other)})`}`);
             }
             const members = structures.get(name)!;
-            for (const slot of members) if (slot.owner === name) {
+            for (const slot of members) if (slot.owner === name || !parents.length && !schema.isStructured(slot.owner)) {
                 const has = (v: string, w = 'V') => `${this.field(slot)}(${w}, ${v})`, { lower, upper } = slot.bounds, of = this.sort(slot.kind);
                 add(`${this.field(slot)}_multiplicity`, quantified('!', [`V: ${sort}`], implied(is(name), all([lower ? `? [X: ${of}]: ${has('X')}` : truth, upper === 1 ? `! [X: ${of}, Y: ${of}]: ((${has('X')} & ${has('Y')}) => X = Y)` : truth,
                     schema.admitsAll(slot) ? truth : `! [X: ${of}]: (${has('X')} => ${is(slot.target, 'X')})`]))));
@@ -635,7 +652,7 @@ class Tptp {
             add(`${this.type(name)}_identity`, `! [V: ${sort}, W: ${sort}]: (${implied(all([is(name), is(name, 'W'), ...equal]), any(['V = W', ...alikes.length ? [all(['V', 'W'].map(v => any(alikes.map(a => `${v} = ${a}`))))] : []]))})`);
         }
         for (const value of known) {
-            const type = contents.datatypeOf(value), own = this.constant('data', value), lineage = schema.lineageOf(type);
+            const type = contents.datatypeOf(value), own = this.constant(kind, value), lineage = schema.lineageOf(type);
             add(`${own}_types`, all(names.map(n => lineage.has(n) ? is(n, own) : `~ ${is(n, own)}`)));
             for (const slot of structures.get(type) ?? []) {
                 add(`${own}_${slot.name}`, `! [X: ${this.sort(slot.kind)}]: (${same(`${this.field(slot)}(${own}, X)`, any([...slot.data.get(value) ?? []].map(v => `X = ${this.constant(slot.kind, v)}`)))})`.replace(/\((~ [^&|=]*)\)$/, '$1'));
@@ -652,7 +669,7 @@ class Tptp {
                 return quantified('!', bound, same(text, this.formula(and(domain, condition))));
             }), undefined, cause));
             const [x, y] = variables;
-            if (typeof head === 'string' || head.kind !== 'data') return lines;
+            if (typeof head === 'string') return lines;
             // Whatever an axiom puts together from its attributes is a value that there is.
             for (const branch of alternatives(condition)) {
                 const [made, given] = [true, false].map(inside => branch.filter(f => mentions(f, y) === inside));

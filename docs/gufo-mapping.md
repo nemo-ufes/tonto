@@ -1996,7 +1996,9 @@ work:Ana a owl:NamedIndividual, work:Person ;
 
 A structured value is a node of its datatype's class, without a name. Each
 place that has the value gets a node of its own, so a graph does not show that
-two people share one, such as a passport number with a country and digits. A
+two people share one, such as a passport number with a country and digits. A literal of
+an enumeration below a class is an individual with a name, which the ontology declares, so a fact such as
+`LetterGrade.A.remark = "excellent"` adds a triple about it and does not declare it again. A
 `datetime` marked `@begin` or `@end` has to give its zone, since its property
 takes an `xsd:dateTimeStamp` (section 8.3). One without is left out with
 `gufo-axiom-withheld`. An `xsd:date` is outside OWL 2's datatype map, so an

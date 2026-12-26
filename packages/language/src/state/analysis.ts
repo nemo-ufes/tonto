@@ -4,7 +4,7 @@ import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { hasImmutableInstances } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { atom, Expander, isFresh, mentions, named } from './expand.js';
-import { classesOf, enumerationOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
+import { classesOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
 import { defaulted, single, stepped, united, type Bounds } from './intervals.js';
 import type { Schema, Slot } from './schema.js';
 import { navigation, StateError, type Definition, type Expression, type Location } from './syntax.js';
@@ -98,7 +98,7 @@ export class Analysis {
         const unknown = (): never => { throw new Unknown(); };
         this.names = {
             path: name => isFresh(name) ? '?' + name : name, isBound: isFresh, local: () => undefined,
-            lineage: type => schema.lineageOf(type) ?? [], implied: () => [], kindOfType: name => schema.kindOfType(name), sides: name => schema.sides(name), datatype: unknown,
+            lineage: type => schema.lineageOf(type) ?? [], implied: () => [], kindOfType: name => schema.kindOfType(name), expects: of => schema.expects(of), sides: name => schema.sides(name).map(t => schema.expects(t)), datatype: unknown,
             identity: unknown, atom: unknown, declared: unknown, literal: unknown, hides: unknown, outranks: unknown, navigate: unknown, predicate: unknown,
             checkLevel: unknown, incompatibility: unknown, receiver: unknown, extension: unknown, guaranteed: unknown, typical: unknown, bind: unknown, define: unknown
         };
@@ -234,13 +234,18 @@ export class Analysis {
     private participants(slot: Slot) {
         const { body, names } = this.expanded(slot.predicate!);
         // Related to a value, an entity is the only one in the pair.
-        const own = slot.kind !== 'entity' || slot.inverse!.kind !== 'entity';
+        const own = !this.isEntity(slot) || !this.isEntity(slot.inverse!);
         return { body, names, variables: new Map([slot.owner, slot.target].map((type, i) => [names[i].name!, { ...this.entity(type), own }])) };
+    }
+
+    /** A literal and a value of a datatype are no more than values here, even below a class. */
+    private isEntity({ kind, target }: Slot): boolean {
+        return kind === 'entity' && !this.schema.grouped.has(target);
     }
 
     /** Whether a member says something about other entities. An attribute and a relation to values do so only through a definition. */
     private isRelational(slot: Slot): boolean {
-        if (slot.kind === 'entity' || slot.relation && slot.inverse!.kind !== 'entity') return true;
+        if (this.isEntity(slot) || slot.relation && !this.isEntity(slot.inverse!)) return true;
         return slot.defined && (slot.relation ? this.predicate(slot) : this.equation(slot))?.reads.some(r => r.relational) !== false;
     }
 
@@ -286,7 +291,8 @@ export class Analysis {
             return { ...one, ...fixed, kind, types: [types], own: false, named: name };
         }
         if (op === '.') {
-            if (args[0].op === 'atom' && !context.variables.has(args[0].name!) && this.schema.enumerations.has(args[0].name!)) return datum(enumerationOf(args[0].name!));
+            const [{ op: first, name: type }] = args;
+            if (first === 'atom' && !context.variables.has(type!) && this.schema.literalsOf(type!)?.includes(`${type}.${name}`)) return this.entity(type!);
             return this.step(at, this.value(args[0], context), name!, context, expr.closure);
         }
         if (op === 'filter') {
@@ -361,7 +367,7 @@ export class Analysis {
         return {
             ...worst(source, { change: change.change, because: { at, text: `${label} can ${change.change === Change.Growing ? 'grow' : 'change'}` } }),
             // The city of an address belongs to whatever has the address.
-            kind: slot.kind, own: contributes || source.own && slot.kind !== 'entity', types: [this.schema.receiverOf(slot.target)], known: source.known,
+            kind: slot.kind, own: contributes || source.own && !this.isEntity(slot), types: [this.schema.receiverOf(slot.target)], known: source.known,
             ...stepped(source, { lower: this.schema.least(slot), upper: slot.bounds.upper }, closure)
         };
     }
@@ -399,8 +405,8 @@ export class Analysis {
     /** The values that a variable ranges over, and any one of them. */
     private bind(type: string | undefined, values: Expression | undefined, at: Location, context: Context): { domain: Value; element: Value } {
         let domain: Value;
-        const literals = type && this.schema.enumerations.get(type);
-        if (literals) domain = { ...fixed, lower: literals.length, upper: literals.length, known: true, kind: this.schema.kindOfType(type), types: [], own: false };
+        const literals = type && this.schema.literalsOf(type);
+        if (literals) domain = { ...this.entity(type), lower: literals.length, upper: literals.length, known: true };
         else if (type) {
             if (!this.schema.classes.has(type)) throw new Unknown();
             // The type is looked up first, as nobody has checked its name yet.
@@ -413,7 +419,7 @@ export class Analysis {
 
     private classify(at: Location, type: string, subject: Value, context: Context): Reading {
         const definition = this.schema.classes.get(type);
-        if (this.schema.isStructured(type)) return fixed;
+        if (this.schema.isStructured(type) || this.schema.grouped.has(type)) return fixed;
         if (!definition) {
             // A variable that stands for a type says nothing about which one.
             context.reads.push({ at, label: 'types', change: Change.Mutable, relational: true });

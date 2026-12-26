@@ -682,7 +682,9 @@ ground values as member values. These are references, literals, enumeration
 values and [values of a datatype](relational-extension.md#542-values-of-a-datatype),
 whose attributes are ground too. Where a relation ends in a datatype or an
 enumeration, its participant there is such a value, as in
-`likes(Ana, Color.red)`. An exact member fact may also enumerate those values in a set
+`likes(Ana, Color.red)`. Below a class of abstract individuals, literals and values
+are [instances of that class](relational-extension.md#543-values-that-are-instances-of-a-class),
+and a fact can begin with a literal, as in `LetterGrade.A.remark = "excellent"`. An exact member fact may also enumerate those values in a set
 literal. In an individual's body the receiver is implicit (§4.1).
 Use a named relation or a named end to assert a link in text. If neither
 has a name, the association remains legal and the host can identify it

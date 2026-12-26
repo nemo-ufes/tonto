@@ -2557,20 +2557,21 @@ function emitIndividuals(context: EmitContext, unit: OntologyUnit, theory: Theor
     const { schema, population: { given } } = theory, terms = graphTerms(context, theory), { graph } = group;
     const isOwn = (at: Location): boolean => schema.unitAt(at) === unit;
     const node = (kind: Kind, value: string): Term => {
-        if (kind === 'entity') return terms.entity(value);
+        if (kind === 'entity' && !schema.isValue(value)) return terms.entity(value);
         const [name, attributed] = /^(\S+) (\{)?/.exec(value)?.slice(1) ?? [];
-        if (kind !== 'data' || !attributed) return terms.value(kind, value).replace(/^'(.*)'/, (_, text: string) => `"${text.replace(/\\'/g, "'").replace(/"/g, '\\"')}"`);
+        if (kind !== 'data' && kind !== 'entity' || !attributed) return terms.value(kind, value).replace(/^'(.*)'/, (_, text: string) => `"${text.replace(/\\'/g, "'").replace(/"/g, '\\"')}"`);
         return blank(['rdf:type', terms.classifier(name!)], ...schema.slots.filter(slot => !slot.relation).flatMap(slot =>
             [...slot.data.get(value) ?? []].map(each => [terms.property(slot), node(slot.kind, each)] as const)));
     };
     for (const [name, at] of schema.locations) {
-        if (schema.classes.has(name) || !isOwn(at)) continue;
+        // The ontology has the literals already, and a value is a node wherever something has it.
+        if (schema.classes.has(name) || schema.typeOf(name) || !isOwn(at)) continue;
         const individual = terms.entity(name);
         graph.add(individual, 'rdf:type', 'owl:NamedIndividual');
         graph.add(individual, 'rdfs:label', literal(name));
         graph.add(individual, 'rdfs:isDefinedBy', `<${group.ontology}>`);
     }
-    for (const { at, entity, type, automatic } of given.memberships) if (!automatic && isOwn(at)) graph.add(terms.entity(entity), 'rdf:type', terms.classifier(type));
+    for (const { at, entity, type, automatic } of given.memberships) if (!automatic && isOwn(at) && schema.typeOf(entity) !== type) graph.add(node('entity', entity), 'rdf:type', terms.classifier(type));
     for (const { at, slot, subject, values } of given.links) if (isOwn(at)) for (const value of values) {
         if (isTimeStamp(slot) && !value.endsWith('Z"')) {
             withhold(context, unit, theory, 'ontology', `${subject}.${slot.name}`, at, `gUFO takes only a time with its zone. Write it as in ${value.slice(0, -1)}Z"`);
@@ -2608,7 +2609,8 @@ function graphTerms(context: EmitContext, { schema }: Theory): GraphTerms {
             return paths.length ? paths : nameless(`${slot.owner}.${slot.name ?? slot.target}`);
         },
         entity: name => {
-            if (schema.classes.has(name)) return context.termOfClassifier(schema.classes.get(name)!);
+            if (schema.classes.has(name)) return context.termOfClassifier(schema.declarationOf(name) as Classifier);
+            if (schema.typeOf(name)) return context.termForIri(context.memberIris.get(schema.declarationOf(name) as AstNode)!);
             const unit = schema.unitAt(schema.placeOf(name)), prefix = schema.vocabulary.prefixOf(unit);
             return context.termForIri(`${context.groups.find(group => group.unit === unit)!.namespace}${encodeIriSegment(name.slice(prefix.length))}`);
         },

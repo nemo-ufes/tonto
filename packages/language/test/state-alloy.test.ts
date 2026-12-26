@@ -56,7 +56,7 @@ describe.runIf(existsSync(jar)).concurrent('an Alloy model', () => {
         expect([...new Set(failed)].sort()).toEqual([...new Set([...expected.diagnostics.map(d => d.code), ...request.also ?? []])].sort());
         for (const [k, { result }] of expected.answers.entries()) {
             const members = result.startsWith('{') ? result.slice(1, -1).split(', ').filter(Boolean) : [result];
-            expect(found.get(`answer_${k + 1}`)!.split(' ').filter(Boolean).map(atom => atom.replace(/^Text_.*/, 'Text').replace(/_type$/, '')).sort()).toEqual(members.map(atomOf).sort());
+            expect(found.get(`answer_${k + 1}`)!.split(' ').filter(Boolean).map(atom => atom.replace(/^Text_.*/, 'Text').replace(/_type$/, '').replace(/^(PointGrade)_\d+$/, '$1')).sort()).toEqual(members.map(atomOf).sort());
         }
     });
 

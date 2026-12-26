@@ -1747,9 +1747,53 @@ written in the context of `SodiumLamp` as `invariant: color in {yellow, orange}`
 
 A class of abstract individuals has no list of its instances, so nothing is contradicted when the literals of an enumeration are among them.
 
-**Consequence.** `enumeration-specialization` reports the declaration, and its quick fix removes the supertype. In the preview, an end of an
-enumeration cannot subset one of an abstract class, because the first has literals and the second individuals. `unsupported-datatype` says so,
-as it does for two datatypes whose values are not written alike. What the instances of such a class are in a state is an
-[open question](../relational-extension.md#13-open-questions).
+**Consequence.** `enumeration-specialization` reports the declaration, and its quick fix removes the supertype. What the instances of such a class are
+is settled in [REL-62](#rel-62-literals-and-values-are-instances-of-the-class-above-them).
 
 [Values of an enumeration](../language-design.md#values-of-an-enumeration) · [Specialization, inheritance and redefinition](../relational-extension.md#212-specialization-inheritance-and-redefinition)
+
+## REL-62 Literals and values are instances of the class above them
+
+**Accepted** · Extends [REL-46](#rel-46-the-values-of-a-datatype-carry-its-name) and [REL-61](#rel-61-an-enumeration-has-exactly-its-own-literals).
+
+**Question.** An exam receives a grade, which is a letter in one school and a number of points in another:
+
+```tonto
+abstractum Grade
+enum LetterGrade specializes Grade { A, B, C, F }
+datatype PointGrade specializes Grade { points: const number }
+kind Exam { [*] -- gradedWith -- [0..1] (grade) Grade }
+```
+
+What are the instances of `Grade` in a state, and how does a state say that an exam has an A?
+
+**Decision.** A literal of an enumeration and a value of a datatype are instances of every class of abstract individuals that the
+enumeration or the datatype specializes.
+
+- The literals are there in every state, without a declaration. `Grade.instances` contains `LetterGrade.A`.
+- A state writes `grade = LetterGrade.A` or `grade = PointGrade { points = 8 }`. `grade = A` is enough if only one enumeration below
+  `Grade` has that literal and no individual has its name.
+- Tests, selections and ends treat the enumeration and the datatype as subtypes. `LetterGrade(e.grade)` is a formula, and an end
+  typed by `LetterGrade` can subset one typed by `Grade`.
+- The class can have individuals of its own, as in `individual Incomplete: Grade`. The enumeration cannot.
+- With a datatype below it, the class has more instances than can be listed. `all g: Grade | …` and `Grade.instances` give
+  `binding-over-datatype`, as for the datatype itself. `Exam.instances.grade` still works.
+- A datatype that also specializes a built-in one, as in `datatype Weight specializes Quantity, number`, has numbers as values. A number is
+  written where a `Weight` is expected, and not where a `Quantity` is.
+
+**Reason.** Specialization says that each instance of the specific type is an instance of the general one. Reading it as anything
+less gave wrong answers: `Grade.instances` was empty although four grades were declared, and an invariant about all grades held without having looked at one.
+The gUFO export already declares each literal an individual of the class.
+
+An abstract individual does not begin or cease to exist, so a state has nothing to say about whether a literal exists. It is there as the
+type `Person` is. The same is true of a value, but there is one for each number of points, so the evaluator only considers those that something has.
+
+To treat the number 8 as an individual when a class is above `number` would make every number an instance of `Quantity`, also one that counts
+exams. If a quantity and a number are to be told apart, `datatype Weight specializes Quantity { kilograms: const number }` says so.
+
+**Consequence.** A literal and a value below a class can have attributes and take part in relations. Facts give those of a literal, as in
+`LetterGrade.A.remark = "excellent"`, and since nothing about it changes, they can stand in the axioms. A value is what its attributes make it, so
+those of the class are written with it, as in `PointGrade { points = 5 remark = "just" }`. The prover and each export state that the
+enumeration has no further instances. Datalog withholds a definition that puts together a value that no fact gives.
+
+[Values that are instances of a class](../relational-extension.md#543-values-that-are-instances-of-a-class) · [Values of an enumeration](../language-design.md#values-of-an-enumeration)

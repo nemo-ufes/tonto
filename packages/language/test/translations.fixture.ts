@@ -219,6 +219,30 @@ context Person {
 invariant eldest: one p: Person | #{ q: Person | q.age > p.age } = 0
 invariant sociable: some p in Person.instances | all c in p.clubs | #(p + p.friends) = #c.members and #(p + p.friends) < 3`;
 
+const grades = `ontology school
+abstractum Grade { remark: string [0..1] }
+enum LetterGrade specializes Grade { A, B, C, F }
+enum PassFail specializes Grade { Passed, F }
+datatype PointGrade specializes Grade { points: const number }
+kind Exam {
+    (exams) [*] -- gradedWith -- [0..1] (const grade) Grade
+    (lettered) [*] -- gradedInLettersWith -- [0..1] (const letter subsets grade) LetterGrade
+    bonus: const PointGrade [0..1]
+}
+kind Course { (courses) [0..2] -- uses -- [*] (scale) Grade }
+subkind PassedInPoints specializes Exam`;
+const grading = `axioms grading of school
+individual Incomplete: Grade { remark = "to be repeated" }
+LetterGrade.F.remark = "failed"
+definition: PassedInPoints iff some g in self.grade | PointGrade(g) and g.points > 5
+context Exam {
+    invariant failing: some grade implies grade != PassFail.F
+    invariant bonusCounts: some bonus implies bonus in self.grade
+    invariant explained: some grade and LetterGrade(grade) and grade != A implies some grade.remark
+}
+invariant fourLetters: #LetterGrade.instances = 4
+invariant passed: some c: Course | Passed in c.scale`;
+
 export const TRANSLATED_STATES: readonly TranslatedState[] = [
     { name: 'attributes that are unique', ontology: catalog, axioms: '', queries: ['Identified.instances', 'Sol.codes', '{ s: Star | s.id = "S1" }', 'Sol.codes disjoint Rigel.codes'], state: `state Monday of catalog {
     individual Sol instanceOf Star { id = "S1" codes = {1, 2} galaxy = Way }
@@ -246,6 +270,10 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual Cy instanceOf Person { age = 20 nickname = "C" }
     individual Chess instanceOf Club { sizes = {2, 3} members = {Ana, Bo} }
     individual Go instanceOf Club { sizes = {1, 4} members = Cy }
+}` },
+    { name: 'each of several values among those that others have', ontology: clubs, axioms: 'invariant: {"Bo", "Cy"} subsets Person.instances.nickname', queries: ['({"Bo"} + {"Bo", "Cy"}) subsets Person.instances.nickname', '({"Bo"} + {"Al"}) subsets Person.instances.nickname'], state: `state Friday of clubs {
+    individual Ana instanceOf Person { age = 30 nickname = "Bo" }
+    individual Bea instanceOf Person { age = 31 nickname = "Cy" }
 }` },
     { name: 'counts among values that are none of them', ontology: clubs, axioms: counting, queries: [], state: `state Tuesday of clubs {
     individual Ana instanceOf Person { age = 30 friends = Bo }
@@ -375,6 +403,23 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual waters instanceOf Atlas { identifier = NationalIdentifier { code = "A1" } keywords = "sea" localMark = Identifier { code = "W" } }
     individual ethics instanceOf Book { keywords = {"virtue", "mean", "good", "habit"} localMark = Identifier { code = "B" } }
     individual politics instanceOf Book { identifier = Identifier { code = "A1" } keywords = {"city", "law"} localMark = Identifier { code = "B" } }
+}` },
+    { name: 'values and literals that are instances of a class', ontology: grades, axioms: grading,
+        queries: ['LetterGrade.instances', 'Exam.instances.grade', 'Exam.instances.grade[LetterGrade]', 'Exam.instances.grade.remark', 'PassedInPoints.instances', 'LetterGrade.F.exams', 'Physics.scale - LetterGrade.instances', '{ e: Exam | e.grade = PointGrade { points = 4 * 2 } }', 'Incomplete.exams'], state: `state Monday of school {
+    individual e1 instanceOf Exam { letter = A }
+    individual e2 instanceOf Exam { grade = LetterGrade.F }
+    individual e3 instanceOf Exam { grade = PointGrade { points = 8 } bonus = PointGrade { points = 8 } }
+    individual e4 instanceOf Exam { grade = Incomplete }
+    individual e5 instanceOf Exam { grade = PointGrade { points = 5 remark = "just" } }
+    individual Physics instanceOf Course { scale = {A, B, Passed, PointGrade { points = 8 }} }
+}` },
+    { name: 'values and literals that break what holds of the instances of a class', ontology: grades, axioms: grading, queries: [], state: `state Tuesday of school {
+    individual e1 instanceOf Exam { letter = B }
+    individual e2 instanceOf Exam { grade = PassFail.F bonus = PointGrade { points = 1 } }
+    individual e3 instanceOf Exam { grade = {A, PointGrade { points = 2 }} }
+    individual Physics instanceOf Course { scale = {A, PointGrade { points = 3 }} }
+    individual Logic instanceOf Course { scale = {A, PointGrade { points = 3 }} }
+    individual Botany instanceOf Course { scale = {A, PointGrade { points = 3 }} }
 }` },
     { name: 'a part of itself', ontology: art, axioms: '', queries: [], state: 'state Today of art { individual W instanceOf Workshop { divisions = W } }' },
     { name: 'constitution in a circle', ontology: art, axioms: '', queries: [], state: 'state Yesterday of art { individual S instanceOf Statue individual C instanceOf Clay madeOf(S, C) builtOf(C, S) }' },

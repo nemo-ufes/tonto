@@ -15,7 +15,7 @@ import { inDocumentOrder, readsBackwards, writeMultiplicity } from '../validatio
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { isMemberProperty, type MemberProperty } from './member-properties.js';
-import { attempt, fail, isName, memberProperties, navigation, propositions, type Auxiliary, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Proposition, type Remedy } from './syntax.js';
+import { attempt, fail, isName, memberProperties, navigation, propositions, type Auxiliary, type Datum, type Definition, type Edit, type Fact, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Proposition, type Remedy } from './syntax.js';
 import { isAbsent, propertyOf } from './idioms.js';
 import { change, nearest, onPage, relocated, renamed, repair, restated, separateFacts, similar, statementAt, together, valueMeant, withoutFact, type Page, type Types } from './repairs.js';
 import { OntologyEdits } from './ontology-edits.js';
@@ -127,6 +127,9 @@ interface Expected {
     remedy?: Remedy;
 }
 
+/** What a value of a built-in datatype looks like. */
+const forms: Partial<Record<Kind, string>> = { number: 'a number', string: 'a string', boolean: 'true or false', date: 'a date', time: 'a time', datetime: 'a date with a time' };
+
 export class Schema {
     readonly classes = new Map<string, ClassDeclaration>();
     readonly lineage = new Map<string, Set<string>>();
@@ -162,8 +165,18 @@ export class Schema {
     readonly properties = new Map<Definition, Slot[]>();
     /** The attributes that are declared `unique`, each where the most general type says so. */
     readonly uniques: Slot[] = [];
-    /** The literals of each enumeration. */
+    /** The literals of each enumeration, except for those that are individuals of a class. */
     readonly enumerations = new Map<string, readonly string[]>();
+    /**
+     * The enumerations and datatypes below a class of abstract individuals, each
+     * as a class of its own. Its literals or values are instances of the class
+     * above it, so they are individuals, and nothing else is one of its instances.
+     */
+    readonly grouped = new Map<string, ClassDeclaration>();
+    /** The literals of the enumerations among those. */
+    private readonly listed = new Map<string, readonly string[]>();
+    /** Whoever has to know of a value that is an individual, as soon as something mentions it. */
+    onValue?: (value: string, type: string) => void;
     /** The kind of value in each datatype and enumeration. */
     private readonly kinds = new Map<string, Kind>([...BUILTIN_DATATYPE_NAMES].map(name => [name, name as Kind]));
     /** Each datatype and enumeration with the ones that it specializes. */
@@ -222,12 +235,17 @@ export class Schema {
         }
         for (const type of this.values.values()) if (isDatatype(type)) this.kinds.set(vocabulary.key(type), this.kindOfDatatype(type));
         for (const name of this.enumerations.keys()) this.kinds.set(name, enumerationOf(name));
+        this.group();
         for (const type of this.values.values()) if (isDatatype(type)) for (const attr of type.attributes) {
             if (attr.isDerived) this.notify('warning', vocabulary.location(attr), 'legacy-derived-flag',
                 `"derived" does not say how ${type.name}.${attr.name} is determined. Every value of ${type.name} is written with its attributes, so remove the flag.`, this.inOntology('Remove "derived"', [this.edits.withoutWord(attr, 'isDerived')]));
             this.attribute(attr);
         }
         const relations: Relation[] = [];
+        for (const [name, type] of this.grouped) {
+            this.classes.set(name, type);
+            this.lineage.set(name, this.valueTypes.get(name)!);
+        }
         for (const type of declarations.filter(isClassDeclaration)) {
             const name = vocabulary.key(type);
             this.classes.set(name, type);
@@ -262,7 +280,11 @@ export class Schema {
         }
         this.completeHierarchy();
         this.historicalRoles();
-        for (const type of axioms.flatMap(d => d.contexts)) attempt(observer, () => { this.classifier(type, type.text); });
+        for (const type of axioms.flatMap(d => d.contexts)) attempt(observer, () => {
+            this.classifier(type, type.text);
+            const unlisted = this.unlisted(type.text);
+            if (unlisted) fail(type, 'binding-over-datatype', `A context is about each instance of ${type.text}. ${unlisted}`);
+        });
         for (const type of named.flatMap(d => [...d.supertypes, ...d.entries.flat()])) {
             const location = this.locations.get(type.text);
             if (location) observer?.resolved?.(type, type.text, [location]);
@@ -271,7 +293,7 @@ export class Schema {
         for (const def of axioms.flatMap(d => d.definitions)) attempt(observer, () => {
             const { at, owner, name } = def;
             // The context has already been refused.
-            if (owner && !this.classes.has(owner)) return;
+            if (owner && (!this.classes.has(owner) || this.grouped.has(owner) || this.unlisted(owner))) return;
             // `definition: worksFor(Ana, Acme) iff …` binds variables of those names and
             // defines every pair, however much it reads like a fact.
             for (const parameter of [def.parameter, def.second]) {
@@ -296,6 +318,8 @@ export class Schema {
                 if (this.lineage.get(name)!.size === 1 && isSortal(type.stereotype)) {
                     fail(at, 'missing-domain', `${name} needs a supertype for its candidate domain.`);
                 }
+                const [unlisted] = [...this.lineage.get(name)!].filter(t => t !== name).flatMap(t => this.unlisted(t) ?? []);
+                if (unlisted) fail(at, 'binding-over-datatype', `${name} would select from the instances of what it specializes. ${unlisted}`);
                 const previous = this.definitions.get(name), grounds = previous && this.historical.get(previous);
                 if (previous && !grounds) fail(at, 'definition-duplicate', `Two definitions of ${name}.`, { previous: previous.at });
                 if (grounds) this.founded.set(def, grounds);
@@ -419,6 +443,81 @@ export class Schema {
         return sources.length === 1 && !this.ancestry(type).some(t => isDatatype(t) && t.attributes.length) ? sources[0] : 'data';
     }
 
+    // The specialization of a class says that each literal and each value is an
+    // individual. Those of datatypes above and below such a one are too, since
+    // some of their values are the same.
+    private group(): void {
+        const isMade = (name: string) => this.kinds.get(name) === 'data', found = new Set([...this.valueTypes].flatMap(([name, above]) =>
+            (isMade(name) || this.enumerations.has(name)) && [...above].some(t => !this.valueTypes.has(t)) ? [name] : []));
+        for (const name of found) if (isMade(name)) for (const [other, above] of this.valueTypes) {
+            if (isMade(other) && (above.has(name) || this.valueTypes.get(name)!.has(other))) found.add(other);
+        }
+        const isSortalAbove = (name: string) => this.ancestry(this.values.get(name) as RelationEndTarget).some((t, i) => i > 0 &&
+            (isClassDeclaration(t) ? isUltimateSortal(t.stereotype) : found.has(this.nameOf(t))));
+        for (const name of found) {
+            const type = this.values.get(name) as RelationEndTarget, literals = this.enumerations.get(name);
+            const own: Partial<ClassDeclaration> = { $type: 'ClassDeclaration', stereotype: isSortalAbove(name) ? 'subkind' : 'abstractum', natures: ['abstract-individuals'], relations: [], derivedFrom: [], isPowerType: false };
+            this.grouped.set(name, Object.assign(Object.create(type), own) as ClassDeclaration);
+            this.kinds.set(name, 'entity');
+            this.locations.set(name, this.vocabulary.location(type));
+            if (!literals) continue;
+            this.enumerations.delete(name);
+            this.listed.set(name, literals);
+            for (const literal of literals) this.locations.set(`${name}.${literal}`, this.vocabulary.location(this.values.get(`${name}.${literal}`)!));
+        }
+        for (const name of found) {
+            const [first, second] = this.ancestry(this.values.get(name) as RelationEndTarget).filter(t => t !== this.values.get(name))
+                .filter(t => isUltimateSortal((this.grouped.get(this.nameOf(t)) ?? t as ClassDeclaration).stereotype)).map(t => this.nameOf(t));
+            if (second) fail(this.vocabulary.location(this.values.get(name)!, 'specializes'), 'unsupported-datatype',
+                `${name} specializes ${first} and ${second}, and nothing is an instance of both, since each says what kind of thing its instances are. Let one of them specialize the other.`);
+        }
+    }
+
+    /** The literals of an enumeration, which are all the instances that it has. */
+    literalsOf(type: string): string[] | undefined {
+        return (this.enumerations.get(type) ?? this.listed.get(type))?.map(literal => `${type}.${literal}`);
+    }
+
+    /** The enumeration in front of a name, whether or not that has the literal behind it. */
+    ofEnumeration(name: string): string | undefined {
+        const type = name.slice(0, Math.max(0, name.lastIndexOf('.')));
+        return this.enumerations.has(type) || this.listed.has(type) ? type : undefined;
+    }
+
+    /** Whether an individual is a value of a datatype, and so one among more than can be listed. */
+    isValue(name: string): boolean {
+        const type = this.typeOf(name);
+        return type !== undefined && this.isDatatype(type);
+    }
+
+    /** What says that something exists, if no axiom and no state has to: the enumeration of a literal, or the datatype of a value. */
+    typeOf(name: string): string | undefined {
+        if (!this.grouped.size) return undefined;
+        const [type, literal] = [name.slice(0, Math.max(0, name.indexOf(' '))), name.slice(0, Math.max(0, name.lastIndexOf('.')))];
+        return this.grouped.has(type) ? type : this.listed.get(literal)?.includes(name.slice(literal.length + 1)) ? literal : undefined;
+    }
+
+    /** Why something is no instance of an enumeration or a datatype. */
+    outside(type: string, entity: string): string | undefined {
+        const literals = this.listed.has(type) && this.literalsOf(type);
+        if (literals) return literals.includes(entity) ? undefined : `${type} has no instances but its literals ${literals.join(', ')}`;
+        return !this.grouped.has(type) || this.isValue(entity) && this.hasValue(type, entity) ? undefined : `an instance of ${type} is a value of it, written as ${this.example(type)}`;
+    }
+
+    /** The datatypes right below a class or below others of its kind, whose values are among its instances. */
+    valuesBelow(type: string): string[] {
+        const all = this.classes.has(type) ? [...this.valueTypes].flatMap(([name, above]) => name !== type && above.has(type) && this.isDatatype(name) ? [name] : []) : [];
+        return all.filter(name => !all.some(other => other !== name && this.valueTypes.get(name)!.has(other)));
+    }
+
+    /** Why the instances of a type cannot be listed, and what to write instead. */
+    unlisted(type: string): string | undefined {
+        const [below] = this.grouped.has(type) && this.isDatatype(type) ? [type] : this.valuesBelow(type);
+        if (!below) return undefined;
+        const end = this.slots.find(s => s.name && s.target === type && isName(s.name) && !this.unlisted(s.owner) && !this.isDatatype(s.owner));
+        return (below === type ? `${type} is a datatype, whose values cannot be listed.` : `The values of the datatype ${below} are among the instances of ${type}, and cannot be listed.`) + (end ? ` Go through what has them, as in "${end.owner}.instances.${end.name}".` : '');
+    }
+
     private attribute(attr: Attribute): Slot {
         const known = this.attributes.get(attr);
         if (known) return known;
@@ -478,7 +577,7 @@ export class Schema {
 
     /** Whether every value of its kind is one that a declaration of an attribute admits. */
     admitsAll({ root, target }: Slot): boolean {
-        return root.kind !== 'data' || this.lineageOf(root.target).has(target);
+        return root.kind !== 'data' && root.kind !== 'entity' || this.lineageOf(root.target).has(target);
     }
 
     /** The attributes of a datatype or a class, each as it is declared there. */
@@ -492,12 +591,12 @@ export class Schema {
     }
 
     isDatatype(name: string): boolean {
-        return this.kinds.has(name) && !this.enumerations.has(name);
+        return this.kinds.has(name) && !this.enumerations.has(name) && !this.listed.has(name);
     }
 
     /** Whether the values of a datatype are written with its name. */
     isStructured(name: string): boolean {
-        return this.kinds.get(name) === 'data';
+        return this.kinds.get(name) === 'data' || this.grouped.has(name) && !this.listed.has(name);
     }
 
     /** A class, a datatype or an enumeration with everything it specializes. */
@@ -537,21 +636,40 @@ export class Schema {
     }
 
     /** The value that a name stands for where one of an enumeration is expected. */
-    literal(kind: Kind | undefined, name: string): string | undefined {
-        const type = kind?.startsWith('enum ') ? kind.slice(5) : undefined;
-        if (!type) return undefined;
-        // Imported axioms can write `Gold` for this literal and for a type, which is `shop.Gold` here.
-        const prefix = type.slice(0, type.lastIndexOf('.') + 1), literal = prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
-        return this.enumerations.get(type)?.includes(literal) ? `${type}.${literal}` : undefined;
+    literal(kind: Kind | undefined, name: string, at?: Location): string | undefined {
+        if (!kind?.startsWith('enum ')) return undefined;
+        const [found, ...others] = kind.slice(5).split('|').flatMap(type => {
+            // Imported axioms can write `Gold` for this literal and for a type, which is `shop.Gold` here.
+            const prefix = type.slice(0, type.lastIndexOf('.') + 1), literal = prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
+            return (this.enumerations.get(type) ?? this.listed.get(type))?.includes(literal) ? [`${type}.${literal}`] : [];
+        });
+        // Several enumerations can be below a class, and so can an individual that has the name itself.
+        const isIndividual = found && this.locations.has(found) && at && this.visible(at, name) && !this.classes.has(name);
+        return others.length || isIndividual ? undefined : found;
+    }
+
+    /** What a literal without its enumeration can be where something of a type is written, or beside a value. */
+    expects(of: string | Values): Kind | undefined {
+        const { kind, alternatives } = typeof of === 'string' ? { kind: this.kindOfType(of), alternatives: this.classes.has(of) ? [this.receiverOf(of)] : [] } : of;
+        if (kind !== 'entity') return kind.startsWith('enum ') ? kind : undefined;
+        if (!this.listed.size) return undefined;
+        const found = [...this.listed.keys()].filter(type => alternatives.some(({ types, bases }) => !bases && [...types].some(t => this.lineage.get(type)!.has(t)) && ![...types].some(t => this.excludes(type, t))));
+        return found.length ? enumerationOf(found.join('|')) : undefined;
+    }
+
+    /** The names of the literals that can be written without their enumeration where one of a kind is expected. */
+    literalNames(kind: Kind | undefined): string[] {
+        return kind?.startsWith('enum ') ? kind.slice(5).split('|').flatMap(type => this.enumerations.get(type) ?? this.listed.get(type)!) : [];
     }
 
     /** Enumerations that have a literal of this name, for advice where none is expected. */
-    private literals(name: string): string[] {
-        return [...this.enumerations].filter(([, literals]) => literals.includes(name)).map(([type]) => `${type}.${name}`);
+    literals(name: string): string[] {
+        return [...this.enumerations, ...this.listed].filter(([, literals]) => literals.includes(name)).map(([type]) => `${type}.${name}`);
     }
 
     /** The one spelling of a value that a fact gives to a member. */
     value(at: Location, member: string, slot: Slot, value: Ground): string {
+        if (slot.kind === 'entity' && typeof value === 'string') return this.individual(at, member, slot, value);
         const found = typeof value === 'string' ? this.valueOf(at, member, slot, value) : this.datum(at, member, slot, value);
         if (slot.kind.startsWith('enum ')) this.referToValue(at, found);
         return found;
@@ -565,7 +683,8 @@ export class Schema {
             : `Unknown datatype ${name}.`, { consequent: this.observer?.lost?.has(name), remedy: similar(at, name, () => ['date', 'time', 'datetime', ...[...this.values.keys()].filter(n => this.isStructured(n))]) });
         const kind = this.kinds.get(name)!;
         if (kind.startsWith('enum ')) mismatch(at, `The values of ${name} are literals. Write one of them, as in ${name}.${this.enumerations.get(kind.slice(5))![0]}.`);
-        if (kind !== 'data') mismatch(at, `A value of ${name} is a ${kind}, and is written as one, without the name ${name}.`);
+        if (!this.isStructured(name)) mismatch(at, `A value of ${name} is a ${kind}, and is written as one, without the name ${name}.`);
+        if (this.listed.has(name)) mismatch(at, `The values of ${name} are literals. Write one of them, as in ${this.literalsOf(name)![0]}.`);
         const attributes = this.attributesOf(this.valueTypes.get(name)!), sources = this.sourcesOf(this.values.get(name) as RelationEndTarget);
         if (sources.length) fail(at, 'unsupported-datatype', attributes.length
             ? `${name} has attributes and also specializes ${sources.join(' and ')}, so its values cannot be written. Give it an attribute for that part instead.`
@@ -577,7 +696,15 @@ export class Schema {
 
     /** Two values with the same attributes are the same value, so they have one spelling. */
     compose(name: string, content: string | ReadonlyMap<Slot, readonly string[]>): string {
-        if (typeof content === 'string') return `${name} ${JSON.stringify(content)}`;
+        const value = typeof content === 'string' ? `${name} ${JSON.stringify(content)}` : this.composed(name, content);
+        if (this.grouped.has(name) && !this.locations.has(value)) {
+            this.locations.set(value, this.placeOf(name));
+            this.onValue?.(value, name);
+        }
+        return value;
+    }
+
+    private composed(name: string, content: ReadonlyMap<Slot, readonly string[]>): string {
         const own = new Map([...content].map(([slot, values]) => [slot.root, values]));
         const given = this.slots.filter(s => own.get(s)?.length).map(slot => {
             const written = own.get(slot)!, values = slot.ordered ? written : [...new Set(written)].sort();
@@ -590,9 +717,9 @@ export class Schema {
 
     /** What an expression has to give for a value of a datatype. */
     structure(name: Name, given?: Name[]): Structure {
-        const { text, ...at } = name, types = this.valueTypes.get(this.datatype(name, !!given))!;
+        const { text, ...at } = name, types = this.lineageOf(this.datatype(name, !!given));
         const fields = (given ?? []).map(n => this.member(n, types, n.text));
-        return { receiver: { types }, fields, requireAll: () => {
+        return { receiver: this.receiverOf(text), fields, requireAll: () => {
             for (const field of this.attributesOf(types)) {
                 if (!fields.some(f => f.root === field.root)) this.requireBounds(at, text, field, 0, '{}');
             }
@@ -611,12 +738,27 @@ export class Schema {
         fail(at, 'multiplicity-violated', `${name}.${slot.name} requires ${slot.label}, found ${found}.`, { slot });
     }
 
-    private datum(at: Location, member: string, slot: Slot, { datatype, text, attributes = [] }: Datum): string {
+    /** The facts, with what is said of a value as a fact about the individual that it is. */
+    classified(facts: readonly Fact[]): Fact[] {
+        return facts.flatMap((fact): Fact[] => {
+            if (fact.kind !== 'claim') return [fact];
+            const { at, terms = [at, at], type, value } = fact, found: Fact[] = [];
+            attempt(this.observer, () => {
+                this.classifier(terms[1], type);
+                found.push({ at, terms, kind: 'membership', type, entity: this.datum(terms[0], `the argument of ${type}`, { target: type, kind: 'entity' }, value) });
+            });
+            return found;
+        });
+    }
+
+    private datum(at: Location, member: string, slot: Pick<Slot, 'kind' | 'target'>, { datatype, text, attributes = [] }: Datum): string {
         // Its own problem first: `Email "a@x.org"` is a string with a name too many.
         const written = datatype && this.datatype(datatype, text === undefined);
-        if (slot.kind !== 'data') mismatch(at, `Expected ${slot.target} for ${member}.`);
-        const name = written ?? this.datatype({ ...at, text: slot.target }, text === undefined), types = this.valueTypes.get(name)!;
-        if (!types.has(slot.target)) mismatch(at, `Expected ${slot.target} for ${member}, and ${name} does not specialize it.`);
+        // A simulator gives no more than the attributes, which is enough if only one datatype can be meant.
+        const below = this.isStructured(slot.target) ? [slot.target] : this.valuesBelow(slot.target).filter(t => this.isStructured(t));
+        if (slot.kind !== 'data' && slot.kind !== 'entity' || !written && below.length !== 1) mismatch(at, `Expected ${slot.target} for ${member}.`);
+        const name = written ?? this.datatype({ ...at, text: below[0] }, text === undefined), types = this.valueTypes.get(name)!;
+        this.requireFit(at, member, slot, name);
         if (text !== undefined) return this.compose(name, text);
         const content = new Map<Slot, string[]>();
         for (const { name: attribute, values, terms } of attributes) {
@@ -629,6 +771,31 @@ export class Schema {
             this.requireBounds(attributes.find(a => a.name.text === field.name)?.name ?? datatype ?? at, name, field, count, `{${values.join(', ')}}`);
         }
         return this.compose(name, content);
+    }
+
+    /** Something can come to be an instance of a class, such as a role, but not a value of another datatype or a literal of another enumeration. */
+    private requireFit(at: Location, member: string, { target }: Pick<Slot, 'target'>, type: string): void {
+        if (this.lineageOf(type).has(target)) return;
+        if (!this.classes.has(target) || !this.grouped.has(type) || this.grouped.has(target)) mismatch(at, `Expected ${target} for ${member}, and ${type} does not specialize it.`);
+        const reason = this.excludes(type, target);
+        if (reason) mismatch(at, `Expected ${target} for ${member}, but ${type} and ${target} ${reason}.`);
+    }
+
+    /** Something that a class has among its instances, by its name or as one of the literals below that class. */
+    private individual(at: Location, member: string, slot: Slot, value: string): string {
+        const { target } = slot, name = at.source.startsWith('history[') && value.startsWith('"') ? JSON.parse(value) as string : value, literals = this.listed.get(target);
+        const found = this.literal(this.expects(target), name, at) ?? (this.locations.has(name) ? name : undefined);
+        if (literals && !this.literalsOf(target)!.includes(found!)) {
+            mismatch(at, `Expected a literal of ${target} for ${member}, found ${name}. It has ${literals.join(', ')}.`, this.literalNear(at, target, name));
+        }
+        const type = found && this.typeOf(found);
+        if (this.grouped.has(name) && !this.acceptsLevel(target, true)) {
+            mismatch(at, this.listed.has(name) ? `${name} is an enumeration and no value. Name one of its literals, as in ${this.literalsOf(name)![0]}.` : `${name} is a datatype and no value. Write one as ${this.example(name)}.`);
+        }
+        if (!type) return this.valueOf(at, member, slot, value);
+        this.requireFit(at, member, slot, type);
+        this.referToValue(at, found);
+        return found;
     }
 
     private valueOf(at: Location, member: string, slot: Slot, value: string): string {
@@ -645,17 +812,18 @@ export class Schema {
         if (text !== undefined && slot.kind === 'data') return this.datum(at, member, slot, { text });
         if (isAbsent(value) && !this.visible(at, value)) mismatch(at, `There is no value "${value}". Whatever has no ${slot.name} has no fact about it.`, withoutFact(at));
         const isScalar = slot.kind !== 'data' && !at.source.startsWith('history[');
-        if (kindOf(value) !== slot.kind) mismatch(at, `Expected ${slot.target} for ${member}` + (isScalar ? `, found ${value}.` : '.') +
-            (slot.kind !== 'data' ? '' : at.source.startsWith('history[') ? ` A simulator gives ${this.example(slot.target).endsWith('"') ? 'its text as a string' : 'an object with its attributes'}.`
+        // `Weight specializes Quantity, number` does not make an individual of each number.
+        const kind = kindOf(value), plain = slot.kind === 'entity' && kind !== 'entity' ? this.valuesBelow(slot.target).find(type => this.kinds.get(type) === kind) : undefined;
+        if (kind !== slot.kind) mismatch(at, `Expected ${slot.target} for ${member}` + (isScalar ? `, found ${value}.` : '.') +
+            (plain ? ` A value of ${plain} is ${forms[kind]}, which only an attribute or an end typed by ${plain} takes.` : slot.kind !== 'data' ? '' : at.source.startsWith('history[') ? ` A simulator gives ${this.example(slot.target).endsWith('"') ? 'its text as a string' : 'an object with its attributes'}.`
                 : ` Its values are written with the name of the datatype, as in ${this.example(slot.target)}.`), isScalar ? valueMeant(at, slot.kind) : undefined);
         return value;
     }
 
     /** What the values at two ends look like in a state, where they differ in that. */
     private unlike(a: Slot, b: Slot): string {
-        const scalar: Partial<Record<Kind, string>> = { number: 'a number', string: 'a string', boolean: 'true or false', date: 'a date', time: 'a time', datetime: 'a date with a time' };
-        const says = ({ kind, target }: Slot) => kind === 'entity' ? `an instance of ${target} is an individual`
-            : `a value of ${target} is ${kind === 'data' ? `written as ${this.example(target)}` : scalar[kind] ?? 'a literal'}`;
+        const says = ({ kind, target }: Slot) => kind === 'entity' && !this.grouped.has(target) ? `an instance of ${target} is an individual`
+            : `a value of ${target} is ${this.isStructured(target) ? `written as ${this.example(target)}` : forms[kind] ?? 'a literal'}`;
         return `${says(a)} and ${says(b)}.`;
     }
 
@@ -989,7 +1157,9 @@ export class Schema {
             const [t, u] = [this.classes.get(a)!, this.classes.get(b)!];
             // A power type can specialize another without a declaration.
             const related = this.lineage.get(a)!.has(b) || this.lineage.get(b)!.has(a);
-            this.exclusions.set(key, related ? undefined : areOfDifferentKinds(t, u) ? 'are of different kinds'
+            // Nothing is a literal of two enumerations, or a value of two datatypes without a third one below them.
+            const isApart = !related && this.grouped.has(a) && this.grouped.has(b) && ![...this.grouped.keys()].some(name => this.lineage.get(name)!.has(a) && this.lineage.get(name)!.has(b));
+            this.exclusions.set(key, related ? undefined : isApart ? 'have no value in common' : areOfDifferentKinds(t, u) ? 'are of different kinds'
                 : naturesExclude(t, u) ? 'have no nature in common' : undefined);
         }
         return this.exclusions.get(key);
@@ -1047,10 +1217,10 @@ export class Schema {
     private relation(r: Relation, definitions: Definition[]): Slot {
         const source = getRelationSource(r)!, target = r.target!.ref!;
         const left = this.nameOf(source), right = this.nameOf(target);
-        const value = [source, target].find(isDatatype), def = value && definitions.find(d => d.kind === 'relation' &&
+        const value = [source, target].find(t => isDatatype(t) || this.valuesBelow(this.nameOf(t)).length), def = value && definitions.find(d => d.kind === 'relation' &&
             [ownerOf(r) ? this.vocabulary.key(r as Relation & { name: string }) : r.name, `${left}.${r.name}`].includes(d.name) && (!d.owner || d.owner === left));
         if (def) fail(def.at, 'relation-definition-over-datatype',
-            `${r.name} has the datatype ${this.nameOf(value!)} at one end, so a predicate could relate an entity to infinitely many values. ` +
+            `${r.name} has ${isDatatype(value) ? `the datatype ${this.nameOf(value)}` : `${this.nameOf(value!)}, which has the values of ${this.valuesBelow(this.nameOf(value!))[0]},`} at one end, so a predicate could relate an entity to infinitely many values. ` +
             `Name that end and give it an equation, as in "context ${value === target ? left : right} { definition: ${(value === target ? r.targetMeta : r.sourceMeta)?.name ?? 'values'} = … }".`);
         const forward = new Slot(left, r.targetMeta?.name, right, this.kindOfType(right), r.targetCardinality, r);
         const backward = new Slot(right, r.sourceMeta?.name, left, this.kindOfType(left), r.sourceCardinality, r);
@@ -1075,7 +1245,8 @@ export class Schema {
         const location = this.locations.get(name), type = this.classes.get(name);
         if (!location || location.source === 'state' && at.source.startsWith('axioms')) return undefined;
         const origin = this.origins.get(at.source);
-        return !origin || (type ? this.sees(at, type) : origin.reach.has(this.ontologyAt(location))) ? location : undefined;
+        const declaration = type ?? this.values.get(name);
+        return !origin || (declaration ? this.sees(at, declaration) : origin.reach.has(this.ontologyAt(location))) ? location : undefined;
     }
 
     /** The ontology that says what is written here, in its model or in its axioms. */
@@ -1120,12 +1291,18 @@ export class Schema {
             mismatch(at, `${name} is an enumeration and no value. Name one of its literals, as in ${literals[0]}.`, change(at, literals.slice(0, 5)));
         }
         if (this.isDatatype(name)) mismatch(at, `${name} is a datatype and no value.`);
+        const type = this.ofEnumeration(name);
+        if (type) {
+            const literals = this.literalsOf(type)!;
+            if (literals.includes(name)) mismatch(at, `${name} is a value of ${type}, which specializes no class, so it is no individual.`);
+            fail(at, code, `${type} has no literal ${name.slice(type.length + 1)}. It has ${literals.map(l => l.slice(type.length + 1)).join(', ')}.`, { remedy: change(at, nearest(name, literals).length ? nearest(name, literals) : literals.slice(0, 5)) });
+        }
         const literals = this.literals(name);
         if (name === 'self') fail(at, code, 'Only in the context or the definition of a type does "self" stand for something. Write "context … { … }" around this.');
         if (/^(true|false)$/i.test(name)) fail(at, code, `Write "${name.toLowerCase()}" for the truth value.`, { remedy: change(at, [name.toLowerCase()], true) });
         if (isAbsent(name)) fail(at, code, `There is no "${name}". Before a path, "no" says that it has no value, and "some" that it has one.`, { remedy: restated(at, n => this.declares(n)) });
         fail(at, code, `Unknown entity ${name}.` + (literals.length ? ` For the literal, write ${literals.join(' or ')}.` : ''), { consequent: this.observer?.lost?.has(name),
-            remedy: together(change(at, literals), onPage(at, page => similar(at, name, () => [...others(), ...isType ? this.classNames(at) : this.names(at, page)])(new Map([[at.source, page]]))), remedy) });
+            remedy: literals.length ? together(change(at, literals), remedy) : together(onPage(at, page => similar(at, name, () => [...others(), ...isType ? this.classNames(at) : this.names(at, page)])(new Map([[at.source, page]]))), remedy) });
     }
 
     /** Tell an editor which attribute or end is named here. */
@@ -1149,8 +1326,9 @@ export class Schema {
 
     /** The value of `Powertrain.electric`, if its first name is an enumeration. */
     qualified(at: Location, type: string, name: string): string | undefined {
-        const literals = this.enumerations.get(type);
-        if (!literals) return undefined;
+        const literals = this.enumerations.get(type) ?? this.listed.get(type);
+        // Whatever a type has, such as `instances`, is no literal of it.
+        if (!literals || this.listed.has(type) && navigation.includes(name)) return undefined;
         const literal = this.literal(enumerationOf(type), name) ??
             fail(at, 'navigation-end-unresolved', `${type} has no literal ${name}. It has ${literals.join(', ')}.`, { remedy: this.literalNear(at, type, name) });
         this.referToValue(at, literal);
@@ -1160,7 +1338,17 @@ export class Schema {
     classifier(at: Location, name: string, code?: string, others?: () => Iterable<string>): ClassDeclaration {
         if (this.kinds.has(name)) {
             this.referToValue(at, name);
-            fail(at, code ?? 'expected-classifier', `${name} is ${this.enumerations.has(name) ? 'an enumeration' : 'a datatype'}. Only a class fits here.`);
+            fail(at, code ?? 'expected-classifier', `${name} is ${this.isDatatype(name) ? 'a datatype' : 'an enumeration'}. Only a class fits here.`);
+        }
+        return this.tested(at, name, code, others);
+    }
+
+    /** A type that something can be tested for, or that a variable goes through. An enumeration below a class is one as well. */
+    tested(at: Location, name: string, code?: string, others?: () => Iterable<string>): ClassDeclaration {
+        if (this.kinds.has(name) && !this.grouped.has(name)) return this.classifier(at, name, code, others);
+        if (this.grouped.has(name)) {
+            this.referToValue(at, name);
+            return this.grouped.get(name)!;
         }
         this.entity(at, name, { code, others, isType: true });
         return this.classes.get(name) ?? fail(at, code ?? 'expected-classifier', `${name} is not a classifier.`, { remedy: similar(at, name, () => this.classNames(at)) });
@@ -1171,10 +1359,10 @@ export class Schema {
             `${name} names a package or an imported ontology. Choose another variable name.`, { remedy });
     }
 
-    /** The kinds that the two sides of a relation take, if the name is that of one. */
-    sides(name: string): Kind[] {
+    /** The types that the two sides of a relation take, if the name is that of one. */
+    sides(name: string): string[] {
         const [slot] = [...this.orientations].filter(([r, slot]) => r.name && (this.vocabulary.key(r) === name || slot.owner + '.' + r.name === name)).map(([, slot]) => slot);
-        return slot ? [slot.inverse!.kind, slot.kind] : [];
+        return slot ? [slot.owner, slot.target] : [];
     }
 
     /** The type at the end that `self` stands for in the definition of a relation, whichever block or none holds it. */
@@ -1302,7 +1490,7 @@ export class Schema {
 
     private literalNear(at: Location, type: string, name: string): Remedy {
         return onPage(at, page => {
-            const literals = this.enumerations.get(type)!, near = nearest(name, literals);
+            const literals = this.enumerations.get(type) ?? this.listed.get(type)!, near = nearest(name, literals);
             return change(at, near.length || literals.length > 4 ? near : literals)(new Map([[at.source, page]]));
         });
     }

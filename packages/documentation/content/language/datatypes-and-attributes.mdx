@@ -160,6 +160,40 @@ enum Color specializes Shade { red, green, blue }
 enum Gray specializes Shade { light, dark }
 ```
 
+The literals and values are then instances of the class. An exam can receive a letter or a number of points:
+
+```tonto group=exams file=exams.tonto
+ontology exams
+
+abstractum Grade
+enum LetterGrade specializes Grade { A, B, C, F }
+datatype PointGrade specializes Grade { points: const number }
+
+kind Exam {
+    (exams) [*] -- gradedWith -- [0..1] (grade) Grade
+}
+```
+
+A [state](/language/axioms-and-states/) writes one where a `Grade` is expected. The name of the
+enumeration is only needed if another one below the class has a literal with the same name.
+
+```state group=exams file=monday.state
+state Monday of exams {
+    individual algebra: Exam { grade = A }
+    individual logic: Exam { grade = LetterGrade.B }
+    individual physics: Exam { grade = PointGrade { points = 8 } }
+}
+```
+
+```text group=exams evaluates=monday.state
+Exam.instances.grade[LetterGrade] = {LetterGrade.A, LetterGrade.B}
+physics.grade[PointGrade].points = 8
+```
+
+An axiom can go through `LetterGrade`, whose literals are always the same four. It cannot go through
+`Grade`, since there is a value of `PointGrade` for every number. Take the grades that
+exams have instead, as in `all g: Exam.instances.grade | …`.
+
 ## Attribute or quality?
 
 Use an attribute when a value simply describes an individual. Reify a

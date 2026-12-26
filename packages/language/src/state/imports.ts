@@ -7,7 +7,7 @@ import { kindOf } from './expressions.js';
 import { Vocabulary } from './link.js';
 import { parseInput, tokenize } from './parse.js';
 import { axiomPlace } from './selection.js';
-import { isName, navigation, type Auxiliary, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
+import { isName, navigation, type Auxiliary, type Datum, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
 
 /** What an editor holds in place of some files, by their URIs. */
 export type Unsaved = ReadonlyMap<string, string>;
@@ -211,9 +211,10 @@ class Terms {
     }
 
     private fact(fact: Fact): Fact {
-        if (fact.kind === 'membership') return { ...fact, entity: this.name(fact.entity), type: this.name(fact.type) };
+        if (fact.kind === 'claim') return { ...fact, value: this.ground(fact.value) as Datum, type: this.name(fact.type) };
+        if (fact.kind === 'membership') return { ...fact, entity: this.ground(fact.entity) as string, type: this.name(fact.type) };
         if (fact.kind === 'pair') return { ...fact, name: this.relation(fact.name), left: this.ground(fact.left), right: this.ground(fact.right) };
-        return { ...fact, entity: this.name(fact.entity), values: fact.values.map(v => this.ground(v)) };
+        return { ...fact, entity: this.ground(fact.entity) as string, values: fact.values.map(v => this.ground(v)) };
     }
 
     private ground(value: Ground): Ground {

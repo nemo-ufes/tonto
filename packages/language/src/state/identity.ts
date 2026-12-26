@@ -92,6 +92,8 @@ export class Identity {
     private exclusion(entity: string, candidate: string, known: string[]): string | undefined {
         const { classes, lineage, bases, groups } = this.schema;
         for (const t of lineage.get(candidate)!) {
+            const outside = this.schema.outside(t, entity);
+            if (outside) return outside;
             if (!this.schema.acceptsLevel(t, classes.has(entity))) return `${t} cannot classify ${entity} at this level`;
             const conflict = known.find(other => this.excluded(t, other));
             if (conflict) return `${t} is incompatible with ${conflict}`;

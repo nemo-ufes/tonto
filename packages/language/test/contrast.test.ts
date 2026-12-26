@@ -19,7 +19,11 @@ relator Purchase {
     isPaid: boolean
     @mediation (purchases) [*] -- [1] (buyer) Person
     @mediation (sales) [*] -- [1..*] (items) Product
-}`;
+}
+abstractum Grade
+enum LetterGrade specializes Grade { A, B, F }
+datatype PointGrade specializes Grade { points: const number }
+relation Person [*] -- gradedWith -- [0..1] (grade) Grade`;
 
 /** What an evaluation says of the invariant that the axioms end with. */
 async function trialOf(axioms: string, wanted = 'true') {
@@ -88,6 +92,13 @@ describe('the smallest change', () => {
         const { changes, tries } = await trialOf('context Person { invariant adult: age >= 18 }');
         expect(await changes.least({ allowed: state(`${person('ann')}\n${person('bob')}`) })).toBeDefined();
         expect(tries()).toBeLessThan(25);
+    });
+
+    test('puts a literal or a value in place of another where a class is expected', async () => {
+        const graded = (value: string) => person('ann', `grade = ${value}`);
+        expect(await least('context Person { invariant: LetterGrade.F not in grade }', { allowed: graded('LetterGrade.B') })).toBe('with ann.grade = LetterGrade.F instead of LetterGrade.B');
+        expect(await least('context Person { invariant: all g in grade[PointGrade] | g.points > 4 }', { allowed: graded('PointGrade { points = 5 }'), forbidden: graded('PointGrade { points = 4 }') }))
+            .toBe('with ann.grade = PointGrade { points = 4 } instead of PointGrade { points = 5 }');
     });
 });
 

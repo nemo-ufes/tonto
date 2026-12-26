@@ -143,7 +143,7 @@ export class Resolver {
         const value = this.type(expr, place, expected);
         if (typeof value === 'boolean') return undefined;
         const [item] = value.items;
-        if (value.constant && item !== undefined) return { op: 'value', kind: value.kind, text: item };
+        if (value.constant && item !== undefined) return value.kind === 'entity' ? entity(item) : { op: 'value', kind: value.kind, text: item };
         if (op === 'atom') return value.named ? entity(item) : value.path ? this.bound.get(value.path) : undefined;
         if (value.kind !== 'number' || !['+', '-', '*'].includes(op)) return undefined;
         const [left, right] = args.length === 1 ? [number(0), this.term(args[0], place)] : args.map(arg => this.term(arg, place));
@@ -153,7 +153,7 @@ export class Resolver {
     /** What each side of a comparison expects of a bare literal, which the other side tells. */
     private kinds([a, b]: Expression[], place: Place): [Kind | undefined, Kind | undefined] {
         const free = (expr: Expression) => names(expr).some(e => isFree(e, place.scope));
-        const last = free(a) && !free(b), { kind } = this.set(last ? b : a, place), expected = kind.startsWith('enum ') ? kind : undefined;
+        const last = free(a) && !free(b), expected = place.scope.expects(this.set(last ? b : a, place));
         return last ? [expected, undefined] : [undefined, expected];
     }
 
@@ -242,7 +242,7 @@ export class Resolver {
         const absent = others.map(field => { const value = this.fresh(field.name!, field.kind); return not(some(value, link(field, x, read(value)))); });
         const below = schema.datatypesBelow(name!).filter(type => type !== name).map(type => not({ op: 'instance', of: x, type }));
         return and({ op: 'instance', of: x, type: name!, composed: true }, ...absent, ...below, ...fields.map((field, i) => {
-            const value = this.fresh(field.name!, field.kind), given = this.member(read(value), args[i], place, field.kind), has = link(field, x, read(value));
+            const value = this.fresh(field.name!, field.kind), given = this.member(read(value), args[i], place, schema.expects(field.target)), has = link(field, x, read(value));
             return and(all(value, has, given), all(value, given, has));
         }));
     }

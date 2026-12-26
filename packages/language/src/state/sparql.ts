@@ -38,9 +38,6 @@ interface Outer { bound: ReadonlySet<Variable>; parts: readonly Part[] }
 
 const opposite: Record<Comparison, Comparison> = { '=': '!=', '!=': '=', '<': '>=', '>=': '<', '>': '<=', '<=': '>' };
 
-/** Whether two values are the same one only if a graph writes them the same way. */
-const isIdentified = (kind: Kind) => kind === 'entity' || kind === 'string' || kind.startsWith('enum ');
-
 /**
  * SPARQL for a graph that describes one state (gufo-mapping.md, 19.3). What
  * is defined does not come from the graph: the definition itself takes its
@@ -57,7 +54,7 @@ export class Sparql {
     private self?: Subject;
     /** How many tests with "EXISTS" are around what is being written. */
     private depth = 0;
-    /** The datatype of each variable for a value with attributes, which are what tells two of them apart. */
+    /** The type of each variable for a value with attributes, which are what tells two of them apart. It can be a class with such values among its instances. */
     private readonly structures = new Map<Variable, string>();
 
     constructor(private readonly theory: Theory, private readonly terms: GraphTerms) {
@@ -153,9 +150,30 @@ export class Sparql {
 
     // Patterns.
 
+    /** The datatypes with attributes whose values something of a type can be. */
+    private structured(type: string | undefined): string[] {
+        const { schema } = this;
+        if (type === undefined) return [];
+        return schema.kindOfType(type) === 'entity' ? [...schema.grouped.keys()].filter(t => schema.isStructured(t) && schema.lineageOf(t).has(type)) : schema.isStructured(type) ? schema.datatypesBelow(type) : [];
+    }
+
+    /** Whether two values are the same one only if a graph writes them the same way. */
+    private isIdentified(kind: Kind, type?: string): boolean {
+        return kind === 'entity' ? !this.structured(type).length : kind === 'string' || kind.startsWith('enum ');
+    }
+
+    /** The text of a value that is given with its attributes. */
+    private madeOf(term: Term): string | undefined {
+        const text = term.op === 'entity' && this.schema.isValue(term.name) ? term.name : term.op === 'value' && term.kind === 'data' ? term.text : undefined;
+        return text !== undefined && /^\S+ \{/.test(text) ? text : undefined;
+    }
+
     private piece(term: Term): string | Variable {
         switch (term.op) {
             case 'variable': return term.variable;
+            case 'entity': case 'value': if (this.madeOf(term) !== undefined) throw new Untranslatable(`it names the value ${this.madeOf(term)}, and a graph has a node of its own wherever something has it`);
+        }
+        switch (term.op) {
             case 'entity': return this.terms.entity(term.name);
             case 'value': return this.terms.value(term.kind, term.text);
             default: throw new Error(`No node for "${term.op}".`);
@@ -197,10 +215,11 @@ export class Sparql {
     private pattern(f: Formula, isBound: (v: Variable) => boolean): Part[] {
         const extra: Part[] = [];
         const node = (term: Term, kind: Kind, type?: string): string | Variable => {
-            if (kind === 'data' && type !== undefined && term.op === 'variable' && this.schema.isStructured(type) && !this.structures.has(term.variable)) this.structures.set(term.variable, type);
-            if (isIdentified(kind) || term.op === 'variable' && !isBound(term.variable)) return this.piece(term);
+            const isMade = this.structured(type).length > 0, isUnique = term.op === 'entity' && this.madeOf(term) === undefined;
+            if (isMade && term.op === 'variable' && !this.structures.has(term.variable)) this.structures.set(term.variable, type!);
+            if (this.isIdentified(kind, type) || isUnique || term.op === 'variable' && (!isBound(term.variable) || term.variable === this.self?.variable && kind === 'entity')) return this.piece(term);
             const other = this.fresh({ name: term.op === 'variable' ? term.variable.name : 'value', kind });
-            if (kind === 'data' && type !== undefined && this.schema.isStructured(type)) this.structures.set(other, type);
+            if (isMade) this.structures.set(other, type!);
             extra.push(this.filter(this.equal(read(other), term), [other, ...freeIn(term)]));
             return other;
         };
@@ -252,21 +271,42 @@ export class Sparql {
     }
 
     private equal(a: Term, b: Term): (string | Variable)[] {
-        const [x, y] = [this.piece(a), this.piece(b)], type = [a, b].map(t => t.op === 'variable' ? this.structures.get(t.variable) : undefined).find(t => t !== undefined);
-        const { schema } = this, below = type === undefined ? [] : schema.datatypesBelow(type), fields = schema.slots.filter(s => !s.relation && below.some(t => schema.lineageOf(t).has(s.owner)));
-        if (!fields.length) return [...this.comparable(a), ' = ', ...this.comparable(b)];
+        const { schema } = this, [first, second] = [a, b].map(t => this.madeOf(t));
+        if (first !== undefined && second !== undefined) return ['(', first === second ? '1 = 1' : '1 = 0', ')'];
+        if (first !== undefined || second !== undefined) return first !== undefined ? this.equalsValue(b, first) : this.equalsValue(a, second!);
+        const [x, y] = [this.piece(a), this.piece(b)], types = [a, b].map(t => t.op === 'variable' ? this.structures.get(t.variable) : undefined);
+        const type = types.find(t => t !== undefined), isClass = type !== undefined && schema.kindOfType(type) === 'entity';
+        // Something that has a name, or that no such value can be, is itself.
+        const below = isClass && (a.op !== 'variable' || b.op !== 'variable' || types.some(t => t === undefined)) ? [] : this.structured(type);
+        const fields = schema.slots.filter(s => !s.relation && below.some(t => schema.lineageOf(t).has(s.owner)));
+        if (!fields.length && !(isClass && below.length)) return [...this.comparable(a), ' = ', ...this.comparable(b)];
         // Two values of a datatype with the same attributes are one value, and a graph can have a node for each.
         const within = (from: string | Variable, to: string | Variable) => fields.flatMap(field => {
             const [v, w] = [this.fresh({ name: field.name!, kind: field.kind }), this.fresh({ name: field.name!, kind: field.kind })], path = this.terms.paths(field).join('|');
-            if (field.kind === 'data') for (const each of [v, w]) this.structures.set(each, field.target);
+            if (this.structured(field.target).length) for (const each of [v, w]) this.structures.set(each, field.target);
             return [' && NOT EXISTS { ', from, ` ${path} `, v, ' . FILTER(NOT EXISTS { ', to, ` ${path} `, w, ' . FILTER(', ...this.equal(read(v), read(w)), ') }) }'];
         });
         // A value of a more specific datatype is another value, also one with the same attributes.
         const typed = (from: string | Variable, to: string | Variable) => {
             const kind = this.fresh({ name: 'type', kind: 'entity' });
-            return below.length === 1 ? [] : [' && NOT EXISTS { ', from, ' rdf:type ', kind, ' . FILTER(NOT EXISTS { ', to, ' rdf:type ', kind, ' }) }'];
+            return below.length === 1 && !isClass ? [] : [' && NOT EXISTS { ', from, ' rdf:type ', kind, ' . FILTER(NOT EXISTS { ', to, ' rdf:type ', kind, ' }) }'];
         };
-        return ['(', x, ' = ', y, ' || ', ...[...typed(x, y), ...typed(y, x), ...within(x, y), ...within(y, x)].map((piece, i) => i || typeof piece !== 'string' ? piece : piece.slice(4)), ')'];
+        const datatype = this.fresh({ name: 'datatype', kind: 'entity' }), isOne = (of: string | Variable) => isClass ? [' && EXISTS { ', of, ' rdf:type/rdfs:subClassOf* ', datatype, ' . FILTER(', datatype, ` IN (${below.filter(t => !below.some(u => u !== t && schema.lineageOf(t).has(u))).map(t => this.terms.classifier(t)).join(', ')})) }`] : [];
+        return ['(', x, ' = ', y, ' || ', ...[...isOne(x), ...typed(x, y), ...typed(y, x), ...within(x, y), ...within(y, x)].map((piece, i) => i || typeof piece !== 'string' ? piece : piece.slice(4)), ')'];
+    }
+
+    /** Whether something is a value with these attributes and no others. */
+    private equalsValue(of: Term, value: string): (string | Variable)[] {
+        const { schema } = this, x = this.piece(of), type = value.slice(0, value.indexOf(' ')), lineage = schema.lineageOf(type), isOf = (t: string) => ['EXISTS { ', x, ` rdf:type/rdfs:subClassOf* ${this.terms.classifier(t)} }`];
+        const more = schema.datatypesBelow(type).filter(t => t !== type).flatMap(t => [' && NOT ', ...isOf(t)]);
+        const fields = schema.slots.filter(s => !s.relation && lineage.has(s.owner)).flatMap(field => {
+            const path = this.terms.paths(field).join('|'), given = [...field.data.get(value) ?? []].map(text => (field.kind === 'entity' ? { op: 'entity', name: text } : { op: 'value', kind: field.kind, text }) as Term);
+            const other = () => { const v = this.fresh({ name: field.name!, kind: field.kind }); if (this.structured(field.target).length) this.structures.set(v, field.target); return v; };
+            const any = other(), wrong = given.flatMap((g, i) => [...i ? [' || '] : [], ...this.equal(read(any), g)]);
+            return [' && NOT EXISTS { ', x, ` ${path} `, any, ...given.length ? [' . FILTER(!(', ...wrong, '))'] : [], ' }',
+                ...given.flatMap(g => { const v = other(); return [' && EXISTS { ', x, ` ${path} `, v, ' . FILTER(', ...this.equal(read(v), g), ') }']; })];
+        });
+        return ['(', ...isOf(type), ...more, ...fields, ')'];
     }
 
     /** A term as an operand. */
@@ -287,7 +327,13 @@ export class Sparql {
     private unfolded(f: Formula): Formula | undefined {
         const from = (rule: Rule, ...terms: Term[]) =>
             renewed(and(rule.domain, rule.condition), new Map(rule.variables.map((v, i) => [v, terms[i]])), like => this.fresh(like));
-        if (f.op === 'instance') return this.rules.has(f.type) ? from(this.rules.get(f.type)!, f.of) : undefined;
+        if (f.op === 'instance') {
+            const made = this.rules.has(f.type) ? undefined : this.madeOf(f.of);
+            return made !== undefined ? this.schema.lineageOf(made.slice(0, made.indexOf(' '))).has(f.type) ? and() : or() : this.rules.has(f.type) ? from(this.rules.get(f.type)!, f.of) : undefined;
+        }
+        // The attributes of a value are known without a graph that has it.
+        const made = f.op === 'link' && !f.slot.relation && !this.rules.has(f.slot) ? this.madeOf(f.left) : undefined;
+        if (f.op === 'link' && made !== undefined) return or(...[...f.slot.data.get(made) ?? []].map(text => compare('=', f.right, f.slot.kind === 'entity' ? { op: 'entity', name: text } : { op: 'value', kind: f.slot.kind, text })));
         if (f.op === 'link') return this.rules.has(f.slot) ? from(this.rules.get(f.slot)!, f.left, f.right) : undefined;
         if (f.op === 'classified' && f.candidates.length) {
             if (f.repeated) throw new Untranslatable('it repeats a step through types that are defined, and a property path follows only what a graph states');
@@ -326,8 +372,12 @@ export class Sparql {
                 continue;
             }
             // A value that an axiom puts together is looked for among the ones that something else gives.
-            const isComposed = (f: Formula) => f.op === 'instance' && !!f.composed;
-            const atom = take(f => ['instance', 'link', 'reach'].includes(f.op) && !isComposed(f)) ?? take(f => ['nature', 'classified', 'specializes'].includes(f.op)) ?? take(isComposed);
+            const isComposed = (f: Formula): f is Formula & { op: 'instance' } => f.op === 'instance' && !!f.composed;
+            // Its attributes say which value it is, and not that there is one.
+            const isPart = (f: Formula) => f.op === 'link' && !f.slot.relation && f.left.op === 'variable' && !isBound(f.left.variable) && pending.some(g => isComposed(g) && free(g).has((f.left as { variable: Variable }).variable));
+            // Nor does a type whose values cannot be listed, as long as something else can.
+            const isOpen = (f: Formula) => f.op === 'instance' && !f.composed && f.of.op === 'variable' && !isBound(f.of.variable) && !this.isKnown(f) && (this.schema.isStructured(f.type) || !!this.schema.valuesBelow(f.type).length);
+            const atom = take(f => ['instance', 'link', 'reach'].includes(f.op) && !isComposed(f) && !isPart(f) && !isOpen(f)) ?? take(f => ['nature', 'classified', 'specializes'].includes(f.op)) ?? take(isComposed);
             if (atom) {
                 if (this.isKnown(atom)) continue;
                 const plain = separated(atom, term => term.op === 'count' || term.op === 'arithmetic', () => this.fresh({ name: 'n', kind: 'number' }));
@@ -347,6 +397,7 @@ export class Sparql {
                     continue;
                 }
                 const { pieces, added } = this.operand(other, outer, taken);
+                if (this.madeOf(other) !== undefined) this.piece(other);
                 const type = other.op === 'variable' && this.structures.get(other.variable);
                 if (type) this.structures.set(variable, type);
                 taken.push(...added, { form: 'value', pieces: ['BIND(', ...pieces, ' AS ', variable, ')'], binds: [variable], needs: [...freeIn(other), ...added.flatMap(p => p.binds)] });
@@ -357,7 +408,11 @@ export class Sparql {
                 const [f] = pending.splice(choice, 1) as (Formula & { op: 'or' })[];
                 return f.args.flatMap(arg => this.group([arg, ...pending], outer, taken, here));
             }
-            break;
+            const listed = take(isOpen);
+            if (!listed) break;
+            const definition = this.unfolded(listed);
+            if (definition) pending.push(definition);
+            else taken.push(...this.pattern(listed, isBound));
         }
         const inner: Outer = { bound: new Set([...outer.bound, ...taken.flatMap(part => part.binds)]), parts: [...outer.parts, ...taken] };
         const filters: Part[] = [];
@@ -453,11 +508,13 @@ export class Sparql {
             return { pieces: ['(', ...a.pieces, ` ${term.operator} `, ...b.pieces, ')'], added: [...a.added, ...b.added] };
         }
         if (term.op === 'value' && term.kind === 'number' && term.text.startsWith('-')) return { pieces: [`(${this.terms.value('number', term.text)})`], added: [] };
+        // What compares with such a value does so by its attributes.
+        if (this.madeOf(term) !== undefined) return { pieces: [], added: [], term };
         if (term.op !== 'count') return { pieces: this.comparable(term), added: [], term };
         const { variable, body } = term, outside = [...free(body)].filter(v => v !== variable && v !== this.self?.variable);
         const self = this.self ? [this.self.variable] : [], context = this.grounding(outside, [...outer.parts, ...taken]);
         const inner: Outer = { bound: new Set(self), parts: [] }, bodies = this.group([body], inner, context);
-        if (!isIdentified(variable.kind)) for (const found of bodies) this.requireRepresentative(variable, found, body, context, inner);
+        if (!this.isIdentified(variable.kind, this.structures.get(variable))) for (const found of bodies) this.requireRepresentative(variable, found, body, context, inner);
         const [some, n] = [this.fresh({ name: 'found', kind: 'number' }), this.fresh({ name: 'n', kind: 'number' })];
         const binds = context.flatMap(part => part.binds).filter(v => v !== this.self?.variable);
         const written = (found: readonly Part[]) => this.lines(found).flatMap((line, i) => [...i ? [' '] : [], ...line]);

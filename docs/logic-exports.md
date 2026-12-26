@@ -108,6 +108,7 @@ exactly. A decimal or a division makes Soufflé calculate in binary floating
 point, where 0.1 + 0.2 is not 0.3, and `datalog-numbers-approximated` says so. An axiom that puts
 together a new value of a datatype, such as `Bill { due = … amount = … }`, is
 withheld if no fact gives that value, since a rule selects among the values that there are.
+Whatever depends on such an axiom is withheld too.
 
 The [Datalog study](datalog-semantics.md) derives these rules and says why a
 circular definition has to be resolved before they can be written.
@@ -158,6 +159,7 @@ window prints them.
 | An individual | `one sig Ana`. |
 | A type that is an instance of another | `one sig Mountain_type`, with the fields `types` and `specializes`. They are there only if the ontology has types of types or an axiom speaks of types. |
 | A datatype with attributes | A signature in `Data`. Two values with the same attributes are one. |
+| An enumeration or a datatype below a class | A subset of the class, as in `sig LetterGrade in Grade`, with `one sig LetterGrade_A` for each literal. A fact says that there are no others, and that two values of a datatype with the same attributes are one. |
 | A string, a date or a number | An atom such as `Number_18`. |
 
 A model of an ontology with an individual, a category or a role that no
@@ -244,7 +246,8 @@ or false replace the goal.
 | An individual | A constant, `ana`. Different names are different things. |
 | A type as a thing | A constant, `mountain_type`, with the predicates `instance_of` and `specializes`. |
 | A datatype with attributes | A predicate on the sort `value`. Two values with the same attributes are one. |
-| A string, a date, a literal of an enumeration | A constant, `text_Oslo`, of a sort with that name. Dates and times have an order, `earlier_date`. |
+| An enumeration or a datatype below a class | A predicate on things, as for a type. An axiom says that the instances of the enumeration are its literals, and another that two values of a datatype with the same attributes are one. |
+| A string, a date, a literal of any other enumeration | A constant, `text_Oslo`, of a sort with that name. Dates and times have an order, `earlier_date`. |
 
 Words begin in lower case in TPTP, where a capital marks a variable. A comment
 beside a declaration gives the original name if it differs.

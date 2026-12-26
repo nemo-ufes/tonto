@@ -142,7 +142,7 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
         // Linking the types of a state takes time, and what uses them stays unresolved here.
         const [state, axioms] = input.title ? [{ ...input, classifiers: [], supertypes: [] }, []] : [emptyInput(), [input]];
         const schema = new Schema(model, state, [...axioms, ...named], quiet, { tolerate: quiet });
-        const population = new Population(schema, [input, ...others].flatMap(d => d.facts));
+        const population = new Population(schema, schema.classified([input, ...others].flatMap(d => d.facts)));
         // The definition of a rigid type may read nothing that can change,
         // so do not propose what would be refused there.
         const analysis = new Analysis(schema);
@@ -295,7 +295,7 @@ class Evaluator implements Evaluated {
             }
             let value: Result;
             try {
-                value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self }, report, slot?.kind);
+                value = this.run(plan?.test ?? def.body, { helpers: def.helpers, self }, report, slot && this.schema.expects(slot.target));
             } catch (error) {
                 // The original condition is checked later, in the names of its author.
                 if (!plan || !this.observer?.tolerate || !(error instanceof StateError)) throw error;
@@ -353,7 +353,7 @@ class Evaluator implements Evaluated {
             const end = def.parameter === 'self' ? slot : slot.inverse!;
             if (def.end) this.checkEnd(def, end);
             // The values of a datatype cannot be tried one by one.
-            if (def.end && end.kind !== 'entity') {
+            if (def.end && (end.kind !== 'entity' || this.schema.unlisted(end.target))) {
                 for (const x of this.instances(end.owner)) for (const y of this.endValues(def, end, x).items) end.link(x, y);
                 return;
             }
@@ -420,7 +420,7 @@ class Evaluator implements Evaluated {
     }
 
     private endValues(def: Definition, end: Slot, owner?: string): Values {
-        return collection(def.at, this.run(def.end!, { self: this.self(end.owner, owner), helpers: def.helpers }, this.axiom, end.kind));
+        return collection(def.at, this.run(def.end!, { self: this.self(end.owner, owner), helpers: def.helpers }, this.axiom, this.schema.expects(end.target)));
     }
 
     private membership(type: string): (x: string) => boolean {
@@ -546,6 +546,7 @@ class Evaluator implements Evaluated {
                 instances: subject.named ? undefined : subject.alternatives, lack: subject.lack };
         }
         if (navigation.includes(name)) {
+            if (name === 'instances') this.requireListed(at, subject);
             const bases = subject.alternatives.map(r => r.bases ?? mismatch(at, `${name} requires classifiers.`));
             const lack = { reason: `${name} may be empty` };
             if (name === 'instances') {
@@ -628,19 +629,19 @@ class Evaluator implements Evaluated {
 
     private predicate(at: Location, name: string, args: Values[], others: () => Iterable<string>): boolean {
         if (args.length === 2 ? !this.schema.relates(name) : !this.schema.classes.has(name) && !this.schema.isDatatype(name)) this.unresolved(at, name, args);
-        const sides: Kind[] = args.length === 2 ? this.schema.sides(name) : [this.schema.isStructured(name) ? 'data' : 'entity'];
+        const sides = (args.length === 2 ? this.schema.sides(name) : this.schema.isStructured(name) ? [name] : []).map(type => this.schema.kindOfType(type));
         for (const [i, arg] of args.entries()) {
             if (arg.kind !== (sides[i] ?? 'entity')) mismatch(at, `${name} expects ${this.expected(sides[i])}${new Set(sides).size > 1 ? ` as its ${i ? 'second' : 'first'} argument` : ''}.`);
             if (!arg.single) fail(at, 'operand-may-be-multivalued', `${name} expects single arguments.`);
         }
         const [left, right] = args.map(a => [...a.items][0]);
-        if (args.length === 1 && this.schema.isStructured(name)) {
+        if (args.length === 1 && sides[0] === 'data') {
             this.schema.referToValue(at, name);
             this.checkArgument(at, name, args[0], name);
             return left !== undefined && this.schema.hasValue(name, left);
         }
         if (args.length === 1) {
-            this.schema.classifier(at, name, 'predicate-unresolved', others);
+            this.schema.tested(at, name, 'predicate-unresolved', others);
             const { candidate } = args[0];
             // Without a supertype, candidates of every level are tried.
             if (left && candidate && this.schema.lineage.get(candidate)!.size === 1 &&
@@ -658,6 +659,15 @@ class Evaluator implements Evaluated {
         this.checkArgument(at, name, args[1], slot.target);
         this.computeRelation(slot);
         return slot.read(left).has(right);
+    }
+
+    /** Whether a type lists its instances, as far as is known of it: one that is named, or any that a variable can stand for. */
+    private requireListed(at: Location, { named, items, alternatives }: Values): void {
+        const { lineage } = this.schema, types = named ? [...items] : [...items, ...alternatives.flatMap(({ bases = new Set() }) => [...bases].filter(t => ![...bases].some(other => other !== t && lineage.get(other)!.has(t))))];
+        for (const type of types) {
+            const unlisted = this.schema.unlisted(type);
+            if (unlisted) fail(at, 'binding-over-datatype', unlisted);
+        }
     }
 
     /** What takes arguments in logic and in other languages, and is none of the types and relations that do here. */
@@ -697,6 +707,16 @@ class Evaluator implements Evaluated {
             if (error instanceof StateError && !error.consequent) this.unknown.add(error.diagnostic);
             throw error;
         }
+        return this.entity(name, at);
+    }
+
+    /** A literal or a value of a datatype, whose name says already what kind of thing it is. */
+    private constant(at: Location, type: string, value: string): Values {
+        const kind = this.schema.kindOfType(type);
+        return { ...kind === 'entity' ? { ...this.entity(value, at), named: undefined } : values(kind, [value], this.alternatives(type), true), constant: true };
+    }
+
+    private entity(name: string, at: Location): Values {
         const current = this.population.types.get(name)!;
         const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
         // A query or an expectation that is read before any definition is evaluated can ask about members of a type that only a definition gives.
@@ -761,17 +781,17 @@ class Evaluator implements Evaluated {
                 return at ? `let ${name}@${at.source}-${at.line}-${at.column}` : `let ${name}#${this.identities.get(bindings.get(name)!)}`;
             },
             receiver: (type, at) => {
-                if (at && !this.schema.isStructured(type)) this.schema.classifier(at, type, 'predicate-unresolved');
+                if (at && !this.schema.isStructured(type)) this.schema.tested(at, type, 'predicate-unresolved');
                 return this.schema.receiverOf(type);
             },
             extension: (at, type) => {
                 const literals = this.schema.enumerations.get(type);
                 if (literals) this.schema.referToValue(at, type);
                 if (literals) return { ...values(this.schema.kindOfType(type), literals.map(l => `${type}.${l}`)), constant: true };
-                if (this.schema.isDatatype(type)) fail(at, 'binding-over-datatype',
-                    `${type} is a datatype, whose values cannot be listed. Name the values, as in "x: ages".`);
+                const unlisted = this.schema.unlisted(type) ?? (this.schema.isDatatype(type) ? `${type} is a datatype, whose values cannot be listed. Name the values, as in "x: ages".` : undefined);
+                if (unlisted) fail(at, 'binding-over-datatype', unlisted);
                 // What the variable goes through could also have been a path that is misspelled.
-                this.schema.classifier(at, type, undefined, () => [...local(false), ...self ? this.schema.memberNames(at, self.alternatives[0].types) : []]);
+                this.schema.tested(at, type, undefined, () => [...local(false), ...self ? this.schema.memberNames(at, self.alternatives[0].types) : []]);
                 return this.navigate(at, this.named(at, type), 'instances');
             },
             guaranteed: value => this.guaranteed(value),
@@ -789,7 +809,7 @@ class Evaluator implements Evaluated {
                 if (this.schema.kindOfType(type) !== 'entity') this.schema.referToValue(typeAt, type);
                 else if (!this.schema.namesClassifier(typeAt, type) && isPath) {
                     fail(typeAt, 'expected-classifier', `Only a type says what an argument can be, and ${type} stands for values. Test it in the body, as in "${name.text} in ${type}".`);
-                } else this.schema.classifier(typeAt, type);
+                } else this.schema.tested(typeAt, type);
                 return { ...this.participant(type, undefined, path), assumed: true };
             },
             define: auxiliary => {
@@ -803,10 +823,10 @@ class Evaluator implements Evaluated {
             literal: (at, type, name, typeAt) => {
                 const value = this.schema.qualified(at, type, name);
                 if (value !== undefined) this.schema.referToValue(typeAt, type);
-                return value === undefined ? undefined : { ...values(this.schema.kindOfType(type), [value], [], true), constant: true };
+                return value === undefined ? undefined : this.constant(at, type, value);
             },
             hides: (at, name, expected) => {
-                const value = this.schema.literal(expected, name);
+                const value = this.schema.literal(expected, name, at);
                 if (value && implicit(name)) this.notify('warning', at, 'member-hides-declaration',
                     `${name} is a member of ${self!.alternatives[0].types.values().next().value} here and not the literal ${value}. Write self.${name} for the member, or ${value}.`, together(insert(at, 'self.', `Write "self.${name}"`), change(at, [value])));
                 return implicit(name) ? value : undefined;
@@ -834,14 +854,15 @@ class Evaluator implements Evaluated {
                     if (!namespace) return { ...this.navigate(at, self, name), path: `self.${name}` };
                 }
                 if (namespace) fail(at, 'navigation-end-unresolved', `${name} names a package or an imported ontology, which has no value.`);
-                const literal = this.schema.literal(expected, name);
+                const literal = this.schema.literal(expected, name, at);
                 if (literal) this.schema.referToValue(at, literal);
-                if (literal) return { ...values(expected!, [literal], [], true), constant: true };
-                return this.named(at, name, () => [...expected?.startsWith('enum ') ? this.schema.enumerations.get(expected.slice(5))! : [], ...local(false), ...self ? ['self', ...this.schema.memberNames(at, self.alternatives[0].types)] : []],
+                if (literal) return this.constant(at, literal.slice(0, literal.lastIndexOf('.')), literal);
+                return this.named(at, name, () => [...this.schema.literalNames(expected), ...local(false), ...self ? ['self', ...this.schema.memberNames(at, self.alternatives[0].types)] : []],
                     self && this.schema.classesDeclaring(name).some(type => classesOf('self', present).includes(type)) ? insert(at, 'self.', `Write "self.${name}"`) : undefined);
             },
             kindOfType: name => this.schema.kindOfType(name),
-            sides: name => this.schema.sides(name),
+            expects: of => this.schema.expects(of),
+            sides: name => this.schema.sides(name).map(type => this.schema.expects(type)),
             datatype: (name, given) => this.schema.structure(name, given),
             navigate: (at, subject, name, closure) => this.navigate(at, subject, name, closure),
             checkLevel: (at, name, argument, types) => this.checkLevel(at, name, argument, types),
@@ -1459,7 +1480,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         for (const Check of [Checks, Partitions]) attempt(observer, () => { errors.push(...new Check(schema, analysis, notices.add).errors); });
         if (errors.length && !staticOnly) return { found: finish(errors), model, stopped: true, ...about };
         const history = 'history' in request ? new Timeline(schema, name, request.history) : undefined;
-        const facts = [...axioms, state].flatMap(d => d.facts);
+        const facts = schema.classified([...axioms, state].flatMap(d => d.facts));
         const last = 'position' in request ? request.position : 0;
         const work = !staticOnly && budget ? new EvaluationWork(budget) : undefined;
         let evaluator!: Evaluator, population!: Population;

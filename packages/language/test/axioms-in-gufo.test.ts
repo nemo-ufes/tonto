@@ -133,6 +133,16 @@ test('an axiom that lists every style makes them a partition', async () => {
     expect((await exported(styles, 'invariant listed: all s in {Road, Mountain} | s in Style.instances')).core).toContain('gufo:categorizes work:Bicycle');
 });
 
+test('a literal and a value have the types that the axioms give them beside their own', async () => {
+    const { core } = await exported('abstractum Grade { remark: const string [0..1] }\nsubkind PassingGrade specializes Grade\nenum LetterGrade specializes Grade { A, F }\ndatatype PointGrade specializes Grade { points: const number }',
+        'PassingGrade(LetterGrade.A)\nPassingGrade(PointGrade { points = 10 })\nLetterGrade.F.remark = "failed"\nindividual Incomplete: Grade');
+    // The ontology declares the literal, and the axioms add to what it says.
+    expect(core).toMatch(/work:LetterGrade\.A a owl:NamedIndividual, (work:LetterGrade, work:PassingGrade|work:PassingGrade, work:LetterGrade) ;/);
+    expect(core).toContain('[ a work:PointGrade ; work:PointGrade.points 10 ] a work:PassingGrade .');
+    expect(core).toContain('work:Grade.remark "failed"');
+    expect(core).toContain('work:Incomplete a owl:NamedIndividual, work:Grade ;');
+});
+
 test('individuals and permanent facts are facts of the ontology', async () => {
     const { core } = await exported(`enum Color { red, green }
 datatype Money { amount: const number currency: const string }

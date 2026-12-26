@@ -123,7 +123,7 @@ export class Mover {
     /** Whether a name by itself means something else, or could be taken to, as that of a literal. */
     private isDeclared(name: string): boolean {
         const { theory: { schema }, axiom: { at } } = this;
-        return this.lets.has(name) || schema.isNamespace(at, name) || schema.declared(at, name) !== undefined || [...schema.enumerations.values()].some(literals => literals.includes(name));
+        return this.lets.has(name) || schema.isNamespace(at, name) || schema.declared(at, name) !== undefined || schema.literals(name).length > 0;
     }
 
     private worded(from: number, to: number, changes: Change[]): string { return worded(this.page.text, from, to, changes); }

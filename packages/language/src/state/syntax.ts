@@ -204,6 +204,8 @@ export interface Datum {
 /** Its terms are an entity and a type, the ends of a pair, or an entity, its member and the values. */
 export type Fact = { at: Location; terms?: Location[] } & (
     | { kind: 'membership'; entity: string; type: string }
+    /** The same of a value, as in `PassingGrade(PointGrade { points = 9 })`. Only the ontology says which value that is. */
+    | { kind: 'claim'; value: Datum; type: string }
     | { kind: 'pair'; name: string; left: Ground; right: Ground }
     | { kind: 'slot'; entity: string; member: string; values: Ground[]; exact: boolean; sequence?: boolean }
 );

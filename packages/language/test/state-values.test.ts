@@ -156,18 +156,20 @@ describe('an end that takes its values from another one', () => {
     const check = async (ontology: string) => said(await evaluateState({ ontology, state: 'state S of lamps { individual l: Lamp }' }));
 
     // A prover has a sort for each form, and a state would have a set that nothing can be compared with.
-    test.each([
-        ['abstractum Shade\nenum Color specializes Shade { red }', 'Shade', 'Color', 'an instance of Shade is an individual and a value of Color is a literal'],
-        ['abstractum Shade\ndatatype Tint specializes Shade', 'Shade', 'Tint', 'an instance of Shade is an individual and a value of Tint is written as Tint "…"'],
-        ['datatype Quantity\ndatatype Weight specializes Quantity, number', 'Quantity', 'Weight', 'a value of Quantity is written as Quantity "…" and a value of Weight is a number']
-    ])('needs values that are written alike: %s', async (types, general, specific, reason) => {
-        expect(await check(model(types, general, specific))).toEqual([`unsupported-datatype: Every link of Lamp.own is one of Thing.all, but ${reason}. Give both ends the same type, or types whose values are written alike.`]);
+    test('needs values that are written alike', async () => {
+        for (const [types, general, reason] of [
+            ['datatype Quantity\ndatatype Weight specializes Quantity, number', 'Quantity', 'a value of Quantity is written as Quantity "…" and a value of Weight is a number'],
+            ['abstractum Quantity\ndatatype Weight specializes Quantity, number', 'Quantity', 'an instance of Quantity is an individual and a value of Weight is a number']
+        ]) {
+            expect(await check(model(types, general, 'Weight'))).toEqual([`unsupported-datatype: Every link of Lamp.own is one of Thing.all, but ${reason}. Give both ends the same type, or types whose values are written alike.`]);
+        }
     });
 
-    test('as a relation does that specializes another', async () => {
+    test('and has them where the types are below a class, as a relation has that specializes another', async () => {
+        expect(await check(model('abstractum Shade\nenum Color specializes Shade { red }', 'Shade', 'Color'))).toEqual([]);
+        expect(await check(model('abstractum Shade\ndatatype Tint specializes Shade', 'Shade', 'Tint'))).toEqual([]);
         expect(await check('ontology lamps\nabstractum Shade\nenum Color specializes Shade { red }\nkind Thing\nsubkind Lamp specializes Thing\n' +
-            'relation Thing [*] -- hasShade -- [*] Shade\nrelation Lamp [*] -- hasColor -- [*] Color specializes hasShade'))
-            .toEqual([expect.stringContaining('unsupported-datatype: Every link of hasColor is one of hasShade, but')]);
+            'relation Thing [*] -- hasShade -- [*] Shade\nrelation Lamp [*] -- hasColor -- [*] Color specializes hasShade')).toEqual([]);
     });
 
     test('and has them where the types only narrow a built-in datatype or one with attributes', async () => {

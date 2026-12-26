@@ -17,20 +17,24 @@ subkind Tandem specializes Bicycle { price: number }
 relation Person (rider) [0..1] -- rides -- [*] (bicycles) Bicycle
 relation Person (staff) [*] -- worksFor -- [*] (employers) Company`;
 
-let complete: (body: string, format?: 'axioms' | 'state') => StandaloneSymbol[];
-beforeAll(async () => {
-    const { shared } = createTontoServices(EmptyFileSystem), { workspace } = shared;
+type Completing = (body: string, format?: 'axioms' | 'state') => StandaloneSymbol[];
+
+/** What is proposed at `§` in axioms or in a state of an ontology. */
+async function completing(ontology: string, individuals = ''): Promise<Completing> {
+    const { shared } = createTontoServices(EmptyFileSystem), { workspace } = shared, [, name] = /^ontology (\w+)/.exec(ontology)!;
     await workspace.WorkspaceManager.initializeWorkspace([]);
-    const doc = workspace.LangiumDocumentFactory.fromString(ontology, URI.file(join(process.cwd(), 'fleet.tonto')));
+    const doc = workspace.LangiumDocumentFactory.fromString(ontology, URI.file(join(process.cwd(), `${name}.tonto`)));
     workspace.LangiumDocuments.addDocument(doc);
     await workspace.DocumentBuilder.build([doc], { validation: true });
     const ws = publicationWorkspace(shared);
-    complete = (body, format = 'axioms') => {
-        const individuals = 'individual Ana instanceOf Person\nindividual Red instanceOf Tandem\n';
-        const text = (format === 'state' ? 'state S of fleet {\n' : 'axioms a of fleet\n') + individuals + body;
+    return (body, format = 'axioms') => {
+        const text = (format === 'state' ? `state S of ${name} {\n` : `axioms a of ${name}\n`) + individuals + body;
         return standaloneSymbols(ws, { document: { source: `file:///example/a.${format}`, text: text.replace('§', '') }, offset: text.indexOf('§') });
     };
-});
+}
+
+let complete: Completing;
+beforeAll(async () => { complete = await completing(ontology, 'individual Ana instanceOf Person\nindividual Red instanceOf Tandem\n'); });
 const labels = (body: string, format?: 'axioms' | 'state') => complete(body, format).map(s => s.label);
 const classes = ['Person', 'Rider', 'Company', 'Bicycle', 'Tandem'];
 /** What is proposed before everything else. */
@@ -166,5 +170,50 @@ describe('what completion proposes', () => {
             expect(labels(body), body).toEqual(['married', 'home', 'born', 'favorite', 'bicycles', 'employers', 'types']);
         }
         expect(labels('invariant: some )\ncontext §')).toEqual(classes);
+    });
+});
+
+describe('literals and values below a class of abstract individuals', () => {
+    let complete: Completing;
+    beforeAll(async () => {
+        complete = await completing(`ontology school
+abstractum Grade { remark: const string [0..1] }
+enum LetterGrade specializes Grade { A, B }
+datatype PointGrade specializes Grade { points: const number }
+abstractum Level
+enum Stage specializes Level { early, late }
+enum Color { red }
+kind Exam {
+    color: Color
+    [*] -- gradedWith -- [0..1] (grade) Grade
+    [*] -- lettered -- [0..1] (letter subsets grade) LetterGrade specializes gradedWith
+}`);
+    });
+    const first = (body: string, format?: 'axioms' | 'state') => complete(body, format).filter((s, i, all) => s.rank === all[0].rank).map(s => s.label);
+    const all = (body: string, format?: 'axioms' | 'state') => complete(body, format).map(s => s.label);
+
+    test('come first where an instance of the class is expected', () => {
+        const graded = ['LetterGrade.A', 'LetterGrade.B', 'PointGrade'];
+        expect(first('individual e: Exam { grade = § }\n}', 'state')).toEqual(graded);
+        expect(first('individual e: Exam\ngradedWith(e, §)\n}', 'state')).toEqual(graded);
+        expect(first('context Exam { invariant: some grade and grade = § }')).toEqual(graded);
+        // A value of one datatype is no literal of an enumeration, though both are grades.
+        expect(first('context Exam { invariant: some letter and letter = § }')).toEqual(['LetterGrade.A', 'LetterGrade.B']);
+        expect(first('individual e: Exam { letter = § }\n}', 'state')).toEqual(['LetterGrade.A', 'LetterGrade.B']);
+    });
+
+    test('begin facts of their own, which other literals have not', () => {
+        expect(all('§')).toEqual(expect.arrayContaining(['LetterGrade.A', 'Stage.early']));
+        expect(all('§')).not.toContain('Color.red');
+        expect(all('LetterGrade.§')).toEqual(['A', 'B']);
+        expect(all('LetterGrade.A.§')).toEqual(['remark']);
+        expect(all('Color.§')).toEqual([]);
+    });
+
+    test('are gone through by their enumeration, and not by a class that has the values of a datatype too', () => {
+        expect(all('invariant: all g: §')).toEqual(expect.arrayContaining(['LetterGrade', 'Level', 'Exam']));
+        expect(all('invariant: all g: §')).not.toContain('Grade');
+        expect(all('context §')).toEqual(['Level', 'Exam']);
+        expect(all('context Exam { invariant: some grade[§] }')).toEqual(['Grade', 'Level', 'Exam', 'LetterGrade', 'PointGrade']);
     });
 });

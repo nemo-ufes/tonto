@@ -205,9 +205,16 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
         for (const link of state.links) {
             const orientation = relations.get(link?.relation) ?? fail(at, 'unknown-relation', `Unknown relation ${link?.relation}.`);
             const slot = orientation.forward;
-            // An individual or a type is given by its ID, and a value as an attribute has it.
-            const end = (side: Slot, given: unknown): string => side.kind !== 'entity' ? schema.value(at, `a link of ${link.relation}`, side, literal(at, given))
-                : typeof given === 'string' ? names.get(given) ?? given : fail(at, 'invalid-history', 'Invalid link.');
+            // An individual or a type is given by its ID, and a value or a literal as an attribute has it.
+            const end = (side: Slot, given: unknown): string => {
+                const isValue = side.kind !== 'entity' || record(given) && !!schema.unlisted(side.target);
+                if (isValue) return schema.value(at, `a link of ${link.relation}`, side, literal(at, given));
+                if (typeof given !== 'string') fail(at, 'invalid-history', 'Invalid link.');
+                if (names.has(given) || Object.hasOwn(state.individuals, given)) return names.get(given) ?? given;
+                const expected = schema.expects(side.target), several = schema.literals(given).filter(l => expected?.slice('enum '.length).split('|').includes(schema.ofEnumeration(l)!));
+                if (several.length > 1 && !schema.literal(expected, given)) fail(at, 'invalid-history', `${given} can be ${several.join(' or ')} in a link of ${link.relation}. Give the enumeration too.`);
+                return schema.literal(expected, given) ?? given;
+            };
             const [from, to] = [end(orientation.inverse!, link.source), end(orientation, link.target)];
             if (!['present', 'occurring', 'settled', 'timeless'].includes(link.status)) fail(at, 'invalid-history', 'Invalid link.');
             const [source, target] = orientation === slot ? [from, to] : [to, from];
@@ -215,7 +222,7 @@ export function readFrames(schema: Schema, ontology: string, history: Simulation
             // Only relations with a settlement rule keep it in the extension.
             if (link.status === 'occurring') continue;
             if (link.status === 'settled' && !ends.has(slot) &&
-                ([[source, slot.inverse!], [target, slot]] as const).some(([id, side]) => side.kind === 'entity' && !frame.present.has(id) && !schema.classes.has(id))) continue;
+                ([[source, slot.inverse!], [target, slot]] as const).some(([id, side]) => side.kind === 'entity' && !frame.present.has(id) && !schema.classes.has(id) && !schema.typeOf(id))) continue;
             frame.links.push({ slot, source, target });
         }
         return frame;

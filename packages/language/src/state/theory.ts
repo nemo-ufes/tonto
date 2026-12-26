@@ -215,7 +215,7 @@ export class TheoryBuilder {
             const def = slot.predicate;
             if (def.end) {
                 const end = def.parameter === 'self' ? slot : slot.inverse!, [owner, value] = end === slot ? [x, y] : [y, x];
-                const condition = this.resolver.member(read(value), def.end, this.within(end.owner, owner, def.helpers), end.kind);
+                const condition = this.resolver.member(read(value), def.end, this.within(end.owner, owner, def.helpers), this.schema.expects(end.target));
                 // The values of a datatype are those that the equation gives.
                 return void rule('definition', condition, and(this.is(owner, end.owner), end.kind === 'entity' ? this.is(value, end.target) : TRUE));
             }
@@ -238,7 +238,7 @@ export class TheoryBuilder {
     private defineAttribute(slot: Slot, def: Definition): void {
         const x = this.variable(slot.owner), v = this.resolver.fresh(slot.name!, slot.kind);
         this.rules.push({ kind: 'definition', head: slot, variables: [x, v], domain: this.is(x, slot.owner),
-            condition: this.resolver.member(read(v), def.body, this.within(slot.owner, x, def.helpers), slot.kind), at: def.at });
+            condition: this.resolver.member(read(v), def.body, this.within(slot.owner, x, def.helpers), this.schema.expects(slot.target)), at: def.at });
     }
 
     private axiom(to: Axiom[], code: string, name: string, at: Location, variables: Variable[], domain: Formula, condition: Formula, end?: string): void {
@@ -259,6 +259,11 @@ export class TheoryBuilder {
             if (!natures) continue;
             const x = this.variable(name);
             this.axiom(typing, 'nature', `${name} of ${[...natures].join(', ')}`, schema.placeOf(name), [x], this.is(x, name), this.natured(x, natures));
+        }
+        const others = [...schema.locations.keys()].filter(name => !schema.classes.has(name) && !schema.isValue(name));
+        for (const name of schema.grouped.keys()) {
+            const x = this.variable(name), literals = schema.literalsOf(name), is = (other: string) => compare('=', read(x), { op: 'entity', name: other });
+            this.axiom(typing, literals ? 'literals' : 'values', name, schema.placeOf(name), [x], this.is(x, name), literals ? or(...literals.map(is)) : and(...others.map(other => not(is(other)))));
         }
     }
 
@@ -321,13 +326,16 @@ export class TheoryBuilder {
                 this.axiom(checks, 'redefinition-violated', nameOf(schema, slot), at, [x, y], and(this.is(x, slot.owner), link(redefines, read(x), read(y))), link(slot, read(x), read(y)));
             }
             // A value of a datatype exists whether or not anything has it, so none is counted for unless it is in use.
-            const isCounted = schema.classes.has(slot.owner) || !!relation && schema.enumerations.has(slot.owner);
+            const isValue = schema.isDatatype(slot.owner), below = relation && !isValue ? schema.valuesBelow(slot.owner).filter(t => schema.grouped.has(t)) : [];
+            const isCounted = !isValue && (schema.classes.has(slot.owner) || !!relation);
             if (!isCounted && !relation) continue;
             const value = this.resolver.fresh(slot.name ?? slot.target.slice(slot.target.lastIndexOf('.') + 1).toLowerCase(), slot.kind), has = link(slot, read(x), read(value));
             const count: Term = { op: 'count', variable: value, body: has }, { upper } = bounds, lower = !isCounted && bounds.lower === 1 ? 0 : bounds.lower;
             const least = lower === 1 ? some(value, has) : lower ? compare('>=', count, number(lower)) : TRUE;
             const condition = and(least, upper === Infinity ? TRUE : upper ? compare('<=', count, number(upper)) : not(some(value, has))), other = this.variable(slot.target);
-            this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], isCounted ? this.is(x, slot.owner) : some(other, link(slot, read(x), read(other))), condition, slot.name ? undefined : slot.target);
+            const isUsed = some(other, link(slot, read(x), read(other))), counted = and(this.is(x, slot.owner), ...below.map(t => not(this.is(x, t))));
+            const domain = !isCounted ? isUsed : below.length ? or(counted, isUsed) : counted;
+            this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], domain, condition, slot.name ? undefined : slot.target);
         }
         const between = (code: string, name: string, startOf: (relation: Relation) => 'source' | 'target' | undefined) => {
             const slots = new Set([...schema.orientations].flatMap(([relation, slot]) => {

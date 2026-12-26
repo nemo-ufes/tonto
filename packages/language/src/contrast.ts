@@ -83,7 +83,8 @@ export class Changes {
     }
 
     private typesOf(draft: Draft, name: string): ReadonlySet<string> {
-        return new Set(draft.individuals.find(one => one.name === name)?.types.flatMap(type => [...this.schema.lineage.get(type) ?? []]) ?? []);
+        const { schema } = this, value = schema.typeOf(name);
+        return value ? schema.lineageOf(value) : new Set(draft.individuals.find(one => one.name === name)?.types.flatMap(type => [...schema.lineage.get(type) ?? []]) ?? []);
     }
 
     private slotOf(draft: Draft, { owner, name }: Fact): Slot | undefined {
@@ -122,10 +123,17 @@ export class Changes {
     /** Other values that something could have, those nearest to its own first. */
     private pool(draft: Draft, other: Draft | undefined, fact: Fact, { kind, target }: Slot): string[] {
         const isFree = (value: string) => !fact.values.includes(value), own = fact.values[0];
-        if (kind === 'entity') return draft.individuals.filter(one => isFree(one.name) && this.typesOf(draft, one.name).has(target)).map(one => one.name);
+        const { schema } = this, literals = (type: string) => schema.literalsOf(type)?.filter(isFree) ?? [], states = [draft, ...other ? [other] : []];
+        if (kind === 'entity') {
+            // A class can have literals and values among its instances, which exist without being declared.
+            const isOfTarget = (name: string) => isFree(name) && this.typesOf(draft, name).has(target), below = [...schema.grouped.keys()].filter(type => schema.lineageOf(type).has(target));
+            const values = states.flatMap(of => of.facts.flatMap(one => one.values)).filter(value => schema.isValue(value) && isOfTarget(value));
+            const all = [...new Set([...draft.individuals.map(one => one.name).filter(isOfTarget), ...below.flatMap(literals).slice(0, MOST), ...values])], isAlike = (value: string) => schema.typeOf(value) === schema.typeOf(own);
+            return [...all.filter(isAlike), ...all.filter(value => !isAlike(value))];
+        }
         if (kind === 'boolean') return ['true', 'false'].filter(isFree);
-        if (kind.startsWith('enum ')) return (this.schema.enumerations.get(kind.slice(5)) ?? []).map(literal => `${kind.slice(5)}.${literal}`).filter(isFree).slice(0, MOST);
-        const isAlike = (of: Draft) => (one: Fact) => this.slotOf(of, one)?.kind === kind, there = [draft, ...other ? [other] : []].flatMap(of => of.facts.filter(isAlike(of)));
+        if (kind.startsWith('enum ')) return literals(kind.slice(5)).slice(0, MOST);
+        const isAlike = (of: Draft) => (one: Fact) => this.slotOf(of, one)?.kind === kind, there = states.flatMap(of => of.facts.filter(isAlike(of)));
         if (kind !== 'number' && !isTemporal(kind)) {
             // Of a text or a structure nothing is known but whether it is the same.
             const same = there.filter(one => one.name === fact.name), rest = kind === 'string' ? there : [];

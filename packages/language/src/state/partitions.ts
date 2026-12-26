@@ -1,6 +1,6 @@
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import type { Analysis, Read } from './analysis.js';
-import { collection, evaluate, formula, kindOf, strict, values, type Kind, type Scope, type Values } from './expressions.js';
+import { collection, evaluate, formula, kindOf, strict, values, type Kind, type Receiver, type Scope, type Values } from './expressions.js';
 import type { Notify } from './notices.js';
 import { calculate, compareNumbers } from './numbers.js';
 import type { Schema, Slot } from './schema.js';
@@ -169,9 +169,9 @@ export class Partitions {
         return atoms(this.analysis.expanded(def).body);
     }
 
-    private choices({ kind, bounds }: Slot, constants: Set<string>): (readonly string[])[] {
+    private choices({ kind, bounds, target }: Slot, constants: Set<string>): (readonly string[])[] {
         if (bounds.lower > 1) return undecided();
-        const items = this.samples(kind, [...constants].filter(c => kindOf(c) === kind));
+        const items = kind === 'entity' ? this.schema.literalsOf(target) ?? undecided() : this.samples(kind, [...constants].filter(c => kindOf(c) === kind));
         const several = bounds.upper > 1 && items.length <= 8 ? items.flatMap((a, i) => items.slice(i + 1).map(b => [a, b])) : [];
         return [...items.map(item => [item]), ...several, ...bounds.lower ? [] : [[]]];
     }
@@ -208,20 +208,26 @@ export class Partitions {
     }
 
     private value(general: string, slot: Slot, witness: Witness): Values {
-        const { equation, kind, bounds, owner, name, label } = slot;
+        const { equation, kind, bounds, owner, name, label, target } = slot;
         if (equation) {
             const { body, scope } = this.reading(general, equation, witness);
-            const result = evaluate(body, scope, new Set(), strict, kind);
+            const result = evaluate(body, scope, new Set(), strict, this.schema.expects(target));
             return typeof result === 'boolean' ? values('boolean', [String(result)], [], true) : collection(equation.at, result);
         }
-        return { ...values(kind, witness.get(slot) ?? undecided(), [], bounds.upper === 1),
+        return { ...values(kind, witness.get(slot) ?? undecided(), this.alternatives(target), bounds.upper === 1),
             lack: bounds.lower ? undefined : { reason: `${owner}.${name} is ${label}` } };
+    }
+
+    /** A literal is an instance of the class above its enumeration. */
+    private alternatives(type: string): Receiver[] {
+        return this.schema.grouped.has(type) ? [this.schema.receiverOf(type)] : [];
     }
 
     /** Only what `own` accepts can be read here. */
     private scope(general: string, witness: Witness, bindings: ReadonlyMap<string, Values>): Scope {
         const { schema } = this;
         const constant = (kind: Kind, value: string) => ({ ...values(kind, [value], [], true), constant: true });
+        const literalOf = (type: string, value: string) => ({ ...constant(schema.kindOfType(type), value), alternatives: this.alternatives(type) });
         return {
             path: name => bindings.get(name)?.path ?? name,
             isBound: name => bindings.has(name),
@@ -235,23 +241,24 @@ export class Partitions {
             declared: undecided,
             atom: (_, name, expected) => {
                 const bound = bindings.get(name), literal = schema.literal(expected, name);
-                return bound ?? (literal ? constant(expected!, literal) : kindOf(name) === 'entity' ? undecided() : constant(kindOf(name), name));
+                return bound ?? (literal ? literalOf(literal.slice(0, literal.lastIndexOf('.')), literal) : kindOf(name) === 'entity' ? undecided() : constant(kindOf(name), name));
             },
             literal: (at, type, name) => {
                 const value = schema.qualified(at, type, name);
-                return value === undefined ? undefined : constant(schema.kindOfType(type), value);
+                return value === undefined ? undefined : literalOf(type, value);
             },
             navigate: (at, subject, name) => {
                 if (subject.path !== 'self') undecided();
                 return this.value(general, schema.member(at, subject.alternatives[0].types, name), witness);
             },
             extension: (_, type) => {
-                const literals = schema.enumerations.get(type) ?? undecided();
-                return { ...values(schema.kindOfType(type), literals.map(l => `${type}.${l}`)), constant: true };
+                const literals = schema.literalsOf(type) ?? undecided();
+                return { ...values(schema.kindOfType(type), literals, this.alternatives(type)), constant: true };
             },
             bind: (_, name, value) => 'items' in value ? this.scope(general, witness, new Map([...bindings, [name, value]])) : undecided(),
             kindOfType: name => schema.kindOfType(name),
-            sides: name => schema.sides(name),
+            expects: of => schema.expects(of),
+            sides: name => schema.sides(name).map(t => schema.expects(t)),
             datatype: undecided,
             predicate: undecided,
             checkLevel: undecided,

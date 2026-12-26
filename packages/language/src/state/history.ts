@@ -48,7 +48,8 @@ export class Timeline {
     private get current(): Frame { return this.frames[this.position]; }
 
     active(id: string, frame = this.current): boolean {
-        return frame.present.has(id) || (this.schema.classes.has(id) && this.schema.locations.get(id)!.source !== 'state');
+        // A literal and a value of a datatype are there whether or not anything has them.
+        return frame.present.has(id) || this.schema.typeOf(id) !== undefined || (this.schema.classes.has(id) && this.schema.locations.get(id)!.source !== 'state');
     }
 
     receiver(id: string, current: Set<string>): Receiver {
@@ -98,7 +99,7 @@ export class Timeline {
             }
         }
         // What a value consists of is the same at every position.
-        for (const slot of this.schema.slots) if (slot.relation || !this.schema.isDatatype(slot.owner)) slot.data.clear();
+        for (const slot of this.schema.slots) for (const owner of [...slot.data.keys()]) if (slot.relation || !this.schema.isDatatype(slot.owner) && !this.schema.isValue(owner)) slot.data.delete(owner);
         for (const [end, owners] of this.retained) {
             for (const [owner, values] of owners) for (const value of values) end.link(owner, value);
         }
@@ -111,6 +112,8 @@ export class Timeline {
             }
             if (f.kind === 'slot' && this.schema.classes.has(f.entity) &&
                 [...this.schema.slots, ...this.schema.refinements].some(s => !s.relation && s.constant && s.name === f.member)) return true;
+            // Nothing changes about something that is outside time.
+            if (f.kind === 'slot' && [...this.known.get(f.entity) ?? this.schema.lineage.get(this.schema.typeOf(f.entity) ?? '') ?? []].some(t => classifiesOnly(this.schema.classes.get(t)!, 'abstract-individuals'))) return this.active(f.entity);
             fail(f.at, 'missing-temporal-scope', 'A contingent ontology assertion needs a temporal scope.');
         });
         return [...scoped, ...this.current.facts];
@@ -262,7 +265,7 @@ export class Timeline {
         const before = this.previousPairs.get(slot);
         const prior = this.past[this.position - 1];
         if (before && prior) {
-            const eligible = (id: string, type: string) => !this.schema.classes.has(type) || this.current.immutable.has(id)
+            const eligible = (id: string, type: string) => !this.schema.classes.has(type) || this.schema.typeOf(id) !== undefined || this.current.immutable.has(id)
                 && this.frames[this.position - 1].immutable.has(id)
                 && prior.get(id)?.has(type) && population.has(id, type);
             for (const [from, to] of [[before, slot.data], [slot.data, before]]) {
@@ -288,10 +291,10 @@ export class Timeline {
         const prior = this.past[this.position - 1];
         if (prior) {
             for (const [entity, current] of population.types) {
-                const before = prior.get(entity)!;
+                const before = prior.get(entity);
                 // Presence is independent of membership. A declared type
                 // can exist without instantiating any higher-order type.
-                if (!this.active(entity) || !this.active(entity, this.frames[this.position - 1])) continue;
+                if (!before || !this.active(entity) || !this.active(entity, this.frames[this.position - 1])) continue;
                 for (const t of new Set([...before, ...current])) {
                     if (before.has(t) !== current.has(t) && isRigid(this.schema.classes.get(t)!.stereotype)) {
                         fail(at, 'rigid-classification-changed', `${entity} cannot ${current.has(t) ? 'gain' : 'lose'} the rigid classification ${t}.`);

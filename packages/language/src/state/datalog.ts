@@ -1,5 +1,5 @@
 import type { Kind } from './expressions.js';
-import { and, compare, hasCount, not, or, separated, some, walk, free, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { and, compare, hasCount, not, or, renewed, separated, some, walk, free, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Slot } from './schema.js';
 import { contentOf, Symbols, Untranslatable, type Omission, type Translation } from './symbols.js';
 import { kindsOf, sortedThings, type Axiom, type Rule, type Theory } from './theory.js';
@@ -262,10 +262,17 @@ class Datalog {
 
     /** The bodies of the rules that together hold where every one of some formulas does. */
     private bodies(formulas: readonly Formula[], literals: readonly Literal[]): Literal[][] {
-        const pending = formulas.map(f => this.separated(f)), taken = [...literals];
+        // A condition that is copied for each of some values has the same quantifiers in each copy, and here they end up in one body.
+        const distinct = (f: Formula) => renewed(f, new Map(), like => ({ ...like, id: -++this.counts }));
+        const pending = formulas.map(f => this.separated(distinct(f))), taken = [...literals];
         const isBound = (vs: Iterable<Variable>) => [...vs].every(v => taken.some(l => l.binds.includes(v)));
+        // The facts have the values that a state gives, and an axiom can put together others. So a value is tested here, after something else gives it.
+        const isMade = (f: Formula): f is Formula & { op: 'instance' } => f.op === 'instance' && !!f.composed && !isBound(free(f));
+        // Its attributes say which value it is, and not that there is one.
+        const isPart = (f: Formula) => f.op === 'link' && !f.slot.relation && f.left.op === 'variable' && pending.some(g => isMade(g) && free(g).has((f.left as { variable: Variable }).variable));
+        const isOpen = (f: Formula) => f.op === 'instance' && (this.schema.isStructured(f.type) || !!this.schema.valuesBelow(f.type).length) && !isBound(free(f)) || isMade(f) || isPart(f);
         for (;;) {
-            const at = pending.findIndex(isAtom);
+            const at = pending.findIndex(f => isAtom(f) && !isOpen(f));
             if (at >= 0) {
                 taken.push(this.atom(pending.splice(at, 1)[0]));
                 continue;
@@ -291,8 +298,13 @@ class Datalog {
                 const [f] = pending.splice(choice, 1) as (Formula & { op: 'or' })[];
                 return f.args.flatMap(arg => this.bodies([arg, ...pending], taken));
             }
-            break;
+            // What is about each value is about those that there are.
+            const listed = pending.some(isMade) ? -1 : pending.findIndex(isOpen);
+            if (listed < 0) break;
+            taken.push(this.atom(pending.splice(listed, 1)[0]));
         }
+        const made = pending.find(isMade);
+        if (made) throw new Untranslatable(`it puts together a value of ${made.type}, and a rule selects among the values that there are`);
         for (const f of pending) {
             if (f.op === 'compare') {
                 // Counts are whole numbers, also in a program with others.
@@ -344,9 +356,6 @@ class Datalog {
     }
 
     private rule({ head, variables, domain, condition }: Rule): string[] {
-        for (const part of walk(condition)) if (part.op === 'instance' && part.composed && part.of.op === 'variable' && variables.includes(part.of.variable)) {
-            throw new Untranslatable(`it puts together a value of ${part.type}, and a rule selects among the values that there are`);
-        }
         const bodies = this.bodies([domain, condition], []);
         for (const body of bodies) this.grounding(variables, body);
         return bodies.map(body => this.written([`${this.relation(head)}(`, ...listed(variables), ')'], body));
@@ -407,9 +416,10 @@ class Datalog {
             if (slot.relation && slot.inverse!.kind === 'data') data.add(subject);
         }
         // The attributes of a value of a datatype belong to it in every state.
-        for (const slot of this.schema.slots) if (!slot.relation && this.schema.isStructured(slot.owner)) for (const [value, items] of slot.data) {
+        for (const slot of this.schema.slots) if (!slot.relation) for (const [value, items] of slot.data) {
+            if (!this.schema.isStructured(slot.owner) && !this.schema.isValue(value)) continue;
             data.add(value);
-            for (const item of items) result.add(`${this.relation(slot)}(${this.constant('data', value)}, ${this.constant(slot.kind, item)}).`);
+            for (const item of items) result.add(`${this.supplied(slot)}(${this.constant('data', value)}, ${this.constant(slot.kind, item)}).`);
         }
         for (const value of data) for (const type of this.schema.lineageOf(value.slice(0, value.indexOf(' ')))) if (this.schema.isStructured(type)) result.add(`${this.relation(type)}(${this.constant('data', value)}).`);
         for (const [type, literals] of this.schema.enumerations) for (const literal of literals) result.add(`${this.relation(type)}(${this.quoted(`${type}.${literal}`)}).`);

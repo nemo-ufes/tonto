@@ -11,10 +11,8 @@ export type Claim =
 
 export type Pair = readonly [subject: string, value: string];
 
-const isMade = (slot: Slot, schema: Schema) => !slot.relation && schema.isStructured(slot.owner);
-
 /** The kind of what is at the first end of a relation, or of what has an attribute. */
-export const ownerKind = (slot: Slot, schema: Schema): Kind => slot.relation ? slot.inverse!.kind : isMade(slot, schema) ? 'data' : 'entity';
+export const ownerKind = (slot: Slot, schema: Schema): Kind => slot.relation ? slot.inverse!.kind : schema.kindOfType(slot.owner);
 
 /**
  * What a theory speaks of, for a language that has to be told what each
@@ -108,9 +106,9 @@ export class Contents {
         return found;
     }
 
-    /** Every value that has attributes, among those that the facts give. */
+    /** Every value that is written with the name of its datatype, among those that the facts give. The individuals among them are below a class. */
     values(): Set<string> {
-        const { schema } = this, found = new Set<string>();
+        const { schema } = this, found = new Set(this.individuals.filter(name => schema.isValue(name)));
         for (const slot of schema.slots) for (const [subject, values] of slot.data) {
             if (slot.kind === 'data') for (const value of values) found.add(value);
             if (this.ownerKind(slot) === 'data') found.add(subject);
@@ -123,9 +121,15 @@ export class Contents {
         return value.slice(0, value.indexOf(' '));
     }
 
+    /** What a file calls a value that is one of its things. */
+    valueLabel(name: string): string {
+        const type = this.datatypeOf(name);
+        return `${type}_${this.individuals.filter(x => this.schema.isValue(x) && this.datatypeOf(x) === type).indexOf(name) + 1}`;
+    }
+
     /** The datatypes whose values have attributes or no built-in datatype above them, each with its attributes. */
     structures(): Map<string, Slot[]> {
-        const { schema } = this, found = new Map<string, Slot[]>(), names = new Set([...schema.slots, ...schema.refinements].flatMap(s => [s.owner, s.target]).flatMap(t => schema.isStructured(t) ? [t, ...schema.lineageOf(t), ...schema.datatypesBelow(t)] : []));
+        const { schema } = this, found = new Map<string, Slot[]>(), names = new Set([...schema.slots, ...schema.refinements].flatMap(s => [s.owner, s.target]).flatMap(t => schema.isStructured(t) ? [t, ...schema.lineageOf(t), ...schema.datatypesBelow(t)] : []).concat([...schema.grouped.keys()]));
         for (const name of names) if (schema.isStructured(name)) found.set(name, schema.attributesOf(schema.lineageOf(name)));
         return found;
     }

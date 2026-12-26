@@ -380,7 +380,8 @@ Both endpoints must be classifiers or enumerations. An enumeration
 endpoint ranges over its declared literals. Tonto also allows a relation
 to end in a datatype, but a predicate such as `n > p.age` would then
 relate each person to infinitely many numbers. Report
-`relation-definition-over-datatype`. An equation says what the values
+`relation-definition-over-datatype`, also for an endpoint that has the
+values of a datatype among its instances (§5.4.3). An equation says what the values
 are, so use one for an attribute (§2.4) or for the end at the datatype
 (§2.6.1), as in `context Person { definition: addresses = homes.address }`.
 
@@ -1913,7 +1914,8 @@ For example, suppose a loan has a Boolean attribute `closed` and a
 `context Loan`, `status = closed` compares the status with the Boolean.
 Report `expression-type-mismatch` and offer `LoanStatus.closed`. A literal
 comes before a classifier or an individual, since neither could be
-a value of the enumeration.
+a value of the enumeration. Where an instance of a class is expected, an
+individual could be one, and comes before a literal below that class (§5.4.3).
 
 A namespace comes before a member because it has no value of its own.
 `core.Person` would otherwise change meaning with an end named `core`.
@@ -2425,7 +2427,8 @@ as `closure-not-repeatable`. If an operand follows after a space, as in
 - An enumeration may qualify a literal, as in `Powertrain.electric`.
   A bare literal such as `electric` needs an expected enumeration from
   the other operand of `=`, `!=` or `in`, or from the attribute being
-  defined. Use the qualified form to disambiguate.
+  defined. A class with enumerations below it is enough if only one of them
+  has the literal (§5.4.3). Use the qualified form to disambiguate.
 
 Temporal literals pair a type name with a quoted ISO 8601 value of
 that type. Recognize these words as literal prefixes only before a
@@ -2552,9 +2555,57 @@ ontology can still be evaluated as long as nothing writes one.
 Where the values of one declaration are among those of another, both need
 values that are written alike. An end that subsets another, a relation that
 specializes another and an attribute declared again are refused with
-`unsupported-datatype` if one side has individuals and the other literals,
-as with an `abstractum` and an enumeration that specializes it. See
+`unsupported-datatype` if one side has individuals and the other numbers,
+as with an `abstractum` and a datatype that specializes both it and `number`. See
 [REL-46](design-decisions/relational-language.md#rel-46-the-values-of-a-datatype-carry-its-name).
+
+#### 5.4.3 Values that are instances of a class
+
+An enumeration or a datatype can specialize a class of abstract
+individuals. Its literals or values are then instances of that class.
+
+```tonto
+abstractum Grade { remark: const string [0..1] }
+enum LetterGrade specializes Grade { A, B, C, F }
+enum PassFail specializes Grade { Passed, F }
+datatype PointGrade specializes Grade { points: const number }
+kind Exam {
+    [*] -- gradedWith -- [0..1] (grade) Grade
+    [*] -- lettered -- [0..1] (letter subsets grade) LetterGrade
+}
+```
+
+- The literals exist in every state. No fact introduces them, and the
+  enumeration has no other instance. `individual Merit: LetterGrade` gives
+  `expected-classifier`.
+- Write one with its enumeration, as in `grade = LetterGrade.A`. `grade = A`
+  is enough if one enumeration below `Grade` has the literal. `F` could be
+  that of either, so `grade = F` gives `unresolved-reference` with both. An individual
+  of the class with the same name comes first.
+- Write a value with its datatype, as in `grade = PointGrade { points = 8 }`.
+- The class may have individuals of its own, such as
+  `individual Incomplete: Grade`.
+- An enumeration and a datatype are tested for and selected like
+  subtypes, as in `LetterGrade(grade)` and `grade[PointGrade].points`. Two that share no
+  value exclude each other, so `letter[PassFail]` can have none and is an error.
+- An end typed by one of them can subset or redefine an end typed by the class.
+- A literal has the attributes and ends of the class. Facts give them, as in
+  `LetterGrade.A.remark = "excellent"`, also in a document of axioms, since
+  nothing about an abstract individual changes. The attributes of a value are part of it, so
+  write `PointGrade { points = 5 remark = "just" }`.
+- A literal or a value can be an instance of another subtype of the class too, such as
+  `subkind PassingGrade specializes Grade`. A fact says so, as in `PassingGrade(LetterGrade.A)` or
+  `PassingGrade(PointGrade { points = 9 })`, or an end typed by the subtype.
+- If a datatype is below a class, its instances cannot be listed. Reject
+  `Grade.instances`, `all g: Grade | …`, `context Grade` and a definition of
+  a subtype of `Grade` with `binding-over-datatype`, and offer the path to
+  those that something has, such as `Exam.instances.grade`. `LetterGrade.instances` stays available.
+- A datatype that also specializes a built-in one has the values of that
+  one, which are no individuals. With `datatype Weight specializes Quantity, number`, `3` is
+  written where a `Weight` is expected. Where a `Quantity` is expected, it gives
+  `expression-type-mismatch`.
+
+See [REL-62](design-decisions/relational-language.md#rel-62-literals-and-values-are-instances-of-the-class-above-them).
 
 ### 5.5 Core grammar
 
@@ -2744,7 +2795,7 @@ A binding gives a variable one of two domains.
 
 | Binding | Domain |
 |---|---|
-| `x: T` | `T.instances` for a classifier, or the declared literals of an enumeration. Reject built-in and user-defined datatypes with `binding-over-datatype` |
+| `x: T` | `T.instances` for a classifier, or the declared literals of an enumeration. Reject built-in and user-defined datatypes, and a classifier above one (§5.4.3), with `binding-over-datatype` |
 | `x: E` | The distinct values of the set expression `E`, which may be entities, classifiers or datatype values |
 
 Both bindings are available in every form.
@@ -5629,7 +5680,7 @@ sections apply until these questions are resolved.
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Intended anti-pattern situations | How should an author record that a situation reported by an anti-pattern check is intended (§2.10.1)? |
-| Datatypes | Settle rounding and precision in the separate datatype design. Say what a value is if its datatype has attributes and also specializes a built-in one. Say what the instances of a class of abstract individuals are when a datatype or an enumeration specializes it, and how a state writes them. Decide how to represent results with no finite decimal expansion in RDF. |
+| Datatypes | Settle rounding and precision in the separate datatype design. Say what a value is if its datatype has attributes and also specializes a built-in one. Decide how to represent results with no finite decimal expansion in RDF. |
 | Sequences | What expressions could determine order as well as membership for an `ordered` attribute? |
 | Temporal arithmetic | How should durations, calendar units and elapsed time interact with temporal values? |
 | Repeated roles | If a person leaves a role and later resumes it, does a `const` end reset or retain its earlier values? Keep it fixed within each [continuous spell](temporal-integration.md#multiplicity-and-a-deadline). |

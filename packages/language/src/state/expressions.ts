@@ -261,8 +261,10 @@ export interface Scope {
     outranks(at: Location, namespace: string): void;
     /** What the values of a datatype or an enumeration are, or the instances of a class. */
     kindOfType(name: string): Kind;
-    /** What a relation takes at each of its two ends. */
-    sides(name: string): Kind[];
+    /** What a literal without its enumeration can be where something of a type is written, or beside a value. */
+    expects(of: string | Values): Kind | undefined;
+    /** What a literal can be at each of the two ends of a relation. */
+    sides(name: string): (Kind | undefined)[];
     /** The attributes that a value of a datatype is given, or none for one written as a text. */
     datatype(name: Name, given?: Name[]): Structure;
     navigate(at: Location, subject: Values, name: string, closure?: '+' | '*'): Values;
@@ -594,14 +596,14 @@ export const suits = ({ kind, alternatives }: Values, slot: Slot): boolean =>
 
 /** The value of a datatype that `Address { city = E }` gives, or none if a mandatory attribute gets none. */
 function construct({ at, name, attributes, args }: Expression, scope: Scope, facts: Facts, report: Report): Values {
-    const { receiver, fields, requireAll, compose } = scope.datatype({ ...at, text: name! }, attributes);
-    if (!attributes) return { ...values('data', [compose(JSON.parse(args[0].name!) as string)], [receiver], true), constant: true };
+    const { receiver, fields, requireAll, compose } = scope.datatype({ ...at, text: name! }, attributes), kind = scope.kindOfType(name!);
+    if (!attributes) return { ...values(kind, [compose(JSON.parse(args[0].name!) as string)], [receiver], true), constant: true };
     const content = new Map<Slot, string[]>();
-    let lack: Lack | undefined;
+    let lack: Lack | undefined, isConstant = true;
     for (const [i, field] of fields.entries()) {
         const { at } = args[i], label = `${name}.${field.name}`;
         const read = (expr: Expression): Values => {
-            const result = evaluate(expr, scope, facts, report, field.kind);
+            const result = evaluate(expr, scope, facts, report, scope.expects(field.target));
             // A formula gives the value of a Boolean attribute.
             return typeof result === 'boolean' ? values('boolean', [String(result)], [], true) : result;
         };
@@ -611,6 +613,7 @@ function construct({ at, name, attributes, args }: Expression, scope: Scope, fac
         if (field.bounds.lower) requirePresent(at, label, value, report);
         if (field.bounds.lower) lack ??= value.lack;
         const isListed = args[i].op === 'set';
+        isConstant &&= isListed ? args[i].args.every(e => read(e).constant) : !!value.constant;
         if (field.ordered && !value.single && !isListed) {
             fail(at, 'ordered-attribute-definition', `${label} is ordered, and this expression gives a set. List its values in braces.`);
         }
@@ -620,7 +623,7 @@ function construct({ at, name, attributes, args }: Expression, scope: Scope, fac
     // While someone types, the next attribute is missing. The values already there have a scope.
     requireAll();
     const complete = fields.every(f => !f.bounds.lower || content.get(f)!.length);
-    return { ...values('data', complete ? [compose(content)] : [], [receiver], true), lack };
+    return { ...values(kind, complete ? [compose(content)] : [], [receiver], true), lack, constant: isConstant };
 }
 
 /** A name that no variable, `let` or member claims, which can therefore be a literal. */
@@ -636,14 +639,16 @@ export const names = (expr: Expression): Expression[] => expr.op === 'atom' ? ex
 /** Two operands of one type, of which either can say what a bare literal in the other means. */
 export function operands([a, b]: Expression[], scope: Scope, present: Facts, report: Report): [Result, Result] {
     const read = (expr: Expression, expected?: Kind) => evaluate(expr, scope, present, report, expected);
-    const kind = (result: Result) => typeof result !== 'boolean' && result.kind.startsWith('enum ') ? result.kind : undefined;
+    const kind = (result: Result) => typeof result !== 'boolean' ? scope.expects(result) : undefined;
     const last = names(a).some(e => isFree(e, scope)) && !names(b).some(e => isFree(e, scope));
     const first = last ? read(b) : read(a), expected = kind(first);
     const second = read(last ? a : b, expected);
     for (const [expr, type, own] of [[a, last ? expected : kind(second), last ? second : first],
         [b, last ? kind(second) : expected, last ? first : second]] as const) {
-        const hidden = type && names(expr).map(e => scope.hides(e.at, e.name!, type)).find(Boolean);
-        if (hidden && kind(own) !== type) mismatch(expr.at, `This is no ${type!.slice(5)}. For the literal, write ${hidden}.`);
+        const hidden = type && names(expr).map(e => scope.hides(e.at, e.name!, type)).find(Boolean), owner = hidden?.slice(0, hidden.lastIndexOf('.'));
+        // A member can also give a literal of another enumeration below the same class, or anything else that this class has.
+        const isOne = typeof own !== 'boolean' && owner && own.kind === scope.kindOfType(owner);
+        if (hidden && !isOne) mismatch(expr.at, `This is no ${owner}. For the literal, write ${hidden}.`);
     }
     return last ? [second, first] : [first, second];
 }

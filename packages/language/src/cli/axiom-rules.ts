@@ -104,7 +104,7 @@ export const AXIOM_CASES: ReadonlyArray<readonly [code: string, group: string, r
 
 ['auxiliary-arity-mismatch', VALUES, 'A "let" with parameters is used with one argument for each of them, and one without parameters is used without parentheses.',
  { ontology: products, axioms: 'axioms prices of shop\nlet cheaper(p: Product) = { q: Product | q.price < p.price }\ninvariant range: all p: Product | #cheaper(p, 5) < 10' }],
-['binding-over-datatype', VALUES, 'There are infinitely many numbers, so "n: number" gives a quantifier nothing to go through. Take the values from an expression, as in "all n: Product.instances.price".',
+['binding-over-datatype', VALUES, 'There are infinitely many numbers, so "n: number" gives a quantifier nothing to go through. Take the values from an expression, as in "all n: Product.instances.price". The same holds of a class of abstract individuals with a datatype below it, whose values are among its instances.',
  { ontology: products, axioms: 'axioms prices of shop\ninvariant positive: all n: number | n >= 0' }],
 ['closure-not-repeatable', VALUES, 'With "+" or "*" a step is repeated from wherever it leads, as in "parent+" for all the ancestors. This step leads to something that does not have the same step.',
  { ontology: products, axioms: 'axioms prices of shop\ncontext Order {\n    invariant filled: some products+\n}' }],
@@ -339,7 +339,7 @@ subkind YouthTeam specializes Team {
    history: { states: [state([])] } }],
 ['unsupported-value', HISTORIES, 'An attribute has a string, a number or a boolean in a history, an object with the attributes of its datatype, or a list of these. Leave an attribute without a value out.',
  { ontology: people, history: { states: [state([{ ...person('Ana', 'people::Person'), values: { age: null } }])] } }],
-['missing-temporal-scope', HISTORIES, 'The axioms hold at every position of a history, and this fact can change. Put it in the states in which it holds. A fact that never changes can stay in the axioms, such as what kind of thing an individual is.',
+['missing-temporal-scope', HISTORIES, 'The axioms hold at every position of a history, and this fact can change. Put it in the states in which it holds. A fact that never changes can stay in the axioms, such as what kind of thing an individual is, or an attribute of a literal.',
  { ontology: 'ontology people\nkind Person\nphase Adult specializes Person', axioms: 'axioms residents of people\nindividual Ana: Adult', history: { states: [state([person('Ana', 'people::Person')])] } }],
 ['const-changed', HISTORIES, 'The attribute or the end is "const", so it keeps its value for as long as the individual exists. Correct the history, or remove "const" if the value can change.',
  { ontology: 'ontology roads\nkind Car { chassisNumber: const string }', history: { states: ['WBA31', 'WBA13'].map(chassisNumber => state([{ ...person('herbie', 'roads::Car'), values: { chassisNumber } }])) } }],

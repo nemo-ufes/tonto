@@ -106,7 +106,7 @@ class Reasons {
             }
             return;
         }
-        for (const [i, arg] of args.entries()) this.value(arg, scope, present, false, sides[i].kind);
+        for (const [i, arg] of args.entries()) this.value(arg, scope, present, false, scope.expects(sides[i]));
     }
 
     /** What an expression stands for, unless it says so itself. */

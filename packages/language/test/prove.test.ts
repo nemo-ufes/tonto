@@ -125,6 +125,21 @@ rules.axioms:5:1  refuted  onePurchase
         expect(await runTool('tonto_prove', { paths: ['.'] }, host(root))).toMatchObject({ text: report, data: { ontologies: [{ ontology: 'shop' }] } });
     });
 
+    test('knows the literals and values that are instances of a class', async () => {
+        const root = folder({ 'school.tonto': `ontology school axioms rules
+abstractum Grade
+subkind PassingGrade specializes Grade
+enum LetterGrade specializes Grade { A, F }
+datatype PointGrade specializes Grade { points: const number }
+kind Exam { (exams) [*] -- gradedWith -- [0..1] (grade) Grade }`, 'rules.axioms': `axioms rules of school
+conjecture listed: #LetterGrade.instances = 2
+conjecture same: all g, h in Exam.instances.grade | PointGrade(g) and PointGrade(h) and g.points = h.points implies g = h
+context Exam { conjecture strict: all g in grade[PointGrade] | not PassingGrade(g) }` }), { out } = await tonto('prove', root);
+        for (const name of ['listed', 'same']) expect(out).toContain(`proved  ${name}\n`);
+        // A state writes the value, and says of it what the conjecture denies.
+        expect(out).toMatch(/refuted {2}Exam\.strict\n[^]*PassingGrade\(PointGrade \{ points = \d+ \}\)\n[^]*grade = PointGrade \{ points = \d+ \}/);
+    });
+
     test('reads an attribute that a more specific type declares again as the inherited one', async () => {
         expect(await verdicts({ 'sky.tonto': `ontology sky axioms rules
 datatype Name { text: const string }

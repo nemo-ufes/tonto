@@ -74,6 +74,12 @@ export class Situation {
         for (const { slot, left, right } of this.links) for (const [kind, element] of [[this.contents.ownerKind(slot), left], [slot.kind, right]] as const) if (kind !== 'entity') this.valueOf(kind, element);
     }
 
+    /** The datatype of a thing that is a value of one. A state writes it as a value and declares nothing. */
+    private isValue(element: string): boolean {
+        const { schema } = this.theory, name = this.named.get(element);
+        return name !== undefined ? schema.isValue(name) : this.typesOf(element).some(type => schema.grouped.has(type));
+    }
+
     /** The types that the situation has instances of, and the relations and attributes that it has values of. */
     get shown(): Set<string> {
         const { schema } = this.theory, members = membersOf(schema);
@@ -133,7 +139,7 @@ export class Situation {
             }));
             const isThere = (kind: Kind, element: string) => kind !== 'entity' || things.has(element);
             for (const [left, right] of this.holds(this.names.field(slot))) {
-                if (this.contents.ownerKind(slot) === 'data' && !slot.relation) continue;
+                if (!slot.relation && (this.contents.ownerKind(slot) === 'data' || this.isValue(left))) continue;
                 if (!said.has(`${left} ${right}`) && !isDeclared(slot, left, right) && isThere(this.contents.ownerKind(slot), left) && isThere(slot.kind, right)) found.push({ slot, left, right });
             }
         }
@@ -160,7 +166,8 @@ export class Situation {
         const type = all.find(t => all.every(other => schema.lineageOf(t).has(other)));
         if (!type || depth > 5) { this.obstacles.add('words'); return ''; }
         const parts = structures.get(type)!.flatMap(slot => {
-            const own = this.holds(this.names.field(slot)).filter(([x]) => x === element).map(([, value]) => slot.kind === 'data' ? this.datum(value, depth + 1) : this.valueOf(slot.kind, value));
+            const read = (value: string) => slot.kind === 'data' ? this.datum(value, depth + 1) : slot.kind === 'entity' ? this.named.get(value) ?? this.datum(value, depth + 1) : this.valueOf(slot.kind, value);
+            const own = this.holds(this.names.field(slot)).filter(([x]) => x === element).map(([, value]) => read(value));
             return own.length ? [`${slot.name} = ${slot.bounds.upper === 1 ? own[0] : `{${own.join(', ')}}`}`] : [];
         });
         return `${type} { ${parts.join(' ')} }`;
@@ -228,7 +235,8 @@ export class Situation {
 
     /** The state without some of its parts. Whatever is said of a thing goes with it. */
     write(header: string, last: string, without: ReadonlySet<Part> = new Set()): string {
-        const things = this.things.filter(t => !without.has(t)), names = new Map(this.named), counts = new Map<string, number>();
+        const things = this.things.filter(t => !without.has(t)), names = new Map(this.named), counts = new Map<string, number>(), values = new Set([...things.map(t => t.element), ...names.keys()].filter(e => this.isValue(e)));
+        for (const element of values) if (!names.has(element)) names.set(element, this.datum(element, 0));
         const { schema } = this.theory, taken = new Set([...schema.locations.keys(), ...schema.slots.flatMap(s => s.name ?? [])]);
         for (const { element, label, introduced } of things) if (!names.has(element)) {
             const word = label.slice(label.lastIndexOf('.') + 1), base = (introduced ? word[0].toUpperCase() : word[0].toLowerCase()) + word.slice(1) + (/\d$/.test(word) ? '_' : '');
@@ -242,7 +250,7 @@ export class Situation {
         for (const link of this.links) if (!without.has(link)) {
             const { slot, left, right } = link, [owner, value] = [say(this.contents.ownerKind(slot), left), say(slot.kind, right)];
             if (owner === undefined || value === undefined) continue;
-            const sides = [{ slot, of: left, value }, ...slot.inverse ? [{ slot: slot.inverse, of: right, value: owner }] : []].filter(side => side.slot.name && names.has(side.of));
+            const sides = [{ slot, of: left, value }, ...slot.inverse ? [{ slot: slot.inverse, of: right, value: owner }] : []].filter(side => side.slot.name && names.has(side.of) && !values.has(side.of));
             const side = sides.find(s => s.slot.bounds.upper === 1) ?? sides[0];
             if (!side) {
                 if (slot.relation?.name) claims.push(`${this.relationName(slot)}(${owner}, ${value})`);
@@ -262,6 +270,11 @@ export class Situation {
         };
         const lines = things.flatMap(({ element, types, further, introduced }) => {
             const name = names.get(element)!, known = this.named.has(element) ? this.contents.typesOf(name) : undefined, all = together(types, further);
+            if (values.has(element)) {
+                // Its datatype is written with it wherever it is.
+                const own = known ?? all.filter(t => schema.isDatatype(t));
+                return all.filter(t => !schema.isDatatype(t) && !own.some(k => schema.lineageOf(k).has(t))).map(t => `${t}(${name})`);
+            }
             if (known) return all.filter(t => !known.some(k => schema.lineage.get(k)!.has(t))).map(t => `${t}(${name})`);
             if (introduced) return [`${introduced.stereotype} ${name} (: ${all.join(', ')}) specializes ${together(introduced.above, introduced.further).join(', ')}`, ...written(element, `${name}.`)];
             const own = written(element);

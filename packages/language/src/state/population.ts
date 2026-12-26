@@ -1,3 +1,4 @@
+import { classifiesOnly } from '../utils/nature-reasoning.js';
 import { findCycle } from '../utils/relation-graph.js';
 import { canSpecializeByStereotype, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
 import { checkOrders, Identity } from './identity.js';
@@ -34,11 +35,18 @@ export class Population {
 
     constructor(readonly schema: Schema, facts: Fact[], readonly history?: Timeline) {
         this.identity = new Identity(schema, name => !history || history.active(name));
+        const given = (value: string, type: string) => {
+            if (!this.types.has(value)) this.types.set(value, new Set());
+            this.include(schema.locations.get(value)!, value, type);
+        };
+        schema.onValue = given;
         for (const [entity, at] of schema.locations) {
             this.types.set(entity, new Set());
             for (const t of this.identity.automatic.get(entity) ?? []) this.include(at, entity, t);
             const higher = schema.classes.get(entity)?.instanceOf?.ref;
             if (higher) this.classify(at, entity, schema.vocabulary.key(higher));
+            const type = schema.typeOf(entity);
+            if (type) given(entity, type);
         }
         for (const group of schema.groups) {
             if (!group.categorizer) continue;
@@ -81,6 +89,9 @@ export class Population {
         while (pending.length) {
             const settle = (f: typeof pending[number]): boolean => {
                 const [entity, member, ...terms] = f.terms ?? [];
+                if (entity?.written?.parts[1] && !schema.typeOf(f.entity) && !schema.ofEnumeration(f.entity)) {
+                    fail(entity, 'syntax-error', `A fact names one entity and one of its members, as in "${f.entity} = …".`);
+                }
                 schema.entity(entity ?? f.at, f.entity, { remedy: this.undeclared(entity ?? f.at, f.entity, () => schema.slots.flatMap(s => s.name === f.member ? [s.owner] : [])) });
                 // An asserted or required classification can resolve a
                 // member, but still has to pass its own definition check.
@@ -89,7 +100,9 @@ export class Population {
                 if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return false;
                 const slot = schema.member(member ?? f.at, types, f.member);
                 const values = f.values.map((v, i) => schema.value(terms[i] ?? f.at, `${f.entity}.${slot.name}`, slot, v));
-                if (history && (slot.relation || (f.at.source.startsWith('axioms') && !slot.constant))) {
+                // Nothing changes about something abstract.
+                const isKept = slot.constant || schema.classes.has(slot.owner) && classifiesOnly(schema.classes.get(slot.owner)!, 'abstract-individuals');
+                if (history && (slot.relation || (f.at.source.startsWith('axioms') && !isKept))) {
                     fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
                 }
                 if (slot.ordered && f.sequence) {
@@ -178,7 +191,7 @@ export class Population {
     private undeclared(at: Location, entity: string, types: () => readonly string[]): Remedy {
         return pages => {
             const [type, ...others] = new Set(types()), { classes, lineage, definitions } = this.schema;
-            const isKnown = type && !others.length && classes.has(type) && [...lineage.get(type)!].some(t => isUltimateSortal(classes.get(t)!.stereotype));
+            const isKnown = type && !others.length && classes.has(type) && !this.schema.grouped.has(type) && [...lineage.get(type)!].some(t => isUltimateSortal(classes.get(t)!.stereotype));
             return isKnown && !definitions.has(type) ? declared(at, entity, type)(pages) : [];
         };
     }
@@ -196,6 +209,8 @@ export class Population {
     }
 
     private include(at: Location, entity: string, type: string, endpoint?: string): void {
+        const outside = this.schema.outside(type, entity);
+        if (outside) fail(at, 'expected-classifier', `${entity} is no instance of ${type}: ${outside}.`);
         if (!endpoint) this.given.memberships.push({ at, entity, type, automatic: !!this.identity.automatic.get(entity)?.has(type) });
         for (const parent of this.schema.lineage.get(type)!) {
             if (!this.schema.acceptsLevel(parent, this.schema.classes.has(entity))) {
@@ -388,7 +403,7 @@ export class Population {
         const unnamed = new Set<Slot>();
         for (const slot of [...this.schema.slots, ...this.schema.refinements.filter(s => this.schema.restricts(s))]) {
             // There is always one more value of a datatype, so only those in use are counted for.
-            const owners = !this.schema.isDatatype(slot.owner) ? this.instances(slot.owner) : slot.relation ? slot.data.keys() : [];
+            const owners = !this.schema.isDatatype(slot.owner) ? this.instances(slot.owner).filter(e => !this.schema.isValue(e) || slot.relation && slot.data.has(e)) : slot.relation ? slot.data.keys() : [];
             for (const entity of owners) {
                 const set = slot.read(entity);
                 const at = this.placeOf(entity, slot);
