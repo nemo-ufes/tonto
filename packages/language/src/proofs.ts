@@ -76,6 +76,8 @@ export interface RedundantInvariant extends Place {
     isIdle?: boolean;
     /** Whether it has to stay if the other redundant ones go, which can all go together. */
     stays?: boolean;
+    /** Whether a check says so itself, without a prover. */
+    isReported?: true;
 }
 
 /** What a search for an example comes to: a state, what excludes one, or why it is undecided. */
@@ -213,7 +215,8 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         }),
         ...found.possible && { undecided: found.possible.undecided.map(({ claim }) => declared(claim)) },
         ...found.invariants && {
-            redundant: found.invariants.redundant.map(({ claim, uses, ...how }) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses), ...how })),
+            redundant: found.invariants.redundant.map(({ claim, uses, ...how }) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses), ...how,
+                ...theory.redundant?.some(at => at.source === claim.at.source && at.line === claim.at.line && at.column === claim.at.column) && { isReported: true as const } })),
             undecidedInvariants: found.invariants.undecided.map(claim => claim.name)
         },
         ...examples && { examples: found.examples.map(({ statement: { name, kind, at, owner }, satisfied, broken, change, missing }) => ({

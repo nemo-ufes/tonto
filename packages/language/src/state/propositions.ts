@@ -15,6 +15,8 @@ export type Answer = { readonly holds: (f: Formula) => boolean } | { readonly be
 /** Harder questions than anybody asks of one individual stay open. */
 const patience = 20000;
 
+const none: ReadonlySet<number> = new Set();
+
 const isNumeral = (t: Term): t is Term & { op: 'value' } => t.op === 'value' && t.kind === 'number' && Math.abs(Number(t.text)) < 1e9;
 const mirrored = { '=': '=', '!=': '!=', '<': '>', '<=': '>=', '>': '<', '>=': '<=' } as const;
 
@@ -106,7 +108,7 @@ export class Propositions {
         return known.get(limit)!;
     }
 
-    private comparison(f: Formula & { op: 'compare' }, statement: number): Literal {
+    private comparison(f: Formula & { op: 'compare' }, statement?: number): Literal {
         const [count, operator, other] = f.left.op === 'count' ? [f.left, f.operator, f.right] : [f.right, mirrored[f.operator], f.left];
         if (count.op !== 'count' || !isNumeral(other)) return f.operator === '!=' && [f.left, f.right].every(t => ['variable', 'entity', 'value'].includes(t.op)) ? -this.atom({ ...f, operator: '=' }) : this.atom(f);
         const n = Number(other.text), under = this.below(count, Math.ceil(n)), upTo = this.below(count, Math.floor(n) + 1);
@@ -119,14 +121,14 @@ export class Propositions {
     }
 
     /** A proposition that holds if and only if all of these do. */
-    private together(literals: readonly Literal[], statement: number): Literal {
+    private together(literals: readonly Literal[], statement?: number): Literal {
         const own = this.fresh();
         for (const l of literals) this.add([-own, l], statement);
         this.add([own, ...literals.map(l => -l)], statement);
         return own;
     }
 
-    private literal(f: Formula, statement: number): Literal {
+    private literal(f: Formula, statement?: number): Literal {
         switch (f.op) {
             case 'and': return f.args.length ? this.together(f.args.map(g => this.literal(g, statement)), statement) : this.truth;
             case 'or': return f.args.length ? -this.together(f.args.map(g => -this.literal(g, statement)), statement) : -this.truth;
@@ -152,7 +154,17 @@ export class Propositions {
     ask(f: Formula): Answer | undefined {
         const asked = this.numbers.get(keyOf(f));
         // Nothing says anything of it.
-        if (asked === undefined) return { holds: g => keyOf(g) === keyOf(f) };
+        return asked === undefined ? { holds: g => keyOf(g) === keyOf(f) } : this.search(asked);
+    }
+
+    /** The statements from which a formula follows, if it does and that was found in time. Some of them can be left out of account. */
+    follows(f: Formula, without = none): ReadonlySet<number> | undefined {
+        const answer = this.search(-this.literal(f), without);
+        return answer && 'because' in answer ? answer.because : undefined;
+    }
+
+    private search(asked: Literal, without = none): Answer | undefined {
+        const isOut = without.size ? (clause: Clause) => clause.statements.some(s => without.has(s)) : () => false;
         const values = new Int8Array(this.size + 1), trail: Literal[] = [], choices: { at: number; literal: Literal }[] = [];
         /** What requires the value of each proposition. A choice and what is asked have nothing that does. */
         const reasons: (Clause | undefined)[] = [];
@@ -170,7 +182,7 @@ export class Propositions {
                     seen.add(own);
                     const reason = reasons[own];
                     if (reason) open.push(reason);
-                    else if (own !== asked) chosen.add(-Math.sign(values[own]) * own);
+                    else if (own !== Math.abs(asked)) chosen.add(-Math.sign(values[own]) * own);
                 }
             }
             return { literals: [...chosen], statements: [...statements] };
@@ -184,14 +196,14 @@ export class Propositions {
                     if (value > 0) { isMet = true; break; }
                     if (!value) open = open ? Infinity : l;
                 }
-                if (isMet || open === Infinity) continue;
+                if (isMet || open === Infinity || isOut(clause)) continue;
                 if (!open) return clause;
                 set(open, clause);
             }
             return undefined;
         };
         set(asked);
-        for (const clause of this.clauses) if (clause.literals.length < 2) {
+        for (const clause of this.clauses) if (clause.literals.length < 2 && !isOut(clause)) {
             const [l] = clause.literals, value = l === undefined ? -1 : valueOf(l);
             if (value < 0) return { because: new Set(analyzed(clause).statements) };
             if (!value) set(l, clause);
@@ -221,12 +233,24 @@ export class Propositions {
 
     /** As few of some statements as exclude a formula. Those named first are given up first. */
     least(f: Formula, statements: readonly number[]): number[] {
+        return this.fewest(statements, others => {
+            const answer = others.ask(f);
+            return answer && 'because' in answer ? answer.because : undefined;
+        });
+    }
+
+    /** The same for those from which it follows. */
+    leastFor(f: Formula, statements: readonly number[]): number[] {
+        return this.fewest(statements, others => others.follows(f));
+    }
+
+    private fewest(statements: readonly number[], because: (others: Propositions) => ReadonlySet<number> | undefined): number[] {
         let needed = [...statements];
         for (const s of statements) if (needed.includes(s)) {
             const others = needed.filter(n => n !== s), fewer = new Propositions();
             for (const n of others) fewer.state(this.stated[n]);
-            const answer = fewer.ask(f);
-            if (answer && 'because' in answer) needed = others.filter((_, i) => answer.because.has(i));
+            const enough = because(fewer);
+            if (enough) needed = others.filter((_, i) => enough.has(i));
         }
         return needed;
     }

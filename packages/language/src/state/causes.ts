@@ -7,6 +7,10 @@ export interface Cause { at?: Location; label?: string; isDefinitionOf?: string;
 /** Tells the statement that two causes speak of. A statement can have several consequences, each written on its own. */
 export const statementOf = ({ label, at }: Cause): string => `${label} ${at?.source} ${at?.line}`;
 
+/** How a message at some place names causes. An axiom of the same document comes with its line. */
+export const labelsOf = (causes: readonly Cause[], at: Location): string[] => [...new Set(causes.flatMap(({ label, at: place, form }) =>
+    label ? [label + (form && place?.source === at.source && place.line !== at.line ? ` in line ${place.line}` : '')] : []))];
+
 export const ONE_SORTAL: Cause = { label: 'the rule that nothing has two ultimate sortals' };
 export const ONE_NATURE: Cause = { label: 'the rule that nothing has two natures' };
 

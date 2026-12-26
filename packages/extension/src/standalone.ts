@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { Hover, LanguageClient, Location, MarkupContent, Range } from 'vscode-languageclient/node';
 import { claimLines, formatStandalone, rootOf, selectionFor, standaloneOntology, withSelection } from 'tonto-language';
-import type { AxiomSelections, Repair, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateResult } from 'tonto-language';
+import type { AxiomSelections, Repair, SpareInvariantsRequest, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateResult } from 'tonto-language';
 
 const selector = [{ scheme: 'file', language: 'tonto-axioms' }, { scheme: 'file', language: 'tonto-state' }];
 const standalone = (doc: vscode.TextDocument) => vscode.languages.match(selector, doc) > 0;
@@ -104,9 +104,14 @@ async function selectAxioms(client: LanguageClient): Promise<void> {
     }
 }
 
+/** The code of an invariant that says nothing new. */
+const REDUNDANT = 'invariant-redundant';
+
 function diagnostic(message: string, code: string, line = 1, column = 1, severity = vscode.DiagnosticSeverity.Error, doc?: vscode.TextDocument) {
     const point = new vscode.Position(line - 1, column - 1);
-    const d = new vscode.Diagnostic(doc?.getWordRangeAtPosition(point) ?? new vscode.Range(point, point.translate(0, 1)), message, severity);
+    // What says nothing new is the whole statement, of which the first line stands for the rest.
+    const range = code === REDUNDANT && doc ? new vscode.Range(point, doc.lineAt(point).range.end) : doc?.getWordRangeAtPosition(point);
+    const d = new vscode.Diagnostic(range ?? new vscode.Range(point, point.translate(0, 1)), message, severity);
     d.code = code;
     d.source = 'tonto';
     return d;
@@ -123,6 +128,20 @@ export function editOf(...repairs: Repair[]): vscode.WorkspaceEdit {
         edit.replace(vscode.Uri.parse(source), new vscode.Range(start.line, start.character, end.line, end.character), newText);
     }
     return edit;
+}
+
+/**
+ * What can be done with an invariant that says nothing new, or with all of them. Whether that leaves
+ * an error, as in a state that expects a violation of one, depends on files that the check did not read.
+ */
+async function sparing(client: LanguageClient, uri: string, here: readonly Repairable[], all: readonly Repairable[]): Promise<vscode.CodeAction[]> {
+    if (!here.length) return [];
+    const { documents } = await allFiles(client), placeOf = ({ diagnostic: { range: { start } } }: Repairable) => ({ source: uri, line: start.line + 1, column: start.character + 1 });
+    const offered = await Promise.all([...here.map(one => [one]), ...all.length > 1 ? [all] : []].map(async some => {
+        const repairs = await client.sendRequest<Repair[]>('tonto/spareInvariants', { places: some.map(placeOf), documents } satisfies SpareInvariantsRequest);
+        return quickFixes({ diagnostic: some.length > 1 ? here[0].diagnostic : some[0].diagnostic, repairs });
+    }));
+    return offered.flat();
 }
 
 function quickFixes({ diagnostic, repairs, create }: Repairable): vscode.CodeAction[] {
@@ -349,8 +368,9 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
                 const wants = (kind: vscode.CodeActionKind) => !only || only.contains(kind);
                 const moves = wants(vscode.CodeActionKind.RefactorRewrite) && doc.languageId === 'tonto-axioms' ? movesOf(client, doc, range.start, token) : [];
                 if (!wants(vscode.CodeActionKind.QuickFix) && !(wants(FIX_ALL) && standalone(doc))) return moves;
-                const uri = doc.uri.toString(), found = await currentRepairs(uri, token);
-                return [...await moves, ...wants(vscode.CodeActionKind.QuickFix) ? found.filter(f => f.diagnostic.range.intersection(range)).flatMap(quickFixes) : [],
+                const uri = doc.uri.toString(), found = await currentRepairs(uri, token), isSpare = (f: Repairable) => f.diagnostic.code === REDUNDANT;
+                const here = wants(vscode.CodeActionKind.QuickFix) ? found.filter(f => f.diagnostic.range.intersection(range)) : [];
+                return [...await moves, ...here.filter(f => !isSpare(f)).flatMap(quickFixes), ...await sparing(client, uri, here.filter(isSpare), found.filter(isSpare)),
                     // The server answers for a model.
                     ...wants(FIX_ALL) && standalone(doc) ? fixAll(uri, found) : []];
             }

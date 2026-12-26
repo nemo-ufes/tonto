@@ -24,7 +24,7 @@ async function editor(text: string) {
         'other.tonto': 'ontology other axioms taken',
         'taken.axioms': '',
         'prices.axioms': '/// Prices in euros.\naxioms rates of shop',
-        'rules.axioms': 'invariant: true',
+        'rules.axioms': 'conjecture: true',
         'other.axioms': 'axioms a of other',
         'kind.axioms': '',
         'two words.axioms': ''

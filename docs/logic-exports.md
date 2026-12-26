@@ -495,7 +495,9 @@ several others. Written as a [conjecture](relational-extension.md#2102-conjectur
 each state still tests it, and `tonto prove` tells when it no longer follows. It then no
 longer gives the impression that it constrains something.
 
-**In the editor**, **Prove all** looks for them too. **Follows from other axioms: show why** above such an
+**In the editor**, **Prove all** looks for them too. Those that
+[follow for one individual without calculating](relational-extension.md#102-invariants-that-say-nothing-new) get their
+hint, `invariant-redundant`, as you type, without Vampire. **Follows from other axioms: show why** above such an
 invariant lists what it follows from. In **Problems** it is no warning but a hint, which the
 editor underlines with a few dots. Its quick fixes are **Turn into a conjecture, which is tested and constrains
 nothing** and **Remove the invariant**, for this one or for all that can go together. Neither is offered where it would cause
@@ -508,7 +510,8 @@ constraint such as `unique email` has no form as a conjecture and can only be re
 else is a `Style`. All invariants together have the time of one conjecture. If the axioms calculate, that may not be enough, and
 the answer says `Whether … follows from the others is undecided.` Such an invariant may or may not be needed.
 
-With `--json`, each ontology has `redundant`, with `uses` for each, `isIdle` if it says nothing and `stays` if it has to stay,
+With `--json`, each ontology has `redundant`, with `uses` for each, `isIdle` if it says nothing, `stays` if it has to stay
+and `isReported` if `tonto check` says so too,
 and `undecidedInvariants`.
 
 ### 5.3 What stays known after a change

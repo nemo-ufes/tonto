@@ -6,5 +6,5 @@ FourRunnerRelay iff #runners = 4
 
 context Relay {
     runnerCount = #runners
-    invariant fourLegs: #legs = 4
+    invariant severalRunners: #runners > 1
 }

@@ -471,8 +471,10 @@ points to the declaration that is missing, if one is.
 nothing, yet a reader takes it for a rule of its own, and whoever changes the others has it to
 change too. What does a tool say about it?
 
-**Decision.** Say so only on request, with the axioms and declarations that it follows from and that
-none of them is superfluous. An editor shows it as a hint. Offer first to turn the invariant into a
+**Decision.** Say so with the axioms and declarations that it follows from, none of which is
+superfluous. A check finds what follows for one individual without calculating, as it does for a
+[type without instances](#ver-15-a-type-that-the-axioms-leave-empty-is-a-warning), and gives the hint
+`invariant-redundant`. The rest takes a prover, and is said only on request. An editor shows it as a hint too, and nothing twice. Offer first to turn the invariant into a
 [conjecture](#ver-13-conjectures-are-written-beside-the-axioms), and then to remove it. If
 several are redundant, say which can go together.
 
@@ -487,4 +489,4 @@ follows from the other, so a list of what is redundant is not a list of what can
 **Consequence.** Redundancy depends on all the axioms together. Leaving a file out of the list
 in the ontology header can make an invariant necessary that was not.
 
-[Invariants that say nothing new](../logic-exports.md#52-invariants-that-say-nothing-new)
+[Invariants that say nothing new](../relational-extension.md#102-invariants-that-say-nothing-new) · [With a prover](../logic-exports.md#52-invariants-that-say-nothing-new)

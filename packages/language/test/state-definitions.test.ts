@@ -359,11 +359,11 @@ context SurgicalCase { ${constraint} }`);
     });
 
     test('one over a member of the same classifier', async () => {
-        for (const own of ['invariant: one staff', 'invariant x: one self.staff', 'invariant: one code']) {
+        for (const own of ['invariant: one staff', 'invariant x: one self.staff']) {
             expect(await surgery(own), own).toEqual(['hints one-restates-multiplicity']);
         }
         const { hints = [] } = await evaluateState({ ontology: model + 'kind Lamp { code: number notes: number [*] }\ncontext Lamp { invariant: one code invariant: one notes }', state: 'state Empty of work {}' });
-        expect(hints.map(h => h.message)).toEqual(['Lamp.code is already [1]. Remove this invariant.', 'Give Lamp.notes the multiplicity [1] instead of this invariant.']);
+        expect(hints.map(h => h.message)).toEqual(['Give Lamp.notes the multiplicity [1] instead of this invariant.']);
         for (const other of ['invariant: one staff.nicknames', 'invariant: one staff and one patient', 'invariant: one staff[Employee]']) {
             expect(await surgery(other), other).toEqual([]);
         }

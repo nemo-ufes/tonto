@@ -28,7 +28,7 @@ FourRunnerRelay(r) = false
 ```
 
 Every named event in a standalone state has completed. The invariant
-`fourLegs` holds. The count of distinct runners determines membership
+`severalRunners` holds. The count of distinct runners determines membership
 in `FourRunnerRelay`.
 
 ## The fourth runner

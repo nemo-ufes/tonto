@@ -68,7 +68,7 @@ describe('a four-leg relay', () => {
             return { ...frame, individuals, links: frame.links.filter(l => l.target !== 'l4') };
         });
         expect(await at(5, ['#Leg.instances'], { states })).toEqual(['3']);
-        const result = await evaluateHistory({ ontology, history: { states }, position: 7 });
+        const result = await evaluateHistory({ ontology: `${ontology}\ncontext Relay { invariant fourLegs: #legs = 4 }`, history: { states }, position: 7 });
         expect(result.diagnostics.map(d => d.code)).toEqual(['multiplicity-violated', 'invariant-violated']);
         expect(result.diagnostics.every(d => d.message.includes('position 6'))).toBe(true);
     });

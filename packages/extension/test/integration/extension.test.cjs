@@ -536,11 +536,18 @@ describe('the tonto extension in VS Code', () => {
         const [implied, examples] = await lenses(3);
         assert.deepEqual([implied.title, examples.title], ['$(info) Follows from other axioms: show why', '$(beaker) Show what it allows and forbids']);
         assert.equal(implied.tooltip, 'Follows from the invariant once (line 3).');
-        const hints = vscode.languages.getDiagnostics(rules).filter(d => d.message.startsWith('This follows'));
-        assert.deepEqual(hints.map(d => [d.range.start.line, d.severity]), [[2, vscode.DiagnosticSeverity.Hint], [3, vscode.DiagnosticSeverity.Hint]]);
+        const hints = () => vscode.languages.getDiagnostics(rules).filter(d => d.message.startsWith('This follows')).sort((a, b) => a.range.start.line - b.range.start.line);
+        await eventually(async () => hints().length === 2, 5000, 'both hints');
+        assert.deepEqual(hints().map(d => [d.range.start.line, d.severity]), [[2, vscode.DiagnosticSeverity.Hint], [3, vscode.DiagnosticSeverity.Hint]]);
         const actions = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', rules, new vscode.Range(3, 0, 3, 0), 'quickfix');
-        const [turn, remove] = ['Turn into a conjecture, which is tested and constrains nothing', 'Remove the invariant'].map(title => actions.find(a => a.title === title));
-        assert.ok(turn && remove, actions.map(a => a.title).join());
+        // The check while typing finds the later one by itself, and nothing is offered twice for it.
+        assert.deepEqual(vscode.languages.getDiagnostics(rules).filter(d => d.code === 'invariant-redundant').map(d => d.range.start.line), [3]);
+        const [turn, remove] = ['Turn into a conjecture, which is tested and constrains nothing', 'Remove the invariant'].map(title => {
+            const [action, ...others] = actions.filter(a => a.title === title);
+            assert.ok(action && !others.length, actions.map(a => a.title).join());
+            return action;
+        });
+        assert.ok(remove.edit);
         await vscode.workspace.applyEdit(turn.edit);
         assert.equal(document.lineAt(3).text, 'conjecture twice: #Person.instances < 3');
         // What follows from the other is known already. What this one follows from is gone.
@@ -548,6 +555,30 @@ describe('the tonto extension in VS Code', () => {
         assert.deepEqual((await lenses(2)).map(l => l.title), ['$(beaker) Show what it allows and forbids']);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(rules.fsPath);
+    });
+
+    it('marks an invariant that a declaration makes superfluous, without a prover', async () => {
+        const bands = path.join(workspace, 'bands.tonto'), rules = vscode.Uri.file(path.join(workspace, 'sizes.axioms')), state = path.join(workspace, 'Solo.state');
+        writeFileSync(bands, 'ontology bands axioms sizes\n\nkind Person\ncollective Quartet {\n    @membership [0..*] <>-- [4] (members) Person\n}\n');
+        writeFileSync(rules.fsPath, 'axioms sizes of bands\n\ncontext Quartet {\n    invariant some2: #members >= 2\n    invariant some3: #members >= 3\n    invariant few: #Quartet.instances < 9\n}\n');
+        writeFileSync(state, 'state Solo of bands {\n    individual q instanceOf Quartet\n    expect violation of some2\n}\n');
+        await vscode.workspace.openTextDocument(vscode.Uri.file(bands));
+        const { document } = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
+        const hints = () => vscode.languages.getDiagnostics(rules).filter(d => d.code === 'invariant-redundant');
+        await eventually(async () => hints().length === 2, 15000, 'the hints');
+        assert.equal(hints()[0].message, 'This follows from the multiplicity [4] of Quartet.members. Write it as a conjecture, which constrains nothing, or remove it.');
+        assert.deepEqual(hints().map(d => [d.severity, d.range.start.line, d.range.end.character]), [[vscode.DiagnosticSeverity.Hint, 3, 34], [vscode.DiagnosticSeverity.Hint, 4, 34]]);
+        const offered = async line => (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', rules, new vscode.Range(line, 20, line, 20), 'quickfix')).filter(a => /conjecture|Remove/.test(a.title));
+        const turn = 'Turn into a conjecture, which is tested and constrains nothing', both = 'Turn 2 redundant invariants into conjectures';
+        // The state names the first one, which therefore cannot be removed.
+        assert.deepEqual((await offered(3)).map(a => a.title), [turn, both]);
+        const actions = await offered(4);
+        assert.deepEqual(actions.map(a => a.title), [turn, 'Remove the invariant', both]);
+        await vscode.workspace.applyEdit(actions[1].edit);
+        assert.equal(document.lineAt(4).text, '    invariant few: #Quartet.instances < 9');
+        await eventually(async () => hints().length === 1, 5000, 'one hint less');
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        for (const file of [state, rules.fsPath, bands]) rmSync(file);
     });
 
     it('moves an axiom between a context and the level of the document', async () => {

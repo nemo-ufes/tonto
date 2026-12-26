@@ -549,11 +549,11 @@ Assume four different people run one leg each.
 |---|---|
 | Mary dies after her birth B | `wasBornIn(Mary, B)` remains true. B counts one person. `Person(Mary)` is false. |
 | The dependee dies before the dependent is born | Earlier qualification suffices for historical dependence. The link survives the dependent's death too. |
-| First leg complete, relay r still occurring | The leg has a runner. Its whole is pending. No `ranIn(p, r)` pair or navigable whole yet. `FourRunnerRelay(r)` is false and `fourLegs` has no receiver. |
+| First leg complete, relay r still occurring | The leg has a runner. Its whole is pending. No `ranIn(p, r)` pair or navigable whole yet. `FourRunnerRelay(r)` is false and the invariant `severalRunners` has no receiver. |
 | Completed leg with no whole or pending attribution in a complete history | Report the missing whole even if another relay is running. |
 | Completed leg whose relay is computed, with a relay still occurring | The check is pending. Once no relay is occurring, report a missing whole. |
-| Query the same instant after the relay finishes | Both `Relay(r)` and `FourRunnerRelay(r)` remain false there. The `fourLegs` invariant has no receiver there. |
-| Relay completes with four legs | All four whole links settle. `fourLegs` holds. `FourRunnerRelay(r)` is true and `runnerCount` starts at four. With only three legs, report the invariant and bound violations at completion. |
+| Query the same instant after the relay finishes | Both `Relay(r)` and `FourRunnerRelay(r)` remain false there. The `severalRunners` invariant has no receiver there. |
+| Relay completes with four legs | All four whole links settle. `severalRunners` holds. `FourRunnerRelay(r)` is true and `runnerCount` starts at four. With only three legs, report the bound violation at completion. |
 | First runner dies after running, before or after the relay finishes | From completion onward the relay retains all four runners and the count stays four. After death the runner is outside `Person.instances`. |
 | First instant of the theorem example | Theorem exists and classifies T. A later introduction of the curriculum classifier affects neither fact. |
 | T is presented at a second conference that now completes | T can gain the second conference. Adding or removing T at the already completed first conference violates the default. |

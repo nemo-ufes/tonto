@@ -7,6 +7,7 @@ import { publicationWorkspace } from '../publication/workspace.js';
 import { checkStandaloneDocuments } from '../standalone-check.js';
 import type { AxiomDocument } from '../state/evaluate.js';
 import { pageOf } from '../state/parse.js';
+import { asConjecture, spared } from '../state/redundancy.js';
 import { repair, statementAt } from '../state/repairs.js';
 import { readSelections } from '../state/selection.js';
 import type { Repair } from '../state/syntax.js';
@@ -33,11 +34,10 @@ export async function spareInvariants(shared: LangiumSharedServices, { places, d
         return node ? [{ page, node }] : [];
     });
     if (!found.length || found.length < places.length) return [];
-    const invariants = found.filter(({ node }) => ast.isInvariant(node)), isOne = places.length === 1, all = (count: number) => `${count} redundant invariants`;
-    const offered = [
-        ...invariants.length > (isOne ? 0 : 1) ? [repair(isOne ? 'Turn into a conjecture, which is tested and constrains nothing' : `Turn ${all(invariants.length)} into conjectures`,
-            invariants.map(({ page, node: { $cstNode } }) => page.edit($cstNode!.offset, $cstNode!.offset + 'invariant'.length, 'conjecture')))] : [],
-        repair(isOne ? `Remove the ${invariants.length ? 'invariant' : 'constraint'}` : `Remove ${all(found.length)}`, found.map(({ page, node }) => page.without(node)))
+    const invariants = found.filter(({ node }) => ast.isInvariant(node)), all = (count: number) => `${count} redundant invariants`;
+    const offered = found.length === 1 ? spared(found[0].page, found[0].node) : [
+        ...invariants.length > 1 ? [repair(`Turn ${all(invariants.length)} into conjectures`, invariants.flatMap(({ page, node }) => ast.isInvariant(node) ? [asConjecture(page, node)] : []))] : [],
+        repair(`Remove ${all(found.length)}`, found.map(({ page, node }) => page.without(node)))
     ];
     const names = invariants.flatMap(({ node }) => ast.isInvariant(node) && node.name ? [node.name] : []);
     const sources = [...pages.keys(), ...documents.filter(({ source, text }) => source.endsWith('.state') && names.some(name => text.includes(name))).map(d => d.source)];

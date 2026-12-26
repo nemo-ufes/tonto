@@ -275,7 +275,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             const d = add(new vscode.Location(uriOf(excluded.file), positionOf(excluded)), all, `No state can have ${had([excluded])}.${along}`, false);
             if (excluded.kind === 'type') d.code = EMPTY;
         }
-        for (const invariant of redundant.values()) {
+        for (const invariant of redundant.values()) if (!invariant.isReported) {
             add(new vscode.Location(uriOf(invariant.file), positionOf(invariant)), written(invariant.uses), explainedInvariant(invariant, baseName).replace(/^Follows/, 'This follows'), true, vscode.DiagnosticSeverity.Hint);
         }
         problems.clear();
@@ -348,7 +348,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const all = answers.get(document.uri.toString())?.ontology.redundant ?? [], here = all.filter(isHere);
         if (!here.length) return [];
         const going = all.filter(one => !one.stays), { documents } = await allFiles(client), placeOf = ({ file, line, column }: RedundantInvariant) => ({ source: uriOf(file).toString(), line, column });
-        const asked = [...here.map(one => [one]), ...going.length > 1 && here.some(one => !one.stays) ? [going] : []];
+        // Those that the check while typing finds get their repairs with it.
+        const asked = [...here.filter(one => !one.isReported).map(one => [one]), ...going.length > 1 && here.some(one => !one.stays) && going.some(one => !one.isReported) ? [going] : []];
         const offered = await Promise.all(asked.map(some => client.sendRequest<Repair[]>('tonto/spareInvariants', { places: some.map(placeOf), documents } satisfies SpareInvariantsRequest)));
         return offered.flat().map(repair => {
             const action = new vscode.CodeAction(repair.title, vscode.CodeActionKind.QuickFix);

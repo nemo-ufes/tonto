@@ -3168,7 +3168,7 @@ FourRunnerRelay iff #runners = 4
 
 context Relay {
     runnerCount = #runners
-    invariant fourLegs: #legs = 4
+    invariant severalRunners: #runners > 1
 }
 ```
 
@@ -4063,7 +4063,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else` and, within the same ontology, a mandatory step. Offer an optional attribute only where the equation takes the value over unchanged, since arithmetic needs its operands in any case. Mark all of them `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x in E` ranges over the values of an expression. |
-| `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, offer to remove the invariant. |
+| `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, the invariant is redundant and `invariant-redundant` says so. |
 | `quantifier-includes-diagonal` | hint | `all`, `no` or `one` binds two or more variables from one domain and still tests a pair of a value with itself (§6) | Name the variables. For `all`, offer `a != b implies (F)`. For `no`, offer `a != b and (F)`. Mark either `batchSafe: false`. For `one`, offer no edit and say that `(x, x)` counts. |
 | `one-counts-ordered-pairs` | hint | `one` over one domain excludes a value paired with itself, and exchanging the names leaves the remainder unchanged (§6) | Say that the exchange is a second combination, so this does not count an unordered pair. Offer no edit. |
 | `unique-restates-multiplicity` | hint | A `unique` constraint, on the classifier that declares it, over a single end with a maximum of one (§2.10.1) | Offer a maximum of one at the opposite end in place of the constraint, `batchSafe: false`. If that end already has it, offer to remove the constraint. |
@@ -4105,6 +4105,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `comparative-not-supervenient` | error | Concrete: an undefined comparative relation separates two pairs with indiscernible aspects | The two pairs. |
 | `instance-of-redundant` | warning | An `instanceOf` entry is entailed by another entry through specialization (§3.1.1) | Name the entailing entry. Offer to remove the redundant one. |
 | `invariant-violated` | error | Concrete: a class or package invariant, or a constraint of §2.10.1, is false | The receiver or bound witnesses and relevant values. |
+| `invariant-redundant` | hint | An invariant or a constraint follows from the declarations and the other axioms, or is true whatever a state says, or nothing can satisfy its condition (§10.2) | The declarations and axioms that it follows from. Offer to turn the invariant into a conjecture and to remove it, both `batchSafe: false`. |
 | `type-always-empty` | warning | The axioms exclude every instance of a type (§10.1) | The type, the axioms and declarations that exclude its instances, and the types that then have none either. Offer no edit. |
 | `conjecture-refuted` | warning | Concrete: a state or a history without any violation makes a conjecture false (§2.10.2) | The instances for which it is false. Offer to expect it in the state, `batchSafe: false`. |
 | `modal-analysis-unavailable` | information | A `mixin` with an `iff` clause whose form cannot establish semi-rigidity (§8.7) | Keep separate from ordinary type or relation errors. |
@@ -4757,6 +4758,29 @@ mention it in the same report. A conjecture is no premise. If the
 declarations suffice without any axiom, the report belongs to the checks of the
 ontology ([VER-15](design-decisions/verification.md#ver-15-a-type-that-the-axioms-leave-empty-is-a-warning)).
 
+### 10.2 Invariants that say nothing new
+
+An invariant can follow from the declarations or from other axioms. A galaxy has
+`[2..*]` stars, so `invariant enough: #stars >= 1` excludes no state. Report this as
+`invariant-redundant`, a hint, with the declarations and axioms that the
+invariant follows from.
+
+The same statements about one individual decide it. Assume all of them except those of the
+invariant, together with the opposite of what the invariant says. If that is impossible, the
+invariant follows. What takes arithmetic or a second individual is not found, so
+an invariant of which nothing is reported can still be redundant. `tonto prove --invariants`
+asks a prover about each of them ([logic exports](logic-exports.md#52-invariants-that-say-nothing-new)).
+
+Of two invariants that say the same, report the later one. All that are reported can then go
+together, and each is explained by what remains. An invariant whose condition nothing can satisfy
+is reported as saying nothing. Do not report
+
+- an invariant about a type without possible instances, since that is what `type-always-empty` reports,
+- an invariant if the axioms contradict each other, since everything then follows,
+- the invariant that closes the list of the instances of a categorizer, since both exports read it.
+
+See [VER-18](design-decisions/verification.md#ver-18-a-redundant-invariant-is-pointed-out-not-reported-as-wrong).
+
 ## 11. Conformance tests
 
 Test the logical consequences, evaluation results and diagnostics. Each row assumes the necessary
@@ -5089,6 +5113,8 @@ models separately from the proposed syntax.
 | Two invariants of one class without a name, as in `invariant: #wheels = 3` | Accepted. A violation quotes the formula |
 | An invariant and a conjecture of one class with one name | `invariant-name-duplicate` |
 | `IceGiant iff not GasGiant(self)` with the disjoint `TerrestrialPlanet`, `GasGiant` and `IceGiant` | `type-always-empty` for `TerrestrialPlanet`, naming the definition and the disjoint set. None with `and not TerrestrialPlanet(self)` added |
+| `invariant: #stars >= 1` for galaxies with `[2..*]` stars | `invariant-redundant`, naming the multiplicity. None for `#stars >= 3`, or for a conjecture |
+| Two invariants with the same formula | `invariant-redundant` at the later one, naming the earlier |
 | `invariant: #stars < 2` for galaxies with `[2..*]` stars, each star in a galaxy | `type-always-empty` for `Galaxy`, with `Star` as a consequence |
 | `conjecture: no IceGiant.instances` | No `type-always-empty`. A conjecture excludes nothing |
 | `Child iff age < 18` and `Adult iff age > 18` in a complete set, with `invariant: age != 18` for every person | Coverage established. With `conjecture` in place of `invariant`, `defined-specifics-incomplete` |

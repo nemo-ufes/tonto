@@ -69,6 +69,8 @@ export interface Theory {
     readonly queries: readonly Query[];
     /** The types of which the check of the axioms says itself that they can have no instance. */
     readonly excluded?: readonly string[];
+    /** Where the invariants begin of which it says itself that they say nothing new. */
+    readonly redundant?: readonly Location[];
 }
 
 /** An expression that has been checked, whose value a query asks for. One that is `optional` is left out if it has an error. */

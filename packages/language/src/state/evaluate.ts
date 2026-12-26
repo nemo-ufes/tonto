@@ -20,6 +20,8 @@ import { isRigid } from '../validation/stereotype-model.js';
 import { Insight } from './insight.js';
 import { stepped, type Bounds } from './intervals.js';
 import { Emptiness } from './emptiness.js';
+import { Individual } from './individual.js';
+import { Redundancy } from './redundancy.js';
 import { Names, type NamedPlace } from './names.js';
 import { enumerate, Notices, type Notify } from './notices.js';
 import { because } from './reasons.js';
@@ -1456,11 +1458,12 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                         }
                     })]);
                 // It is said of the axioms, and not of each state or history that is checked with them.
-                let excluded: string[] | undefined;
+                let said: Pick<Theory, 'excluded' | 'redundant'> = {};
                 if (staticOnly && texts.length && !isImported && !violated.length && !('state' in request || 'history' in request)) {
-                    excluded = new Emptiness(theory(), at => texts.some(([label]) => label === at.source), notices.add).reported;
+                    const individual = new Individual(theory()), isOwn = (at: Location) => texts.some(([label]) => label === at.source), emptiness = new Emptiness(individual, isOwn, notices.add);
+                    said = { excluded: emptiness.reported, redundant: new Redundancy(individual, emptiness.found, isOwn, notices).reported };
                 }
-                return { found: finish(violated), model, ...about, theory: further => ({ ...theory('queries' in request ? request.queries : undefined, further), excluded }) };
+                return { found: finish(violated), model, ...about, theory: further => ({ ...theory('queries' in request ? request.queries : undefined, further), ...said }) };
             }
         }
         instant = undefined;

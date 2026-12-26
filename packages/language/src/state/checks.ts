@@ -178,11 +178,10 @@ export class Checks {
             const implicit = read?.op === 'atom' || read?.op === '.' && !read.closure && read.args[0].op === 'atom' && read.args[0].name === 'self';
             if (body.op !== 'one' || !owner || !implicit) continue;
             const slot = this.schema.slots.find(s => s.owner === owner && s.name === read.name);
-            if (!slot) continue;
-            const said = slot.bounds.lower === 1 && slot.bounds.upper === 1;
-            this.notify('hint', at, 'one-restates-multiplicity', said ? `${owner}.${slot.name} is already [1]. Remove this invariant.`
-                : `Give ${owner}.${slot.name} the multiplicity [1] instead of this invariant.`, said ? this.withoutStatement(at, 'Remove the invariant')
-                : this.withoutStatement(at, `Write [1] at ${owner}.${slot.name} instead`, [this.schema.edits.multiplicity(slot, { lower: 1, upper: 1 })]));
+            // Where that is its multiplicity already, the invariant follows from it.
+            if (!slot || slot.bounds.lower === 1 && slot.bounds.upper === 1) continue;
+            this.notify('hint', at, 'one-restates-multiplicity', `Give ${owner}.${slot.name} the multiplicity [1] instead of this invariant.`,
+                this.withoutStatement(at, `Write [1] at ${owner}.${slot.name} instead`, [this.schema.edits.multiplicity(slot, { lower: 1, upper: 1 })]));
         }
     }
 }

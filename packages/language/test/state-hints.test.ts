@@ -333,7 +333,7 @@ describe('axioms checked without a state', () => {
         expect(await check('axioms A of clinic context Account { invariant: currency != "EUR" invariant other: some subtotal }'))
             .toEqual(['operand-may-be-absent', 'presence-test-redundant']);
         expect(await check('axioms A of clinic context Account { invariant: some currency and currency != "EUR" invariant other: some subtotal }'))
-            .toEqual(['presence-test-redundant']);
+            .toEqual(['invariant-redundant']);
         expect(await check('axioms A of clinic context Case { invariant: #staff > 3 }')).toEqual([]);
         const phases = model + 'phase Low specializes Account phase High specializes Account disjoint genset Level { general Account specifics Low, High }';
         expect((await checkAxioms({ ontology: phases, axioms: 'axioms A of clinic Low iff subtotal < 5 High iff subtotal > 3' })).diagnostics.map(d => d.code))

@@ -238,7 +238,9 @@ out one is enough. Which of them is wrong is for the author to say. A conjecture
 impossible is proved and says nothing. With
 `--invariants` it lists each invariant that follows from the others, with the axioms that it
 follows from and whether all of these can go together. Rather than removing one that states
-something worth saying, write it as a `conjecture`: every state still tests it.
+something worth saying, write it as a `conjecture`: every state still tests it. The hint
+`invariant-redundant` of `tonto check` finds the simple ones without Vampire, such as `#stars >= 1`
+where `[2..*]` is declared.
 
     npx tonto examples sales.tonto               # what each axiom allows and forbids
     npx tonto examples sales.tonto --axiom=soldSomething --write

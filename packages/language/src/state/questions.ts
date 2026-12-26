@@ -1,7 +1,8 @@
 import { amountsFor } from './amounts.js';
 import { statementOf, type Cause } from './causes.js';
 import { completing } from './completeness.js';
-import { and, FALSE, keyOf, not, read, TRUE, type Formula, type Variable } from './logic.js';
+import { idleOf, neededBy, placeOf, saidOf, writtenIn } from './invariants.js';
+import { FALSE, keyOf, not, read, TRUE, type Formula, type Variable } from './logic.js';
 import type { Statement } from './examples.js';
 import { membersOf } from './members.js';
 import type { Location } from './syntax.js';
@@ -117,19 +118,6 @@ export function keeping(problem: Problem, causes: readonly Cause[]): Problem {
     return leavingOut(problem, cause => !kept.has(statementOf(cause)));
 }
 
-/** That nothing satisfies the condition under which an axiom says something, or nothing if it has none. */
-function idleOf({ variables, domain, condition, ...axiom }: Axiom): Axiom | undefined {
-    const bound: Variable[] = [...variables], given: Formula[] = [domain];
-    let body = condition;
-    while (body.op === 'all' || body.op === 'implies') {
-        if (body.op === 'all') bound.push(body.variable);
-        given.push(body.args[0]);
-        body = body.args[1];
-    }
-    const all = and(...given);
-    return keyOf(all) === keyOf(TRUE) ? undefined : { ...axiom, variables: bound, domain: all, condition: FALSE };
-}
-
 const about = (theory: Theory, axiom: Axiom, isClaim = false): Problem => problemOf({ ...theory, conjectures: [axiom], queries: [] }, isClaim);
 
 /** Whether the axioms of an ontology contradict each other. */
@@ -149,19 +137,6 @@ export function claimsOf({ schema, conjectures, queries }: Theory): Claim[] {
 function queryClaim(name: string, index: number, condition: Formula): Claim {
     const at = { source: `query ${index + 1}`, line: 1, column: 1 };
     return { name, isNamed: false, isQuery: true, at, axiom: { code: 'conjecture-refuted', name, at, variables: [], domain: TRUE, condition } };
-}
-
-/** What a condition needs an instance or a value of, given that nothing satisfies it. The types come first. */
-function neededBy({ schema }: Theory, idle: Axiom | undefined): string[] {
-    const members = membersOf(schema), types: string[] = [], others: string[] = [];
-    const read = (f: Formula): void => {
-        if (f.op === 'and') f.args.forEach(read);
-        else if (f.op === 'some') read(f.body);
-        else if (f.op === 'instance' && f.of.op === 'variable') types.push(f.type);
-        else if (f.op === 'link' && members.has(f.slot.forward)) others.push(members.get(f.slot.forward)!.name);
-    };
-    if (idle) read(idle.domain);
-    return [...new Set([...types, ...others])];
 }
 
 export function questionOf(theory: Theory, claim: Claim): Question {
@@ -207,15 +182,6 @@ export function possibilitiesOf(theory: Theory, consistency: Problem): Possibili
     };
 }
 
-const placeOf = ({ source, line, column }: Location) => JSON.stringify([source, line, column]);
-
-/** What each invariant says, by its place. One statement can say several things. */
-function saidOf({ checks }: Theory): Map<string, Axiom[]> {
-    const said = new Map<string, Axiom[]>();
-    for (const axiom of checks) if (axiom.code === 'invariant-violated') said.set(placeOf(axiom.at), [...said.get(placeOf(axiom.at)) ?? [], axiom]);
-    return said;
-}
-
 const without = (theory: Theory, axioms: readonly Axiom[]): Theory => ({ ...theory, checks: theory.checks.filter(a => !axioms.includes(a)) });
 
 /** An invariant, with what to ask to find out whether it follows from everything else. The problems are worked out when they are asked. */
@@ -238,14 +204,8 @@ export interface InvariantPart {
 
 /** The invariants of these documents, in the order in which they are written. */
 export function invariantsOf(theory: Theory, isAsked: (at: Location) => boolean): Invariant[] {
-    const { schema } = theory, said = saidOf(theory);
-    const written = [
-        // One that lists the instances of a type closes the list for the exports too, whatever it follows from.
-        ...schema.invariants.filter(def => !schema.closes(def)).map(({ at, owner, name, unnamed }) => ({ at, isNamed: !unnamed, name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}` })),
-        ...schema.constraints.map(({ source: { at, form, members } }) => ({ at, isNamed: false, name: `Constraint "${form} ${members.map(m => m.text).join(', ')}"` }))
-    ];
-    return written.filter(({ at }) => isAsked(at)).sort(({ at: a }, { at: b }) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column).map(({ at, name, isNamed }) => {
-        const axioms = said.get(placeOf(at)) ?? [], rest = without(theory, axioms), needs = new Set<string>();
+    return writtenIn(theory, isAsked).map(({ at, name, isNamed, axioms }) => {
+        const rest = without(theory, axioms), needs = new Set<string>();
         const claimOf = (axiom: Axiom): Claim => ({ name, isNamed, isQuery: false, at, axiom, example: { title: 'Broken', isBroken: true } });
         const parts = axioms.map((axiom): InvariantPart => {
             const idle = idleOf(axiom);

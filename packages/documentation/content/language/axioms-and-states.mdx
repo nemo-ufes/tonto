@@ -353,7 +353,7 @@ A refuted conjecture comes with a state like the one you wrote above. Save it as
 file to keep it. A conjecture that is neither proved nor refuted in ten seconds is
 `undecided`, with the reason. `--time=60` gives it longer.
 
-Add `--invariants` to list the invariants that already follow from the others or from the
+Add `--invariants` to list all the invariants that already follow from the others or from the
 ontology, each with what it follows from. Such an invariant excludes nothing. Remove it, or
 write `conjecture` in place of `invariant`: it then still says what you believe, and every state
 tests it.
@@ -428,6 +428,14 @@ astronomy.tonto:9:6  impossible  Galaxy
     Then there can be no instance of PlanetarySystem either.
     If any one of the 3 axioms is left out, there can be an instance of Galaxy.
 ```
+
+### An invariant that says nothing new
+
+If each person had to have a loan, `(loans) [1..*]` would say so, and `invariant: some loans` would
+exclude no further state. While you type, the hint `invariant-redundant` marks it and names what it
+follows from: a multiplicity, a generalization set, a definition or another invariant. If it is worth
+stating, turn it into a conjecture, and every state tests it. Otherwise remove it. This check too looks at
+one individual at a time, and `tonto prove --invariants` finds the rest.
 
 ## Expressions
 

@@ -19,6 +19,11 @@ export class Notices {
         if (!this.found.has(key)) this.found.set(key, { severity, source, line, column, code, message, remedy });
     };
 
+    /** Take back what was said at some places, where something else says more. */
+    withdraw(code: string, places: Iterable<Location>): void {
+        for (const { source, line, column } of places) this.found.delete([source, line, column, code].join(' '));
+    }
+
     /** An error says what is wrong with a declaration, so a hint about the same one adds nothing. */
     of(severity: Severity, errors: StateDiagnostic[] = []): StateDiagnostic[] {
         const reported = (n: StateDiagnostic) => severity === 'hint' &&

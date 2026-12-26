@@ -150,7 +150,7 @@ describe('a conjecture in a document of axioms', () => {
 
     test('is not told that it is always true', async () => {
         const hints = async (word: string) => codes((await checkAxioms({ ontology, axioms: `context Loan { ${word}: some bike }` })).hints);
-        expect([await hints('invariant'), await hints('conjecture')]).toEqual([['presence-test-redundant'], []]);
+        expect([await hints('invariant'), await hints('conjecture')]).toEqual([['invariant-redundant'], []]);
     });
 
     test('leaves its word usable as a name', async () => {

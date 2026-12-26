@@ -564,6 +564,9 @@ invariants follow from the others or say nothing. Write such an invariant as a \
 keep it as a test that constrains nothing. \`--axiom=<name>\` asks about one,
 \`--where=<formula>\` asks for a state in which a formula is true, and \`--write\` saves the states as tests.
 
+The hint \`invariant-redundant\` marks an invariant that follows from the declarations or from other
+axioms, as \`#stars >= 1\` does where \`[2..*]\` is declared. It looks at one individual at a time.
+
 \`type-always-empty\` warns that the axioms leave a type without any possible
 instance, and names those that do. Correct one of them. The check looks at one
 individual at a time, so its silence is no proof that a type can have instances.

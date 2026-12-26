@@ -219,8 +219,10 @@ does **Prove all** above the header of the axioms. Both also find relations and 
 Vampire is asked only once. After an edit, each verdict stays that the edit [does not concern](logic-exports.md#53-what-stays-known-after-a-change),
 and **Prove the rest** above the header asks about the others.
 
-**Prove all** also finds the [invariants that say nothing new](logic-exports.md#52-invariants-that-say-nothing-new),
-since they follow from the other axioms or from the ontology. **Follows from other axioms: show why** above one
+The hint `invariant-redundant` marks an invariant that [says nothing new](relational-extension.md#102-invariants-that-say-nothing-new),
+as `#stars >= 1` where `[2..*]` is declared. It names what the invariant follows from, and a quick fix turns
+it into a conjecture or removes it. This check too looks at one individual at a time.
+**Prove all** finds [the others](logic-exports.md#52-invariants-that-say-nothing-new), which follow from the other axioms or from the ontology. **Follows from other axioms: show why** above one
 lists those, and a quick fix turns it into a conjecture or removes it. `tonto prove --invariants` lists them too.
 
 To see what an invariant says, click **Show what it allows and forbids** above it. Vampire then finds a state

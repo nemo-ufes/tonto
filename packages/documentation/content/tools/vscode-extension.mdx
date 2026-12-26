@@ -81,7 +81,8 @@ stands there, and **Prove the rest** above the header asks only what is no longe
 there when you open the workspace again. **Prove all** above the
 header also finds axioms that contradict each other, types that can have no
 instance, and relations and attributes that can have no value. **Why there can be no …** then lists the axioms that exclude one of these together, and
-**Problems** has a warning at each. An invariant that follows from other axioms gets **Follows from
+**Problems** has a warning at each. The hint `invariant-redundant` marks an invariant that follows from a
+declaration or from other axioms as you type, if that is simple to find. With Vampire, every other one gets **Follows from
 other axioms: show why**, and a quick fix that turns it into a conjecture or removes it. The output channel **tonto Proofs** has the whole answer and the
 version of Vampire. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture).
 
