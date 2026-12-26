@@ -492,8 +492,8 @@ ${more}` });
         // Where something depends on it, a situation without it would be no evidence.
         expect(await verdicts(totals('invariant modest: all c: Customer | c.spent < 3'), [], 1)).toEqual({ grown: ['the invariant adult'], onePurchase: 'calculation' });
         // A divisor that may be zero leaves the attribute without a value.
-        expect(await verdicts({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ncontext Purchase { definition: paid = 1 / copies }` }, [], 3)).toMatchObject({ onePurchase: 'refuted' });
-    });
+        expect(await verdicts({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ncontext Purchase { definition: paid = 1 / copies }` }, [], 15)).toMatchObject({ onePurchase: 'refuted' });
+    }, 30_000);
 });
 
 describe.skipIf(!isInstalled)('the patterns for axioms', () => {

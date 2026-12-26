@@ -173,7 +173,7 @@ export function questionOf(theory: Theory, claim: Claim): Question {
  */
 function sidesOf(theory: Theory, { name, isNamed, at, axiom }: Claim, { title, formula, whenTrue, whenFalse }: Independence): Sides {
     const known = new Map(theory.queries.flatMap(({ text, derived, holds }) => derived && holds ? [[text, holds]] : []));
-    const isFalse = axiom.variables.reduceRight((f, v) => some(v, f), and(axiom.domain, not(axiom.condition)));
+    const isFalse = axiom.variables.reduceRight((f, v) => some(v, f), and(axiom.domain, denial(axiom.condition)));
     const side = (isTrue: boolean, wanted: readonly Wanted[], plain: Axiom): Sought[] => {
         const premises = wanted.filter(w => w.isNeeded && known.has(w.formula)).map(w => w.formula), example: Example = { title: title + (isTrue ? 'True' : 'False'), side: { name, isTrue, formula, premises } };
         const sought = (one: Pick<Claim, 'name' | 'isQuery' | 'axiom'>, isNeeded: boolean): Sought => ({ claim: { ...one, isNamed, at, example }, problem: () => about(theory, one.axiom, true), isNeeded });
@@ -187,6 +187,9 @@ function sidesOf(theory: Theory, { name, isNamed, at, axiom }: Claim, { title, f
     };
     return { true: side(true, whenTrue, closed(axiom, isFalse)), false: side(false, whenFalse, axiom) };
 }
+
+/** As an author denies it, `some p: Person | not …`. What was proved of the claim then answers for the conjecture that says so. */
+const denial = (f: Formula): Formula => f.op === 'all' ? some(f.variable, and(f.args[0], denial(f.args[1]))) : not(f);
 
 const closed = ({ code, name, at }: Axiom, condition: Formula): Axiom => ({ code, name, at, variables: [], domain: TRUE, condition });
 

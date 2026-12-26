@@ -588,7 +588,14 @@ With `invariant: all p: Person | #p.bikes <= 1` in the axioms, the answer is ano
 ```text
 fleet.axioms:12:1  not independent  severalBikes
     It is false in every state. From the invariant "all p: Person | #p.bikes <= 1" (line 13).
+    If the axioms are right, write instead: conjecture notSeveralBikes: no p: Person | #p.bikes > 1
 ```
+
+What the axioms settle is not open, so either an axiom is wrong or the claim is. If it is the claim, the conjecture
+in the last line says what is right: the formula itself where it is always true, and what denies it where it is always
+false. In a `context` a claim is about all instances together. What denies it is about one of them, so
+it goes outside of the context. No conjecture is given if the formula is settled only because something that it is about is impossible, or if
+another statement already has the name.
 
 | Verdict | What it means |
 |---|---|
@@ -604,13 +611,16 @@ is still independent, and a comment in the state and the answer say that nothing
 
 The exit status is 0 only if every claim is independent. `--conjecture` takes the name of an independence claim
 too. With `--json`, such a claim has `"kind": "independence"` and `sides`, with what was found for `true` and for `false`. If the
-axioms settle the formula, the verdict is `refuted`, and `forced` says to what.
+axioms settle the formula, the verdict is `refuted`, and `forced` says to what. `instead` then has the conjecture
+to write in its place: its `text`, and the `edits` that put it there.
 
 Save the two states beside the axioms. Since each says what it `expect`s, every later `tonto check` tests that
 both are still possible, without a prover.
 
 **In the editor**, **Check independence** stands above such a claim, and then its verdict. **Show where it is true**
-and **Show where it is false** open the states. After a change, each state stays as long as an evaluation
+and **Show where it is false** open the states. Beside **Not independent**, **Turn into a conjecture**, or **Turn into a
+conjecture that says the opposite**, replaces the claim, and there is a quick fix that does the same. The conjecture is mostly known to be proved
+at once. After a change, each state stays as long as an evaluation
 confirms it. If one is lost, **Was independent: ask again** takes the place of the verdict.
 
 ## 6. Showing an axiom by examples

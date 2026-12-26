@@ -417,10 +417,12 @@ no longer holds:
 ```text
 lending.axioms:21:1  not independent  severalLoans
     It is false in every state. From the invariant oneAtATime (line 22).
+    If the axioms are right, write instead: conjecture notSeveralLoans: no b: Borrower | #b.loans > 1
 ```
 
-Then decide which of the two you mean, and remove the other. In VS Code, **Check independence** above the claim
-does the same, and opens the states.
+Then decide which of the two you mean. If it is the axiom, the conjecture in the last line takes the place of the claim, and
+says what now follows. In VS Code, **Check independence** above the claim
+does the same, and opens the states. **Turn into a conjecture that says the opposite** beside the verdict then replaces the claim.
 
 ### See what an axiom says
 

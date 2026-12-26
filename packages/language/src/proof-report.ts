@@ -80,6 +80,9 @@ export function explained(claim: ProvedClaim, conflicts: readonly AxiomConflict[
         ...conflict && !(isShort && conflict.impossible.length) ? [excluded(conflict, display, file), remedy(conflict, missing === undefined ? 'something can satisfy it' : `there can be ${had([conflict.impossible[0]])}`)] : []].filter(Boolean).join('\n');
 }
 
+/** What to write in place of an independence claim that is wrong, unless an axiom is. */
+const replaced = ({ instead }: ProvedClaim): string => instead ? `If the axioms are right, write instead${instead.isMoved ? ', outside of the context' : ''}: ${instead.text.replace(/\r?\n/g, '\n    ')}` : '';
+
 /** What to call the verdict on a claim. An independence claim is refuted by a proof, and a conjecture by a state. */
 export const verdictOf = ({ kind, verdict }: Pick<ProvedClaim, 'kind' | 'verdict'>): string => kind === 'independence' && verdict === 'refuted' ? 'not independent' : verdict;
 
@@ -113,7 +116,7 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
     const claim = (one: ProvedClaim, conflicts: readonly AxiomConflict[]) => {
         const { kind, state } = one, verdict = verdictOf(one), reason = explained(one, conflicts, display, seconds, true);
         // Where the axioms settle the formula, the state that is left shows nothing that they do not say.
-        if (kind === 'independence') return entry(one, verdict, reason, ...one.forced !== undefined ? [] : sidesOf(one).flatMap(({ isTrue, found }) => found.state === undefined ? [] : [`It is ${isTrue} here:`, indent(found.state, '    ')]));
+        if (kind === 'independence') return entry(one, verdict, reason, replaced(one), ...one.forced !== undefined ? [] : sidesOf(one).flatMap(({ isTrue, found }) => found.state === undefined ? [] : [`It is ${isTrue} here:`, indent(found.state, '    ')]));
         return state === undefined ? entry(one, verdict, reason) : entry(one, verdict, reason.replace(/\.$/, ':'), indent(state, '    '));
     };
     const about = (found: ProvedOntology) => {

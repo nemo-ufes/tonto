@@ -8,7 +8,7 @@ import { count, displayPath } from './ontology-export.js';
 import { allFiles, editOf } from './standalone.js';
 
 /** What is known of the axioms of one document, or of those of an ontology, as the texts are now. */
-interface Known { ontology: ProvedOntology; prover: string; statements: Map<string, Finding> }
+interface Known { ontology: ProvedOntology; prover: string; statements: Map<string, Finding>; text?: string }
 
 /** What is known of one statement, or was before the axioms changed. */
 interface Finding { claim?: ProvedClaim; invariant?: RedundantInvariant; earlier?: OpenClaim['earlier']; reason?: string }
@@ -149,7 +149,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         found.claims.forEach((claim, i) => add(claim, claims, { claim, reason: reasons[i] }));
         for (const one of found.open?.claims ?? []) add(one, claims, { earlier: one.earlier });
         for (const invariant of found.redundant ?? []) add(invariant, axioms, { invariant, reason: explainedInvariant(invariant, baseName) });
-        answers.set(uri.toString(), { ontology: found, prover, statements });
+        answers.set(uri.toString(), { ontology: found, prover, statements, text });
         return basis;
     }
 
@@ -348,14 +348,45 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         return uses.length ? `Follows from ${uses.some(use => use.isAxiom) ? 'other axioms' : 'the ontology'}: show why` : 'Always true';
     }
 
-    /** What can be done with the invariants in a range that say nothing new. It changes with every edit, as they do. */
-    async function spare(document: vscode.TextDocument, range: vscode.Range): Promise<vscode.CodeAction[]> {
-        // Until the last edit was looked at, the places are those of the text before it.
+    /** Until the last edit was looked at, the places are those of the text before it. */
+    async function upToDate(): Promise<void> {
         if (pause) {
             clearTimeout(pause);
             pause = undefined;
             await recallAll();
         } else if (recalling) await latest;
+    }
+
+    /** The conjecture in place of an independence claim that is wrong. What is known can be about a text before this one, if this one has an error. */
+    function insteadOf(uri: vscode.Uri, { instead }: ProvedClaim): vscode.WorkspaceEdit | undefined {
+        if (!instead || answers.get(uri.toString())?.text !== textOf(uri)) return undefined;
+        return editOf({ title: instead.title, batchSafe: false, edits: instead.edits.map(edit => ({ ...edit, source: uri.toString() })) });
+    }
+
+    async function settle(uri: vscode.Uri, at: vscode.Position): Promise<void> {
+        const about = await aboutAt(uri, at);
+        await upToDate();
+        const { claim } = findingOf(answers.get(uri.toString()), about), edit = claim && insteadOf(uri, claim);
+        if (edit) await vscode.workspace.applyEdit(edit);
+        else void vscode.window.showWarningMessage('The axioms have changed, and this can no longer be written. Repair their errors, or ask again.');
+    }
+
+    /** What can be done with the independence claims in a range that are wrong. */
+    function settled({ uri }: vscode.TextDocument, range: vscode.Range): vscode.CodeAction[] {
+        return (answers.get(uri.toString())?.ontology.claims ?? []).filter(claim => claim.instead && uriOf(claim.file).toString() === uri.toString() && range.start.line <= claim.line - 1 && claim.line - 1 <= range.end.line).flatMap(claim => {
+            const action = new vscode.CodeAction(claim.instead!.title, vscode.CodeActionKind.QuickFix);
+            action.edit = insteadOf(uri, claim);
+            return action.edit ? [action] : [];
+        });
+    }
+
+    async function repairs(document: vscode.TextDocument, range: vscode.Range): Promise<vscode.CodeAction[]> {
+        await upToDate();
+        return [...settled(document, range), ...await spare(document, range)];
+    }
+
+    /** What can be done with the invariants in a range that say nothing new. It changes with every edit, as they do. */
+    async function spare(document: vscode.TextDocument, range: vscode.Range): Promise<vscode.CodeAction[]> {
         const isHere = (one: RedundantInvariant) => uriOf(one.file).toString() === document.uri.toString() && !!document.lineAt(positionOf(one)).range.intersection(range);
         const all = answers.get(document.uri.toString())?.ontology.redundant ?? [], here = all.filter(isHere);
         if (!here.length) return [];
@@ -396,7 +427,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             if (all.length) return [working(at, all, PROVING)];
             // Where the axioms settle the formula, the state that is left shows nothing that they do not say.
             const shown = claim && claim.forced === undefined ? sidesOf(claim).filter(({ found }) => found.state !== undefined) : [];
-            if (claim) return [lens(at, verdict(ontology!, claim), reason, 'tonto.showProof', uri, at), ...shown.map(({ isTrue }) => lens(at, `Show where it is ${isTrue}`, `Open a state that satisfies the axioms and in which this is ${isTrue}`, 'tonto.showProof', uri, at, undefined, isTrue))];
+            if (claim) return [lens(at, verdict(ontology!, claim), reason, 'tonto.showProof', uri, at),
+                ...claim.instead ? [lens(at, `$(lightbulb) ${claim.instead.title}`, `If the axioms are right, write ${claim.instead.isMoved ? 'outside of the context' : 'instead'}: ${claim.instead.text}`, 'tonto.settleClaim', uri, at)] : [], ...shown.map(({ isTrue }) => lens(at, `Show where it is ${isTrue}`, `Open a state that satisfies the axioms and in which this is ${isTrue}`, 'tonto.showProof', uri, at, undefined, isTrue))];
             if (isContradictory) return [lens(at, '$(error) Not asked: the axioms contradict each other', 'Show the axioms that no state satisfies together', 'tonto.showProof', uri, at)];
             if (earlier) {
                 const gone = earlier === 'independent' ? 'one of the two states that showed this no longer does' : earlier === 'proved' || isOpen ? 'the proof used something that is no longer there' : 'the state that refuted this no longer does';
@@ -442,11 +474,12 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             run.pause = setTimeout(() => { run.isWaiting = isWaiting; changed.fire(); }, isWaiting ? MOMENT : 0);
         }),
         vscode.languages.registerCodeLensProvider({ scheme: 'file', language: 'tonto-axioms' }, { onDidChangeCodeLenses: changed.event, provideCodeLenses: lensesOf }),
-        vscode.languages.registerCodeActionsProvider({ scheme: 'file', language: 'tonto-axioms' }, { provideCodeActions: spare }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+        vscode.languages.registerCodeActionsProvider({ scheme: 'file', language: 'tonto-axioms' }, { provideCodeActions: repairs }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
         vscode.commands.registerCommand('tonto.proveConjectures', proveAll),
         vscode.commands.registerCommand('tonto.proveConjecture', async (uri: vscode.Uri, at: vscode.Position) => { await prove(uri, await aboutAt(uri, at)); }),
         vscode.commands.registerCommand('tonto.showExamples', async (uri: vscode.Uri, at: vscode.Position) => { await exemplify(uri, await aboutAt(uri, at)); }),
         vscode.commands.registerCommand('tonto.showProof', show),
+        vscode.commands.registerCommand('tonto.settleClaim', settle),
         vscode.commands.registerCommand('tonto.stopProving', stop),
         // Saving changes no text.
         vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {

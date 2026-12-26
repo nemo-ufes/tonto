@@ -113,6 +113,8 @@ Write `independence severalBikes: some p: Person | #p.loans > 1` for what the ax
 purpose. It constrains nothing either. **Check independence** above it has Vampire look for a state in which
 it is true and one in which it is false. **Independent** means that there are both, and **Show where it is
 true** and **Show where it is false** open them. **Not independent** shows which axioms settle it.
+If they are right, **Turn into a conjecture** beside it, also a quick fix, writes what they settle in place of the
+claim: the formula if it is always true, or else its opposite.
 
 Vampire also shows what an axiom says. **Show what it allows and forbids** above an
 invariant opens a state that the axioms allow, beside the same state with the smallest change that the

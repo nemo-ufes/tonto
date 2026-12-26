@@ -559,7 +559,7 @@ An \`independence\` claim says that the axioms leave something open on purpose, 
 \`independence severalPurchases: some c: Customer | #c.purchases > 1\`. It constrains nothing
 either. \`tonto prove\` finds it \`independent\` if there is a state in which the formula is true and one
 in which it is false, and shows both. If the axioms settle the formula, the claim is \`not independent\`, and the
-answer says which way and by which axioms. One state shows only one side, so no check reports it.
+answer says which way and by which axioms, and gives the \`conjecture\` to write instead if these are right. One state shows only one side, so no check reports it.
 
 To see what the axioms say, let Vampire give examples. \`tonto examples sales.tonto\`, or
 \`tonto_examples\`, finds for each invariant a state that the axioms allow and the smallest change to it that

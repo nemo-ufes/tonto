@@ -411,13 +411,28 @@ describe('the tonto extension in VS Code', () => {
         await press(2);
         assert.deepEqual(await titles(2), ['Independent', 'Show where it is true', 'Show where it is false']);
         await press(3);
-        assert.deepEqual(await titles(3), ['Not independent: always true, show why']);
+        assert.deepEqual(await titles(3), ['Not independent: always true, show why', 'Turn into a conjecture']);
         for (const [i, name, body] of [[1, 'CrowdedTrue', /\{\n( {4}individual \w+: Person\n){2} {4}expect: #Person\.instances > 1\n/], [2, 'CrowdedFalse', /\{\n {4}expect: not \(#Person\.instances > 1\)\n/]]) {
             await press(2, i);
             const shown = await eventually(() => { const { document } = vscode.window.activeTextEditor ?? {}; return document?.uri.scheme === 'untitled' && path.basename(document.uri.path) === `${name}.state` && document; }, 5000, name);
             assert.match(shown.getText(), body);
             await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         }
+        // The conjecture that says what is right is written by the lens and by the quick fix, and is known to be proved.
+        const become = async (line, ...expected) => { await eventually(async () => (await titles(line)).join() === expected.join(), 5000, expected.join()).catch(async () => assert.deepEqual(await titles(line), expected)); };
+        const written = () => vscode.workspace.textDocuments.find(d => d.uri.toString() === open.toString()).lineAt(3).text;
+        await press(3, 1);
+        assert.equal(written(), 'conjecture settled: all e: Employee | Person(e)');
+        await become(3, 'Proved');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(open));
+        await vscode.commands.executeCommand('undo');
+        await become(3, 'Not independent: always true, show why', 'Turn into a conjecture');
+        const actions = async line => (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', open, new vscode.Range(line, 15, line, 15))).filter(({ title }) => title.startsWith('Turn into'));
+        assert.deepEqual(await actions(2), []);
+        const [action, ...others] = await actions(3);
+        assert.deepEqual([action.title, action.kind.value, others], ['Turn into a conjecture', 'quickfix', []]);
+        await vscode.workspace.applyEdit(action.edit);
+        await become(3, 'Proved');
         const edit = new vscode.WorkspaceEdit();
         edit.insert(open, new vscode.Position(4, 0), 'invariant occupied: some Employee.instances\n');
         await vscode.workspace.applyEdit(edit);

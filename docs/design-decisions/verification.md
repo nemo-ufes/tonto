@@ -507,7 +507,9 @@ one in which it is false. It is no axiom. Report it as
 
 - `independent`, with both states, each confirmed by an evaluation,
 - `refuted`, shown as *not independent*, if the axioms settle the formula. Say which way, and
-  from which axioms and declarations. This takes the knowledge that the axioms are consistent,
+  from which axioms and declarations. This takes the knowledge that the axioms are consistent.
+  Offer the conjecture that says what is right: the formula if it is always true, and what denies it
+  if it is always false,
 - `undecided`, with the state that was found, if there is one, in every other case.
 
 Do not report such a claim for a single state. Refuse `expect violation of severalBikes`, which would say
@@ -520,6 +522,9 @@ condition of a formula counts, but look first for one in which something does, a
 But `refuted` reads as a mistake there, and nothing would connect the two. The word `independence` is the usual one
 in logic for a formula that neither follows from the axioms nor contradicts them. A modifier, as in
 `independent conjecture`, would call something a conjecture that is not believed to follow.
+
+Whether the claim is wrong or an axiom is, only the author can say. So the conjecture is offered,
+and nothing replaces the claim unasked. As a conjecture, what was found stays written down, and every later check tests it.
 
 From axioms that contradict each other both the formula and its negation follow. That says nothing
 about the formula, so the contradiction is what to report.

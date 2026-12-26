@@ -250,7 +250,7 @@ false, or `undecided`, with the reason. An undecided one is neither: say so, and
 do not take it for proved (docs/logic-exports.md, section 5). A state that refutes a
 conjecture is worth saving beside the axioms if the conjecture was wrong. An `independence` claim is
 `independent`, with a state in which its formula is true and one in which it is false, or `not independent`,
-with the axioms that settle it. The command also
+with the axioms that settle it and the `conjecture` to write instead if they are right. The command also
 names each type that no state can have an instance of, and each relation and attribute that can have
 no value, with the axioms that exclude it together, none of them superfluous, and those of which leaving
 out one is enough. Which of them is wrong is for the author to say. A conjecture about something

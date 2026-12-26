@@ -3,6 +3,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import type { Reported } from './api.js';
 import { Examination } from './examination.js';
 import { prove, type Doubt, type Earlier, type Found, type ProveOptions, type Verdict } from './prove.js';
+import { settledClaim, type Settled } from './settled-claim.js';
 import { admitsNothing, theoryOf, type StandaloneFinding } from './standalone-check.js';
 import type { Cause } from './state/causes.js';
 import type { AxiomDocument } from './state/evaluate.js';
@@ -47,6 +48,8 @@ export interface ProvedClaim extends Place {
     sides?: { true: ShownExample; false: ShownExample };
     /** What its formula is in every state, where the axioms settle that. While it is undecided, that is so unless they contradict each other. */
     forced?: boolean;
+    /** The conjecture that says so, which can take the place of the claim. */
+    instead?: Settled;
     milliseconds: number;
 }
 
@@ -165,6 +168,8 @@ export interface Premises {
     /** Whether the axioms are known not to contradict each other. */
     readonly isConsistent: boolean;
     readonly examination: Examination;
+    /** What to write in place of an independence claim whose formula is the same in every state. The caller holds the lock. */
+    settle(at: Location, isTrue: boolean): Promise<Settled | undefined>;
 }
 
 /** Read the axioms of an ontology whose documents have been built. The caller holds the lock of the workspace. */
@@ -180,7 +185,8 @@ export async function premisesOf(shared: LangiumSharedServices, root: LangiumDoc
     const { theory, findings } = await theoryOf(shared, root, axioms, queries, unsaved, further);
     if (!theory) return { findings };
     const examination = new Examination(shared, theory, root.uri.toString(), axioms, unsaved);
-    return { findings, premises: { root, theory, claims: claimsOf(theory, independences), statements, isConsistent: await admitsNothing(shared, root, name, axioms, unsaved), examination } };
+    return { findings, premises: { root, theory, claims: claimsOf(theory, independences), statements, isConsistent: await admitsNothing(shared, root, name, axioms, unsaved), examination,
+        settle: (at, isTrue) => settledClaim(shared, { root, theory, axioms, unsaved }, at, isTrue) } };
 }
 
 export interface Inquiry {
@@ -201,7 +207,7 @@ export interface Inquiry {
  * so the workspace is free meanwhile, and `exclusive` takes its lock for each
  * evaluation of a situation that the prover describes.
  */
-export async function proofsOf({ root, theory, claims, statements, isConsistent, examination }: Premises, { isAsked, isEverything, invariants, examples, isSituation }: Inquiry,
+export async function proofsOf({ root, theory, claims, statements, isConsistent, examination, settle }: Premises, { isAsked, isEverything, invariants, examples, isSituation }: Inquiry,
     { exclusive, ...options }: Pick<ProveOptions, 'program' | 'seconds' | 'signal' | 'memory' | 'isRecall' | 'turns' | 'waits'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
     const placeOf = ({ source, line, column }: Location): Place => ({ file: pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source), line, column });
     const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
@@ -218,6 +224,12 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         ...isSituation && { situations: situationsOf(theory) }
     };
     const found = await prove(plan, { ...options, isConsistent, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)), reexamine: (plain, claim) => exclusive(() => examination.again(plain, claim)), compare: examination.comparing(exclusive, options.signal) });
+    const instead = new Map<Claim, Settled>();
+    // One that says nothing because something is impossible would say nothing as a conjecture either.
+    for (const [question, { verdict, forced, isIdle }] of found.answers) if (question.independence && verdict === 'refuted' && forced !== undefined && !isIdle) {
+        const settled = await exclusive(() => settle(question.at, forced));
+        if (settled) instead.set(question, settled);
+    }
     const declared = ({ kind, name }: Possibility): Declared => ({ kind, name });
     const conflictOf = (missing: Possibility | undefined) => missing ? found.conflicts.findIndex(({ impossible }) => impossible.some(({ claim, below }) => claim.name === missing.name || below.includes(missing.name))) : -1;
     return {
@@ -230,7 +242,7 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
             const answer = found.answers.get(question);
             if (!answer) return [];
             const { missing, sides, ...rest } = answer, own = found.conflicts.findIndex(({ claim }) => claim === question), conflict = own < 0 ? conflictOf(missing) : own;
-            return [{ name: question.name, kind: kindOf(question), ...placeOf(question.at), ...rest, uses: steps(answer.uses), ...sides && { sides: { true: side(sides.true), false: side(sides.false) } }, ...missing && { missing: declared(missing) }, ...conflict >= 0 && { conflict } }];
+            return [{ name: question.name, kind: kindOf(question), ...placeOf(question.at), ...rest, uses: steps(answer.uses), ...sides && { sides: { true: side(sides.true), false: side(sides.false) } }, ...missing && { missing: declared(missing) }, ...conflict >= 0 && { conflict }, ...instead.has(question) && { instead: instead.get(question)! } }];
         }),
         ...found.possible && { undecided: found.possible.undecided.map(({ claim }) => declared(claim)) },
         ...found.invariants && {

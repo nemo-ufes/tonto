@@ -97,8 +97,9 @@ refutes a conjecture, and ask whether such a state should be possible.
 An `independence` claim says that the axioms leave a formula open on purpose. It
 constrains nothing either. `tonto_prove` answers `independent`, with a state in which the
 formula is true and one in which it is false, or `not independent`, with the axioms that
-settle it. No single state refutes it. If an axiom that you add settles one, ask the
-user which of the two is right, and do not remove the claim yourself.
+settle it and the conjecture to write instead if they are right. No single state refutes it.
+If an axiom that you add settles one, ask the user which of the two is right before you
+replace the claim.
 
 If Vampire is not installed, tell the user what it is for, and install it only if they
 agree. The Alloy Analyzer looks for situations too: `tonto_translate` exports an ontology with
