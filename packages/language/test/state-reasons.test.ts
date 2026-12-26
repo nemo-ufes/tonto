@@ -48,6 +48,8 @@ describe('a violated invariant says what makes it false', () => {
         ['invariant a: one p: Purchase | p.total > 1000', 'a fails, where p.total = 0 for p = p1 and p.total = 150 for p = p2.'],
         ['invariant a: one p: Purchase | p.total < 1000', 'a fails, where p can be p1 or p2.'],
         ['invariant a: one p: Purchase, i in p.items | Book(i)', 'a fails, where (p, i) can be (p1, novel) or (p2, novel).'],
+        // The second domain is about the variable of the first one, in a domain of its own.
+        ['invariant a: one p: Purchase, q: { r: Purchase | all i: p.items | i in r.items and p != r } | q.total < 0', 'a fails, where Purchase.instances = {p1, p2}.'],
         ['invariant a: some p: Person | #p.nicknames > 7', 'a fails, where Person.instances = {Ana, Bo, Cy and 3 more}.'],
         // What else fails.
         ['invariant a: all p: Person | some p.nicknames', 'a fails, where p = Ana and p.nicknames is empty. It also fails for Bo, Cy, Di and Ed.'],
@@ -58,7 +60,7 @@ describe('a violated invariant says what makes it false', () => {
         ['context Purchase { invariant a: (discount else total) > 1 }', 'a fails for p1, where discount has no value and total = 0.'],
         ['context Purchase { invariant a: #items = #items[Book] }', 'a fails for p1, where items = {novel, pen} and items[Book] = {novel}.'],
         ['invariant a: #(Person.instances + Product.instances) < 2', 'a fails, where #(Person.instances + Product.instances) = 8.'],
-        ['context Purchase { invariant a: not (some { i in items | i.weight > 5 }) }', 'a fails for p1, where { i in items | … } = {novel}.'],
+        ['context Purchase { invariant a: not (some { i in items | i.weight > 5 }) }', 'a fails for p1, where { i: items | … } = {novel}.'],
         ['context Purchase { invariant a: seller != buyer }', 'a fails for p1, where seller = Ana and buyer = Ana.'],
         ['context Purchase { invariant a: Customer(buyer) }', 'a fails for p1, where buyer = Ana and Customer(buyer) is false.'],
         ['context Person { invariant a: isFriendOf(self, self) }', 'a fails for Ana, where isFriendOf(self, self) is false.'],

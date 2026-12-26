@@ -43,7 +43,7 @@ function decided(expr: Expression, truth: boolean): Set<string> {
 }
 
 /**
- * `all a, b in staff | F` reads as being about two members, but it also tests
+ * `all a, b: staff | F` reads as being about two members, but it also tests
  * each one with itself (relational-extension.md, 6). `some` has the same
  * combinations as its nested form, which nobody misreads. `pathOf` gives
  * `staff` and `self.staff` one name.

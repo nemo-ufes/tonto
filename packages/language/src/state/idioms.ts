@@ -302,8 +302,6 @@ const domains: Rule = r => {
             if (sign === 'in' && isType && after === stop) {
                 return { from: r.end(i - 1), to: r.end(i), text: ':', said: instead(r.slice(q, stop), `${r.slice(q, i)}: ${r.slice(i + 1, stop)}`) };
             }
-            const head = r.word(i + 1), isNested = head === 'self' || r.tokens.slice(0, q).some((t, j) => t.text === head && [':', 'in', ','].includes(r.word(j + 1)));
-            if (sign === ':' && after === stop && !isType && after > i + 2 && isNested) return r.step(i, i + 1, ' in', instead(r.slice(q, stop), `${r.slice(q, i)} in ${r.slice(i + 1, stop)}`));
             const separator = r.word(stop);
             if (stop >= end || separator === '|') break;
             if (separator === ',' && isName(r.word(stop + 1)) && [':', 'in', ','].includes(r.word(stop + 2))) {
@@ -339,7 +337,7 @@ const calls: Rule = (r, _, known) => {
         const bar = r.find(open + 1, close, ['|']);
         if (iterated && bar < close && isName(r.word(open + 1))) {
             const colon = r.find(open + 1, bar, [':']), names = r.slice(open + 1, colon), body = r.slice(bar + 1, close);
-            const type = /^(.*)\.instances$/.exec(receiver)?.[1], domain = type ? `${names}: ${type}` : `${names} in ${receiver}`;
+            const type = /^(.*)\.instances$/.exec(receiver)?.[1], domain = `${names}: ${type ?? receiver}`;
             if (iterated === 'step') {
                 // `collect(i | i.price)` is a step of the path.
                 const isStep = r.word(bar + 1) === names && r.word(bar + 2) === '.' && r.afterName(bar + 1) === close;
@@ -511,14 +509,14 @@ const introductions: Rule = (r, format) => {
         if (['with', 'having', 'where'].includes(open) && from + 1 < last) return ` { ${r.slice(from + 1, last)} }`;
         return from === last ? '' : Object.hasOwn(closing, open) && close === last - 1 ? close === from + 1 ? '' : ` {${r.text.slice(r.end(from), r.start(close))}}` : undefined;
     };
-    const written = (types: string, after: string) => names.map(name => `individual ${name} instanceOf ${types}${after}`).join('\n    ');
+    const gives = word === ':' && !isEquated ? ':' : ' instanceOf', written = (types: string, after: string) => names.map(name => `individual ${name}${gives} ${types}${after}`).join('\n    ');
     if (isIntroduced && isCapital(r.word(r.afterName(type) - 1))) {
         let after = r.afterName(type);
         while (r.word(after) === ',' && isCapital(r.word(r.afterName(after + 1) - 1))) after = r.afterName(after + 1);
-        const facts = block(after), isCanonical = r.word(0) === 'individual' && word === 'instanceOf' && type === i + 1 && names.length === 1;
+        const facts = block(after), isCanonical = r.word(0) === 'individual' && ['instanceOf', ':'].includes(word) && type === i + 1 && names.length === 1;
         if (facts === undefined || isCanonical && (after === last || r.word(after) === '{')) return undefined;
-        const text = written(r.slice(type, after), facts), short = `individual ${names[0]} instanceOf ${r.slice(type, after)}`;
-        return r.step(0, last, text, names.length > 1 ? 'Introduce each individual by itself, as in "individual … instanceOf …".'
+        const text = written(r.slice(type, after), facts), short = `individual ${names[0]}${gives} ${r.slice(type, after)}`;
+        return r.step(0, last, text, names.length > 1 ? `Introduce each individual by itself, as in "individual …${gives} …".`
             : isCanonical ? 'What an individual has goes in braces, as in "{ name = … }".' : `Write "${short}" to introduce an individual.`);
     }
     // `Customer Ana { … }`
@@ -607,7 +605,7 @@ const enough = 60, longest = (text: string) => 4 * text.length + 1000;
  * exist, where even a name after a dot can be a function of another language.
  */
 export function translated(format: Format | 'query', text: string, tokenize: (text: string) => Token[], known: Known = () => false, isRead = false): Translation | undefined {
-    let r = new Reader(text, tokenize), isSafe = true, steps = 0, isWhole = false, first: { said: string; at: number } | undefined;
+    let r = new Reader(text, tokenize), isSafe = true, steps = 0, isWhole = false, isBinding = false, first: { said: string; at: number } | undefined;
     // Where each character of the current text comes from.
     const origin = Array.from({ length: text.length + 1 }, (_, i) => i);
     for (let n = 0; n < enough; n++) {
@@ -619,15 +617,17 @@ export function translated(format: Format | 'query', text: string, tokenize: (te
         steps++;
         if (said && !isWhole && (structural.includes(rule!) || !first || at < first.at)) first = { said, at };
         isWhole ||= structural.includes(rule!);
+        isBinding ||= rule === domains;
         // An arrow of OCL is only for collections.
         isSafe &&= !isGuess && !(isLength && !arrowed.test(masked(text)));
         origin.splice(from, to - from, ...Array.from(replacement, () => at));
         r = new Reader(next, tokenize);
     }
-    if (!first || r.text === text) return undefined;
+    // Signs alone are exchanged by a repair that names them, but not one that is before the place where the parser stops, as in "all i: items, cheap(i)".
+    if (r.text === text || !first && !isBinding) return undefined;
     // Several steps are told as one, in the words of the author, from the first token that changes to the last.
-    if (steps > 1 && !isWhole) first = { ...first, ...difference(new Reader(text, tokenize), r) };
-    return { text: r.text, ...first, isSafe };
+    const whole = (steps > 1 || !first) && !isWhole ? difference(new Reader(text, tokenize), r) : undefined, told = whole ?? first;
+    return told && { text: r.text, ...told, isSafe };
 }
 
 function difference(before: Reader, after: Reader): { said: string; at: number } | undefined {

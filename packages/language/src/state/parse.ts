@@ -192,10 +192,10 @@ function inExpression(format: Format, tokens: IToken[], bracket: number | undefi
     const word = tokens[i]?.image ?? '';
     if (bracket !== undefined && tokens[bracket].image === '[') {
         return { at: i, message: 'Brackets take the name of one type or of a "let" with one parameter. ' +
-            'Write another condition as in "{ x in loans | no x.dueOn }".' };
+            'Write another condition as in "{ x: loans | no x.dueOn }".' };
     }
     if (bracket !== undefined && listsValues(tokens, bracket, i) && [...comparisons, ...connectives, ...quantifiers].includes(word)) {
-        return { at: i, message: 'A set lists values, not formulas. To select its members, bind one variable as in "{ x in loans | no x.dueOn }".' };
+        return { at: i, message: 'A set lists values, not formulas. To select its members, bind one variable as in "{ x: loans | no x.dueOn }".' };
     }
     if (format === 'state' && [...operators, '#', '|'].includes(word)) return { at: i, message: computesNothing(word) };
     if (word === 'subsets' && tokens[i - 1]?.image === 'not') {

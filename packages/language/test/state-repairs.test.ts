@@ -83,6 +83,12 @@ describe('what people write by mistake', () => {
         ['individual Ana instanceOf Person Person', 'Remove "Person"', 'individual Ana instanceOf Person'],
         ['individual Ana instanceOf instanceOf Person', 'Remove "instanceOf"', 'individual Ana instanceOf Person'],
         ['individual Ana instanceOf Person Adult', 'Insert ","', 'individual Ana instanceOf Person, Adult'],
+        ['individual Ana: Person Person', 'Remove "Person"', 'individual Ana: Person'],
+        ['individual Ana: Person Adult', 'Insert ","', 'individual Ana: Person, Adult'],
+        ['individual Ana: instanceOf Person', 'Remove "instanceOf"', 'individual Ana: Person'],
+        ['individual Ana: Persn', 'Change to "Person"', 'individual Ana: Person'],
+        ['invariant a: some p: Person | all c: p.cars, SportsCar(c)', 'Change to "|"', 'invariant a: some p: Person | all c: p.cars | SportsCar(c)'],
+        ['invariant a: all p: Person | p: Adult.instances', 'Change to "in"', 'invariant a: all p: Person | p in Adult.instances'],
         ['definition: Adult iff iff age >= 18', 'Remove "iff"', 'definition: Adult iff age >= 18'],
         // The language says it in another way.
         // One repair for what another language writes and for the word that a definition begins with.
@@ -97,10 +103,10 @@ describe('what people write by mistake', () => {
         ['Person.age = #(Person.cars & Car.instances) // so far', 'Write "context Person { definition: age = … }"', 'context Person {\n    definition: age = #(cars & Car.instances)\n} // so far'],
         ['Person.name = "Ana"', 'Write "context Person { definition: name = … }"', 'context Person {\n    definition: name = "Ana"\n}'],
         ['Person.size = Person.size', 'Write "context Person { definition: size = … }"', 'context Person {\n    definition: size = size\n}'],
-        // A type follows ":", and what gives values follows "in".
-        ['context Person { invariant a: all c: cars | SportsCar(c) }', 'Write "c in cars"', 'context Person { invariant a: all c in cars | SportsCar(c) }'],
-        ['invariant a: all p: Person | some c : p.cars | SportsCar(c)', 'Write "c in p.cars"', 'invariant a: all p: Person | some c in p.cars | SportsCar(c)'],
-        ['context Person { invariant a: #{ c: self.cars | SportsCar(c) } < 2 }', 'Write "c in self.cars"', 'context Person { invariant a: #{ c in self.cars | SportsCar(c) } < 2 }'],
+        // A type or a path after ":" can be misspelled, and a type does not stand for its instances elsewhere.
+        ['context Person { invariant a: all c: carz | SportsCar(c) }', 'Change to "cars"', 'context Person { invariant a: all c: cars | SportsCar(c) }'],
+        ['invariant a: all p: Person | some c: p.carz | SportsCar(c)', 'Change to "cars"', 'invariant a: all p: Person | some c: p.cars | SportsCar(c)'],
+        ['invariant a: all p, q in (Person) | p.age = q.age', 'Write "p, q: Person"', 'invariant a: all p, q: Person | p.age = q.age'],
         // Misspelled words and names.
         ['individual Herbie instanceof Car', 'Change to "instanceOf"', 'individual Herbie instanceOf Car'],
         ['invarient ok: some Person.instances', 'Change to "invariant"', 'invariant ok: some Person.instances'],

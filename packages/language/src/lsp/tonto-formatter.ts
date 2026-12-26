@@ -114,6 +114,8 @@ export class TontoFormatter extends AbstractFormatter {
         formatter.keyword('specializes').surround(Formatting.oneSpace());
         formatter.keyword('derivedFrom').surround(Formatting.oneSpace());
         formatter.keyword('instanceOf').append(Formatting.oneSpace());
+        // The one of `(: BikeStyle)`. Those of attributes belong to other nodes.
+        formatter.keyword(':').append(Formatting.oneSpace());
         this.eachKeyword(node, formatter, ',', region =>
             region.prepend(Formatting.noSpace()).append(Formatting.oneSpace()));
         this.formatBody(node, [...node.legacyText, ...node.attributes, ...node.relations]);

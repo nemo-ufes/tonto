@@ -177,10 +177,13 @@ export class Converter {
             const { receiver, member, closure: repeated } = node as ast.Navigation;
             return { at: this.property(node as ast.Navigation, 'member'), op: '.', name: member, closure: closure(repeated), args: [this.expression(receiver)] };
         }
-        const [head, ...steps] = this.qualify(names.segments);
-        const last = closure(names.closure);
+        return this.steps(names.segments, closure(names.closure));
+    }
+
+    private steps(segments: Segment[], last?: '+' | '*'): Expression {
+        const [head, ...steps] = this.qualify(segments);
         const at = this.place([head]), name = head.text;
-        const namespace = head.qualifier.length ? names.segments[0].text : undefined;
+        const namespace = head.qualifier.length ? segments[0].text : undefined;
         // Only a step can be repeated, so `parent+` is `self.parent+`.
         let result: Expression = last && !steps.length ? { at, op: '.', name, closure: last, args: [{ at, op: 'atom', name: 'self', args: [] }] }
             : { at, op: 'atom', name, args: [], namespace };
@@ -217,11 +220,11 @@ export class Converter {
         return names;
     }
 
-    private domain({ variables, type, values }: ast.Domain): Domain {
-        const names = variables.map(v => this.name(v)), at = this.at(variables[0].$cstNode);
-        if (!type) return { at, names, values: this.expression(values!) };
-        const { text, ...typeAt } = this.dotted(type);
-        return { at, names, type: text, typeAt };
+    private domain({ variables, sign, values }: ast.Domain): Domain {
+        const names = variables.map(v => this.name(v)), at = this.at(variables[0].$cstNode), said = sign === ':' ? this.leading(values) : undefined;
+        if (!said || said.closure) return { at, names, values: this.expression(values) };
+        const segments = this.qualify(said.segments);
+        return { at, names, type: segments.map(s => s.text).join('.'), typeAt: this.place(segments), path: this.steps(said.segments) };
     }
 
     /**

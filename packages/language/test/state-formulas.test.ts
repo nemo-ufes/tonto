@@ -178,7 +178,7 @@ describe('quantifiers and comprehensions (relational-extension §6)', () => {
             'some a, b in a.staff | a = b']) {
             expect(await code({ queries: [query] }), query).toBe('navigation-end-unresolved');
         }
-        for (const query of ['some x in (Ana = Bo) | x = x', 'some x: Person | x', 'some x: Person | x < 3', 'some x: Ana | x = x']) {
+        for (const query of ['some x in (Ana = Bo) | x = x', 'some x: Person | x', 'some x: Person | x < 3']) {
             expect(['expression-type-mismatch', 'expected-classifier'], query).toContain(await code({ queries: [query] }));
         }
         // A binding never changes `self`.

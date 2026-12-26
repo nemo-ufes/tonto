@@ -331,6 +331,14 @@ describe('completion', () => {
             expect(proposals).toEqual(['Agent', 'Mixed', 'SocialThing', 'Unspecified']);
         });
 
+        test('a colon before the type of a type is offered only what has types as instances', async () => {
+            for (const written of ['instanceOf', ':']) {
+                const source = `package p${++packageCounter}\n${universe}\ntype Rank\nkind K (${written} `, document = await parseDocument(source);
+                const list = await services.lsp.CompletionProvider!.getCompletion(document, { textDocument: { uri: document.textDocument.uri }, position: document.textDocument.positionAt(document.textDocument.getText().length) });
+                expect((list?.items ?? []).filter(item => item.detail === 'ClassDeclaration').map(item => item.label), written).toEqual(['Rank']);
+            }
+        });
+
         test('a kind is only offered non-sortals of a compatible nature', async () => {
             const proposals = await supertypesFor('kind K');
             // SocialThing is a category of relators, so a kind cannot sit under it.

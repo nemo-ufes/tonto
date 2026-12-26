@@ -113,7 +113,7 @@ describe('the values of a datatype (relational-extension §5.4)', () => {
         ['some others.types', 'expression-type-mismatch: types requires an entity.'],
         ['some Person.instance', 'navigation-end-unresolved: Person is a type, and neither it nor its instances have instance. A path goes on from a type with "types", "instances", "supertypes" or "subtypes".'],
         ['self { city = "x" } in others', 'syntax-error: Only the name of a datatype takes a text or attributes, as in "Address { city = … }".'],
-        ['some a: Address | true', 'binding-over-datatype: Address is a datatype, whose values cannot be listed. Name the values, as in "x in ages".']
+        ['some a: Address | true', 'binding-over-datatype: Address is a datatype, whose values cannot be listed. Name the values, as in "x: ages".']
     ])('an axiom cannot say %s', async (formula, message) => {
         expect(await required(formula)).toEqual([message]);
     });

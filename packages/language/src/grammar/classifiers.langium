@@ -58,7 +58,7 @@ ClassDeclaration returns ClassDeclaration:
     name=Name
     ElementOntologicalNature?
     (isPowerType?='isPowerType')?
-    ('(' 'instanceOf' instanceOf=[ClassDeclaration:QualifiedName] ')')?
+    ('(' ('instanceOf' | ':') instanceOf=[ClassDeclaration:QualifiedName] ')')?
     ('specializes' specializes+=[ClassDeclaration:QualifiedName]
         (',' specializes+=[ClassDeclaration:QualifiedName])*
     )?

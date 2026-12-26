@@ -163,7 +163,7 @@ function noFormula(at: Location, value: Values, scope: Scope): never {
     if (kind === 'boolean') mismatch(at, `${path ?? 'This'} can have several values${need}Write "true in ${said}" to ask whether it has this one.`);
     const what = !isSingle ? isEntity ? 'stands for individuals' : 'can have several values' : isEntity ? 'is an individual' : `is ${kindNames[kind] ?? 'a value'}`;
     const compared = isSingle && !isEntity ? `ompare it, as in "${said} ${kind === 'number' ? '> 0' : '= …'}"` : undefined, asked = lack && `rite "some ${said}" to ask whether there is ${isSingle ? 'one' : 'any'}`;
-    const advice = compared ? `C${compared}${asked ? `, or w${asked}` : ''}` : asked ? `W${asked}` : isSingle ? `Write what has to hold of it, as in "some ${said}.…"` : `Write what has to hold of them, as in "all x in ${said} | …"`;
+    const advice = compared ? `C${compared}${asked ? `, or w${asked}` : ''}` : asked ? `W${asked}` : isSingle ? `Write what has to hold of it, as in "some ${said}.…"` : `Write what has to hold of them, as in "all x: ${said} | …"`;
     mismatch(at, `${path ?? 'This'} ${what}${need}${advice}.`, asked ? askedFor(at) : undefined);
 }
 
@@ -434,11 +434,15 @@ export function* assignments(domains: Domain[], scope: Scope, facts: Facts, repo
     if (!domain) return yield { scope, facts, element, exists };
     const { at, names, type, typeAt = at } = domain;
     // The variables of a domain are not visible in it, so read it once.
+    // Whatever is being typed there can still become a path.
+    if (type && !typeAt.written) scope.inspect?.(typeAt);
     const range = type ? scope.extension(typeAt, type) : collection(at, evaluate(domain.values!, scope, facts, report));
-    // `all p in Purchase` would give the type itself to `p`, and no purchase.
-    if (!type && isTypeItself(range) && domain.values!.op === 'atom') {
-        const { at, name } = domain.values!, variables = names.map(n => n.text).join(', ');
-        mismatch(at, `${name} names the type itself here. Write "${variables}: ${name}" for each of its instances.`, typedDomain(at, variables, name!));
+    // `all p in Purchase` would give the type itself to `p`, and no purchase. So would `p: t` for a variable that stands for a type.
+    if (!type && domain.values!.op === 'atom') {
+        const { at, name = '' } = domain.values!, variables = names.map(n => n.text).join(', ');
+        const ask = (what: string, type: string) => mismatch(at, `${name} ${what}. Write "${variables}: ${type}" for each of its instances.`, typedDomain(at, variables, type));
+        if (isTypeItself(range)) ask('names the type itself here', name);
+        if (range.single && scope.isBound(name) && isTypeItself({ ...range, named: true })) ask('stands for the type itself here', `${name}.instances`);
     }
     const within = new Set([...facts, ...prefixes(range.path)]);
     const items = [...range.items];
@@ -545,7 +549,7 @@ function conform(at: Location, value: Values, typical: Values, message: string):
     if (value.kind !== typical.kind || !value.alternatives.every(r => required.every(t => r.types.has(t)))) mismatch(at, message);
 }
 
-/** `E[P]` selects the values of E that satisfy P, like `{ x in E | P(x) }`. */
+/** `E[P]` selects the values of E that satisfy P, like `{ x: E | P(x) }`. */
 function select(expr: Expression, scope: Scope, facts: Facts, report: Report): Values {
     const { at, args: [source] } = expr, name = expr.name!;
     let result: Values;

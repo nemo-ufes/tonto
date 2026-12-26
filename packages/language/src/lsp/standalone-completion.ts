@@ -9,7 +9,7 @@ import { parseInput, tokenize, type Token } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
 import { References } from '../state/references.js';
 import { Schema } from '../state/schema.js';
-import { emptyInput, identifier, isName, StateError, type Input, type Name } from '../state/syntax.js';
+import { emptyInput, givesTypes, identifier, isName, StateError, type Input, type Name } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
 import { NATURE_KEYWORDS, STEREOTYPES, SUGGESTED_CLASS_STEREOTYPES } from '../validation/stereotype-model.js';
@@ -236,16 +236,17 @@ class Declarations {
 
     /** The types whose instances a block is about: that of a context, or those of an individual. */
     ownersOf(tokens: readonly Token[], brace: number): string[] | undefined {
-        for (let i = brace - 1; i >= 0 && (isName(tokens[i].text) || ['.', ','].includes(tokens[i].text)); i--) {
-            if (['context', 'instanceOf'].includes(tokens[i].text) && isName(tokens[i + 1].text) && tokens[i - 1]?.text !== '.') return this.typesAt(tokens, i);
+        const introduces = (i: number) => tokens[i].text === 'context' && tokens[i - 1]?.text !== '.' || givesTypes(tokens, i);
+        for (let i = brace - 1; i >= 0 && (isName(tokens[i].text) || ['.', ','].includes(tokens[i].text) || introduces(i)); i--) {
+            if (introduces(i) && isName(tokens[i + 1].text)) return this.typesAt(tokens, i);
         }
         return undefined;
     }
 
-    /** The types after an `instanceOf` or a `context` at a token, if one is there. */
+    /** The types after `:`, `instanceOf` or `context` at a token, if one is there. */
     typesAt(tokens: readonly Token[], at: number): string[] {
         const types: string[] = [];
-        if (!['context', 'instanceOf'].includes(tokens[at]?.text)) return types;
+        if (tokens[at]?.text !== 'context' && !givesTypes(tokens, at)) return types;
         for (let i = at + 1; isName(tokens[i]?.text); i++) {
             let name = tokens[i].text;
             for (; tokens[i + 1]?.text === '.'; i += 2) name += '.' + (tokens[i + 2]?.text ?? '');
@@ -304,7 +305,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     const format = source.endsWith('.state') ? 'state' : 'axioms';
     const others = (request.axioms ?? []).filter(a => a.source !== source);
     const tokens = tokenize(source, text), before = tokens.filter(t => t.offset < offset && t.text);
-    const place = isAnywhere ? undefined : placeAt(format, text, before, offset), role = place?.role;
+    const place = isAnywhere ? undefined : placeAt(format, text, before, offset), role = place?.role, isRead = role === 'expression' || role === 'range';
     const sorted = (found: StandaloneSymbol[]) => [...new Map(found.map(s => [`${s.kind} ${s.label}`, s])).values()].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
     if (role === 'ontology') {
         return workspace.units.filter(u => u.declaration && u.root?.uri.scheme === 'file').map(u => named(u.declaration!, 'ontology', u.name, 'ontology ' + u.name));
@@ -322,7 +323,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
             model = linkedVocabulary(workspace, root.root!);
             imported = importedAxioms(model, unsavedOf(request));
             scopeAt = scopesOf(model, source, others, imported);
-            if (!role || role === 'expression') scope = scopeAt(text, before, offset);
+            if (!role || isRead) scope = scopeAt(text, before, offset);
         } catch (error) {
             if (!(error instanceof StateError)) throw error;
             model = new Vocabulary(root, workspace);
@@ -371,12 +372,12 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         if (full.length) return ranked(Rank.Declared, [...new Map(full.map(s => [s.label, s])).values()]);
         const first = qualifications.get(prefix.slice(0, -1)) ?? prefix.slice(0, -1);
         // Nothing follows the name of a datatype: its values cannot be listed.
-        if (datatypes.has(first) || role && !['expression', 'statement', 'own', 'slot'].includes(role)) return [];
+        if (datatypes.has(first) || role && !isRead && !['statement', 'own', 'slot'].includes(role)) return [];
         // Only an expression goes from a class to its instances.
-        if (role && role !== 'expression' && classes.has(first)) return [];
+        if (role && !isRead && classes.has(first)) return [];
         const types = declared.reached(path, context);
         return [...ranked(Rank.Member, declared.of(types).map(m => m.symbol)),
-            ...role && role !== 'expression' || types.some(type => !classes.has(type)) ? [] : ranked(Rank.Word, step(steps))];
+            ...role && !isRead || types.some(type => !classes.has(type)) ? [] : ranked(Rank.Word, step(steps))];
     }
 
     const expected = place && role && ['value', 'expression'].includes(role) ? expectedAt(place) : [];
@@ -422,7 +423,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     // The braces after a datatype give its attributes, and not what is related to its values.
     const own = (!context ? members : declared.of(context)).filter(m => !context?.some(isAttributeOf) || m.symbol.kind === 'attribute').map(m => m.symbol);
     const isWithin = blocks.length > (format === 'state' ? 1 : 0);
-    const offered = !role || role === 'expression' || ['member', 'own', 'attribute'].includes(role) || role === 'slot' && isWithin ? own
+    const offered = !role || isRead || ['member', 'own', 'attribute'].includes(role) || role === 'slot' && isWithin ? own
         // Only the ends have something in common, or lead back to where they begin.
         : role === 'constrained' ? before[place!.introducer].text === 'unique' ? own : own.filter(s => s.kind === 'end') : [];
     return sorted([...possible, ...names, ...ranked(Rank.Member, offered), ...['member', 'constrained', 'attribute'].includes(role ?? '') ? [] : namespaces,

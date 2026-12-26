@@ -3,7 +3,7 @@ import { afterTypes, conditions, statements, type Format, type Statement } from 
 import { arrowed, foreign, masked, quantified } from './idioms.js';
 import { inItsContext, writtenConstraint } from './constraint-text.js';
 import { contextFor, nearest, onPage, repair, type Page } from './repairs.js';
-import { comparisons, connectives, isName, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
+import { comparisons, connectives, givesTypes, isName, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
 /** What the parser stopped at, with the statements that may have caused it. */
 export interface Misfit {
@@ -36,7 +36,7 @@ const missing: Readonly<Record<Format, readonly (readonly string[])[]>> = {
 
 /** What someone can have meant by another sign, such as `all p in staff: …`. */
 const exchangeable: Readonly<Record<string, readonly string[]>> = {
-    ':': ['|', '=', 'instanceOf', 'iff', 'in'], '=': ['iff', ':', 'in'], ',': ['|'], '|': [':', ','], 'iff': ['='], 'in': [':'], 'of': ['instanceOf'], 'is': ['instanceOf', '=']
+    ':': ['|', '=', 'iff', 'in'], '=': ['iff', ':', 'in'], ',': ['|'], '|': [':', ','], 'iff': ['='], 'in': [':'], 'of': ['instanceOf'], 'is': ['instanceOf', '=']
 };
 
 const superfluous = [',', ';', '.', ':', '|', ')', ']', '}'];
@@ -123,14 +123,15 @@ function* advised(text: string, format: Format, tokens: readonly Token[], i: num
     // `definition: worksFor(x: Person, y: Company) iff …`
     if (format === 'axioms' && word(i) === ':' && isName(word(i - 1))) {
         const changes: Change[] = [];
-        let last = i;
+        let last = i, open = i;
+        while (isName(word(open)) || [':', ',', '.'].includes(word(open))) open--;
         for (; tokens[last] && word(last) !== ')'; last++) {
             if (word(last) !== ':' || !tokens[last + 1]) continue;
             let type = last + 1;
             while (word(type + 1) === '.') type += 2;
             if (tokens[type]) changes.push({ from: end(last - 1), to: end(type), text: '' });
         }
-        if (word(last + 1) === 'iff') yield { title: 'Leave the types out', changes };
+        if (word(open) === '(' && word(last + 1) === 'iff') yield { title: 'Leave the types out', changes };
     }
     if (word(i) === 'subsets' && word(i - 1) === 'not' || word(i + 1) === 'subsets' && word(i) === 'not') {
         const not = word(i) === 'not' ? i : i - 1, from = operand(tokens, not);
@@ -216,7 +217,7 @@ function isFree(tokens: readonly Token[], from: number, at: number, word: string
     if (word === 'of') return !from || tokens[at - 1].text === 'violation';
     if (word === 'instanceOf') return tokens[at - 2]?.text === 'individual' && tokens[at - 1].text !== word || tokens[at - 1].text === '(';
     if (word === 'specializes') return Object.hasOwn(STEREOTYPES, tokens[from].text) && !tokens.slice(from, at).some(t => t.text === word);
-    if (word === '{') return ['context', 'individual', 'state'].includes(tokens[from].text) && tokens.slice(from + 1, at).every(t => isName(t.text) || ['.', ',', 'instanceOf', 'of'].includes(t.text));
+    if (word === '{') return ['context', 'individual', 'state'].includes(tokens[from].text) && tokens.slice(from + 1, at).every((t, i) => isName(t.text) || ['.', ',', 'of'].includes(t.text) || givesTypes(tokens, from + 1 + i));
     if (!['iff', '='].includes(word)) return true;
     // No statement has two of its own.
     if (word === 'iff' && [...tokens.slice(at)].some((t, i, all) => t.text === 'iff' && t.line === all[0].line)) return false;

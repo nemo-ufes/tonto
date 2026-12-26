@@ -179,11 +179,15 @@ interface NumberLiteral extends Expression {
     value: string
 }
 
-/** Variables written before one domain share it, as in `a, b in staff`. */
+/**
+ * Variables written before one domain share it, as in `a, b: staff`. A name
+ * after the colon can be that of a type, which the grammar cannot tell from an
+ * end. After `in` it never is one.
+ */
 interface Domain {
     variables: Variable[]
-    type?: DottedName
-    values?: Expression
+    sign: string
+    values: Expression
 }
 
 interface Variable {
@@ -345,11 +349,11 @@ NumberLiteral returns NumberLiteral:
 ;
 
 Domain returns Domain:
-    variables+=Variable (',' variables+=Variable)* (':' type=DottedName | 'in' values=Sum)
+    variables+=Variable (',' variables+=Variable)* sign=(':' | 'in') values=Sum
 ;
 
 SingleDomain returns Domain:
-    variables+=Variable (':' type=DottedName | 'in' values=Sum)
+    variables+=Variable sign=(':' | 'in') values=Sum
 ;
 
 Variable returns Variable:

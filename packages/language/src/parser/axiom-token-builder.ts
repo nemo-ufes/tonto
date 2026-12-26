@@ -43,7 +43,7 @@ const text: CustomPatternMatcherFunc = (source, offset, tokens) => {
     let first = tokens.length - 1;
     while (tokens[first - 1]?.image === '.') first -= 2;
     const before = tokens[first - 1]?.image ?? '';
-    if (beforeName.includes(before) || Object.hasOwn(STEREOTYPES, before)) return null;
+    if (beforeName.includes(before) || Object.hasOwn(STEREOTYPES, before) || before === ':' && tokens[first - 3]?.image === 'individual') return null;
     const beginsFact = ['=', ','].includes(before) && /^\s*in\b/.test(source.slice(offset + string.length));
     return beginsFact ? null : [string] as unknown as RegExpExecArray;
 };

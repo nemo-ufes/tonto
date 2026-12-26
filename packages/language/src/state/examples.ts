@@ -57,7 +57,7 @@ class Writer {
     }
 
     private domain({ names, type, values }: Domain): string {
-        return `${names.map(n => n.text).join(', ')}${type ? `: ${type}` : ` in ${this.tight(values!, SUM)}`}`;
+        return `${names.map(n => n.text).join(', ')}: ${type ?? this.tight(values!, SUM)}`;
     }
 
     write(expr: Expression): string {

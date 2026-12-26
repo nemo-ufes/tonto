@@ -2,7 +2,7 @@ import { AstUtils, GrammarAST } from 'langium';
 import { findNextFeatures } from 'langium/lsp';
 import { completionParser } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
-import { isName, type Token } from '../state/syntax.js';
+import { givesTypes, isName, quantifiers, type Token } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
 /** What a name can stand for at a place in a document of axioms or in a state. */
@@ -10,7 +10,7 @@ export type Role =
     /** The ontology of the header. */
     | 'ontology'
     | 'class'
-    /** What a variable ranges over: a class, or an enumeration. */
+    /** What a variable ranges over: a class, an enumeration, or whatever has values. */
     | 'range'
     /** The type of a parameter, which can be any. */
     | 'parameter'
@@ -64,10 +64,23 @@ function introducerOf(before: readonly Token[]): number {
         const { text } = before[i];
         if ([')', ']', '}'].includes(text)) depth++;
         else if (['(', '[', '{'].includes(text) && depth-- === 0) return i;
-        else if (!depth && ['instanceOf', 'specializes', 'of', 'unique', 'disjoint'].includes(text) && before[i - 1].text !== '.') return i;
+        else if (!depth && (['specializes', 'of', 'unique', 'disjoint'].includes(text) && before[i - 1].text !== '.' || givesTypes(before, i))) return i;
     }
     return i;
 }
+
+/** Whether a colon is in `let f(x: …)`, where a variable of a domain has no such parenthesis. */
+export function isOfParameter(tokens: readonly Token[], colon: number): boolean {
+    let open = colon - 1;
+    while (open > 0 && !['(', '{', '|'].includes(tokens[open].text)) open--;
+    return tokens[open].text === '(' && tokens[open - 2]?.text === 'let';
+}
+
+/** Whether what a variable stands for follows a `:` or an `in`, after a quantifier or within the braces of a set. */
+export const bindsVariable = (tokens: readonly Token[], sign: number): boolean => [':', 'in'].includes(tokens[sign]?.text) && isName(tokens[sign - 1]?.text) &&
+    // The first statement of a block comes after a brace too, and its first word before a colon.
+    [...quantifiers, '{', ','].includes(tokens[sign - 2]?.text) && !['definition', 'expect', ...conditions].includes(tokens[sign - 1].text) &&
+    tokens[sign - 3]?.text !== '.' && !isOfParameter(tokens, sign);
 
 /** Whether what follows is compared, and is not what an equation gives to an attribute. */
 const goesWithoutFormula = (before: readonly Token[], i: number, statement: number) =>
@@ -84,11 +97,10 @@ function roleOf(before: readonly Token[], i: number, block?: string): Role {
         // `expect violation of [2..5] Person.playsIn`, where a bracket after a name ends the entry.
         case ']': return ['of', ','].includes(before[before.slice(0, i).map(t => t.text).lastIndexOf('[') - 1]?.text) ? 'violation' : 'statement';
         case ':': {
+            if (givesTypes(before, i)) return 'class';
             if (previous === 'definition' && before[i - 2]?.text !== '.') return 'defined';
-            // `let f(x: …)`, where a variable of a domain has no such parenthesis.
-            let open = i - 1;
-            while (open > 0 && !['(', '{', '|'].includes(before[open].text)) open--;
-            return before[open].text === '(' && before[open - 2]?.text === 'let' ? 'parameter' : 'range';
+            // What a variable of a domain stands for is read as an expression.
+            return 'parameter';
         }
         case '=': case '(': return 'value';
         case '{': if (previous === '=') return 'value';
@@ -136,7 +148,10 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
         return { words, role, introducer, begins: false };
     }
     let role: Role | undefined;
-    if (isExpression || names.has('MemberWord.member')) role = 'expression';
+    // An expression follows the name of an axiom too, and there it can be a formula.
+    const isDomain = before[introducer]?.text === ':' && bindsVariable(before, introducer) && (isExpression || names.has('MemberWord.member'));
+    if (isDomain) role = 'range';
+    else if (isExpression || names.has('MemberWord.member')) role = 'expression';
     else if (names.has('Violation')) role = 'violation';
     else if (names.has('MemberWord.ontology')) role = 'ontology';
     else if (names.has('Word.natures')) role = 'nature';
@@ -145,7 +160,8 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     else if (names.has('Word.name')) role = closes ? 'attribute' : undefined;
     else if (names.has('Word.segments') || names.has('MemberWord.segments')) role = roleOf(before, introducer, block && before[block.from].text);
     if (isExpression && statement && goesWithoutFormula(before, introducer, statement.from)) for (const word of formulas) words.delete(word);
-    if (isExpression && ['in', 'subsets'].includes(before[introducer].text)) for (const word of values) words.delete(word);
+    if (isExpression && (isDomain || ['in', 'subsets'].includes(before[introducer].text))) for (const word of values) words.delete(word);
+    if (isDomain) for (const word of formulas) words.delete(word);
     const begins = !isExpression && !isSet && (closes || words.has('individual') || words.has('invariant'));
     if (begins) {
         const goesOn = [...words].filter(word => !starters.includes(word) && !values.includes(word));

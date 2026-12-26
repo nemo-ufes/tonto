@@ -176,16 +176,12 @@ export const similar = (at: Location, written: string, names: () => Iterable<str
 export const insert = (at: Location, text: string, title: string, batchSafe = false): Remedy =>
     onPage(at, page => [repair(title, [page.edit(page.offset(at), page.offset(at), text)], batchSafe)]);
 
-/** A variable that ranges over the values of an expression, and not over the instances of a type. */
-export const ranging = (at: Location, path: string): Remedy => onPage(at, page => {
-    const index = page.index(at), [variable, sign] = page.tokens.slice(Math.max(0, index - 2), index);
-    return [sign?.text === ':' ? repair(`Write "${variable.text} in ${path}"`, [page.edit(variable.offset + variable.text.length, page.offset(at), ' in ')]) : undefined];
-});
-
 /** For a variable that would stand for a type itself, where its instances were meant. */
 export const typedDomain = (at: Location, name: string, type: string): Remedy => onPage(at, page => {
-    const index = page.index(at), [variable, sign] = page.tokens.slice(Math.max(0, index - 2), index);
-    return [sign?.text === 'in' ? repair(`Write "${name}: ${type}"`, [page.edit(variable.offset + variable.text.length, page.offset(at), ': ')], true) : undefined];
+    let node: AstNode | undefined = page.find(at, ast.isNameReference) ?? page.find(at, ast.isSelfReference);
+    while (node && !ast.isDomain(node.$container)) node = node.$container;
+    if (!node || !ast.isDomain(node.$container)) return [];
+    return [repair(`Write "${name}: ${type}"`, [page.edit(node.$container.variables.at(-1)!.$cstNode!.end, node.$cstNode!.end, `: ${type}`)], true)];
 });
 
 /** For `buyer in Customer`, which asks whether the buyer is that type. */
@@ -309,8 +305,8 @@ export const eachOf = (at: Location, operand: number): Remedy => onPage(at, page
     if (!comparison || !isFormula(comparison)) return [];
     const { left, right, operator } = comparison, variable = page.unused(['x', 'y', 'z']);
     const [values, sides] = operand ? [right, [textOf(left), variable]] : [left, [variable, textOf(right)]];
-    return ['all', 'some'].map(quantifier => repair(`Write "${quantifier} ${variable} in ${textOf(values)} | …"`,
-        [replaced(page, comparison, `${quantifier} ${variable} in ${textOf(values)} | ${sides.join(` ${operator} `)}`)]));
+    return ['all', 'some'].map(quantifier => repair(`Write "${quantifier} ${variable}: ${textOf(values)} | …"`,
+        [replaced(page, comparison, `${quantifier} ${variable}: ${textOf(values)} | ${sides.join(` ${operator} `)}`)]));
 });
 
 /** For several values before "in", which takes one. */

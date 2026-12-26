@@ -135,8 +135,8 @@ class Reasons {
 const truth = (expr: Expression, scope: Scope, present: Facts) => formula(expr, evaluate(expr, scope, present, silent), scope, silent);
 
 /** Whether an expression is about a variable that the same quantifier binds, whose values are not told. */
-function isLocal({ op, name, args }: Expression, domains: NonNullable<Expression['domains']>): boolean {
-    return op === 'atom' ? domains.some(d => d.names.some(n => n.text === name)) : args.some(arg => isLocal(arg, domains));
+function isLocal({ op, name, args, domains: inner = [] }: Expression, domains: NonNullable<Expression['domains']>): boolean {
+    return op === 'atom' ? domains.some(d => d.names.some(n => n.text === name)) : [...args, ...inner.flatMap(d => d.values ?? [])].some(part => isLocal(part, domains));
 }
 
 /** The values of the variables for which the body of a quantifier is true or false. */
@@ -164,7 +164,7 @@ function written(expr: Expression, scope: Scope): string {
         case 'datum': return attributes ? `${name} { … }` : `${name} ${args[0].name}`;
         case 'comprehension': {
             const [{ names, type, values }] = domains!;
-            return `{ ${names[0].text}${type ? `: ${type}` : ` in ${written(values!, scope)}`} | … }`;
+            return `{ ${names[0].text}: ${type ?? written(values!, scope)} | … }`;
         }
         default: return args.length === 1 ? `${op}${inner(args[0])}` : args.length === 2 ? args.map(inner).join(` ${op} `) : '…';
     }

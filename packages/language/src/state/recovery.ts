@@ -1,5 +1,5 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { isName, type Token } from './syntax.js';
+import { givesTypes, isName, type Token } from './syntax.js';
 
 export type Format = 'axioms' | 'state';
 
@@ -30,8 +30,8 @@ const beginsStatement = ({ text }: Token) => isName(text) || /^["'\d]/.test(text
 /** The token after the types that the declaration of an individual or of a type gives it, if it gives any. */
 export function afterTypes(format: Format, tokens: readonly Token[], from: number, to: number): number | undefined {
     const word = (i: number) => tokens[i]?.text ?? '';
-    const introduces = word(from) === 'individual' ? 'instanceOf' : format === 'state' && Object.hasOwn(STEREOTYPES, word(from)) ? 'specializes' : undefined;
-    let last = introduces ? tokens.findIndex((t, i) => i > from + 1 && i < to && t.text === introduces) : -1;
+    const isType = format === 'state' && Object.hasOwn(STEREOTYPES, word(from)), introduces = (i: number) => isType ? word(i) === 'specializes' : givesTypes(tokens, i);
+    let last = isType || word(from) === 'individual' ? tokens.findIndex((_, i) => i > from + 1 && i < to && introduces(i)) : -1;
     if (last < 0) return undefined;
     do {
         last++;
@@ -102,8 +102,8 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
     const strayIn = (to: number) => {
         const last = afterTypes(format, tokens, current.from, to);
         if (last === undefined) return undefined;
-        // `instanceOf instanceOf Person` reads the second one as the name of a type.
-        if (last < to && ['instanceOf', 'specializes'].includes(word(last - 1)) && word(last - 2) === word(last - 1)) return last - 1;
+        // `instanceOf instanceOf Person` reads the second one as the name of a type, and so does `: instanceOf Person`.
+        if (last < to && ['instanceOf', 'specializes'].includes(word(last - 1)) && [':', word(last - 1)].includes(word(last - 2))) return last - 1;
         return last < to && isName(word(last)) && tokens[last].line === tokens[last - 1].line && !keyword(last) && word(last) !== 'expect' && !['.', '=', '(', 'in'].includes(word(last + 1)) ? last : undefined;
     };
     const isHeader = ['axioms', 'state'].includes(word(0)) && isName(word(1)) && word(2) === 'of';

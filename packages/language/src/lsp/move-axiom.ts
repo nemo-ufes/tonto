@@ -69,11 +69,18 @@ export async function movedAxiom(shared: LangiumSharedServices, request: Standal
     return [];
 }
 
+/** A name with its qualifiers, if an expression is nothing else. */
+function dotted(node: ast.Expression): string | undefined {
+    if (ast.isNameReference(node)) return node.closure ? undefined : node.name;
+    const before = ast.isNavigation(node) && !node.closure ? dotted(node.receiver) : undefined;
+    return before && `${before}.${(node as ast.Navigation).member}`;
+}
+
 /** The type that a formula speaks of the instances of: `all c: Customer | …`. */
-function domainOf({ formula }: Statement): { formula: ast.QuantifiedFormula; domain: ast.Domain; type: ast.DottedName } | undefined {
+function domainOf({ formula }: Statement): { formula: ast.QuantifiedFormula; domain: ast.Domain; type: string } | undefined {
     if (!ast.isQuantifiedFormula(formula) || !['all', 'no'].includes(formula.quantifier)) return undefined;
-    const [domain] = formula.domains;
-    return domain.type && { formula, domain, type: domain.type };
+    const [domain] = formula.domains, type = domain.sign === ':' ? dotted(domain.values) : undefined;
+    return type === undefined ? undefined : { formula, domain, type };
 }
 
 /** What breaks an axiom. It is the same whether the axiom says that all satisfy something or that none breaks it. */
@@ -152,7 +159,7 @@ class Mover {
         const isHere = ({ at }: Pick<Axiom, 'at'>) => at.source === label && page.offset(at) === own, axiom = statementsOf(theory).find(isHere), definition = [...invariants, ...conjectures].find(isHere);
         if (label === undefined || !axiom || !definition) return undefined;
         // Outside of a context, the type is that of the first variable.
-        const { helpers, owner = domainOf(node)?.type.segments.join('.') } = definition;
+        const { helpers, owner = domainOf(node)?.type } = definition;
         return owner === undefined || !theory.schema.lineage.has(owner) ? undefined : new Mover(theory, page, node, label, axiom, owner, new Set([...helpers?.document ?? [], ...helpers?.block?.auxiliaries ?? []].map(a => a.name)));
     }
 
@@ -209,7 +216,7 @@ class Mover {
     }
 
     private inside(isPlain: boolean): Moved {
-        const { page, node } = this, { formula, domain, type: { segments } } = domainOf(node)!, type = segments.join('.'), [{ name: variable }, second] = domain.variables;
+        const { page, node } = this, { formula, domain, type } = domainOf(node)!, [{ name: variable }, second] = domain.variables;
         const changes = [...AstUtils.streamAst(formula)].flatMap((n): Change[] => {
             if (!ast.isNameReference(n) || n.name !== variable) return [];
             const { offset, end } = n.$cstNode!, path = n.$container;
@@ -222,7 +229,7 @@ class Mover {
         return {
             title: `Write this in the context of "${type}"`,
             text: head + (without ? this.worded(start, end, [...changes, without]) : body(formula.quantifier === 'no' ? denied(formula.body) : [])),
-            named: (parts, _, last) => [...parts.slice(0, -1), ...this.isShared(last) ? segments : [], last],
+            named: (parts, _, last) => [...parts.slice(0, -1), ...this.isShared(last) ? type.split('.') : [], last],
             place: block => {
                 const contexts = [...page.nodes].filter(ast.isContext).filter(c => c.type.segments.join('.') === type), context = contexts.filter(c => c.$cstNode!.offset < offset).at(-1) ?? contexts[0];
                 if (context) return [cut(page, block), ...added(page, context, block)];

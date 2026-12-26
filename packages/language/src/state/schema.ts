@@ -18,6 +18,7 @@ import { isAbsent, propertyOf } from './idioms.js';
 import { change, nearest, onPage, relocated, renamed, repair, restated, separateFacts, similar, statementAt, together, valueMeant, withoutFact, type Page, type Types } from './repairs.js';
 import { OntologyEdits } from './ontology-edits.js';
 import { enumerationOf, kindOf, mismatch, type Kind, type Receiver, type Structure, type Values } from './expressions.js';
+import { Ranges } from './ranges.js';
 import { isTemporal, readTemporal } from './temporal.js';
 import type { Notify } from './notices.js';
 
@@ -145,6 +146,7 @@ export class Schema {
     /** The labels of imported axioms, with what their documents can name. The others can name everything. */
     private readonly origins = new Map<string, { unit: OntologyUnit; reach: ReadonlySet<OntologyUnit>; namespaces: ReadonlySet<string> }>();
     readonly edits: OntologyEdits;
+    readonly ranges = new Ranges(this);
     readonly types: Types = {
         key: written => this.vocabulary.qualifications.get(written) ?? written,
         above: type => this.lineage.get(type) ?? new Set()
@@ -305,6 +307,7 @@ export class Schema {
                 (def.kind === 'conjecture' ? this.conjectures : this.invariants).push(def);
             }
         });
+        this.ranges.read(named);
         this.checkCategorizers();
         this.linkSpecializations();
         for (const slot of this.relations) {
@@ -1083,6 +1086,22 @@ export class Schema {
     sides(name: string): Kind[] {
         const [slot] = [...this.orientations].filter(([r, slot]) => r.name && (this.vocabulary.key(r) === name || slot.owner + '.' + r.name === name)).map(([, slot]) => slot);
         return slot ? [slot.inverse!.kind, slot.kind] : [];
+    }
+
+    /** The type at the end that `self` stands for in the definition of a relation, whichever block or none holds it. */
+    participant({ body }: Definition): string | undefined {
+        const slot = this.relations.find(s => s.predicate?.body === body);
+        return slot?.predicate!.parameter === 'self' ? slot.owner : slot?.predicate!.second === 'self' ? slot.target : undefined;
+    }
+
+    /** Whether a name at this place is that of a class, a datatype or an enumeration. */
+    namesType(at: Location, name: string): boolean {
+        return this.kinds.has(name) || this.namesClassifier(at, name);
+    }
+
+    /** Whether a class or an individual has a name that can be used at this place. */
+    isDeclared(at: Location, name: string): boolean {
+        return !!this.visible(at, name);
     }
 
     /** Whether a name at this place could be read as that of a type. */

@@ -1,6 +1,6 @@
 import { comments, outline, tokenize, type Token } from './parse.js';
 import type { Format } from './recovery.js';
-import { connectives, isName, operators, quantifiers } from './syntax.js';
+import { connectives, givesTypes, isName, operators, quantifiers } from './syntax.js';
 
 const step = 4;
 
@@ -50,7 +50,7 @@ function isApart(tokens: readonly Token[], i: number, spaced: ReadonlySet<number
     if (previous === '{' || text === '}') return spaced.has(previous === '{' ? i - 1 : i);
     if (previous === '-' && !endsOperand(tokens, i - 2)) return false;
     // An argument list is attached to its name, but the classification of a new type is not.
-    if (text === '(') return !isWord(tokens, i - 1) || isOperator(tokens, i - 1) || tokens[i + 1]?.text === 'instanceOf';
+    if (text === '(') return !isWord(tokens, i - 1) || isOperator(tokens, i - 1) || givesTypes(tokens, i + 1);
     return true;
 }
 

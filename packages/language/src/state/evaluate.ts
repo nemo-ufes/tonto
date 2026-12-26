@@ -28,7 +28,7 @@ import { enumerate, Notices, type Notify } from './notices.js';
 import { because } from './reasons.js';
 import { Partitions } from './partitions.js';
 import { meaningOf } from './idioms.js';
-import { change, expected, insert, onPage, ranging, readAsPath, repair, restated, similar, together, type Page } from './repairs.js';
+import { change, expected, insert, onPage, readAsPath, repair, restated, similar, together, type Page } from './repairs.js';
 import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Asked, type Evaluated, type Theory } from './theory.js';
@@ -130,7 +130,7 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
     try {
         const here = (at: Location) => at.line === cursor.line && at.column === cursor.column;
         const contains = (expr: Expression): boolean => here(expr.at) || expr.args.some(contains) ||
-            !!expr.domains?.some(d => d.values && contains(d.values));
+            !!expr.domains?.some(d => d.typeAt && here(d.typeAt) || d.values && contains(d.values));
         const quiet = () => {};
         const named = others.map(({ individuals, facts, imported }) => ({ ...emptyInput(), individuals, facts, imported }));
         // A typo elsewhere must not prevent the inspection of this expression.
@@ -750,12 +750,9 @@ class Evaluator implements Evaluated {
                 if (literals) this.schema.referToValue(at, type);
                 if (literals) return { ...values(this.schema.kindOfType(type), literals.map(l => `${type}.${l}`)), constant: true };
                 if (this.schema.isDatatype(type)) fail(at, 'binding-over-datatype',
-                    `${type} is a datatype, whose values cannot be listed. Name the values, as in "x in ages".`);
-                const [head] = type.split('.');
-                if (!this.schema.namesClassifier(at, type) && (head === 'self' || bindings.has(head) || implicit(head) || reusable(head))) {
-                    fail(at, 'expected-classifier', `Only a type follows ":", and ${type} stands for values. Write "in ${type}" for each of them.`, { remedy: ranging(at, type) });
-                }
-                this.schema.classifier(at, type);
+                    `${type} is a datatype, whose values cannot be listed. Name the values, as in "x: ages".`);
+                // What the variable goes through could also have been a path that is misspelled.
+                this.schema.classifier(at, type, undefined, () => [...local(false), ...self ? this.schema.memberNames(at, self.alternatives[0].types) : []]);
                 return this.navigate(at, this.named(at, type), 'instances');
             },
             guaranteed: value => this.guaranteed(value),
@@ -768,9 +765,12 @@ class Evaluator implements Evaluated {
                 return extend(at, name, value);
             },
             typical: ({ name, type, typeAt }) => {
-                const path = `?${name.text}@${name.line}-${name.column}`;
+                const path = `?${name.text}@${name.line}-${name.column}`, [head] = type.split('.');
+                const isPath = bindings.has(head) || implicit(head) || head !== type && (head === 'self' || this.schema.isDeclared(typeAt, head)) || reusable(head);
                 if (this.schema.kindOfType(type) !== 'entity') this.schema.referToValue(typeAt, type);
-                else this.schema.classifier(typeAt, type);
+                else if (!this.schema.namesClassifier(typeAt, type) && isPath) {
+                    fail(typeAt, 'expected-classifier', `Only a type says what an argument can be, and ${type} stands for values. Test it in the body, as in "${name.text} in ${type}".`);
+                } else this.schema.classifier(typeAt, type);
                 return { ...this.participant(type, undefined, path), assumed: true };
             },
             define: auxiliary => {
@@ -1464,7 +1464,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                 collect(schema, population);
                 const documents = new Map([...files].map(([label, file]) => [label, { file, imported: brought.has(label) }]));
                 const settled = population, asked = (text: string, i: number): Asked => {
-                    const expr = parseQuery(text, i, qualifications), result = evaluator.run(expr, {}, () => {});
+                    const expr = schema.ranges.expression(parseQuery(text, i, qualifications)), result = evaluator.run(expr, {}, () => {});
                     return { text, expr, kind: typeof result === 'boolean' ? 'boolean' : result.kind, isFormula: typeof result === 'boolean' };
                 };
                 const theory = (queries: readonly string[] = [], further?: Further) => new TheoryBuilder(schema, settled, evaluator, plans).build(documents, 'state' in request && !!request.state,
@@ -1499,7 +1499,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         const failed = [...violations!.absent([...violated, ...refuted]), ...evaluator.test(Object.assign((...found: Parameters<Report>) => doubt(...found), { notify: doubt.notify, settled: true }))];
         collect(schema, population);
         const answers = ('queries' in request ? request.queries ?? [] : []).map((query, index) => ({
-            query, result: render(evaluator.run(parseQuery(query, index, qualifications), {}, doubt))
+            query, result: render(evaluator.run(schema.ranges.expression(parseQuery(query, index, qualifications)), {}, doubt))
         }));
         const found = finish([...violated, ...failed], answers);
         const count = formulas.length + violations!.refuted(refuted);

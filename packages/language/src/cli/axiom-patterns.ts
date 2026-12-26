@@ -273,7 +273,7 @@ context Application {
 
 ['qualified-minimum', CONSTRAINTS, 'At least one member of some sort',
  'A group needs somebody who meets a condition, besides any others.',
- 'A multiplicity counts every member, whoever it is. Do not write `all m in members | m.isLicensed`, which demands it of each. To ask for two of them, count: `#{ m: Person | m in members and m.isLicensed } >= 2`.',
+ 'A multiplicity counts every member, whoever it is. Do not write `all m: members | m.isLicensed`, which demands it of each. To ask for two of them, count: `#{ m: Person | m in members and m.isLicensed } >= 2`.',
  'W3C OWL 2 Structural Specification, §8.3 (qualified cardinality)',
  [`ontology aviation axioms crews
 kind Person {
@@ -284,7 +284,7 @@ collective Crew {
 }`,
  `axioms crews of aviation
 context Crew {
-    invariant hasPilot: some m in members | m.isLicensed
+    invariant hasPilot: some m: members | m.isLicensed
 }`,
  `state NightFlight of aviation {
     individual Ana instanceOf Person { isLicensed = true }
@@ -362,8 +362,8 @@ kind Person {
 relation Person (children) [*] -- hasParent -- [0..2] (const parents) Person`,
  `axioms births of genealogy
 context Person {
-    invariant older: all p in parents | p.birthDate < birthDate
-    conjecture ancestorsOlder: all a in parents+ | a.birthDate < birthDate
+    invariant older: all p: parents | p.birthDate < birthDate
+    conjecture ancestorsOlder: all a: parents+ | a.birthDate < birthDate
     conjecture notOwnAncestor: not self in parents+
 }`,
  `state ThreeGenerations of genealogy {
@@ -436,7 +436,7 @@ context Reservation {
     invariant inOrder: arrival < departure
 }
 context Room {
-    invariant oneAtATime: all a in reservations, b in reservations | a != b implies
+    invariant oneAtATime: all a: reservations, b: reservations | a != b implies
         a.departure <= b.arrival or b.departure <= a.arrival
 }`,
  `state June of lodging {

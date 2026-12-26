@@ -1,6 +1,7 @@
 import type { Inferred } from '../state/insight.js';
 import { conditions, statements } from '../state/recovery.js';
-import type { Token } from '../state/syntax.js';
+import { givesTypes, type Token } from '../state/syntax.js';
+import { bindsVariable } from './completion-place.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
 const present = 'Where each has at most one value, both have to be present.';
@@ -92,7 +93,8 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     if (isFirst && text === 'individual') return format === 'state' ? 'An individual of this state, with the facts about it.' : 'An individual that every state has, with the facts that always hold of it.';
     if (isFirst && format === 'state' && Object.hasOwn(STEREOTYPES, text)) return 'Declares a type that belongs to this state alone.';
     if (isFirst && word(constraints)) return word(constraints);
-    if (isFirst || ['instanceOf', 'specializes', 'violation'].includes(text)) if (word(headers)) return word(headers);
+    if (givesTypes(tokens, i)) return headers.instanceOf;
+    if (isFirst || ['specializes', 'violation'].includes(text)) if (word(headers)) return word(headers);
     if (text === 'let') return word(headers);
     const block = found.filter(b => b.from < statement.from && statement.from < b.end && ['context', 'individual'].includes(tokens[b.from].text)).at(-1);
     let depth = 0;
@@ -108,6 +110,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     if (!isFormula && (format === 'state' || (block ? tokens[block.from].text === 'individual' : tokens[sign]?.text !== 'iff'))) {
         return { '=': 'These are all the values.', in: 'This is one of the values. There can be others.', no: 'There is no value.' }[text];
     }
+    if (text === ':' && bindsVariable(tokens, i)) return 'The variable before it stands in turn for each instance of the type after it, or for each of the values.';
     if (isFormula || i !== sign) return text === 'in' ? 'The variable before it stands for each of the values after it in turn.' : word(tests) ?? word(operators);
     if (text === 'iff') {
         return tokens.slice(statement.from, i).some(t => t.text === '(') ? 'Exactly the pairs that meet the condition are related. A fact about them is checked and adds nothing.'

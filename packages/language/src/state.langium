@@ -91,6 +91,6 @@ Multiplicity returns Multiplicity:
 StateType returns StateType:
     stereotype=ID name=Word
     ('of' natures+=Word (',' natures+=Word)*)?
-    ('(' 'instanceOf' types+=DottedName (',' types+=DottedName)* ')')?
+    ('(' ('instanceOf' | ':') types+=DottedName (',' types+=DottedName)* ')')?
     ('specializes' supertypes+=DottedName (',' supertypes+=DottedName)*)?
 ;

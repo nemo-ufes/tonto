@@ -59,7 +59,7 @@ context Loan {
             a: ['some l: Loan | some l.fee !', 'true'],
             b: ['some x: Loan, y: Loan | x != y', 'some x: Loan, y: Loan | true !', 'true'],
             c: ['some p: Person | some p.loans', 'some Person.instances !', 'true'],
-            d: ['some p: Person, q in p.loans | q.days > 1', 'some p: Person, q in p.loans | true !', 'true'],
+            d: ['some p: Person, q: p.loans | q.days > 1', 'some p: Person, q: p.loans | true !', 'true'],
             e: ['some Loan.instances', 'true'],
             f: ['some Loan.instances !', 'true'],
             'Loan.g': ['some l: Loan | some l.fee !', 'some Loan.instances !', 'true'],
@@ -86,7 +86,7 @@ context Loan {
 
     test('is written so that it reads the same again', async () => {
         const formulas = ['Borrower(p) and p.age - (p.limit - 1) > 2 * (p.age + 1)', '(p.age > 1 or p.age < 0) and not (p.age = 3 and p.limit = 4)', '#(p.loans.book + p.booksRead) = 2', 'some (p.loans.book & p.booksRead)',
-            '(p.email else "none") = "a b"', '#{ l in p.loans | l.returned = false } > 0', '(let old iff p.age > 7 | old and p.limit > 1) or p.age = 0', '(all b in p.booksRead | b.title = "A") implies p.limit > -1', 'p.loans[Loan].book subsets p.booksRead', '(p.email else "c") in {"a", "b"}'];
+            '(p.email else "none") = "a b"', '#{ l: p.loans | l.returned = false } > 0', '(let old iff p.age > 7 | old and p.limit > 1) or p.age = 0', '(all b: p.booksRead | b.title = "A") implies p.limit > -1', 'p.loans[Loan].book subsets p.booksRead', '(p.email else "c") in {"a", "b"}'];
         const found = await wanted(formulas.map((formula, i) => `invariant n${i}: all p: Person | (${formula}) implies p.age > 0`).join('\n'));
         expect(Object.values(found).map(([first]) => first)).toEqual(formulas.map(formula => {
             return `some p: Person | ${formula} !`;

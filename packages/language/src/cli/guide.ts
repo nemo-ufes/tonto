@@ -586,7 +586,8 @@ without repetitions: \`purchases.product\` is everything that a customer bought.
   E + F, E - F, E & F          union, difference, intersection
   a + b, a - b, a * b, a / b   arithmetic, when the operands are numbers
   { x: C | ... }, E[C]         the instances of C that qualify, those of E in C
-  all x: C | ...               a quantifier; also some, no, one, and x in E
+  all x: C | ...               for each instance of C; also some, no, one
+  all x: E | ...               for each value of E, as in all b: order.items | ...
   not, and, or, implies, iff   from the tightest to the loosest
   parent+, parent*             one or more steps, zero or more steps
   E else F                     F where E has no value
@@ -596,6 +597,11 @@ Text is \`"trails"\`, a date \`date "2026-01-31"\`, an enumeration literal
 \`Color.red\`, and a value of a datatype
 \`Address { street = "Rua Sete" city = "Vitória" }\`. Where a value is optional,
 say what holds without it, with \`some e and\`, \`some e implies\` or \`else\`.
+
+A variable takes its values after a colon, from a type or from any other expression. Use \`in\` to
+test for a member, as in \`all p: Person | p in team.members\`. In a state, \`individual Ana: Person\`
+says the same as \`individual Ana instanceOf Person\`, and in an ontology
+\`kind Lion (: Species)\` the same as \`kind Lion (instanceOf Species)\`.
 
 A state is complete: what neither its facts nor the definitions give is not the
 case. Give every mandatory value, and leave out what is defined.

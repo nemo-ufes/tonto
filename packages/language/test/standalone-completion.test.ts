@@ -44,6 +44,8 @@ describe('what completion proposes', () => {
         ['context §', classes],
         ['context Person { invariant: some home }\nindividual Bo instanceOf Person, §', classes],
         ['invariant: all p: §', [...classes, 'Color']],
+        ['individual Bo: §', classes],
+        ['individual Bo: Person, §', classes],
         ['let cheap(b: Bicycle) iff b.price < 3\nlet both(b: Bicycle, p: Person) iff b.rider = p\ninvariant: some Bicycle.instances[§', ['cheap', ...classes]],
         ['let near(x: §', [...classes, 'Color', 'Address', 'string', 'number', 'boolean', 'date', 'time', 'datetime']]
     ])('only types where a type is due: %s', (body, expected) => {
@@ -91,6 +93,23 @@ describe('what completion proposes', () => {
         expect(labels('invariant: all p: Person, b in p.§')).toEqual(['married', 'home', 'born', 'favorite', 'bicycles', 'employers', 'types']);
         expect(first('invariant: all p: Person, b in §')).toEqual(['p']);
         expect(first('invariant: some { p: Person | some b in p.bicycles | §')).toEqual(['p', 'b']);
+    });
+
+    test('types and paths, for what a variable stands for after a colon', () => {
+        const members = ['married', 'home', 'born', 'favorite', 'bicycles', 'employers'];
+        expect(labels('invariant: all p: Person, b: §')).toEqual(['p', ...classes, 'Color']);
+        expect(labels('context Person { invariant: all b: §')).toEqual([...members, 'self', ...classes, 'Color']);
+        for (const path of ['invariant: all p: Person, b: p.§', 'invariant: { p: Person | some b: p.§', 'context Person { invariant: some b: §']) expect(first(path), path).toEqual(expect.arrayContaining(members));
+        expect(labels('invariant: all t: Bicycle.§')).toEqual(['types', 'instances', 'supertypes', 'subtypes']);
+        expect(labels('expect: all b: Ana.§\n}', 'state')).toEqual([...members, 'types']);
+        expect(labels('subkind Van (: §\n}', 'state')).toEqual([...classes, 'Van']);
+        // What an axiom says is no domain.
+        for (const axiom of ['invariant a: §', 'context Person { invariant: §', 'context Person { invariant a: §']) expect(labels(axiom), axiom).toContain('not');
+        expect(labels('expect: §\n}', 'state')).toContain('not');
+    });
+
+    test('what an individual can have after its type, however that is written', () => {
+        for (const type of [': Person', ' instanceOf Person']) expect(first(`individual Bo${type} { favorite = §`), type).toEqual(['Color.red', 'Color.green']);
     });
 
     test.each([

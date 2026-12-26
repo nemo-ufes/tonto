@@ -129,13 +129,15 @@ export interface Helpers {
     block?: { owner: string; auxiliaries: Auxiliary[] };
 }
 
-/** Variables written before one domain share it, as in `a, b in staff`. */
+/** Variables written before one domain share it, as in `a, b: staff`. */
 export interface Domain {
     at: Location;
     names: Name[];
     type?: string;
     /** Where the type is written, unless the domain is a generated one. */
     typeAt?: Location;
+    /** What the name of the type says if there is no such type, until the ontology tells which of the two it is. */
+    path?: Expression;
     values?: Expression;
 }
 
@@ -245,6 +247,10 @@ export interface Token extends Location {
     /** A `+` or `*` that repeats the step before it. */
     closure?: boolean;
 }
+
+/** Whether the types of an individual, or of a type in parentheses, follow a token: `Ana: Person` and `RoadBike (: BikeStyle)`, or the same with `instanceOf`. */
+export const givesTypes = (tokens: ReadonlyArray<{ text: string }>, i: number): boolean => tokens[i - 1]?.text !== '.' &&
+    (tokens[i]?.text === 'instanceOf' || tokens[i]?.text === ':' && (tokens[i - 1]?.text === '(' || tokens[i - 2]?.text === 'individual' && tokens[i - 3]?.text !== '.'));
 
 export const comparisons = ['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets'];
 export const operators = [...comparisons, '+', '-', '&', '*', '/'];

@@ -37,7 +37,7 @@ export class Expander {
         for (const auxiliary of def.helpers?.document ?? []) {
             document.helpers.set(auxiliary.name, { auxiliary, environment: document });
         }
-        const owner = def.kind === 'type' ? def.name : def.kind === 'relation' ? this.participant(def) : def.owner;
+        const owner = def.kind === 'type' ? def.name : def.kind === 'relation' ? this.schema.participant(def) : def.owner;
         const self = variables.get('self');
         const block: Environment = { variables: new Map(), helpers: new Map(document.helpers),
             receiver: owner && self ? { type: owner, value: self } : undefined };
@@ -45,12 +45,6 @@ export class Expander {
             block.helpers.set(auxiliary.name, { auxiliary, environment: block });
         }
         return this.expand(def.body, { ...block, variables }, []);
-    }
-
-    /** The type at the end that `self` stands for, whichever block or none holds the definition. */
-    private participant(def: Definition): string | undefined {
-        const slot = this.schema.relations.find(s => s.predicate === def);
-        return def.parameter === 'self' ? slot?.owner : slot?.target;
     }
 
     private expand(expr: Expression, env: Environment, stack: Auxiliary[]): Expression {

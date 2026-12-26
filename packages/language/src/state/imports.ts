@@ -193,9 +193,9 @@ class Terms {
         }
         const inner = new Map(bound);
         const ranges = domains?.map(d => {
-            const values = d.values && this.expression(d.values, new Map(inner), members);
+            const [values, path] = [d.values, d.path].map(e => e && this.expression(e, new Map(inner), members));
             for (const { text } of d.names) inner.set(text, 'variable');
-            return { ...d, type: d.type && this.name(d.type), values };
+            return { ...d, type: d.type && this.name(d.type), values, path };
         });
         return { ...expr, ...this.term(expr, bound, members), domains: ranges, args: args.map(a => this.expression(a, inner, members)) };
     }

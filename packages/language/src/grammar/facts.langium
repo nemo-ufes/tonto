@@ -103,5 +103,5 @@ interface Individual {
 }
 
 Individual returns Individual:
-    'individual' name=Word ('instanceOf' types+=DottedName (',' types+=DottedName)*)? ('{' facts+=OwnFact* '}')?
+    'individual' name=Word (('instanceOf' | ':') types+=DottedName (',' types+=DottedName)*)? ('{' facts+=OwnFact* '}')?
 ;

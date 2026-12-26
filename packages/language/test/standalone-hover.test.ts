@@ -285,7 +285,7 @@ describe('hover in axioms and states', () => {
 
     test.each([
         ['=', 'x: Book | x.genre §= x.genre', 'the same values'], ['<', 'limit §< 3', 'Both have to be present'], ['in', 'self §in Person.instances', 'exactly one on the left'],
-        ['not in', 'self §not in Person.instances', 'not among those on the right'], ['in', 'all b §in borrowed | some b.title', 'in turn'], ['some', '§some loans', 'at least one value'],
+        ['not in', 'self §not in Person.instances', 'not among those on the right'], ['in', 'all b §in borrowed | some b.title', 'in turn'], [':', 'all b §: borrowed | some b.title', 'in turn'], ['some', '§some loans', 'at least one value'],
         ['some', '§some x: Book | x.pages > 3', 'at least one choice'], ['no', '§no x in loans | some x.dueOn', 'for no choice'], ['all', '§all x: Book | x.pages > 3', 'nothing to choose'],
         ['=', 'let x §= limit | x > 3', 'what the name stands for'], ['*', 'limit §* 2 > 3', 'product'], ['*', 'some workplace.parent§*', 'includes the start'],
         ['{', 'loans != §{}', 'No value at all'], ['iff', 'some loans §iff some borrowed', 'or neither does'], ['types', 'some §types', 'supertypes included']
