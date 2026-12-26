@@ -232,9 +232,10 @@ with the axioms that the proof uses, `refuted`, with a state in which it is
 false, or `undecided`, with the reason. An undecided one is neither: say so, and
 do not take it for proved (docs/logic-exports.md, section 5). A state that refutes a
 conjecture is worth saving beside the axioms if the conjecture was wrong. It also
-names each type that no state can have an instance of, with the axioms that exclude it
-together, none of them superfluous, and those of which leaving out one is enough. Which of them is
-wrong is for the author to say. A conjecture about such a type is proved and says nothing. With
+names each type that no state can have an instance of, and each relation and attribute that can have
+no value, with the axioms that exclude it together, none of them superfluous, and those of which leaving
+out one is enough. Which of them is wrong is for the author to say. A conjecture about something
+impossible is proved and says nothing. With
 `--invariants` it lists each invariant that follows from the others, with the axioms that it
 follows from and whether all of these can go together. Rather than removing one that states
 something worth saying, write it as a `conjecture`: every state still tests it.

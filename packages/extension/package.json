@@ -851,7 +851,7 @@
                 "toolReferenceName": "tontoProve",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Prove conjectures",
-                "modelDescription": "Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. Reports each as proved, with the axioms and declarations that the proof uses, as refuted, with a state in which it is false, or as undecided. Reports too the axioms, and only those, that contradict each other or leave a type without any possible instance. Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. Reports each as proved, with the axioms and declarations that the proof uses, as refuted, with a state in which it is false, or as undecided. Reports too the axioms, and only those, that contradict each other or make a type, relation or attribute impossible. Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

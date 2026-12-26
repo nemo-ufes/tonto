@@ -1,3 +1,4 @@
+import { membersOf } from './members.js';
 import { isAntiRigid, isUltimateSortal } from '../validation/stereotype-model.js';
 import { Contents } from './contents.js';
 import type { Kind } from './expressions.js';
@@ -73,9 +74,10 @@ export class Situation {
         for (const { slot, left, right } of this.links) for (const [kind, element] of [[this.contents.ownerKind(slot), left], [slot.kind, right]] as const) if (kind !== 'entity') this.valueOf(kind, element);
     }
 
-    /** The types that the situation has instances of. */
+    /** The types that the situation has instances of, and the relations and attributes that it has values of. */
     get shown(): Set<string> {
-        return new Set(this.things.flatMap(({ types, label }) => [...types, label]).flatMap(type => [...this.theory.schema.lineage.get(type)!]));
+        const { schema } = this.theory, members = membersOf(schema);
+        return new Set([...this.things.flatMap(({ types, label }) => [...types, label]).flatMap(type => [...schema.lineage.get(type)!]), ...this.links.flatMap(({ slot }) => [...members.get(slot.forward)?.above ?? []])]);
     }
 
     private holds(name: string): readonly (readonly string[])[] {

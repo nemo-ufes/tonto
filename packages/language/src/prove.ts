@@ -5,7 +5,7 @@ import { delimiter, join } from 'node:path';
 import type { ProofMemory, Reading } from './proof-memory.js';
 import { causeOf, statementOf, type Cause } from './state/causes.js';
 import type { Statement } from './state/examples.js';
-import { keeping, leavingOut, type Claim, type Examples, type Invariant, type Problem, type Question, type Search, type Sought, type Types } from './state/questions.js';
+import { keeping, leavingOut, type Claim, type Examples, type Invariant, type Possibilities, type Possibility, type Problem, type Question, type Search, type Sought } from './state/questions.js';
 import { Line, Turns } from './turns.js';
 
 /** What is known of a claim about an ontology. A refuted one is false in some situation that the axioms admit. */
@@ -35,31 +35,31 @@ export interface Answer {
     readonly seconds?: number;
     /** Whether nothing can satisfy the condition of a claim that is proved. */
     readonly isIdle?: boolean;
-    /** The type of which it needs an instance and no state has one, which is why. */
-    readonly missing?: string;
+    /** What it needs an instance or a value of and no state has, which is why. */
+    readonly missing?: Possibility;
     /** A state in which a refuted claim is false, unless a state has no way to say it. */
     readonly state?: string;
     readonly milliseconds: number;
 }
 
-/** Which types can have instances. */
+/** Which types can have instances, and which relations and attributes can have values. */
 export interface Possible {
-    /** The types that can have none, and the types below each of them, which then cannot either. */
-    readonly impossible: readonly (ImpossibleType & { readonly uses: readonly Cause[] })[];
-    readonly undecided: readonly { readonly claim: Claim; readonly doubt: Doubt; readonly isUnasked?: boolean }[];
+    readonly impossible: readonly (Impossible & { readonly uses: readonly Cause[] })[];
+    readonly undecided: readonly { readonly claim: Possibility; readonly doubt: Doubt; readonly isUnasked?: boolean }[];
 }
 
-export interface ImpossibleType { readonly claim: Claim; readonly below: readonly string[] }
+/** What no state has an instance or a value of, with what is below it, of which none has one either. */
+export interface Impossible { readonly claim: Possibility; readonly below: readonly string[] }
 
-/** Statements that no state satisfies together, or none that has an instance of some types. */
+/** Statements that no state satisfies together, or that leave something without a possible instance or value. */
 export interface Conflict {
     /** Each of them is needed for the conflict, as far as the prover could tell. What an author wrote as an axiom comes first. */
     readonly uses: readonly Cause[];
-    /** The types that can have no instance: first the one that these statements exclude, and then those that need it. */
-    readonly types: readonly ImpossibleType[];
+    /** What is impossible because of them: first what these statements exclude, and then what needs it. */
+    readonly impossible: readonly Impossible[];
     /** Or else the claim whose condition they keep from being satisfied. */
     readonly claim?: Question;
-    /** The axioms of which it is enough to leave out one, for the first of the types if there is any. */
+    /** The axioms of which it is enough to leave out one, for the first of what is impossible if there is any. */
     readonly cures: readonly Cause[];
 }
 
@@ -96,8 +96,8 @@ export interface Exemplified {
     readonly broken?: Found;
     /** The only thing in which the two states differ, in words. */
     readonly change?: string;
-    /** The type of which there can be no instance, if that is why there is no example. */
-    readonly missing?: string;
+    /** What there can be no instance or value of, if that is why there is no example. */
+    readonly missing?: Possibility;
 }
 
 /** Two examples of an invariant that differ in as little as possible, or one of them with what matters first. */
@@ -106,10 +106,10 @@ export type Compare = (asked: Examples, satisfied: Found, broken: Found) => Prom
 export interface Answers {
     /** Whether the axioms contradict each other, in which case everything follows from them and no claim is examined. */
     readonly consistency: 'consistent' | 'contradictory' | 'undecided';
-    /** What excludes what. Axioms that contradict each other are one conflict, about no type. */
+    /** What excludes what. Axioms that contradict each other are one conflict, which leaves nothing possible. */
     readonly conflicts: readonly Conflict[];
     readonly answers: ReadonlyMap<Question, Answer>;
-    readonly types?: Possible;
+    readonly possible?: Possible;
     /** The invariants that follow from everything else, and those of which that is not known. */
     readonly invariants?: { readonly redundant: readonly Redundant[]; readonly undecided: readonly Claim[] };
     readonly examples: readonly Exemplified[];
@@ -321,7 +321,7 @@ class Prover {
         const searching = this.search(problem, claim, most, end).then(found => {
             if (this.signal?.aborted) return found;
             if (found.op === 'proof') this.memory!.keepProof(asked, found.from);
-            else if (found.op === 'model') this.memory!.keepCounterexample(asked, { plain: found.plain, ...found.plain === undefined && (!claim || claim.types) && { output: found.output } });
+            else if (found.op === 'model') this.memory!.keepCounterexample(asked, { plain: found.plain, ...found.plain === undefined && (!claim || claim.possible) && { output: found.output } });
             else if (found.seconds) this.memory!.keepSilence(asked, 'ask', found);
             return found;
         }).finally(() => pending.delete(asked.key));
@@ -342,7 +342,7 @@ class Prover {
                     const left = (until - performance.now()) / 1000, outcome = left > 0 ? await run(program, MODEL, search.text, left * search.share, signal) : undefined;
                     if (outcome?.op !== 'model') continue;
                     // That something is possible needs no example, unless the search could be wrong about it.
-                    const found = search.isExact && (!claim || claim.types) ? {} : await this.examine(outcome.output, search, claim);
+                    const found = search.isExact && (!claim || claim.possible) ? {} : await this.examine(outcome.output, search, claim);
                     if (found.doubt) { last ??= found; continue; }
                     found.shown?.forEach(type => this.shown.add(type));
                     return { ...found, output: outcome.output };
@@ -453,7 +453,7 @@ class Prover {
     /** Why the axioms contradict each other. */
     async contradictionOf(consistency: Problem, proof: readonly Cause[]): Promise<Conflict> {
         const end = this.line.now() + this.seconds * 1000, uses = await this.needed(consistency, proof, end);
-        return { uses, types: [], cures: await this.curesOf(consistency, uses, end) };
+        return { uses, impossible: [], cures: await this.curesOf(consistency, uses, end) };
     }
 
     /**
@@ -462,7 +462,7 @@ class Prover {
      * impossible too. They are one conflict, with the type in front that takes the
      * fewest statements to exclude, since that is the closest to the reason.
      */
-    async conflictsOf(types: readonly Exclusion<ImpossibleType>[], claims: readonly Exclusion<Question>[]): Promise<Conflict[]> {
+    async conflictsOf(all: readonly Exclusion<Impossible>[], claims: readonly Exclusion<Question>[]): Promise<Conflict[]> {
         const end = this.line.now() + this.seconds * 1000, isAxiom = (cause: Cause) => !!cause.form, reduced = new Map<Exclusion<unknown>, Promise<readonly Cause[]>>();
         const reduce = (one: Exclusion<unknown>) => {
             const known = reduced.get(one) ?? this.needed(one.problem, one.uses, end);
@@ -471,10 +471,10 @@ class Prover {
         };
         const alone = Promise.all(claims.map(async claim => {
             const uses = await reduce(claim);
-            return { uses, types: [], claim: claim.of, cures: await this.curesOf(claim.problem, uses, end) };
+            return { uses, impossible: [], claim: claim.of, cures: await this.curesOf(claim.problem, uses, end) };
         }));
-        const conflicts: { first: Exclusion<ImpossibleType>; uses: readonly Cause[]; types: ImpossibleType[] }[] = [];
-        for (let open = [...types].sort((a, b) => distinct(a.uses).length - distinct(b.uses).length); open.length;) {
+        const conflicts: { first: Exclusion<Impossible>; uses: readonly Cause[]; impossible: Impossible[] }[] = [];
+        for (let open = [...all].sort((a, b) => distinct(a.uses).length - distinct(b.uses).length); open.length;) {
             // Without exact searches, each reduction takes seconds.
             const some = open.slice(0, open[0].problem.searches[0].isExact ? 4 : 1), sizes = (await Promise.all(some.map(reduce))).map(uses => uses.length);
             const first = some[sizes.indexOf(Math.min(...sizes))], others = open.filter(one => one !== first), uses = await reduce(first);
@@ -484,11 +484,11 @@ class Prover {
                 uses.some(isAxiom) && (!other.uses.some(isOther) || Array.isArray(await this.briefly(leavingOut(other.problem, isOther), end)))));
             // Where there is no axiom, one that needs further declarations is a consequence too.
             const within = uses.some(isAxiom) ? undefined : conflicts.find(conflict => conflict.uses.length && conflict.uses.every(cause => said.has(statementOf(cause))));
-            const own = [first, ...others.filter((_, i) => isSame[i])].map(type => type.of);
-            if (within) within.types.push(...own); else conflicts.push({ first, uses, types: own });
+            const own = [first, ...others.filter((_, i) => isSame[i])].map(one => one.of);
+            if (within) within.impossible.push(...own); else conflicts.push({ first, uses, impossible: own });
             open = others.filter((_, i) => !isSame[i]);
         }
-        return [...await Promise.all(conflicts.map(async ({ first, uses, types }) => ({ uses, types, cures: await this.curesOf(first.problem, uses, end) }))), ...await alone];
+        return [...await Promise.all(conflicts.map(async ({ first, uses, impossible }) => ({ uses, impossible, cures: await this.curesOf(first.problem, uses, end) }))), ...await alone];
     }
 
     /**
@@ -596,26 +596,26 @@ class Prover {
         return undecided ?? { verdict: 'none', uses: distinct(uses) };
     }
 
-    async possible({ claims, lineageOf, together }: Types): Promise<Possible> {
+    async possible({ claims, lineageOf, together }: Possibilities): Promise<Possible> {
         // All of these questions together have the time of one conjecture.
-        const known = new Set<string>(), impossible = new Map<string, readonly Cause[]>(), undecided: { claim: Claim; doubt: Doubt; isUnasked?: boolean }[] = [], until = this.line.now() + this.seconds * 1000;
-        const claimOf = new Map(claims.map(claim => [claim.name, claim])), isBelow = (type: string) => [...lineageOf(type)].some(t => t !== type && impossible.has(t));
-        const isOpen = ({ name }: Claim) => !known.has(name) && !impossible.has(name) && !isBelow(name);
+        const known = new Set<string>(), impossible = new Map<string, readonly Cause[]>(), undecided: { claim: Possibility; doubt: Doubt; isUnasked?: boolean }[] = [], until = this.line.now() + this.seconds * 1000;
+        const claimOf = new Map(claims.map(claim => [claim.name, claim])), isBelow = (name: string) => [...lineageOf(name)].some(other => other !== name && impossible.has(other));
+        const isOpen = ({ name }: Possibility) => !known.has(name) && !impossible.has(name) && !isBelow(name);
 
-        /** Find out about a few types with one situation, or else about each of them. */
-        const settle = async (types: string[]): Promise<void> => {
-            while (types.length) {
-                const found = await this.ask(together(types), { ...claimOf.get(types[0])!, types }, 3, until), [first, ...others] = types;
+        /** Find out about a few of them with one situation, or else about each. */
+        const settle = async (some: string[]): Promise<void> => {
+            while (some.length) {
+                const found = await this.ask(together(some), { ...claimOf.get(some[0])!, possible: some.map(name => claimOf.get(name)!) }, 3, until), [first, ...others] = some;
                 if (found.op === 'model') {
                     // What is possible for a type is so for every type above it.
-                    for (const type of types) for (const one of lineageOf(type)) known.add(one);
+                    for (const name of some) for (const one of lineageOf(name)) known.add(one);
                     return;
                 }
-                const to = found.op === 'proof' ? types.filter((_, i) => found.from.includes(`some_${i}`)) : [];
+                const to = found.op === 'proof' ? some.filter((_, i) => found.from.includes(`some_${i}`)) : [];
                 if (found.op === 'proof' && to.length < 2) {
                     if (!to.length) { this.contradiction = found.uses; return; }
                     impossible.set(to[0], found.uses);
-                    types = types.filter(type => type !== to[0]);
+                    some = some.filter(name => name !== to[0]);
                     continue;
                 }
                 if (!others.length) {
@@ -623,26 +623,30 @@ class Prover {
                     return;
                 }
                 // Some of them exclude each other, or there are too many at a time.
-                const apart = to.length ? [to[0]] : types.slice(types.length >> 1);
+                const apart = to.length ? [to[0]] : some.slice(some.length >> 1);
                 await settle(apart);
-                types = types.filter(type => !apart.includes(type));
+                some = some.filter(name => !apart.includes(name));
             }
         };
 
-        const lowest = claims.filter(({ name }) => !claims.some(other => other.name !== name && lineageOf(other.name).has(name))).map(c => c.name);
-        await Promise.all(Array.from({ length: Math.ceil(lowest.length / GROUP) }, (_, i) => settle(lowest.slice(i * GROUP, (i + 1) * GROUP))));
+        // The types come first, since a relation is impossible anyway where one of its ends is.
+        const [types, members] = [claims.filter(c => c.kind === 'type'), claims.filter(c => c.kind !== 'type')];
+        await Promise.all([types, members].flatMap(all => {
+            const lowest = all.filter(({ name }) => !all.some(other => other.name !== name && lineageOf(other.name).has(name))).map(c => c.name);
+            return Array.from({ length: Math.ceil(lowest.length / GROUP) }, (_, i) => settle(lowest.slice(i * GROUP, (i + 1) * GROUP)));
+        }));
         // The most general first, since nothing below an impossible type needs to be asked about.
         const asked = new Set(undecided.map(u => u.claim)), rest = () => claims.filter(claim => isOpen(claim) && !asked.has(claim)).slice(0, this.turns.most);
         for (let next = rest(); next.length; next = rest()) await Promise.all(next.map(claim => { asked.add(claim); return settle([claim.name]); }));
         const highest = claims.filter(c => impossible.has(c.name) && !isBelow(c.name)).sort((a, b) => a.at.source.localeCompare(b.at.source) || a.at.line - b.at.line || a.at.column - b.at.column);
         return {
-            impossible: highest.map(claim => ({ claim, uses: distinct(impossible.get(claim.name)!), below: claims.map(c => c.name).filter(name => name !== claim.name && lineageOf(name).has(claim.name)) })),
+            impossible: highest.map(claim => ({ claim, uses: distinct(impossible.get(claim.name)!), below: (claim.kind === 'type' ? types : members).map(c => c.name).filter(name => name !== claim.name && lineageOf(name).has(claim.name)) })),
             undecided: undecided.filter(({ claim }) => !known.has(claim.name) && !isBelow(claim.name))
         };
     }
 }
 
-/** A type that can have no instance, or a claim whose condition nothing satisfies, with the problem that has a proof of it and what that uses. */
+/** Something impossible, or a claim whose condition nothing satisfies, with the problem that has a proof of it and what that uses. */
 interface Exclusion<T> { readonly problem: Problem; readonly uses: readonly Cause[]; readonly of: T }
 
 /** An invariant that has a proof, with what that needs. */
@@ -654,7 +658,7 @@ const ENOUGH = 0.5;
 /** The milliseconds that a proof still gets where it is unlikely that there is one. */
 const LITTLE = 300;
 
-/** How many types one situation should have an instance of. With more, it is harder to find than several smaller ones. */
+/** How many types one situation should have an instance of, or how many relations a link. With more, it is harder to find than several smaller ones. */
 const GROUP = 8;
 
 /** What a proof rests on, each once, and what an author wrote as an axiom first. */
@@ -667,9 +671,9 @@ function distinct(uses: readonly Cause[]): Cause[] {
 export interface Plan {
     readonly consistency: Problem;
     readonly questions: readonly Question[];
-    readonly types: Types;
-    /** Whether to find out which types can have instances, and not only of those that a claim needs. */
-    readonly isEveryType?: boolean;
+    readonly possibilities: Possibilities;
+    /** Whether to find out about all possibilities, and not only about those that a claim needs. */
+    readonly isEverything?: boolean;
     readonly invariants?: readonly Invariant[];
     readonly examples?: readonly Examples[];
     readonly situations?: readonly Sought[];
@@ -697,7 +701,7 @@ export interface ProveOptions {
 }
 
 /** Decide each question as far as the prover can. */
-export async function prove({ consistency, questions, types, isEveryType, invariants, examples = [], situations = [] }: Plan, options: ProveOptions): Promise<Answers> {
+export async function prove({ consistency, questions, possibilities, isEverything, invariants, examples = [], situations = [] }: Plan, options: ProveOptions): Promise<Answers> {
     const { seconds, isConsistent, signal, memory, isRecall } = options, unasked = new Map<Question, 'proved' | 'refuted' | undefined>();
     const contradictory = async (uses: readonly Cause[]): Promise<Answers> => ({ consistency: 'contradictory', conflicts: [await prover.contradictionOf(consistency, uses)], answers: new Map(), examples: [], situations: [] });
     const prover = new Prover(options, options.turns ?? everybody);
@@ -716,7 +720,7 @@ export async function prove({ consistency, questions, types, isEveryType, invari
             answers.set(question, found.op === 'proof' ? { verdict: 'proved', uses: distinct(found.uses), ...why && { isIdle: true }, milliseconds }
                 : found.op === 'model' ? { verdict: 'refuted', uses: [], ...found.state !== undefined && { state: found.state }, milliseconds } : { verdict: 'undecided', uses: [], doubt: found.doubt, seconds: found.seconds, milliseconds });
         }),
-        ...isEveryType ? [prover.possible(types).then(found => { possible = found; })] : []
+        ...isEverything ? [prover.possible(possibilities).then(found => { possible = found; })] : []
     ]), exemplified = Promise.all(examples.map(async (asked): Promise<Exemplified> => {
         const { statement, satisfied, broken } = asked, [holds, fails] = await Promise.all([prover.example(satisfied), broken && prover.violation(broken)]);
         if (!fails) return { statement, satisfied: holds };
@@ -730,17 +734,20 @@ export async function prove({ consistency, questions, types, isEveryType, invari
     // A counterexample to something else can be the first state that shows one.
     const doubtful = (possible?.undecided ?? []).filter(({ claim }) => !prover.shown.has(claim.name));
     if (possible) possible = { ...possible, undecided: doubtful.filter(one => !one.isUnasked) };
-    const empty: Exclusion<ImpossibleType>[] = (possible?.impossible ?? []).map(({ uses, ...type }) => ({ problem: types.together([type.claim.name]), uses, of: type })), unmet: Exclusion<Question>[] = [];
-    /** The type that is why nothing satisfies a condition. */
-    const missingOf = async (needs: readonly string[]): Promise<string | undefined> => {
-        const known = needs.find(name => empty.some(({ of: { claim, below } }) => claim.name === name || below.includes(name)));
+    const empty: Exclusion<Impossible>[] = (possible?.impossible ?? []).map(({ uses, ...one }) => ({ problem: possibilities.together([one.claim.name]), uses, of: one })), unmet: Exclusion<Question>[] = [];
+    const claimOf = (name: string) => possibilities.claims.find(claim => claim.name === name)!;
+    /** The impossible type, relation or attribute that is why nothing satisfies a condition. */
+    const missingOf = async (needs: readonly string[]): Promise<Possibility | undefined> => {
+        const isNone = (name: string) => empty.some(({ of: { claim, below } }) => claim.name === name || below.includes(name));
+        // Nor is there a value of a relation if one of its ends is a type without instances.
+        const known = needs.find(isNone) ?? needs.flatMap(name => [...possibilities.lineageOf(name)]).find(isNone);
         // What was found possible, or could not be decided in all its time, is not asked about again.
-        if (known || possible) return known;
+        if (known || possible) return known === undefined ? undefined : claimOf(known);
         for (const name of needs) {
-            const claim = types.claims.find(c => c.name === name)!, problem = types.together([name]), found = await prover.follows(problem, Math.min(seconds, 2));
+            const claim = claimOf(name), problem = possibilities.together([name]), found = await prover.follows(problem, Math.min(seconds, 2));
             if (!found) continue;
             empty.push({ problem, uses: found, of: { claim, below: [] } });
-            return name;
+            return claim;
         }
         return undefined;
     };
@@ -757,13 +764,13 @@ export async function prove({ consistency, questions, types, isEveryType, invari
         return missing === undefined ? one : { statement: one.statement, satisfied: one.satisfied, missing };
     }));
     const { implied, undecided } = await prover.implied(invariants ?? []), followed: Implied[] = [];
-    // Whatever is said of an impossible type follows. What is wrong is that the type is impossible, and the conflict says so.
+    // Whatever is said of something impossible follows. What is wrong is that it is impossible, and the conflict says so.
     for (const reason of implied) if (!reason.isIdle || !await missingOf(reason.one.needs)) followed.push(reason);
     const redundant = (await prover.parted(followed)).map(({ one, ...reason }) => ({ claim: one.claim, ...reason }));
     // A condition that contradicts itself is in conflict with nothing.
-    const conflicts = (await prover.conflictsOf(empty, unmet)).filter(({ uses, types }) => uses.length || types.length);
+    const conflicts = (await prover.conflictsOf(empty, unmet)).filter(({ uses, impossible }) => uses.length || impossible.length);
     signal?.throwIfAborted();
-    return { consistency: !first || first.op === 'model' ? 'consistent' : 'undecided', conflicts, answers, examples: explained, situations: await shown, ...possible && { types: possible },
+    return { consistency: !first || first.op === 'model' ? 'consistent' : 'undecided', conflicts, answers, examples: explained, situations: await shown, ...possible && { possible },
         ...invariants && { invariants: { undecided, redundant } },
         ...isRecall && { open: { questions: unasked, isRest: first?.op === 'nothing' && !!first.isUnasked || doubtful.some(one => one.isUnasked) || prover.unasked.size > 0 } } };
 }

@@ -1031,7 +1031,7 @@ export class TontoSession {
             posed: read.map(({ premises, only }) => {
                 const inquiry: Inquiry = {
                     isAsked: (claim, place) => claim.isQuery || isHere(only, place) && (conjectures ? conjectures.some(name => isNamed(claim, name)) : !queries.length),
-                    types: !conjectures && !queries.length,
+                    isEverything: !conjectures && !queries.length,
                     ...invariants && { invariants: (place: Place) => isHere(only, place) }
                 };
                 return { premises, inquiry };

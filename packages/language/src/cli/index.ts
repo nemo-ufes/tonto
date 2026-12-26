@@ -774,9 +774,10 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              installed, whether the conjectures follow from the
                              axioms: each is proved, refuted, with a state in
                              which it is false, or undecided. Reports types that
-                             the axioms leave without any possible instance.
+                             the axioms leave without any possible instance,
+                             and relations and attributes without a value.
                              A .axioms file stands for its own conjectures.
-                             Exits 0 if all of them are proved and no type is
+                             Exits 0 if all of them are proved and nothing is
                              impossible
     --conjecture=<name>      only this one (repeatable)
     --query=<formula>        prove this instead (repeatable)

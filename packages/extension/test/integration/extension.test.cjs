@@ -449,7 +449,7 @@ describe('the tonto extension in VS Code', () => {
         void vscode.commands.executeCommand(command, ...given);
         const [whole, why] = await eventually(async () => { const all = await header(); return all.some(l => l.title.startsWith('$(warning)')) && all; }, 15000, 'the conflict');
         assert.match(whole.title, /^\$\(warning\) The axioms are consistent only without an instance of /);
-        assert.match(why.title, /^\$\(search\) Why there can be no (Person|Employee)$/);
+        assert.match(why.title, /^\$\(search\) Why there can be no instance of (Person|Employee)$/);
         assert.match(why.tooltip, /^Excluded by the invariant tall \(heights\.axioms:3\) and the invariant small \(heights\.axioms:4\) together\./);
         const found = vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty');
         assert.deepEqual(found.map(d => d.range.start.line), [2, 3]);
@@ -476,6 +476,25 @@ describe('the tonto extension in VS Code', () => {
         assert.deepEqual(vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty'), []);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(rules.fsPath);
+    });
+
+    it('shows which axioms leave a relation without any possible value', async () => {
+        const teams = path.join(workspace, 'teams.tonto'), rules = vscode.Uri.file(path.join(workspace, 'mates.axioms'));
+        writeFileSync(teams, 'ontology teams axioms mates\n\nkind Person {\n    [0..*] -- hasMate -- [0..*] (mates) Person\n}\n');
+        writeFileSync(rules.fsPath, 'axioms mates of teams\n\ninvariant alone: all p: Person | #p.mates < 1\n');
+        // Vampire is asked about the ontology that the language server knows.
+        await vscode.workspace.openTextDocument(vscode.Uri.file(teams));
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
+        const header = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).filter(({ range }) => range.start.line === 0).map(({ command }) => command);
+        const [ask] = await eventually(async () => { const all = await header(); return all.length === 1 && all; }, 15000, 'a lens on the header');
+        void vscode.commands.executeCommand(ask.command, ...ask.arguments);
+        const [whole, why] = await eventually(async () => { const all = await header(); return all.some(l => l.title.startsWith('$(warning)')) && all; }, 15000, 'the conflict');
+        assert.equal(whole.title, '$(warning) The axioms are consistent only without a value of Person.mates');
+        assert.equal(why.title, '$(search) Why there can be no value of Person.mates');
+        assert.match(why.tooltip, /^Excluded by the invariant alone \(mates\.axioms:3\)\./);
+        const [found, ...others] = vscode.languages.getDiagnostics(rules).filter(d => d.severity === vscode.DiagnosticSeverity.Warning);
+        assert.deepEqual([found.message, found.range.start.line, others], ['No state can have a value of Person.mates because of this.', 2, []]);
+        for (const file of [rules.fsPath, teams]) rmSync(file);
     });
 
     it('shows which invariants follow from others, and turns one into a conjecture', async () => {
@@ -515,8 +534,9 @@ describe('the tonto extension in VS Code', () => {
         assert.deepEqual([few.title, employee.title], ['$(beaker) Show what it allows and forbids', '$(beaker) Show an example']);
         await vscode.commands.executeCommand(few.command, ...few.arguments);
         const both = await eventually(() => shown(vscode.TabInputTextDiff), 5000, 'the two states');
-        assert.match(both.label, /few: allowed ↔ forbidden$/);
-        const [allowed, forbidden] = await Promise.all([both.input.original, both.input.modified].map(async uri => (await vscode.workspace.openTextDocument(uri)).getText()));
+        assert.match(both.label, /few: forbidden ↔ allowed$/);
+        // What stands on the left is marked in red, and what stands on the right in green.
+        const [forbidden, allowed] = await Promise.all([both.input.original, both.input.modified].map(async uri => (await vscode.workspace.openTextDocument(uri)).getText()));
         assert.equal(allowed.match(/instanceOf Person/g).length, 1);
         assert.equal(forbidden.match(/instanceOf Person/g).length, 2);
         // What an example is for in a check says nothing to a reader.

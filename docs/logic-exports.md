@@ -279,7 +279,7 @@ tonto prove shop.tonto --query='all p: Purchase | Customer(p.buyer)'
 [Vampire](https://vprover.github.io/), and say what follows from its axioms:
 
 ```text
-The axioms of shop are consistent, and every type can have instances.
+The axioms of shop are consistent, every type can have instances, and every relation and attribute can have values.
 rules.axioms:4:1  proved  grown
     From the invariant adult (line 3).
 rules.axioms:5:1  refuted  onePurchase
@@ -304,19 +304,19 @@ rules.axioms:5:1  refuted  onePurchase
 
 Vampire is a separate program, which `brew install vampire` installs. The
 command looks for `vampire` on the path. The environment variable `VAMPIRE`
-can name another file. The exit status is 0 if the axioms are consistent, no type
-is impossible and everything asked about is proved, 1 if not, and 2 if the question
+can name another file. The exit status is 0 if the axioms are consistent, nothing that the
+ontology declares is impossible and everything asked about is proved, 1 if not, and 2 if the question
 could not be asked, as without Vampire. `--time` gives the seconds for each question, 10 if absent, and
 `--json` the whole answer.
 
 **In the editor**, **Prove** above a conjecture asks about that one, and **Prove
-all** above the header of the axioms asks about all of them, about contradictions
-and about types without instances. **Tonto: Prove Conjectures** does the latter
+all** above the header of the axioms asks about all of them, about contradictions,
+and about types, relations and attributes that are impossible. **Tonto: Prove Conjectures** does the latter
 from the ontology too. The question is about the texts as they are on the
 screen, saved or not. The verdict then takes the place of **Prove**, and a click on it
 shows the statements that the proof uses, or opens the counterexample as a new
 state, or tells why there is neither. After an edit, whatever is [still known](#53-what-stays-known-after-a-change)
-stays, and Vampire is asked only about the rest. If axioms exclude a type, **Why there can
+stays, and Vampire is asked only about the rest. If axioms exclude something, **Why there can
 be no …** beside the verdict lists them, and each has a warning in **Problems** that links to the
 others. **Prove all** also finds the [invariants that say nothing new](#52-invariants-that-say-nothing-new). The output channel **tonto Proofs** has the whole answer, with the version of
 Vampire that gave it. While Vampire runs, **Proving with Vampire…** stands above the conjecture. If it
@@ -340,8 +340,43 @@ reported as `impossible`, with the
 [axioms and declarations that exclude it](#51-which-axioms-are-in-conflict). This finds
 what [`type-always-empty`](relational-extension.md#101-types-without-possible-instances)
 does not: a contradiction between two amounts, or one that involves other individuals.
-All types together have the time of one conjecture. With `--conjecture` or `--query`,
-only those are examined.
+
+**So do relations and attributes without values.** Every type can have instances while a
+relation between them cannot hold. Here one invariant says that whoever is supervised is over 17, and
+another that they are under 12:
+
+```tonto
+ontology club axioms rules
+
+kind Person { age: number }
+subkind Adult specializes Person
+relation Adult [0..*] -- supervises -- [0..*] (supervised) Person
+```
+
+```tonto
+axioms rules of club
+
+invariant onlyAdults: all a: Adult, p in a.supervised | p.age > 17
+invariant onlyChildren: all a: Adult, p in a.supervised | p.age < 12
+```
+
+A state without any supervision satisfies both. The answer reports the relation:
+
+```text
+The axioms of club are consistent only without a value of Adult.supervised.
+club.tonto:5:48  impossible  Adult.supervised
+    Excluded by the invariant onlyAdults (rules.axioms:3), the invariant onlyChildren (rules.axioms:4) and the multiplicity [1] of Person.age (line 3) together.
+    If either of the two axioms is left out, there can be a value of Adult.supervised.
+1 impossible relation
+```
+
+Only what can be absent is asked about: a relation with a minimum of 0 at both ends, and an attribute with a
+minimum of 0. Where every instance of a type needs a value, the value is as possible as the type. The
+relations and attributes of an impossible type are not reported, since the type is. What specializes an
+impossible relation is named with it. A relation without any name is left out, since no axiom can refer to it.
+
+All types, relations and attributes together have the time of one conjecture, and the types come first. What is not
+settled by then is named as undecided. With `--conjecture` or `--query`, only those are examined.
 
 **Proved** means that the conjecture holds in every state, whatever its size. The
 answer names the axioms and declarations that the proof uses. Another proof may use
@@ -415,12 +450,13 @@ when two axioms say the same.
 
 **One mistake is reported once.** Types that are impossible because of the same axioms share
 an entry. The first is the one that takes the fewest statements to exclude. The others need an
-instance of an impossible type, as each planetary system here needs its galaxy.
+instance of an impossible type, as each planetary system here needs its galaxy. Relations and attributes
+are reported in the same way.
 
 **The last line tells what would resolve it.** For each axiom of the conflict, Vampire looks for a
-state that satisfies all the others and has an instance of the type. The line names the axioms for which there is
+state that satisfies all the others and has an instance of the type, or a value of the relation or attribute. The line names the axioms for which there is
 one. Which of them is wrong is up to the author. The line is missing if none is enough, since
-something else then excludes the type too, and if the axioms calculate.
+something else then excludes it too, and if the axioms calculate.
 
 With `--json`, each ontology has its `conflicts`, and a conjecture that says nothing has the index of
 the one that is the reason.
@@ -466,7 +502,7 @@ nothing** and **Remove the invariant**, for this one or for all that can go toge
 an error, as in a state with `expect violation of` an invariant that would be gone. A
 constraint such as `unique email` has no form as a conjecture and can only be removed.
 
-**What is not listed.** An invariant about a type that can have no instance follows from the
+**What is not listed.** An invariant about something impossible follows from the
 [conflict](#51-which-axioms-are-in-conflict), which is what has to be corrected. An invariant such as
 `Style.instances = {Firm, Agency}` is not listed either, since the gUFO export and the plain OWL export read from it that nothing
 else is a `Style`. All invariants together have the time of one conjecture. If the axioms calculate, that may not be enough, and
@@ -560,7 +596,7 @@ is two people with an email address. If there is no such state, a simpler one is
 condition of the invariant. If nothing can meet that, the invariant says nothing, and the
 answer says so, with the axioms and declarations that prevent it.
 
-**If the type that an axiom is about can have no instance**, there is nothing to show. The answer is then
+**If a type that an axiom is about can have no instance**, or a relation or an attribute no value, there is nothing to show. The answer is then
 which axioms exclude it together, once for all the axioms that this concerns.
 
 **An invariant that forbids nothing** follows from the other axioms and the declarations. The
@@ -575,7 +611,7 @@ for each state, 10 if absent. The exit status is 0 if every state was found, 1 i
 the question could not be asked.
 
 **In the editor**, **Show what it allows and forbids** above an invariant compares the two states side by side,
-with only the change marked. **Show an example** above a definition opens its state. Both open beside the axioms, are not
+with what is forbidden on the left, what is allowed on the right, and only the change marked. **Show an example** above a definition opens its state. Both open beside the axioms, are not
 files, and leave out what a test expects. **Save as Tests** at the top of that editor writes the states
 beside the axioms, as `--write` does.
 

@@ -76,15 +76,15 @@ An edit takes back only the answers that it concerns. A proof stays as long as t
 do, and a counterexample as long as it satisfies the axioms. Otherwise **Was proved: ask again**
 stands there, and **Prove the rest** above the header asks only what is no longer known. The answers are still
 there when you open the workspace again. **Prove all** above the
-header also finds axioms that contradict each other, and types that can have no
-instance. **Why there can be no …** then lists the axioms that exclude the type together, and
+header also finds axioms that contradict each other, types that can have no
+instance, and relations and attributes that can have no value. **Why there can be no …** then lists the axioms that exclude one of these together, and
 **Problems** has a warning at each. An invariant that follows from other axioms gets **Follows from
 other axioms: show why**, and a quick fix that turns it into a conjecture or removes it. The output channel **tonto Proofs** has the whole answer and the
 version of Vampire. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture).
 
-**Show what it allows and forbids** above an invariant opens a state that the axioms allow, beside the
-same state with the smallest change that the invariant forbids. The change is marked, as in any comparison
-of two files. **Show an example** above a definition opens a state with an instance or a value of
+**Show what it allows and forbids** above an invariant opens a state that the axioms allow, on the right, beside the
+same state with the smallest change that the invariant forbids, on the left. The change is marked, as in any comparison
+of two files: in red what is forbidden, and in green what is allowed. **Show an example** above a definition opens a state with an instance or a value of
 what is defined. Neither is saved. To keep them as tests, click **Save as Tests** at the top of the editor. See
 [See what an axiom says](/language/axioms-and-states/#see-what-an-axiom-says).
 

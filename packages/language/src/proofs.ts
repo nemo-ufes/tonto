@@ -8,7 +8,7 @@ import type { Cause } from './state/causes.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import { statementsOf, type Statement } from './state/examples.js';
 import type { Unsaved } from './state/imports.js';
-import { claimsOf, consistencyOf, examplesOf, invariantsOf, questionOf, situationsOf, typesOf, type Claim } from './state/questions.js';
+import { claimsOf, consistencyOf, examplesOf, invariantsOf, questionOf, possibilitiesOf, situationsOf, type Claim, type Possibility } from './state/questions.js';
 import type { Schema } from './state/schema.js';
 import type { Location } from './state/syntax.js';
 import type { Theory } from './state/theory.js';
@@ -35,8 +35,8 @@ export interface ProvedClaim extends Place {
     seconds?: number;
     /** Whether nothing can satisfy its condition, so that it is true without saying anything. */
     isIdle?: boolean;
-    /** The type of which its condition needs an instance, if that is why. */
-    missing?: string;
+    /** What its condition needs an instance or a value of, if that is why. */
+    missing?: Declared;
     /** The conflict that makes it say nothing, by its place in the list. */
     conflict?: number;
     /** A state in which it is false, as the text of a .state file. */
@@ -44,24 +44,26 @@ export interface ProvedClaim extends Place {
     milliseconds: number;
 }
 
-/** A type that the axioms leave without any possible instance. */
-export interface ImpossibleType extends Place {
-    type: string;
-    /** The types that specialize it, which can have none either. */
+/** A type, or a relation or an attribute by its name with that of its type. */
+export interface Declared { kind: Possibility['kind']; name: string }
+
+/** A type that the axioms leave without any possible instance, or a relation or an attribute without any possible value. */
+export interface ImpossibleOne extends Place, Declared {
+    /** What specializes it, which is impossible too. */
     below: string[];
 }
 
-/** Statements that no state satisfies together, or none that has an instance of some types. */
+/** Statements that no state satisfies together, or that leave something without a possible instance or value. */
 export interface AxiomConflict {
     /** The statements, each of which is needed for the conflict as far as is known. What an author wrote as an axiom comes first. */
     uses: ProofStep[];
-    /** The types that can have no instance: first the one that the statements exclude, and then those that need it. */
-    types: ImpossibleType[];
+    /** What is impossible because of them: first what the statements exclude, and then what needs it. */
+    impossible: ImpossibleOne[];
     /** Or else the conjecture whose condition they keep from being satisfied. */
     conjecture?: string;
-    /** The axioms of which it is known to be enough to leave out one, for the first of the types to have an instance. */
+    /** The axioms of which it is known to be enough to leave out one, for the first of what is impossible to be possible. */
     cures: ProofStep[];
-    /** Whether a check says of the first of the types itself, without a prover, that the axioms exclude it. */
+    /** Whether a check says of the first of what is impossible itself, without a prover, that the axioms exclude it. */
     isReported?: true;
 }
 
@@ -101,8 +103,8 @@ export interface AxiomExamples extends Place {
     /** The axiom as its author wrote it, with the type that it is written for. */
     text: string;
     owner?: string;
-    /** The type of which there can be no instance, if that is why there is no example, and the conflict that excludes it by its place in the list. */
-    missing?: string;
+    /** What there can be no instance or value of, if that is why there is no example, and the conflict that excludes it by its place in the list. */
+    missing?: Declared;
     conflict?: number;
 }
 
@@ -112,11 +114,11 @@ export interface ProvedOntology {
     file: string;
     /** Of contradictory axioms no claim is examined, since everything follows from them. */
     consistency: 'consistent' | 'contradictory' | 'undecided';
-    /** What excludes what. Axioms that contradict each other are one conflict, about no type. */
+    /** What excludes what. Axioms that contradict each other are one conflict, which leaves nothing possible. */
     conflicts: AxiomConflict[];
     claims: ProvedClaim[];
-    /** The types of which it is not known whether they can have instances. Absent if only some claims were asked about. */
-    undecidedTypes?: string[];
+    /** What is not known to be possible or not. Absent if only some claims were asked about. */
+    undecided?: Declared[];
     /** The invariants that follow from everything else, if they were asked about. */
     redundant?: RedundantInvariant[];
     /** Those of which that is not known. */
@@ -129,7 +131,7 @@ export interface ProvedOntology {
     open?: {
         /** The conjectures without a verdict, with the one that they had when the axioms were others. */
         claims: OpenClaim[];
-        /** Whether it is not known if the axioms are consistent, if some type can have instances, or if some invariant follows from the others. */
+        /** Whether it is not known if the axioms are consistent, if everything declared is possible, or if some invariant follows from the others. */
         isRest: boolean;
     };
 }
@@ -165,8 +167,8 @@ export async function premisesOf(shared: LangiumSharedServices, root: LangiumDoc
 export interface Inquiry {
     /** Which conjectures and queries to ask about. Those of imported axioms are left out before. */
     isAsked(claim: Claim, place: Place): boolean;
-    /** Which types can have instances. */
-    types?: boolean;
+    /** Whether to find out which types can have instances, and which relations and attributes can have values. */
+    isEverything?: boolean;
     /** Which invariants of these documents follow from everything else. */
     invariants?: (place: Place) => boolean;
     /** Which axioms to look for examples of. */
@@ -180,7 +182,7 @@ export interface Inquiry {
  * so the workspace is free meanwhile, and `exclusive` takes its lock for each
  * evaluation of a situation that the prover describes.
  */
-export async function proofsOf({ root, theory, claims, statements, isConsistent, examination }: Premises, { isAsked, types, invariants, examples, isSituation }: Inquiry,
+export async function proofsOf({ root, theory, claims, statements, isConsistent, examination }: Premises, { isAsked, isEverything, invariants, examples, isSituation }: Inquiry,
     { exclusive, ...options }: Pick<ProveOptions, 'program' | 'seconds' | 'signal' | 'memory' | 'isRecall' | 'turns' | 'waits'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
     const placeOf = ({ source, line, column }: Location): Place => ({ file: pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source), line, column });
     const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
@@ -189,31 +191,33 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
     const shown = ({ verdict, state, message, uses, doubt }: Found): ShownExample => ({ verdict, ...state !== undefined && { state }, ...message !== undefined && { message }, uses: steps(uses), ...doubt && { doubt } });
     const questions = isSituation ? [] : claims.filter(claim => (claim.isQuery || isOwn(claim.at)) && isAsked(claim, placeOf(claim.at))).map(claim => questionOf(theory, claim));
     const consistency = consistencyOf(theory), plan = {
-        consistency, questions, types: typesOf(theory, consistency), isEveryType: types,
+        consistency, questions, possibilities: possibilitiesOf(theory, consistency), isEverything,
         ...invariants && { invariants: invariantsOf(theory, at => isOwn(at) && invariants(placeOf(at))) },
         ...examples && { examples: examplesOf(theory, statements.filter(s => isOwn(s.at) && examples(s, placeOf(s.at))).sort(byPlace)) },
         ...isSituation && { situations: situationsOf(theory) }
     };
     const found = await prove(plan, { ...options, isConsistent, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)), reexamine: (plain, claim) => exclusive(() => examination.again(plain, claim)), compare: examination.comparing(exclusive, options.signal) });
-    const conflictOf = (type: string | undefined) => found.conflicts.findIndex(({ types }) => types.some(({ claim, below }) => claim.name === type || below.includes(type ?? '')));
+    const declared = ({ kind, name }: Possibility): Declared => ({ kind, name });
+    const conflictOf = (missing: Possibility | undefined) => missing ? found.conflicts.findIndex(({ impossible }) => impossible.some(({ claim, below }) => claim.name === missing.name || below.includes(missing.name))) : -1;
     return {
         ontology: theory.name, file: pathOf(root.uri.toString()), consistency: found.consistency,
-        conflicts: found.conflicts.map(({ uses, types, claim, cures }) => ({
-            uses: steps(uses), types: types.map(({ claim, below }) => ({ type: claim.name, ...placeOf(claim.at), below: [...below] })), ...claim && { conjecture: claim.name }, cures: steps(cures),
-            ...types.length && theory.excluded?.includes(types[0].claim.name) && { isReported: true as const }
+        conflicts: found.conflicts.map(({ uses, impossible, claim, cures }) => ({
+            uses: steps(uses), impossible: impossible.map(({ claim, below }) => ({ ...declared(claim), ...placeOf(claim.at), below: [...below] })), ...claim && { conjecture: claim.name }, cures: steps(cures),
+            ...impossible[0]?.claim.kind === 'type' && theory.excluded?.includes(impossible[0].claim.name) && { isReported: true as const }
         })),
         claims: questions.flatMap(question => {
             const answer = found.answers.get(question);
-            const own = found.conflicts.findIndex(({ claim }) => claim === question), conflict = own < 0 ? conflictOf(answer?.missing) : own;
-            return answer ? [{ name: question.name, ...placeOf(question.at), ...answer, uses: steps(answer.uses), ...conflict >= 0 && { conflict } }] : [];
+            if (!answer) return [];
+            const { missing, ...rest } = answer, own = found.conflicts.findIndex(({ claim }) => claim === question), conflict = own < 0 ? conflictOf(missing) : own;
+            return [{ name: question.name, ...placeOf(question.at), ...rest, uses: steps(answer.uses), ...missing && { missing: declared(missing) }, ...conflict >= 0 && { conflict } }];
         }),
-        ...found.types && { undecidedTypes: found.types.undecided.map(({ claim }) => claim.name) },
+        ...found.possible && { undecided: found.possible.undecided.map(({ claim }) => declared(claim)) },
         ...found.invariants && {
             redundant: found.invariants.redundant.map(({ claim, uses, ...how }) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses), ...how })),
             undecidedInvariants: found.invariants.undecided.map(claim => claim.name)
         },
         ...examples && { examples: found.examples.map(({ statement: { name, kind, at, owner }, satisfied, broken, change, missing }) => ({
-            name, kind, ...placeOf(at), text: examination.textOf(at), ...owner !== undefined && { owner }, satisfied: shown(satisfied), ...broken && { broken: shown(broken) }, ...change !== undefined && { change }, ...missing !== undefined && { missing, conflict: conflictOf(missing) }
+            name, kind, ...placeOf(at), text: examination.textOf(at), ...owner !== undefined && { owner }, satisfied: shown(satisfied), ...broken && { broken: shown(broken) }, ...change !== undefined && { change }, ...missing && { missing: declared(missing), conflict: conflictOf(missing) }
         })) },
         ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) },
         ...found.open && { open: { claims: [...found.open.questions].map(([{ name, at }, earlier]) => ({ name, ...placeOf(at), ...earlier && { earlier } })), isRest: found.open.isRest } }

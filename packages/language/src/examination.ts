@@ -47,7 +47,7 @@ export class Examination {
             return search.isExact && doubt === 'unconfirmed' && situation.obstacles.has('words') ? {} : { doubt };
         }
         const shown = situation.shown;
-        if (!claim || claim.types) return { shown };
+        if (!claim || claim.possible) return { shown };
         const without = await this.least(situation, isExample);
         return { shown, ...await this.presented(situation.write(header, '', without), title, claim) };
     };
@@ -152,7 +152,7 @@ export class Examination {
 
     /** Whether a state satisfies the axioms and makes a claim false. One that is to break an invariant does so and breaks nothing else. */
     private async shows(text: string, title: string, claim?: Claim): Promise<boolean> {
-        const query = claim?.types ? claim.types.map(type => `some ${type}.instances`).join(' and ') : claim?.isQuery ? claim.name : undefined;
+        const query = claim?.possible ? claim.possible.map(({ formula }) => `(${formula})`).join(' and ') : claim?.isQuery ? claim.name : undefined;
         const { findings, answers } = await this.evaluate(text, title, query ? [query] : []);
         if (claim?.example?.isBroken) {
             const errors = findings.filter(d => d.severity === 'error');
@@ -160,7 +160,7 @@ export class Examination {
         }
         if (findings.some(d => d.severity === 'error')) return false;
         if (!claim) return true;
-        if (query) return answers[0]?.result === (claim.types || claim.example ? 'true' : 'false');
+        if (query) return answers[0]?.result === (claim.possible || claim.example ? 'true' : 'false');
         return findings.some(d => this.isAbout(claim, d));
     }
 

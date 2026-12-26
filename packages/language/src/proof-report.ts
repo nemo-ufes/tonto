@@ -1,4 +1,4 @@
-import type { AxiomConflict, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant } from './proofs.js';
+import type { AxiomConflict, Declared, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant } from './proofs.js';
 import type { Doubt } from './prove.js';
 import { enumerate } from './state/notices.js';
 
@@ -19,8 +19,24 @@ export const indent = (text: string, by: string) => text.trimEnd().split('\n').m
 export const step = ({ label, file, line }: ProofStep, display: (file: string) => string, own?: string) => file === undefined ? label : `${label} (${file === own ? 'line ' : `${display(file)}:`}${line})`;
 const from = (uses: readonly ProofStep[], display: (file: string) => string, own: string) => uses.length ? `From ${enumerate(uses.map(use => step(use, display, own)))}.` : '';
 
-/** The types that a conflict leaves without a possible instance, with those that specialize them. */
-export const emptyIn = ({ types }: AxiomConflict): string[] => [...new Set(types.flatMap(({ type, below }) => [type, ...below]))];
+/** What a conflict leaves impossible, with what specializes it. */
+export const impossibleIn = (conflicts: readonly AxiomConflict[]): Declared[] =>
+    [...new Map(conflicts.flatMap(c => c.impossible).flatMap(({ kind, name, below }) => [name, ...below].map(one => [one, { kind, name: one }] as const))).values()];
+
+/** What a state would have of some types, relations and attributes: `an instance of Person or a value of Person.friend`, or with `no` that it has neither. */
+export function had(all: readonly Declared[], article: 'a' | 'no' = 'a'): string {
+    const [types, members] = [all.filter(one => one.kind === 'type'), all.filter(one => one.kind !== 'type')].map(some => some.map(one => one.name));
+    return [
+        types.length ? `${article === 'a' ? 'an' : 'no'} instance of ${someOf(types)}` : '',
+        members.length ? `${article} value of ${someOf(members)}` : ''
+    ].filter(Boolean).join(article === 'a' ? ' or ' : ' and ');
+}
+
+/** How many of each kind there are. */
+const countOf = (all: readonly Declared[]): string[] => (['type', 'relation', 'attribute'] as const).flatMap(kind => {
+    const count = all.filter(one => one.kind === kind).length;
+    return count ? [`${count} impossible ${kind}${count > 1 ? 's' : ''}`] : [];
+});
 
 /** What it would take to resolve a conflict, as far as that is known. */
 function remedy({ uses, cures }: AxiomConflict, then: string): string {
@@ -37,10 +53,10 @@ export const excluded = ({ uses }: Pick<AxiomConflict, 'uses'>, display: (file: 
 export const contradictory = ({ ontology, conflicts: [conflict] }: ProvedOntology, display: (file: string) => string) =>
     [`The axioms of ${ontology} contradict each other, so everything would follow from them. No state satisfies ${enumerate(conflict.uses.map(use => step(use, display)))}.`, remedy(conflict, 'the rest is consistent')].filter(Boolean).join('\n');
 
-/** Why some types can have no instance: the statements that exclude the first of them, and what follows. */
+/** Why something is impossible: the statements that exclude the first of what is, and what follows. */
 export function explainedConflict(conflict: AxiomConflict, display: (file: string) => string, own?: string): string {
-    const [first, ...others] = emptyIn(conflict);
-    return [excluded(conflict, display, own), others.length ? `Then there can be no instance of ${someOf(others)} either.` : '', remedy(conflict, `there can be an instance of ${first}`)].filter(Boolean).join('\n');
+    const [first, ...others] = impossibleIn([conflict]);
+    return [excluded(conflict, display, own), others.length ? `Then there can be ${had(others, 'no')} either.` : '', remedy(conflict, `there can be ${had([first])}`)].filter(Boolean).join('\n');
 }
 
 /** What the verdict on one claim rests on, without the counterexample. With `isShort`, a conflict is explained elsewhere. */
@@ -50,8 +66,8 @@ export function explained(claim: ProvedClaim, conflicts: readonly AxiomConflict[
     if (verdict === 'undecided') return why(doubt!, Math.round(tried * 10) / 10);
     if (!isIdle) return from(uses, display, file) || 'No axiom is needed for it. What the ontology declares of its types is enough.';
     // What the proof uses would only be another way to say so.
-    return [missing === undefined ? 'It says nothing, since nothing can satisfy its condition.' : `It says nothing, since no state can have an instance of ${missing}.`,
-        ...conflict && !(isShort && conflict.types.length) ? [excluded(conflict, display, file), remedy(conflict, missing === undefined ? 'something can satisfy it' : `there can be an instance of ${conflict.types[0].type}`)] : []].filter(Boolean).join('\n');
+    return [missing === undefined ? 'It says nothing, since nothing can satisfy its condition.' : `It says nothing, since no state can have ${had([missing])}.`,
+        ...conflict && !(isShort && conflict.impossible.length) ? [excluded(conflict, display, file), remedy(conflict, missing === undefined ? 'something can satisfy it' : `there can be ${had([conflict.impossible[0]])}`)] : []].filter(Boolean).join('\n');
 }
 
 /** Why an invariant says nothing new. */
@@ -86,19 +102,19 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
         return state === undefined ? entry(one, verdict, reason) : entry(one, verdict, reason.replace(/\.$/, ':'), indent(state, '    '));
     };
     const about = (found: ProvedOntology) => {
-        const { ontology, consistency, conflicts, claims, undecidedTypes: undecided, redundant, undecidedInvariants = [] } = found;
+        const { ontology, consistency, conflicts, claims, undecided, redundant, undecidedInvariants = [] } = found;
         if (consistency === 'contradictory') return contradictory(found, display);
-        const empty = conflicts.filter(c => c.types.length), none = [...new Set(empty.flatMap(emptyIn))];
+        const empty = conflicts.filter(c => c.impossible.length), none = impossibleIn(empty);
         const heading = consistency === 'undecided' ? `Whether the axioms of ${ontology} are consistent is undecided. If they are not, a proof from them means nothing.`
-            : none.length ? `The axioms of ${ontology} are consistent only without an instance of ${someOf(none)}.` : `The axioms of ${ontology} are consistent${undecided && !undecided.length ? ', and every type can have instances' : ''}.`;
-        const counts = [none.length ? `${none.length} impossible type${none.length === 1 ? '' : 's'}` : '', ...tally(claims), redundant?.length ? `${redundant.length} redundant` : ''].filter(Boolean).join(', ');
+            : none.length ? `The axioms of ${ontology} are consistent only without ${had(none)}.` : `The axioms of ${ontology} are consistent${undecided && !undecided.length ? ', every type can have instances, and every relation and attribute can have values' : ''}.`;
+        const counts = [...countOf(none), ...tally(claims), redundant?.length ? `${redundant.length} redundant` : ''].filter(Boolean).join(', ');
         return [
             heading,
-            undecided?.length ? `Whether there can be an instance of ${someOf(undecided)} is undecided.` : '',
-            ...empty.map(one => entry({ ...one.types[0], name: one.types[0].type }, 'impossible', explainedConflict(one, display, one.types[0].file))),
+            undecided?.length ? `Whether there can be ${had(undecided)} is undecided.` : '',
+            ...empty.map(one => entry(one.impossible[0], 'impossible', explainedConflict(one, display, one.impossible[0].file))),
             ...claims.map(one => claim(one, conflicts)),
             ...(redundant ?? []).map(one => entry(one, 'redundant', explainedInvariant(one, display))),
-            // Of what is said of an impossible type nothing is reported, although it follows.
+            // Of what is said of something impossible nothing is reported, although it follows.
             redundant && !redundant.length && !undecidedInvariants.length && !empty.length ? 'No invariant follows from the others.' : '',
             spared(redundant ?? []),
             undecidedInvariants.length ? `Whether ${someOf(undecidedInvariants)} ${undecidedInvariants.length > 1 ? 'follow' : 'follows'} from the others is undecided.` : '',
@@ -108,6 +124,6 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
     return ontologies.map(about).join('\n\n');
 }
 
-/** Whether the axioms are known to be consistent, no type is impossible, and everything that was asked follows. */
+/** Whether the axioms are known to be consistent, nothing declared is impossible, and everything that was asked follows. */
 export const isAllProved = ({ ontologies, diagnostics }: ProofReport): boolean => !diagnostics.length && ontologies.length > 0
-    && ontologies.every(({ consistency, claims, conflicts }) => consistency === 'consistent' && !conflicts.some(c => c.types.length) && claims.every(claim => claim.verdict === 'proved'));
+    && ontologies.every(({ consistency, claims, conflicts }) => consistency === 'consistent' && !conflicts.some(c => c.impossible.length) && claims.every(claim => claim.verdict === 'proved'));

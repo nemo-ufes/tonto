@@ -1,5 +1,5 @@
 import type { AxiomConflict, AxiomExamples, ProofReport, ShownExample } from './proofs.js';
-import { contradictory, excluded, explainedConflict, indent, step } from './proof-report.js';
+import { contradictory, excluded, explainedConflict, had, indent, step } from './proof-report.js';
 import type { Doubt } from './prove.js';
 import { Draft, type Fact, type Member } from './state/draft.js';
 import { formatStandalone } from './state/format.js';
@@ -42,9 +42,9 @@ function forbiddenBy({ name, change, file }: AxiomExamples, { verdict, state, me
     return { text: change === undefined ? `Forbidden${reason && `, since ${reason.replace(/\.$/, '')}`}:` : `Forbidden ${change}${reason ? `: ${reason}` : '.'}`, state };
 }
 
-/** Why there is nothing to show of an axiom about a type that can have no instance. */
+/** Why there is nothing to show of an axiom about something impossible. */
 const missingFrom = ({ missing, file }: AxiomExamples, conflict: AxiomConflict | undefined, { display }: Manner): string[] =>
-    [`There can be no instance of ${missing}, so there is nothing to show.`, ...conflict ? [explainedConflict(conflict, display, file)] : []];
+    [`There can be ${had([missing!], 'no')}, so there is nothing to show.`, ...conflict ? [explainedConflict(conflict, display, file)] : []];
 
 /** The two states of an invariant, if they differ in only one thing. */
 const pairOf = ({ satisfied, broken, change }: AxiomExamples) => change === undefined ? undefined : [satisfied, broken!].map(({ state }) => Draft.read(state!)) as [Draft, Draft];
@@ -65,7 +65,7 @@ export function renderExamples({ ontologies }: Pick<ProofReport, 'ontologies'>, 
             const { broken, change, conflict = -1 } = one, pair = pairOf(one);
             if (one.missing !== undefined) {
                 // Often one mistake leaves nothing to show of many axioms.
-                if (explained.has(conflict)) return [`There can be no instance of ${one.missing}, as above.`];
+                if (explained.has(conflict)) return [`There can be ${had([one.missing], 'no')}, as above.`];
                 explained.add(conflict);
                 return missingFrom(one, conflicts[conflict], manner);
             }

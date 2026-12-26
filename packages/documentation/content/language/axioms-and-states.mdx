@@ -300,7 +300,7 @@ tonto prove library.tonto
 ```
 
 ```text
-The axioms of library are consistent, and every type can have instances.
+The axioms of library are consistent, every type can have instances, and every relation and attribute can have values.
 lending.axioms:15:5  refuted  Borrower.oneLoanEach
     The axioms admit a state in which it is false:
         state OneLoanEachFails of library {
@@ -407,7 +407,7 @@ describe it: `--where='some b: Borrower | b.bookCount > 1'`. Agents use `tonto_e
 One mistake is reported without a state or a prover. If the axioms exclude every instance of a
 type, `type-always-empty` names the type and the axioms that do so. This check looks at one individual
 at a time. `tonto prove` finds the types that become impossible because of other individuals
-or of amounts. For each, it names the smallest set of axioms and declarations that exclude it, and the axioms
+or of amounts, and also relations and attributes that can never have a value. For each, it names the smallest set of axioms and declarations that exclude it, and the axioms
 of which leaving out one would be enough:
 
 ```text
@@ -459,7 +459,7 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 | `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, definitions that contradict the declarations, and valid states that refute a conjecture |
 | The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
-| `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, and whether each conjecture follows |
+| `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, relations and attributes that can have no value, and whether each conjecture follows |
 | `tonto examples`, `tonto_examples`, **Show what it allows and forbids**, with Vampire installed | The axioms, for every possible state | A state that the axioms allow, and the smallest change that each invariant forbids, for you to judge |
 
 For axioms that come up often, such as uniqueness within a whole or periods that do

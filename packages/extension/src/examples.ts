@@ -42,8 +42,9 @@ export class ExampleDocuments implements vscode.TextDocumentContentProvider {
     async show(title: string, view: ExampleView, axioms: vscode.Uri): Promise<void> {
         const place: vscode.TextDocumentShowOptions = { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: true }, { allowed, forbidden, text = '', tests } = view;
         if (allowed !== undefined && forbidden !== undefined) {
-            const name = nameOf(allowed), [left, right] = [this.keep(name, 'allowed', allowed, view, axioms), this.keep(name, 'forbidden', forbidden, view, axioms)];
-            await vscode.commands.executeCommand('vscode.diff', left, right, `${title}: allowed ↔ forbidden`, place);
+            // The editor marks what only the left side has in red, and what only the right side has in green.
+            const name = nameOf(allowed), [left, right] = [this.keep(name, 'forbidden', forbidden, view, axioms), this.keep(name, 'allowed', allowed, view, axioms)];
+            await vscode.commands.executeCommand('vscode.diff', left, right, `${title}: forbidden ↔ allowed`, place);
             return;
         }
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(this.keep(tests[0] === undefined ? 'Examples' : nameOf(tests[0]), 'all', text, view, axioms)), place);

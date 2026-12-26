@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { axiomsIn, conjecturesIn, emptyIn, explainedConflict, explainedInvariant, renderExamples, renderProofs, someOf, tally } from 'tonto-language';
+import { axiomsIn, conjecturesIn, explainedConflict, explainedInvariant, had, impossibleIn, renderExamples, renderProofs, someOf, tally } from 'tonto-language';
 import type { AxiomConflict, ExampleView, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -210,10 +210,10 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         }
         // The answer can come much later, when the prover has long been free, so nobody waits for a choice.
         const conflict = axiom.conflict === undefined ? undefined : ontology.conflicts[axiom.conflict];
-        if (conflict) {
+        if (conflict && axiom.missing) {
             const axioms = conflict.uses.filter(use => use.isAxiom).length, which = 'Show Which', places = written(conflict.uses).map(use => use.location);
             const because = axioms ? `${axioms > 1 ? `${axioms} axioms exclude them together` : 'one axiom excludes them'}` : 'the ontology excludes them';
-            void vscode.window.showWarningMessage(`There can be no instance of ${axiom.missing}, so there is nothing to show of ${axiom.name}: ${because}.`, ...places.length ? [which] : []).then(choice =>
+            void vscode.window.showWarningMessage(`There can be ${had([axiom.missing], 'no')}, so there is nothing to show of ${axiom.name}: ${because}.`, ...places.length ? [which] : []).then(choice =>
                 choice && vscode.commands.executeCommand('editor.action.peekLocations', run.uri, positionOf(axiom), places, 'peek'));
             return;
         }
@@ -233,13 +233,13 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     /** A conjecture whose condition nothing satisfies says so itself. Nothing else is wrong because of it. */
     function remember(conflicts: Map<string, AxiomConflict>, conflict: AxiomConflict): void {
         if (conflict.conjecture !== undefined) return;
-        const axioms = conflict.uses.filter(use => use.isAxiom), key = JSON.stringify(axioms.length ? axioms : [conflict.uses, conflict.types]), known = conflicts.get(key);
-        conflicts.set(key, known ? { ...known, isReported: known.isReported && conflict.isReported, types: [...known.types, ...conflict.types.filter(({ type }) => !emptyIn(known).includes(type))] } : conflict);
+        const axioms = conflict.uses.filter(use => use.isAxiom), key = JSON.stringify(axioms.length ? axioms : [conflict.uses, conflict.impossible]), known = conflicts.get(key);
+        conflicts.set(key, known ? { ...known, isReported: known.isReported && conflict.isReported, impossible: [...known.impossible, ...conflict.impossible.filter(({ name }) => !impossibleIn([known]).some(one => one.name === name))] } : conflict);
     }
 
     /**
      * Every axiom that has a part in a conflict gets a warning that names the others,
-     * since any of them can be the wrong one. If declarations alone exclude a type, the warning is at the type.
+     * since any of them can be the wrong one. If declarations alone exclude something, the warning is at what they exclude.
      * An invariant that says nothing new is no mistake, so it gets a hint, which offers what to do.
      */
     function report(): void {
@@ -257,18 +257,18 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             return d;
         };
         for (const conflict of conflicts.values()) {
-            const { uses, types } = conflict, all = written(uses), axioms = all.filter(use => use.isAxiom), [first, ...others] = emptyIn(conflict);
-            const along = others.length ? ` Then there can be no instance of ${someOf(others)} either.` : '';
+            const { uses, impossible: [excluded] } = conflict, all = written(uses), axioms = all.filter(use => use.isAxiom), [first, ...others] = impossibleIn([conflict]);
+            const along = others.length ? ` Then there can be ${had(others, 'no')} either.` : '';
             // The check while typing finds the simplest of them by itself.
             if (conflict.isReported) continue;
             for (const axiom of axioms) {
                 const rest = uses.filter(({ label, file, line }) => label !== axiom.label || file !== axiom.file || line !== axiom.line).map(({ label }) => label), by = rest.length ? ` together with ${someOf(rest, 'and')}` : '';
-                const d = add(axiom.location, all.filter(use => use !== axiom), first ? `No state can have an instance of ${first} because of this${by}.${along}` : `No state satisfies this${by}.`, true);
-                if (first) d.code = EMPTY;
+                const d = add(axiom.location, all.filter(use => use !== axiom), first ? `No state can have ${had([first])} because of this${by}.${along}` : `No state satisfies this${by}.`, true);
+                if (first?.kind === 'type') d.code = EMPTY;
             }
-            const [type] = types;
-            if (axioms.length || !type) continue;
-            add(new vscode.Location(uriOf(type.file), positionOf(type)), all, `No state can have an instance of ${first}.${along}`, false).code = EMPTY;
+            if (axioms.length || !excluded) continue;
+            const d = add(new vscode.Location(uriOf(excluded.file), positionOf(excluded)), all, `No state can have ${had([excluded])}.${along}`, false);
+            if (excluded.kind === 'type') d.code = EMPTY;
         }
         for (const invariant of redundant.values()) {
             add(new vscode.Location(uriOf(invariant.file), positionOf(invariant)), written(invariant.uses), explainedInvariant(invariant, baseName).replace(/^Follows/, 'This follows'), true, vscode.DiagnosticSeverity.Hint);
@@ -308,20 +308,20 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
 
     function summary({ consistency, claims, conflicts, redundant = [] }: ProvedOntology): string {
         if (consistency === 'contradictory') return 'The axioms contradict each other';
-        const empty = [...new Set(conflicts.flatMap(emptyIn))], consistent = empty.length ? `The axioms are consistent only without an instance of ${someOf(empty)}` : 'The axioms are consistent';
+        const none = impossibleIn(conflicts), consistent = none.length ? `The axioms are consistent only without ${had(none)}` : 'The axioms are consistent';
         return [consistency === 'consistent' ? consistent : 'It is undecided whether the axioms are consistent', ...tally(claims), ...redundant.length ? [count(redundant.length, 'redundant invariant')] : []].join(', ');
     }
 
     /** What stands above the header once everything was asked about. */
     function whole(ontology: ProvedOntology): { title: string; tooltip: string } {
         if (ontology.consistency === 'contradictory') return { title: `$(error) ${summary(ontology)}: show which`, tooltip: 'Show the axioms that no state satisfies together' };
-        return { title: `$(${ontology.conflicts.some(c => c.types.length) ? 'warning' : 'check'}) ${summary(ontology)}`, tooltip: 'Show the whole answer' };
+        return { title: `$(${ontology.conflicts.some(c => c.impossible.length) ? 'warning' : 'check'}) ${summary(ontology)}`, tooltip: 'Show the whole answer' };
     }
 
     function verdict({ consistency }: ProvedOntology, claim: ProvedClaim): string {
         if (claim.verdict === 'refuted') return `$(error) Refuted${claim.state === undefined ? '' : ': show counterexample'}`;
         if (claim.verdict === 'undecided') return '$(question) Undecided: show why';
-        if (claim.isIdle) return `$(warning) Says nothing: ${claim.missing ? `there can be no instance of ${claim.missing}` : 'nothing can satisfy its condition'}${claim.conflict === undefined ? '' : ', show why'}`;
+        if (claim.isIdle) return `$(warning) Says nothing: ${claim.missing ? `there can be ${had([claim.missing], 'no')}` : 'nothing can satisfy its condition'}${claim.conflict === undefined ? '' : ', show why'}`;
         return consistency === 'consistent' ? '$(check) Proved' : '$(check) Proved, if the axioms are consistent';
     }
 
@@ -365,8 +365,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const header = (): vscode.CodeLens[] => {
             if (all.length) return own(top, all, PROVING);
             const { claims, isRest } = ontology?.open ?? { claims: [], isRest: !ontology }, isOpen = !isContradictory && (isRest || claims.length > 0), isAsked = !!ontology && (ontology.claims.length > 0 || !!ontology.redundant?.length || ontology.conflicts.length > 0 || !isRest);
-            const what = 'whether the axioms contradict each other, which types can have no instance, whether each conjecture holds, and which invariants follow from the others';
-            const why = (isContradictory ? [] : ontology?.conflicts ?? []).flatMap((conflict, i) => conflict.types.length ? [lens(top, `$(search) Why there can be no ${conflict.types[0]!.type}`, explainedConflict(conflict, baseName), 'tonto.showProof', uri, undefined, i)] : []).slice(0, SHOWN);
+            const what = 'whether the axioms contradict each other, which types can have no instance, which relations and attributes can have no value, whether each conjecture holds, and which invariants follow from the others';
+            const why = (isContradictory ? [] : ontology?.conflicts ?? []).flatMap((conflict, i) => conflict.impossible.length ? [lens(top, `$(search) Why there can be ${had([conflict.impossible[0]!], 'no')}`, explainedConflict(conflict, baseName), 'tonto.showProof', uri, undefined, i)] : []).slice(0, SHOWN);
             if (!isOpen) { const { title, tooltip } = whole(ontology!); return [lens(top, title, tooltip, 'tonto.showProof', uri), ...why]; }
             return [isAsked ? lens(top, '$(play) Prove the rest', `This is still known: ${summary(ontology).replace(/^The/, 'the')}. Vampire is asked only what is not.`, 'tonto.proveConjectures', uri)
                 : lens(top, `$(play) ${conjectures.length ? 'Prove all' : 'Check consistency'}`, `Ask the theorem prover Vampire ${what}`, 'tonto.proveConjectures', uri), ...why];
