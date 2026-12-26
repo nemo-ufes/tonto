@@ -42,6 +42,13 @@ const meanings: [RegExp, string[]][] = [
     [/ is unique, and /, ['unique-violated']],
     [/part of itself/, ['parthood-cycle']],
     [/constitutes itself/, ['constitution-cycle']],
+    [/inheres in itself/, ['inherence-cycle']],
+    [/depends historically on itself/, ['historical-dependence-cycle']],
+    [/binds fewer than two/, ['relator-binds-one']],
+    [/depends externally on what it inheres in/, ['depends-on-bearer']],
+    [/^Person\.birthDate is not after Person\.deathDate/, ['end-before-beginning']],
+    [/^Performance\.\S+ is not after Performance\./, ['part-outside-event', 'end-before-beginning']],
+    [/^Person\.\S+ is not after Person\.performances\.|^Person\.performances\./, ['participant-outside-event']],
     [/^\S+ in \S+ does not hold/, ['subsets-violated']],
     [/^\S+ does not hold/, ['redefinition-violated']]
 ];

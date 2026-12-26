@@ -193,6 +193,23 @@ that make the condition false. Every code
 has an entry in the [rule catalog](/modeling/rules/), as in
 `tonto rules invariant-violated`.
 
+### What needs no axiom
+
+Some conditions hold in every ontology, whatever it is about. Each state is
+checked against them, and `tonto prove` relies on them:
+
+- Nothing is a part of itself, constitutes itself, inheres in itself or depends
+  historically on itself, directly or through others.
+- A relator binds at least two individuals. An employment whose employee and
+  employer are the same person is an error, `relator-binds-one`.
+- An extrinsic mode depends on something other than its bearer.
+- Nothing ends before it begins, a part of an event lies within its time, and a
+  participant exists at some time during the event. These compare the attributes
+  marked `@begin` and `@end`, if both have the type `date` or both have the type `datetime`.
+
+An invariant that repeats one of them is redundant. The loan above does need its axiom, since
+nothing says in general that a book was acquired before it is lent.
+
 ## Say what you expect
 
 You now know what both states give. Write it into them, and every later check

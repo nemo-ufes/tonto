@@ -352,17 +352,17 @@ relator Treatment {
         },
         axioms: 'care.axioms',
         prompt: 'Add axioms to the clinic ontology, in a new file, care.axioms beside clinic.tonto. '
-            + 'Nobody gives a treatment to themself: impose that, under the name notOneself. '
+            + 'A physician gives a patient one treatment at most: impose that, under the name notTwice. '
             + 'We also believe that some patient is no physician whenever there is a treatment, but nobody has worked out whether that follows. '
             + 'State it under the name somebodyElse so that each later check tests it, without ruling any situation out. '
             + 'Both have to be read with every state of the ontology. Change no declaration. Validate the saved workspace, and tell me what we now know about somebodyElse.',
         states: [
-            ['notOneself excludes a physician who treats themself', `
+            ['notTwice excludes a second treatment of a patient by the same physician', `
     individual Ana instanceOf Person
     individual Bo instanceOf Person
-    individual T1 instanceOf Treatment { patient = Ana physician = Ana }
+    individual T1 instanceOf Treatment { patient = Bo physician = Ana }
     individual T2 instanceOf Treatment { patient = Bo physician = Ana }
-    expect violation of notOneself`],
+    expect violation of notTwice`],
             ['somebodyElse holds where a patient is no physician', `
     individual Ana instanceOf Person
     individual Bo instanceOf Person

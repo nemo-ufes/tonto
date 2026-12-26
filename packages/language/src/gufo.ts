@@ -2646,6 +2646,9 @@ function problemWith(code: string, name: string, kind: Rule['kind'] = 'definitio
         case 'coverage-violated': return by('{$this} is in none of a complete set.');
         case 'categorizer-enumeration-violated': return by('{$this} is not one of the listed types.');
         case 'incompatible-classifications': return by('{$this} is also of a type that nothing of this one can be of.');
+        case 'relator-binds-one': return '{$this} binds fewer than two individuals. A relator binds at least two.';
+        case 'depends-on-bearer': return by('{$this} depends externally on what it inheres in.');
+        case 'end-before-beginning': case 'part-outside-event': case 'participant-outside-event': return `${name}, and {$this} breaks this.`;
         case 'unique-violated': return `${name}, and {$this} shares a value of it with another.`;
         case 'invariant-violated': return `The invariant ${name.replace(/^Invariant /, '')} does not hold.`;
         default: return `${name[0]!.toUpperCase()}${name.slice(1)} does not hold.`;

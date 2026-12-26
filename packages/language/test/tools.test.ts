@@ -77,14 +77,14 @@ describe('the tools agents call, defined once for every host', () => {
 
     describe('evaluate a state', () => {
         const shop = {
-            'shop.tonto': 'ontology shop axioms rules\nkind Person {\n    age: number [0..1]\n}\nrole Customer specializes Person\nrelator Purchase {\n'
+            'shop.tonto': 'ontology shop axioms rules\nkind Person {\n    age: number [0..1]\n}\nrole Customer specializes Person\nrelator Purchase {\n    price: number\n'
                 + '    @mediation (purchases) [1..*] -- [1] (const buyer) Customer\n    @mediation [*] -- [1] (const seller) Person\n}\n',
-            'rules.axioms': 'axioms rules of shop\ndefinition: Customer iff some purchases\ncontext Purchase {\n    invariant twoPeople: buyer != seller\n}\n',
+            'rules.axioms': 'axioms rules of shop\ndefinition: Customer iff some purchases\ncontext Purchase {\n    invariant notFree: price > 0\n}\n',
             'good.state': 'state Good of shop {\n    individual Ana instanceOf Person\n    individual Bo instanceOf Person\n'
-                + '    individual P1 instanceOf Purchase { buyer = Ana seller = Bo }\n}\n',
+                + '    individual P1 instanceOf Purchase { buyer = Ana seller = Bo price = 5 }\n}\n',
             'tonto.json': '{}'
         };
-        const wrong = shop['good.state'].replace('seller = Bo', 'seller = Ana');
+        const wrong = shop['good.state'].replace('price = 5', 'price = 0');
         function workspace(changes: Partial<Record<keyof typeof shop | 'other.axioms', string | undefined>> = {}): string {
             const folder = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-evaluate-')));
             for (const [name, text] of Object.entries({ ...shop, ...changes })) if (text !== undefined) writeFileSync(join(folder, name), text);
@@ -119,7 +119,7 @@ describe('the tools agents call, defined once for every host', () => {
             const expecting = (state: string, ...lines: string[]) => state.replace(/}\n$/, lines.map(line => `    ${line}\n`).join('') + '}\n');
             const good = await runTool('tonto_evaluate', { source: expecting(shop['good.state'], 'expect: Customer.instances = {Ana}', 'expect: no Bo.age') }, host);
             expect(good.text).toBe('The state is valid. Its 2 expectations hold. It was evaluated with rules.axioms.');
-            const invalid = await runTool('tonto_evaluate', { source: expecting(wrong, 'expect violation of twoPeople') }, host);
+            const invalid = await runTool('tonto_evaluate', { source: expecting(wrong, 'expect violation of notFree') }, host);
             expect(invalid.text).toMatch(/^The state is invalid, as it expects to be\. It was evaluated with rules\.axioms\.\n\nExpected:\nrules\.axioms:4:5 {2}information {2}invariant-violated\n/);
             expect(invalid.data).toMatchObject({ valid: false, asExpected: true, diagnostics: [] });
             const failing = await runTool('tonto_validate', { source: expecting(shop['good.state'], 'expect: Customer(Bo)') }, host);
@@ -127,7 +127,7 @@ describe('the tools agents call, defined once for every host', () => {
         });
 
         test('with other axioms, or none', async () => {
-            const folder = workspace({ 'other.axioms': 'axioms other of shop\ncontext Purchase { invariant: buyer = seller }' }), host = hostFor(folder);
+            const folder = workspace({ 'other.axioms': 'axioms other of shop\ncontext Purchase { invariant: price = 0 }' }), host = hostFor(folder);
             expect((await runTool('tonto_evaluate', { path: 'good.state', axioms: ['other.axioms'] }, host)).text).toContain('other.axioms:2:20  error  invariant-violated');
             expect((await runTool('tonto_evaluate', { source: wrong, axioms: ['other.axioms'] }, host)).text).toBe('The state is valid. It was evaluated with other.axioms.');
             expect((await runTool('tonto_evaluate', { source: wrong, axioms: [] }, host)).text).toBe('The state is valid. It was evaluated without axioms.');
@@ -145,7 +145,7 @@ describe('the tools agents call, defined once for every host', () => {
         test('as the files are at that moment', async () => {
             const folder = workspace(), host = hostFor(folder), valid = async () => (await runTool('tonto_evaluate', { path: 'good.state' }, host)).data?.valid;
             expect(await valid()).toBe(true);
-            writeFileSync(join(folder, 'rules.axioms'), shop['rules.axioms'].replace('!=', '='));
+            writeFileSync(join(folder, 'rules.axioms'), shop['rules.axioms'].replace('> 0', '< 0'));
             expect(await valid()).toBe(false);
             writeFileSync(join(folder, 'rules.axioms'), shop['rules.axioms']);
             writeFileSync(join(folder, 'shop.tonto'), shop['shop.tonto'].replace('role Customer', 'role Client'));

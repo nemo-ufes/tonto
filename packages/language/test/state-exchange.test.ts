@@ -73,7 +73,7 @@ describe.each([['ordinary positions', ontology], ['computed mediations', alterna
 
     test('the mirror invariant is independent of the participant count', async () => {
         const broken = sale.replace(/individual deliveryClaim[\s\S]*?individual payment/,
-            text => text.replace('bearer = Bo', 'bearer = Ana'));
+            text => text.replace('bearer = Bo', 'bearer = Ana').replace('counterparty = Ana', 'counterparty = Bo'));
         const errors = await issues(model, broken, 'invariant-violated');
         expect(errors[0].message).toContain('mirrored fails for goods');
     });

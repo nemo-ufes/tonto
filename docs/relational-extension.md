@@ -4733,7 +4733,21 @@ checks on the result.
    irreflexive and transitive on individuals in general, although
    componenthood and membership are not transitive themselves. Derive
    no further parts from this. Report `constitution-cycle` likewise for
-   the links of every `@constitution`, which is asymmetric and transitive.
+   the links of every `@constitution`, which is asymmetric and transitive,
+   `inherence-cycle` for those of every `@characterization`, and
+   `historical-dependence-cycle` for those of every `@historicalDependence`.
+   Check that each relator is linked by its mediations to two individuals
+   or more, and report `relator-binds-one` otherwise. Leave this out if a
+   multiplicity asks for a value that is missing, or if the ontology
+   allows one individual at most, which `relator-mediates-one` reports.
+   Report `depends-on-bearer` if an extrinsic mode is linked by an
+   `@externalDependence` to what it inheres in. Compare the values of
+   `@begin` and `@end` attributes of type `date`, or of type `datetime`:
+   those of one individual (`end-before-beginning`), those of an event and
+   of each of its parts (`part-outside-event`), and those of an event or
+   process and of each participant, whose life has to overlap with it
+   (`participant-outside-event`). Draw no conclusion where a value is
+   absent. The [exports](logic-exports.md) state the same conditions.
    Count every declared literal of an enumeration for a multiplicity at
    the opposite end. The values of a datatype cannot be listed, so count
    those that occur at that end in the state.
@@ -5485,6 +5499,15 @@ models separately from the proposed syntax.
 | `relation Person (fans) [1..*] -- likes -- [*] Color` and nobody who likes `blue` | `multiplicity-violated` for `Color.blue.fans` |
 | `relation Person (residents) [2..*] -- livesAt -- [*] Address` | Each address where someone lives needs two residents. An address without any is not counted |
 | A statue made of clay that is in turn made of the statue | `constitution-cycle` |
+| An employment whose employee and employer are one person, where each end is `[1]` | `relator-binds-one` |
+| An employment without an employer, where that end is `[1]` | `multiplicity-violated` alone |
+| An admiration that inheres in the person whom it depends on | `depends-on-bearer` |
+| Two shades that inhere in each other, or two events that depend historically on each other | `inherence-cycle`, `historical-dependence-cycle` |
+| A concert that ended on the day it began | Accepted |
+| A concert with a part that ended a day later than the concert | `part-outside-event` |
+| A car with a wheel that is older than the car | Accepted. Only the parts of an event lie within its time |
+| A concert played by somebody born on its last day | Accepted. Born the day after, `participant-outside-event` |
+| A concert from `time "22:00"` to `time "01:00"` | Accepted. A time of day comes round again |
 | `subkind … iff some employments` | `rigid-definition-reads-mutable` |
 | `role … iff powertrain = electric`, `powertrain` `const` | `anti-rigid-definition-immutable` and `role-definition-intrinsic`. Offer legal stereotype changes |
 | `phase … iff some employments` | `phase-definition-not-intrinsic`. `role` offered |

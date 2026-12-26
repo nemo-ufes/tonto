@@ -101,7 +101,7 @@ const conjecture: Files = {
     ...listed('conjecture', 'clinic.tonto', 'care'),
     'care.axioms': `axioms care of clinic
 
-invariant notOneself: all t: Treatment | t.patient != t.physician
+context Treatment { invariant notTwice: unique patient, physician }
 
 conjecture somebodyElse: some Treatment.instances implies some Patient.instances - Physician.instances
 `
@@ -208,9 +208,9 @@ invariant licensedSkipper: all a: Assignment | a.isSkipper = true implies some a
         others: [but(conjecture, 'care.axioms', 'some Treatment.instances implies some Patient.instances - Physician.instances', 'some Treatment.instances implies some p: Patient | not Physician(p)')],
         mistakes: [
             ['a belief that is imposed', but(conjecture, 'care.axioms', 'conjecture somebodyElse', 'invariant somebodyElse'), ['refute somebodyElse']],
-            ['a rule that is only believed', but(conjecture, 'care.axioms', 'invariant notOneself', 'conjecture notOneself'), ['notOneself excludes']],
+            ['a rule that is only believed', but(conjecture, 'care.axioms', 'invariant notTwice', 'conjecture notTwice'), ['notTwice excludes']],
             ['a belief about no treatment at all', but(conjecture, 'care.axioms', 'some Treatment.instances implies some', 'some'), ['where there is no treatment']],
-            ['the axioms are not listed', { 'care.axioms': conjecture['care.axioms'] }, ['list the axioms', 'notOneself excludes', 'refute somebodyElse']]
+            ['the axioms are not listed', { 'care.axioms': conjecture['care.axioms'] }, ['list the axioms', 'notTwice excludes', 'refute somebodyElse']]
         ]
     },
     states: {

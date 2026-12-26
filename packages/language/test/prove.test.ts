@@ -473,6 +473,42 @@ conjecture childless: all r: Royal, p: Person | r in p.parents+ implies Royal(p)
         });
     });
 
+    test('knows that paths through one kind of parts are among those through all of them, and what holds of the individuals of every ontology', async () => {
+        const works = {
+            'works.tonto': `ontology works axioms rules
+kind Person { @begin born: const date @end died: const date [0..1] }
+kind Workshop { @componenthood (parent) [0..1] <>-- [*] (divisions) Workshop }
+kind Organ { @componenthood (organ) [0..1] <>-- [*] (tissues) Organ }
+relator Employment {
+    @mediation (jobs) [*] -- engages -- [1] (const employee) Person
+    @mediation (contracts) [*] -- obliges -- [1] (const employer) Person
+}
+extrinsicMode Trust {
+    @characterization (trusts) [*] -- [1] (const holder) Person
+    @externalDependence (trustedIn) [*] -- [1] (const trusted) Person
+}
+event Show {
+    @begin startedOn: const date
+    @end endedOn: const date
+    @structural (const whole) [0..1] <>-- [*] (const acts) Show
+}
+@participation relation Person (const players) [1..*] -- playedIn -- [*] (addOnly shows) Show`,
+            'rules.axioms': `axioms rules of works
+conjecture below: no w: Workshop | w in w.divisions+
+conjecture above: no w: Workshop | w in w.parent+
+conjecture apart: all e: Employment | e.employee != e.employer
+conjecture others: all t: Trust | t.holder != t.trusted
+conjecture inside: all s: Show, a: s.acts | a.startedOn <= s.endedOn
+conjecture alive: all s: Show, p: s.players | p.born <= s.endedOn
+conjecture grown: all s: Show, p: s.players | p.born < s.startedOn`
+        };
+        const part = 'the rule that nothing is a part of itself', of = (name: string) => expect.arrayContaining([`the rule that ${name}`]) as string[];
+        expect(await verdicts(works)).toEqual({
+            below: [part], above: [part], apart: of('Employment binds at least two individuals'), others: of('Trust.trusted is not the bearer'),
+            inside: expect.anything(), alive: of('Person.born is not after Person.shows.endedOn'), grown: 'refuted'
+        });
+    });
+
     test('has every individual of a counterexample be of a kind, and says so where the ontology has none', async () => {
         const root = folder({
             'parties.tonto': `ontology parties axioms rules

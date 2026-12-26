@@ -1,9 +1,8 @@
-import type { Relation } from '../generated/ast.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { naturesExclude } from '../utils/disjointness.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
-import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { expandNatures, isUltimateSortal, NATURE_KEYWORDS } from '../validation/stereotype-model.js';
+import { Commitments, HIERARCHIES, nameOfOrder } from './commitments.js';
 import type { EndpointPlan } from './endpoints.js';
 import type { Kind, Values } from './expressions.js';
 import { and, compare, FALSE, iff, not, number, or, read, some, TRUE, walk, type Formula, type Term, type Variable } from './logic.js';
@@ -124,6 +123,7 @@ export class TheoryBuilder {
         this.incompatibilities();
         this.sets();
         this.associations();
+        this.commitments();
         this.uniqueness();
         this.conditions(this.checks, schema.invariants, 'invariant-violated');
         const conjectures: Axiom[] = [], independences: Axiom[] = [];
@@ -337,16 +337,33 @@ export class TheoryBuilder {
             const domain = !isCounted ? isUsed : below.length ? or(counted, isUsed) : counted;
             this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], domain, condition, slot.name ? undefined : slot.target);
         }
-        const between = (code: string, name: string, startOf: (relation: Relation) => 'source' | 'target' | undefined) => {
-            const slots = new Set([...schema.orientations].flatMap(([relation, slot]) => {
-                const start = startOf(relation);
-                return start ? [start === 'source' ? slot : slot.inverse!] : [];
+    }
+
+    /** What UFO says of every individual, for the evaluator as for a prover. */
+    private commitments(): void {
+        const { schema, checks } = this, known = Commitments.of(schema), at = (slot: Slot) => schema.vocabulary.location(slot.relation ?? slot.declarations[0]);
+        for (const { type, slots } of known.bindings) {
+            const x = this.variable(type), two = slots.flatMap((s, i) => slots.slice(i).flatMap(t => {
+                if (s === t && s.bounds.upper < 2) return [];
+                const [a, b] = [this.variable(s.target), this.variable(t.target)];
+                return [some(a, and(link(s, read(x), read(a)), some(b, and(link(t, read(x), read(b)), compare('!=', read(a), read(b))))))];
             }));
-            const x = this.resolver.fresh('x', 'entity');
-            if (slots.size) this.axiom(checks, code, name, { source: 'ontology', line: 1, column: 1 }, [x], { op: 'reach', slots: [...slots], left: read(x), right: read(x) }, FALSE);
-        };
-        between('parthood-cycle', 'nothing is a part of itself', r => isParthood(r) ? wholeEndOf(r) : undefined);
-        between('constitution-cycle', 'nothing constitutes itself', r => r.stereotype === 'constitution' ? 'source' : undefined);
+            this.axiom(checks, 'relator-binds-one', `${type} binds at least two individuals`, schema.placeOf(type), [x], this.is(x, type), or(...two));
+        }
+        for (const { slot, bearers } of known.dependences) {
+            const [x, y] = [this.variable(slot.owner), this.variable(slot.target)];
+            this.axiom(checks, 'depends-on-bearer', `${nameOf(schema, slot)} is not the bearer`, at(slot), [x, y], link(slot, read(x), read(y)), and(...bearers.map(b => not(link(b, read(x), read(y))))));
+        }
+        for (const hierarchy of HIERARCHIES) {
+            const slots = known.steps(hierarchy), x = this.resolver.fresh('x', 'entity');
+            if (slots.length) this.axiom(checks, hierarchy.code, hierarchy.name, { source: 'ontology', line: 1, column: 1 }, [x], { op: 'reach', slots, left: read(x), right: read(x) }, FALSE);
+        }
+        for (const order of known.orders) {
+            const { code, link: step, earlier, later } = order, x = this.variable(step?.owner ?? earlier.slot.owner), y = step && this.variable(step.target);
+            const [a, b] = [earlier, later].map(({ slot }) => this.resolver.fresh(slot.name!, slot.kind)), of = (isLinked: boolean) => read(isLinked ? y! : x);
+            this.axiom(checks, code, nameOfOrder(order, s => nameOf(schema, s)), at(step ?? earlier.slot), [x, ...y ? [y] : [], a, b],
+                and(...step ? [link(step, read(x), read(y!))] : [], link(earlier.slot, of(earlier.isLinked), read(a)), link(later.slot, of(later.isLinked), read(b))), compare('<=', read(a), read(b)));
+        }
     }
 
     private uniqueness(): void {

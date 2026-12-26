@@ -415,44 +415,46 @@ context Person {
     expect violation of older
 }`]],
 
-['within-period', TIME, 'Something that happens during something else',
- 'The period of a part lies within that of its whole.',
- 'That a talk is a part of a conference does not yet say when it took place. Compare both ends: a talk that began during the conference could still have ended after it. The limits are part of the period, hence `>=` and `<=`.',
+['within-period', TIME, 'Something that lasts only while something else does',
+ 'The period of one thing lies within that of another.',
+ 'That a loan is made under a membership does not yet say when. Compare both ends: a loan that began during the membership could still have outlasted it. Whatever is still going on has no end, so say what holds as soon as there is one. The limits are part of the period, hence `>=` and `<=`. Two things need no axiom, since they hold in every ontology with `@begin` and `@end`: nothing ends before it begins, and a part of an event, as a talk is of a conference, lies within its time.',
  'Allen 1983 (the relations between intervals)',
- [`ontology conferences axioms program
+ [`ontology library axioms lending
 kind Person
-event Conference {
+kind Library
+kind Copy
+relator Membership {
     @begin startedOn: const date
-    @end endedOn: const date
-    @structural (const conference) [1] <>-- [2..*] (const talks) Talk
+    @end endedOn: const date [0..1]
+    @mediation (memberships) [*] -- [1] (const member) Person
+    @mediation (memberships) [*] -- [1] (const library) Library
 }
-event Talk {
-    @begin startedOn: const date
-    @end endedOn: const date
-}
-@participation relation Person (const attendees) [1..*] -- attended -- [*] (addOnly) Conference
-@participation relation Person (const speaker) [1] -- gave -- [*] (addOnly) Talk`,
- `axioms program of conferences
-context Conference {
-    invariant inOrder: startedOn <= endedOn
-}
-context Talk {
-    invariant inOrder: startedOn <= endedOn
-    invariant duringConference: startedOn >= conference.startedOn and endedOn <= conference.endedOn
+relator Loan {
+    @begin lentOn: const date
+    @end returnedOn: const date [0..1]
+    @mediation (loans) [*] -- [1] (const copy) Copy
+    @mediation (loans) [*] -- [1] (const membership) Membership
 }`,
- `state Workshop of conferences {
-    individual Ana: Person
-    individual W: Conference { attendees = {Ana} startedOn = date "2026-06-01" endedOn = date "2026-06-02" }
-    individual Opening: Talk { conference = W speaker = Ana startedOn = date "2026-06-01" endedOn = date "2026-06-01" }
-    individual Closing: Talk { conference = W speaker = Ana startedOn = date "2026-06-02" endedOn = date "2026-06-02" }
-    expect: W.talks = {Opening, Closing}
+ `axioms lending of library
+context Loan {
+    invariant afterStart: lentOn >= membership.startedOn
+    invariant beforeEnd: some membership.endedOn implies some returnedOn and returnedOn <= membership.endedOn
 }`,
- `state DayAfter of conferences {
+ `state Autumn of library {
     individual Ana: Person
-    individual W: Conference { attendees = {Ana} startedOn = date "2026-06-01" endedOn = date "2026-06-02" }
-    individual Opening: Talk { conference = W speaker = Ana startedOn = date "2026-06-01" endedOn = date "2026-06-01" }
-    individual Closing: Talk { conference = W speaker = Ana startedOn = date "2026-06-03" endedOn = date "2026-06-03" }
-    expect violation of duringConference
+    individual City: Library
+    individual Atlas: Copy
+    individual M: Membership { member = Ana library = City startedOn = date "2025-01-10" endedOn = date "2026-01-10" }
+    individual L: Loan { copy = Atlas membership = M lentOn = date "2025-10-01" returnedOn = date "2025-10-20" }
+    expect: M.loans = {L}
+}`,
+ `state Overdue of library {
+    individual Ana: Person
+    individual City: Library
+    individual Atlas: Copy
+    individual M: Membership { member = Ana library = City startedOn = date "2025-01-10" endedOn = date "2026-01-10" }
+    individual L: Loan { copy = Atlas membership = M lentOn = date "2025-12-20" returnedOn = date "2026-01-15" }
+    expect violation of beforeEnd
 }`]],
 
 ['no-overlap', TIME, 'Periods that do not overlap',

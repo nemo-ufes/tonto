@@ -45,3 +45,8 @@ agents lost time say more than the verdicts:
   or more as the structure with paths and hashes. The list of patterns, which one agent
   read to choose from, is 39,843. The guide has 33,107, more than
   all other answers together in five of the six runs.
+
+`conjecture` has another rule to impose than in this run. That nobody treats themself, as it
+asked then, now holds in every ontology, since a relator binds at least two individuals. The
+case asks for one treatment at most of a patient by the same physician instead. It has not been
+run since.

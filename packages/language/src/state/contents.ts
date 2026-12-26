@@ -163,6 +163,7 @@ export function labelOf({ code, name }: Axiom, i: number): string {
         case 'definition-exceeds-ground': return `${word}_grounded`;
         case 'redefinition-violated': return `${word}_redefined`;
         case 'refined-type-violated': return `${word.replace(/:.*$/, '')}_type`;
+        case 'relator-binds-one': return `${name.replace(/ binds .*$/, '')}_binds_two`;
         case 'unique-violated': return name.replace(/ is unique$/, '_unique');
         case 'expectation-failed': return `expected_${i + 1}`;
         case 'conjecture-refuted': return name.startsWith('Conjecture "') ? `conjecture_${i + 1}` : word;

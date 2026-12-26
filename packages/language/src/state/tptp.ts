@@ -1,4 +1,5 @@
 import { causeOf, ONE_NATURE, ONE_SORTAL, type Cause } from './causes.js';
+import { isWithin } from './commitments.js';
 import { Contents, labelOf } from './contents.js';
 import type { Kind } from './expressions.js';
 import { inductionsOf } from './induction.js';
@@ -629,6 +630,12 @@ class Tptp {
                 add('path', quantified('!', [...both, middle], implied(`${name}(${x}, ${y}) & ${name}(${y}, ${z})`, `${name}(${x}, ${z})`)));
                 // Where nothing but a cycle is excluded, it does not matter which other pairs there are.
                 if (!this.isFollowed(slots)) continue;
+                // That nothing is a part of itself is said of all kinds of parts together, and holds for the paths of one kind only as these are among the others.
+                if (slots && !this.isFinite) for (const { name: wider, slots: others } of this.closures) if (others && wider !== name) for (const isTurned of [false, true]) {
+                    if (!slots.every(s => others.some(t => { const own = isTurned ? s.inverse : s; return own && (own === t || isWithin(own, t)); }))) continue;
+                    add(`in_${wider}`, quantified('!', both, implied(`${name}(${x}, ${y})`, `${wider}(${isTurned ? `${y}, ${x}` : `${x}, ${y}`})`)));
+                    break;
+                }
                 for (const text of inductions.get(name) ?? []) add('induction', text);
                 if (this.isFinite) {
                     // Each step comes nearer to the end. Among finitely many things that cannot go on forever, so the path arrives.

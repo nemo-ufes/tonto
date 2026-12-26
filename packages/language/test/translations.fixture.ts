@@ -48,6 +48,37 @@ context Style { definition: fleetSize = #instances }
 Mountain.terrain = "trails"
 Road.terrain = "roads"`;
 
+const stage = `ontology stage
+kind Person {
+    @begin birthDate: const date
+    @end deathDate: const date [0..1]
+}
+relator Engagement {
+    @mediation (engagements) [*] -- engages -- [1] (const actor) Person
+    @mediation (contracts) [*] -- obliges -- [1] (const producer) Person
+}
+extrinsicMode Admiration {
+    @characterization (admirations) [*] -- [1] (const admirer) Person
+    @externalDependence (admiredIn) [*] -- [1] (const admired) Person
+}
+category Trait of intrinsic-modes
+intrinsicMode Skill specializes Trait {
+    @characterization (skills) [*] -- [1] (const owner) Person
+}
+intrinsicMode Nuance specializes Trait {
+    @characterization (nuances) [*] -- [1] (const inTrait) Trait
+}
+event Performance {
+    @begin startedOn: const date
+    @end endedOn: const date
+    @structural (const whole) [0..1] <>-- [*] (const acts) Performance
+    @historicalDependence (addOnly followers) [*] -- followed -- [*] (const precedents) Performance
+}
+@participation relation Person (const cast) [1..*] -- playedIn -- [*] (addOnly performances) Performance`;
+const lives = `
+    individual Ana instanceOf Person { birthDate = date "1950-03-01" }
+    individual Bo instanceOf Person { birthDate = date "1940-03-01" deathDate = date "1999-12-31" }`;
+
 const holdings = `ontology holdings
 datatype Identifier { code: const string }
 datatype NationalIdentifier specializes Identifier { country: const string [0..1] }
@@ -478,6 +509,32 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual Physics instanceOf Course { scale = {A, PointGrade { points = 3 }} }
     individual Logic instanceOf Course { scale = {A, PointGrade { points = 3 }} }
     individual Botany instanceOf Course { scale = {A, PointGrade { points = 3 }} }
+}` },
+    { name: 'what holds of the individuals of every ontology', ontology: stage, axioms: '', queries: ['Performance.instances.acts', 'Nuance.instances.inTrait'], state: `state Good of stage {${lives}
+    individual E instanceOf Engagement { actor = Ana producer = Bo }
+    individual A instanceOf Admiration { admirer = Bo admired = Ana }
+    individual S instanceOf Skill { owner = Ana }
+    individual N instanceOf Nuance { inTrait = S }
+    individual P instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = {Ana, Bo} }
+    individual Q instanceOf Performance { startedOn = date "1980-01-02" endedOn = date "1980-01-02" whole = P cast = {Ana} precedents = R }
+    individual R instanceOf Performance { startedOn = date "1950-03-01" endedOn = date "1950-03-01" cast = {Ana} }
+}` },
+    { name: 'a relator of one, a mode that depends on its bearer, and two circles', ontology: stage, axioms: '', queries: [], state: `state Bad of stage {${lives}
+    individual E instanceOf Engagement { actor = Ana producer = Ana }
+    individual A instanceOf Admiration { admirer = Bo admired = Bo }
+    individual M instanceOf Nuance { inTrait = N }
+    individual N instanceOf Nuance { inTrait = M }
+    individual P instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = Ana precedents = Q }
+    individual Q instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = Ana precedents = P }
+}` },
+    { name: 'an end before the beginning', ontology: stage, axioms: '', queries: [], state: 'state Bad of stage { individual Ana instanceOf Person { birthDate = date "1950-03-01" deathDate = date "1950-02-28" } }' },
+    { name: 'a part that outlasts the event', ontology: stage, axioms: '', queries: [], state: `state Bad of stage {${lives}
+    individual P instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = Ana acts = Q }
+    individual Q instanceOf Performance { startedOn = date "1980-01-02" endedOn = date "1980-01-03" cast = Ana }
+}` },
+    { name: 'a participant who came too late, and one who was dead', ontology: stage, axioms: '', queries: [], state: `state Bad of stage {${lives}
+    individual P instanceOf Performance { startedOn = date "1945-01-01" endedOn = date "1945-01-02" cast = Ana }
+    individual Q instanceOf Performance { startedOn = date "2000-01-01" endedOn = date "2000-01-02" cast = Bo }
 }` },
     { name: 'a part of itself', ontology: art, axioms: '', queries: [], state: 'state Today of art { individual W instanceOf Workshop { divisions = W } }' },
     { name: 'constitution in a circle', ontology: art, axioms: '', queries: [], state: 'state Yesterday of art { individual S instanceOf Statue individual C instanceOf Clay madeOf(S, C) builtOf(C, S) }' },

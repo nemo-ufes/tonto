@@ -15,7 +15,8 @@ const MULTIPLICITY = 'multiplicity-violated';
 export const VIOLATIONS: ReadonlySet<string> = new Set([
     'invariant-violated', 'unique-violated', MULTIPLICITY, 'coverage-violated', 'disjointness-violated', 'subsets-violated', 'redefinition-violated', 'refined-type-violated',
     'exact-set-mismatch', 'membership-contradicts-definition', 'tuple-contradicts-definition', 'definition-exceeds-ground',
-    'comparative-not-supervenient', 'parthood-cycle', 'constitution-cycle', 'invalid-ultimate-sortal', 'incompatible-classifications',
+    'comparative-not-supervenient', 'parthood-cycle', 'constitution-cycle', 'inherence-cycle', 'historical-dependence-cycle',
+    'relator-binds-one', 'depends-on-bearer', 'end-before-beginning', 'part-outside-event', 'participant-outside-event', 'invalid-ultimate-sortal', 'incompatible-classifications',
     'missing-common-subtype', 'categorizer-enumeration-violated', 'instance-is-its-own-base', 'instance-not-specializing-base',
     'instantiation-cycle', 'order-conflict'
 ]);

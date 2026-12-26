@@ -35,7 +35,9 @@ export function causeOf(part: Axiom | Rule): Cause {
         case 'redefinition-violated': return { at, label: `the redefinition ${name}` };
         case 'refined-type-violated': return { at, label: `the type ${name.slice(name.indexOf(': ') + 2)} of ${name.slice(0, name.indexOf(': '))}` };
         case 'definition-exceeds-ground': return { at, label: `the ground of ${name}` };
-        case 'parthood-cycle': case 'constitution-cycle': return { label: `the rule that ${name}` };
+        case 'relator-binds-one': case 'depends-on-bearer': case 'end-before-beginning': case 'part-outside-event': case 'participant-outside-event':
+            return { at, label: `the rule that ${name}` };
+        case 'parthood-cycle': case 'constitution-cycle': case 'inherence-cycle': case 'historical-dependence-cycle': return { label: `the rule that ${name}` };
         default: return { at, label: `what is declared of ${name}` };
     }
 }

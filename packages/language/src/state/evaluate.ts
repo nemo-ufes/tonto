@@ -9,6 +9,7 @@ import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
 import { Analysis, Change } from './analysis.js';
 import { Checks } from './checks.js';
+import { Commitments, HIERARCHIES, type Hierarchy } from './commitments.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { ExpectedViolations, VIOLATIONS } from './expectations.js';
 import { References } from './references.js';
@@ -16,10 +17,10 @@ import { closureOf } from '../publication/workspace.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
-import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { Insight } from './insight.js';
 import { stepped, type Bounds } from './intervals.js';
+import { compareTemporal, incomparable } from './temporal.js';
 import { Emptiness } from './emptiness.js';
 import { Individual } from './individual.js';
 import { Redundancy } from './redundancy.js';
@@ -943,13 +944,9 @@ class Evaluator implements Evaluated {
             for (const [{ source, line, column }, message] of this.excesses()) {
                 issues.push({ source, line, column, code: 'definition-exceeds-ground', message });
             }
-            for (const [cycles, code, message] of [
-                [this.partCycles(), 'parthood-cycle', (path: string) => `The parts form a cycle, ${path}. Nothing is a part of itself, so one of these links is wrong.`],
-                [this.constitutionCycles(), 'constitution-cycle', (path: string) =>
-                    `The constitutions form a cycle, ${path}. What constitutes something is not constituted by it, so one of these links is wrong.`]
-            ] as const) for (const cycle of cycles) {
-                const { source, line, column } = this.schema.placeOf(cycle[0]);
-                issues.push({ source, line, column, code, message: message(cycle.join(' → ')) });
+            for (const [entity, code, message] of this.breaches()) {
+                const { source, line, column } = this.schema.placeOf(entity);
+                issues.push({ source, line, column, code, message });
             }
         }
         for (const slot of this.schema.relations) {
@@ -1131,16 +1128,37 @@ class Evaluator implements Evaluated {
         for (const cycle of cyclesThrough(instances, x => slot.read(x))) yield `${cycle.join(' → ')} is a cycle.`;
     }
 
-    // Parthood in general is transitive on individuals, although neither
-    // componenthood nor membership is. So a cycle is impossible also where
-    // its steps are of different kinds, as gufo:isProperPartOf has it.
-    private partCycles(): Iterable<string[]> {
-        return this.cyclesOf(relation => isParthood(relation) ? wholeEndOf(relation) : undefined);
-    }
-
-    // Constitution is asymmetric and transitive (UFO a61 and a62).
-    private constitutionCycles(): Iterable<string[]> {
-        return this.cyclesOf(relation => relation.stereotype === 'constitution' ? 'source' : undefined);
+    /** What contradicts UFO whatever the ontology is about, at the individual concerned. */
+    private *breaches(): Generator<[string, string, string]> {
+        const { bindings, dependences, orders } = Commitments.of(this.schema);
+        const cyclic: Record<Hierarchy['code'], [string, string]> = {
+            'parthood-cycle': ['parts', 'Nothing is a part of itself'],
+            'constitution-cycle': ['constitutions', 'What constitutes something is not constituted by it'],
+            'inherence-cycle': ['inherences', 'What bears something does not inhere in it'],
+            'historical-dependence-cycle': ['historical dependences', 'What something depends on historically does not depend on it in turn']
+        };
+        for (const { code, startOf } of HIERARCHIES) for (const cycle of this.cyclesOf(startOf)) {
+            yield [cycle[0], code, `The ${cyclic[code][0]} form a cycle, ${cycle.join(' → ')}. ${cyclic[code][1]}, so one of these links is wrong.`];
+        }
+        for (const { type, slots } of bindings) for (const x of this.instances(type)) {
+            const bound = new Set(slots.flatMap(s => [...s.read(x)]));
+            // A value that a multiplicity asks for as well is reported there.
+            if (bound.size > 1 || slots.some(s => this.population.has(x, s.owner) && s.read(x).size < s.bounds.lower)) continue;
+            yield [x, 'relator-binds-one', `${x} binds ${bound.size ? `only ${[...bound][0]}` : 'nothing'}. A relator binds at least two individuals, so ${bound.size && slots.length > 1 ? 'one of its ends has to name another' : 'name the others'}.`];
+        }
+        for (const { slot, bearers } of dependences) for (const [x, ys] of slot.data) for (const y of ys) {
+            if (bearers.some(b => b.read(x).has(y))) yield [x, 'depends-on-bearer', `${x} inheres in ${y} and depends on it externally. An extrinsic mode depends on something other than its bearer, so one of these links is wrong.`];
+        }
+        for (const { code, link, earlier, later } of orders) for (const x of this.instances(link?.owner ?? earlier.slot.owner)) for (const y of link ? link.read(x) : [x]) {
+            const [first, last] = [earlier, later].map(({ slot, isLinked }) => [isLinked ? y : x, slot] as const);
+            for (const a of first[1].read(first[0])) for (const b of last[1].read(last[0])) {
+                if (incomparable(a, b) || compareTemporal(a, b) <= 0) continue;
+                const found = `${first[0]}.${first[1].name} = ${a} comes after ${last[0]}.${last[1].name} = ${b}`;
+                yield [x, code, code === 'end-before-beginning' ? `${found}. Nothing ends before it begins, so one of the two is wrong.`
+                    : code === 'part-outside-event' ? `${found}, and ${y} is a part of ${x}. A part of an event lies within its time, so a value or the link is wrong.`
+                    : `${found}, and ${x} participates in ${y}. A participant exists at some time during the event, so a value or the link is wrong.`];
+            }
+        }
     }
 
     /** The cycles through several relations, each followed from the end that is given for it. */

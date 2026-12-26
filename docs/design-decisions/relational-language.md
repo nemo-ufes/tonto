@@ -1849,3 +1849,41 @@ axioms given to the prover say only some of what is true of sums, and `tptp-sums
 says so. A conjecture that takes more stays undecided.
 
 [Sums, least and greatest values](../relational-extension.md#58-sums-least-and-greatest-values) · [REL-19](#rel-19-exactly-one)
+
+## REL-64 What UFO says of individuals holds in every state
+
+**Accepted** · Extends [REL-45](#rel-45-parts-never-form-a-cycle).
+
+**Question.** An employment has an employee `[1]` and an employer `[1]`, both persons. May a state name the same person twice?
+The multiplicities admit it. UFO does not, since a relator binds distinct individuals. Does the author have to write
+`employee != employer`?
+
+**Decision.** No. Check seven conditions of UFO in every state, whatever the axioms say.
+
+- A relator binds at least two individuals (`relator-binds-one`).
+- An extrinsic mode depends on something other than its bearer (`depends-on-bearer`).
+- Inherence has no cycles (`inherence-cycle`), and neither has historical dependence (`historical-dependence-cycle`).
+- Nothing ends before it begins (`end-before-beginning`).
+- The parts of an event lie within its time (`part-outside-event`).
+- A participant exists at some time during the event (`participant-outside-event`).
+
+**Reason.** The stereotypes commit the author to these already. The checks of the ontology read multiplicities, which count the
+values of one end and say nothing of two ends that name the same individual.
+
+The conditions belong to the evaluation of a state and not to an export alone. `tonto prove` shows a counterexample as a state, and
+evaluates it. A prover that knew more than the evaluator would call a conjecture proved that a saved state refutes.
+
+**Consequence.** An invariant that repeats one of these is redundant, as `startedOn <= endedOn` is with `@begin` and `@end`.
+`tonto prove --invariants` reports it. A state that breaks one on purpose says so by its code, as in
+`expect violation of "relator-binds-one"`. An ontology whose relator can bind one individual at most is reported once, by
+`relator-mediates-one`, and not by every state.
+
+We left these out.
+
+- *Weak supplementation.* A whole has more than one part, but models name the parts that matter and leave out the rest. A person with one
+  organ in a state would be an error. The hint `whole-with-one-part` stays.
+- *Rigidity and existential dependence.* They compare several situations, and a state is one.
+- *The parts of objects.* A wheel can be older than its car and outlast it, so only events confine their parts.
+- *Times of day and numbers.* A concert from 22:00 to 01:00 ends after it begins, and a number can be of any unit.
+
+[Evaluation order](../relational-extension.md#95-evaluation-order) · [What every export starts from](../logic-exports.md#1-what-every-export-starts-from)

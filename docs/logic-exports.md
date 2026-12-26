@@ -48,8 +48,12 @@ export. They are then resolved into first-order formulas, once for all formats:
 
 The formulas say what the ontology declares as well: natures and
 specializations, generalization sets, multiplicities, subsetting and
-redefinition, acyclic parthood and constitution, and the grounds of derived
-relations and historical roles. A fact among the axioms holds in every state and gives all the
+redefinition, and the grounds of derived relations and historical roles. They also say
+[what holds of the individuals of every ontology](relational-extension.md#95-evaluation-order):
+no cycles in parthood, constitution, inherence and historical dependence, relators
+that bind two individuals, extrinsic modes that depend on something other than
+their bearer, and the order of beginnings and ends. Each is included only where the
+declarations leave room for breaking it. A fact among the axioms holds in every state and gives all the
 values that there are, so `no zero.previous` is a condition too.
 
 A [conjecture](relational-extension.md#2102-conjectures) is resolved like an
@@ -283,7 +287,11 @@ which no prover finds by itself. The problem has an axiom of that form for whate
 invariant says of one step, as in "a parent is older", and for whatever a
 conjecture says of a path. Whatever a prover derives from all this holds. A
 situation that it finds as a counterexample can have a path that never arrives, and
-`tptp-closures-approximated` says so. Where the axioms only exclude cycles, as
+`tptp-closures-approximated` says so. Where a path
+goes through some of the relations of another one, as `divisions+` does through
+one of all the parthoods, an axiom says that its pairs are among those of the other. The rule that nothing is a part of
+itself is about all of them together, and applies to `divisions+` for this reason.
+Where the axioms only exclude cycles, as
 `acyclic parent` does, nothing is lost. For a state the pairs are exact.
 
 As in the other formats, the values of an `ordered` attribute are a set.

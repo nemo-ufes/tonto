@@ -637,6 +637,14 @@ one of them. A fact about something defined, such as \`P1.total = 8\`, is checke
 against the definition and supplies nothing. Individuals and facts that belong
 to every state go in the axioms.
 
+Some conditions hold in every ontology, so do not write them as invariants. Nothing
+is a part of itself, constitutes itself, inheres in itself or depends historically on
+itself, directly or through others. A relator binds at least two individuals, also where two of its ends
+could name the same one, and an extrinsic mode depends on something other than its
+bearer. With \`@begin\` and \`@end\` of type \`date\` or \`datetime\`, nothing ends before it
+begins, the parts of an event lie within its time, and a participant exists at
+some time during the event.
+
 Write \`ontology sales axioms rules\` to check \`rules.axioms\` beside the ontology
 file with every state. List several by name, as in \`axioms pricing, eligibility\`.
 In an ontology with packages the clause follows the last bundle entry. An ontology that imports

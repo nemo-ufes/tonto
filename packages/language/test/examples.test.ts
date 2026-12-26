@@ -206,13 +206,13 @@ rules.axioms:5:5  Loan.paid
         expect((await tonto(root, 'prove', root)).out).toMatch(/refuted {2}light\n {4}The axioms admit a state in which it is false:\n {8}state LightFails of cycling \{\n {12}subkind BicycleModel1/);
     });
 
-    test('are there for every axiom of the patterns, but for one that follows from the others', async () => {
+    test('are there for every axiom of the patterns', async () => {
         const missing = await Promise.all(AXIOM_PATTERNS.map(async pattern => {
             const root = folder(Object.fromEntries(axiomPatternFiles(pattern).map(({ file, text }) => [file, text]))), { ontologies: [{ examples = [] }] } = await new TontoSession({ workspace: root }).examples([root]);
             expect(examples.length, pattern.name).toBeGreaterThan(0);
             return examples.flatMap(({ name, satisfied, broken }) => [satisfied, ...broken ? [broken] : []].flatMap(shown => shown.state === undefined ? [`${name}: ${shown.verdict}`] : []));
         }));
-        expect(missing.flat()).toEqual(['Conference.inOrder: none']);
+        expect(missing.flat()).toEqual([]);
     });
 
     test('are what the tool for agents answers, as states to save', async () => {
