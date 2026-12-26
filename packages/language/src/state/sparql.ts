@@ -261,8 +261,12 @@ export class Sparql {
             if (field.kind === 'data') for (const each of [v, w]) this.structures.set(each, field.target);
             return [' && NOT EXISTS { ', from, ` ${path} `, v, ' . FILTER(NOT EXISTS { ', to, ` ${path} `, w, ' . FILTER(', ...this.equal(read(v), read(w)), ') }) }'];
         });
-        const kind = this.fresh({ name: 'type', kind: 'entity' }), typed = below.length === 1 ? [] : [' && NOT EXISTS { ', x, ' rdf:type ', kind, ' . FILTER(NOT EXISTS { ', y, ' rdf:type ', kind, ' }) }'];
-        return ['(', x, ' = ', y, ' || ', ...[...typed, ...within(x, y), ...within(y, x)].map((piece, i) => i || typeof piece !== 'string' ? piece : piece.slice(4)), ')'];
+        // A value of a more specific datatype is another value, also one with the same attributes.
+        const typed = (from: string | Variable, to: string | Variable) => {
+            const kind = this.fresh({ name: 'type', kind: 'entity' });
+            return below.length === 1 ? [] : [' && NOT EXISTS { ', from, ' rdf:type ', kind, ' . FILTER(NOT EXISTS { ', to, ' rdf:type ', kind, ' }) }'];
+        };
+        return ['(', x, ' = ', y, ' || ', ...[...typed(x, y), ...typed(y, x), ...within(x, y), ...within(y, x)].map((piece, i) => i || typeof piece !== 'string' ? piece : piece.slice(4)), ')'];
     }
 
     /** A term as an operand. */
