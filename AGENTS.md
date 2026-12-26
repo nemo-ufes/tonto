@@ -235,7 +235,9 @@ What you only believe to follow from the axioms goes in as a `conjecture`,
 written like an `invariant`. It constrains nothing. Each check looks for a
 state that satisfies the axioms and makes it false, and reports
 `conjecture-refuted`. None proves it, so the summary says how many conjectures
-no prover has checked.
+no prover has checked. What the axioms leave open on purpose goes in as an `independence` claim,
+`independence severalPurchases: some c: Customer | #c.purchases > 1`. It constrains nothing either,
+and no single state refutes it.
 
     npx tonto prove sales.tonto                  # its conjectures, one by one
     npx tonto prove sales.tonto --query='all p: Purchase | Customer(p.buyer)'
@@ -246,7 +248,9 @@ since anything follows from those that do. Then each conjecture is `proved`,
 with the axioms that the proof uses, `refuted`, with a state in which it is
 false, or `undecided`, with the reason. An undecided one is neither: say so, and
 do not take it for proved (docs/logic-exports.md, section 5). A state that refutes a
-conjecture is worth saving beside the axioms if the conjecture was wrong. It also
+conjecture is worth saving beside the axioms if the conjecture was wrong. An `independence` claim is
+`independent`, with a state in which its formula is true and one in which it is false, or `not independent`,
+with the axioms that settle it. The command also
 names each type that no state can have an instance of, and each relation and attribute that can have
 no value, with the axioms that exclude it together, none of them superfluous, and those of which leaving
 out one is enough. Which of them is wrong is for the author to say. A conjecture about something
@@ -277,7 +281,7 @@ Soufflé program, `sales.dl`, and `tonto datalog monday.state` one that has the
 facts of a state. `tonto alloy` writes a model for the Alloy Analyzer, which
 looks for situations that the axioms admit, and `tonto tptp` axioms for a
 theorem prover other than the one that `tonto prove` runs. Both ask about
-each `conjecture`. What has no
+each `conjecture`, and Alloy about each `independence` claim. What has no
 counterpart there is reported as withheld (docs/logic-exports.md). `tonto gufo`
 and `tonto owl` read the axioms too: a definition becomes an
 `owl:equivalentClass` or a property chain where facts gathered over time
@@ -374,7 +378,7 @@ protocol at all.
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
 | `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
 | `tonto_examples` | for each invariant, a state that the axioms allow and the smallest change that it forbids, or a state in which a formula is true; needs Vampire |
-| `tonto_prove` | whether each conjecture of an ontology, or a formula, holds in every state that the axioms admit; needs Vampire |
+| `tonto_prove` | whether each conjecture of an ontology, or a formula, holds in every state that the axioms admit, and whether they leave each `independence` claim open; needs Vampire |
 | `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog, Alloy, TPTP |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |
 | `tonto_new` | start a one-file ontology, or add a package to one with its bundle entry |
@@ -685,7 +689,7 @@ two spellings. The two forms of a relation say the same thing --
 one and the reference for the other -- so moving one is a move, and the test
 for it is that the model says exactly what it said before.
 
-Axiom files have the same pair for an invariant or a conjecture, *Write this at document
+Axiom files have the same pair for an invariant, a conjecture or an independence claim, *Write this at document
 level* / *Write this in the context of "X"* (`packages/language/src/lsp/move-axiom.ts`). There the
 test is made each time: a move is offered only if every axiom resolves to the same formula after it.
 

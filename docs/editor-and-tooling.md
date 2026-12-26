@@ -82,7 +82,7 @@ have in any state.
 | A path | Its type, the number of values that the [whole path can have](relational-extension.md#841-multiplicities-implied-by-definitions), as in `self.loans.books: Book [0..*]`, and which step can leave it without any. After a test such as `some dueOn and`, `dueOn` is `[1]`. |
 | A variable or `self` | The inferred type and what binds it. Where a test narrows the type, both types. |
 | A `let` | Its parameters, its result and its text. |
-| A type, an attribute or an end | Its declaration and documentation, and the axioms that define or constrain it, with links to them. A type also has the invariants and conjectures of its supertypes. |
+| A type, an attribute or an end | Its declaration and documentation, and the axioms that define or constrain it, with links to them. A type also has the invariants, conjectures and independence claims of its supertypes. |
 | A keyword or a sign | What it says, above all where a value is missing. |
 | A name in a state | What the state and its axioms give: the instances of a type, the types of an individual, and values that come from a definition or from the other end of a link. In a formula after `expect:`, the result of each part. |
 
@@ -120,7 +120,7 @@ is offered by completion in the others and in the states. Each file keeps
 its own `let` bindings.
 In `fleet.tonto`, hover on `serial` now also shows `unique serial`, with a
 link to its line. A type has the axiom that defines it and links to its
-invariants and conjectures, with those that it inherits listed by supertype. An association
+invariants, conjectures and independence claims, with those that it inherits listed by supertype. An association
 has what is said of either end. Unsaved changes count. The axioms are those
 that the ontology lists and those that its imports bring along. They are
 left out while the ontology has an error.
@@ -195,7 +195,7 @@ editor evaluates such a state while you type, and every check above does too.
 A violation that the state does not expect is reported at its name, since many
 states can break the same invariant.
 
-An invariant or a conjecture can be written in a `context` or
+An invariant, a conjecture or an independence claim can be written in a `context` or
 [at the level of the document](relational-extension.md#253-contexts). With the cursor on it, *Write this at document
 level* and *Write this in the context of "X"* turn one form into the other. The
 edit adds or removes the variable, `self` and the names that are read from it, takes the comments
@@ -211,6 +211,11 @@ summary of `tonto check` and the answer of `tonto_validate` say how many there a
 that no prover has checked. [`tonto prove`](logic-exports.md#5-proving-a-conjecture)
 and `tonto_prove` ask one, if Vampire is installed, and so does **Prove** above each
 conjecture in the editor.
+
+An [independence claim](relational-extension.md#2103-independence-claims) says that the axioms leave a
+formula open, as in `independence severalBikes: some p: Person | #p.bikes > 1`. A check reads its names and types, and
+reports it for no state. **Check independence** above it has Vampire [look for a state in which it is
+true and one in which it is false](logic-exports.md#54-independence-claims), and so do `tonto prove` and `tonto_prove`.
 
 Axioms can also exclude every instance of a type. The editor and `tonto check`
 then report `type-always-empty` at one of them and name the others. They

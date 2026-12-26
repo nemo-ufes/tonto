@@ -546,7 +546,7 @@ An axiom has one of four forms:
 
 A \`conjecture\` is written like an invariant and is no axiom. It says what you
 believe follows from the axioms, as in
-\`conjecture oneBuyer: all p: Product | #p.purchases.buyer <= 1\`, and it constrains
+\`conjecture onePurchase: all c: Customer | #c.purchases <= 1\`, and it constrains
 nothing. A valid state in which it is false refutes it: \`conjecture-refuted\`,
 a warning, says so at each check. Use one to find out whether an invariant is
 needed, and not to impose anything. That no state refutes it proves nothing.
@@ -554,6 +554,12 @@ needed, and not to impose anything. That no state refutes it proves nothing.
 is installed. The answer for each conjecture is \`proved\`, with the axioms that the
 proof uses, \`refuted\`, with a state in which it is false, or \`undecided\`. If the axioms
 contradict each other, it says so instead, since anything follows from those.
+
+An \`independence\` claim says that the axioms leave something open on purpose, as in
+\`independence severalPurchases: some c: Customer | #c.purchases > 1\`. It constrains nothing
+either. \`tonto prove\` finds it \`independent\` if there is a state in which the formula is true and one
+in which it is false, and shows both. If the axioms settle the formula, the claim is \`not independent\`, and the
+answer says which way and by which axioms. One state shows only one side, so no check reports it.
 
 To see what the axioms say, let Vampire give examples. \`tonto examples sales.tonto\`, or
 \`tonto_examples\`, finds for each invariant a state that the axioms allow and the smallest change to it that
@@ -639,7 +645,7 @@ of a state. \`tonto alloy\` writes a model for the Alloy Analyzer, which looks f
 situations that the axioms admit. \`tonto tptp sales.tonto --query=F\` writes
 axioms for a theorem prover other than the one that \`tonto prove\` runs. Without
 a query the prover is asked for the conjectures, and Alloy looks for a
-counterexample to each. For MCP
+counterexample to each, and for both states of an \`independence\` claim. For MCP
 these are \`tonto_translate\`. \`tonto gufo\` and \`tonto owl\` read the axioms
 too. A definition becomes part of the ontology where OWL can state
 it, and with \`--snapshot\` the SHACL shapes check a graph against every axiom.

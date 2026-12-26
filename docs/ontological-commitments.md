@@ -35,6 +35,17 @@ valid state that refutes a conjecture. It proves none.
 conjecture follows from the axioms, and the Alloy Analyzer can look for a
 counterexample in the [model exported to it](logic-exports.md#3-alloy).
 
+If the fleet leaves the limit open on purpose, say that with an
+[independence claim](relational-extension.md#2103-independence-claims):
+
+```tonto
+independence oneBikePerPerson: all person: Person | #person.bikes <= 1
+```
+
+It constrains nothing either. `tonto prove` finds a state in which the limit
+holds and one in which it does not. If the invariant is added later, the answer is that
+the axioms settle the matter.
+
 ## Three different uses of one formula
 
 Now consider the negation of that limit.

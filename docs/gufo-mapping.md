@@ -2008,8 +2008,9 @@ is left out.
 that the ontology does not state and how many invariants there are. Nothing
 is lost: the shapes have all of them.
 
-A [conjecture](relational-extension.md#2102-conjectures) is no axiom, so neither
-the ontology nor the shapes have it.
+A [conjecture](relational-extension.md#2102-conjectures) is no axiom, and neither is an
+[independence claim](relational-extension.md#2103-independence-claims), so neither
+the ontology nor the shapes have them.
 
 A definition replaces what the declaration derives the class or the relation
 from. A `historicalRole` with a `derivedFrom` and a definition has the

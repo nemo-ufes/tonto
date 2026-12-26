@@ -385,6 +385,14 @@ describe('the command-line interface', () => {
             expect((await evaluated(Object.keys(results))).results).toEqual(results);
         });
 
+        test('quotes axioms and claims that its example can have', async () => {
+            const quoted = [...(await tonto('guide')).out.replace(/\s+/g, ' ').matchAll(/`((?:invariant|conjecture|independence)(?: \w+)?: [^`]+)`/g)].map(match => match[1]);
+            expect(quoted.map(text => text.split(/[ :]/)[0])).toEqual(['invariant', 'conjecture', 'independence']);
+            const { checked, codes } = await evaluated([], { axioms: `${SAMPLE_AXIOMS}${quoted.join('\n')}\n` });
+            // The invariant says at document level what the example says in a context.
+            expect([checked.map(d => d.code), codes]).toEqual([['invariant-redundant'], []]);
+        });
+
         test('says what a state has to give', async () => {
             const with_ = (fact: string) => SAMPLE_STATE.replace(/}\n$/, `    ${fact}\n}\n`);
             const codes = async (state: string, axioms?: string) => (await evaluated([], { state, axioms })).codes;

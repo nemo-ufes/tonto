@@ -53,7 +53,9 @@ relations and historical roles.
 
 A [conjecture](relational-extension.md#2102-conjectures) is resolved like an
 invariant and kept apart from everything else. Each format asks about it and
-none assumes it.
+none assumes it. An [independence claim](relational-extension.md#2103-independence-claims) is
+kept apart too. It takes two situations to answer, which only the model for Alloy looks for. The other formats
+withhold it, with a warning, and so does every format that is given a state.
 
 What a state says of a defined type or relation is a claim. It is never used
 as evidence for itself (instances-extension.md, 2.9).
@@ -125,6 +127,8 @@ look for one:
 - `check oneBikeEach_follows` looks for a counterexample to the conjecture
   `oneBikeEach`. A conjecture without a name is `conjecture_1`, by its place
   among them, with its formula in a comment.
+- `run severalBikes_can_be_true` and `run severalBikes_can_be_false` look for the two situations of the
+  independence claim `severalBikes`. Where Alloy finds both, the axioms leave it open.
 
 To test something else that should follow from the axioms, add a command such as
 
@@ -310,7 +314,7 @@ could not be asked, as without Vampire. `--time` gives the seconds for each ques
 `--json` the whole answer.
 
 **In the editor**, **Prove** above a conjecture asks about that one, and **Prove
-all** above the header of the axioms asks about all of them, about contradictions,
+all** above the header of the axioms asks about all of them, about [independence claims](#54-independence-claims), about contradictions,
 and about types, relations and attributes that are impossible. **Tonto: Prove Conjectures** does the latter
 from the ontology too. The question is about the texts as they are on the
 screen, saved or not. The verdict then takes the place of **Prove**, and a click on it
@@ -539,6 +543,75 @@ that is under way goes on if you edit another conjecture, and stops if the axiom
 was found is kept with the other data that VS Code has of the workspace, so it is there after the window was closed.
 
 `tonto prove` in a terminal asks everything anew each time.
+
+### 5.4 Independence claims
+
+An [independence claim](relational-extension.md#2103-independence-claims) says that the axioms leave a formula
+open. This one is about the [fleet](examples/fleet/fleet.tonto):
+
+```tonto
+independence severalBikes: some p: Person | #p.bikes > 1
+```
+
+`tonto prove` looks for a state in which the formula is true and for one in which it is false. All axioms are in
+force in both searches, and in each it also looks for a proof that there is no such state.
+
+```text
+The axioms of fleet are consistent.
+fleet.axioms:12:1  independent  severalBikes
+    The axioms admit a state in which it is true and one in which it is false.
+    It is true here:
+        // Independence: severalBikes is true here.
+        state SeveralBikesTrue of fleet {
+            individual mountainBike1 instanceOf MountainBike
+            individual mountainBike2 instanceOf MountainBike
+            individual loan1 instanceOf Loan {
+                borrower = Ana
+                bike = mountainBike2
+            }
+            individual loan2 instanceOf Loan {
+                borrower = Ana
+                bike = mountainBike1
+            }
+            expect: some p: Person | #p.bikes > 1
+        }
+    It is false here:
+        // Independence: severalBikes is false here.
+        state SeveralBikesFalse of fleet {
+            expect: not (some p: Person | #p.bikes > 1)
+        }
+1 independent
+```
+
+With `invariant: all p: Person | #p.bikes <= 1` in the axioms, the answer is another:
+
+```text
+fleet.axioms:12:1  not independent  severalBikes
+    It is false in every state. From the invariant "all p: Person | #p.bikes <= 1" (line 13).
+```
+
+| Verdict | What it means |
+|---|---|
+| **Independent** | There is a state for either side, and an evaluation confirms each. |
+| **Not independent** | The formula is true in every state, or false in every one. The answer says which, and from which axioms and declarations. |
+| **Undecided** | One side or both have neither a state nor a proof that there is none. The answer has the state that was found, and for each other side one of the reasons above. It is also undecided if the formula is settled, but not whether the axioms are consistent. |
+
+If the axioms contradict each other, that is reported instead, and no claim is examined.
+
+A formula with a condition, such as `all p: Person | some p.loans implies p.age > 17`, is true where nothing
+satisfies the condition. The search tries to find a state in which something does, for up to 3 seconds. If it finds none, the claim
+is still independent, and a comment in the state and the answer say that nothing there satisfies the condition.
+
+The exit status is 0 only if every claim is independent. `--conjecture` takes the name of an independence claim
+too. With `--json`, such a claim has `"kind": "independence"` and `sides`, with what was found for `true` and for `false`. If the
+axioms settle the formula, the verdict is `refuted`, and `forced` says to what.
+
+Save the two states beside the axioms. Since each says what it `expect`s, every later `tonto check` tests that
+both are still possible, without a prover.
+
+**In the editor**, **Check independence** stands above such a claim, and then its verdict. **Show where it is true**
+and **Show where it is false** open the states. After a change, each state stays as long as an evaluation
+confirms it. If one is lost, **Was independent: ask again** takes the place of the verdict.
 
 ## 6. Showing an axiom by examples
 

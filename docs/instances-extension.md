@@ -983,6 +983,9 @@ something does not follow from them. If it violates an axiom, report
 `expectation-not-tested`. If the conjecture holds in it, report
 `expected-violation-absent`.
 
+An [independence claim](relational-extension.md#2103-independence-claims) is not refuted by one
+state, so none can expect its violation. Write `expect:` with its formula, or with `not` before it.
+
 A tool that only checks documents evaluates a state if it expects something.
 An unexpected violation can lie at an
 invariant that many states share, so such a tool reports it at the name of

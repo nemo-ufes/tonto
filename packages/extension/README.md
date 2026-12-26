@@ -90,7 +90,7 @@ without a name, `expect violation of "age < 130"`. A multiplicity goes with its
 end, as in `expect violation of Loan.book [1]`. The state is then
 tested while you type, and by every `tonto check`.
 
-With the cursor on an invariant or a conjecture, *Write this at document level* and *Write this in the
+With the cursor on an invariant, a conjecture or an independence claim, *Write this at document level* and *Write this in the
 context of "X"* turn `context Loan { invariant dueLater: lentOn < dueOn }` into
 `invariant dueLater: all l: Loan | l.lentOn < l.dueOn`, and back.
 
@@ -107,6 +107,11 @@ turns it into a conjecture or removes it. An edit takes back only the answers th
 **Prove the rest** asks about those. In a
 terminal `tonto prove` does the same, and agents have `tonto_prove`. The exports to Alloy and TPTP
 ask about each conjecture too.
+
+Write `independence severalBikes: some p: Person | #p.loans > 1` for what the axioms leave open on
+purpose. It constrains nothing either. **Check independence** above it has Vampire look for a state in which
+it is true and one in which it is false. **Independent** means that there are both, and **Show where it is
+true** and **Show where it is false** open them. **Not independent** shows which axioms settle it.
 
 Vampire also shows what an axiom says. **Show what it allows and forbids** above an
 invariant opens a state that the axioms allow, beside the same state with the smallest change that the

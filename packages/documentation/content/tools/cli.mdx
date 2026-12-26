@@ -45,8 +45,8 @@ cat draft.tonto | tonto check - --json --workspace=.
 
 | Command | What it does |
 | --- | --- |
-| `tonto prove <ontology.tonto>` | Whether each conjecture of its axioms holds in every state: `proved`, `refuted`, with a state that shows it, or `undecided`. Also reports the types that can have no instance, and the relations and attributes that can have no value, with the axioms that exclude them together. Needs the theorem prover [Vampire](https://vprover.github.io/). Exit status 0 only if everything is proved and no type is impossible. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture). |
-| `--conjecture=<name>` | Ask only about this one. Repeat it for more. |
+| `tonto prove <ontology.tonto>` | Whether each conjecture of its axioms holds in every state: `proved`, `refuted`, with a state that shows it, or `undecided`. For each independence claim: `independent`, with a state for either side, or `not independent`. Also reports the types that can have no instance, and the relations and attributes that can have no value, with the axioms that exclude them together. Needs the theorem prover [Vampire](https://vprover.github.io/). Exit status 0 only if everything is proved or independent and no type is impossible. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture). |
+| `--conjecture=<name>` | Ask only about this one, or this independence claim. Repeat it for more. |
 | `--query=<formula>` | Ask about this formula instead. Repeat it for more. |
 | `--invariants` | Also list the invariants that follow from the others, with what each follows from and which can go together. |
 | `--time=<seconds>` | How long to try each. 10 if absent. |

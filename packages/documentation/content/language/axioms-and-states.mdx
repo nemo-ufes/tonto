@@ -92,7 +92,7 @@ invariant dueLater: all l: Loan | l.lentOn < l.dueOn
 ```
 
 In VS Code, *Write this at document level* and *Write this in the context of "Loan"* turn one into
-the other. They are offered where the cursor is on an invariant or a conjecture. States that
+the other. They are offered where the cursor is on an invariant, a conjecture or an independence claim. States that
 expect a violation of `Loan.dueLater`, or that quote an axiom without a name, are changed too.
 
 `borrows` has no definition. It is derived from `Loan`, whose mediations
@@ -379,6 +379,48 @@ the counterexample a click away. **Prove all** above the header also marks the i
 follow from others, with a quick fix that turns one into a conjecture. After an edit, only what it
 concerns has to be proved again.
 
+### Say what you leave open
+
+Suppose that two loans are fine. The axioms allow them already, but only because they say nothing about it. An
+axiom that somebody adds later can exclude them, and nobody notices. If you leave something open on purpose, write
+an **independence claim** in `lending.axioms`:
+
+```axioms group=library file=lending.axioms
+independence severalLoans: some b: Borrower | #b.loans > 1
+```
+
+It says that the axioms allow both a state in which this is true and one in which it is false. Like a conjecture, it
+constrains nothing. One state shows only one of the two, so no check reports it. `tonto prove` looks for both:
+
+```text
+lending.axioms:21:1  independent  severalLoans
+    The axioms admit a state in which it is true and one in which it is false.
+    It is true here:
+        // Independence: severalLoans is true here.
+        state SeveralLoansTrue of library {
+            …
+            expect: some b: Borrower | #b.loans > 1
+        }
+    It is false here:
+        // Independence: severalLoans is false here.
+        state SeveralLoansFalse of library {
+            …
+            expect: not (some b: Borrower | #b.loans > 1)
+        }
+```
+
+Save the two states, and every later check tests that both are still possible. Now add an axiom by which nobody has two
+loans, `invariant oneAtATime: all l: Loan, m: Loan | l.borrower = m.borrower implies l = m`. The claim
+no longer holds:
+
+```text
+lending.axioms:21:1  not independent  severalLoans
+    It is false in every state. From the invariant oneAtATime (line 22).
+```
+
+Then decide which of the two you mean, and remove the other. In VS Code, **Check independence** above the claim
+does the same, and opens the states.
+
 ### See what an axiom says
 
 An axiom without errors can still say something other than what you meant. Vampire can also
@@ -492,7 +534,7 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 | `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, definitions that contradict the declarations, and valid states that refute a conjecture |
 | The same, for a state with `expect` | That state with its axioms | Also what the last row finds, and expectations that are not met |
 | `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
-| `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, relations and attributes that can have no value, and whether each conjecture follows |
+| `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, relations and attributes that can have no value, whether each conjecture follows, and whether the axioms leave each independence claim open |
 | `tonto examples`, `tonto_examples`, **Show what it allows and forbids**, with Vampire installed | The axioms, for every possible state | A state that the axioms allow, and the smallest change that each invariant forbids, for you to judge |
 
 For axioms that come up often, such as uniqueness within a whole or periods that do

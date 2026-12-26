@@ -42,8 +42,8 @@ Offered where the cursor is, rather than against a diagnostic:
 - *Write this at package level* and *Write this inside "X"*, which move a
   relation between its two spellings without changing what it says.
 - *Write this at document level* and *Write this in the context of "X"*, on an
-  invariant or a conjecture in an axiom file, which do the same between a
-  `context` and the file itself.
+  invariant, a conjecture or an independence claim in an axiom file, which do the
+  same between a `context` and the file itself.
 - *Split into an ontology file and package*, on the `ontology` line of a
   one-file ontology.
 
@@ -74,6 +74,11 @@ ends only the question that it stands beside. The answer then takes their place:
 - **Undecided** gives the reason, and offers to try longer.
 - **Says nothing** means that nothing can satisfy its condition, and shows the axioms that
   exclude it.
+
+**Check independence** above an independence claim asks whether the axioms leave it open. **Independent** means that
+there is a state in which it is true and one in which it is false. **Show where it is true** and **Show where it is
+false** open them. **Not independent** shows the axioms that settle it. See
+[Say what you leave open](/language/axioms-and-states/#say-what-you-leave-open).
 
 An edit takes back only the answers that it concerns. A proof stays as long as the axioms that it uses
 do, and a counterexample as long as it satisfies the axioms. Otherwise **Was proved: ask again**
@@ -110,7 +115,7 @@ what is defined. Neither is saved. To keep them as tests, click **Save as Tests*
 | **Tonto: Export to TPTP...** | The same, as a problem for a theorem prover. |
 | **Tonto: Select Axiom Files...** | Lists the axioms of an ontology in its header. See [Axioms and states](/language/axioms-and-states/). |
 | **Tonto: Evaluate State** | Checks the open state against its ontology and the listed axioms. |
-| **Tonto: Prove Conjectures** | Asks Vampire about every conjecture of the open ontology or axiom file. |
+| **Tonto: Prove Conjectures** | Asks Vampire about every conjecture and independence claim of the open ontology or axiom file. |
 | **Tonto: Save as Tests** | Saves the states that show what an axiom says beside the axioms, where every check tests them. |
 | **Tonto: Fetch Ontology Dependencies** | Retrieves imported ontologies into the workspace cache. |
 | **Tonto: Refresh Ontology Dependencies** | Retrieves them again, replacing the cache. |

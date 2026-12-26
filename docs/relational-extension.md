@@ -143,7 +143,8 @@ Use an [`invariant`](#210-invariants) to impose a condition, with or
 without a name. A [`conjecture`](design-decisions/verification.md#ver-11-conjectures-belong-to-verification)
 states an expected consequence. It is written among the axioms (§2.10.2)
 and is none of them. A counterexample refutes the
-conjecture and remains admissible under the ontology.
+conjecture and remains admissible under the ontology. An [`independence`](#2103-independence-claims)
+claim says that the axioms settle a formula neither way.
 
 An interpretation specifies which entities exist, which
 types they instantiate, which pairs stand in each relation and which
@@ -437,8 +438,8 @@ Declarations, axioms and states are written in separate formats. See
 | Extension | What it holds | What it cannot hold |
 |---|---|---|
 | `.tonto` | Types, relations, attributes, generalization sets and their grounds | Conditions, equations, invariants, individuals and facts |
-| `.axioms` | Definitions, invariants, constraints, auxiliaries, and the individuals and facts that belong to every state. Also [conjectures](#2102-conjectures), which are no axioms | Declarations of types, relations, attributes or generalization sets |
-| `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants, constraints and conjectures |
+| `.axioms` | Definitions, invariants, constraints, auxiliaries, and the individuals and facts that belong to every state. Also [conjectures](#2102-conjectures) and [independence claims](#2103-independence-claims), which are no axioms | Declarations of types, relations, attributes or generalization sets |
+| `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants, constraints, conjectures and independence claims |
 
 For example, the ontology declares `role Worker specializes Person`, a
 document of axioms adds `definition: Worker iff …`, and a state says that Ana has an
@@ -458,17 +459,18 @@ Whether a `.tonto` file should also name individuals is a
 
 ```ebnf
 axiomatization   ::= axiomsHeader? (definition | invariantDecl | conjectureDecl
-                                    | contextDecl | auxiliary | individualDecl
-                                    | fact)*
+                                    | independenceDecl | contextDecl | auxiliary
+                                    | individualDecl | fact)*
 axiomsHeader     ::= "axioms" name "of" name
 definition       ::= "definition" ":" target "iff" condition
                    | "definition" ":" target "(" name "," name ")" "iff" condition
 target           ::= head ("." member)*
 invariantDecl    ::= "invariant" name? ":" formula
 conjectureDecl   ::= "conjecture" name? ":" formula
+independenceDecl ::= "independence" name? ":" formula
 contextDecl      ::= "context" qualifiedName "{" contextItem* "}"
 contextItem      ::= equation | invariantDecl | conjectureDecl
-                   | memberConstraint | auxiliary
+                   | independenceDecl | memberConstraint | auxiliary
 equation         ::= "definition" ":" name "=" setExpr
 memberConstraint ::= "unique" name ("," name)* | "disjoint" name ("," name)+
                    | "acyclic" name
@@ -1390,6 +1392,42 @@ contradict each other establishes nothing, so it settles that first.
 **Imports.** The conjectures of an imported ontology stay behind. Whether they
 follow is a question for the ontology that states them.
 
+#### 2.10.3 Independence claims
+
+Nothing in the fleet says whether a person can have several bikes on loan. An author can leave
+this open on purpose, and wants to notice when a later axiom settles it. State it as an
+independence claim. Like a conjecture, it can stand wherever an invariant can.
+
+```tonto
+independence severalBikes: some p: Person | #p.bikes > 1
+```
+
+The claim is that the axioms admit a state in which the formula is true, and a state in which it is
+false. It constrains no state, defines nothing, supports no conclusion, and stays behind when
+another ontology imports this one. Its name is optional, and distinct from those of the
+invariants and conjectures beside it. See
+[VER-19](design-decisions/verification.md#ver-19-an-independence-claim-needs-a-state-for-either-side).
+
+**In a context**, the formula is about every instance, as in an invariant, and it is denied as a
+whole. `context Person { independence old: age > 60 }` asks for a state in which everybody is over 60,
+and for one in which somebody is not. It does not ask for one in which nobody is.
+
+**What establishes it.** Both states do. In the example, one has a person with two bikes, and the other has
+nobody with more than one. [`tonto prove`](logic-exports.md#54-independence-claims) looks for them. All axioms
+are in force in both.
+
+**What refutes it.** If the formula is true in every state, or false in every one, it is not
+independent of the axioms. Report which, with the axioms and declarations that settle it. Adding
+`invariant: all p: Person | #p.bikes <= 1` to the fleet refutes `severalBikes`, which is then false in
+every state. A single state refutes nothing, since it shows one side. So a check of a state says nothing about
+these claims, and `expect violation of severalBikes` is an error. Write `expect:` with the formula to say
+which side a state is on.
+
+**States about nothing.** A formula such as `all p: Person | some p.loans implies p.age > 17` is
+true where nobody has a loan. That is a state like any other, and it can establish the
+claim. It shows little, so look first for one in which something satisfies the condition,
+and say so if there is none.
+
 ### 2.11 Flags and subsetting on defined members
 
 For ordinary associations apply the [default for two intrinsically
@@ -1731,7 +1769,7 @@ axiom has to be able to refer to it.
 
 | Word | Where it stands | An element of that name |
 |---|---|---|
-| `definition`, `invariant`, `conjecture`, `context`, `let`, `individual` | Begin an axiom, a conjecture or a declaration | Preserve the name after `.`, after `definition:`, and wherever a name is expected, as in `definition: invariant(x, y) iff …` (§2.5.2) |
+| `definition`, `invariant`, `conjecture`, `independence`, `context`, `let`, `individual` | Begin an axiom, a claim about the axioms or a declaration | Preserve the name after `.`, after `definition:`, and wherever a name is expected, as in `definition: invariant(x, y) iff …` (§2.5.2) |
 | `axioms`, `state` | Begin a header, before a name (§2.5.2) | Preserve the name elsewhere, including a relation defined by `definition: axioms(x, y) iff …` |
 | `unique`, `acyclic`, `disjoint` | Begin a constraint in a context, before a name (§2.10.1) | Preserve the name elsewhere, including an attribute defined by `definition: unique = …` |
 | `subsets` | Compares two sets in an expression (§5.1) | After `.` |
@@ -4114,7 +4152,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `constraint-member-repeated` | error | A `unique` or `disjoint` constraint names one member twice (§2.10.1) | Offer to remove the repetition where enough members remain. |
 | `disjoint-ends-related` | error | A `disjoint` constraint lists an end together with one that it subsets or redefines (§2.10.1) | The two ends and the path between them. |
 | `acyclic-end-required` | error | An `acyclic` constraint on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. Offer a minimum of zero and dropping the constraint, `batchSafe: false`. |
-| `invariant-name-duplicate` | error | Two invariants or conjectures of one classifier share a name across its contexts, or two at the top level of one ontology do (§2.10) | Both declarations. Offer a free name, or none, `batchSafe: false`. |
+| `invariant-name-duplicate` | error | Two invariants, conjectures or independence claims of one classifier share a name across its contexts, or two at the top level of one ontology do (§2.10) | Both declarations. Offer a free name, or none, `batchSafe: false`. |
 | `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4), or a set for one within a value (§5.4.2) | Explain that a set cannot determine the order. Offer removing `ordered`, `batchSafe: false`. |
 | `invalid-temporal-literal` | error | Invalid ISO 8601 value for the stated temporal type (§5.4) | Identify the type and offending literal. |
 | `membership-contradicts-definition` | error | Concrete: an asserted membership in a defined type or in a subtype of one, or a membership that a link requires at its end, disagrees with the definition (§§2.8, 2.9) | The entity, the classifier, any requiring link and the predicate's evaluated values. |
@@ -4502,7 +4540,9 @@ checks on the result.
 5. Evaluate class and package invariants on the completed interpretation.
    Report the receiver or binding and the values that explain a failure.
 6. If nothing is wrong, evaluate the conjectures (§2.10.2). One that is
-   false is refuted. The interpretation remains admissible.
+   false is refuted. The interpretation remains admissible. An independence
+   claim (§2.10.3) is about two interpretations, so evaluating one
+   reports nothing.
 
 ### 9.6 Interpretations and time
 
@@ -4680,7 +4720,9 @@ A verifier can ask whether the axioms admit any interpretation
 a proposed consequence (**entailment**). To challenge an entailment,
 look for an interpretation satisfying the axioms and falsifying the
 consequence. A state supplies one particular interpretation. A
-[conjecture](#2102-conjectures) proposes such a consequence.
+[conjecture](#2102-conjectures) proposes such a consequence. An
+[independence claim](#2103-independence-claims) says that neither a formula nor its
+negation is one, so it takes two interpretations.
 
 For example, take §1 with Ana known to be a person with a contract.
 With only the invariant, an interpretation in which she is outside
@@ -4798,7 +4840,7 @@ reports each type that no state can have an instance of, and
 Name the axioms and declarations that the conclusion needs, and report it at
 one of the axioms. Leave out the subtypes of an empty type. A type
 whose mandatory end requires an instance of an empty one is empty as well, so
-mention it in the same report. A conjecture is no premise. If the
+mention it in the same report. Neither a conjecture nor an independence claim is a premise. If the
 declarations suffice without any axiom, the report belongs to the checks of the
 ontology ([VER-15](design-decisions/verification.md#ver-15-a-type-that-the-axioms-leave-empty-is-a-warning)).
 
@@ -5161,6 +5203,7 @@ models separately from the proposed syntax.
 | Two invariants of one class with one name | `invariant-name-duplicate` |
 | Two invariants of one class without a name, as in `invariant: #wheels = 3` | Accepted. A violation quotes the formula |
 | An invariant and a conjecture of one class with one name | `invariant-name-duplicate` |
+| An independence claim and a conjecture of one class with one name | `invariant-name-duplicate` |
 | `definition: IceGiant iff not GasGiant(self)` with the disjoint `TerrestrialPlanet`, `GasGiant` and `IceGiant` | `type-always-empty` for `TerrestrialPlanet`, naming the definition and the disjoint set. None with `and not TerrestrialPlanet(self)` added |
 | `invariant: #stars >= 1` for galaxies with `[2..*]` stars | `invariant-redundant`, naming the multiplicity. None for `#stars >= 3`, or for a conjecture |
 | Two invariants with the same formula | `invariant-redundant` at the later one, naming the earlier |
@@ -5177,6 +5220,10 @@ models separately from the proposed syntax.
 | Same limit as a named or unnamed invariant | Both yield `invariant-violated` on that state |
 | A conjectured limit of one with a state that also violates a multiplicity | The violation alone. The state refutes nothing |
 | That fleet imported by another ontology | The conjecture stays behind. Its invariants come along |
+| `independence severalBikes: some p: Person \| #p.bikes > 1` in the fleet | Independent, with a state for either side. Not reported in any state, whether the formula is true or false there |
+| The same with `invariant: all p: Person \| #p.bikes <= 1` | Not independent. False in every state, from the invariant |
+| The same with two invariants that contradict each other | The contradiction alone |
+| `expect violation of severalBikes` | `expected-violation-unresolved`. Offer to remove it |
 | Import the fleet with MultiBikeBorrower from §10 and limit everyone to one bicycle | The role becomes impossible to instantiate even though S1 still meets the bound |
 | Claimed total 12 with subtotal 8 and shipping cost 3 | Computed total 11 and `tuple-contradicts-definition` |
 | Claimed total `11.0` with subtotal 8 and shipping cost 3 | Agrees with the computed value. Exactly one total |
@@ -5317,7 +5364,7 @@ axioms. Allow the source locations to differ.
 | `definition: total = subtotal + shippingCost` at the top level | Syntax error. An equation needs a context |
 | Two classifiers declare `total` | `context Order` selects the declaration on Order |
 | Two classes each declare a relation `has`, and `definition: has(a, b) iff …` | `definition-target-ambiguous`. Offer both qualified heads |
-| `definition: invariant(x, y) iff …` and `definition: invariant = …` for a relation and an end of that name, or the same with `conjecture` or `definition` | Accepted |
+| `definition: invariant(x, y) iff …` and `definition: invariant = …` for a relation and an end of that name, or the same with `conjecture`, `independence` or `definition` | Accepted |
 | `age` in an equation in `context Person` and `Person.age` in a value expression | Resolve the former on the owner and navigate the classifier entity in the latter |
 | `context Relay { definition: runners = legs.runner }` in place of the predicate in §7.8 | Same pairs, inverse navigation, dependencies, bounds and diagnostics |
 | `context Person { definition: runners = … }` in §7.8 | `definition-target-unresolved`. Relay owns the end. Offer `context Relay` |

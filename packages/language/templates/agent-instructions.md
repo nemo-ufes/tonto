@@ -97,8 +97,15 @@ silent. `tonto prove <ontology-file>` asks the theorem prover Vampire, and answe
 `proved`, `refuted`, with a state in which it is false, or `undecided` for each, or
 that the axioms contradict each other. Report an undecided one as such. It also names
 the types that the axioms leave without any possible instance. Show the user the
-state that refutes a conjecture, and ask whether such a state should be possible. If
-Vampire is not installed, tell the user what it is for, and install it only if they
+state that refutes a conjecture, and ask whether such a state should be possible.
+
+An `independence` claim says that the axioms leave a formula open on purpose. It
+constrains nothing either. `tonto prove` answers `independent`, with a state in which the
+formula is true and one in which it is false, or `not independent`, with the axioms that
+settle it. No single state refutes it. If an axiom that you add settles one, ask the
+user which of the two is right, and do not remove the claim yourself.
+
+If Vampire is not installed, tell the user what it is for, and install it only if they
 agree. `tonto alloy <ontology-file>` prints the axioms for the Alloy Analyzer, which
 looks for situations too. Read what it says was not translated before you rely on a
 result. Ask the user before you add an exported file to the workspace.

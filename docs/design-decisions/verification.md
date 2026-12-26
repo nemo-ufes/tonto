@@ -490,3 +490,44 @@ follows from the other, so a list of what is redundant is not a list of what can
 in the ontology header can make an invariant necessary that was not.
 
 [Invariants that say nothing new](../relational-extension.md#102-invariants-that-say-nothing-new) · [With a prover](../logic-exports.md#52-invariants-that-say-nothing-new)
+
+## VER-19 An independence claim needs a state for either side
+
+**Provisional** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms),
+[VER-16](#ver-16-a-prover-answers-proved-refuted-or-undecided)
+and [VER-17](#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms)
+
+**Question.** An author leaves open on purpose whether a person can have several bikes. An axiom
+that is added later can settle this unnoticed. How does the author write down that it is open,
+and what shows that it is?
+
+**Decision.** Write `independence severalBikes: some p: Person | #p.bikes > 1` beside the axioms, where a
+conjecture could stand. It claims that the axioms admit a state in which the whole formula is true, and
+one in which it is false. It is no axiom. Report it as
+
+- `independent`, with both states, each confirmed by an evaluation,
+- `refuted`, shown as *not independent*, if the axioms settle the formula. Say which way, and
+  from which axioms and declarations. This takes the knowledge that the axioms are consistent,
+- `undecided`, with the state that was found, if there is one, in every other case.
+
+Do not report such a claim for a single state. Refuse `expect violation of severalBikes`, which would say
+that one state refutes it.
+
+Deny the whole formula, and not what it says of each instance. A state in which nothing satisfies the
+condition of a formula counts, but look first for one in which something does, and say so if there is none.
+
+**Reason.** Two conjectures, one of the formula and one of its negation, would say the same if both are refuted.
+But `refuted` reads as a mistake there, and nothing would connect the two. The word `independence` is the usual one
+in logic for a formula that neither follows from the axioms nor contradicts them. A modifier, as in
+`independent conjecture`, would call something a conjecture that is not believed to follow.
+
+From axioms that contradict each other both the formula and its negation follow. That says nothing
+about the formula, so the contradiction is what to report.
+
+There is no form that takes an existing invariant and leaves it out of the axioms, to ask whether it is
+independent of the others. [VER-18](#ver-18-a-redundant-invariant-is-pointed-out-not-reported-as-wrong) answers that.
+
+**Consequence.** An axiom that settles something left open is noticed the next time a prover is asked, and not
+by a check. The two states can be saved beside the axioms. Every later check then tests that both are still possible.
+
+[Independence claims](../relational-extension.md#2103-independence-claims) · [With a prover](../logic-exports.md#54-independence-claims)
