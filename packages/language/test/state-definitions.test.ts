@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { RELATION_STEREOTYPES } from '../src/validation/relation-stereotypes.js';
+import { checkAxioms } from '../src/state/evaluate.js';
 import { evaluateState } from './documents.js';
 
 const model = `ontology work
@@ -88,6 +89,40 @@ describe('which types take a definition (relational-extension §8.7)', () => {
         expect(await said('role Senior specializes Employee\nSenior iff ageInYears >= 65')).toEqual([]);
         expect(await said('roleMixin Listed of functional-complexes\nListed iff self = self'))
             .toEqual(['warnings anti-rigid-definition-immutable', 'warnings role-definition-intrinsic']);
+    });
+
+    test('parts and what constitutes something belong to it, and a whole does not belong to its parts', async () => {
+        const sky = `ontology sky
+kind Star { mass: number }
+kind Moon { diameter: number }
+kind Planet { @componenthood [0..1] <>-- [*] (moons) Moon }
+kind System {
+    @componenthood [0..1] <>-- hasStar -- [1..*] (stars) Star
+    [0..1] <>-- [*] (planets) Planet
+    @componenthood [0..1] <>-- [0..1] (mainStar subsets stars) Star
+}
+kind Cloud
+kind Nebula
+@constitution relation Nebula (nebula) [0..1] -- isConstitutedOf -- [1..*] (clouds) Cloud
+relation Nebula [0..1] -- hasCore -- [0..1] (core subsets Nebula.clouds) Cloud
+kind Astronomer
+relation System [*] -- wasSeenBy -- [*] (observers) Astronomer
+relation Star [*] -- wasNamedBy -- [*] (namers) Astronomer
+relation Star [0..1] --<> [0..1] (cluster) Cluster
+collective Cluster
+phase Dwarf specializes Star
+phase One specializes `;
+        const warned = async (type: string, condition: string, stereotype = 'phase') =>
+            ((await checkAxioms({ ontology: sky.replace(/phase One specializes $/, `${stereotype} One specializes ${type}`), axioms: `Dwarf iff mass < 1\nOne iff ${condition}` })).warnings ?? []).map(w => `${w.code}: ${w.message}`);
+        for (const [type, condition] of [['System', 'one stars'], ['System', '#stars > 1 and some mainStar'], ['System', 'some m in planets.moons | m.diameter > 100'], ['System', 'all s in stars | Dwarf(s)'],
+            ['System', 'some s in stars | hasStar(self, s) and s.mass > 2'], ['Nebula', '#clouds > 1'], ['Nebula', 'some core'], ['Nebula', 'some c in clouds | isConstitutedOf(self, c)']]) {
+            expect(await warned(type, condition), condition).toEqual([]);
+        }
+        for (const [type, condition, reads] of [['Star', 'some cluster', 'Star.cluster'], ['Cloud', 'some nebula', 'Cloud.nebula'], ['System', 'some observers', 'System.observers'], ['System', 'some stars.namers', 'Star.namers']]) {
+            expect(await warned(type, condition), condition).toEqual([expect.stringMatching(`^phase-definition-not-intrinsic: One is a phase, but its definition reads .*${reads}, which depends on other entities`)]);
+        }
+        expect(await warned('System', '#planets > 5', 'role')).toEqual(['role-definition-intrinsic: One is a role, but its definition reads only what is intrinsic to the entity. A phase is defined that way.']);
+        expect(await warned('Star', 'some cluster', 'role')).toEqual([]);
     });
 
     test('an anti-rigid type has to be able to lose instances', async () => {

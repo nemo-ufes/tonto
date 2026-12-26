@@ -1457,3 +1457,29 @@ before its whole, and a definition gives the whole only when that has finished,
 so the check of the part waits for it.
 
 [Defining when a relation holds](../relational-extension.md#23-defining-when-a-relation-holds) · [Well-formed definitions](../relational-extension.md#87-ontological-well-formedness-of-definitions) · [A part awaiting its whole](../temporal-integration.md#4-temporal-interpretation)
+
+## REL-51 Parts and constituents are intrinsic to the whole
+
+**Accepted** · Qualifies the reads of
+[well-formed definitions](../relational-extension.md#87-ontological-well-formedness-of-definitions).
+
+**Question.** `SingleStarSystem iff one stars` defines a type of planetary
+system by its stars, which are its components. Is this a `phase`? We first
+counted every association with another entity as relational and proposed a
+`role`.
+
+**Decision.** It is a phase. What a definition reads of the parts of
+an entity, or of what constitutes it, is intrinsic to that entity. This holds
+through any number of steps, and for the attributes, aspects and phases of the
+parts. A step from a part to its whole, or from a constituent to what
+it constitutes, remains relational.
+
+**Reason.** Parts and constituents contribute to the character of the whole. A system
+that loses its second star has itself changed. A star that joins a system need
+not have changed intrinsically.
+
+**Consequence.** `phase-definition-not-intrinsic` is no longer reported for
+such a definition. A `role` whose definition reads nothing else gets
+`role-definition-intrinsic`, which offers `phase`.
+
+[Well-formed definitions](../relational-extension.md#87-ontological-well-formedness-of-definitions)

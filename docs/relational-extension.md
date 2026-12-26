@@ -4137,10 +4137,14 @@ is. Comparisons and arithmetic inherit immutability from their operands.
 **Intrinsic reads** stay within the entity. These include its attributes,
 its values at the end of a relation to a datatype or an enumeration,
 its qualities and intrinsic modes reached through `@characterization`,
-their attributes, and the rigid or phase memberships of the entity and of
-these aspects. Thus `Elevated(temperature)`, where `Elevated` is a phase
-of the quality, is intrinsic to the patient. Other reads
-are relational. For example, `instances` reads other entities.
+its parts, what constitutes it, and the same of each of these. They also
+include the rigid or phase memberships of the entity, its aspects, its parts and
+its constituents. Thus `Elevated(temperature)`, where `Elevated` is a phase
+of the quality, is intrinsic to the patient, and `one stars` is
+intrinsic to a planetary system. Other reads
+are relational. For example, `instances` reads other entities. So does a
+step from a part to its whole, or from a constituent to what it
+constitutes. See [REL-51](design-decisions/relational-language.md#rel-51-parts-and-constituents-are-intrinsic-to-the-whole).
 
 A set is **monotone** if it can only grow. A predicate is monotone if,
 once true, it stays true. Immutable expressions qualify. Positive paths,
@@ -5134,6 +5138,8 @@ models separately from the proposed syntax.
 | `subkind … iff some employments` | `rigid-definition-reads-mutable` |
 | `role … iff powertrain = electric`, `powertrain` `const` | `anti-rigid-definition-immutable` and `role-definition-intrinsic`. Offer legal stereotype changes |
 | `phase … iff some employments` | `phase-definition-not-intrinsic`. `role` offered |
+| `phase SingleStarSystem … iff one stars`, where the stars are components of the system | Accepted. So is a phase that reads what constitutes its instances |
+| `phase … iff some system`, where a star is a component of the system | `phase-definition-not-intrinsic`. `role` offered |
 | `role … iff ageInYears >= 65` | `role-definition-intrinsic`. `phase` offered |
 | `historicalRole … iff no graduations` | `historical-definition-can-lapse` |
 | `role PopulatedCarModel … iff some instances`, nothing mediates it | Accepted. `role-without-relator` does not apply |

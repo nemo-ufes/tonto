@@ -75,7 +75,7 @@ export class Checks {
         }
         if (/^role/.test(stereotype) && !relational.length && !this.isRelational(name)) {
             this.notify('warning', def.at, 'role-definition-intrinsic',
-                `${name} is a ${stereotype}, but its definition reads only the entity itself. A phase${mixin} is defined that way.`, this.restereotyped(name, `phase${mixin}`));
+                `${name} is a ${stereotype}, but its definition reads only what is intrinsic to the entity. A phase${mixin} is defined that way.`, this.restereotyped(name, `phase${mixin}`));
         }
         if (stereotype.startsWith('historicalRole')) this.checkLasting(name, def, condition);
     }

@@ -1,5 +1,6 @@
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
+import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { hasImmutableInstances } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { atom, Expander, isFresh, mentions, named } from './expand.js';
@@ -41,7 +42,7 @@ export interface Read {
 interface Value extends Reading, Interval {
     kind: Kind;
     types: Receiver[];
-    /** The entity itself, or a quality or intrinsic mode of it. */
+    /** The entity itself, or what contributes to its character: its qualities and intrinsic modes, its parts and what constitutes it. */
     own: boolean;
     /** The type or individual that a name denotes. */
     named?: string;
@@ -82,9 +83,16 @@ export class Analysis {
     private readonly equations = new Map<Slot, (Value & { reads: Read[] }) | undefined>();
     private readonly predicates = new Map<Slot, { reads: Read[] } | undefined>();
     private readonly names: Scope;
+    private readonly makeup = new Set<Slot>();
 
     constructor(private readonly schema: Schema) {
         this.expander = new Expander(schema);
+        for (const [relation, slot] of schema.orientations) {
+            const whole = isParthood(relation) ? wholeEndOf(relation) : relation.stereotype === 'constitution' ? 'source' : undefined;
+            if (whole) this.makeup.add(whole === 'source' ? slot : slot.inverse!);
+        }
+        // What is included in the parts is a part, whatever its own association says. The set grows as it is read.
+        for (const end of this.makeup) for (const specific of schema.specificsOf(end)) this.makeup.add(specific);
         // An expanded body has no auxiliaries, and its variables have names
         // of their own. No more is needed to say what a test guarantees.
         const unknown = (): never => { throw new Unknown(); };
@@ -236,6 +244,14 @@ export class Analysis {
         return slot.defined && (slot.relation ? this.predicate(slot) : this.equation(slot))?.reads.some(r => r.relational) !== false;
     }
 
+    /**
+     * Whether the values at an end contribute to the character of what has them. A car with a broken
+     * engine is itself different, and the engine is not for being in a car, so the other way counts as relational.
+     */
+    private isIntrinsicTo(slot: Slot): boolean {
+        return this.makeup.has(slot) || slot.relation?.stereotype === 'characterization' && slot !== slot.forward && this.isIntrinsic(slot.target);
+    }
+
     private entity(type: string): Value {
         if (!this.schema.lineageOf(type)) throw new Unknown();
         return { ...one, ...fixed, kind: this.schema.kindOfType(type), types: [this.schema.receiverOf(type)], own: false };
@@ -340,13 +356,12 @@ export class Analysis {
                 types: bases.map(b => name === 'instances' ? this.schema.receiver(b) : { types: new Set(), bases: b }) };
         }
         const slot = this.member(source, name), change = this.changeOf(slot), label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
-        const aspect = source.own && slot.relation?.stereotype === 'characterization' && slot !== slot.forward && this.isIntrinsic(slot.target);
-        const relational = !source.own || !aspect && this.isRelational(slot);
+        const contributes = source.own && this.isIntrinsicTo(slot), relational = !source.own || !contributes && this.isRelational(slot);
         context.reads.push({ at, label, change: change.change, relational, slot });
         return {
             ...worst(source, { change: change.change, because: { at, text: `${label} can ${change.change === Change.Growing ? 'grow' : 'change'}` } }),
             // The city of an address belongs to whatever has the address.
-            kind: slot.kind, own: aspect || source.own && slot.kind !== 'entity', types: [this.schema.receiverOf(slot.target)], known: source.known,
+            kind: slot.kind, own: contributes || source.own && slot.kind !== 'entity', types: [this.schema.receiverOf(slot.target)], known: source.known,
             ...stepped(source, { lower: this.schema.least(slot), upper: slot.bounds.upper }, closure)
         };
     }
@@ -444,8 +459,8 @@ export class Analysis {
                 const slot = this.schema.association(at, name!);
                 // The pairs of an entity whose partners are fixed are fixed.
                 const { change } = [slot, slot.inverse!].map(s => this.changeOf(s)).reduce((a, b) => b.change < a.change ? b : a);
-                const sides = [slot.inverse!, slot], relational = this.isRelational(sides.find(s => s.kind !== 'entity') ?? slot)
-                    || sides.some((s, i) => s.kind === 'entity' && !values[i].own);
+                const sides = [slot.inverse!, slot], relational = ![slot, slot.inverse!].some((end, i) => values[i].own && this.isIntrinsicTo(end))
+                    && (this.isRelational(sides.find(s => s.kind !== 'entity') ?? slot) || sides.some((s, i) => s.kind === 'entity' && !values[i].own));
                 context.reads.push({ at, label: name!, change, relational, slot });
                 return worst(...values, { change, because: { at, text: `${name} can change` } });
             }

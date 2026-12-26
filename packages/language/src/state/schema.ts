@@ -727,9 +727,13 @@ export class Schema {
         return slots;
     }
 
+    /** The ends directly below this one, read from the same side. */
+    specificsOf(general: Slot): Slot[] {
+        return [...general.forward.specifics].map(s => general === general.forward ? s : s.inverse!);
+    }
+
     private narrows(specific: Slot, general: Slot): boolean {
-        return [...general.forward.specifics].map(s => general === general.forward ? s : s.inverse!)
-            .some(s => s === specific || this.narrows(specific, s));
+        return this.specificsOf(general).some(s => s === specific || this.narrows(specific, s));
     }
 
     private ownedEnd(at: Location, owner: string, name: string): Slot {
@@ -762,7 +766,7 @@ export class Schema {
     // at least the smallest of their minimums. `Slot.cover` does not serve
     // here: it also lists branches that cover the opposite end.
     least(slot: Slot): number {
-        const redefining = [...slot.forward.specifics].map(b => slot === slot.forward ? b : b.inverse!).filter(b => b.redefines === slot);
+        const redefining = this.specificsOf(slot).filter(b => b.redefines === slot);
         const covers = this.groups.filter(g => g.complete && g.general === slot.owner).map(g => Math.min(...g.specifics.map(
             t => Math.max(0, ...redefining.filter(b => b.owner === t).map(b => this.least(b))))));
         return Math.max(slot.bounds.lower, ...covers);
