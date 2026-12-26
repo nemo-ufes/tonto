@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, renderExamples, renderProofs, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
+import { axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, mistakeIn, renderExamples, renderProofs, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
 import type { AxiomConflict, ExampleView, OpenClaim, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -26,7 +26,7 @@ const PAUSE = 300;
 const MOMENT = 200;
 /** How many conflicts get a button of their own. The rest is in the whole answer. */
 const SHOWN = 3;
-const EMPTY = 'type-always-empty';
+const EMPTY = 'type-always-empty', REFUTED = 'conjecture-refuted';
 const languages = ['tonto', 'tonto-axioms'];
 const keyOf = ({ said, nth }: Pick<Written, 'said' | 'nth'>) => `${nth} ${said}`;
 const positionOf = ({ line = 1, column = 1 }: { line?: number; column?: number }) => new vscode.Position(line - 1, column - 1);
@@ -255,6 +255,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     /**
      * Every axiom that has a part in a conflict gets a warning that names the others,
      * since any of them can be the wrong one. If declarations alone exclude something, the warning is at what they exclude.
+     * So does a conjecture that a state refutes, and an independence claim whose formula the axioms settle.
      * An invariant that says nothing new is no mistake, so it gets a hint, which offers what to do.
      */
     function report(): void {
@@ -263,7 +264,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const conflicts = new Map<string, AxiomConflict>();
         // If some state satisfies the axioms after all, none of them is to blame.
         for (const conflict of ontologies.flatMap(ontology => ontology.consistency === 'disputed' ? [] : ontology.conflicts)) remember(conflicts, conflict);
-        const add = ({ uri, range: { start } }: vscode.Location, uses: ReturnType<typeof written>, message: string, isWhole: boolean, severity = vscode.DiagnosticSeverity.Warning) => {
+        const add = ({ uri, range: { start } }: vscode.Location, uses: readonly { label: string; location: vscode.Location }[], message: string, isWhole: boolean, severity = vscode.DiagnosticSeverity.Warning) => {
             const document = vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString());
             const range = document && (isWhole ? new vscode.Range(start, document.lineAt(start).range.end) : document.getWordRangeAtPosition(start));
             const d = new vscode.Diagnostic(range ?? new vscode.Range(start, start.translate(0, 1)), message, severity);
@@ -288,6 +289,12 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         }
         for (const invariant of redundant.values()) if (!invariant.isReported) {
             add(new vscode.Location(uriOf(invariant.file), positionOf(invariant)), written(invariant.uses), explainedInvariant(invariant, baseName).replace(/^Follows/, 'This follows'), true, vscode.DiagnosticSeverity.Hint);
+        }
+        const claims = new Map(ontologies.flatMap(ontology => ontology.claims.map(claim => [`${claim.file} ${claim.line} ${claim.column}`, { claim, message: mistakeIn(claim, ontology.conflicts, baseName, SECONDS) }] as const)));
+        for (const { claim, message } of claims.values()) if (message) {
+            const { file, saved } = claim, uses = saved ? [{ label: 'It is false in this state.', location: new vscode.Location(uriOf(saved.file), positionOf({})) }] : written(claim.uses);
+            const d = add(new vscode.Location(uriOf(file), positionOf(claim)), uses, message, true);
+            if (claim.kind === 'conjecture') d.code = REFUTED;
         }
         problems.clear();
         for (const [uri, found] of rows) problems.set(vscode.Uri.parse(uri), found);
@@ -390,6 +397,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         return (answers.get(uri.toString())?.ontology.claims ?? []).filter(claim => claim.instead && uriOf(claim.file).toString() === uri.toString() && range.start.line <= claim.line - 1 && claim.line - 1 <= range.end.line).flatMap(claim => {
             const action = new vscode.CodeAction(claim.instead!.title, vscode.CodeActionKind.QuickFix);
             action.edit = insteadOf(uri, claim);
+            action.diagnostics = (problems.get(uri) ?? []).filter(d => d.severity === vscode.DiagnosticSeverity.Warning && d.range.start.isEqual(positionOf(claim)));
             return action.edit ? [action] : [];
         });
     }

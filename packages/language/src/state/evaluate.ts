@@ -73,8 +73,8 @@ export interface StateResult {
     independences?: Independent[];
     /** The violations that the state says it is an example of. They are no errors. */
     expected?: StateDiagnostic[];
-    /** Where each conjecture is stated that is false in the state, whether or not the state expects that. */
-    refuted?: Location[];
+    /** The conjectures that are false in the state. */
+    refuted?: Refuted[];
     /** How many formulas the state expects to hold and conjectures to be refuted, once each of them is. */
     tested?: number;
     /** The axioms that were read because an imported ontology has them. */
@@ -83,6 +83,9 @@ export interface StateResult {
 
 /** An independence claim by its place, and whether its formula is true in a state. */
 export interface Independent { source: string; line: number; column: number; holds: boolean }
+
+/** A conjecture by its place, and what to call it. The state can say that it is meant as a counterexample. */
+export interface Refuted { source: string; line: number; column: number; name: string; isExpected?: true }
 
 /** Asking whether there is a value is a question and not a test. A conjecture should be true, so one that always is needs no other wording. */
 const asking = (notify: Notify): Notify => (severity, at, code, message) => {
@@ -1551,7 +1554,10 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             query, result: render(evaluator.run(schema.ranges.expression(parseQuery(query, index, qualifications)), {}, doubt))
         }));
         const found = finish([...violated, ...failed], answers, () => false);
-        if (refuted.length) found.refuted = refuted.map(({ source, line, column }) => ({ source: nameOf(source), line, column }));
+        if (refuted.length) found.refuted = refuted.map(d => {
+            const { source, line, column } = d, { name } = schema.conjectures.find(({ at }) => at.source === source && at.line === line && at.column === column)!;
+            return { source: nameOf(source), line, column, name, ...violations!.covers(d) && { isExpected: true as const } };
+        });
         if (evaluator.independences.length) found.independences = evaluator.independences.map(one => ({ ...one, source: nameOf(one.source) }));
         const count = formulas.length + violations!.refuted(refuted);
         return { found: count && !failed.length ? { ...found, tested: count } : found };

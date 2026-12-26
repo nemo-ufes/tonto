@@ -301,8 +301,8 @@ state Saturday of library {
 }
 ```
 
-The state is valid, so it is a counterexample. `conjecture-refuted` reports it as a
-warning:
+The state is valid, so it is a counterexample. `tonto evaluate` reports that as a warning, and
+`tonto check` gives the same warning at the state and at the conjecture:
 
 ```text group=library evaluates=saturday.state
 lending.axioms:15:5 warning [conjecture-refuted] oneLoanEach is false for Ana, where loans = {L1, L2}. This state satisfies the axioms, so the conjecture does not follow from them.

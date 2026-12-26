@@ -562,7 +562,7 @@ A \`conjecture\` is written like an invariant and is no axiom. It says what you
 believe follows from the axioms, as in
 \`conjecture onePurchase: all c: Customer | #c.purchases <= 1\`, and it constrains
 nothing. A valid state in which it is false refutes it: \`conjecture-refuted\`,
-a warning, says so at each check. Use one to find out whether an invariant is
+a warning at the state and at the conjecture, says so at each check, until a state that refutes it has \`expect violation of\` it. Use one to find out whether an invariant is
 needed, and not to impose anything. That no state refutes it proves nothing.
 \`tonto prove sales.tonto\`, or \`tonto_prove\`, asks the theorem prover Vampire, if it
 is installed. The answer for each conjecture is \`proved\`, with the axioms that the

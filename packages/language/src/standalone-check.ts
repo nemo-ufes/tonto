@@ -2,9 +2,10 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import { DocumentState, URI, type LangiumDocument } from 'langium';
 import { ontologyNamed, standaloneOntology, target, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 import { publicationWorkspace } from './publication/workspace.js';
-import { resolveAxioms, type AxiomDocument, type Further, type Independent, type StateResult } from './state/evaluate.js';
+import { resolveAxioms, type AxiomDocument, type Further, type Independent, type Refuted, type StateResult } from './state/evaluate.js';
 import type { Unsaved } from './state/imports.js';
 import { linkedVocabulary } from './state/link.js';
+import { enumerate } from './state/notices.js';
 import { tokenize } from './state/parse.js';
 import { statements, type Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
@@ -85,7 +86,8 @@ export const unprovedText = ({ unprovedConjectures, unprovedIndependences }: Unp
  * Check documents of axioms and states by their URIs, as an editor does while
  * they are open. Axioms that are listed together are read together, whichever
  * of them is asked about. Each state is evaluated. What it violates is an
- * error, unless it says that it does.
+ * error, unless it says that it does. A conjecture that some of them refute gets a
+ * warning of its own, since whoever wrote it need not look at the states.
  */
 export async function checkStandaloneDocuments(shared: LangiumSharedServices, sources: readonly string[], selections: AxiomSelections,
     read: (source: string) => string): Promise<{ findings: StandaloneFinding[]; texts: Map<string, string> }> {
@@ -104,7 +106,20 @@ export async function checkStandaloneDocuments(shared: LangiumSharedServices, so
             requests.push({ document: axioms[0], ontology: selection.ontology, axioms });
         }
     }
-    return { findings: (await answer(shared, requests, texts)).findings, texts };
+    const { findings, counterexamples } = await answer(shared, requests, texts), asked = new Set(requests.flatMap(({ document, axioms = [] }) => document.source.endsWith('.state') ? [] : [document, ...axioms]).map(d => d.source));
+    const own = [...counterexamples.values()].filter(({ conjecture, states }) => asked.has(conjecture.source) && !states.some(state => state.isExpected));
+    return { findings: [...findings, ...own.map(({ conjecture: { source, line, column, name }, states }): StandaloneFinding => {
+        const d = { source, line, column, code: 'conjecture-refuted', message: refutation(name, states.map(state => nameOf(state.source))) };
+        return { ...d, severity: 'warning', ...endOf(d, texts.get(source)) };
+    })], texts };
+}
+
+const nameOf = (source: string) => decodeURIComponent(URI.parse(source).path.split('/').at(-1)!);
+
+/** What to say at a conjecture that is false in some states. */
+export function refutation(name: string, states: readonly string[]): string {
+    const all = states.length > 4 ? [...states.slice(0, 3), `${states.length - 3} other states`] : states, [satisfies, one] = all.length > 1 ? ['satisfy', 'one of those states'] : ['satisfies', 'that state'];
+    return `${name} is false in ${enumerate(all)}, which ${satisfies} the axioms, so it does not follow from them. Correct it, or add the axiom that is missing. If ${one} is meant to show this, write "expect violation of" there.`;
 }
 
 export interface StandaloneAnswer {
@@ -116,8 +131,8 @@ export interface StandaloneAnswer {
     tested: number;
     /** What the formula of each independence claim is in the state. */
     independences: readonly Independent[];
-    /** Where each conjecture is stated that is false in the state, whether or not the state expects that. */
-    refuted: readonly Location[];
+    /** The conjectures that are false in the state. */
+    refuted: readonly Refuted[];
     /** The axioms that were read because an imported ontology has them. */
     imported: string[];
     /** Whether the time was up before all of this was known. */
@@ -160,8 +175,7 @@ export async function translateStandalone(shared: LangiumSharedServices, format:
         const text = root.textDocument.getText(), request = { ontology: text, ontologyPath: root.uri.fsPath, axioms };
         const { found, theory } = await resolveAxioms(state ? { ...request, state: state.text, queries } : { ...request, queries }, linkedVocabulary(workspace, root));
         if (!theory) return { findings: found.diagnostics.map(located('error')) };
-        const named = (source: string) => decodeURIComponent(URI.parse(source).path.split('/').at(-1)!);
-        const listed = [ontology, ...axioms.map(a => a.source), ...state ? [state.source] : []].map(named);
+        const listed = [ontology, ...axioms.map(a => a.source), ...state ? [state.source] : []].map(nameOf);
         const { text: translated, warnings, information } = translate(theory, format, file, listed.join(', '));
         return { findings: [...warnings.map(located('warning')), ...information.map(located('information'))], text: translated, ontology: theory.name };
     } catch (error) {
@@ -194,7 +208,10 @@ export async function admitsNothing(shared: LangiumSharedServices, root: Langium
     return !(await evaluateStandaloneState(shared, { source, text: `state Nothing of ${name} {}` }, axioms, [], unsaved)).findings.some(d => d.severity === 'error');
 }
 
-async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>, budget?: EvaluationBudget): Promise<StandaloneAnswer> {
+/** A conjecture with the states in which it is false. */
+interface Refutations { conjecture: Refuted; states: readonly { source: string; isExpected: boolean }[] }
+
+async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>, budget?: EvaluationBudget): Promise<StandaloneAnswer & { counterexamples: Map<string, Refutations> }> {
     const workspace = publicationWorkspace(shared), needed = new Set<LangiumDocument>();
     for (const { document, ontology = standaloneOntology(document.text) } of requests) {
         const unit = ontology === undefined ? undefined : ontologyNamed(workspace, ontology, document.source).unit;
@@ -203,8 +220,8 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
     // What an ontology says of itself decides whether its axioms can be read. In a language server that is known already, and it announces every build.
     const unread = [...needed].filter(d => d.state < DocumentState.Validated);
     if (unread.length) await shared.workspace.DocumentBuilder.build(unread, { validation: true });
-    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [], independences: Independent[] = [], refuted: Location[] = [];
-    const brought = new Set<string>();
+    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [], independences: Independent[] = [], refuted: Refuted[] = [];
+    const brought = new Set<string>(), counterexamples = new Map<string, Refutations>();
     let holding = 0, isIncomplete = false;
     for (const request of requests) {
         const { incomplete, diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0, independences: open = [], refuted: wrong = [], imported = [] } = await validateStandalone(workspace, request, budget);
@@ -212,6 +229,10 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
         answered.push(...answers);
         independences.push(...open);
         refuted.push(...wrong);
+        for (const conjecture of wrong) {
+            const key = JSON.stringify([conjecture.source, conjecture.line, conjecture.column]), { states } = counterexamples.get(key) ?? { states: [] };
+            counterexamples.set(key, { conjecture, states: [...states, { source: request.document.source, isExpected: !!conjecture.isExpected }] });
+        }
         for (const source of imported) brought.add(source);
         violated.push(...expected.map((d): StandaloneFinding => ({ ...d, severity: 'information', ...endOf(d, texts.get(d.source)) })));
         holding += tested;
@@ -219,7 +240,7 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
             for (const d of all) found.set(JSON.stringify([d.source, d.line, d.column, d.code, d.message]), { ...d, severity, ...endOf(d, texts.get(d.source)) });
         }
     }
-    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, independences, refuted, imported: [...brought], ...isIncomplete && { isIncomplete } };
+    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, independences, refuted, counterexamples, imported: [...brought], ...isIncomplete && { isIncomplete } };
 }
 
 function endOf({ line, column }: StateDiagnostic, text = ''): { endLine: number; endColumn: number } {

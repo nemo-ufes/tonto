@@ -192,6 +192,25 @@ describe('the conjectures of an ontology', () => {
         expect(found[0].fixes?.map(f => f.title)).toEqual(['Write "expect violation of Person.oneBikeEach"']);
     });
 
+    test('are reported where they are written, once for all the states that refute them', async () => {
+        const root = canonicalRealPath(mkdtempSync(join(tmpdir(), 'tonto-refuted-'))), write = (name: string, text: string) => writeFileSync(join(root, name), text);
+        const read = async (...names: string[]) => (await new TontoSession({ workspace: [root] }).validateFiles(names.map(name => join(root, name)))).filter(d => d.code === 'conjecture-refuted' && d.file.endsWith('.axioms')).map(d => [d.severity, d.line, d.column, d.message]);
+        const named = (name: string, more = '') => state(two, more).replace('state Monday', `state ${name}`);
+        const end = 'so it does not follow from them. Correct it, or add the axiom that is missing. If';
+        for (const name of ['fleet.tonto', 'rules.axioms'] as const) write(name, files[name]);
+        write('Monday.state', named('Monday'));
+        expect(await read('.')).toEqual([['warning', 5, 5, `oneBikeEach is false in Monday.state, which satisfies the axioms, ${end} that state is meant to show this, write "expect violation of" there.`]]);
+        // Whoever asks about the state is told there.
+        expect(await read('Monday.state')).toEqual([]);
+        for (const name of ['Tuesday', 'Wednesday']) write(`${name}.state`, named(name));
+        expect((await read('.')).map(([, , , message]) => message)).toEqual([`oneBikeEach is false in Monday.state, Tuesday.state and Wednesday.state, which satisfy the axioms, ${end} one of those states is meant to show this, write "expect violation of" there.`]);
+        for (const name of ['Thursday', 'Friday']) write(`${name}.state`, named(name));
+        expect((await read('.'))[0][3]).toMatch(/^oneBikeEach is false in Friday.state, Monday.state, Thursday.state and 2 other states, which/);
+        // One that is meant as the counterexample is enough to know that its author knows.
+        write('Tuesday.state', named('Tuesday', 'expect violation of oneBikeEach'));
+        expect(await read('.')).toEqual([]);
+    });
+
     test('are found, shown, completed and renamed with their uses', async () => {
         const services = createTontoServices(NodeFileSystem), { shared, Tonto } = services, { workspace } = shared;
         publicationWorkspace(shared).configure([folder]);

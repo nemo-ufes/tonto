@@ -1,6 +1,7 @@
-import type { AxiomConflict, Declared, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant, ShownExample } from './proofs.js';
+import type { AxiomConflict, Declared, NeededInvariant, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant, ShownExample } from './proofs.js';
 import type { Doubt } from './prove.js';
 import type { SavedAs } from './saved-states.js';
+import { refutation } from './standalone-check.js';
 import { enumerate } from './state/notices.js';
 
 /** Why nothing is known of a claim, or with `isSide` of whether its formula can be true, or false. */
@@ -107,6 +108,17 @@ const replaced = ({ instead }: ProvedClaim): string => instead ? `If the axioms 
 /** What to call the verdict on a claim. An independence claim is refuted by a proof, and a conjecture by a state. */
 export const verdictOf = ({ kind, verdict }: Pick<ProvedClaim, 'kind' | 'verdict'>): string => kind === 'independence' && verdict === 'refuted' ? 'not independent' : verdict;
 
+/**
+ * What is wrong with a claim, to be reported where it is written: a conjecture that a state refutes,
+ * unless that state is meant to, and an independence claim whose formula the axioms settle.
+ */
+export function mistakeIn(claim: ProvedClaim, conflicts: readonly AxiomConflict[], display: (file: string) => string, seconds: number): string | undefined {
+    const { kind, name, verdict, saved, instead } = claim;
+    if (verdict !== 'refuted' || saved?.isExpected) return undefined;
+    if (kind === 'independence') return `${name} is not independent. ${explained(claim, conflicts, display, seconds)}${instead ? ' If the axioms are right, write it as a conjecture.' : ''}`;
+    return saved ? refutation(name, [display(saved.file)]) : `The axioms admit a state in which ${name} is false, so it does not follow from them. Correct it, or add the axiom that is missing.`;
+}
+
 /** Why an invariant says nothing new. */
 export function explainedInvariant({ uses, isIdle, file }: RedundantInvariant, display: (file: string) => string): string {
     const said = enumerate(uses.map(use => step(use, display, file)));
@@ -119,6 +131,14 @@ export function spared(redundant: readonly RedundantInvariant[]): string {
     if (redundant.length < 2) return '';
     const staying = redundant.filter(one => one.stays).map(one => one.name);
     return staying.length ? `If the other redundant ones go, ${someOf(staying, 'and')} ${staying.length > 1 ? 'have' : 'has'} to stay.` : `${redundant.length > 2 ? `All ${redundant.length}` : 'Both'} redundant invariants can go together.`;
+}
+
+/** Which invariants a saved state shows to be no consequence of the others. */
+function shownNeeded(needed: readonly NeededInvariant[], display: (file: string) => string): string {
+    if (!needed.length) return '';
+    const [first] = needed, isOne = needed.length === 1;
+    return isOne ? `${first.name} does not follow from the others, since ${display(first.state)} breaks nothing else.`
+        : `${someOf(needed.map(one => `${one.name} (${display(one.state)})`), 'and')} do not follow from the others, since the state beside each breaks nothing else.`;
 }
 
 /** How many claims have each verdict, and how many hold only because nothing satisfies their condition. */
@@ -148,7 +168,7 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
         return state === undefined || saved ? entry(one, verdict, reason) : entry(one, verdict, reason.replace(/\.$/, ':'), indent(state, '    '));
     };
     const about = (found: ProvedOntology) => {
-        const { ontology, consistency, conflicts, claims, undecided, redundant, undecidedInvariants = [], states } = found;
+        const { ontology, consistency, conflicts, claims, undecided, redundant, undecidedInvariants = [], needed = [], states } = found;
         if (consistency === 'contradictory' || consistency === 'disputed') return contradictory(found, display);
         const empty = conflicts.filter(c => c.impossible.length), none = impossibleIn(empty);
         const heading = consistency === 'undecided' ? `Whether the axioms of ${ontology} are consistent is undecided. If they are not, a proof from them means nothing.`
@@ -161,6 +181,7 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
             ...empty.map(one => entry(one.impossible[0], 'impossible', explainedConflict(one, display, one.impossible[0].file))),
             ...claims.map(one => claim(one, conflicts)),
             ...(redundant ?? []).map(one => entry(one, 'redundant', explainedInvariant(one, display))),
+            shownNeeded(needed, display),
             // Of what is said of something impossible nothing is reported, although it follows.
             redundant && !redundant.length && !undecidedInvariants.length && !empty.length ? 'No invariant follows from the others.' : '',
             spared(redundant ?? []),

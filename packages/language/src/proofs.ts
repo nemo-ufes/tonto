@@ -94,6 +94,9 @@ export interface RedundantInvariant extends Place {
     isReported?: true;
 }
 
+/** An invariant without which a state would be possible that somebody saved. */
+export interface NeededInvariant extends Place { name: string; state: string }
+
 /** What a search for an example comes to: a state, what excludes one, or why it is undecided. */
 export interface ShownExample {
     verdict: Found['verdict'];
@@ -151,6 +154,8 @@ export interface ProvedOntology {
     redundant?: RedundantInvariant[];
     /** Those of which that is not known. */
     undecidedInvariants?: string[];
+    /** Those that do not follow, because a saved state breaks that one and nothing else. */
+    needed?: NeededInvariant[];
     /** The axioms with their examples, if they were asked about. */
     examples?: AxiomExamples[];
     /** For each formula that was given, a state in which it is true. */
@@ -241,7 +246,7 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         ...isSituation && { situations: situationsOf(theory) }
     };
     // An example is looked for whatever somebody saved, so all that a state could tell then is that there can be one.
-    const evidence = hasStates && (questions.length || isEverything || !isConsistent) ? await evidenceOf(possibilities.claims, { exclusive, signal: options.signal, ...options.isRecall && { milliseconds: GLANCE } }) : undefined;
+    const evidence = hasStates && (questions.length || isEverything || invariants || !isConsistent) ? await evidenceOf(possibilities.claims, { exclusive, signal: options.signal, ...options.isRecall && { milliseconds: GLANCE } }) : undefined;
     const found = await prove(plan, { ...options, isConsistent, evidence, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)), reexamine: (plain, claim) => exclusive(() => examination.again(plain, claim)), compare: examination.comparing(exclusive, options.signal) });
     const instead = new Map<Claim, Settled>();
     // One that says nothing because something is impossible would say nothing as a conjecture either.
@@ -267,7 +272,11 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         ...found.invariants && {
             redundant: found.invariants.redundant.map(({ claim, uses, ...how }) => ({ name: claim.name, ...placeOf(claim.at), uses: steps(uses), ...how,
                 ...theory.redundant?.some(at => at.source === claim.at.source && at.line === claim.at.line && at.column === claim.at.column) && { isReported: true as const } })),
-            undecidedInvariants: found.invariants.undecided.map(claim => claim.name)
+            undecidedInvariants: found.invariants.undecided.map(claim => claim.name),
+            needed: (plan.invariants ?? []).flatMap(({ claim }) => {
+                const state = found.invariants!.undecided.includes(claim) ? undefined : evidence?.breaking(claim);
+                return state === undefined ? [] : [{ name: claim.name, ...placeOf(claim.at), state }];
+            })
         },
         ...examples && { examples: found.examples.map(({ statement: { name, kind, at, owner }, satisfied, broken, change, missing }) => ({
             name, kind, ...placeOf(at), text: examination.textOf(at), ...owner !== undefined && { owner }, satisfied: shown(satisfied), ...broken && { broken: shown(broken) }, ...change !== undefined && { change }, ...missing && { missing: declared(missing), conflict: conflictOf(missing) }

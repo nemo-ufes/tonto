@@ -322,7 +322,8 @@ and about types, relations and attributes that are impossible. **Tonto: Prove Co
 from the ontology too. The question is about the texts as they are on the
 screen, saved or not. The verdict then takes the place of **Prove**, and a click on it
 shows the statements that the proof uses, or opens the counterexample as a new
-state, or tells why there is neither. After an edit, whatever is [still known](#53-what-stays-known-after-a-change)
+state, or tells why there is neither. A refuted conjecture also gets the warning `conjecture-refuted`,
+unless a saved state [says that it is meant to refute it](relational-extension.md#2102-conjectures). After an edit, whatever is [still known](#53-what-stays-known-after-a-change)
 stays, and Vampire is asked only about the rest. If axioms exclude something, **Why there can
 be no …** beside the verdict lists them, and each has a warning in **Problems** that links to the
 others. **Prove all** also finds the [invariants that say nothing new](#52-invariants-that-say-nothing-new). The output channel **tonto Proofs** has the whole answer, with the version of
@@ -512,8 +513,8 @@ longer gives the impression that it constrains something.
 **In the editor**, **Prove all** looks for them too. Those that
 [follow for one individual without calculating](relational-extension.md#102-invariants-that-say-nothing-new) get their
 hint, `invariant-redundant`, as you type, without Vampire. **Follows from other axioms: show why** above such an
-invariant lists what it follows from. In **Problems** it is no warning but a hint, which the
-editor underlines with a few dots. Its quick fixes are **Turn into a conjecture, which is tested and constrains
+invariant lists what it follows from. This is a hint too, and no warning. The editor marks it with a few dots under
+its first letters, and does not list it in **Problems**. Its quick fixes are **Turn into a conjecture, which is tested and constrains
 nothing** and **Remove the invariant**, for this one or for all that can go together. Neither is offered where it would cause
 an error, as in a state with `expect violation of` an invariant that would be gone.
 
@@ -521,11 +522,12 @@ an error, as in a state with `expect violation of` an invariant that would be go
 [conflict](#51-which-axioms-are-in-conflict), which is what has to be corrected. An invariant such as
 `Style.instances = {Firm, Agency}` is not listed either, since the gUFO export and the plain OWL export read from it that nothing
 else is a `Style`. All invariants together have the time of one conjecture. If the axioms calculate, that may not be enough, and
-the answer says `Whether … follows from the others is undecided.` Such an invariant may or may not be needed.
+the answer says `Whether … follows from the others is undecided.` Such an invariant may or may not be needed. A saved
+state that breaks it and nothing else [shows that it is](#55-what-saved-states-settle).
 
 With `--json`, each ontology has `redundant`, with `uses` for each, `isIdle` if it says nothing, `stays` if it has to stay
 and `isReported` if `tonto check` says so too,
-and `undecidedInvariants`.
+`undecidedInvariants`, and `needed`, with the `state` that shows it for each.
 
 ### 5.3 What stays known after a change
 
@@ -627,7 +629,8 @@ Save the two states beside the axioms. Since each says what it `expect`s, every 
 both are still possible, without a prover, and `tonto prove` [need not look for them again](#55-what-saved-states-settle).
 
 **In the editor**, **Check independence** stands above such a claim, and then its verdict. **Show where it is true**
-and **Show where it is false** open the states. Beside **Not independent**, **Turn into a conjecture**, or **Turn into a
+and **Show where it is false** open the states. A claim that is not independent gets a warning, which links to
+the axioms that settle it. Beside **Not independent**, **Turn into a conjecture**, or **Turn into a
 conjecture that says the opposite**, replaces the claim, and there is a quick fix that does the same. The conjecture is mostly known to be proved
 at once. After a change, each state stays as long as an evaluation
 confirms it. If one is lost, **Was independent: ask again** takes the place of the verdict.
@@ -643,6 +646,16 @@ the ontology, and asks Vampire only what is still open. A state that satisfies t
 | A type has an instance, or a relation or an attribute has a value | That is possible, and so is everything above it. |
 | A conjecture is false, or the formula of `--query` | It is refuted. |
 | The formula of an independence claim is true, or it is false | There is a state for that side. |
+
+A state that breaks one invariant, has `expect violation of` it, and is otherwise as it should be settles one thing too: that this
+invariant does not follow from the others. If it did, no state could break it alone. With `--invariants`, the answer
+says so, and Vampire is not asked:
+
+```text
+few does not follow from the others, since Three.state breaks nothing else.
+```
+
+[`tonto examples --write`](#6-showing-an-axiom-by-examples) saves such a state for each invariant.
 
 The answer names the file. In the [example of groups](examples/structures/README.md), one state has a group in which
 the order of the operands makes no difference, and another has one in which it does:
@@ -660,7 +673,8 @@ No state proves a conjecture, since the next one could refute it. If no saved st
 **Which states count.** Those in the workspace whose header names the ontology. Nobody has to trust them: each run evaluates them with
 the axioms as they are now, as `tonto check` does, and one with an error shows nothing. So these do not count:
 
-- a state that breaks an axiom, a multiplicity or another rule, also if it says `expect violation of` it,
+- a state that breaks an axiom, a multiplicity or another rule, also if it says `expect violation of` it. The exception is the one
+  invariant above,
 - a state in which something that it `expect`s is not so,
 - a state that was valid until an axiom changed.
 
@@ -676,13 +690,14 @@ remembered to have proved a conjecture that a saved state refutes, the answer is
 derives a contradiction from axioms that a state satisfies, nothing else is concluded. Please report either.
 
 **In the editor**, **Refuted by Parallel.state: show it** stands above a conjecture as soon as a saved state refutes it. This takes no
-prover. A state counts as it was saved last, and not as it is being edited. While you write, a state whose evaluation takes more than a fifth of a second
+prover. The conjecture gets the warning `conjecture-refuted`, which links to the state, unless that state has `expect violation of` it.
+A state counts as it was saved last, and not as it is being edited. While you write, a state whose evaluation takes more than a fifth of a second
 waits until you ask.
 
 `tonto examples` still looks for states of its own, since an example should be small and differ from the next one in one thing only.
 
 With `--json`, `states` lists the files that were `used`, and those that were `unused` because of an error. `saved` beside a verdict or a side has the `file`,
-and `isUntested` if that state expects nothing.
+`isUntested` if that state expects nothing, and `isExpected` if it says that it is meant to refute the conjecture.
 
 ## 6. Showing an axiom by examples
 

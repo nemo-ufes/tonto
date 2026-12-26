@@ -1407,13 +1407,13 @@ generalization set. It is not part of the ontology in the gUFO export. See
 and [VER-13](design-decisions/verification.md#ver-13-conjectures-are-written-beside-the-axioms).
 
 **What refutes it.** A state that satisfies every axiom and makes the formula
-false is a counterexample, reported as `conjecture-refuted`. The state remains
-valid. In the example, one person with two loans refutes
+false is a counterexample, reported as `conjecture-refuted`, at the state and once at the
+conjecture. The state remains valid. In the example, one person with two loans refutes
 `oneBikeEach`. If such a person is possible, the conjecture was wrong. If not, an
 axiom is missing, and replacing `conjecture` by `invariant` supplies it. A
 state that violates an axiom refutes nothing. A state can also
 [say that it is a counterexample](instances-extension.md#51-what-a-state-expects),
-as in `expect violation of oneBikeEach`.
+as in `expect violation of oneBikeEach`. Then nothing is reported at that state, nor at the conjecture.
 
 **What proves it.** No number of states does. `noBikeTwice` holds in all of
 them because each bicycle has at most one loan, and a theorem
@@ -4341,7 +4341,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `unique-violated` | error | Concrete: two instances share a value of an attribute that is declared `unique` (§2.10.1) | The attribute, the instances and the value. |
 | `invariant-redundant` | hint | An invariant follows from the declarations and the other axioms, or is true whatever a state says, or nothing can satisfy its condition (§10.2) | The declarations and axioms that it follows from. Offer to turn the invariant into a conjecture and to remove it, both `batchSafe: false`. |
 | `type-always-empty` | warning | The axioms exclude every instance of a type (§10.1) | The type, the axioms and declarations that exclude its instances, and the types that then have none either. Offer no edit. |
-| `conjecture-refuted` | warning | Concrete: a state or a history without any violation makes a conjecture false (§2.10.2) | The instances for which it is false. Offer to expect it in the state, `batchSafe: false`. |
+| `conjecture-refuted` | warning | Concrete: a state or a history without any violation makes a conjecture false (§2.10.2) | At the state, the instances for which it is false. Offer to expect it in the state, `batchSafe: false`. At the conjecture, the states that refute it, unless one of them expects this. |
 | `modal-analysis-unavailable` | information | A `mixin` with an `iff` clause whose form cannot establish semi-rigidity (§8.7) | Keep separate from ordinary type or relation errors. |
 
 When no interval can be inferred, defer the check to the population (§8.4.1).

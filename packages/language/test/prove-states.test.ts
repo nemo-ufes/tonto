@@ -8,7 +8,7 @@ import { TontoSession, type ProveRequest } from '../src/api.js';
 import { run } from '../src/cli/index.js';
 import { standaloneProof } from '../src/lsp/standalone-proof.js';
 import { ProofMemory } from '../src/proof-memory.js';
-import { explained } from '../src/proof-report.js';
+import { explained, mistakeIn } from '../src/proof-report.js';
 import { premisesOf, type ProvedOntology } from '../src/proofs.js';
 import { createTontoServices } from '../src/tonto-module.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
@@ -119,6 +119,18 @@ rules.axioms:7:1  independent  twice
         expect(await one(state('Young', ana), model['rules.axioms'].replace('some Person.instances', '#Person.instances > 1'))).toEqual(['old undecided', 'undecided', 'Young.state']);
     });
 
+    test('is preferred if it says that it is meant to refute the conjecture, of which nothing is reported then', async () => {
+        pretend();
+        const older = 'individual Longest: Person { age = 29 }', mistakes = async (files: Record<string, string>) => {
+            const { claims, conflicts } = await proved(files);
+            return claims.map(claim => [basename(claim.saved?.file ?? '', '.state'), mistakeIn(claim, conflicts, file => basename(file), 1)?.split('. ')[0]]).slice(0, 2);
+        };
+        expect(await mistakes(state('Young', ana))).toEqual([['Young', 'old is false in Young.state, which satisfies the axioms, so it does not follow from them'], ['', undefined]]);
+        expect(await mistakes({ ...state('Young', ana), ...state('Meant', older, 'expect violation of old') })).toEqual([['Meant', undefined], ['', undefined]]);
+        // It is meant for the other one.
+        expect(await mistakes({ ...state('Meant', older, 'individual Ana: Person { age = 40 }', 'expect violation of "#Person.instances < 2"') })).toEqual([['Meant', expect.stringMatching(/^old is false/)], ['', undefined]].map((one, i) => i ? ['Meant', undefined] : one));
+    });
+
     test('is of the ontology that its header names', async () => {
         pretend();
         const other = { 'zoo.tonto': 'ontology zoo\nkind Person { age: number }\n', 'Young.state': `state Young of zoo {\n${ana}\n}\n` }, root = folder({ ...model, ...other });
@@ -142,6 +154,37 @@ rules.axioms:7:1  independent  twice
         const old = state('Old', 'individual Fay: Person { age = 80 }', loan('fourth', 'Fay')), shows = async (...saved: Record<string, string>[]) => told(await proved(Object.assign({}, ...saved), { conjectures: ['free', 'old'] }));
         expect(await shows(state('Young', ana), old, busy())).toEqual(['old refuted Young', 'free independent Old Busy']);
         expect(await shows(state('Young', ana), state('Long', ana, '// The same with more words than the other one has'))).toEqual(['old refuted Young', 'free undecided Young']);
+    });
+
+    test('that breaks one invariant and nothing else shows that it does not follow from the others', async () => {
+        const { asked } = pretend(), minor = ['individual Eda: Person { age = 12 }', loan('third', 'Eda')], nobody = state('Nobody', 'expect violation of used');
+        const shown = async (...saved: Record<string, string>[]) => { const found = await proved(Object.assign({ ...busy() }, ...saved), { conjectures: ['old'], invariants: true }); return [...found.needed!.map(one => `${one.name} ${basename(one.state, '.state')} ${one.line}`), ...found.undecidedInvariants!.map(name => `${name}?`)]; };
+        expect(await shown(nobody, state('Minor', ...minor, 'expect violation of adult'))).toEqual(['adult Minor 3', 'used Nobody 4']);
+        // Vampire is asked of the conjecture alone.
+        expect(asked()).toEqual(['old']);
+        expect(await shown(nobody)).toEqual(['used Nobody 4', 'adult?']);
+        expect(await shown()).toEqual(['adult?', 'used?']);
+        // Its author does not expect it, and could have meant other facts.
+        expect(await shown(state('Minor', ...minor))).toEqual(['adult?', 'used?']);
+        // Without the one that is asked about, something else is still wrong there.
+        expect(await shown(state('Minor', ...minor, 'individual Gus: Person', 'expect violation of adult', 'expect violation of Person.age [1]'))).toEqual(['adult?', 'used?']);
+        expect(await shown(state('Minor', ...minor, 'expect violation of adult', 'expect: #Person.instances = 2'))).toEqual(['adult?', 'used?']);
+        const both = `${model['rules.axioms']}invariant older: all b: Borrower | b.age >= 16\n`;
+        expect(await shown({ 'rules.axioms': both }, state('Minor', ...minor, 'expect violation of adult', 'expect violation of older'))).toEqual(['adult?', 'used?', 'older?']);
+        expect(await shown({ 'rules.axioms': both }, state('Minor', ...minor.map(line => line.replace('12', '17')), 'expect violation of adult'))).toEqual(['adult Minor 3', 'used?', 'older?']);
+        const root = folder({ ...model, ...busy(), ...nobody, ...state('Minor', ...minor, 'expect violation of adult') }), out = async () => (await tonto('prove', root, '--conjecture=old', '--invariants', '--time=1')).replaceAll(/[^\s(]*\/(?=\w+\.\w+)/g, '');
+        expect(await out()).toContain('\nadult (Minor.state) and used (Nobody.state) do not follow from the others, since the state beside each breaks nothing else.\nNo invariant follows from the others.\n');
+        rmSync(join(root, 'Nobody.state'));
+        expect(await out()).toContain('\nadult does not follow from the others, since Minor.state breaks nothing else.\nWhether used follows from the others is undecided.\n');
+    });
+
+    test('and a proof that disagree on an invariant leave it undecided', async () => {
+        pretend(`--mode*"conjecture, used"*) ${proof('adult', 'goal')}`);
+        const root = folder({ ...model, ...state('Young', ana) }), session = new TontoSession({ workspace: root });
+        const ask = async () => { const { ontologies: [found] } = await session.prove([root], { seconds: 1, conjectures: [], invariants: true }); return [found.redundant!.map(one => one.name), found.needed!.map(one => one.name), found.undecidedInvariants]; };
+        expect(await ask()).toEqual([['used'], [], ['adult']]);
+        writeFileSync(join(root, 'Nobody.state'), state('Nobody', 'expect violation of used')['Nobody.state']);
+        expect(await ask()).toEqual([[], [], ['adult', 'used']]);
     });
 
     test('that a proof contradicts is reported with the proof', async () => {
@@ -200,5 +243,12 @@ describe.skipIf(process.platform === 'win32')('an editor', () => {
         expect((await shown())![0]).toBe('old open');
         rmSync(join(root, 'Young.state'));
         expect(await shown()).toBeUndefined();
+    });
+
+    test('knows without a prover that no invariant is left to ask about', async () => {
+        vi.stubEnv('VAMPIRE', '/nowhere/vampire');
+        const axioms = 'axioms rules of fleet\ndefinition: Borrower iff some loans\ninvariant used: some Person.instances\n', all = 'individual Cem: Person { age = 40 }\n' + loan('first', 'Cem', 'price = 3');
+        const { look } = await editor({ 'rules.axioms': axioms, ...state('Nobody', 'expect violation of used'), ...state('All', all) }), { found } = await look(axioms);
+        expect([found?.open, found?.needed?.map(one => one.name)]).toEqual([{ claims: [], isRest: false }, ['used']]);
     });
 });

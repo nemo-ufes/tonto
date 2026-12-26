@@ -349,19 +349,22 @@ nobody does. What should a tool say, and of which states?
 **Decision.** Report `conjecture-refuted`, a warning, if the state has no violation.
 The state remains valid. A state that violates an axiom is no counterexample.
 A check evaluates every state for this, including those that
-expect nothing. `expect violation of oneBikeEach` records the
-state as a counterexample, and the warning is then left out. The conjectures of an
-imported ontology are not read.
+expect nothing. Give the warning at the state, and once at the conjecture, where it names
+the states. An editor also gives it at a conjecture that a prover refuted.
+
+`expect violation of oneBikeEach` records the state as a counterexample. The warning at
+that state is then left out, and so is the one at the conjecture, whatever other states
+say. The conjectures of an imported ontology are not read.
 
 **Reason.** A counterexample settles the question that the author asked, so it
-should be hard to miss. It is no error, since the ontology and the state are
+should be hard to miss. Whoever wrote the conjecture may never open the states. It is no error, since the ontology and the state are
 both as they should be. The two readings of `expect violation of` agree on what the
 author looks for: a state in which the formula is false. A second phrase
 for conjectures would have to change with each change from `conjecture` to
 `invariant`.
 
-**Consequence.** A conjecture that stays after its refutation keeps its warning
-at each state that refutes it, unless the state expects it. To test the
+**Consequence.** A conjecture that stays after its refutation keeps its warnings, until
+one of the states that refute it says that it is meant to. The other states keep theirs. To test the
 conjectures of an imported ontology, write states of that ontology.
 
 [What a state expects](../instances-extension.md#51-what-a-state-expects) · [Evaluation order](../relational-extension.md#95-evaluation-order)
@@ -479,7 +482,8 @@ superfluous. A check finds what follows for one individual without calculating, 
 several are redundant, say which can go together.
 
 Do not list an invariant that follows only because one of its types can have no instance. Where the
-search ends without an answer, say that it is undecided, and never that the invariant is needed.
+search ends without an answer, say that it is undecided, and never that the invariant is needed. A state that breaks
+the invariant and nothing else shows that it is, whether a prover found that state or [somebody saved it](#ver-20-a-saved-state-is-evidence-for-the-prover).
 
 **Reason.** Stating a consequence can be deliberate, so a warning would be wrong as often as right. A
 conjecture says the same without the claim to constrain, and a check of it fails if a
@@ -512,7 +516,8 @@ one in which it is false. It is no axiom. Report it as
   if it is always false,
 - `undecided`, with the state that was found, if there is one, in every other case.
 
-Do not report such a claim for a single state. Refuse `expect violation of severalBikes`, which would say
+Do not report such a claim for a single state. Once a prover has found it not independent, an editor gives it a
+warning that links to what settles it, until an edit makes that uncertain. Refuse `expect violation of severalBikes`, which would say
 that one state refutes it.
 
 Deny the whole formula, and not what it says of each instance. A state in which nothing satisfies the
@@ -532,6 +537,9 @@ about the formula, so the contradiction is what to report.
 There is no form that takes an existing invariant and leaves it out of the axioms, to ask whether it is
 independent of the others. [VER-18](#ver-18-a-redundant-invariant-is-pointed-out-not-reported-as-wrong) answers that.
 
+The claim says what the axioms should leave open, and they do not. One of them is therefore wrong, unlike a
+[redundant invariant](#ver-18-a-redundant-invariant-is-pointed-out-not-reported-as-wrong), which may be meant.
+
 **Consequence.** An axiom that settles something left open is noticed the next time a prover is asked, and not
 by a check. The two states can be saved beside the axioms. Every later check then tests that both are still possible.
 
@@ -547,10 +555,11 @@ not. May the answer use it, and what if the state is wrong?
 
 **Decision.** Evaluate the saved states of the ontology before a prover is asked. One that satisfies the axioms as they are now settles
 what it shows: that the axioms are consistent, that a type, a relation or an attribute is possible, that a conjecture is
-false, and a side of an independence claim. Name the file. Ask the prover only the rest.
+false, and a side of an independence claim. One that breaks a single invariant, expects that, and satisfies everything else
+settles that this invariant does not follow from the others. Name the file. Ask the prover only the rest.
 
-Give a saved state no more trust than a situation that the prover found. One that has any error is no evidence, even if it
-says which axiom it breaks. Name those that should satisfy the axioms and do not.
+Give a saved state no more trust than a situation that the prover found. One that has any error is no evidence, and
+one that breaks an axiom is none of anything else, even if it says which. Name those that should satisfy the axioms and do not.
 
 If a proof and a state disagree, report both and take no side.
 

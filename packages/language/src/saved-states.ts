@@ -19,6 +19,8 @@ export interface SavedAs {
     file: string;
     /** Whether it says nothing of what to expect, so that only its author can tell if it is what was meant. */
     isUntested?: true;
+    /** Whether it says that it is meant to refute the conjecture. */
+    isExpected?: true;
 }
 
 /** A saved state that shows what was asked about. */
@@ -31,11 +33,13 @@ export interface Witness {
 
 /** What one state shows. */
 interface Shown {
-    /** Without this it is no evidence. One that says which axiom it breaks is meant to, and of any other its author should know. */
+    /** One that says which axiom it breaks is meant to, and of any other its author should know. */
     readonly satisfies: 'all' | 'as expected' | 'not all';
+    /** The place of the only axiom that it breaks, if it is meant to break that one. */
+    readonly breaks?: string;
     readonly isUntested: boolean;
-    /** Where the conjectures are stated that are false in it. */
-    readonly refuted: ReadonlySet<string>;
+    /** The conjectures that are false in it, by their places, and whether it expects that. */
+    readonly refuted: ReadonlyMap<string, boolean>;
     /** What the formula of each independence claim is in it, by the place of the claim. */
     readonly open: ReadonlyMap<string, boolean>;
     /** What each formula that was asked about is in it. */
@@ -50,20 +54,29 @@ const keyOf = ({ source, line, column }: Location) => `${source} ${line} ${colum
  * That none shows something is no answer, since the next one could.
  */
 export class Evidence {
-    /** The shortest first, since that is the easiest to read. */
+    /** Those that satisfy the axioms. The shortest first, since that is the easiest to read. */
     private readonly states: readonly (AxiomDocument & Shown)[];
+    /** Those that satisfy all of them but one, by the place of that one. */
+    private readonly broken: ReadonlyMap<string, string>;
     /** The files of those that satisfy the axioms, and of those that should and do not. */
     readonly used: readonly string[];
     readonly unused: readonly string[];
 
     constructor(all: readonly (AxiomDocument & Shown)[], private readonly fileOf: (source: string) => string) {
         const files = (which: Shown['satisfies']) => all.filter(one => one.satisfies === which).map(one => pathOf(one.source));
-        this.states = all.filter(one => one.satisfies === 'all').sort((a, b) => a.text.length - b.text.length);
+        const sorted = [...all].sort((a, b) => a.text.length - b.text.length);
+        this.states = sorted.filter(one => one.satisfies === 'all');
+        this.broken = new Map(sorted.reverse().flatMap(({ breaks, source }) => breaks === undefined ? [] : [[breaks, pathOf(source)]]));
         [this.used, this.unused] = [files('all'), files('not all')];
     }
 
     /** Whether some state satisfies the axioms, which then do not contradict each other. */
     get isConsistent(): boolean { return this.states.length > 0; }
+
+    /** A state that breaks an invariant and nothing else. If the invariant followed from the rest, there could be none. */
+    breaking({ at }: Pick<Claim, 'at'>): string | undefined { return this.broken.get(this.placeOf(at)); }
+
+    private placeOf(at: Location): string { return keyOf({ ...at, source: this.fileOf(at.source) }); }
 
     /** Whether some state has an instance of a type, or a value of a relation or an attribute. */
     has({ formula }: Possibility): boolean { return this.states.some(({ answers }) => answers.get(formula) === 'true'); }
@@ -72,11 +85,13 @@ export class Evidence {
     of({ at, name, isQuery, possible, example }: Claim): Witness | undefined {
         // An example of an axiom should be as small as possible, and differ from another one in one thing only.
         if (possible || example && !example.side) return undefined;
-        const side = example?.side, place = keyOf({ ...at, source: this.fileOf(at.source) });
+        const side = example?.side, place = this.placeOf(at);
         const shows = ({ open, answers, refuted }: Shown) => side ? open.get(place) === side.isTrue && (!isQuery || answers.get(name) === 'true') : isQuery ? answers.get(name) === 'false' : refuted.has(place);
         const isVacuous = ({ answers }: Shown) => !!side?.premises.some(premise => answers.get(premise) === 'false');
-        const all = this.states.filter(shows), found = all.find(one => !isVacuous(one)) ?? all.at(0);
-        return found && { saved: { file: pathOf(found.source), ...found.isUntested && { isUntested: true } }, text: found.text, ...isVacuous(found) && { isVacuous: true } };
+        // The one that is meant as a counterexample says best what its author had in mind.
+        const isExpected = ({ refuted }: Shown) => !side && !isQuery && !!refuted.get(place);
+        const all = this.states.filter(shows), found = all.find(isExpected) ?? all.find(one => !isVacuous(one)) ?? all.at(0);
+        return found && { saved: { file: pathOf(found.source), ...found.isUntested && { isUntested: true }, ...isExpected(found) && { isExpected: true } }, text: found.text, ...isVacuous(found) && { isVacuous: true } };
     }
 }
 
@@ -141,10 +156,12 @@ async function shownBy(shared: LangiumSharedServices, { axioms, unsaved }: Sourc
         for (const one of others) keep([one], await evaluate([one]));
     }
     if (found.isIncomplete) return undefined;
-    const { expected, independences, refuted, tested } = found;
+    const { expected, independences, refuted, tested } = found, places = new Set(expected.map(keyOf)), isMeant = !errors(found).length && expected.length > 0;
     // What it says of a conjecture is no such expectation, since that is no axiom.
     return {
-        satisfies: errors(found).length ? 'not all' : expected.length ? 'as expected' : 'all', isUntested: !tested, answers,
-        refuted: new Set(refuted.map(keyOf)), open: new Map(independences.map(one => [keyOf(one), one.holds]))
+        satisfies: errors(found).length ? 'not all' : isMeant ? 'as expected' : 'all',
+        // Whatever else is wrong, as a multiplicity, is no axiom that could follow from the others.
+        ...isMeant && places.size === 1 && expected.every(d => d.code === 'invariant-violated') && { breaks: [...places][0] }, isUntested: !tested, answers,
+        refuted: new Map(refuted.map(one => [keyOf(one), !!one.isExpected])), open: new Map(independences.map(one => [keyOf(one), one.holds]))
     };
 }

@@ -575,9 +575,12 @@ class Prover {
             if (parts.includes('model')) needed.add(one);
             else if (parts.every(uses => Array.isArray(uses))) proofs.set(one, parts.flat() as Cause[]);
         };
+        // A state that breaks nothing else shows what a prover would have to find. One that contradicts a proof settles nothing.
+        const { evidence } = this.options, broken = all.filter(one => evidence?.breaking(one.claim)), asked = all.filter(one => !broken.includes(one));
+        for (const one of broken) if (!await this.isKnown(one)) needed.add(one);
         const isOpen = (one: Invariant) => !proofs.has(one) && !needed.has(one);
-        await Promise.all(all.map(one => decide(one, Math.min(this.seconds, 2))));
-        const found = await Promise.all(all.map(async (one): Promise<Implied[]> => {
+        await Promise.all(asked.map(one => decide(one, Math.min(this.seconds, 2))));
+        const found = await Promise.all(asked.map(async (one): Promise<Implied[]> => {
             if (isOpen(one) && !this.isRecall) await decide(one, this.seconds);
             const proof = proofs.get(one);
             if (!proof) return [];
@@ -586,6 +589,12 @@ class Prover {
             return [{ one, uses: distinct((await Promise.all(one.parts.map(part => this.written(part.problem).then(problem => this.needed(problem, proof, last))))).flat()) }];
         }));
         return { implied: found.flat(), undecided: all.filter(isOpen).map(one => one.claim).filter(claim => !this.unasked.has(claim)) };
+    }
+
+    /** Whether there is a proof of all that an invariant says, which is remembered. */
+    private async isKnown({ parts }: Invariant): Promise<boolean> {
+        const { memory } = this;
+        return !!memory && !memory.isEmpty && (await Promise.all(parts.map(part => this.written(part.problem)))).every(problem => memory.proofOf(memory.read(problem)));
     }
 
     /** What a condition that nothing satisfies is excluded by, if that is so of each thing that an invariant says. */

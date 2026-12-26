@@ -375,6 +375,9 @@ describe('the tonto extension in VS Code', () => {
         assert.match((await lenses())[1].tooltip, /^No axiom is needed for it\./);
         await press(3);
         assert.deepEqual(await titles(), ['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample']);
+        const mistakes = () => vscode.languages.getDiagnostics(beliefs).filter(d => codeOf(d) === 'conjecture-refuted').map(d => [d.severity, d.range.start.line, d.message]);
+        const refuted = line => [vscode.DiagnosticSeverity.Warning, line, 'The axioms admit a state in which nobody is false, so it does not follow from them. Correct it, or add the axiom that is missing.'];
+        assert.deepEqual(mistakes(), [refuted(3)]);
         await press(3);
         const shown = await eventually(() => vscode.window.activeTextEditor?.document.uri.scheme === 'untitled' && vscode.window.activeTextEditor.document, 5000, 'the counterexample');
         assert.equal(path.basename(shown.uri.path), 'NobodyFails.state');
@@ -393,8 +396,10 @@ describe('the tonto extension in VS Code', () => {
         // The person who refutes it is no longer possible.
         await change(new vscode.Range(2, 0, 3, 0), 'invariant none: no Person.instances\n');
         await become(['0 Prove the rest', '2 Show what it allows and forbids', '3 Proved', '4 Was refuted: ask again', '5 Prove']);
+        assert.deepEqual(mistakes(), []);
         await change(new vscode.Range(1, 0, 3, 0), '\n');
         await become(['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample', '4 Prove']);
+        assert.deepEqual(mistakes(), [refuted(3)]);
         const running = press(4);
         await eventually(async () => (await titles()).includes('4 Proving with Vampire…'), 5000, 'the running proof');
         await vscode.commands.executeCommand('tonto.stopProving');
@@ -418,6 +423,9 @@ describe('the tonto extension in VS Code', () => {
         assert.deepEqual(await titles(2), ['Independent', 'Show where it is true', 'Show where it is false']);
         await press(3);
         assert.deepEqual(await titles(3), ['Not independent: always true, show why', 'Turn into a conjecture']);
+        const mistakes = () => vscode.languages.getDiagnostics(open).filter(d => d.severity === vscode.DiagnosticSeverity.Warning).map(d => [d.range.start.line, d.message]);
+        const settled = [[3, 'settled is not independent. It is true in every state. No axiom is needed for it. What the ontology declares of its types is enough. If the axioms are right, write it as a conjecture.']];
+        assert.deepEqual(mistakes(), settled);
         for (const [i, name, body] of [[1, 'CrowdedTrue', /\{\n( {4}individual \w+: Person\n){2} {4}expect: #Person\.instances > 1\n/], [2, 'CrowdedFalse', /\{\n {4}expect: not \(#Person\.instances > 1\)\n/]]) {
             await press(2, i);
             const shown = await eventually(() => { const { document } = vscode.window.activeTextEditor ?? {}; return document?.uri.scheme === 'untitled' && path.basename(document.uri.path) === `${name}.state` && document; }, 5000, name);
@@ -430,6 +438,7 @@ describe('the tonto extension in VS Code', () => {
         await press(3, 1);
         assert.equal(written(), 'conjecture settled: all e: Employee, p: Person | Person(e)');
         await become(3, 'Proved');
+        assert.deepEqual(mistakes(), []);
         // The command "undo" does nothing in a window without the focus.
         const back = new vscode.WorkspaceEdit();
         back.replace(open, new vscode.Range(3, 0, 3, written().length), 'independence settled: all e: Employee, p: Person | Person(e)');
@@ -439,6 +448,7 @@ describe('the tonto extension in VS Code', () => {
         assert.deepEqual(await actions(2), []);
         const [action, ...others] = await actions(3);
         assert.deepEqual([action.title, action.kind.value, others], ['Turn into a conjecture', 'quickfix', []]);
+        assert.deepEqual(mistakes(), settled);
         await vscode.workspace.applyEdit(action.edit);
         await become(3, 'Proved');
         const edit = new vscode.WorkspaceEdit();
@@ -484,14 +494,20 @@ describe('the tonto extension in VS Code', () => {
         await become('$(error) Refuted by OnlyAna.state: show it');
         const { command, tooltip, arguments: given } = await lens();
         assert.equal(tooltip, 'It is false in OnlyAna.state, which satisfies the axioms.');
+        const reported = () => vscode.languages.getDiagnostics(trials).filter(d => codeOf(d) === 'conjecture-refuted');
+        const [warning, ...others] = reported();
+        assert.deepEqual([others, warning.severity, warning.range.start.line, path.basename(warning.relatedInformation[0].location.uri.fsPath)], [[], vscode.DiagnosticSeverity.Warning, 2, 'OnlyAna.state']);
+        assert.match(warning.message, /^everybody is false in OnlyAna\.state, which satisfies the axioms, so it does not follow from them\. /);
         await vscode.commands.executeCommand(command, ...given);
         assert.equal(vscode.window.activeTextEditor.document.uri.fsPath, saved.fsPath);
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
         // It counts as it was saved last, and only while it is there.
         writeFileSync(saved.fsPath, 'state OnlyAna of hiring {\n    individual Ana: Employee\n}\n');
         await become('$(play) Prove');
-        writeFileSync(saved.fsPath, 'state OnlyAna of hiring {\n    individual Ana: Person\n}\n');
+        assert.deepEqual(reported(), []);
+        writeFileSync(saved.fsPath, 'state OnlyAna of hiring {\n    individual Ana: Person\n    expect violation of everybody\n}\n');
         await become('$(error) Refuted by OnlyAna.state: show it');
+        assert.deepEqual(reported(), [], 'a counterexample that is meant as one');
         rmSync(saved.fsPath);
         await become('$(play) Prove');
         rmSync(trials.fsPath);

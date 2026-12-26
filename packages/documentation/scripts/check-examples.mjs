@@ -136,7 +136,9 @@ for (const page of (await pages(content)).sort()) {
             // A check reports what a state breaks. "invalid" and "warns" have said so already, and what exactly it is was compared above.
             const isMeant = (item, word) => written.some(one => one.language === 'state' && one.meta[word] && join(folder, one.meta.file ?? FILES.state) === item.file);
             const errors = reported.filter(item => item.severity === 'error' && !isMeant(item, 'invalid'));
-            const warnings = reported.filter(item => item.severity !== 'error' && !isMeant(item, 'warns'));
+            // The conjecture that such a state refutes is reported where it is written too.
+            const isRefuted = item => item.code === 'conjecture-refuted' && written.some(one => one.language === 'state' && one.meta.warns);
+            const warnings = reported.filter(item => item.severity !== 'error' && !isMeant(item, 'warns') && !isRefuted(item));
             const first = group[0];
             const where = `${name}:${first.line}`;
             const describe = items => items.map(item => `    ${relative(folder, item.file)}:${item.line} ${item.code}: ${item.message}`).join('\n');

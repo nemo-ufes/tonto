@@ -210,7 +210,8 @@ afterwards. An invariant that uses a `let` of its context, for instance, has to 
 If the axioms have a [conjecture](relational-extension.md#2102-conjectures), any
 state can refute it. The editor and every check above look for that in each state, and
 report `conjecture-refuted` at the name of a valid one that does. The quick fix
-adds `expect violation of` with the conjecture. No check proves a conjecture. The
+adds `expect violation of` with the conjecture. The conjecture gets a warning too, which names the
+states, unless one of them expects this. In the editor, it also gets one if only Vampire refuted it. No check proves a conjecture. The
 summary of `tonto check` and the answer of `tonto_validate` say how many there are
 that no prover has checked. [`tonto prove`](logic-exports.md#5-proving-a-conjecture)
 and `tonto_prove` ask one, if Vampire is installed, and so does **Prove** above each
@@ -221,6 +222,7 @@ An [independence claim](relational-extension.md#2103-independence-claims) says t
 formula open, as in `independence severalBikes: some p: Person | #p.bikes > 1`. A check reads its names and types, and
 reports it for no state. **Check independence** above it has Vampire [look for a state in which it is
 true and one in which it is false](logic-exports.md#54-independence-claims), and so do `tonto prove` and `tonto_prove`.
+If the axioms settle the formula, the claim gets a warning, which links to them.
 
 Axioms can also exclude every instance of a type. The editor and `tonto check`
 then report `type-always-empty` at one of them and name the others. They
