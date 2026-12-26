@@ -162,7 +162,7 @@ conjecture grandparents: all p: Person, q: Person | q in p.parents.parents impli
 conjecture adjacent: all p: Person | p.born > date "2026-01-01" implies p.born >= date "2026-01-02"
 conjecture impossible: all p: Person | p.age > 3 and p.age < 2 implies some p.parents
 conjecture calculated: all p: Person | p.weight * 2 = p.weight + p.weight
-conjecture lighter: all p: Person | p.weight + 1 < p.age` }, [], 1)).toEqual({
+conjecture lighter: all p: Person | p.weight + 1 < p.age` }, [], 10)).toEqual({
             grandparents: ['the invariant older', 'the multiplicity [1] of Person.age'],
             adjacent: [],
             impossible: ['the multiplicity [1] of Person.age', 'idle'],

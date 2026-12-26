@@ -710,8 +710,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              directory is searched, "-" reads one from stdin);
                              the axioms that an ontology declares
                              are checked together; each state is evaluated, and
-                             what it violates is an error if it says what it
-                             expects, and otherwise a warning
+                             what it violates is an error unless it says
+                             "expect violation of" it
     --json                   machine-readable diagnostics, with every repair
                              (stdin --fix returns repaired text in "text")
     --fix[=<code,...>]       apply the repairs a rule forces; those that decide

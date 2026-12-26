@@ -295,9 +295,8 @@ conjecture: all g: Guest | some g.room`;
 });
 
 describe('a check', () => {
-    test('evaluates a state only if it says what it expects', async () => {
-        expect(codes(await check(state('', minor)))).toEqual([]);
-        expect(codes(await check(state('', minor), { evaluate: true }))).toEqual(['invariant-violated']);
+    test('finds in a state what an evaluation does, whether or not the state expects something', async () => {
+        for (const evaluate of [false, true]) expect(codes(await check(state('', minor), { evaluate }))).toEqual(['invariant-violated']);
         expect(codes(await check(state('expect: Bo in Borrower.instances\nexpect violation of adult', minor)))).toEqual([]);
         expect((await check(state('expect: Bo in Borrower.instances', minor))).diagnostics).toMatchObject([
             { source: 'state', line: 1, column: 7, code: 'invariant-violated', message: expect.stringContaining('adult fails for L2') }]);

@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { createTontoServices } from '../src/index.js';
 import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange } from '../src/lsp/standalone-names.js';
 import { checkStandalone } from '../src/state/evaluate.js';
+import { VIOLATIONS } from '../src/state/expectations.js';
 import { link } from '../src/state/link.js';
 import type { NamedPlace } from '../src/state/names.js';
 import { tokenize } from '../src/state/parse.js';
@@ -104,7 +105,8 @@ describe('the names in axioms and states', () => {
         const model = await link(read(file), join(examples, directory, file));
         for (const state of [undefined, ...states]) {
             const found: NamedPlace[] = [], text = state && read(state);
-            expect((await checkStandalone(model, axioms, text, { names: found })).diagnostics).toEqual([]);
+            // A state can be there to show what violates the axioms.
+            expect((await checkStandalone(model, axioms, text, { names: found })).diagnostics.filter(d => !VIOLATIONS.has(d.code))).toEqual([]);
             const known = new Map(found.map(n => [`${n.source} ${n.line}:${n.column}`, n]));
             const documents = new Map([...axioms.map(a => [a.source, a.text] as const), ...text ? [['state', text] as const] : [], ['ontology', read(file)]]);
             for (const [source, written] of documents) {

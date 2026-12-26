@@ -88,8 +88,9 @@ describe('a conjecture in a state', () => {
             expect(diagnostics).toEqual([]);
             expect(warnings).toMatchObject([{ source: 'state', line: 1, column: 7, code: 'conjecture-refuted' }]);
         }
-        // Whether this one is valid is still nobody's question.
-        expect((await check(state(['Ana b1', 'Ana b1']))).diagnostics).toEqual([]);
+        // One that is not valid refutes nothing.
+        const { diagnostics, warnings } = await check(state(['Ana b1', 'Ana b1']));
+        expect([codes(diagnostics), warnings]).toEqual([['multiplicity-violated'], undefined]);
     });
 
     test('can be what the state is an example of', async () => {

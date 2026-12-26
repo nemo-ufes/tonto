@@ -133,10 +133,10 @@ for (const page of (await pages(content)).sort()) {
                 if (!sources.has(join(folder, meta.evaluates))) failures.push(`${name}:${line} evaluates ${meta.evaluates}, which the page does not show`);
             }
             const reported = await session.validateFiles(files);
-            const errors = reported.filter(item => item.severity === 'error');
-            // A check warns of what a state breaks, which "invalid" has said already.
-            const isMeant = item => written.some(one => one.language === 'state' && (one.meta.warns || one.meta.invalid) && join(folder, one.meta.file ?? FILES.state) === item.file);
-            const warnings = reported.filter(item => item.severity !== 'error' && !isMeant(item));
+            // A check reports what a state breaks. "invalid" and "warns" have said so already, and what exactly it is was compared above.
+            const isMeant = (item, word) => written.some(one => one.language === 'state' && one.meta[word] && join(folder, one.meta.file ?? FILES.state) === item.file);
+            const errors = reported.filter(item => item.severity === 'error' && !isMeant(item, 'invalid'));
+            const warnings = reported.filter(item => item.severity !== 'error' && !isMeant(item, 'warns'));
             const first = group[0];
             const where = `${name}:${first.line}`;
             const describe = items => items.map(item => `    ${relative(folder, item.file)}:${item.line} ${item.code}: ${item.message}`).join('\n');

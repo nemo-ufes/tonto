@@ -986,11 +986,11 @@ something does not follow from them. If it violates an axiom, report
 An [independence claim](relational-extension.md#2103-independence-claims) is not refuted by one
 state, so none can expect its violation. Write `expect:` with its formula, or with `not` before it.
 
-A tool that only checks documents evaluates every state too. If a state
-expects nothing, nobody has said whether it is an example of what the axioms
-exclude. So each violation is a warning there, and so is each conjecture that it
-refutes. Offer to expect all that the state violates, since whatever is left out would
-then be an error. A violation can lie at an
+A tool that only checks documents evaluates every state too, and reports the same. A
+violation is an error whether or not the state expects something else, and a conjecture that a valid state
+refutes is a warning. Offer to expect all that the state violates, since whatever is left out would
+still be an error. Do not offer it if something else that the state expects would then
+fail. A violation can lie at an
 invariant that many states share, so such a tool reports it at the name of
 the state. See [REL-56](design-decisions/relational-language.md#rel-56-a-check-evaluates-every-state).
 

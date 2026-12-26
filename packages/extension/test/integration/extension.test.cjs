@@ -739,7 +739,7 @@ describe('the tonto extension in VS Code', () => {
 
     describe('names that the ontology shares with axioms and states', () => {
         const files = {
-            'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider { age: number [0..1] }\nrelation Rider -- rides -- [*] (bicycles) Bicycle\n',
+            'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider { age: number [0..1] }\nrelation Rider [*] -- rides -- [*] (bicycles) Bicycle\n',
             'inventory.axioms': 'axioms inventory of fleet\ncontext Bicycle { unique serial }\ninvariant named: all bike in Bicycle.instances | some bike.serial\n',
             'Monday.state': 'state Monday of fleet {\n    individual Blue instanceOf Bicycle { serial = "A37" }\n}\n'
         };

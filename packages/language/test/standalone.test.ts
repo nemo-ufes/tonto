@@ -61,15 +61,14 @@ describe('standalone language server requests', () => {
         expect((await check('axioms a of')).diagnostics[0].code).toBe('syntax-error');
     });
 
-    test('checks the selected files together and reports violations only on evaluation', async () => {
+    test('checks the selected files together, and reports at a state what an evaluation finds in an axiom', async () => {
         const ws = await workspace();
         const request = { document: { source: state, text: 'state Today of hiring {}' }, axioms: [{ source, text: axioms }] };
-        expect((await validateStandalone(ws, request)).diagnostics).toEqual([]);
+        expect((await validateStandalone(ws, request)).diagnostics).toMatchObject([{ source: state, line: 1, column: 7, code: 'invariant-violated' }]);
         expect((await validateStandalone(ws, { ...request, evaluate: true })).diagnostics)
             .toMatchObject([{ source, line: 2, code: 'invariant-violated' }]);
         const missing = { source: state, text: 'state Today of hiring { individual Ana instanceOf Person }' };
-        expect((await validateStandalone(ws, { document: missing })).diagnostics).toEqual([]);
-        expect((await validateStandalone(ws, { document: missing, evaluate: true })).diagnostics)
+        for (const evaluate of [false, true]) expect((await validateStandalone(ws, { document: missing, evaluate })).diagnostics)
             .toMatchObject([{ source: state, code: 'multiplicity-violated' }]);
     });
 

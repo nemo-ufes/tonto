@@ -1232,8 +1232,7 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
 async function evaluateControlled(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, linked: Vocabulary | undefined,
     { names, insight, budget }: Findings, imports: Imports): Promise<StateResult> {
     const result = await evaluateOnce(request, staticOnly, imports, linked, { names, insight, budget });
-    // A check evaluates every state. One that says what it should give is a test, and fails if it gives anything else.
-    // Any other can be an example of what it violates or refutes, so that is a warning.
+    // A check evaluates every state. One that is meant to violate something can say so, and whatever else is violated is a mistake.
     if (staticOnly && !result.found.diagnostics.length && 'state' in request) {
         const evaluated: Findings = { names: names && [], insight: insight && new Insight(), budget };
         let found: StateResult;
@@ -1249,9 +1248,7 @@ async function evaluateControlled(request: AxiomRequest | StateRequest | History
             names.push(...evaluated.names!.filter(n => !known.has(key(n))));
         }
         insight?.add(evaluated.insight!);
-        if (result.isTest) return tested(result.found, result.title!, naming(found, result.undeclared));
-        const noticed = [...found.diagnostics, ...found.warnings?.filter(isRefutation) ?? []].map(d => within(d, result.title!));
-        return noticed.length ? { ...result.found, warnings: [...result.found.warnings ?? [], ...noticed] } : result.found;
+        return evaluatedState(result.found, result.title!, naming(found, result.undeclared));
     }
     const isUntested = result.isTest && result.found.diagnostics.length > 0;
     if (staticOnly || !(result.stopped || isUntested) || 'history' in request) return result.found;
@@ -1270,8 +1267,8 @@ const isRefutation = ({ code }: StateDiagnostic) => code === 'conjecture-refuted
 /** Many states can violate one invariant or refute one conjecture, so what is found elsewhere is reported at the state. */
 const within = (d: StateDiagnostic, { source, line, column }: Location): StateDiagnostic => d.source === source ? d : { ...d, source, line, column };
 
-/** What a check says of a state that it has evaluated. */
-function tested(read: StateResult, title: Location, found: StateResult): StateResult {
+/** What a check says of a state that it has evaluated. Which side of an independence claim the state is on is nothing to report. */
+function evaluatedState(read: StateResult, title: Location, { independences: _, ...found }: StateResult): StateResult {
     const together = (kind: 'warnings' | 'information' | 'hints') => {
         const all = [...read[kind] ?? [], ...(found[kind] ?? []).map(d => isRefutation(d) ? within(d, title) : d)];
         return all.length ? { [kind]: [...new Map(all.map(d => [JSON.stringify(d), d])).values()] } : {};
@@ -1366,10 +1363,11 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
     };
     let violations: ExpectedViolations | undefined;
     const about: Pick<Evaluation, 'title' | 'isTest'> = {}, refuted: StateDiagnostic[] = [];
-    const finish = (found: StateDiagnostic[], answers: StateResult['answers'] = []): StateResult => {
+    /** If an evaluation ends early, `isLeft` tells whether something else would be wrong with a state that expects what it violates. */
+    const finish = (found: StateDiagnostic[], answers: StateResult['answers'] = [], isLeft = () => formulas.length + violations!.absent(found).length > 0): StateResult => {
         const isExpected = (d: StateDiagnostic) => !!violations?.covers(d), diagnostics = found.filter(d => !isExpected(d)), known = found.filter(isExpected);
-        // A state that says nothing of itself can be an example of what it violates.
-        const listing = !staticOnly && about.isTest === false && 'state' in request ? violations?.listing(diagnostics) : undefined, marked = listing?.length ? expected(...listing) : undefined;
+        // It can be the point of a state to violate this.
+        const listing = !staticOnly && 'state' in request ? violations?.listing(diagnostics) : undefined, marked = listing?.length && !isLeft() ? expected(...listing) : undefined;
         const reported = marked ? diagnostics.map(d => ({ ...d, remedy: together(d.remedy, marked) })) : staticOnly ? inOrder(diagnostics, leading) : diagnostics;
         const result: StateResult = { diagnostics: reported.map(report), answers };
         if (known.length) result.expected = known.map(report);
@@ -1511,7 +1509,8 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                     const individual = new Individual(theory()), isOwn = (at: Location) => texts.some(([label]) => label === at.source), emptiness = new Emptiness(individual, isOwn, notices.add);
                     said = { excluded: emptiness.reported, redundant: new Redundancy(individual, emptiness.found, isOwn, notices).reported };
                 }
-                return { found: finish(violated), model, ...about, undeclared: undeclared.map(report), theory: further => ({ ...theory('queries' in request ? request.queries : undefined, further), ...said }) };
+                const isLeft = () => violations!.absent(violated).length + evaluator.test(() => {}).length > 0;
+                return { found: finish(violated, [], isLeft), model, ...about, undeclared: undeclared.map(report), theory: further => ({ ...theory('queries' in request ? request.queries : undefined, further), ...said }) };
             }
         }
         instant = undefined;
@@ -1530,7 +1529,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         const answers = ('queries' in request ? request.queries ?? [] : []).map((query, index) => ({
             query, result: render(evaluator.run(schema.ranges.expression(parseQuery(query, index, qualifications)), {}, doubt))
         }));
-        const found = finish([...violated, ...failed], answers);
+        const found = finish([...violated, ...failed], answers, () => false);
         if (evaluator.independences.length) found.independences = evaluator.independences.map(one => ({ ...one, source: nameOf(one.source) }));
         const count = formulas.length + violations!.refuted(refuted);
         return { found: count && !failed.length ? { ...found, tested: count } : found };

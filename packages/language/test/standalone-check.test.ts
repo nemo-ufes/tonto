@@ -46,7 +46,7 @@ describe('checking a folder with axioms and states', () => {
         expect(await said(root, 'states')).toEqual(['states/Monday.state:1:60-63 error navigation-end-unresolved']);
     });
 
-    test('evaluates every state, and takes what one violates for an error only if it says what it expects', async () => {
+    test('evaluates every state, and takes what one violates for an error unless it says so', async () => {
         const state = (name: string, serial: string, expected: string) => `state ${name} of fleet {\n    individual Red instanceOf Bicycle { serial = "A1" }\n`
             + `    individual Blue instanceOf Bicycle { serial = "${serial}" }\n    ${expected}\n}`;
         const root = folder({
@@ -59,7 +59,7 @@ describe('checking a folder with axioms and states', () => {
             'outdated.state': state('Outdated', 'B2', 'expect violation of numbered')
         });
         expect(await said(root)).toEqual(['bad.state:1:7-10 error invariant-violated', 'outdated.state:4:25-33 error expected-violation-absent',
-            'silent.state:1:7-13 warning invariant-violated']);
+            'silent.state:1:7-13 error invariant-violated']);
     });
 
     test('offers to expect all that a state violates, which leaves nothing to report', async () => {
@@ -71,12 +71,30 @@ describe('checking a folder with axioms and states', () => {
         });
         const session = new TontoSession({ workspace: root }), found = (await session.validateFiles([root])).filter(d => d.file.endsWith('.state'));
         expect(found.map(d => [relative(root, d.file), d.severity, d.code, d.fixes.map(f => f.title)])).toEqual([
-            ...Array.from({ length: 4 }, () => ['all.state', 'warning', 'invariant-violated', ['Write "expect violation of …" with all 3 that this state violates']]),
-            ['one.state', 'warning', 'invariant-violated', ['Write "expect violation of Bicycle.short"']]
+            ...Array.from({ length: 4 }, () => ['all.state', 'error', 'invariant-violated', ['Write "expect violation of …" with all 3 that this state violates']]),
+            ['one.state', 'error', 'invariant-violated', ['Write "expect violation of Bicycle.short"']]
         ]);
         await new TontoSession({ workspace: root }).fixFiles([root], new Set(['invariant-violated']));
         expect(await said(root)).toEqual([]);
         expect(readFileSync(join(root, 'all.state'), 'utf8').split('\n').filter(line => line.includes('expect'))).toHaveLength(1);
+    });
+
+    test('offers this to a state that expects something else, unless that would leave another error', async () => {
+        const state = (name: string, ...expected: string[]) => ({ [`${name}.state`]: `state ${name} of fleet {\n    individual Red instanceOf Bicycle { serial = "A1" }\n${expected.map(line => `    ${line}\n`).join('')}}` });
+        const root = folder({
+            'fleet.tonto': listedFleet('rules'),
+            'rules.axioms': 'axioms rules of fleet\ncontext Bicycle { invariant short: serial != "A1" invariant long: serial != "" invariant other: serial != "A1" }',
+            ...state('Absent', 'expect violation of short, long'), ...state('False', 'expect: no Bicycle.instances'),
+            ...state('Partial', 'expect violation of short'), ...state('True', 'expect: some Bicycle.instances')
+        });
+        const session = new TontoSession({ workspace: root }), found = (await session.validateFiles([root])).filter(d => d.file.endsWith('.state'));
+        expect([...new Set(found.map(d => `${relative(root, d.file)} ${d.severity} ${d.code}: ${d.fixes.map(f => f.title)}`))]).toEqual([
+            'Absent.state error invariant-violated: ', 'False.state error invariant-violated: ',
+            'Partial.state error invariant-violated: Write "expect violation of Bicycle.other"',
+            'True.state error invariant-violated: Write "expect violation of Bicycle.short, Bicycle.other"'
+        ]);
+        await new TontoSession({ workspace: root }).fixFiles([root], new Set(['invariant-violated']));
+        expect([...new Set((await said(root)).map(d => d.split(':')[0]))]).toEqual(['Absent.state', 'False.state']);
     });
 
     test('checks a document on its own unless the ontology lists it', async () => {
@@ -89,9 +107,9 @@ describe('checking a folder with axioms and states', () => {
         expect(await said(folder(files))).toEqual(['Monday.state:1:68-71 error unresolved-reference', 'rides.axioms:2:1-4 error unresolved-reference']);
         const listed = folder({ ...files, 'fleet.tonto': listedFleet('people', 'rides') });
         // Now they are read together, and one of them says that Ana has no bicycle.
-        expect(await said(listed)).toEqual(['Monday.state:1:7-13 warning exact-set-mismatch']);
+        expect(await said(listed)).toEqual(['Monday.state:1:7-13 error exact-set-mismatch']);
         expect(await said(listed, 'rides.axioms')).toEqual([]);
-        expect(await said(listed, 'Monday.state')).toEqual(['Monday.state:1:7-13 warning exact-set-mismatch']);
+        expect(await said(listed, 'Monday.state')).toEqual(['Monday.state:1:7-13 error exact-set-mismatch']);
     });
 
     test('reads a listed document without a header, and a draft beside a finished set', async () => {
@@ -107,7 +125,7 @@ describe('checking a folder with axioms and states', () => {
     test('evaluates a state without individuals', async () => {
         const root = folder({ 'fleet.tonto': listedFleet('rules'),
             'rules.axioms': 'axioms rules of fleet\ninvariant busy: some Bicycle.instances', 'Empty.state': 'state Empty of fleet {}' });
-        expect(await said(root)).toEqual(['Empty.state:1:7-12 warning invariant-violated']);
+        expect(await said(root)).toEqual(['Empty.state:1:7-12 error invariant-violated']);
     });
 
     test('says that an ontology with an error keeps its axioms from being checked', async () => {

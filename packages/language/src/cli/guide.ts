@@ -628,8 +628,8 @@ satisfies the axioms. To ask what holds in a state, use
 that should not. Fourteen of the patterns that \`tonto patterns\` lists are axioms with two
 such states, for example \`defined-role\`, \`unique-in-context\` and \`no-overlap\`.
 
-What a state violates is a warning until the state says what it should give, and then an error.
-\`expect: F\` takes a formula that has to hold in it. A state that should not
+A state can say what it should give. \`expect: F\` takes a formula that has to hold in it.
+What a state violates is an error, unless it expects that. A state that should not
 satisfy the axioms says which one it breaks, \`expect violation of soldSomething\`.
 Quote one that has no name as it is written, \`expect violation of "unique email"\`,
 with its class if two have the same, \`Person."age < 130"\`. Write a multiplicity

@@ -79,13 +79,14 @@ states* gives the notation. List companion files in the ontology header, as in
 were asked for or the domain calls for them. They reach only what has a name. If
 that takes a name for an end in the `.tonto` file, tell the user about the change.
 
-`tonto check` checks names, syntax and types, and warns of a type that the
-axioms leave without possible instances and of a state that violates them. It
+`tonto check` checks names, syntax and types, and whether each state satisfies the
+axioms. It warns of a type that they leave without possible instances. It
 cannot tell whether an axiom says what was meant. Run
 `tonto evaluate <ontology-file> <state-file> --query=<expression>` on a state
 that should satisfy a new axiom and on one that should not. Keep a state outside
 the workspace if it only serves you as a test. Save one that is worth keeping,
-with an `expect` line, and every later check tests it again. It names the axiom
+with an `expect` line, and every later check tests it again. What a state
+violates is an error, unless the violation is its point. It then names the axiom
 that it breaks, as in `expect violation of soldSomething`, or quotes one that has
 no name, as in `expect violation of "unique email"`. A multiplicity goes with its
 end, as in `expect violation of Purchase.items [1..*]`.

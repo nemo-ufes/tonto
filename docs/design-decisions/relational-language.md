@@ -1599,17 +1599,21 @@ generated states write the colon, for a variable and for an individual. The form
 has an `expect:` and the check reports the missing galaxy. The other has none and the check is
 silent. How does its author find out?
 
-**Decision.** Evaluate every state in a check. What a state violates is an error if the state says
-what it expects, and a warning if it does not. The repair of the warning writes `expect violation of`
-with everything that the state violates.
+**Decision.** Evaluate every state in a check. What a state violates is an error, unless the state
+says `expect violation of` it. The repair writes this with everything that the state violates.
 
 **Reason.** REL-48 first left out every state that expects nothing, so that a counterexample would not
-bring an error into each check. The silence looked like approval. A counterexample can now say which
-axiom or multiplicity it breaks, so a state that says nothing is more likely to have a mistake
-than to be one. Nobody has said which, so it is no error. Listing only some
-of what the state violates would turn the rest into errors, and so the repair lists all of it.
+bring an error into each check. The silence looked like approval. A counterexample can say which
+axiom or multiplicity it breaks, so one that does not say so has a mistake as far as anyone can tell.
 
-**Consequence.** `tonto check` still succeeds with such a state, since only an error makes it fail. A state is evaluated with the
+For a short time such a state had warnings, and errors only if it expected something. Two states with the same
+mistake then had different results, and nothing in either message said why. An author who met this
+took it for a bug, twice.
+
+Listing only some of what the state violates would leave the rest as errors, and so the repair lists all of it.
+It is not offered where something else that the state expects would then fail.
+
+**Consequence.** `tonto check` fails for a draft that still leaves out what a multiplicity requires. A state is evaluated with the
 axioms that its ontology lists. If a file of axioms is not listed yet, its definitions are missing, and what they would give
 can be reported as absent.
 

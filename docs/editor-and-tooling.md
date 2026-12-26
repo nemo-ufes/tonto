@@ -146,7 +146,7 @@ from the beginning. A document with a syntax error stays as it is.
 Editing checks the syntax, references and types in open documents and
 the axioms listed with them. It lists every error it can tell apart, at most one
 syntax error for each statement. Once a state has none, the editor evaluates it, and
-warns of the multiplicities, invariants and other rules that the state violates.
+reports the multiplicities, invariants and other rules that the state violates.
 **Evaluate State** does the same with more time, and says when the state is valid. State-local classifiers are private to that
 state. Structural `.tonto` files keep their existing grammar.
 
@@ -192,8 +192,8 @@ end, as in `expect violation of Bicycle.style [1]`. Completion offers all of the
 quotations also between quotation marks that are already there. A quotation leads to
 its axiom, and renaming a member or a class changes each entry that mentions it. The
 editor evaluates every state while you type, and so does every check above. What a state violates is
-an error if the state expects something else, and a warning if it expects nothing. The quick fix of the
-warning adds `expect violation of` with everything that the state violates. The violation of an
+an error, unless the state expects it. For a state that is meant to violate the axioms, a quick fix
+adds `expect violation of` with everything that it violates. The violation of an
 axiom is reported at the name of the state, since many states can break the same invariant.
 
 An invariant, a conjecture or an independence claim can be written in a `context` or

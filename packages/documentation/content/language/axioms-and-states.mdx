@@ -220,7 +220,7 @@ state FridayTested of library {
 ```
 
 April's state is an example of something impossible. As long as it does not say
-so, `tonto check` warns of it. Write which invariant it breaks:
+so, `tonto check` reports an error. Write which invariant it breaks:
 
 ```state group=library file=april-tested.state
 state AprilTested of library {
@@ -256,8 +256,8 @@ relation. If Ana and Bo borrow the same copy at the same time, for example, the 
 code between quotation marks, as in `expect violation of "disjointness-violated"`.
 
 `tonto check` evaluates every state, and so do `tonto_validate` and the editor
-while you type. If a state expects nothing, what it violates is a
-warning, since the state may be meant as an example of that. The quick fix adds
+while you type. What a state violates is an error, unless the state expects it. If
+the violation is the point of the state, the quick fix adds
 `expect violation of` with everything that the state violates.
 
 ## State what you believe follows
@@ -534,9 +534,8 @@ their names with the qualifier of the import, as in `library.Borrower.instances`
 
 | | Reads | Finds |
 | --- | --- | --- |
-| `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, definitions that contradict the declarations, and for each state what the next row finds, as a warning |
-| The same, for a state with `expect` | That state with its axioms | The same as an error, and expectations that are not met |
-| `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, refuted conjectures |
+| `tonto check`, `tonto_validate`, the editor while you type | Axioms and states | Names, syntax, types, definitions that contradict the declarations, and for each state what the next row finds |
+| `tonto evaluate`, `tonto_evaluate`, **Evaluate State** | One state with its axioms | Broken invariants and multiplicities, missing values, facts that contradict a definition, expectations that are not met, refuted conjectures |
 | `tonto prove`, `tonto_prove`, **Prove**, with Vampire installed | The axioms, for every possible state | Axioms that contradict each other, types that can have no instance, relations and attributes that can have no value, whether each conjecture follows, and whether the axioms leave each independence claim open |
 | `tonto examples`, `tonto_examples`, **Show what it allows and forbids**, with Vampire installed | The axioms, for every possible state | A state that the axioms allow, and the smallest change that each invariant forbids, for you to judge |
 
