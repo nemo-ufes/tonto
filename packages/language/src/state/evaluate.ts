@@ -199,6 +199,9 @@ class Evaluator implements Evaluated {
     readonly refuted: StateDiagnostic[] = [];
     readonly independences: Independent[] = [];
     private readonly circular = new Set<Auxiliary>();
+    private readonly unknown = new Set<StateDiagnostic>();
+    /** The names in what the state expects that nothing has, as a static check finds them. */
+    readonly undeclared: StateDiagnostic[] = [];
 
     constructor(private readonly schema: Schema, private readonly population: Population,
         private readonly plans: Map<Definition, EndpointPlan>, private readonly refused: Map<Definition, StateError>,
@@ -683,7 +686,12 @@ class Evaluator implements Evaluated {
     }
 
     private named(at: Location, name: string, others?: () => Iterable<string>, remedy?: Remedy): Values {
-        this.schema.entity(at, name, { code: 'navigation-end-unresolved', others, remedy });
+        try {
+            this.schema.entity(at, name, { code: 'navigation-end-unresolved', others, remedy });
+        } catch (error) {
+            if (error instanceof StateError && !error.consequent) this.unknown.add(error.diagnostic);
+            throw error;
+        }
         const current = this.population.types.get(name)!;
         const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
         // A query or an expectation that is read before any definition is evaluated can ask about members of a type that only a definition gives.
@@ -924,7 +932,7 @@ class Evaluator implements Evaluated {
             if (claim) this.notify('information', claim.at, 'domain-rests-on-claim',
                 `${type}(${entity}) holds, but only ${claim.endpoint ? `the link ${claim.endpoint}` : `the claim ${claim.type}(${entity})`} makes ${entity} an instance of ${enumerate(claim.types)}. State that independently.`);
         }
-        if (this.staticOnly) this.test(() => {});
+        if (this.staticOnly) this.undeclared.push(...this.test(() => {}).filter(d => this.unknown.has(d)));
         for (const def of this.schema.invariants) attempt(this.observer, () => {
             const { at: { source, line, column }, name } = def;
             for (const { entity, found } of this.exceptions(def)) {
@@ -1216,8 +1224,8 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
     } catch (error) {
         if (!(error instanceof EvaluationInterrupted)) throw error;
         // Whatever can be found without evaluating anything is as true as before.
-        const found = findings.budget?.canceled?.() ? { diagnostics: [] } : (await evaluateOnce(request, true, imports, linked)).found;
-        return { ...found, answers: [], incomplete: error.message };
+        const { found, undeclared } = findings.budget?.canceled?.() ? { found: { diagnostics: [], answers: [] } } : await evaluateOnce(request, true, imports, linked);
+        return { ...naming(found, undeclared), answers: [], incomplete: error.message };
     }
 }
 
@@ -1234,7 +1242,7 @@ async function evaluateControlled(request: AxiomRequest | StateRequest | History
             ({ found } = await evaluateOnce(request, false, imports, result.model, evaluated));
         } catch (error) {
             if (!(error instanceof EvaluationInterrupted)) throw error;
-            return { ...result.found, incomplete: error.message };
+            return { ...naming(result.found, result.undeclared), incomplete: error.message };
         }
         if (names) {
             const key = ({ source, line, column }: NamedPlace) => JSON.stringify([source, line, column]);
@@ -1242,13 +1250,20 @@ async function evaluateControlled(request: AxiomRequest | StateRequest | History
             names.push(...evaluated.names!.filter(n => !known.has(key(n))));
         }
         insight?.add(evaluated.insight!);
-        if (result.isTest) return tested(result.found, result.title!, found);
+        if (result.isTest) return tested(result.found, result.title!, naming(found, result.undeclared));
         const refuted = found.warnings?.filter(isRefutation) ?? [];
         return refuted.length ? { ...result.found, warnings: [...result.found.warnings ?? [], ...refuted.map(d => within(d, result.title!))] } : result.found;
     }
-    if (staticOnly || !result.stopped || 'history' in request) return result.found;
-    const { found } = await evaluateOnce(request, true, imports, result.model);
-    return found.diagnostics.length ? found : result.found;
+    const isUntested = result.isTest && result.found.diagnostics.length > 0;
+    if (staticOnly || !(result.stopped || isUntested) || 'history' in request) return result.found;
+    const { found, undeclared } = await evaluateOnce(request, true, imports, result.model);
+    return result.stopped && found.diagnostics.length ? found : naming(result.found, undeclared);
+}
+
+/** An evaluation can end before it reads what the state expects. That an individual is missing can be the reason, so its name is reported too. */
+function naming(found: StateResult, undeclared: readonly StateDiagnostic[] = []): StateResult {
+    const key = ({ source, line, column, code }: StateDiagnostic) => JSON.stringify([source, line, column, code]), known = new Set(found.diagnostics.map(key));
+    return { ...found, diagnostics: [...found.diagnostics, ...undeclared.filter(d => !known.has(key(d)))] };
 }
 
 const isRefutation = ({ code }: StateDiagnostic) => code === 'conjecture-refuted';
@@ -1276,6 +1291,8 @@ interface Evaluation {
     isTest?: boolean;
     /** Whether the state could refute a conjecture. */
     hasConjectures?: boolean;
+    /** The names in what the state expects that nothing has. */
+    undeclared?: StateDiagnostic[];
     theory?: (further?: Further) => Theory;
 }
 
@@ -1468,6 +1485,9 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             // Without an evaluation, there is no telling what the state violates, and another error can prevent one.
             if (!staticOnly) violated.push(...violations.unclear(issues.length ? issues : evaluator.refuted));
             else if (violated.length) violated.push(...violations.unclear(violated, false));
+            const undeclared = staticOnly ? evaluator.undeclared : [];
+            // Without another error, an evaluation follows, and these are reported with what it finds.
+            if (violated.length) violated.push(...undeclared);
             if (staticOnly || violated.some(d => !violations!.covers(d))) {
                 // The names of what the state expects are known even so.
                 if (observer && !staticOnly) evaluator.test(() => {});
@@ -1492,7 +1512,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                     const individual = new Individual(theory()), isOwn = (at: Location) => texts.some(([label]) => label === at.source), emptiness = new Emptiness(individual, isOwn, notices.add);
                     said = { excluded: emptiness.reported, redundant: new Redundancy(individual, emptiness.found, isOwn, notices).reported };
                 }
-                return { found: finish(violated), model, ...about, theory: further => ({ ...theory('queries' in request ? request.queries : undefined, further), ...said }) };
+                return { found: finish(violated), model, ...about, undeclared: undeclared.map(report), theory: further => ({ ...theory('queries' in request ? request.queries : undefined, further), ...said }) };
             }
         }
         instant = undefined;

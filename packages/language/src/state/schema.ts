@@ -1223,8 +1223,10 @@ export class Schema {
     /** What a name can stand for by itself at this place. */
     private names(at: Location, page: Page): string[] {
         // An enumeration is there for its literals only.
-        const isQualifier = page.tokens[page.index(at) + 1]?.text === '.';
-        return [...this.locations.keys(), ...isQualifier ? this.enumerations.keys() : []].filter(name => this.enumerations.has(name) || this.visible(at, name));
+        const [before, after] = [-1, 1].map(i => page.tokens[page.index(at) + i]?.text ?? ''), isQualifier = after === '.';
+        // An argument or an element of a set stands for one thing, and that is a type only where others classify types.
+        const isIndividual = /^[({,]$/.test(before) && /^[)},]$/.test(after) && ![...this.classes.keys()].some(type => this.acceptsLevel(type, true));
+        return [...this.locations.keys(), ...isQualifier ? this.enumerations.keys() : []].filter(name => this.enumerations.has(name) || this.visible(at, name) && !(isIndividual && this.classes.has(name)));
     }
 
     private classNames(at: Location): string[] {

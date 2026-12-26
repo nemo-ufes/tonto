@@ -63,6 +63,27 @@ describe('formulas that a state expects', () => {
         }
     });
 
+    test('are said to name what nothing declares, whatever else is wrong with the state', async () => {
+        const unlent = state('expect: Borrower(Cy)\nexpect: Child.instances = {Bo, Di}\nexpect: Bo in Borrower.instances', 'individual L2 instanceOf Loan { borrower = Ana }');
+        for (const { diagnostics } of [await check(unlent), await evaluate(unlent)]) {
+            expect(diagnostics.map(d => d.message)).toEqual([expect.stringContaining('L2.book requires [1]'), 'Unknown entity Cy.', 'Unknown entity Di.']);
+        }
+        const misspelled = await check(state('expect: Borrower(Cy)', 'individual L2 instanceOf Laon { borrower = Bo }'));
+        expect(misspelled.diagnostics.map(d => d.message)).toEqual(['Unknown entity Laon.', 'Unknown entity Cy.']);
+        const unread = await check(state('expect: Borrower(Cy)', 'individual Cy instanceOf Person { age = = 3 }'));
+        expect(unread.diagnostics.map(d => d.message).filter(message => message.includes('Unknown'))).toEqual([]);
+        // What depends on the definitions is only known once the state can be evaluated.
+        expect(codes(await check(state('expect: Bo.loans = {}', 'individual L2 instanceOf Loan { borrower = Ana }')))).toEqual(['multiplicity-violated']);
+    });
+
+    test('are offered no type in place of an individual, unless other types classify types', async () => {
+        const offered = async (text: string, model = ontology) => (await checkStandalone(await link(model), [], `state s of library {\n${text}\n}`)).diagnostics.filter(d => d.code === 'navigation-end-unresolved').flatMap(d => d.repairs?.map(r => r.title) ?? []);
+        expect(await offered('individual Ana instanceOf Person { age = 3 name = "Ana" }\nexpect: Adult(adult1) or Child.instances = {child}')).toEqual([]);
+        expect(await offered('individual Ana instanceOf Person { age = 3 name = "Ana" }\nexpect: Adult(ana)')).toEqual(['Change to "Ana"']);
+        expect(await offered('expect: some Persn.instances')).toEqual(['Change to "Person"']);
+        expect(await offered('expect: PersonType(persn)', `${ontology}\ntype PersonType`)).toContain('Change to "Person"');
+    });
+
     test('warn of a value only where this state lacks it', async () => {
         expect((await evaluate(state('expect: Ana.age > 18'))).warnings).toBeUndefined();
         const absent = await evaluate(state('expect: not (Cy.age > 18)', 'individual Cy instanceOf Person { name = "Cy" }'));
