@@ -424,8 +424,10 @@ describe('the tonto extension in VS Code', () => {
         await press(3, 1);
         assert.equal(written(), 'conjecture settled: all e: Employee | Person(e)');
         await become(3, 'Proved');
-        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(open));
-        await vscode.commands.executeCommand('undo');
+        // The command "undo" does nothing in a window without the focus.
+        const back = new vscode.WorkspaceEdit();
+        back.replace(open, new vscode.Range(3, 0, 3, written().length), 'independence settled: all e: Employee | Person(e)');
+        await vscode.workspace.applyEdit(back);
         await become(3, 'Not independent: always true, show why', 'Turn into a conjecture');
         const actions = async line => (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', open, new vscode.Range(line, 15, line, 15))).filter(({ title }) => title.startsWith('Turn into'));
         assert.deepEqual(await actions(2), []);
