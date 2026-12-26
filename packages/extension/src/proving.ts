@@ -71,6 +71,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     const looked = new Map<string, ReadonlySet<string>>();
     let doubts = 0;
     const documents = new ExampleDocuments(), watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,tonto.json}');
+    /** Those who wait for a look that an edit put off. */
+    const postponed: (() => void)[] = [];
     let latestRun = 0, pause: NodeJS.Timeout | undefined, recalling: vscode.CancellationTokenSource | undefined, latest: Promise<void> | undefined, isNothingKnown = false;
 
     const textOf = (uri: vscode.Uri) => vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString())?.getText();
@@ -100,8 +102,11 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const stop = recalling = new vscode.CancellationTokenSource(), look: Promise<void> = lookAll(stop.token).then(() => {
             if (latest !== look) return latest;
             recalling = undefined;
+            // An edit called this one off, and the next one begins once the author pauses. Until then nothing new could be shown.
+            if (stop.token.isCancellationRequested && pause) return new Promise<void>(resolve => { postponed.push(resolve); });
             report();
             changed.fire();
+            for (const resolve of postponed.splice(0)) resolve();
             return undefined;
         }).finally(() => { stop.dispose(); });
         return latest = look;

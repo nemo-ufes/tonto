@@ -435,6 +435,32 @@ describe('the tonto extension in VS Code', () => {
         rmSync(slow.fsPath);
     });
 
+    it('shows an answer when it is there, although something is written meanwhile', async () => {
+        const rules = vscode.Uri.file(path.join(workspace, 'busy.axioms'));
+        writeFileSync(rules.fsPath, 'axioms busy of hiring\n\nconjecture people: all e: Employee | Person(e)\n');
+        const document = await vscode.workspace.openTextDocument(rules);
+        await vscode.window.showTextDocument(document, { preview: false });
+        const lens = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).find(({ range }) => range.start.line === 2)?.command;
+        await eventually(lens, 15000, 'a lens on the conjecture');
+        const write = async (line, text) => {
+            const edit = new vscode.WorkspaceEdit();
+            edit.replace(rules, line < document.lineCount ? document.lineAt(line).rangeIncludingLineBreak : new vscode.Range(line, 0, line, 0), text);
+            await vscode.workspace.applyEdit(edit);
+        };
+        // An edit calls off whatever is being looked up. Each of these comes at another moment of the work.
+        for (let wait = 0; wait <= 200; wait += 10) {
+            // Of one that says the same as another, the answer would be known already.
+            await write(2, `conjecture people: #Person.instances < ${wait / 10 + 1} or (all e: Employee | Person(e))\n`);
+            const asked = vscode.commands.executeCommand('tonto.proveConjecture', rules, new vscode.Position(2, 0));
+            await new Promise(resolve => setTimeout(resolve, wait));
+            await write(3, `// ${wait}\n`);
+            await asked;
+            assert.equal((await lens()).title, '$(check) Proved', `after an edit at ${wait} ms`);
+        }
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        rmSync(rules.fsPath);
+    });
+
     it('shows which axioms leave a type without any possible instance', async () => {
         // One of the two is about how many there are, so the check while typing does not find this by itself.
         const rules = vscode.Uri.file(path.join(workspace, 'heights.axioms'));
