@@ -174,7 +174,7 @@ function quickFixes({ diagnostic, repairs, create }: Repairable): vscode.CodeAct
     return actions;
 }
 
-/** An invariant or a conjecture written in a context instead of at the level of the document, or the other way around. */
+/** An invariant, a conjecture or an independence claim written in a context instead of at the level of the document, or the other way around. */
 async function movesOf(client: LanguageClient, doc: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.CodeAction[]> {
     let found: Repair[];
     try {

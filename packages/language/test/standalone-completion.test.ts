@@ -64,7 +64,7 @@ describe('what completion proposes', () => {
     });
 
     test.each([
-        ['§', ['definition', 'invariant', 'conjecture', 'context', 'let', 'individual', 'no']],
+        ['§', ['definition', 'invariant', 'conjecture', 'independence', 'context', 'let', 'individual', 'no']],
         ['individual Bo §', ['instanceOf']],
         ['context Person { invariant: some home §', ['and', 'or', 'implies', 'iff', 'else']],
         ['invariant: all p: Person | p.home §', ['in', 'subsets', 'not', 'and', 'or', 'implies', 'iff', 'else']],
@@ -76,14 +76,14 @@ describe('what completion proposes', () => {
 
     test('a new line can begin another statement or go on with the last one', () => {
         const words = complete('context Person {\n    invariant: some home\n    §').filter(s => s.kind === 'keyword').map(s => s.label);
-        expect(words.slice(0, 7).sort()).toEqual(['acyclic', 'conjecture', 'definition', 'disjoint', 'invariant', 'let', 'unique']);
-        expect(words.slice(7)).toEqual(['and', 'or', 'implies', 'iff', 'else']);
+        expect(words.slice(0, 8).sort()).toEqual(['acyclic', 'conjecture', 'definition', 'disjoint', 'independence', 'invariant', 'let', 'unique']);
+        expect(words.slice(8)).toEqual(['and', 'or', 'implies', 'iff', 'else']);
     });
 
     test('the members of the context, and only the ends where a constraint takes ends', () => {
         const attributes = ['married', 'home', 'born', 'favorite'], ends = ['bicycles', 'employers'];
         expect(labels('context Person { definition: §')).toEqual([...attributes, ...ends]);
-        expect(labels('context Person { §')).toEqual(['definition', 'invariant', 'conjecture', 'unique', 'disjoint', 'acyclic', 'let']);
+        expect(labels('context Person { §')).toEqual(['definition', 'invariant', 'conjecture', 'independence', 'unique', 'disjoint', 'acyclic', 'let']);
         expect(labels('context Person { unique §')).toEqual([...attributes, ...ends]);
         expect(labels('context Person { disjoint bicycles, §')).toEqual(ends);
         expect(labels('context Person { acyclic §')).toEqual(ends);

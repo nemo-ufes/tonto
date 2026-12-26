@@ -2,7 +2,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import { DocumentState, URI, type LangiumDocument } from 'langium';
 import { ontologyNamed, standaloneOntology, target, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 import { publicationWorkspace } from './publication/workspace.js';
-import { resolveAxioms, type AxiomDocument, type Further, type StateResult } from './state/evaluate.js';
+import { resolveAxioms, type AxiomDocument, type Further, type Independent, type StateResult } from './state/evaluate.js';
 import type { Unsaved } from './state/imports.js';
 import { linkedVocabulary } from './state/link.js';
 import { tokenize } from './state/parse.js';
@@ -36,11 +36,24 @@ const stated = (tokens: readonly Token[], { from, to }: { from: number; to: numb
     said: tokens.slice(from, to).filter(token => token.text).reduce((text, token, i, all) => `${text}${!i ? '' : all[i - 1].line === token.line ? ' ' : '\n'}${token.text}`, '')
 });
 
-/** Where a document of axioms states its conjectures, also one with an error elsewhere. */
-export function conjecturesIn(text: string): Stated[] {
+/** What a prover is asked about: a conjecture, or that the axioms leave something open. */
+export interface StatedClaim extends Stated { kind: 'conjecture' | 'independence' }
+
+/** Where a document of axioms states its conjectures and independence claims, also one with an error elsewhere. */
+export function claimsIn(text: string): StatedClaim[] {
     const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text;
-    return statements('axioms', tokens).found.filter(({ from }) => word(from) === 'conjecture' && [word(from + 1), word(from + 2)].includes(':'))
-        .map(one => stated(tokens, one));
+    return statements('axioms', tokens).found.flatMap(one => {
+        const kind = word(one.from), isClaim = kind === 'conjecture' || kind === 'independence';
+        return isClaim && [word(one.from + 1), word(one.from + 2)].includes(':') ? [{ ...stated(tokens, one), kind }] : [];
+    });
+}
+
+/** How many claims no check settles. A state can refute a conjecture, and shows only one side of an independence claim. */
+export interface Unproved { unprovedConjectures: number; unprovedIndependences: number }
+
+export function unprovedIn(texts: Iterable<string>): Unproved {
+    const kinds = [...texts].flatMap(claimsIn).map(claim => claim.kind), count = (kind: StatedClaim['kind']) => kinds.filter(one => one === kind).length;
+    return { unprovedConjectures: count('conjecture'), unprovedIndependences: count('independence') };
 }
 
 /** The text of the statement that is known to be somewhere, as its author wrote it, or nothing if none does. */
@@ -62,8 +75,11 @@ export function axiomsIn(text: string): Stated[] {
     return found.filter(({ from }) => isAxiom(from)).map(one => stated(tokens, one));
 }
 
-/** No check proves a conjecture, and one that reports nothing could be taken for a proof. */
-export const unprovedText = (conjectures: number): string => `${conjectures} conjecture${conjectures === 1 ? '' : 's'}, not checked by a prover`;
+/** No check settles a claim, and one that reports nothing could be taken for a proof. Without any, there is nothing to say. */
+export const unprovedText = ({ unprovedConjectures, unprovedIndependences }: Unproved): string => {
+    const all = ([[unprovedConjectures, 'conjecture'], [unprovedIndependences, 'independence claim']] as const).flatMap(([count, name]) => count ? [`${count} ${name}${count > 1 ? 's' : ''}`] : []);
+    return all.length ? `${all.join(' and ')}, not checked by a prover` : '';
+};
 
 /**
  * Check documents of axioms and states by their URIs, as an editor does while
@@ -99,6 +115,8 @@ export interface StandaloneAnswer {
     expected: StandaloneFinding[];
     /** How many formulas a state expects to hold and conjectures to be refuted, once each of them is. */
     tested: number;
+    /** What the formula of each independence claim is in the state. */
+    independences: readonly Independent[];
     /** The axioms that were read because an imported ontology has them. */
     imported: string[];
 }
@@ -182,12 +200,13 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
     // What an ontology says of itself decides whether its axioms can be read. In a language server that is known already, and it announces every build.
     const unread = [...needed].filter(d => d.state < DocumentState.Validated);
     if (unread.length) await shared.workspace.DocumentBuilder.build(unread, { validation: true });
-    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [];
+    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [], independences: Independent[] = [];
     const brought = new Set<string>();
     let holding = 0;
     for (const request of requests) {
-        const { diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0, imported = [] } = await validateStandalone(workspace, request);
+        const { diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0, independences: open = [], imported = [] } = await validateStandalone(workspace, request);
         answered.push(...answers);
+        independences.push(...open);
         for (const source of imported) brought.add(source);
         violated.push(...expected.map((d): StandaloneFinding => ({ ...d, severity: 'information', ...endOf(d, texts.get(d.source)) })));
         holding += tested;
@@ -195,7 +214,7 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
             for (const d of all) found.set(JSON.stringify([d.source, d.line, d.column, d.code, d.message]), { ...d, severity, ...endOf(d, texts.get(d.source)) });
         }
     }
-    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, imported: [...brought] };
+    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, independences, imported: [...brought] };
 }
 
 function endOf({ line, column }: StateDiagnostic, text = ''): { endLine: number; endColumn: number } {

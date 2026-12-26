@@ -4,7 +4,7 @@
   "patterns": [
     {
       "name": "keyword.control.tonto",
-      "match": "\\b(axioms|state|context|individual|invariant|conjecture|let|iff|some|no|all|one|and|or|not|implies|else|unique|acyclic|expect|violation|instances|subtypes|supertypes)\\b"
+      "match": "\\b(axioms|state|context|individual|invariant|conjecture|independence|let|iff|some|no|all|one|and|or|not|implies|else|unique|acyclic|expect|violation|instances|subtypes|supertypes)\\b"
     },
     {
       "name": "support.type.tonto",

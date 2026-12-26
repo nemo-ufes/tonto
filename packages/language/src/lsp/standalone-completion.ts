@@ -34,7 +34,7 @@ const fitting: Record<Role, SymbolKind[]> = {
 };
 
 /**
- * Blanks in place of the other invariants and conjectures, which say nothing of
+ * Blanks in place of the other invariants, conjectures and independence claims, which say nothing of
  * the names at the cursor and take time to read. The facts stay: a link can show which role
  * an individual plays.
  */
@@ -117,7 +117,7 @@ function multiplicitiesOf(model: Vocabulary): StandaloneSymbol[] {
 /** What a state can violate: the invariants, constraints and conjectures of some axioms, and the rules of the language. After a dot, those of a class by all of their name. */
 function violationsOf(axioms: AxiomDocument[], imported: Input[], qualifications?: ReadonlyMap<string, string>, isFull = false): StandaloneSymbol[] {
     const inputs = [...axioms.flatMap(({ source, text }) => tolerant('axioms', text, source, qualifications) ?? []), ...imported];
-    const references = new References(inputs.flatMap(i => i.definitions), inputs.flatMap(i => i.constraints));
+    const references = new References(inputs.flatMap(i => i.definitions.filter(d => d.kind !== 'independence')), inputs.flatMap(i => i.constraints));
     const found = references.all.flatMap((s): StandaloneSymbol[] => {
         const label = references.to(s, isFull), word = s.isConjecture ? 'conjecture' : 'invariant', of = s.place ? ` of ${s.place}` : '';
         return label === undefined ? [] : s.name ? [placed({ ...s.at.written?.parts.at(-1) ?? s.at, text: label }, 'invariant', word)]
@@ -431,7 +431,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
 }
 
 const everyWord = {
-    axioms: ['axioms', 'of', 'context', 'definition', 'invariant', 'conjecture', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
+    axioms: ['axioms', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
         'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets'],
     state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES]
 };

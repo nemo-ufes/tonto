@@ -259,6 +259,9 @@ describe('the tools agents call, defined once for every host', () => {
         expect(await runTool('tonto_validate', { paths: ['.'] }, host)).toMatchObject({ text: expect.stringMatching(count), data: { unprovedConjectures: 2 } });
         expect(await runTool('tonto_validate', { source: axioms }, host)).toMatchObject({ text: expect.stringMatching(count), data: { unprovedConjectures: 2 } });
         expect((await runTool('tonto_validate', { paths: ['shop.tonto'] }, hostFor(workspace))).data).toMatchObject({ unprovedConjectures: 2 });
+        for (const [more, said] of [['independence: true', '2 conjectures and 1 independence claim, not checked by a prover. tonto_prove asks one.'], ['independence a: true independence b: true', '2 conjectures and 2 independence claims, not']]) {
+            expect(await runTool('tonto_validate', { source: `${axioms}\n${more}` }, host)).toMatchObject({ text: expect.stringContaining(said), data: { unprovedConjectures: 2, unprovedIndependences: more.split('true').length - 1 } });
+        }
         expect(await runTool('tonto_validate', { source: 'ontology shop\nkind Person' }, host)).toMatchObject({ text: expect.not.stringContaining('conjecture'), data: { unprovedConjectures: 0 } });
     });
 

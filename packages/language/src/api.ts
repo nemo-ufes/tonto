@@ -35,7 +35,7 @@ import { resetDerivedCaches } from './utils/derived-cache.js';
 import { canonicalPath, canonicalRealPath, pathOf } from './utils/paths.js';
 import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
 import { standaloneSymbols } from './lsp/standalone-completion.js';
-import { checkStandaloneDocuments, conjecturesIn, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, type StandaloneFinding, type StandaloneTranslation } from './standalone-check.js';
+import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, unprovedIn, type StandaloneFinding, type StandaloneTranslation, type Unproved } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
@@ -81,7 +81,7 @@ export interface ProveRequest {
     axioms?: readonly string[];
     /** Formulas to prove as well. */
     queries?: readonly string[];
-    /** Only the conjectures with these names. Without any, all of them, or none if there are queries. */
+    /** Only the conjectures and the independence claims with these names. Without any, all of them, or none if there are queries. */
     conjectures?: readonly string[];
     /** Whether to look for invariants that follow from everything else as well. */
     invariants?: boolean;
@@ -96,11 +96,10 @@ export interface ExampleRequest extends Pick<ProveRequest, 'axioms' | 'seconds'>
     where?: readonly string[];
 }
 
-export interface SavedValidation {
+/** With how many conjectures and independence claims the checked axioms state. A check can refute a conjecture, and settles nothing else. */
+export interface SavedValidation extends Unproved {
     diagnostics: Reported[];
     checked: Array<{ file: string; sha256: string }>;
-    /** How many conjectures the checked axioms state. A check can refute one, and proves none. */
-    unprovedConjectures: number;
 }
 
 /** The files of an export to a language of logic: one for each ontology, or for each state that was asked for. */
@@ -861,7 +860,7 @@ export class TontoSession {
         return {
             diagnostics: [...findings, ...problems.map(asError)].map(d => reportedAs(d, nameOf)),
             checked: [...texts].map(([source, text]) => ({ file: pathOf(source), sha256: fingerprint(text) })),
-            unprovedConjectures: [...texts].reduce((sum, [source, text]) => sum + (source.endsWith('.axioms') ? conjecturesIn(text).length : 0), 0)
+            ...unprovedIn([...texts].flatMap(([source, text]) => source.endsWith('.axioms') ? [text] : []))
         };
     }
 
@@ -1023,8 +1022,8 @@ export class TontoSession {
 
         const claims = read.flatMap(({ premises }) => premises.claims), isNamed = (claim: Claim, name: string) => claim.isNamed && [claim.name, claim.name.slice(claim.name.lastIndexOf('.') + 1)].includes(name);
         const unknown = conjectures?.find(name => !claims.some(claim => isNamed(claim, name))), known = claims.filter(c => c.isNamed).map(c => c.name);
-        if (unknown !== undefined) throw new ProveError(`No conjecture is named ${unknown}.${known.length ? ` The names are ${known.join(', ')}.` : ''}`);
-        const open = read[0]?.premises.theory.queries.find(query => !query.holds);
+        if (unknown !== undefined) throw new ProveError(`No conjecture or independence claim is named ${unknown}.${known.length ? ` The names are ${known.join(', ')}.` : ''}`);
+        const open = read[0]?.premises.theory.queries.find(query => !query.derived && !query.holds);
         if (open) throw new ProveError(`Only what is true or false can be proved, and ${open.text} gives values. Ask about them, as in "some ${open.text}".`);
         return {
             diagnostics,
@@ -1369,7 +1368,7 @@ export class TontoSession {
         return { theories, problems: sorted(problems) };
     }
 
-    private async readFiles(paths: string[]): Promise<Omit<SavedValidation, 'unprovedConjectures'> & { units: Set<OntologyUnit> }> {
+    private async readFiles(paths: string[]): Promise<Omit<SavedValidation, keyof Unproved> & { units: Set<OntologyUnit> }> {
         await this.open();
         const wanted = new Set(this.collect(paths));
         await this.syncWorkspace(wanted);

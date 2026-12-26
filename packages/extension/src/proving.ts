@@ -1,6 +1,6 @@
 import * as path from 'node:path';
-import { axiomsIn, conjecturesIn, explainedConflict, explainedInvariant, had, impossibleIn, renderExamples, renderProofs, someOf, tally } from 'tonto-language';
-import type { AxiomConflict, ExampleView, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
+import { axiomsIn, claimsIn, explainedConflict, explainedInvariant, had, impossibleIn, renderExamples, renderProofs, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
+import type { AxiomConflict, ExampleView, OpenClaim, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import { ExampleDocuments } from './examples.js';
@@ -11,7 +11,7 @@ import { allFiles, editOf } from './standalone.js';
 interface Known { ontology: ProvedOntology; prover: string; statements: Map<string, Finding> }
 
 /** What is known of one statement, or was before the axioms changed. */
-interface Finding { claim?: ProvedClaim; invariant?: RedundantInvariant; earlier?: 'proved' | 'refuted'; reason?: string }
+interface Finding { claim?: ProvedClaim; invariant?: RedundantInvariant; earlier?: OpenClaim['earlier']; reason?: string }
 
 /** A statement in a document. It is recognized by what it says, since an edit elsewhere moves it. */
 interface Written { at: vscode.Position; said: string; nth: number }
@@ -37,7 +37,7 @@ const written = (uses: readonly ProofStep[]) => uses.flatMap(use => use.file ===
     : [{ ...use, location: new vscode.Location(uriOf(use.file), positionOf(use)) }]);
 const baseName = (file: string) => path.basename(file);
 
-/** Two contexts can each have the same nameless conjecture, so equal statements are counted. */
+/** Two contexts can each have the same nameless claim, so equal statements are counted. */
 function writtenIn(all: readonly Stated[]): Written[] {
     const seen = new Map<string, number>();
     return all.map(({ said, ...at }) => {
@@ -46,7 +46,9 @@ function writtenIn(all: readonly Stated[]): Written[] {
         return { at: positionOf(at), said, nth };
     });
 }
-const statementsIn = (text: string) => ({ conjectures: writtenIn(conjecturesIn(text)), axioms: writtenIn(axiomsIn(text)) });
+const statementsIn = (text: string) => ({ claims: writtenIn(claimsIn(text)), axioms: writtenIn(axiomsIn(text)) });
+/** Whether a claim says that the axioms leave something open, and not that something follows from them. */
+const isIndependence = ({ said }: Written) => said.startsWith('independence ');
 /** Whether a statement is a rule that a state can break. What a definition gives is computed. */
 const isRule = ({ said }: Written) => /^(invariant( \S+)? :|(unique|disjoint|acyclic) (?!(iff|\(|=|\.) ))/.test(said);
 const statementAt = (text: string, at: vscode.Position): Written | undefined => Object.values(statementsIn(text)).flat().find(one => one.at.isEqual(at));
@@ -60,7 +62,7 @@ function findingOf(known: Known | undefined, { said, nth }: Written): Finding {
 }
 
 /**
- * Conjectures with what the prover says about each of them, written above it.
+ * Conjectures and independence claims with what the prover says about each of them, written above it.
  * The language server remembers what the prover said. After an edit it tells which
  * of that is still true, without asking the prover again. A state changes nothing that a proof rests on.
  */
@@ -139,13 +141,13 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         for (const run of runs) if (run.basis && run.basis !== basis && run.uri.toString() === uri.toString()) run.stop.cancel();
         isNothingKnown = !found;
         if (!found) { answers.delete(uri.toString()); return basis; }
-        const { conjectures, axioms } = statementsIn(text ?? ''), statements = new Map<string, Finding>(), own = uri.fsPath;
+        const { claims, axioms } = statementsIn(text ?? ''), statements = new Map<string, Finding>(), own = uri.fsPath;
         const add = (place: { file: string; line: number; column: number }, all: Written[], finding: Finding) => {
             const one = uriOf(place.file).fsPath === own ? all.find(({ at }) => at.isEqual(positionOf(place))) : undefined;
             if (one) statements.set(keyOf(one), finding);
         };
-        found.claims.forEach((claim, i) => add(claim, conjectures, { claim, reason: reasons[i] }));
-        for (const one of found.open?.claims ?? []) add(one, conjectures, { earlier: one.earlier });
+        found.claims.forEach((claim, i) => add(claim, claims, { claim, reason: reasons[i] }));
+        for (const one of found.open?.claims ?? []) add(one, claims, { earlier: one.earlier });
         for (const invariant of found.redundant ?? []) add(invariant, axioms, { invariant, reason: explainedInvariant(invariant, baseName) });
         answers.set(uri.toString(), { ontology: found, prover, statements });
         return basis;
@@ -235,7 +237,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         return answered.ontology;
     }
 
-    /** A conjecture whose condition nothing satisfies says so itself. Nothing else is wrong because of it. */
+    /** A claim whose condition nothing satisfies says so itself. Nothing else is wrong because of it. */
     function remember(conflicts: Map<string, AxiomConflict>, conflict: AxiomConflict): void {
         if (conflict.conjecture !== undefined) return;
         const axioms = conflict.uses.filter(use => use.isAxiom), key = JSON.stringify(axioms.length ? axioms : [conflict.uses, conflict.impossible]), known = conflicts.get(key);
@@ -292,20 +294,21 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         if (choice && at) await vscode.window.showTextDocument(uriOf(at.file), { selection: new vscode.Range(positionOf(at), positionOf(at)) });
     }
 
-    /** What a verdict rests on: the axioms of a proof, a state, or why there is neither. With `index`, the statements of that conflict. */
-    async function show(uri: vscode.Uri, at?: vscode.Position, index?: number): Promise<void> {
+    /** What a verdict rests on: the axioms of a proof, a state, or why there is neither. With `index`, the statements of that conflict, and with `side`, the state in which the formula of an independence claim is that. */
+    async function show(uri: vscode.Uri, at?: vscode.Position, index?: number, side?: boolean): Promise<void> {
         const known = answers.get(uri.toString()), about = at && statementAt(textOf(uri) ?? '', at);
         if (!known) return;
         const { ontology, prover } = known, { claim, invariant, reason = '' } = about ? findingOf(known, about) : {}, conflict = index ?? claim?.conflict ?? (ontology.consistency === 'contradictory' ? 0 : undefined);
         // What was clicked can be about an answer that has changed since, with fewer conflicts.
         const uses = (conflict === undefined ? invariant ?? claim : ontology.conflicts[conflict])?.uses ?? [], places = written(uses).map(use => use.location);
-        if (claim?.verdict === 'refuted' && claim.state !== undefined) return openState(claim.state, uri);
+        const state = side === undefined ? claim?.verdict === 'refuted' ? claim.state : undefined : claim && sidesOf(claim).find(one => one.isTrue === side)?.found.state;
+        if (state !== undefined) return openState(state, uri);
         if (claim?.verdict === 'undecided') {
             const more = `Try for ${LONGER} Seconds`;
             if (await vscode.window.showInformationMessage(`${claim.name} is undecided. ${reason}`, ...(claim.seconds ?? 0) < LONGER ? [more] : []) === more) await prove(uri, about, LONGER);
         } else if (places.length) await vscode.commands.executeCommand('editor.action.peekLocations', uri, at ?? new vscode.Position(0, 0), places, 'peek');
         else if (invariant) void vscode.window.showInformationMessage(`${invariant.name}: ${reason}`);
-        else if (claim) void vscode.window.showInformationMessage([`${claim.name} is ${claim.verdict}.`, reason].filter(Boolean).join(' '));
+        else if (claim) void vscode.window.showInformationMessage([`${claim.name} is ${verdictOf(claim)}.`, reason].filter(Boolean).join(' '));
         else {
             tell(prover, renderProofs({ ontologies: [ontology] }, displayPath, SECONDS));
             output.show(true);
@@ -324,10 +327,18 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         return { title: `$(${ontology.conflicts.some(c => c.impossible.length) ? 'warning' : 'check'}) ${summary(ontology)}`, tooltip: 'Show the whole answer' };
     }
 
+    const impossibility = ({ missing }: ProvedClaim) => missing ? `there can be ${had([missing], 'no')}` : 'nothing can satisfy its condition';
+
     function verdict({ consistency }: ProvedOntology, claim: ProvedClaim): string {
+        const why = claim.conflict === undefined ? '' : ', show why';
+        if (claim.verdict === 'independent') {
+            const vacuous = sidesOf(claim).find(({ found }) => found.isAlwaysVacuous);
+            return vacuous ? `$(warning) Independent, but ${vacuous.isTrue} only where nothing satisfies its condition` : '$(check) Independent';
+        }
+        if (claim.kind === 'independence' && claim.verdict === 'refuted') return `$(error) Not independent: always ${claim.forced}, ${claim.isIdle ? `since ${impossibility(claim)}${why}` : 'show why'}`;
         if (claim.verdict === 'refuted') return `$(error) Refuted${claim.state === undefined ? '' : ': show counterexample'}`;
         if (claim.verdict === 'undecided') return '$(question) Undecided: show why';
-        if (claim.isIdle) return `$(warning) Says nothing: ${claim.missing ? `there can be ${had([claim.missing], 'no')}` : 'nothing can satisfy its condition'}${claim.conflict === undefined ? '' : ', show why'}`;
+        if (claim.isIdle) return `$(warning) Says nothing: ${impossibility(claim)}${why}`;
         return consistency === 'consistent' ? '$(check) Proved' : '$(check) Proved, if the axioms are consistent';
     }
 
@@ -361,7 +372,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     }
 
     function lensesOf(document: vscode.TextDocument): vscode.CodeLens[] {
-        const { uri } = document, text = document.getText(), { conjectures, axioms } = statementsIn(text), known = answers.get(uri.toString()), ontology = known?.ontology;
+        const { uri } = document, text = document.getText(), { claims, axioms } = statementsIn(text), known = answers.get(uri.toString()), ontology = known?.ontology;
         const first = /\S/.exec(text.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, comment => comment.replace(/\S/g, ' '))), top = document.positionAt(first?.index ?? 0);
         const lens = (at: vscode.Position, title: string, tooltip?: string, command = '', ...given: unknown[]) => new vscode.CodeLens(new vscode.Range(at, at), { title, tooltip, command, arguments: given });
         const runsOf = (about: Written | undefined, isExample: boolean) => [...runs].filter(run => run.uri.toString() === uri.toString() && !!run.examples === isExample && (run.about && keyOf(run.about)) === (about && keyOf(about))), all = runsOf(undefined, false);
@@ -371,32 +382,38 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
 
         const header = (): vscode.CodeLens[] => {
             if (all.length) return own(top, all, PROVING);
-            const { claims, isRest } = ontology?.open ?? { claims: [], isRest: !ontology }, isOpen = !isContradictory && (isRest || claims.length > 0), isAsked = !!ontology && (ontology.claims.length > 0 || !!ontology.redundant?.length || ontology.conflicts.length > 0 || !isRest);
-            const what = 'whether the axioms contradict each other, which types can have no instance, which relations and attributes can have no value, whether each conjecture holds, and which invariants follow from the others';
+            const { claims: unasked, isRest } = ontology?.open ?? { claims: [], isRest: !ontology }, isOpen = !isContradictory && (isRest || unasked.length > 0), isAsked = !!ontology && (ontology.claims.length > 0 || !!ontology.redundant?.length || ontology.conflicts.length > 0 || !isRest);
+            const what = 'whether the axioms contradict each other, which types can have no instance, which relations and attributes can have no value, whether each conjecture holds, whether each independence claim does, and which invariants follow from the others';
             const why = (isContradictory ? [] : ontology?.conflicts ?? []).flatMap((conflict, i) => conflict.impossible.length ? [lens(top, `$(search) Why there can be ${had([conflict.impossible[0]!], 'no')}`, explainedConflict(conflict, baseName), 'tonto.showProof', uri, undefined, i)] : []).slice(0, SHOWN);
             if (!isOpen) { const { title, tooltip } = whole(ontology!); return [lens(top, title, tooltip, 'tonto.showProof', uri), ...why]; }
             return [isAsked ? lens(top, '$(play) Prove the rest', `This is still known: ${summary(ontology).replace(/^The/, 'the')}. Vampire is asked only what is not.`, 'tonto.proveConjectures', uri)
-                : lens(top, `$(play) ${conjectures.length ? 'Prove all' : 'Check consistency'}`, `Ask the theorem prover Vampire ${what}`, 'tonto.proveConjectures', uri), ...why];
+                : lens(top, `$(play) ${claims.length ? 'Prove all' : 'Check consistency'}`, `Ask the theorem prover Vampire ${what}`, 'tonto.proveConjectures', uri), ...why];
         };
-        const conjecture = (one: Written): vscode.CodeLens[] => {
-            const { at } = one, { claim, earlier, reason } = findingOf(known, one), those = runsOf(one, false);
+        const said = (one: Written): vscode.CodeLens[] => {
+            const isOpen = isIndependence(one), { at } = one, { claim, earlier, reason } = findingOf(known, one), those = runsOf(one, false);
             if (those.length) return own(at, those, PROVING);
             // What stops all of them stands above the header.
             if (all.length) return [working(at, all, PROVING)];
-            if (claim) return [lens(at, verdict(ontology!, claim), reason, 'tonto.showProof', uri, at)];
+            // Where the axioms settle the formula, the state that is left shows nothing that they do not say.
+            const shown = claim && claim.forced === undefined ? sidesOf(claim).filter(({ found }) => found.state !== undefined) : [];
+            if (claim) return [lens(at, verdict(ontology!, claim), reason, 'tonto.showProof', uri, at), ...shown.map(({ isTrue }) => lens(at, `Show where it is ${isTrue}`, `Open a state that satisfies the axioms and in which this is ${isTrue}`, 'tonto.showProof', uri, at, undefined, isTrue))];
             if (isContradictory) return [lens(at, '$(error) Not asked: the axioms contradict each other', 'Show the axioms that no state satisfies together', 'tonto.showProof', uri, at)];
-            if (earlier) return [lens(at, `$(history) Was ${earlier}: ask again`, earlier === 'proved' ? 'The axioms or the ontology have changed since, and the proof used something that is no longer there.' : 'The axioms or the ontology have changed since, and the state that refuted this no longer does.', 'tonto.proveConjecture', uri, at)];
-            return [lens(at, '$(play) Prove', 'Ask the theorem prover Vampire whether this holds in every state that satisfies the axioms', 'tonto.proveConjecture', uri, at)];
+            if (earlier) {
+                const gone = earlier === 'independent' ? 'one of the two states that showed this no longer does' : earlier === 'proved' || isOpen ? 'the proof used something that is no longer there' : 'the state that refuted this no longer does';
+                return [lens(at, `$(history) Was ${verdictOf({ kind: isOpen ? 'independence' : 'conjecture', verdict: earlier })}: ask again`, `The axioms or the ontology have changed since, and ${gone}.`, 'tonto.proveConjecture', uri, at)];
+            }
+            return [isOpen ? lens(at, '$(play) Check independence', 'Ask the theorem prover Vampire for a state in which this is true and for one in which it is false', 'tonto.proveConjecture', uri, at)
+                : lens(at, '$(play) Prove', 'Ask the theorem prover Vampire whether this holds in every state that satisfies the axioms', 'tonto.proveConjecture', uri, at)];
         };
         const axiom = (one: Written): vscode.CodeLens[] => {
             const { at } = one, { invariant, reason } = findingOf(known, one), those = runsOf(one, true);
             return [...invariant ? [lens(at, `$(info) ${redundancy(invariant)}`, reason, 'tonto.showProof', uri, at)] : [], ...those.length ? own(at, those, `Looking for ${isRule(one) ? 'what it allows and forbids' : 'an example'} with Vampire…`)
                 : [lens(at, `$(beaker) ${isRule(one) ? 'Show what it allows and forbids' : 'Show an example'}`, `Have the theorem prover Vampire find ${isRule(one) ? 'a state that the axioms allow, and the smallest change that this one forbids' : 'a state with an example of what this defines'}`, 'tonto.showExamples', uri, at)]];
         };
-        return [...header(), ...conjectures.flatMap(conjecture), ...axioms.flatMap(axiom)];
+        return [...header(), ...claims.flatMap(said), ...axioms.flatMap(axiom)];
     }
 
-    /** All conjectures of a document of axioms, or of the ontology that a file belongs to. */
+    /** All claims of a document of axioms, or of the ontology that a file belongs to. */
     async function proveAll(resource?: vscode.Uri): Promise<void> {
         const document = resource ? await vscode.workspace.openTextDocument(resource) : vscode.window.activeTextEditor?.document;
         if (!document || document.uri.scheme !== 'file' || !languages.includes(document.languageId)) {

@@ -3,7 +3,7 @@ import { slips } from './repairs.js';
 import type { Schema } from './schema.js';
 import { constraintText, quoted, type Constraint, type Definition, type Location } from './syntax.js';
 
-/** An invariant, a constraint or a conjecture, as a state can refer to it. */
+/** An invariant, a constraint or a conjecture, as a state can refer to it. An independence claim is told apart by a list of its own. */
 export interface Statement {
     readonly at: Location;
     readonly isConjecture: boolean;

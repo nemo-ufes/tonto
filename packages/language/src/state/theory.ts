@@ -62,6 +62,8 @@ export interface Theory {
     readonly expectations: readonly Axiom[];
     /** What should follow from everything else, which therefore says nothing of it. */
     readonly conjectures: readonly Axiom[];
+    /** What the rest should neither prove nor refute, which says nothing of it either. */
+    readonly independences: readonly Axiom[];
     /** The ultimate sortals, of which nothing has two. */
     readonly kinds: readonly string[];
     /** The document of each label in a location, and whether an imported ontology brings it along. */
@@ -124,11 +126,12 @@ export class TheoryBuilder {
         this.associations();
         this.constraints();
         this.conditions(this.checks, schema.invariants, 'invariant-violated');
-        const conjectures: Axiom[] = [];
+        const conjectures: Axiom[] = [], independences: Axiom[] = [];
         this.conditions(conjectures, schema.conjectures, 'conjecture-refuted');
+        this.conditions(independences, schema.independences, 'independence');
         const expectations = schema.expectations.map(({ at, name, body, helpers }): Axiom =>
             ({ code: 'expectation-failed', name, at, variables: [], domain: TRUE, condition: this.resolver.formula(body, this.evaluated.place({ helpers })) }));
-        return { name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations, conjectures,
+        return { name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations, conjectures, independences,
             kinds: [...schema.classes].filter(([, c]) => isUltimateSortal(c.stereotype)).map(([name]) => name), documents,
             queries: queries.flatMap(query => {
                 try {

@@ -12,7 +12,7 @@ interface Axiomatization {
     statements: Statement[]
 }
 
-type Statement = Definition | Invariant | Conjecture | Context | Auxiliary | Constraint | Individual | Fact;
+type Statement = Definition | Invariant | Conjecture | Independence | Context | Auxiliary | Constraint | Individual | Fact;
 
 /**
  * `definition: Worker iff …` or `definition: worksFor(e, o) iff …`. A head
@@ -36,12 +36,18 @@ interface Conjecture {
     formula: Expression
 }
 
+/** What the axioms should leave open: some states make it true and others false (docs/relational-extension.md, section 2.10.3). */
+interface Independence {
+    name?: string
+    formula: Expression
+}
+
 interface Context {
     type: DottedName
     items: ContextItem[]
 }
 
-type ContextItem = Equation | Invariant | Conjecture | Constraint | Auxiliary;
+type ContextItem = Equation | Invariant | Conjecture | Independence | Constraint | Auxiliary;
 
 /** `definition: total = …`, for an attribute or an end of the context's type. */
 interface Equation {
@@ -69,7 +75,7 @@ entry Axiomatization returns Axiomatization:
  * what to write, and so that nothing else has to go without it.
  */
 Statement returns Statement:
-    Definition | Invariant | Conjecture | Context | Auxiliary | Constraint | Individual | ValueLedFact
+    Definition | Invariant | Conjecture | Independence | Context | Auxiliary | Constraint | Individual | ValueLedFact
   | DottedName (
         {Claim.predicate=current} {Definition.head=current} operator='iff' body=Expression
       | {ValueFact.slot=current} '=' ExactValue
@@ -95,12 +101,16 @@ Conjecture returns Conjecture:
     'conjecture' name=MemberWord? ':' formula=Expression
 ;
 
+Independence returns Independence:
+    'independence' name=MemberWord? ':' formula=Expression
+;
+
 Context returns Context:
     'context' type=DottedName '{' items+=ContextItem* '}'
 ;
 
 ContextItem returns ContextItem:
-    Invariant | Conjecture | Constraint | Auxiliary | Equation
+    Invariant | Conjecture | Independence | Constraint | Auxiliary | Equation
 ;
 
 Equation returns Equation:

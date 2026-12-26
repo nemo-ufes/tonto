@@ -111,6 +111,7 @@ export async function validateStandalone(workspace: PublicationWorkspace, reques
         const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries, unsaved: unsavedOf(request), budget });
         const located = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? document.source
             : /^(\w+:\/\/|query \d+$)/.test(source) ? source : URI.file(source).toString();
+        for (const one of result.independences ?? []) one.source = located(one.source);
         for (const d of [...result.diagnostics, ...result.warnings ?? [], ...result.information ?? [], ...result.hints ?? [], ...result.expected ?? []]) {
             d.source = located(d.source);
             for (const edit of d.repairs?.flatMap(r => r.edits) ?? []) edit.source = located(edit.source);

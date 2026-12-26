@@ -51,10 +51,12 @@ export class ExpectedViolations {
     private readonly all: Expected[] = [];
     private readonly open: Unclear[] = [];
     private readonly references: References;
+    private readonly independences: References;
     private readonly multiplicities: Multiplicities;
 
     constructor(private readonly schema: Schema, violations: readonly Violation[]) {
         this.references = References.of(schema);
+        this.independences = new References(schema.independences, []);
         this.multiplicities = new Multiplicities(schema);
         for (const { at, name, quotation, multiplicity } of violations) attempt(schema.observer, () => {
             if (quotation) this.quotation(at, quotation, name);
@@ -97,8 +99,14 @@ export class ExpectedViolations {
         this.all.push({ at, name: text, covers: d => d.code === MULTIPLICITY && d.slot === slot });
     }
 
+    /** Any state may do either to an independence claim, so none violates it. */
+    private independent(at: Location, name: string, found: readonly Statement[]): void {
+        if (found.length) fail(at, 'expected-violation-unresolved', `${name} is an independence claim. A state can make its formula true or false, so none violates it. To say which of the two it is here, write "expect: …" with a formula.`, { remedy: removed(at) });
+    }
+
     private condition(at: Location, name: string): void {
         const { references, schema } = this, matches = references.called(name), members = matches.length ? [] : this.written(this.multiplicities.called(name));
+        if (!matches.length) this.independent(at, name, this.independences.called(name));
         if (members.length) this.refuse(at, `${name} is no invariant or conjecture. If you mean its multiplicity, write ${enumerate(members, 'or')}.`, members, members.length === 1);
         if (matches.length !== 1) {
             const names = references.all.flatMap(s => s.name ? references.to(s, true) ?? [] : []), other = references.all.flatMap(s => s.name ? [] : references.to(s) ?? [])[0];
@@ -133,6 +141,7 @@ export class ExpectedViolations {
             this.expect(at, name, found[0]);
             return;
         }
+        this.independent(at, name, this.independences.reading(text, place).flat());
         const named = references.named(text, place), [known] = !place ? references.called(text) : [];
         if (known) refuse(`${text} is the name of ${known.isConjecture ? 'a conjecture' : 'an invariant'}. Write it without quotation marks.`, [text], true);
         if (named.length) refuse(`What reads ${mark} has a name. Write ${enumerate(named.map(s => references.to(s)!), 'or')}.`, named.map(s => references.to(s)!), named.length === 1);

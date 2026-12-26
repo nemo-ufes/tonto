@@ -744,11 +744,11 @@ class Alloy {
         }
     }
 
-    /** What should follow from the conditions, each as a predicate that is none of them. */
-    private conjectures(omitted: Omission[]): { name: string; lines: string[] }[] {
+    /** What should follow from the conditions, and what they should leave open, each as a predicate that is none of them. */
+    private conjectures(omitted: Omission[]): { name: string; lines: string[]; isOpen: boolean }[] {
         return this.theory.conjectures.flatMap((axiom, i) => {
             const text = this.stated(axiom, omitted), name = this.symbols.of(`conjecture ${i}`, labelOf(axiom, i));
-            return text === undefined ? [] : [{ name, lines: [`// ${axiom.name.replace(/\s+/g, ' ')}`, `pred ${name} {`, `    ${text}`, '}'] }];
+            return text === undefined ? [] : [{ name, isOpen: axiom.code === 'independence', lines: [`// ${axiom.name.replace(/\s+/g, ' ')}`, `pred ${name} {`, `    ${text}`, '}'] }];
         });
     }
 
@@ -1007,7 +1007,7 @@ class Alloy {
         for (const x of this.individuals) this.atom(x);
         for (const slot of this.fields) this.field(slot);
         const facts = this.facts(), definitions = this.definitions(omitted), predicates = this.predicates(omitted), conjectures = this.conjectures(omitted), answers = this.answers(omitted), typing = this.typing(), types = this.typeFacts(), signatures = this.signatures(), identities = this.identities(), counts = this.numbers();
-        const values = this.values(), all = predicates.map(p => p.name);
+        const values = this.values(), all = predicates.map(p => p.name), following = conjectures.filter(c => !c.isOpen), open = conjectures.filter(c => c.isOpen);
         const block = (heading: string, name: string, lines: readonly string[]) => lines.length ? [`// ${heading}`, `fact ${this.symbols.of(`block ${name}`, name)} {`, ...lines.map(l => `    ${l}`), '}', ''] : [];
         const most = Math.max(this.things.length, ...this.theory.checks.length ? [1] : []), size = this.widest * (isState ? 1n : 4n);
         let bits = 4;
@@ -1028,17 +1028,20 @@ class Alloy {
             ...counts,
             '// Conditions, each after the code of the rule that a state without it violates.', ...predicates.flatMap(p => [...p.lines, '']),
             `// ${isState ? 'All of them together.' : 'A situation that the ontology admits.'}`, 'pred valid {', ...all.length ? all.map(n => `    ${n}`) : [`    ${truth}`], '}', '',
-            ...conjectures.length ? ['// What should follow from all of them, and is not one of them.', ...conjectures.flatMap(c => [...c.lines, ''])] : [],
+            ...following.length ? ['// What should follow from all of them, and is not one of them.', ...following.flatMap(c => [...c.lines, ''])] : [],
+            ...open.length ? ['// What all of them should leave open. One command looks for a situation in which it is true, and another for one in which it is false.', ...open.flatMap(c => [...c.lines, ''])] : [],
             ...answers.length ? ['// Answers.', ...answers, ''] : [],
             ...isState ? [command('run', 'state', truth), command('check', 'everything_holds', 'valid'), ...all.map(n => command('check', `${n}_holds`, n))]
                 : [command('run', 'example', 'valid'), ...[...this.schema.classes.keys()].filter(() => kinds.length + this.foreign.size).map(c => command('run', `${this.type(c)}_possible`, `valid and some ${this.type(c)}`))],
             // A situation that violates an axiom is no counterexample.
-            ...conjectures.map(({ name }) => command('check', `${name}_${isState ? 'holds' : 'follows'}`, `valid implies ${name}`)), ''].join('\n');
+            ...following.map(({ name }) => command('check', `${name}_${isState ? 'holds' : 'follows'}`, `valid implies ${name}`)),
+            ...open.flatMap(({ name }) => [command('run', `${name}_can_be_true`, `valid and ${name}`), command('run', `${name}_can_be_false`, `valid and not ${name}`)]), ''].join('\n');
         return { text, omitted, ...isCounting && { approximated: { what: 'numbers' as const, where: `Alloy calculates with whole numbers from -${2 ** (Math.max(bits, 6) - 1)} to ${2 ** (Math.max(bits, 6) - 1) - 1} here`
             + `${this.scale > 1n ? `, each worth 1/${this.scale}` : ''}, so a command misses the situations that need others. Raise the number before "Int" in the command to look further.` } } };
     }
 }
 
 export function alloyOf(theory: Theory, title: string): Translation {
-    return new Alloy(theory).write(title);
+    // Whether something is open is a question about all states, and not about one.
+    return new Alloy(theory.isState ? theory : { ...theory, conjectures: [...theory.conjectures, ...theory.independences] }).write(title);
 }

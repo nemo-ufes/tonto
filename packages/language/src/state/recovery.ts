@@ -1,5 +1,5 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { givesTypes, isName, type Token } from './syntax.js';
+import { givesTypes, isName, propositions, type Token } from './syntax.js';
 
 export type Format = 'axioms' | 'state';
 
@@ -20,7 +20,7 @@ export interface Statement {
 export interface Cut { at: number; next?: Statement; isCertain?: boolean; isStray?: boolean; isUnopened?: boolean }
 
 /** The words that a formula follows, after a colon and perhaps a name. */
-export const conditions = ['invariant', 'conjecture'];
+export const conditions: readonly string[] = Object.keys(propositions);
 
 /** After one of these tokens an expression or a fact can be complete. */
 const endsOperand = ({ text, closure }: Token) => closure || /^["')\]}\d]/.test(text) || isName(text) || ['true', 'false', 'self'].includes(text);

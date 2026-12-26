@@ -4,7 +4,7 @@ import type { Bounds } from './intervals.js';
 import type { Place } from './names.js';
 import type { Population } from './population.js';
 import type { Schema, Slot } from './schema.js';
-import type { Location } from './syntax.js';
+import type { Location, Proposition } from './syntax.js';
 
 /** What a check infers of the expression or the variable at a place. */
 export interface Inferred extends Place {
@@ -30,8 +30,8 @@ export interface Inferred extends Place {
 /** An axiom about something declared in the ontology, by the place where it begins. */
 export interface Stated extends Place {
     targets: Place[];
-    role: 'defined' | 'constrained' | 'invariant' | 'conjecture';
-    /** The name of an invariant or a conjecture that has one. */
+    role: 'defined' | 'constrained' | Proposition;
+    /** The name of a proposition that has one. */
     name?: string;
     /** The type that such a condition is about, and those that inherit it. */
     owner?: string;
@@ -138,7 +138,7 @@ function unionOf(schema: Schema, alternatives: readonly Receiver[]): string {
 function statedIn(schema: Schema): Stated[] {
     const { vocabulary, definitions, locations, slots, orientations, constraints, lineage } = schema;
     // The conditions of the nearest supertype come first.
-    const depth = ({ owner }: { owner?: string }) => lineage.get(owner ?? '')?.size ?? 0, conditions = [...schema.invariants, ...schema.conjectures].sort((a, b) => depth(b) - depth(a));
+    const depth = ({ owner }: { owner?: string }) => lineage.get(owner ?? '')?.size ?? 0, conditions = [...schema.invariants, ...schema.conjectures, ...schema.independences].sort((a, b) => depth(b) - depth(a));
     const heirs = new Map(conditions.map(i => [i.owner, [] as Place[]]));
     for (const [type, above] of lineage) for (const other of above) if (other !== type) heirs.get(other)?.push(place(locations.get(type)!));
     const verbs = (slot: Slot) => [...orientations].flatMap(([relation, s]): Relation[] => s.forward === slot.forward ? [relation] : []);
@@ -150,6 +150,6 @@ function statedIn(schema: Schema): Stated[] {
             targets: [...declared(s, s.inverse!), ...verbs(s).map(r => place(vocabulary.location(r)))] }] : []),
         ...constraints.map(({ source, slots }) => ({ ...place(source.at), role: 'constrained' as const, targets: declared(...slots) })),
         ...conditions.flatMap(({ at, kind, owner, name, unnamed }) => owner && locations.has(owner)
-            ? [{ ...place(at), role: kind === 'conjecture' ? 'conjecture' as const : 'invariant' as const, targets: [place(locations.get(owner)!)], owner, heirs: heirs.get(owner), ...unnamed ? {} : { name } }] : [])
+            ? [{ ...place(at), role: kind as Proposition, targets: [place(locations.get(owner)!)], owner, heirs: heirs.get(owner), ...unnamed ? {} : { name } }] : [])
     ];
 }

@@ -6,10 +6,10 @@ export type { StandaloneMeaning, StandaloneRequest, StandaloneSymbol } from './l
 export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
 export type { SpareInvariantsRequest } from './lsp/spare-invariants.js';
 export type { ProofWaits, StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
-export { axiomsIn, conjecturesIn, type Stated } from './standalone-check.js';
+export { axiomsIn, claimsIn, type Stated, type StatedClaim } from './standalone-check.js';
 export { renderExamples, viewOf, type ExampleView } from './example-report.js';
-export { explainedConflict, explainedInvariant, had, impossibleIn, renderProofs, someOf, tally } from './proof-report.js';
-export type { AxiomConflict, AxiomExamples, ShownExample, Declared, ImpossibleOne, Place, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant } from './proofs.js';
+export { explainedConflict, explainedInvariant, had, impossibleIn, renderProofs, sidesOf, someOf, tally, verdictOf } from './proof-report.js';
+export type { AxiomConflict, AxiomExamples, ShownExample, Declared, ImpossibleOne, OpenClaim, Place, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant } from './proofs.js';
 export { formatStandalone } from './state/format.js';
 export { readSelections, rootOf, selectionFor } from './state/selection.js';
 export type { AxiomSelection, AxiomSelections } from './state/selection.js';

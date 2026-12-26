@@ -12,7 +12,7 @@ import type { StateResult } from '../state/evaluate.js';
 import { ProveError } from '../prove.js';
 import { isAllShown, renderExamples } from '../example-report.js';
 import { isAllProved, renderProofs } from '../proof-report.js';
-import { conjecturesIn, standaloneFormat, unprovedText } from '../standalone-check.js';
+import { standaloneFormat, unprovedIn, unprovedText } from '../standalone-check.js';
 import { isTranslation, TRANSLATIONS, type TranslationName } from '../translations.js';
 import { article } from '../validation/wording.js';
 import { fetchSummary, parseLocations } from '../publication/workspace.js';
@@ -103,7 +103,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
             return 2;
         }
     }
-    const { diagnostics: reported, checked, unprovedConjectures } = await session.validateSavedFiles(targets);
+    const { diagnostics: reported, checked, ...unproved } = await session.validateSavedFiles(targets);
 
     const root = process.cwd();
     const near = (path: string): string => {
@@ -117,7 +117,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
             diagnostics: reported.map(entry => ({ ...entry, file: near(entry.file) })),
             checked: checked.map(one => ({ ...one, file: near(one.file) })),
             repaired,
-            summary: { files: files.length, ...counts, unprovedConjectures }
+            summary: { files: files.length, ...counts, ...unproved }
         }, undefined, 2) + '\n');
     } else {
         for (const entry of reported) {
@@ -127,7 +127,7 @@ export async function check(paths: string[], options: CheckOptions): Promise<num
         }
         const summary = SEVERITY.map(name => `${counts[name]} ${name}`).join(', ');
         process.stdout.write(`\n${files.length} file${files.length === 1 ? '' : 's'}: ${summary}`
-            + (options.fix ? `, ${repaired.length} repaired` : '') + '\n' + (unprovedConjectures ? `${unprovedText(unprovedConjectures)}\n` : ''));
+            + (options.fix ? `, ${repaired.length} repaired` : '') + '\n' + (unprovedText(unproved) && `${unprovedText(unproved)}\n`));
     }
     return counts.error > 0 ? 1 : 0;
 }
@@ -154,7 +154,7 @@ async function checkStdin(options: CheckOptions): Promise<number> {
         const counts = Object.fromEntries(SEVERITY
             .map(name => [name, reported.filter(entry => entry.severity === name).length]));
         process.stdout.write(JSON.stringify({ ...(fixed ? { text: fixed.text } : {}),
-            diagnostics: reported, summary: { files: 1, ...counts, unprovedConjectures: standaloneFormat(source) === 'axioms' ? conjecturesIn(source).length : 0 } }, undefined, 2) + '\n');
+            diagnostics: reported, summary: { files: 1, ...counts, ...unprovedIn(standaloneFormat(source) === 'axioms' ? [source] : []) } }, undefined, 2) + '\n');
     } else if (fixed) {
         process.stdout.write(fixed.text);
     } else {
@@ -699,7 +699,7 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              check a standalone state (experimental)
   tonto evaluate <ontology.tonto> <history.json> --at=<position>
                              check simulator states through a zero-based position
-    --axioms=<file.axioms>   definitions, invariants, conjectures and facts
+    --axioms=<file.axioms>   definitions, invariants, claims and facts
                              (repeatable); without one, those that the ontology
                              declares. Those of its imports
                              are read either way
@@ -778,13 +778,16 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto prove [paths...]     ask the theorem prover Vampire, which has to be
                              installed, whether the conjectures follow from the
                              axioms: each is proved, refuted, with a state in
-                             which it is false, or undecided. Reports types that
+                             which it is false, or undecided. An independence
+                             claim is independent, with a state in which it is
+                             true and one in which it is false, or the axioms
+                             settle it. Reports types that
                              the axioms leave without any possible instance,
                              and relations and attributes without a value.
-                             A .axioms file stands for its own conjectures.
-                             Exits 0 if all of them are proved and nothing is
-                             impossible
-    --conjecture=<name>      only this one (repeatable)
+                             A .axioms file stands for its own claims.
+                             Exits 0 if every conjecture is proved, every
+                             independence claim holds and nothing is impossible
+    --conjecture=<name>      only this one, or this independence claim (repeatable)
     --query=<formula>        prove this instead (repeatable)
     --invariants             also list the invariants that follow from the others,
                              with what each follows from and which can go together

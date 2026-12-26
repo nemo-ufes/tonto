@@ -117,8 +117,8 @@ class Terms {
         return {
             ...input, imported: { source, unit: this.unit.id, namespaces: this.own.namespaces },
             individuals: input.individuals.map(n => this.renamed(n)), contexts: input.contexts.map(n => this.renamed(n)),
-            // Whether a conjecture follows is a question about the ontology that states it.
-            definitions: input.definitions.filter(d => d.kind !== 'conjecture').map(d => this.definition(d)), helpers: input.helpers.map(h => this.helpers(h)),
+            // What follows from the axioms, and what they leave open, are questions about the ontology that asks them.
+            definitions: input.definitions.filter(d => d.kind !== 'conjecture' && d.kind !== 'independence').map(d => this.definition(d)), helpers: input.helpers.map(h => this.helpers(h)),
             constraints: input.constraints.map((c): Constraint => ({ ...c, owner: this.name(c.owner), prefix: this.prefix })),
             facts: input.facts.map(f => this.fact(f)), entries: input.entries.map(e => e.map(n => this.renamed(n)))
         };

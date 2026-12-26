@@ -25,6 +25,7 @@ const userData = mkdtempSync(join(tmpdir(), 'tonto-ud-'));
 // Two people break the invariant "few", for which one is not enough. No person satisfies both "tall" and "small", and nothing else is wrong with either.
 // "alone" leaves the relation of a second ontology impossible.
 // Each of "once" and "twice" follows from the other, and neither from anything else.
+// Two people make the independence claim "crowded" true, and one makes it false. "settled" cannot be false.
 const programs = mkdtempSync(join(tmpdir(), 'tonto-programs-')), prover = join(programs, 'vampire');
 writeFileSync(prover, `#!/bin/sh
 case "$1 $(cat)" in
@@ -38,9 +39,10 @@ case "$1 $(cat)" in
 --mode*"tff(tall,"*"tff(small,"*"person(X))"*) echo "% SZS status Unsatisfiable for problem"; echo "tff(f1,axiom,(p),file('problem',tall)). tff(f2,axiom,(q),file('problem',small)). tff(f3,axiom,(r),file('problem',some_0)).";;
 *"tff(tall,"*"tff(small,"*"person(X))"*) exit 1;;
 --mode*"tff(tall,"*"people <=> ! [E: thing]: ~ employee(E)"*) echo "% SZS status Theorem for problem"; echo "tff(f1,axiom,(p),file('problem',small)). tff(f2,conjecture,(q),file('problem',goal)).";;
+--mode*"(settled <=> ~ "*) exit 1;;
 --mode*"=> person(E))"*) echo "% SZS status Theorem for problem"; echo "tff(f1,axiom,(p),file('problem',employee_specializes)). tff(f2,conjecture,(q),file('problem',goal)).";;
 --mode*) exit 1;;
-*"conjecture, few)"*) echo "% SZS status CounterSatisfiable for problem
+*"conjecture, few)"*|*"(crowded <=> ~ "*) echo "% SZS status CounterSatisfiable for problem
 % SZS output start FiniteModel for problem
 tff(declare_thing1,type,fmb_thing_1:thing).
 tff(declare_thing2,type,fmb_thing_2:thing).

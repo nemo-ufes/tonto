@@ -33,7 +33,9 @@ export function written({ text }: AxiomDocument, tokens: readonly Token[], from:
     return shown.length > 10 ? [...shown.slice(0, 9), '…'].join('\n') : shown.join('\n');
 }
 
-/** The axioms that define or constrain declarations of the ontology, unless `at` is in one of them, and the invariants and conjectures that a type has or inherits. */
+const propositions = [['invariant', 'invariants'], ['conjecture', 'conjectures'], ['independence', 'independence claims']] as const;
+
+/** The axioms that define or constrain declarations of the ontology, unless `at` is in one of them, and the invariants, conjectures and independence claims that a type has or inherits. */
 export function statedOn({ stated }: Insight, targets: readonly Place[], documentOf: (source: string) => AxiomDocument | undefined, at?: Place): string[] {
     const wanted = new Set(targets.map(key)), isAbout = (places: readonly Place[] = []) => places.some(p => wanted.has(key(p)));
     const axioms = stated.filter(s => !isStructural(s)), all = axioms.filter(s => isAbout(s.targets));
@@ -49,10 +51,10 @@ export function statedOn({ stated }: Insight, targets: readonly Place[], documen
         if (axiom.source === at?.source && here?.statement.from === from) return [];
         return [`*${axiom.role} in* ${linked(axiom)}\n${code(written(document, tokens, from, to), languageOf(axiom.source))}`];
     });
-    return [...quoted, ...listed('*also in*', others.map(linked), 8), ...(['invariant', 'conjecture'] as const).flatMap(role => [
-        ...listed(`*${role}s*`, named(all.filter(s => s.role === role)), 8),
+    return [...quoted, ...listed('*also in*', others.map(linked), 8), ...propositions.flatMap(([role, called]) => [
+        ...listed(`*${called}*`, named(all.filter(s => s.role === role)), 8),
         // The internal name of a type that only an import reaches begins with its ontology.
-        ...owners.flatMap(owner => listed(`*${role}s inherited from* \`${owner.replace(/^.*::/, '')}\``, named(inherited.filter(s => s.role === role && s.owner === owner)), 8))
+        ...owners.flatMap(owner => listed(`*${called} inherited from* \`${owner.replace(/^.*::/, '')}\``, named(inherited.filter(s => s.role === role && s.owner === owner)), 8))
     ])];
 }
 

@@ -201,6 +201,11 @@ conjecture last: true
         expect(found?.files).toMatchObject({ 'rules.axioms': 'axioms rules of library\ninvariant grown: all r: Reader | r.age > 9\n', 'odd.state': files['odd.state'].replace('Reader.grown', 'grown') });
     });
 
+    test('is as possible for an independence claim, which no state can name', async () => {
+        expect(await moved(`${header}context Customer {\n    invariant adult: age >= 18\n    independence old: age > 60\n}`, 'old')).toEqual([OUT, `${header}context Customer {\n    invariant adult: age >= 18\n}\n\nindependence old: all c: Customer | c.age > 60`]);
+        expect(await moved(`${header}independence: all c: Customer | c.age > 60`, 'all c')).toEqual([into('Customer'), `${header}context Customer {\n    independence: age > 60\n}`]);
+    });
+
     test('is possible for every invariant and conjecture of the patterns', async () => {
         const word = (kind: string, text: string) => new RegExp(`${kind} ([\\w-]+)`).exec(text)![1];
         const refused = await Promise.all(AXIOM_PATTERNS.map(async ({ name, model, axioms, states }) => {

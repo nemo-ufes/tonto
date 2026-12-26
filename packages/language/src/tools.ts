@@ -7,7 +7,7 @@ import { missingPattern } from './cli/patterns.js';
 import { catalog as ruleCatalog } from './cli/rules.js';
 import { tablesJson } from './cli/tables.js';
 import { isAbsolute, resolve } from 'node:path';
-import { conjecturesIn, standaloneFormat, unprovedText } from './standalone-check.js';
+import { standaloneFormat, unprovedIn, unprovedText } from './standalone-check.js';
 import { writeBeside, writeInto } from './exports.js';
 import type { ExportedFile, WrittenFile } from './exports.js';
 import type { ExportAlignment } from './gufo.js';
@@ -253,8 +253,8 @@ export const TOOLS: readonly ToolDefinition[] = [
         run: async (input, host) => {
             const { source, files } = sourceOrFiles(input, host);
             const session = sessionFor(input, host, files);
-            const { diagnostics, checked, unprovedConjectures } = source !== undefined
-                ? { diagnostics: await session.validateText(source), checked: [], unprovedConjectures: standaloneFormat(source) === 'axioms' ? conjecturesIn(source).length : 0 }
+            const { diagnostics, checked, ...unproved } = source !== undefined
+                ? { diagnostics: await session.validateText(source), checked: [], ...unprovedIn(standaloneFormat(source) === 'axioms' ? [source] : []) }
                 : await session.validateSavedFiles(files!);
             if (source === undefined && checked.length === 0) {
                 throw new ToolError('No .tonto, .axioms or .state files found at the requested paths.');
@@ -262,8 +262,8 @@ export const TOOLS: readonly ToolDefinition[] = [
             const collisions = await session.heldSavedCollisions();
             const heldWarnings = heldCollisionWarning(collisions, host);
             return {
-                text: [renderDiagnostics(diagnostics, host), checked.length && `Checked ${some(checked, one => host.display(one.file)).join(', ')}.`, unprovedConjectures && `${unprovedText(unprovedConjectures)}. tonto_prove asks one.`, heldWarnings].filter(Boolean).join('\n\n'),
-                data: { diagnostics, checked: checked.map(one => ({ ...one, file: host.display(one.file) })), unprovedConjectures, heldSavedCollisions: collisions }
+                text: [renderDiagnostics(diagnostics, host), checked.length && `Checked ${some(checked, one => host.display(one.file)).join(', ')}.`, unprovedText(unproved) && `${unprovedText(unproved)}. tonto_prove asks one.`, heldWarnings].filter(Boolean).join('\n\n'),
+                data: { diagnostics, checked: checked.map(one => ({ ...one, file: host.display(one.file) })), ...unproved, heldSavedCollisions: collisions }
             };
         }
     },
@@ -771,16 +771,17 @@ function proveTool(): ToolDefinition {
         name: 'tonto_prove',
         title: 'Prove conjectures',
         progress: 'Asking the theorem prover…',
-        description: host => 'Use to find out whether something holds in every state that the axioms admit: the conjectures of an ontology, or a formula given as a query. '
-            + 'Reports each as proved, with the axioms and declarations that the proof uses, as refuted, with a state in which it is false, or as undecided. '
-            + 'Reports too the axioms, and only those, that contradict each other or make a type, relation or attribute impossible. '
+        description: host => 'Use to find out whether a conjecture, or a formula given as a query, holds in every state that the axioms admit. '
+            + 'Each is proved, with the axioms used, refuted, with a state in which it is false, or undecided. '
+            + 'An independence claim gets a state for either side, or the axioms that settle it. '
+            + 'Reports too the axioms that contradict each other or make something impossible. '
             + 'Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {
             type: 'object',
             properties: {
-                paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto files, or .axioms files for their own conjectures, relative to the workspace.' },
-                conjectures: { type: 'array', items: { type: 'string' }, description: 'Only the conjectures with these names.' },
+                paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto files, or .axioms files for their own claims, relative to the workspace.' },
+                conjectures: { type: 'array', items: { type: 'string' }, description: 'Only the conjectures or independence claims with these names.' },
                 queries: { type: 'array', items: { type: 'string' }, description: 'Formulas to prove instead, e.g. all p: Purchase | Customer(p.buyer).' },
                 invariants: { type: 'boolean', description: 'Also list each invariant that follows from the others.' },
                 seconds: { type: 'integer', minimum: 1, description: `How long to try each, up to ${LONGEST}. 10 unless given.` }

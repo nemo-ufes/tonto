@@ -31,7 +31,7 @@ terminal TEXT: /'[^']*'|"[^"]*"/;
  * names wherever one is expected.
  */
 PositionalWord returns string:
-    'axioms' | 'state' | 'of' | 'definition' | 'invariant' | 'conjecture' | 'context' | 'let' | 'individual' | 'instanceOf' | 'specializes' |
+    'axioms' | 'state' | 'of' | 'definition' | 'invariant' | 'conjecture' | 'independence' | 'context' | 'let' | 'individual' | 'instanceOf' | 'specializes' |
     'unique' | 'disjoint' | 'acyclic' | 'date' | 'time' | 'datetime' | 'expect' | 'violation'
 ;
 

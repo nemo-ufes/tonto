@@ -4,6 +4,7 @@ import type { Diagnostic } from 'vscode-languageserver';
 import { relativeLocation } from '../utils/paths.js';
 import { isImport, isPackage } from '../generated/ast.js';
 import type { Import, Model } from '../generated/ast.js';
+import { propositions, type Proposition } from '../state/syntax.js';
 import { importCandidates } from './import-assist.js';
 import { applicableImports, ownerOf, publicationWorkspace } from './workspace.js';
 
@@ -14,8 +15,8 @@ import { applicableImports, ownerOf, publicationWorkspace } from './workspace.js
 function elsewhere(text: string, offset: number): string | undefined {
     const rest = text.slice(offset);
     if (/^definition\s*:|^(?:[\w.]+\s*(?:\([^()]*\)\s*)?)?\biff\b/.test(rest)) return 'Write a definition in an .axioms document, as in "definition: Worker iff …".';
-    const [condition] = /^(invariant|conjecture)\b/.exec(rest) ?? /\b(invariant|conjecture)(?=\s+$)/.exec(text.slice(0, offset)) ?? [];
-    if (condition) return `Write ${condition === 'invariant' ? 'an invariant' : 'a conjecture'} in an .axioms document.`;
+    const [condition] = /^(invariant|conjecture|independence)\b/.exec(rest) ?? /\b(invariant|conjecture|independence)(?=\s+$)/.exec(text.slice(0, offset)) ?? [];
+    if (condition) return `Write ${propositions[condition as Proposition]} in an .axioms document.`;
     if (/^context\b/.test(rest)) return 'Write a context in an .axioms document.';
     if (/^individual\b/.test(rest)) return 'Declare an individual in an .axioms or a .state document.';
     return undefined;

@@ -14,11 +14,11 @@ import { pathOf } from '../utils/paths.js';
 import { target } from './standalone.js';
 
 export interface StandaloneProofRequest {
-    /** A document of axioms, whose own conjectures are asked about, or a file of an ontology. */
+    /** A document of axioms, whose own conjectures and independence claims are asked about, or a file of an ontology. */
     source: string;
     /** What an editor has not saved of any document of axioms. */
     unsaved: AxiomDocument[];
-    /** Only the conjecture that begins there. */
+    /** Only the claim that begins there. */
     at?: { line: number; column: number };
     /** Whether examples are wanted of the axiom that begins there, and no proof. */
     examples?: boolean;
@@ -41,7 +41,7 @@ export interface StandaloneProof {
     view?: ExampleView;
     /** Who found it, with its version. */
     prover?: string;
-    /** The same as long as the axioms and the declarations say the same, whatever the conjectures are. */
+    /** The same as long as the axioms and the declarations say the same, whatever the claims are. */
     basis?: string;
     /** The files that the answer rests on: those of the ontology and of its axioms, and what they import. */
     reads?: string[];

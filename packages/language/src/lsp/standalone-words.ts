@@ -59,6 +59,7 @@ const headers: Record<string, string> = {
     definition: 'What instantiates a type, which pairs a relation has, or within a context what an attribute or an end has. Nothing else adds to it.',
     invariant: 'A condition that has to hold in every state, and within a context for every instance of its type.',
     conjecture: 'A condition that should follow from the axioms. It adds nothing to them, and a state that satisfies them but not this one refutes it.',
+    independence: 'A condition that the axioms should leave open, so that it is true in some states and false in others. It adds nothing to them, and any state may do either.',
     let: 'A name for an expression, to use it in others. It adds nothing to the ontology.',
     instanceOf: 'The types that it instantiates. Definitions can give it further ones.',
     specializes: 'The supertypes of a type that belongs to this state alone.',

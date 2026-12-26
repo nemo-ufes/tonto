@@ -2,11 +2,11 @@ import type { LangiumDocument } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
 import type { Reported } from './api.js';
 import { Examination } from './examination.js';
-import { prove, type Doubt, type Found, type ProveOptions, type Verdict } from './prove.js';
+import { prove, type Doubt, type Earlier, type Found, type ProveOptions, type Verdict } from './prove.js';
 import { admitsNothing, theoryOf, type StandaloneFinding } from './standalone-check.js';
 import type { Cause } from './state/causes.js';
 import type { AxiomDocument } from './state/evaluate.js';
-import { statementsOf, type Statement } from './state/examples.js';
+import { independencesOf, statementsOf, type Independence, type Statement } from './state/examples.js';
 import type { Unsaved } from './state/imports.js';
 import { claimsOf, consistencyOf, examplesOf, invariantsOf, questionOf, possibilitiesOf, situationsOf, type Claim, type Possibility } from './state/questions.js';
 import type { Schema } from './state/schema.js';
@@ -25,8 +25,10 @@ export interface ProofStep extends Partial<Place> {
 }
 
 export interface ProvedClaim extends Place {
-    /** The name of a conjecture, or its formula. */
+    /** Its name, or its formula if it has none. */
     name: string;
+    /** That something follows from the axioms, or that they leave it open. A query asks the first. */
+    kind: ClaimKind;
     verdict: Verdict;
     uses: ProofStep[];
     /** Why it is undecided. */
@@ -41,8 +43,14 @@ export interface ProvedClaim extends Place {
     conflict?: number;
     /** A state in which it is false, as the text of a .state file. */
     state?: string;
+    /** Of an independence claim: a state in which its formula is true and one in which it is false, or why there is none. */
+    sides?: { true: ShownExample; false: ShownExample };
+    /** What its formula is in every state, where the axioms settle that. While it is undecided, that is so unless they contradict each other. */
+    forced?: boolean;
     milliseconds: number;
 }
+
+export type ClaimKind = 'conjecture' | 'independence' | 'query';
 
 /** A type, or a relation or an attribute by its name with that of its type. */
 export interface Declared { kind: Possibility['kind']; name: string }
@@ -87,8 +95,13 @@ export interface ShownExample {
     state?: string;
     /** What an evaluation of the state reports, if it breaks an invariant. */
     message?: string;
+    /** Whether the state shows its side of an independence claim only because it has nothing that the claim is about. */
+    isVacuous?: boolean;
+    /** Whether the axioms admit no other state for that side. */
+    isAlwaysVacuous?: boolean;
     uses: ProofStep[];
     doubt?: Doubt;
+    seconds?: number;
 }
 
 /** What an axiom says, shown by states. */
@@ -131,14 +144,14 @@ export interface ProvedOntology {
     situations?: (ShownExample & { formula: string })[];
     /** What nothing is known of, if the answer is from memory only. */
     open?: {
-        /** The conjectures without a verdict, with the one that they had when the axioms were others. */
+        /** The conjectures and the independence claims without a verdict, with the one that they had when the axioms were others. */
         claims: OpenClaim[];
         /** Whether it is not known if the axioms are consistent, if everything declared is possible, or if some invariant follows from the others. */
         isRest: boolean;
     };
 }
 
-export interface OpenClaim extends Place { name: string; earlier?: 'proved' | 'refuted' }
+export interface OpenClaim extends Place { name: string; kind: ClaimKind; earlier?: Earlier }
 
 export interface ProofReport { ontologies: ProvedOntology[]; diagnostics: Reported[] }
 
@@ -157,17 +170,21 @@ export interface Premises {
 /** Read the axioms of an ontology whose documents have been built. The caller holds the lock of the workspace. */
 export async function premisesOf(shared: LangiumSharedServices, root: LangiumDocument, name: string, axioms: AxiomDocument[], queries: readonly string[] = [],
     { unsaved, isExemplified }: { unsaved?: Unsaved; isExemplified?: boolean } = {}): Promise<{ premises?: Premises; findings: StandaloneFinding[] }> {
-    let statements: Statement[] = [];
-    // What an example of an axiom has to show is a query about the ontology.
-    const further = (schema: Schema) => (statements = statementsOf(schema)).flatMap(s => s.wanted.map(w => w.formula)).filter((formula, i, all) => all.indexOf(formula) === i);
-    const { theory, findings } = await theoryOf(shared, root, axioms, queries, unsaved, isExemplified ? further : undefined);
+    let statements: Statement[] = [], independences: Independence[] = [];
+    // What an example of an axiom has to show is a query about the ontology, and so is what one of an independence claim should.
+    const further = (schema: Schema) => {
+        if (isExemplified) statements = statementsOf(schema);
+        independences = independencesOf(schema);
+        return [...new Set([...statements.flatMap(s => s.wanted), ...independences.flatMap(i => [...i.whenTrue, ...i.whenFalse])].map(w => w.formula))];
+    };
+    const { theory, findings } = await theoryOf(shared, root, axioms, queries, unsaved, further);
     if (!theory) return { findings };
     const examination = new Examination(shared, theory, root.uri.toString(), axioms, unsaved);
-    return { findings, premises: { root, theory, claims: claimsOf(theory), statements, isConsistent: await admitsNothing(shared, root, name, axioms, unsaved), examination } };
+    return { findings, premises: { root, theory, claims: claimsOf(theory, independences), statements, isConsistent: await admitsNothing(shared, root, name, axioms, unsaved), examination } };
 }
 
 export interface Inquiry {
-    /** Which conjectures and queries to ask about. Those of imported axioms are left out before. */
+    /** Which conjectures, independence claims and queries to ask about. Those of imported axioms are left out before. */
     isAsked(claim: Claim, place: Place): boolean;
     /** Whether to find out which types can have instances, and which relations and attributes can have values. */
     isEverything?: boolean;
@@ -190,7 +207,9 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
     const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
     const isOwn = ({ source }: Location) => !theory.documents.get(source)?.imported;
     const steps = (uses: readonly Cause[]): ProofStep[] => uses.map(({ label, at, form }) => ({ label: label!, ...at && placeOf(at), ...form && { isAxiom: true } }));
-    const shown = ({ verdict, state, message, uses, doubt }: Found): ShownExample => ({ verdict, ...state !== undefined && { state }, ...message !== undefined && { message }, uses: steps(uses), ...doubt && { doubt } });
+    const shown = ({ verdict, state, message, isVacuous, isAlwaysVacuous, uses, doubt }: Found): ShownExample => ({ verdict, ...state !== undefined && { state }, ...message !== undefined && { message }, ...isVacuous && { isVacuous }, ...isAlwaysVacuous && { isAlwaysVacuous }, uses: steps(uses), ...doubt && { doubt } });
+    const side = (found: Found): ShownExample => ({ ...shown(found), ...found.seconds !== undefined && { seconds: found.seconds } });
+    const kindOf = ({ isQuery, independence }: Claim): ClaimKind => isQuery ? 'query' : independence ? 'independence' : 'conjecture';
     const questions = isSituation ? [] : claims.filter(claim => (claim.isQuery || isOwn(claim.at)) && isAsked(claim, placeOf(claim.at))).map(claim => questionOf(theory, claim));
     const consistency = consistencyOf(theory), plan = {
         consistency, questions, possibilities: possibilitiesOf(theory, consistency), isEverything,
@@ -210,8 +229,8 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         claims: questions.flatMap(question => {
             const answer = found.answers.get(question);
             if (!answer) return [];
-            const { missing, ...rest } = answer, own = found.conflicts.findIndex(({ claim }) => claim === question), conflict = own < 0 ? conflictOf(missing) : own;
-            return [{ name: question.name, ...placeOf(question.at), ...rest, uses: steps(answer.uses), ...missing && { missing: declared(missing) }, ...conflict >= 0 && { conflict } }];
+            const { missing, sides, ...rest } = answer, own = found.conflicts.findIndex(({ claim }) => claim === question), conflict = own < 0 ? conflictOf(missing) : own;
+            return [{ name: question.name, kind: kindOf(question), ...placeOf(question.at), ...rest, uses: steps(answer.uses), ...sides && { sides: { true: side(sides.true), false: side(sides.false) } }, ...missing && { missing: declared(missing) }, ...conflict >= 0 && { conflict } }];
         }),
         ...found.possible && { undecided: found.possible.undecided.map(({ claim }) => declared(claim)) },
         ...found.invariants && {
@@ -223,6 +242,6 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
             name, kind, ...placeOf(at), text: examination.textOf(at), ...owner !== undefined && { owner }, satisfied: shown(satisfied), ...broken && { broken: shown(broken) }, ...change !== undefined && { change }, ...missing && { missing: declared(missing), conflict: conflictOf(missing) }
         })) },
         ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) },
-        ...found.open && { open: { claims: [...found.open.questions].map(([{ name, at }, earlier]) => ({ name, ...placeOf(at), ...earlier && { earlier } })), isRest: found.open.isRest } }
+        ...found.open && { open: { claims: [...found.open.questions].map(([question, earlier]) => ({ name: question.name, kind: kindOf(question), ...placeOf(question.at), ...earlier && { earlier } })), isRest: found.open.isRest } }
     };
 }

@@ -4,6 +4,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import * as ast from '../generated-axioms/ast.js';
 import { checkStandaloneDocuments, theoryOf } from '../standalone-check.js';
+import { isProposition, type PropositionNode } from '../state/convert.js';
 import { and, keyOf, not, or, some, type Formula } from '../state/logic.js';
 import { comments, pageOf, tokenize } from '../state/parse.js';
 import { References } from '../state/references.js';
@@ -14,7 +15,7 @@ import { pathOf } from '../utils/paths.js';
 import { axiomsWith } from './standalone-proof.js';
 import { readings, type StandaloneName } from './standalone-names.js';
 
-type Statement = ast.Invariant | ast.Conjecture;
+type Statement = PropositionNode;
 /** A part of a document in other words. */
 interface Change { from: number; to: number; text: string }
 /** A statement with the comments that belong to it. */
@@ -23,7 +24,7 @@ interface Block { from: number; to: number; comments: string[]; trailing: string
 interface Moved { title: string; text: string; place(block: Block): Edit[]; named(parts: string[], isOwn: boolean, last: string): string[] }
 
 /**
- * The invariant or the conjecture at a position, written at the other level:
+ * The invariant, conjecture or independence claim at a position, written at the other level:
  * `invariant: age >= 18` in the context of Customer says what
  * `invariant: all c: Customer | c.age >= 18` says outside of it. A move is
  * offered only if every axiom resolves to the same formula after it, and a check of
@@ -33,7 +34,7 @@ export async function movedAxiom(shared: LangiumSharedServices, request: Standal
     const { uri, position, documents } = request, texts = new Map(documents.map(({ source, text }) => [source, text]));
     const read = (source: string) => texts.get(source) ?? readFileSync(URI.parse(source).fsPath, 'utf8');
     const page = pageOf(uri, read(uri), 'axioms'), at = page.offset({ source: uri, line: position.line + 1, column: position.character + 1 });
-    const node = [...page.nodes].find((n): n is Statement => (ast.isInvariant(n) || ast.isConjecture(n)) && n.$cstNode!.offset <= at && at <= n.$cstNode!.end);
+    const node = [...page.nodes].find((n): n is Statement => isProposition(n) && n.$cstNode!.offset <= at && at <= n.$cstNode!.end);
     if (!node || ast.isAxiomatization(node.$container) && !domainOf(node)) return [];
     const theoryWith = async (changed: ReadonlyMap<string, string>): Promise<Theory | undefined> => {
         try {
@@ -99,7 +100,7 @@ function plain(f: Formula): Formula {
 }
 
 const exceptionsTo = ({ variables, domain, condition }: Axiom): Formula => variables.reduceRight((f, v) => some(v, f), and(plain(domain), exceptions(condition)));
-const statementsOf = ({ checks, conjectures }: Theory) => [...checks.filter(c => c.code === 'invariant-violated'), ...conjectures];
+const statementsOf = ({ checks, conjectures, independences }: Theory) => [...checks.filter(c => c.code === 'invariant-violated'), ...conjectures, ...independences];
 const meaningsOf = (theory: Theory) => statementsOf(theory).map(axiom => `${axiom.code} ${keyOf(exceptionsTo(axiom))}`).sort();
 
 /** The formula of a statement on one line, without the comments in it. */
@@ -155,8 +156,8 @@ class Mover {
     private constructor(private readonly theory: Theory, private readonly page: Page, private readonly node: Statement, private readonly label: string, private readonly axiom: Axiom, private readonly owner: string, private readonly lets: ReadonlySet<string>) {}
 
     static of(theory: Theory, page: Page, node: Statement): Mover | undefined {
-        const [label] = [...theory.documents].find(([, { file }]) => pathOf(file) === pathOf(page.source)) ?? [], { invariants, conjectures } = theory.schema, own = node.$cstNode!.offset;
-        const isHere = ({ at }: Pick<Axiom, 'at'>) => at.source === label && page.offset(at) === own, axiom = statementsOf(theory).find(isHere), definition = [...invariants, ...conjectures].find(isHere);
+        const [label] = [...theory.documents].find(([, { file }]) => pathOf(file) === pathOf(page.source)) ?? [], { invariants, conjectures, independences } = theory.schema, own = node.$cstNode!.offset;
+        const isHere = ({ at }: Pick<Axiom, 'at'>) => at.source === label && page.offset(at) === own, axiom = statementsOf(theory).find(isHere), definition = [...invariants, ...conjectures, ...independences].find(isHere);
         if (label === undefined || !axiom || !definition) return undefined;
         // Outside of a context, the type is that of the first variable.
         const { helpers, owner = domainOf(node)?.type } = definition;

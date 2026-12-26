@@ -10,7 +10,7 @@ import { asDefinition, braced, isBareFormula, isTotal, misread, noTotal, transla
 import { conditions, declaredIn, statements, suspects, type Statement } from './recovery.js';
 import { nearest, onPage, Page, rewritten } from './repairs.js';
 import { isolated, limit as readable, syntaxRepairs } from './syntax-repairs.js';
-import { attached, attempt, comparisons, connectives, constraints, emptyInput, fail, isName, operators, quantifiers, type Expression, type Input, type Location, type Observer, type Remedy, type Token } from './syntax.js';
+import { attached, attempt, comparisons, connectives, constraints, emptyInput, fail, isName, operators, propositions, quantifiers, type Expression, type Input, type Location, type Observer, type Proposition, type Remedy, type Token } from './syntax.js';
 
 export type { Token };
 
@@ -84,7 +84,7 @@ function operand(tokens: IToken[], before: number): number {
 }
 
 const factsOnly = 'A state gives facts. Write definitions and invariants in a document of axioms.';
-const expected = (kind: string) => `A state gives facts. Write ${kind === 'invariant' ? 'an invariant' : 'a conjecture'} in a document of axioms, or "expect: …" for what holds in this state.`;
+const expected = (kind: string) => `A state gives facts. Write ${propositions[kind as Proposition]} in a document of axioms, or "expect: …" for what holds in this state.`;
 const computesNothing = (operator: string) => `A fact gives values with "=" or "in", and computes nothing, so "${operator}" has no place here.`;
 
 /** What to say of a character that no token of the language begins with. */
@@ -302,7 +302,7 @@ function meantBy(format: Format, text: string, found: readonly Statement[], at: 
         // `context Purchase inv: …` has its conditions after it, in no block. They can be statements of their own.
         const opened = found.filter(s => s.from <= suspect.from && tokens[s.from].text === 'context' && tokens[s.end - 1].text !== '}' && tokens[s.to - 1].text !== '{').at(-1);
         if (opened) {
-            const next = found.find(({ from }) => from > opened.from && !(/^inv(ariant)?$|^conjecture$/.test(tokens[from].text) && (tokens[from].text === 'inv' || tokens[from].line < tokens[from - 1].line + 2)));
+            const next = found.find(({ from }) => from > opened.from && !((tokens[from].text === 'inv' || conditions.includes(tokens[from].text)) && (tokens[from].text === 'inv' || tokens[from].line < tokens[from - 1].line + 2)));
             if (!next || next.from > suspect.from) Object.assign(statement, { from: opened.from, end: next?.from ?? tokens.length });
         }
         if (statement.end <= statement.from) continue;
@@ -334,8 +334,8 @@ function unlike(format: Format, value: AstNode, text: string): number | undefine
 
 /** An unfinished `invariant` takes the word that begins the next statement for its name, as in `invariant` above `definition: Adult iff …`. */
 const swallowed = ({ statements = [] }: Axiomatization): number | undefined => statements.flatMap((s): AstNode[] => s.$type === 'Context' ? s.items : [s]).flatMap(s => {
-    const name = ['Invariant', 'Conjecture'].includes(s.$type) ? GrammarUtils.findNodeForProperty(s.$cstNode, 'name') : undefined;
-    return name && ['definition', 'invariant', 'conjecture'].includes(name.text) && name.range.start.line > s.$cstNode!.range.start.line ? [name.offset] : [];
+    const name = ['Invariant', 'Conjecture', 'Independence'].includes(s.$type) ? GrammarUtils.findNodeForProperty(s.$cstNode, 'name') : undefined;
+    return name && ['definition', ...conditions].includes(name.text) && name.range.start.line > s.$cstNode!.range.start.line ? [name.offset] : [];
 })[0];
 
 const unlikeItem = (value: AstNode) => (value as StateDescription).items?.find(i => i.$type === 'StateType' ? i.name && !Object.hasOwn(STEREOTYPES, i.stereotype)

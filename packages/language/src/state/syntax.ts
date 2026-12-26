@@ -141,13 +141,22 @@ export interface Domain {
     values?: Expression;
 }
 
+/**
+ * What has a formula and perhaps a name: what every state has to satisfy, what
+ * should follow from the axioms, and what they should leave open.
+ */
+export type Proposition = 'invariant' | 'conjecture' | 'independence';
+
+/** What a message calls each of them, with its article. */
+export const propositions: Readonly<Record<Proposition, string>> = { invariant: 'an invariant', conjecture: 'a conjecture', independence: 'an independence claim' };
+
 export interface Definition {
     at: Location;
-    kind: 'type' | 'attribute' | 'invariant' | 'conjecture' | 'relation';
+    kind: 'type' | 'attribute' | 'relation' | Proposition;
     owner?: string;
     name: string;
     unnamed?: boolean;
-    /** The formula of an invariant or a conjecture on one line, as its author wrote it, and where it begins. */
+    /** The formula of a proposition on one line, as its author wrote it, and where it begins. */
     written?: { text: string; at: Location };
     /** What the names of the imported ontology that states it begin with. */
     prefix?: string;

@@ -400,6 +400,33 @@ describe('the tonto extension in VS Code', () => {
         rmSync(beliefs.fsPath);
     });
 
+    it('checks an independence claim, and opens a state for either side of it', async () => {
+        const open = vscode.Uri.file(path.join(workspace, 'open.axioms'));
+        writeFileSync(open.fsPath, 'axioms open of hiring\n\nindependence crowded: #Person.instances > 1\nindependence settled: all e: Employee | Person(e)\n');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(open), { preview: false });
+        const lenses = async line => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', open)).filter(({ range }) => range.start.line === line).map(({ command }) => command);
+        const titles = async line => (await lenses(line)).map(({ title }) => title.replace(/^\$\(\S+\) /, ''));
+        const press = async (line, i = 0) => { const { command, arguments: given } = (await lenses(line))[i]; await vscode.commands.executeCommand(command, ...given); };
+        await eventually(async () => (await titles(3)).join() === 'Check independence', 15000, 'a lens on each claim');
+        await press(2);
+        assert.deepEqual(await titles(2), ['Independent', 'Show where it is true', 'Show where it is false']);
+        await press(3);
+        assert.deepEqual(await titles(3), ['Not independent: always true, show why']);
+        for (const [i, name, body] of [[1, 'CrowdedTrue', /\{\n( {4}individual \w+ instanceOf Person\n){2} {4}expect: #Person\.instances > 1\n/], [2, 'CrowdedFalse', /\{\n {4}expect: not \(#Person\.instances > 1\)\n/]]) {
+            await press(2, i);
+            const shown = await eventually(() => { const { document } = vscode.window.activeTextEditor ?? {}; return document?.uri.scheme === 'untitled' && path.basename(document.uri.path) === `${name}.state` && document; }, 5000, name);
+            assert.match(shown.getText(), body);
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+        }
+        const edit = new vscode.WorkspaceEdit();
+        edit.insert(open, new vscode.Position(4, 0), 'invariant occupied: some Employee.instances\n');
+        await vscode.workspace.applyEdit(edit);
+        await eventually(async () => (await titles(2)).join() === 'Was independent: ask again', 5000, 'the state that is no longer possible').catch(async () => assert.deepEqual(await titles(2), ['Was independent: ask again']));
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(open));
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        rmSync(open.fsPath);
+    });
+
     it('still knows what was proved after the ontology changes while the axioms are closed', async () => {
         const closed = vscode.Uri.file(path.join(workspace, 'closed.axioms')), before = readFileSync(hiring.fsPath, 'utf8');
         writeFileSync(closed.fsPath, 'axioms closed of hiring\n\nconjecture: all e: Employee | Person(e)\n');

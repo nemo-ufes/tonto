@@ -1,14 +1,15 @@
-import type { AxiomConflict, Declared, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant } from './proofs.js';
+import type { AxiomConflict, Declared, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant, ShownExample } from './proofs.js';
 import type { Doubt } from './prove.js';
 import { enumerate } from './state/notices.js';
 
-const why = (doubt: Doubt, seconds: number): string => ({
+/** Why nothing is known of a claim, or with `isSide` of whether its formula can be true, or false. */
+const why = (doubt: Doubt, seconds: number, isSide = false): string => ({
     time: `No answer in ${seconds} second${seconds === 1 ? '' : 's'}. More time may settle it.`,
-    calculation: `No proof in ${seconds} second${seconds === 1 ? '' : 's'}. The axioms calculate, and no counterexample was found with the few numbers that were tried.`,
-    infinite: 'It has no proof, and no finite counterexample was found.',
-    kinds: 'The only counterexample that was found needs an individual of a kind, or of a common subtype, that the ontology does not declare. An ontology that imports it could declare one.',
-    dates: 'A counterexample was found, but it needs more days or times than there are between those that the axioms name.',
-    unconfirmed: 'A counterexample was found, but its evaluation did not confirm it.'
+    calculation: `No proof in ${seconds} second${seconds === 1 ? '' : 's'}. The axioms calculate, and no ${isSide ? 'such state' : 'counterexample'} was found with the few numbers that were tried.`,
+    infinite: isSide ? 'Nothing was found to exclude it, and no finite state that shows it.' : 'It has no proof, and no finite counterexample was found.',
+    kinds: `The only ${isSide ? 'situation' : 'counterexample'} that was found needs an individual of a kind, or of a common subtype, that the ontology does not declare. An ontology that imports it could declare one.`,
+    dates: `A ${isSide ? 'situation' : 'counterexample'} was found, but it needs more days or times than there are between those that the axioms name.`,
+    unconfirmed: isSide ? 'A situation was found, but no state that an evaluation confirms.' : 'A counterexample was found, but its evaluation did not confirm it.'
 })[doubt];
 
 /** Some names in a sentence, of which there can be hundreds. */
@@ -59,16 +60,28 @@ export function explainedConflict(conflict: AxiomConflict, display: (file: strin
     return [excluded(conflict, display, own), others.length ? `Then there can be ${had(others, 'no')} either.` : '', remedy(conflict, `there can be ${had([first])}`)].filter(Boolean).join('\n');
 }
 
-/** What the verdict on one claim rests on, without the counterexample. With `isShort`, a conflict is explained elsewhere. */
+/** Its two sides, in the order in which they are told. */
+export const sidesOf = ({ sides }: Pick<ProvedClaim, 'sides'>): { isTrue: boolean; found: ShownExample }[] => sides ? [{ isTrue: true, found: sides.true }, { isTrue: false, found: sides.false }] : [];
+
+/** What the verdict on one claim rests on, without the states that show it. With `isShort`, a conflict is explained elsewhere. */
 export function explained(claim: ProvedClaim, conflicts: readonly AxiomConflict[], display: (file: string) => string, seconds: number, isShort = false): string {
-    const { file, verdict, uses, doubt, seconds: tried = seconds, isIdle, missing, state } = claim, conflict = claim.conflict === undefined ? undefined : conflicts[claim.conflict];
-    if (verdict === 'refuted') return state === undefined ? 'The axioms admit a situation in which it is false, for which no state could be written.' : 'The axioms admit a state in which it is false.';
-    if (verdict === 'undecided') return why(doubt!, Math.round(tried * 10) / 10);
-    if (!isIdle) return from(uses, display, file) || 'No axiom is needed for it. What the ontology declares of its types is enough.';
+    const { kind, file, verdict, uses, doubt, seconds: tried = seconds, isIdle, missing, state, forced } = claim, conflict = claim.conflict === undefined ? undefined : conflicts[claim.conflict];
+    const rounded = (time: number) => Math.round(time * 10) / 10, isOpen = kind === 'independence';
+    const vacuous = ({ isTrue, found: { isVacuous, isAlwaysVacuous } }: { isTrue: boolean; found: ShownExample }) => isAlwaysVacuous ? ` It is ${isTrue} only where nothing satisfies its condition.` : isVacuous ? ` Nothing satisfies its condition in the state in which it is ${isTrue}.` : '';
+    if (verdict === 'independent') return `The axioms admit a state in which it is true and one in which it is false.${sidesOf(claim).map(vacuous).join('')}`;
+    if (isOpen && forced === undefined) return sidesOf(claim).map(side => ({ ...side, vacuous: vacuous(side) })).map(({ isTrue, found, vacuous }) => found.verdict === 'found' ? `The axioms admit a state in which it is ${isTrue}.${vacuous}`
+        : `Whether it can be ${isTrue} is undecided. ${why(found.doubt!, rounded(found.seconds ?? tried), true)}`).join('\n');
+    if (!isOpen && verdict === 'refuted') return state === undefined ? 'The axioms admit a situation in which it is false, for which no state could be written.' : 'The axioms admit a state in which it is false.';
+    if (!isOpen && verdict === 'undecided') return why(doubt!, rounded(tried));
+    const settled = `It is ${forced} in every state${verdict === 'undecided' ? ', unless the axioms contradict each other, which is undecided' : ''}`;
+    if (!isIdle) return `${isOpen ? `${settled}. ` : ''}${from(uses, display, file) || 'No axiom is needed for it. What the ontology declares of its types is enough.'}`;
     // What the proof uses would only be another way to say so.
-    return [missing === undefined ? 'It says nothing, since nothing can satisfy its condition.' : `It says nothing, since no state can have ${had([missing])}.`,
+    return [`${isOpen ? settled : 'It says nothing'}, since ${missing === undefined ? 'nothing can satisfy its condition' : `no state can have ${had([missing])}`}.`,
         ...conflict && !(isShort && conflict.impossible.length) ? [excluded(conflict, display, file), remedy(conflict, missing === undefined ? 'something can satisfy it' : `there can be ${had([conflict.impossible[0]])}`)] : []].filter(Boolean).join('\n');
 }
+
+/** What to call the verdict on a claim. An independence claim is refuted by a proof, and a conjecture by a state. */
+export const verdictOf = ({ kind, verdict }: Pick<ProvedClaim, 'kind' | 'verdict'>): string => kind === 'independence' && verdict === 'refuted' ? 'not independent' : verdict;
 
 /** Why an invariant says nothing new. */
 export function explainedInvariant({ uses, isIdle, file }: RedundantInvariant, display: (file: string) => string): string {
@@ -86,9 +99,9 @@ export function spared(redundant: readonly RedundantInvariant[]): string {
 
 /** How many claims have each verdict, and how many hold only because nothing satisfies their condition. */
 export function tally(claims: readonly ProvedClaim[]): string[] {
-    const idle = claims.filter(c => c.isIdle).length;
-    return (['proved', 'refuted', 'undecided'] as const).flatMap(verdict => {
-        const count = claims.filter(c => c.verdict === verdict).length;
+    const idle = claims.filter(c => c.isIdle && c.verdict === 'proved').length;
+    return ['proved', 'independent', 'refuted', 'not independent', 'undecided'].flatMap(verdict => {
+        const count = claims.filter(c => verdictOf(c) === verdict).length;
         return count ? [`${count} ${verdict}${verdict === 'proved' && idle ? ` (${idle < count ? idle : idle > 1 ? 'all' : 'which'} ${idle > 1 ? 'say' : 'says'} nothing)` : ''}`] : [];
     });
 }
@@ -98,7 +111,9 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
     const entry = ({ name, file, line, column }: { name: string; file: string; line: number; column: number }, verdict: string, ...reasons: string[]) =>
         [`${file.startsWith('query ') ? file : `${display(file)}:${line}:${column}`}  ${verdict}  ${name}`, ...reasons.filter(Boolean).map(text => indent(text, '    '))].join('\n');
     const claim = (one: ProvedClaim, conflicts: readonly AxiomConflict[]) => {
-        const { verdict, state } = one, reason = explained(one, conflicts, display, seconds, true);
+        const { kind, state } = one, verdict = verdictOf(one), reason = explained(one, conflicts, display, seconds, true);
+        // Where the axioms settle the formula, the state that is left shows nothing that they do not say.
+        if (kind === 'independence') return entry(one, verdict, reason, ...one.forced !== undefined ? [] : sidesOf(one).flatMap(({ isTrue, found }) => found.state === undefined ? [] : [`It is ${isTrue} here:`, indent(found.state, '    ')]));
         return state === undefined ? entry(one, verdict, reason) : entry(one, verdict, reason.replace(/\.$/, ':'), indent(state, '    '));
     };
     const about = (found: ProvedOntology) => {
@@ -124,6 +139,6 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
     return ontologies.map(about).join('\n\n');
 }
 
-/** Whether the axioms are known to be consistent, nothing declared is impossible, and everything that was asked follows. */
+/** Whether the axioms are known to be consistent, nothing declared is impossible, every conjecture follows and every independence claim has its two states. */
 export const isAllProved = ({ ontologies, diagnostics }: ProofReport): boolean => !diagnostics.length && ontologies.length > 0
-    && ontologies.every(({ consistency, claims, conflicts }) => consistency === 'consistent' && !conflicts.some(c => c.impossible.length) && claims.every(claim => claim.verdict === 'proved'));
+    && ontologies.every(({ consistency, claims, conflicts }) => consistency === 'consistent' && !conflicts.some(c => c.impossible.length) && claims.every(claim => ['proved', 'independent'].includes(claim.verdict)));

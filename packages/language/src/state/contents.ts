@@ -160,6 +160,7 @@ export function labelOf({ code, name }: Axiom, i: number): string {
         case 'redefinition-violated': return `${word}_redefined`;
         case 'expectation-failed': return `expected_${i + 1}`;
         case 'conjecture-refuted': return name.startsWith('Conjecture "') ? `conjecture_${i + 1}` : word;
+        case 'independence': return name.startsWith('Independence "') ? `independence_${i + 1}` : word;
         default: return word;
     }
 }

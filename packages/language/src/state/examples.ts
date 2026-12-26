@@ -28,6 +28,18 @@ export interface Statement {
     readonly gives?: { readonly type: string; readonly member?: string };
 }
 
+/** An independence claim, with what to look for on either side of it. */
+export interface Independence {
+    readonly at: Location;
+    /** How to call its states, before the word that tells them apart. */
+    readonly title: string;
+    /** The whole formula, as a state can expect it to hold or not. That of a context is about each of its instances. */
+    readonly formula: string;
+    /** What makes a state in which the formula is true worth more, since something satisfies its condition there, and the same for one in which it is false. */
+    readonly whenTrue: readonly Wanted[];
+    readonly whenFalse: readonly Wanted[];
+}
+
 const TRUE = 'true';
 const isTrue = ({ op, name }: Expression) => op === 'atom' && name === TRUE;
 
@@ -178,6 +190,19 @@ class Statements {
         return found;
     }
 
+    /** The independence claims. A state in which one is true can be that because there is nothing that it is about, so one with more in it is asked for first. */
+    get independences(): Independence[] {
+        return this.schema.independences.map(def => {
+            const { at, owner, body, name, unnamed, written } = def, variable = owner && this.variable(owner, body), told = (wanted: readonly Wanted[]) => wanted.filter(w => w.formula !== TRUE);
+            return {
+                at, title: this.title(unnamed ? `line ${at.line}` : name, owner), whenTrue: told(this.ofInvariant(def)),
+                formula: owner ? `all ${variable}: ${owner} | ${new Writer(this.isMemberOf(owner), variable).write(body)}` : written!.text,
+                // An instance of the context that makes it false is something already.
+                whenFalse: owner ? [] : told(this.ofInvariant({ ...def, body: { at: body.at, op: 'not', args: [body] } }))
+            };
+        });
+    }
+
     /** A word for the name of a state, which no other statement gets. */
     private title(name: string, owner = ''): string {
         const words = (text: string) => text.split(/[^\p{L}\p{N}_]+/u).filter(Boolean).map(word => word[0].toUpperCase() + word.slice(1)).join('');
@@ -270,3 +295,4 @@ class Statements {
 }
 
 export const statementsOf = (schema: Schema): Statement[] => new Statements(schema).all;
+export const independencesOf = (schema: Schema): Independence[] => new Statements(schema).independences;

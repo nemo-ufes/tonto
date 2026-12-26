@@ -25,7 +25,7 @@ const QUALIFYING = new Set([
 
 // Words of axioms and states alone. In a model each of them can be a name.
 const STANDALONE = new Set([
-  "axioms", "state", "context", "individual", "definition", "invariant", "conjecture", "let", "iff", "unique", "acyclic", "some", "no", "all", "one", "not", "and",
+  "axioms", "state", "context", "individual", "definition", "invariant", "conjecture", "independence", "let", "iff", "unique", "acyclic", "some", "no", "all", "one", "not", "and",
   "or", "implies", "else", "self", "expect", "violation",
 ])
 const isStandalone = (source: string) => /^(axioms|state) [^\s{]+ of [^\s{]+/m.test(source)

@@ -2,10 +2,10 @@ import { amountsFor } from './amounts.js';
 import { statementOf, type Cause } from './causes.js';
 import { completing } from './completeness.js';
 import { idleOf, neededBy, placeOf, saidOf, writtenIn } from './invariants.js';
-import { FALSE, keyOf, not, read, TRUE, type Formula, type Variable } from './logic.js';
-import type { Statement } from './examples.js';
+import { and, FALSE, keyOf, not, read, some, TRUE, type Formula, type Variable } from './logic.js';
+import type { Independence, Statement, Wanted } from './examples.js';
 import { membersOf } from './members.js';
-import type { Location } from './syntax.js';
+import type { Definition, Location } from './syntax.js';
 import type { Axiom, Theory } from './theory.js';
 import { withoutTotals } from './totals.js';
 import { finiteOf, tptpOf, type Names, type TptpProblem } from './tptp.js';
@@ -46,6 +46,8 @@ export interface Claim {
     readonly possible?: readonly Pick<Possibility, 'name' | 'formula'>[];
     /** Of the claim that there is no example of something. The state that refutes it is one. */
     readonly example?: Example;
+    /** Of the claim that the axioms leave this open, which takes a state for either side. */
+    readonly independence?: Independence;
 }
 
 /** A state to look for, in which a formula is true, or in which an invariant is false and everything else is as it should be. */
@@ -54,6 +56,17 @@ export interface Example {
     readonly isBroken?: boolean;
     /** What the state should say that a definition gives. */
     readonly gives?: Statement['gives'];
+    /** Which side of an independence claim it shows. */
+    readonly side?: Side;
+}
+
+/** That the formula of an independence claim is true, or false, in a state. */
+export interface Side {
+    readonly name: string;
+    readonly isTrue: boolean;
+    readonly formula: string;
+    /** What is true wherever the side is about something. Where it is not, the state shows it only because there is nothing to be otherwise. */
+    readonly premises: readonly string[];
 }
 
 /** What tells whether two claims are the same, before any problem is written. */
@@ -73,7 +86,11 @@ export interface Question extends Claim {
     readonly idle?: Problem;
     /** The types that its condition needs an instance of, and the relations and attributes that it needs a value of. */
     readonly needs: readonly string[];
+    /** Of an independence claim: the states to look for in which its formula is true, and those in which it is false, the most telling first. */
+    readonly sides?: Sides;
 }
+
+export interface Sides { readonly true: readonly Sought[]; readonly false: readonly Sought[] }
 
 /** With `isClaim`, a counterexample is wanted that is a state of the ontology. Whether something is possible at all is up to the ontologies that import it too. */
 function problemOf(theory: Theory, isClaim = false): Problem {
@@ -123,13 +140,17 @@ const about = (theory: Theory, axiom: Axiom, isClaim = false): Problem => proble
 /** Whether the axioms of an ontology contradict each other. */
 export const consistencyOf = (theory: Theory): Problem => problemOf({ ...theory, conjectures: [], queries: [] });
 
-/** The conjectures of an ontology, and each query about it that is true or false. */
-export function claimsOf({ schema, conjectures, queries }: Theory): Claim[] {
-    // One that is true whatever the state is has no axiom, so the two lists differ.
-    const axiomAt = new Map(conjectures.map(axiom => [axiom.at, axiom])), always = { code: 'conjecture-refuted', variables: [], domain: TRUE, condition: TRUE };
+/** The conjectures and the independence claims of an ontology, and each query about it that is true or false. */
+export function claimsOf({ schema, conjectures, independences, queries }: Theory, open: readonly Independence[] = []): Claim[] {
+    // One that is true whatever the state is has no axiom, so the lists differ.
+    const axiomAt = new Map([...conjectures, ...independences].map(axiom => [axiom.at, axiom]));
+    const claim = (code: string) => ({ owner, name, unnamed, at }: Definition): Claim => ({
+        name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}`, isNamed: !unnamed, isQuery: false, at,
+        axiom: axiomAt.get(at) ?? { code, name, at, variables: [], domain: TRUE, condition: TRUE }
+    });
     return [
-        ...schema.conjectures.map(({ owner, name, unnamed, at }) =>
-            ({ name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}`, isNamed: !unnamed, isQuery: false, at, axiom: axiomAt.get(at) ?? { ...always, name, at } })),
+        ...schema.conjectures.map(claim('conjecture-refuted')),
+        ...schema.independences.map(def => ({ ...claim('independence')(def), independence: open.find(one => one.at === def.at) })),
         ...queries.flatMap(({ text, holds, derived }, i) => holds && !derived ? [queryClaim(text, i, holds)] : [])
     ];
 }
@@ -142,8 +163,32 @@ function queryClaim(name: string, index: number, condition: Formula): Claim {
 export function questionOf(theory: Theory, claim: Claim): Question {
     const idle = idleOf(claim.axiom);
     let problem: Problem | undefined, condition: Problem | undefined;
-    return { ...claim, needs: neededBy(theory, idle), get problem() { return problem ??= about(theory, claim.axiom, true); }, get idle() { return condition ??= idle && about(theory, idle); } };
+    return { ...claim, needs: neededBy(theory, idle), ...claim.independence && { sides: sidesOf(theory, claim, claim.independence) }, get problem() { return problem ??= about(theory, claim.axiom, true); }, get idle() { return condition ??= idle && about(theory, idle); } };
 }
+
+/**
+ * The two questions of an independence claim, each about the whole formula: that
+ * it is false of something is what makes `all p: Person | …` false. Neither
+ * takes anything from the axioms, which are the same on both sides.
+ */
+function sidesOf(theory: Theory, { name, isNamed, at, axiom }: Claim, { title, formula, whenTrue, whenFalse }: Independence): Sides {
+    const known = new Map(theory.queries.flatMap(({ text, derived, holds }) => derived && holds ? [[text, holds]] : []));
+    const isFalse = axiom.variables.reduceRight((f, v) => some(v, f), and(axiom.domain, not(axiom.condition)));
+    const side = (isTrue: boolean, wanted: readonly Wanted[], plain: Axiom): Sought[] => {
+        const premises = wanted.filter(w => w.isNeeded && known.has(w.formula)).map(w => w.formula), example: Example = { title: title + (isTrue ? 'True' : 'False'), side: { name, isTrue, formula, premises } };
+        const sought = (one: Pick<Claim, 'name' | 'isQuery' | 'axiom'>, isNeeded: boolean): Sought => ({ claim: { ...one, isNamed, at, example }, problem: () => about(theory, one.axiom, true), isNeeded });
+        return [
+            ...wanted.flatMap(({ formula }) => {
+                const premise = known.get(formula);
+                return premise ? [sought({ name: formula, isQuery: true, axiom: closed(axiom, not(and(isTrue ? not(isFalse) : isFalse, premise))) }, false)] : [];
+            }),
+            sought({ name, isQuery: false, axiom: plain }, true)
+        ];
+    };
+    return { true: side(true, whenTrue, closed(axiom, isFalse)), false: side(false, whenFalse, axiom) };
+}
+
+const closed = ({ code, name, at }: Axiom, condition: Formula): Axiom => ({ code, name, at, variables: [], domain: TRUE, condition });
 
 /** What to ask about the declarations of an ontology, each of which should be able to have instances or values. */
 export interface Possibilities {

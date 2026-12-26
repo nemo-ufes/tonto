@@ -589,7 +589,7 @@ tff(predicate_person,axiom,
 
     test('is asked only for what can have one', async () => {
         pretend({});
-        await expect(ask({ conjectures: ['missing'] })).rejects.toThrow('No conjecture is named missing. The names are grown, onePurchase.');
+        await expect(ask({ conjectures: ['missing'] })).rejects.toThrow('No conjecture or independence claim is named missing. The names are grown, onePurchase.');
         await expect(ask({ queries: ['Customer.instances'] })).rejects.toThrow('Only what is true or false can be proved, and Customer.instances gives values. Ask about them, as in "some Customer.instances".');
         const root = folder({ ...shop, 'rules.axioms': 'axioms rules of shop\nconjecture wrong: some Missing.instances' });
         expect(await tonto('prove', root)).toMatchObject({ code: 1, out: '', err: expect.stringMatching(/rules\.axioms:2:24 error \[navigation-end-unresolved\]/) });

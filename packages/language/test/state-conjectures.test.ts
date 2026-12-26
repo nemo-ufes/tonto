@@ -133,7 +133,7 @@ describe('a conjecture in a document of axioms', () => {
     });
 
     test('has a name that no invariant of the same type has', async () => {
-        expect(await found('context Person { conjecture a: true invariant a: true }')).toEqual(Array(2).fill('An invariant and a conjecture named Person.a.'));
+        expect(await found('context Person { conjecture a: true invariant a: true }')).toEqual(Array(2).fill('A conjecture and an invariant named Person.a.'));
         expect(await found('conjecture a: true conjecture a: true')).toEqual(Array(2).fill('Two conjectures named a.'));
         expect(await found('conjecture a: true context Person { conjecture a: true }')).toEqual([]);
     });

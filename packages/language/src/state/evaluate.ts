@@ -69,6 +69,8 @@ export interface StateResult {
     information?: StateDiagnostic[];
     hints?: StateDiagnostic[];
     answers: { query: string; result: string }[];
+    /** What the formula of each independence claim is in the state. Either is as it should be, so nothing is reported. */
+    independences?: Independent[];
     /** The violations that the state says it is an example of. They are no errors. */
     expected?: StateDiagnostic[];
     /** How many formulas the state expects to hold and conjectures to be refuted, once each of them is. */
@@ -76,6 +78,9 @@ export interface StateResult {
     /** The axioms that were read because an imported ontology has them. */
     imported?: string[];
 }
+
+/** An independence claim by its place, and whether its formula is true in a state. */
+export interface Independent { source: string; line: number; column: number; holds: boolean }
 
 /** Asking whether there is a value is a question and not a test. A conjecture should be true, so one that always is needs no other wording. */
 const asking = (notify: Notify): Notify => (severity, at, code, message) => {
@@ -192,6 +197,7 @@ class Evaluator implements Evaluated {
     private readonly failed = new Set<Definition>();
     /** The conjectures that are false here. That matters only if nothing is wrong. */
     readonly refuted: StateDiagnostic[] = [];
+    readonly independences: Independent[] = [];
     private readonly circular = new Set<Auxiliary>();
 
     constructor(private readonly schema: Schema, private readonly population: Population,
@@ -933,6 +939,10 @@ class Evaluator implements Evaluated {
             this.refuted.push({ source, line, column, code: 'conjecture-refuted', message: `${name} is false${shown.length ? ' for ' + enumerate(shown) : ''}${exceptions.length > 1 ? '.' : first.found}` +
                 ' This state satisfies the axioms, so the conjecture does not follow from them.', remedy: this.expecting(def) });
         });
+        for (const def of this.schema.independences) attempt(this.observer, () => {
+            const { at: { source, line, column } } = def, [exception] = this.exceptions(def, this.supposing);
+            if (!this.staticOnly) this.independences.push({ source, line, column, holds: !exception });
+        });
         if (this.staticOnly) return issues;
         for (const { source, slots } of this.schema.constraints) {
             const { at: { source: file, line, column }, form } = source;
@@ -953,7 +963,7 @@ class Evaluator implements Evaluated {
         return written ? expected(written) : undefined;
     }
 
-    /** The instances for which an invariant or a conjecture is false, or one exception without an instance if it is about none. */
+    /** The instances for which a proposition is false, or one exception without an instance if it is about none. */
     private *exceptions({ owner, body, helpers }: Definition, report = this.axiom): Generator<{ entity?: string; found: string }> {
         const domain = owner ? this.instances(owner) : [];
         for (const entity of domain.length ? domain : [undefined]) {
@@ -1502,6 +1512,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             query, result: render(evaluator.run(schema.ranges.expression(parseQuery(query, index, qualifications)), {}, doubt))
         }));
         const found = finish([...violated, ...failed], answers);
+        if (evaluator.independences.length) found.independences = evaluator.independences.map(one => ({ ...one, source: nameOf(one.source) }));
         const count = formulas.length + violations!.refuted(refuted);
         return { found: count && !failed.length ? { ...found, tested: count } : found };
     } catch (error) {

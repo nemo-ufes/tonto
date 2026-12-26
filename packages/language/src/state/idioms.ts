@@ -1,6 +1,6 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { conditions, type Format } from './recovery.js';
-import { comparisons, connectives, isName, operators, quantifiers, quoted, type Token } from './syntax.js';
+import { comparisons, connectives, isName, operators, propositions, quantifiers, quoted, type Proposition, type Token } from './syntax.js';
 
 /**
  * What people and models write from the habit of OCL, Alloy, logic or a
@@ -53,7 +53,7 @@ const lengths = ['size', 'length', 'len'];
 const absent = ['null', 'nil', 'none', 'undefined'];
 
 /** The words that other languages begin a statement with. */
-const headed = named(['invariant', 'inv axiom constraint rule fact always'], ['conjecture', 'assert assertion theorem lemma check claim']);
+const headed = named(['invariant', 'inv axiom constraint rule fact always'], ['conjecture', 'assert assertion theorem lemma check claim'], ['independence', 'independent']);
 const defining = ['define', 'def', 'definition', 'derive'], predicates = ['pred', 'predicate', 'fun', 'func', 'function'];
 const individuals = ['individual', 'object', 'instance', 'entity'];
 const typed = ['instanceOf', 'instanceof', 'isa', 'is'];
@@ -172,7 +172,7 @@ class Reader {
 
     /** Whether a formula can begin here. */
     opens(i: number): boolean {
-        return !i || ['(', '{', ',', ':', '|', ...connectives].includes(this.word(i - 1)) || ['invariant', 'conjecture'].includes(this.word(i - 1));
+        return !i || ['(', '{', ',', ':', '|', ...connectives].includes(this.word(i - 1)) || conditions.includes(this.word(i - 1));
     }
 
     has(from: number, to: number, words: readonly string[]): boolean { return this.find(from, to, words) < to; }
@@ -446,7 +446,7 @@ const heads: Rule = r => {
         if (/^["']/.test(next)) {
             const parts = next.slice(1, -1).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
             const name = parts.map((p, i) => i ? p[0].toUpperCase() + p.slice(1) : p[0].toLowerCase() + p.slice(1)).join('');
-            return isName(name) ? r.step(i + 1, i + 2, name, `The name of ${word === 'invariant' ? 'an invariant' : 'a conjecture'} is one word, as in "${word} ${name}: …".`) : undefined;
+            return isName(name) ? r.step(i + 1, i + 2, name, `The name of ${propositions[word as Proposition]} is one word, as in "${word} ${name}: …".`) : undefined;
         }
         if (r.word(i + 2) === '{' && r.closing(i + 2) === end - 1) return r.step(i + 1, end, `${next}: ${r.slice(i + 3, end - 1)}`, `Write "${word} ${next}: …", without braces.`);
     }

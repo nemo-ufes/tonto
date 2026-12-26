@@ -6,7 +6,7 @@ import { inItsContext, withoutContext, writtenConstraint } from './constraint-te
 import { meaningOf } from './idioms.js';
 import { chainApart, change, defaultApart, inContext, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
 import { attached, attempt, emptyInput, fail, quoted, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
-    type Location, type Name, type Observer, type Parameter, type Violation } from './syntax.js';
+    type Location, type Name, type Observer, type Parameter, type Proposition, type Violation } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
 
 const examples = { date: 'a date such as "2026-02-28"', time: 'a time such as "14:30:00"',
@@ -17,6 +17,9 @@ const { findNodeForKeyword, findNodeForProperty, findNodesForProperty } = Gramma
 /** One segment of a dotted name, or the segments that name a declaration of a package or an import. */
 interface Segment { text: string; qualifier: CstNode[]; node: CstNode }
 type Dotted = ast.DottedName | ast.Violation;
+
+export type PropositionNode = ast.Invariant | ast.Conjecture | ast.Independence;
+export const isProposition = (node: unknown): node is PropositionNode => ast.isInvariant(node) || ast.isConjecture(node) || ast.isIndependence(node);
 
 /** What is read as one operand, so that a default beside it has a single reading. */
 const isOperand = (node: ast.Expression) => ast.isGrouping(node) || ast.isNavigation(node) || ast.isFilteredPath(node) ||
@@ -285,10 +288,10 @@ export class Converter {
         return tokens.map(({ text, offset }, i) => (i && tokens[i - 1].end < offset ? ' ' : '') + text).join('');
     }
 
-    private proposition(node: ast.Invariant | ast.Conjecture, owner?: string): void {
-        const kind = ast.isInvariant(node) ? 'invariant' : 'conjecture', start = this.at(node.$cstNode), at = node.name ? { ...start, written: { qualifier: [], parts: [this.name(node)] } } : start;
+    private proposition(node: PropositionNode, owner?: string): void {
+        const kind = node.$type.toLowerCase() as Proposition, start = this.at(node.$cstNode), at = node.name ? { ...start, written: { qualifier: [], parts: [this.name(node)] } } : start;
         const text = this.written(node.formula);
-        this.define({ at, kind, owner, unnamed: !node.name, written: { text, at: this.at(node.formula.$cstNode) }, name: node.name ?? `${kind === 'invariant' ? 'Invariant' : 'Conjecture'} ${quoted(text) ?? `"${text}"`}`,
+        this.define({ at, kind, owner, unnamed: !node.name, written: { text, at: this.at(node.formula.$cstNode) }, name: node.name ?? `${node.$type} ${quoted(text) ?? `"${text}"`}`,
             body: this.expression(node.formula) });
     }
 
@@ -318,7 +321,7 @@ export class Converter {
     }
 
     private contextItem(item: ast.ContextItem, owner: string): void {
-        if (ast.isInvariant(item) || ast.isConjecture(item)) this.proposition(item, owner);
+        if (isProposition(item)) this.proposition(item, owner);
         else if (ast.isConstraint(item)) this.constraint(item, owner);
         else if (ast.isAuxiliary(item)) this.helpers.block!.auxiliaries.push(this.auxiliary(item));
         else {
@@ -432,7 +435,7 @@ export class Converter {
 
     private statement(statement: ast.Statement): void {
         if (ast.isDefinition(statement)) this.definition(statement);
-        else if (ast.isInvariant(statement) || ast.isConjecture(statement)) this.proposition(statement);
+        else if (isProposition(statement)) this.proposition(statement);
         else if (ast.isContext(statement)) this.context(statement);
         else if (ast.isAuxiliary(statement)) this.helpers.document.push(this.auxiliary(statement));
         else if (ast.isConstraint(statement)) {

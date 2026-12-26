@@ -107,9 +107,10 @@ export class Examination {
 
     /** A state that says what it is an example of, so that every later check tests it. */
     private async presented(plain: string, title: string, claim: Claim): Promise<Shown> {
-        const introduced = this.introduced(claim), message = await this.messageOf(claim, plain, title), shown = (text: string): Shown => ({ state: formatStandalone('state', text) ?? text, plain, ...message });
+        const isVacuous = await this.isVacuous(claim, plain, title), introduced = this.introduced(claim, isVacuous), message = await this.messageOf(claim, plain, title);
+        const shown = (text: string): Shown => ({ state: formatStandalone('state', text) ?? text, plain, ...message, ...isVacuous && { isVacuous } });
         for (const expected of await this.expectations(claim, plain, title)) {
-            const marked = introduced + plain.trimEnd().replace(/\}$/, `${expected}\n}`);
+            const marked = introduced + plain.trimEnd().replace(/\s*\}$/, `\n${expected}\n}`);
             if (!(await this.evaluate(marked, title)).findings.some(d => d.severity === 'error' || !claim.example && this.isAbout(claim, d))) return shown(marked);
         }
         return shown(introduced + plain);
@@ -121,8 +122,15 @@ export class Examination {
         return `${word[0].toUpperCase()}${word.slice(1)}Fails`;
     }
 
-    /** What no expectation can say of a counterexample to a query. */
-    private introduced({ isQuery, example, name }: Claim): string {
+    /** Whether a state shows its side of an independence claim only because it has nothing that the claim is about. */
+    private async isVacuous({ example }: Claim, text: string, title: string): Promise<boolean> {
+        const premises = example?.side?.premises ?? [];
+        return premises.length > 0 && (await this.evaluate(text, title, premises)).answers.some(({ result }) => result === 'false');
+    }
+
+    /** What no expectation can say of a counterexample to a query, nor of a claim that has a state for either side. */
+    private introduced({ isQuery, example, name }: Claim, isVacuous: boolean): string {
+        if (example?.side) return `// Independence: ${example.side.name.replace(/^Independence (?=["'])/, '').replace(/\s+/g, ' ')} is ${example.side.isTrue} here.\n${isVacuous ? '// Nothing here satisfies its condition.\n' : ''}`;
         return isQuery && !example ? `// False here: ${name.replace(/\s+/g, ' ')}\n` : '';
     }
 
@@ -133,7 +141,9 @@ export class Examination {
             const references = References.of(this.theory.schema), statement = references.at(at), written = statement && references.to(statement);
             return written ? [`expect violation of ${written}`] : [];
         }
-        const expect = (formulas: readonly string[]) => formulas.map(formula => `expect: ${formula}`).join('\n'), { gives } = example;
+        const expect = (formulas: readonly string[]) => formulas.map(formula => `expect: ${formula}`).join('\n'), { gives, side } = example;
+        // One at document level can use a name that only the axioms define. The comment has to do then.
+        if (side) return [expect([side.isTrue ? side.formula : `not (${side.formula})`])];
         const ask = async (queries: readonly string[]) => (await this.evaluate(text, title, queries)).answers.map(a => a.result);
         if (!gives) return [expect([name.replace(/\s+/g, ' ')])];
         const query = `${gives.type}.instances`, [instances = '{}'] = await ask([query]);
@@ -156,20 +166,27 @@ export class Examination {
     /** Whether a state satisfies the axioms and makes a claim false. One that is to break an invariant does so and breaks nothing else. */
     private async shows(text: string, title: string, claim?: Claim): Promise<boolean> {
         const query = claim?.possible ? claim.possible.map(({ formula }) => `(${formula})`).join(' and ') : claim?.isQuery ? claim.name : undefined;
-        const { findings, answers } = await this.evaluate(text, title, query ? [query] : []);
+        const { findings, answers, independences } = await this.evaluate(text, title, query ? [query] : []);
         if (claim?.example?.isBroken) {
             const errors = findings.filter(d => d.severity === 'error');
             return errors.length > 0 && errors.every(d => this.isAbout(claim, d));
         }
         if (findings.some(d => d.severity === 'error')) return false;
         if (!claim) return true;
+        const side = claim.example?.side;
+        if (side && independences.find(one => this.isAt(claim, one))?.holds !== side.isTrue) return false;
+        if (side && !query) return true;
         if (query) return answers[0]?.result === (claim.possible || claim.example ? 'true' : 'false');
         return findings.some(d => this.isAbout(claim, d));
     }
 
     /** Whether an evaluation finds a conjecture or an invariant false. A theory numbers its documents, and an evaluation names their files. */
-    private isAbout({ at, example }: Claim, { code, source, line, column }: StandaloneFinding): boolean {
-        return code === (example ? 'invariant-violated' : 'conjecture-refuted') && source === (this.theory.documents.get(at.source)?.file ?? at.source) && line === at.line && column === at.column;
+    private isAbout(claim: Claim, found: StandaloneFinding): boolean {
+        return found.code === (claim.example ? 'invariant-violated' : 'conjecture-refuted') && this.isAt(claim, found);
+    }
+
+    private isAt({ at }: Claim, { source, line, column }: { source: string; line: number; column: number }): boolean {
+        return source === (this.theory.documents.get(at.source)?.file ?? at.source) && line === at.line && column === at.column;
     }
 
     /** What an example does not need. The prover gives things and links that have nothing to do with the claim. */

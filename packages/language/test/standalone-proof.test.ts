@@ -9,7 +9,7 @@ import { spareInvariants } from '../src/lsp/spare-invariants.js';
 import { ProofMemory } from '../src/proof-memory.js';
 import { standaloneProof } from '../src/lsp/standalone-proof.js';
 import { applyEdits } from '../src/api.js';
-import { axiomsIn, conjecturesIn } from '../src/standalone-check.js';
+import { axiomsIn, claimsIn } from '../src/standalone-check.js';
 import { createTontoServices } from '../src/tonto-module.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
@@ -49,12 +49,15 @@ test('an answer names the files that it rests on, so that no other edit puts it 
     expect(await read('apart.axioms')).toEqual(['apart.axioms', 'other.tonto']);
 });
 
-test('each conjecture is found where it begins', () => {
-    expect(conjecturesIn(beliefs)).toEqual([{ line: 3, column: 1, said: 'conjecture employeesArePeople : all e : Employee | Person ( e )' }, { line: 5, column: 5, said: 'conjecture : no Person . instances' }]);
+test('each conjecture and independence claim is found where it begins', () => {
+    const kind = 'conjecture';
+    expect(claimsIn(beliefs)).toEqual([{ kind, line: 3, column: 1, said: 'conjecture employeesArePeople : all e : Employee | Person ( e )' }, { kind, line: 5, column: 5, said: 'conjecture : no Person . instances' }]);
     // Also beside an error, and not where a name is only like the word.
-    expect(conjecturesIn('axioms a of b\ninvariant conjecture: 1 +\nconjecture other: true')).toMatchObject([{ line: 3, column: 1 }]);
+    expect(claimsIn('axioms a of b\ninvariant conjecture: 1 +\nconjecture other: true\nconjecture independence: true')).toMatchObject([{ line: 3, column: 1 }, { kind, line: 4 }]);
     // What it says does not depend on comments and spaces.
-    expect(conjecturesIn('axioms a of b\n\n  conjecture  other:true // so\n  and   true\n')).toEqual([{ line: 3, column: 3, said: 'conjecture other : true\nand true' }]);
+    expect(claimsIn('axioms a of b\n\n  conjecture  other:true // so\n  and   true\n')).toEqual([{ kind, line: 3, column: 3, said: 'conjecture other : true\nand true' }]);
+    expect(claimsIn('axioms a of b\ncontext C {\n    independence: true\n}\nindependence conjecture: true')).toEqual([
+        { kind: 'independence', line: 3, column: 5, said: 'independence : true' }, { kind: 'independence', line: 5, column: 1, said: 'independence conjecture : true' }]);
 });
 
 test('each axiom that examples can show is found where it begins', () => {

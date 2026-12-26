@@ -13,7 +13,7 @@ import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { inDocumentOrder, readsBackwards, writeMultiplicity } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
-import { attempt, constraints, fail, isName, navigation, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Remedy } from './syntax.js';
+import { attempt, constraints, fail, isName, navigation, propositions, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Proposition, type Remedy } from './syntax.js';
 import { isAbsent, propertyOf } from './idioms.js';
 import { change, nearest, onPage, relocated, renamed, repair, restated, separateFacts, similar, statementAt, together, valueMeant, withoutFact, type Page, type Types } from './repairs.js';
 import { OntologyEdits } from './ontology-edits.js';
@@ -131,6 +131,8 @@ export class Schema {
     readonly invariants: Definition[] = [];
     /** What should follow from the axioms. Nothing may rely on it. */
     readonly conjectures: Definition[] = [];
+    /** What the axioms should leave open. Nothing may rely on these either. */
+    readonly independences: Definition[] = [];
     /** The formulas that the state expects to hold. */
     readonly expectations: readonly Definition[];
     readonly helpers: Helpers[];
@@ -298,13 +300,13 @@ export class Schema {
                 if (!def.unnamed) {
                     const key = owner ? owner + '.' + name : name, previous = conditions.get(key);
                     if (previous) {
-                        const both = previous.kind === def.kind ? `Two ${def.kind}s` : 'An invariant and a conjecture';
+                        const [a, b] = [previous, def].map(({ kind }) => propositions[kind as Proposition]), both = previous.kind === def.kind ? `Two ${a.replace(/^an? /, '')}s` : `${a[0].toUpperCase()}${a.slice(1)} and ${b}`;
                         fail(at, 'invariant-name-duplicate', `${both} named ${key}.`, { previous: previous.at, remedy: this.otherName(def) });
                     }
                     conditions.set(key, def);
                     observer?.resolved?.(at, name, [at]);
                 }
-                (def.kind === 'conjecture' ? this.conjectures : this.invariants).push(def);
+                (def.kind === 'conjecture' ? this.conjectures : def.kind === 'independence' ? this.independences : this.invariants).push(def);
             }
         });
         this.ranges.read(named);

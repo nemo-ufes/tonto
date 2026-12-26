@@ -57,15 +57,26 @@ function formula(pick: (below: number) => number, depth: number, calculates: boo
     ] as (() => Meant)[])[pick(4)]();
 }
 
-/** Two axioms and some claims about every thing. In every third example they can calculate. */
-export function example(seed: number): { axioms: string; claims: { name: string; isFalse: (size: number) => boolean }[] } {
-    const pick = random(seed), one = () => formula(pick, 2, seed % 3 === 2), given = [one(), one()], claims = [one(), one(), one()];
+/** Whether one world of up to so many things makes a claim false, and whether one makes it true. */
+interface Claimed { name: string; isFalse: (size: number) => boolean; isTrue: (size: number) => boolean }
+
+/**
+ * Two axioms and some conjectures about every thing. In every third example they can calculate.
+ * An independence claim is about every thing, or that there is one like that. As the empty world always shows one
+ * side of it, half of the examples exclude that world.
+ */
+export function example(seed: number): { axioms: string; claims: Claimed[]; open: Claimed } {
+    const pick = random(seed), one = () => formula(pick, 2, seed % 3 === 2), given = [one(), one()], claims = [one(), one(), one()], left = one();
+    const isInhabited = seed % 4 > 1, isAboutAll = seed % 2 === 0;
+    const admits = (size: number, is: (world: World) => boolean) => Array.from({ length: size + 1 }, (_, count) => count).some(count =>
+        (count || !isInhabited) && [...worlds(count)].some(w => w.every(x => given.every(f => f.holds(w, x))) && is(w)));
+    const claimed = (name: string, holds: (world: World) => boolean): Claimed => ({ name, isFalse: size => admits(size, w => !holds(w)), isTrue: size => admits(size, holds) });
+    const about = left.text.replace(/(?<![\w.])(self|size|next)\b/g, (_, word: string) => word === 'self' ? 'x' : `x.${word}`);
     return {
-        axioms: `axioms rules of letters\ncontext Thing {\n${given.map(f => `    invariant: ${f.text}`).join('\n')}\n${claims.map((f, i) => `    conjecture c${i}: ${f.text}`).join('\n')}\n}`,
-        claims: claims.map((claim, i) => ({
-            name: `Thing.c${i}`,
-            isFalse: size => [...worlds(size)].some(w => w.every(x => given.every(f => f.holds(w, x))) && w.some(x => !claim.holds(w, x)))
-        }))
+        axioms: ['axioms rules of letters', 'context Thing {', ...given.map(f => `    invariant: ${f.text}`), ...claims.map((f, i) => `    conjecture c${i}: ${f.text}`), ...isAboutAll ? [`    independence open: ${left.text}`] : [], '}',
+            ...isAboutAll ? [] : [`independence open: some x: Thing | ${about}`], ...isInhabited ? ['invariant: some Thing.instances'] : []].join('\n'),
+        claims: claims.map((claim, i) => claimed(`Thing.c${i}`, w => w.every(x => claim.holds(w, x)))),
+        open: isAboutAll ? claimed('Thing.open', w => w.every(x => left.holds(w, x))) : claimed('open', w => w.some(x => left.holds(w, x)))
     };
 }
 
