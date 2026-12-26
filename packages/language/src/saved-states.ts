@@ -1,0 +1,150 @@
+import { createHash } from 'node:crypto';
+import type { LangiumSharedServices } from 'langium/lsp';
+import { URI } from 'langium';
+import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
+import { publicationWorkspace } from './publication/workspace.js';
+import type { Source } from './settled-claim.js';
+import { evaluateStandaloneState, type StandaloneAnswer } from './standalone-check.js';
+import type { AxiomDocument } from './state/evaluate.js';
+import { importedAxioms } from './state/imports.js';
+import { linkedVocabulary } from './state/link.js';
+import type { Claim, Possibility } from './state/questions.js';
+import { rootOf } from './state/selection.js';
+import type { Location } from './state/syntax.js';
+import { collectStandaloneFiles } from './utils/collect.js';
+import { pathOf } from './utils/paths.js';
+
+/** A state that somebody saved, as an answer names it. */
+export interface SavedAs {
+    file: string;
+    /** Whether it says nothing of what to expect, so that only its author can tell if it is what was meant. */
+    isUntested?: true;
+}
+
+/** A saved state that shows what was asked about. */
+export interface Witness {
+    readonly saved: SavedAs;
+    readonly text: string;
+    /** Whether it shows its side of an independence claim only because it has nothing that the claim is about. */
+    readonly isVacuous?: boolean;
+}
+
+/** What one state shows. */
+interface Shown {
+    /** Without this it is no evidence. One that says which axiom it breaks is meant to, and of any other its author should know. */
+    readonly satisfies: 'all' | 'as expected' | 'not all';
+    readonly isUntested: boolean;
+    /** Where the conjectures are stated that are false in it. */
+    readonly refuted: ReadonlySet<string>;
+    /** What the formula of each independence claim is in it, by the place of the claim. */
+    readonly open: ReadonlyMap<string, boolean>;
+    /** What each formula that was asked about is in it. */
+    readonly answers: ReadonlyMap<string, string>;
+}
+
+const keyOf = ({ source, line, column }: Location) => `${source} ${line} ${column}`;
+
+/**
+ * What the saved states of an ontology show, of which only those count that satisfy its axioms as they are
+ * now. A prover would have to find such a state, so whatever one of them shows need not be asked.
+ * That none shows something is no answer, since the next one could.
+ */
+export class Evidence {
+    /** The shortest first, since that is the easiest to read. */
+    private readonly states: readonly (AxiomDocument & Shown)[];
+    /** The files of those that satisfy the axioms, and of those that should and do not. */
+    readonly used: readonly string[];
+    readonly unused: readonly string[];
+
+    constructor(all: readonly (AxiomDocument & Shown)[], private readonly fileOf: (source: string) => string) {
+        const files = (which: Shown['satisfies']) => all.filter(one => one.satisfies === which).map(one => pathOf(one.source));
+        this.states = all.filter(one => one.satisfies === 'all').sort((a, b) => a.text.length - b.text.length);
+        [this.used, this.unused] = [files('all'), files('not all')];
+    }
+
+    /** Whether some state satisfies the axioms, which then do not contradict each other. */
+    get isConsistent(): boolean { return this.states.length > 0; }
+
+    /** Whether some state has an instance of a type, or a value of a relation or an attribute. */
+    has({ formula }: Possibility): boolean { return this.states.some(({ answers }) => answers.get(formula) === 'true'); }
+
+    /** A state in which a conjecture is false, or one for a side of an independence claim. */
+    of({ at, name, isQuery, possible, example }: Claim): Witness | undefined {
+        // An example of an axiom should be as small as possible, and differ from another one in one thing only.
+        if (possible || example && !example.side) return undefined;
+        const side = example?.side, place = keyOf({ ...at, source: this.fileOf(at.source) });
+        const shows = ({ open, answers, refuted }: Shown) => side ? open.get(place) === side.isTrue && (!isQuery || answers.get(name) === 'true') : isQuery ? answers.get(name) === 'false' : refuted.has(place);
+        const isVacuous = ({ answers }: Shown) => !!side?.premises.some(premise => answers.get(premise) === 'false');
+        const all = this.states.filter(shows), found = all.find(one => !isVacuous(one)) ?? all.at(0);
+        return found && { saved: { file: pathOf(found.source), ...found.isUntested && { isUntested: true } }, text: found.text, ...isVacuous(found) && { isVacuous: true } };
+    }
+}
+
+/** What an evaluation of a state says that did not change since. An editor asks after each edit, and one state can take a second. */
+const known = new WeakMap<LangiumSharedServices, Map<string, Shown>>(), MANY = 500;
+
+export interface Reading {
+    /** Takes the lock of the workspace. It is free between two states. */
+    exclusive<T>(work: () => Promise<T>): Promise<T>;
+    /** How long each state may take, in milliseconds. One that takes longer shows nothing. */
+    milliseconds?: number;
+    signal?: AbortSignal;
+}
+
+/** The files of the states that are of this ontology. The caller holds the lock of the workspace. */
+export function savedStatesOf(shared: LangiumSharedServices, { root, theory }: Pick<Source, 'root' | 'theory'>): AxiomDocument[] {
+    const workspace = publicationWorkspace(shared), folder = rootOf(workspace.workspaceRoots.map(path => URI.file(path).toString()), root.uri.toString());
+    if (folder === undefined) return [];
+    return collectStandaloneFiles([pathOf(folder)]).filter(path => path.endsWith('.state')).map(path => URI.file(path)).map(uri => ({ source: uri.toString(), text: workspace.fileSystem.readFileSync(uri) }))
+        .filter(({ source, text }) => standaloneOntology(text) === theory.name && ontologyNamed(workspace, theory.name, source).unit?.root === root);
+}
+
+/** Evaluate the saved states of an ontology with its axioms, and see what each of them shows of some claims. */
+export async function evidenceFor(shared: LangiumSharedServices, source: Source, states: readonly AxiomDocument[], claims: readonly Claim[], possibilities: readonly Possibility[],
+    { exclusive, milliseconds, signal }: Reading): Promise<Evidence> {
+    const found: (AxiomDocument & Shown)[] = [], cache = known.get(shared) ?? new Map<string, Shown>();
+    known.set(shared, cache);
+    const formulas = possibilities.map(one => one.formula), others = [...new Set(claims.flatMap(({ name, isQuery, independence: open }) => isQuery ? [name] : open ? [...open.whenTrue, ...open.whenFalse].map(one => one.formula) : []))];
+    for (const state of states) {
+        signal?.throwIfAborted();
+        const shown = await exclusive(async () => {
+            const key = createHash('sha256').update(JSON.stringify([textsOf(shared, source), state, formulas, others])).digest('base64url');
+            const shown = cache.get(key) ?? await shownBy(shared, source, state, formulas, others, { milliseconds, canceled: () => !!signal?.aborted });
+            cache.delete(key);
+            if (shown) cache.set(key, shown);
+            if (cache.size > MANY) cache.delete(cache.keys().next().value!);
+            return shown;
+        });
+        if (shown) found.push({ ...state, ...shown });
+    }
+    return new Evidence(found, one => source.theory.documents.get(one)?.file ?? one);
+}
+
+/** Whatever an evaluation reads beside the state. */
+function textsOf(shared: LangiumSharedServices, { root, axioms, unsaved }: Source): string[][] {
+    const workspace = publicationWorkspace(shared), models = workspace.selected([root]).documents.map(d => [d.uri.toString(), d.textDocument.getText()]);
+    return [...models, ...[...axioms, ...importedAxioms(linkedVocabulary(workspace, root), unsaved).flatMap(one => one.documents)].map(({ source, text }) => [source, text])];
+}
+
+/** What a state shows, or nothing if its evaluation took too long. */
+async function shownBy(shared: LangiumSharedServices, { axioms, unsaved }: Source, state: AxiomDocument, formulas: readonly string[], others: readonly string[],
+    budget: Parameters<typeof evaluateStandaloneState>[5]): Promise<Shown | undefined> {
+    const evaluate = (queries: readonly string[]) => evaluateStandaloneState(shared, state, [...axioms], queries, unsaved, budget), answers = new Map<string, string>();
+    const errors = ({ findings }: StandaloneAnswer) => findings.filter(d => d.severity === 'error'), keep = (queries: readonly string[], found: StandaloneAnswer) => {
+        for (const [i, { result }] of found.answers.entries()) answers.set(queries[i], result);
+        return found;
+    };
+    let found = keep([...formulas, ...others], await evaluate([...formulas, ...others]));
+    // What somebody asks can make no sense in one state, as a division by zero. That says nothing of the state.
+    if (errors(found).some(d => d.source.startsWith('query '))) {
+        found = keep(formulas, await evaluate(formulas));
+        for (const one of others) keep([one], await evaluate([one]));
+    }
+    if (found.isIncomplete) return undefined;
+    const { expected, independences, refuted, tested } = found;
+    // What it says of a conjecture is no such expectation, since that is no axiom.
+    return {
+        satisfies: errors(found).length ? 'not all' : expected.length ? 'as expected' : 'all', isUntested: !tested, answers,
+        refuted: new Set(refuted.map(keyOf)), open: new Map(independences.map(one => [keyOf(one), one.holds]))
+    };
+}

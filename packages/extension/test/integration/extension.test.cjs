@@ -199,6 +199,8 @@ describe('the tonto extension in VS Code', () => {
         // With axioms in front, an export is still of the model.
         const exported = await invoke('tonto_gufo');
         assert.match(exported, /owl:Ontology/, exported);
+        // A state that is left there would be evidence in the tests of conjectures.
+        rmSync(state.fsPath);
     });
 
     it('limits background evaluation and clears the incomplete result after an edit', async () => {
@@ -401,13 +403,14 @@ describe('the tonto extension in VS Code', () => {
     });
 
     it('checks an independence claim, and opens a state for either side of it', async () => {
+        // No other test asks about these formulas. Of one that was asked before, the answer would be there at once.
         const open = vscode.Uri.file(path.join(workspace, 'open.axioms'));
-        writeFileSync(open.fsPath, 'axioms open of hiring\n\nindependence crowded: #Person.instances > 1\nindependence settled: all e: Employee | Person(e)\n');
+        writeFileSync(open.fsPath, 'axioms open of hiring\n\nindependence crowded: #Person.instances > 1\nindependence settled: all e: Employee, p: Person | Person(e)\n');
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(open), { preview: false });
         const lenses = async line => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', open)).filter(({ range }) => range.start.line === line).map(({ command }) => command);
         const titles = async line => (await lenses(line)).map(({ title }) => title.replace(/^\$\(\S+\) /, ''));
         const press = async (line, i = 0) => { const { command, arguments: given } = (await lenses(line))[i]; await vscode.commands.executeCommand(command, ...given); };
-        await eventually(async () => (await titles(3)).join() === 'Check independence', 15000, 'a lens on each claim');
+        await eventually(async () => (await titles(3)).join() === 'Check independence', 15000, 'a lens on each claim').catch(async () => assert.deepEqual(await titles(3), ['Check independence']));
         await press(2);
         assert.deepEqual(await titles(2), ['Independent', 'Show where it is true', 'Show where it is false']);
         await press(3);
@@ -422,11 +425,11 @@ describe('the tonto extension in VS Code', () => {
         const become = async (line, ...expected) => { await eventually(async () => (await titles(line)).join() === expected.join(), 5000, expected.join()).catch(async () => assert.deepEqual(await titles(line), expected)); };
         const written = () => vscode.workspace.textDocuments.find(d => d.uri.toString() === open.toString()).lineAt(3).text;
         await press(3, 1);
-        assert.equal(written(), 'conjecture settled: all e: Employee | Person(e)');
+        assert.equal(written(), 'conjecture settled: all e: Employee, p: Person | Person(e)');
         await become(3, 'Proved');
         // The command "undo" does nothing in a window without the focus.
         const back = new vscode.WorkspaceEdit();
-        back.replace(open, new vscode.Range(3, 0, 3, written().length), 'independence settled: all e: Employee | Person(e)');
+        back.replace(open, new vscode.Range(3, 0, 3, written().length), 'independence settled: all e: Employee, p: Person | Person(e)');
         await vscode.workspace.applyEdit(back);
         await become(3, 'Not independent: always true, show why', 'Turn into a conjecture');
         const actions = async line => (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', open, new vscode.Range(line, 15, line, 15))).filter(({ title }) => title.startsWith('Turn into'));
@@ -464,6 +467,31 @@ describe('the tonto extension in VS Code', () => {
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
         writeFileSync(hiring.fsPath, before);
         rmSync(closed.fsPath);
+    });
+
+    it('shows which saved state refutes a conjecture, without asking the prover', async () => {
+        const [trials, saved] = ['trials.axioms', 'OnlyAna.state'].map(name => vscode.Uri.file(path.join(workspace, name)));
+        writeFileSync(trials.fsPath, 'axioms trials of hiring\n\nconjecture everybody: all p: Person | Employee(p)\n');
+        const doc = await vscode.workspace.openTextDocument(trials);
+        await vscode.window.showTextDocument(doc, { preview: false });
+        const lens = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', trials)).find(({ range }) => range.start.line === 2)?.command ?? {};
+        const become = title => eventually(async () => (await lens()).title === title, 15000, title).catch(async () => assert.equal((await lens()).title, title));
+        await become('$(play) Prove');
+        writeFileSync(saved.fsPath, 'state OnlyAna of hiring {\n    individual Ana: Person\n    expect: not Employee(Ana)\n}\n');
+        await become('$(error) Refuted by OnlyAna.state: show it');
+        const { command, tooltip, arguments: given } = await lens();
+        assert.equal(tooltip, 'It is false in OnlyAna.state, which satisfies the axioms.');
+        await vscode.commands.executeCommand(command, ...given);
+        assert.equal(vscode.window.activeTextEditor.document.uri.fsPath, saved.fsPath);
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        // It counts as it was saved last, and only while it is there.
+        writeFileSync(saved.fsPath, 'state OnlyAna of hiring {\n    individual Ana: Employee\n}\n');
+        await become('$(play) Prove');
+        writeFileSync(saved.fsPath, 'state OnlyAna of hiring {\n    individual Ana: Person\n}\n');
+        await become('$(error) Refuted by OnlyAna.state: show it');
+        rmSync(saved.fsPath);
+        await become('$(play) Prove');
+        rmSync(trials.fsPath);
     });
 
     it('asks Vampire several questions at a time, says which wait, and stops them one by one', async () => {

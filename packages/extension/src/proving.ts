@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { axiomsIn, claimsIn, explainedConflict, explainedInvariant, had, impossibleIn, renderExamples, renderProofs, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
+import { axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, renderExamples, renderProofs, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
 import type { AxiomConflict, ExampleView, OpenClaim, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -36,6 +36,11 @@ const uriOf = (file: string) => /^https?:/.test(file) ? vscode.Uri.parse(`tonto-
 const written = (uses: readonly ProofStep[]) => uses.flatMap(use => use.file === undefined || /^https?:.*\.axioms$/.test(use.file) ? []
     : [{ ...use, location: new vscode.Location(uriOf(use.file), positionOf(use)) }]);
 const baseName = (file: string) => path.basename(file);
+const DISPUTED = 'Vampire says that the axioms contradict each other, and a state satisfies them';
+/** Whether nothing can be concluded from the axioms, because they contradict each other or are said to. */
+const isOutOfReach = ({ consistency }: ProvedOntology) => consistency === 'contradictory' || consistency === 'disputed';
+/** Whether there is a proof, and a saved state that shows the opposite. */
+const isDisputed = (claim: ProvedClaim) => [claim, ...sidesOf(claim).map(side => side.found)].some(one => one.doubt === 'disagreement');
 
 /** Two contexts can each have the same nameless claim, so equal statements are counted. */
 function writtenIn(all: readonly Stated[]): Written[] {
@@ -64,7 +69,7 @@ function findingOf(known: Known | undefined, { said, nth }: Written): Finding {
 /**
  * Conjectures and independence claims with what the prover says about each of them, written above it.
  * The language server remembers what the prover said. After an edit it tells which
- * of that is still true, without asking the prover again. A state changes nothing that a proof rests on.
+ * of that is still true, without asking the prover again. What a saved state shows needs no prover, so it is told at once.
  */
 export function registerProving(context: vscode.ExtensionContext, client: LanguageClient): void {
     const output = vscode.window.createOutputChannel('tonto Proofs'), problems = vscode.languages.createDiagnosticCollection('tonto-proofs');
@@ -72,11 +77,15 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     /** For each document that was looked at, the files that the answer rests on, until one of them changes. */
     const looked = new Map<string, ReadonlySet<string>>();
     let doubts = 0;
-    const documents = new ExampleDocuments(), watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,tonto.json}');
+    const documents = new ExampleDocuments(), watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,*.state,tonto.json}');
     /** Those who wait for a look that an edit put off. */
     const postponed: (() => void)[] = [];
-    let latestRun = 0, pause: NodeJS.Timeout | undefined, recalling: vscode.CancellationTokenSource | undefined, latest: Promise<void> | undefined, isNothingKnown = false;
+    /** The documents of which nothing is known, so that an edit cannot change that. */
+    const unknown = new Set<string>();
+    let latestRun = 0, pause: NodeJS.Timeout | undefined, recalling: vscode.CancellationTokenSource | undefined, latest: Promise<void> | undefined;
 
+    /** The documents of axioms that are open. */
+    const openAxioms = () => vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.uri.scheme === 'file').map(d => d.uri.toString());
     const textOf = (uri: vscode.Uri) => vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString())?.getText();
 
     /** Whatever rests on a file has to be looked at again. A file that is new or gone can change what any of them reads. */
@@ -87,7 +96,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
 
     /** Look again at what is known, once the author pauses. */
     function later(): void {
-        if (isNothingKnown && !runs.size) return;
+        if (!answers.size && !runs.size && openAxioms().every(uri => unknown.has(uri))) return;
         // What is being looked up is about the text before this edit.
         recalling?.cancel();
         clearTimeout(pause);
@@ -115,8 +124,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     }
 
     async function lookAll(token: vscode.CancellationToken): Promise<void> {
-        const open = vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.uri.scheme === 'file').map(d => d.uri.toString());
-        for (const uri of new Set([...open, ...answers.keys(), ...[...runs].map(run => run.uri.toString())])) {
+        for (const uri of new Set([...openAxioms(), ...answers.keys(), ...[...runs].map(run => run.uri.toString())])) {
             if (token.isCancellationRequested) return;
             if (looked.has(uri)) continue;
             try {
@@ -139,8 +147,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         if (reads && before === doubts) looked.set(uri.toString(), new Set(reads.map(file => uriOf(file).fsPath)));
         // A proof from axioms that are no longer there would answer nobody. What was found on the way is remembered.
         for (const run of runs) if (run.basis && run.basis !== basis && run.uri.toString() === uri.toString()) run.stop.cancel();
-        isNothingKnown = !found;
-        if (!found) { answers.delete(uri.toString()); return basis; }
+        if (!found) { answers.delete(uri.toString()); unknown.add(uri.toString()); return basis; }
+        unknown.delete(uri.toString());
         const { claims, axioms } = statementsIn(text ?? ''), statements = new Map<string, Finding>(), own = uri.fsPath;
         const add = (place: { file: string; line: number; column: number }, all: Written[], finding: Finding) => {
             const one = uriOf(place.file).fsPath === own ? all.find(({ at }) => at.isEqual(positionOf(place))) : undefined;
@@ -174,7 +182,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             return undefined;
         } finally {
             // Also if it was stopped: some of the questions can have been answered. An edit meanwhile is taken into account.
-            isNothingKnown = false;
+            unknown.clear();
             doubt(run.uri);
             await recallAll();
             runs.delete(run);
@@ -212,7 +220,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const { ontology, view, prover } = answered, [axiom] = ontology.examples ?? [];
         tell(prover, renderExamples({ ontologies: [ontology] }, displayPath, seconds));
         if (!axiom || !view) {
-            void vscode.window.showWarningMessage(ontology.consistency === 'contradictory' ? 'The axioms contradict each other, so no state satisfies them.' : 'There is no axiom here that a state could show.');
+            void vscode.window.showWarningMessage(ontology.consistency === 'contradictory' ? 'The axioms contradict each other, so no state satisfies them.' : ontology.consistency === 'disputed' ? `${DISPUTED}.` : 'There is no axiom here that a state could show.');
             return;
         }
         // The answer can come much later, when the prover has long been free, so nobody waits for a choice.
@@ -253,7 +261,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const rows = new Map<string, vscode.Diagnostic[]>(), ontologies = [...answers.values()].map(known => known.ontology), redundant = new Map(ontologies.flatMap(o => o.redundant ?? []).map(one => [`${one.file} ${one.line} ${one.column}`, one]));
         /** By their axioms, since an ontology and a document of its axioms have the same. */
         const conflicts = new Map<string, AxiomConflict>();
-        for (const conflict of ontologies.flatMap(ontology => ontology.conflicts)) remember(conflicts, conflict);
+        // If some state satisfies the axioms after all, none of them is to blame.
+        for (const conflict of ontologies.flatMap(ontology => ontology.consistency === 'disputed' ? [] : ontology.conflicts)) remember(conflicts, conflict);
         const add = ({ uri, range: { start } }: vscode.Location, uses: ReturnType<typeof written>, message: string, isWhole: boolean, severity = vscode.DiagnosticSeverity.Warning) => {
             const document = vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString());
             const range = document && (isWhole ? new vscode.Range(start, document.lineAt(start).range.end) : document.getWordRangeAtPosition(start));
@@ -298,14 +307,15 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     async function show(uri: vscode.Uri, at?: vscode.Position, index?: number, side?: boolean): Promise<void> {
         const known = answers.get(uri.toString()), about = at && statementAt(textOf(uri) ?? '', at);
         if (!known) return;
-        const { ontology, prover } = known, { claim, invariant, reason = '' } = about ? findingOf(known, about) : {}, conflict = index ?? claim?.conflict ?? (ontology.consistency === 'contradictory' ? 0 : undefined);
+        const { ontology, prover } = known, { claim, invariant, reason = '' } = about ? findingOf(known, about) : {}, conflict = index ?? claim?.conflict ?? (isOutOfReach(ontology) ? 0 : undefined);
         // What was clicked can be about an answer that has changed since, with fewer conflicts.
         const uses = (conflict === undefined ? invariant ?? claim : ontology.conflicts[conflict])?.uses ?? [], places = written(uses).map(use => use.location);
-        const state = side === undefined ? claim?.verdict === 'refuted' ? claim.state : undefined : claim && sidesOf(claim).find(one => one.isTrue === side)?.found.state;
-        if (state !== undefined) return openState(state, uri);
+        const shown = side === undefined ? claim?.verdict === 'refuted' ? claim : undefined : claim && sidesOf(claim).find(one => one.isTrue === side)?.found;
+        if (shown?.saved) return void await vscode.window.showTextDocument(uriOf(shown.saved.file), { viewColumn: vscode.ViewColumn.Beside, preview: false });
+        if (shown?.state !== undefined) return openState(shown.state, uri);
         if (claim?.verdict === 'undecided') {
             const more = `Try for ${LONGER} Seconds`;
-            if (await vscode.window.showInformationMessage(`${claim.name} is undecided. ${reason}`, ...(claim.seconds ?? 0) < LONGER ? [more] : []) === more) await prove(uri, about, LONGER);
+            if (await vscode.window.showInformationMessage(`${claim.name} is undecided. ${reason}`, ...isDisputed(claim) || (claim.seconds ?? 0) >= LONGER ? [] : [more]) === more) await prove(uri, about, LONGER);
         } else if (places.length) await vscode.commands.executeCommand('editor.action.peekLocations', uri, at ?? new vscode.Position(0, 0), places, 'peek');
         else if (invariant) void vscode.window.showInformationMessage(`${invariant.name}: ${reason}`);
         else if (claim) void vscode.window.showInformationMessage([`${claim.name} is ${verdictOf(claim)}.`, reason].filter(Boolean).join(' '));
@@ -317,6 +327,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
 
     function summary({ consistency, claims, conflicts, redundant = [] }: ProvedOntology): string {
         if (consistency === 'contradictory') return 'The axioms contradict each other';
+        if (consistency === 'disputed') return DISPUTED;
         const none = impossibleIn(conflicts), consistent = none.length ? `The axioms are consistent only without ${had(none)}` : 'The axioms are consistent';
         return [consistency === 'consistent' ? consistent : 'It is undecided whether the axioms are consistent', ...tally(claims), ...redundant.length ? [count(redundant.length, 'redundant invariant')] : []].join(', ');
     }
@@ -324,6 +335,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     /** What stands above the header once everything was asked about. */
     function whole(ontology: ProvedOntology): { title: string; tooltip: string } {
         if (ontology.consistency === 'contradictory') return { title: `$(error) ${summary(ontology)}: show which`, tooltip: 'Show the axioms that no state satisfies together' };
+        if (ontology.consistency === 'disputed') return { title: `$(error) ${DISPUTED}`, tooltip: contradictory(ontology, baseName) };
         return { title: `$(${ontology.conflicts.some(c => c.impossible.length) ? 'warning' : 'check'}) ${summary(ontology)}`, tooltip: 'Show the whole answer' };
     }
 
@@ -336,7 +348,9 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             return vacuous ? `$(warning) Independent, but ${vacuous.isTrue} only where nothing satisfies its condition` : '$(check) Independent';
         }
         if (claim.kind === 'independence' && claim.verdict === 'refuted') return `$(error) Not independent: always ${claim.forced}, ${claim.isIdle ? `since ${impossibility(claim)}${why}` : 'show why'}`;
+        if (claim.verdict === 'refuted' && claim.saved) return `$(error) Refuted by ${baseName(claim.saved.file)}: show it`;
         if (claim.verdict === 'refuted') return `$(error) Refuted${claim.state === undefined ? '' : ': show counterexample'}`;
+        if (isDisputed(claim)) return '$(error) A proof and a saved state disagree: show why';
         if (claim.verdict === 'undecided') return '$(question) Undecided: show why';
         if (claim.isIdle) return `$(warning) Says nothing: ${impossibility(claim)}${why}`;
         return consistency === 'consistent' ? '$(check) Proved' : '$(check) Proved, if the axioms are consistent';
@@ -409,7 +423,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const runsOf = (about: Written | undefined, isExample: boolean) => [...runs].filter(run => run.uri.toString() === uri.toString() && !!run.examples === isExample && (run.about && keyOf(run.about)) === (about && keyOf(about))), all = runsOf(undefined, false);
         const working = (at: vscode.Position, those: readonly Run[], title: string) => those.every(run => run.isWaiting) ? lens(at, '$(clock) Waiting for Vampire…', 'Other questions have all the processors that Vampire may use. This one begins when one of them is done.') : lens(at, `$(loading~spin) ${title}`);
         const own = (at: vscode.Position, those: readonly Run[], title: string) => [working(at, those, title), lens(at, 'Stop', undefined, 'tonto.stopProving', ...those.map(run => run.id))];
-        const isContradictory = ontology?.consistency === 'contradictory', PROVING = 'Proving with Vampire…';
+        const isContradictory = !!ontology && isOutOfReach(ontology), PROVING = 'Proving with Vampire…';
 
         const header = (): vscode.CodeLens[] => {
             if (all.length) return own(top, all, PROVING);
@@ -429,7 +443,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             const shown = claim && claim.forced === undefined ? sidesOf(claim).filter(({ found }) => found.state !== undefined) : [];
             if (claim) return [lens(at, verdict(ontology!, claim), reason, 'tonto.showProof', uri, at),
                 ...claim.instead ? [lens(at, `$(lightbulb) ${claim.instead.title}`, `If the axioms are right, write ${claim.instead.isMoved ? 'outside of the context' : 'instead'}: ${claim.instead.text}`, 'tonto.settleClaim', uri, at)] : [], ...shown.map(({ isTrue }) => lens(at, `Show where it is ${isTrue}`, `Open a state that satisfies the axioms and in which this is ${isTrue}`, 'tonto.showProof', uri, at, undefined, isTrue))];
-            if (isContradictory) return [lens(at, '$(error) Not asked: the axioms contradict each other', 'Show the axioms that no state satisfies together', 'tonto.showProof', uri, at)];
+            if (isContradictory) return [lens(at, `$(error) Not asked: ${summary(ontology).replace(/^The/, 'the')}`, whole(ontology).tooltip, 'tonto.showProof', uri, at)];
             if (earlier) {
                 const gone = earlier === 'independent' ? 'one of the two states that showed this no longer does' : earlier === 'proved' || isOpen ? 'the proof used something that is no longer there' : 'the state that refuted this no longer does';
                 return [lens(at, `$(history) Was ${verdictOf({ kind: isOpen ? 'independence' : 'conjecture', verdict: earlier })}: ask again`, `The axioms or the ontology have changed since, and ${gone}.`, 'tonto.proveConjecture', uri, at)];
@@ -454,7 +468,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         }
         const ontology = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Asking Vampire about ${path.basename(document.uri.fsPath)}…` }, (_, token) => prove(document.uri, undefined, SECONDS, token));
         if (!ontology) return;
-        const isWrong = ontology.consistency === 'contradictory' || ontology.conflicts.length || ontology.claims.some(c => c.verdict === 'refuted');
+        const isWrong = isOutOfReach(ontology) || ontology.conflicts.length || ontology.claims.some(c => c.verdict === 'refuted');
         const details = 'Show Details', message = `${ontology.ontology}: ${summary(ontology).replace(/^The/, 'the')}.`;
         if (await (isWrong ? vscode.window.showWarningMessage(message, details) : vscode.window.showInformationMessage(message, details)) === details) output.show(true);
     }
@@ -499,8 +513,9 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         }),
         // What an open editor shows is what was read, and it says so itself when it follows its file.
         ...[watcher.onDidChange, watcher.onDidCreate, watcher.onDidDelete].map(event => event(uri => {
-            // Another ontology can have come to list the axioms, or to have the same name.
-            if (!uri.path.endsWith('.tonto') && vscode.workspace.textDocuments.some(d => d.uri.toString() === uri.toString())) return;
+            // Another ontology can have come to list the axioms, or to have the same name. A state counts as it was saved.
+            if (!/\.(tonto|state)$/.test(uri.path) && vscode.workspace.textDocuments.some(d => d.uri.toString() === uri.toString())) return;
+            unknown.clear();
             doubt();
             later();
         })));

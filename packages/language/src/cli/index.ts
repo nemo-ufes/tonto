@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { collectFiles, collectStandaloneFiles, workspaceRootOf, TontoSession } from '../api.js';
+import { workspaceRootOf, TontoSession } from '../api.js';
+import { collectFiles, collectStandaloneFiles } from '../utils/collect.js';
 import type { ProofReport } from '../proofs.js';
 import { writeBeside, writeInto, writeSingleExport, type WrittenFile } from '../exports.js';
 import type { GufoDiagnostic, GufoResult } from '../gufo.js';
@@ -781,7 +782,9 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              which it is false, or undecided. An independence
                              claim is independent, with a state in which it is
                              true and one in which it is false, or the axioms
-                             settle it. Reports types that
+                             settle it. A saved state that satisfies the axioms
+                             settles what it shows, and Vampire is asked the
+                             rest. Reports types that
                              the axioms leave without any possible instance,
                              and relations and attributes without a value.
                              A .axioms file stands for its own claims.

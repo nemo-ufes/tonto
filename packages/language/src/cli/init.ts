@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { collectFiles, ontologyNameProblem, TontoSession, workspaceRootOf } from '../api.js';
+import { ontologyNameProblem, TontoSession, workspaceRootOf } from '../api.js';
+import { collectFiles } from '../utils/collect.js';
 import type { NewOntologyResult } from '../api.js';
 import { CLI_HOOK_COMMAND, hasClaudeHook, hasEditorClaudeHook, withClaudeHook } from '../agent-hook.js';
 import { defaultOntologyName, instructionsIn, withAgentsImport, withTontoInstructions } from '../onboarding.js';

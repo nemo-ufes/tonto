@@ -20,7 +20,7 @@ const beliefs = 'axioms beliefs of hiring\ninvariant alike: all a: Employee, b: 
 async function editor(files: Record<string, string>, proves = '=> person(E))') {
     const folder = canonicalRealPath(mkdtempSync(join(tmpdir(), 'tonto-proof-'))), program = join(folder, 'vampire');
     for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
-    writeFileSync(program, `#!/bin/sh\ncase "$1 $(cat)" in --mode*'${proves}'*) echo "% SZS status Theorem"; echo "tff(f1,axiom,(p),file('p',alike)).";; *endless*) exec sleep 60;; esac\n`);
+    writeFileSync(program, `#!/bin/sh\ncase "$1 $(cat)" in --mode*'${proves}'*) echo "% SZS status Theorem"; echo "tff(f1,axiom,(p),file('p',alike)). tff(f2,conjecture,(q),file('p',goal)).";; *endless*) exec sleep 60;; esac\n`);
     chmodSync(program, 0o755);
     vi.stubEnv('VAMPIRE', program);
     const { shared } = createTontoServices(NodeFileSystem), uri = (name: string) => URI.file(join(folder, name)).toString();

@@ -6,6 +6,7 @@ import type { ProofMemory, Reading } from './proof-memory.js';
 import { causeOf, statementOf, type Cause } from './state/causes.js';
 import type { Statement } from './state/examples.js';
 import { keeping, leavingOut, type Claim, type Examples, type Invariant, type Possibilities, type Possibility, type Problem, type Question, type Search, type Sought } from './state/questions.js';
+import type { Evidence, SavedAs } from './saved-states.js';
 import { Line, Turns } from './turns.js';
 
 /**
@@ -27,7 +28,9 @@ export type Doubt =
     /** The only counterexample that was found needs more days, or more times, than there are between two that the axioms name. */
     | 'dates'
     /** A counterexample was found, and an evaluation of it did not agree. */
-    | 'unconfirmed';
+    | 'unconfirmed'
+    /** The prover has a proof, and a saved state that satisfies the axioms shows the opposite. One of the two is wrong. */
+    | 'disagreement';
 
 export interface Answer {
     readonly verdict: Verdict;
@@ -42,6 +45,8 @@ export interface Answer {
     readonly missing?: Possibility;
     /** A state in which a refuted claim is false, unless a state has no way to say it. */
     readonly state?: string;
+    /** Where somebody saved that state. */
+    readonly saved?: SavedAs;
     /** Of an independence claim: a state in which its formula is true and one in which it is false, or why there is none. */
     readonly sides?: { readonly true: Found; readonly false: Found };
     /** What its formula is in every state, if the axioms settle that. */
@@ -86,6 +91,8 @@ export interface Found {
     readonly verdict: 'found' | 'none' | 'undecided';
     /** The example, unless a state has no way to say it. */
     readonly state?: string;
+    /** Where somebody saved that state, or one that contradicts a proof that there is none. */
+    readonly saved?: SavedAs;
     /** What an evaluation of the state reports, if it breaks an invariant. */
     readonly message?: string;
     /** Of one side of an independence claim: whether the state has nothing that the claim is about. */
@@ -119,9 +126,12 @@ export interface Exemplified {
 export type Compare = (asked: Examples, satisfied: Found, broken: Found) => Promise<{ readonly satisfied?: Shown; readonly broken?: Shown; readonly change?: string } | undefined>;
 
 export interface Answers {
-    /** Whether the axioms contradict each other, in which case everything follows from them and no claim is examined. */
-    readonly consistency: 'consistent' | 'contradictory' | 'undecided';
-    /** What excludes what. Axioms that contradict each other are one conflict, which leaves nothing possible. */
+    /**
+     * Whether the axioms contradict each other, in which case everything follows from them and no claim is examined.
+     * It is `disputed` if the prover says so and some state satisfies them, and then nothing that it says can be relied on.
+     */
+    readonly consistency: Consistency;
+    /** What excludes what. Axioms that contradict each other, or are said to, are one conflict, which leaves nothing possible. */
     readonly conflicts: readonly Conflict[];
     readonly answers: ReadonlyMap<Question, Answer>;
     readonly possible?: Possible;
@@ -141,6 +151,8 @@ export interface Open {
 }
 
 export type Earlier = Exclude<Verdict, 'undecided'>;
+
+export type Consistency = 'consistent' | 'contradictory' | 'disputed' | 'undecided';
 
 /** Why nothing can be proved: there is no prover, which `isMissing` says, it cannot read a problem, or the question is none. */
 export class ProveError extends Error {
@@ -234,11 +246,11 @@ function run(program: string, options: readonly string[], text: string, seconds:
  */
 export type Examine = (output: string, search: Search, claim?: Claim) => Promise<Shown & { readonly shown?: ReadonlySet<string>; readonly doubt?: undefined } | { readonly doubt: Doubt }>;
 /** The state as an example, and without what it says that it is an example of. */
-export interface Shown { readonly state?: string; readonly message?: string; readonly plain?: string; readonly isVacuous?: boolean }
+export interface Shown { readonly state?: string; readonly message?: string; readonly plain?: string; readonly isVacuous?: boolean; readonly saved?: SavedAs }
 /** Whether a state that was an example of something still is, though the axioms are others. */
 export type Reexamine = (plain: string, claim: Claim) => Promise<Shown | undefined>;
 
-type Decision = { op: 'proof'; from: readonly string[]; uses: readonly Cause[]; usesGoal: boolean } | { op: 'model' } & Shown | { op: 'nothing'; doubt: Doubt; seconds: number; isUnasked?: boolean };
+type Decision = { op: 'proof'; from: readonly string[]; uses: readonly Cause[]; usesGoal: boolean } | { op: 'model' } & Shown | { op: 'nothing'; doubt: Doubt; seconds: number; isUnasked?: boolean; uses?: readonly Cause[]; saved?: SavedAs };
 
 const PROOF = ['--mode', 'casc', '-p', 'tptp'],
     // Without the last option it leaves out what defines something that nothing else mentions, and to print the
@@ -314,12 +326,26 @@ class Prover {
     /** Ends a question on its own, or with all of them. */
     private readonly ended = (stop: AbortController): AbortSignal => this.signal ? AbortSignal.any([this.signal, stop.signal]) : stop.signal;
 
+    /** What a saved state says of a claim. A proof of the opposite that is remembered does not go away because of that. */
+    private async witnessed(given: Problem | (() => Problem), claim: Claim): Promise<Decision | undefined> {
+        const found = this.options.evidence?.of(claim), { memory } = this;
+        if (!found) return undefined;
+        const { saved, text: state, isVacuous } = found;
+        if (memory && !memory.isEmpty) {
+            const problem = typeof given === 'function' ? await this.written(given) : given, proof = memory.proofOf(memory.read(problem));
+            if (proof) return { op: 'nothing', doubt: 'disagreement', seconds: 0, uses: this.proofBy(problem, proof).uses, saved };
+        }
+        return { op: 'model', state, plain: state, isVacuous, saved };
+    }
+
     /**
      * Look for a proof and for a finite model at the same time, since only one of
      * them exists and nothing tells which. A search for a proof seldom ends where there
      * is none, and a model that needs infinitely many things is no situation.
      */
     async ask(given: Problem | (() => Problem), claim?: Claim, most = this.seconds, end = Infinity): Promise<Decision> {
+        const witnessed = claim && await this.witnessed(given, claim);
+        if (witnessed) return witnessed;
         if (claim && this.isRecall && !this.memory!.wasAsked(claim)) return { op: 'nothing', doubt: 'time', seconds: 0, isUnasked: true };
         if (claim && !this.isRecall) this.memory?.keepAsked(claim);
         const problem = typeof given === 'function' ? await this.written(given) : given;
@@ -583,13 +609,14 @@ class Prover {
      * The search has no more than a few seconds where another state would do as well.
      */
     async example(all: readonly Sought[]): Promise<Found> {
-        let doubtful: Pick<Found, 'doubt' | 'seconds' | 'isUnasked'> | undefined, unwritten: Found | undefined, uses: readonly Cause[] = [];
-        const excluded = new Set<string>();
-        for (const { claim, problem, isNeeded } of all) {
+        let doubtful: Pick<Found, 'doubt' | 'seconds' | 'isUnasked' | 'saved'> & { uses?: readonly Cause[] } | undefined, unwritten: Found | undefined, uses: readonly Cause[] = [];
+        // What somebody saved is worth more than a better one that has to be looked for.
+        const excluded = new Set<string>(), known = all.find(({ claim }) => { const found = this.options.evidence?.of(claim); return !!found && !found.isVacuous; });
+        for (const { claim, problem, isNeeded } of known ? [known] : all) {
             const asked = await this.written(problem), found = await this.ask(asked, claim, isNeeded ? this.seconds : Math.min(this.seconds, 3));
             if (found.op === 'model') {
-                const { state, message, plain, isVacuous } = found;
-                if (state !== undefined) return { verdict: 'found', state, message, plain, claim, uses: [], ...isVacuous && { isVacuous }, ...isVacuous && claim.example?.side?.premises.some(premise => excluded.has(premise)) && { isAlwaysVacuous: true } };
+                const { state, message, plain, isVacuous, saved } = found;
+                if (state !== undefined) return { verdict: 'found', state, message, plain, claim, uses: [], ...saved && { saved }, ...isVacuous && { isVacuous }, ...isVacuous && claim.example?.side?.premises.some(premise => excluded.has(premise)) && { isAlwaysVacuous: true } };
                 unwritten ??= { verdict: 'found', uses: [] };
             } else if (found.op === 'nothing') { if (isNeeded || !doubtful) doubtful = found; }
             else {
@@ -599,7 +626,7 @@ class Prover {
                 if (isNeeded || !found.usesGoal) return { verdict: 'none', uses: found.usesGoal ? await this.needed(asked, uses, this.line.now() + this.seconds * 1000) : distinct(uses) };
             }
         }
-        return unwritten ?? (doubtful ? { verdict: 'undecided', uses: [], doubt: doubtful.doubt, seconds: doubtful.seconds, ...doubtful.isUnasked && { isUnasked: true } } : { verdict: 'none', uses: distinct(uses) });
+        return unwritten ?? (doubtful ? { verdict: 'undecided', uses: doubtful.uses ?? [], doubt: doubtful.doubt, seconds: doubtful.seconds, ...doubtful.saved && { saved: doubtful.saved }, ...doubtful.isUnasked && { isUnasked: true } } : { verdict: 'none', uses: distinct(uses) });
     }
 
     /** Each thing that an invariant says can be broken. If all of them follow from the other axioms, so does the invariant. */
@@ -620,6 +647,7 @@ class Prover {
         const known = new Set<string>(), impossible = new Map<string, readonly Cause[]>(), undecided: { claim: Possibility; doubt: Doubt; isUnasked?: boolean }[] = [], until = this.line.now() + this.seconds * 1000;
         const claimOf = new Map(claims.map(claim => [claim.name, claim])), isBelow = (name: string) => [...lineageOf(name)].some(other => other !== name && impossible.has(other));
         const isOpen = ({ name }: Possibility) => !known.has(name) && !impossible.has(name) && !isBelow(name);
+        for (const claim of claims) if (this.options.evidence?.has(claim)) for (const one of lineageOf(claim.name)) known.add(one);
 
         /** Find out about a few of them with one situation, or else about each. */
         const settle = async (some: string[]): Promise<void> => {
@@ -651,7 +679,7 @@ class Prover {
         // The types come first, since a relation is impossible anyway where one of its ends is.
         const [types, members] = [claims.filter(c => c.kind === 'type'), claims.filter(c => c.kind !== 'type')];
         await Promise.all([types, members].flatMap(all => {
-            const lowest = all.filter(({ name }) => !all.some(other => other.name !== name && lineageOf(other.name).has(name))).map(c => c.name);
+            const lowest = all.filter(isOpen).filter(({ name }) => !all.some(other => other.name !== name && lineageOf(other.name).has(name))).map(c => c.name);
             return Array.from({ length: Math.ceil(lowest.length / GROUP) }, (_, i) => settle(lowest.slice(i * GROUP, (i + 1) * GROUP)));
         }));
         // The most general first, since nothing below an impossible type needs to be asked about.
@@ -704,6 +732,8 @@ export interface ProveOptions {
     readonly seconds: number;
     /** Whether some state is known to satisfy the axioms. */
     readonly isConsistent: boolean;
+    /** What the saved states show. The prover is asked only what this does not answer. */
+    readonly evidence?: Evidence;
     readonly examine: Examine;
     readonly reexamine?: Reexamine;
     readonly compare?: Compare;
@@ -734,8 +764,8 @@ function settled({ true: isTrue, false: isFalse }: NonNullable<Answer['sides']>,
 
 /** Decide each question as far as the prover can. */
 export async function prove({ consistency, questions, possibilities, isEverything, invariants, examples = [], situations = [] }: Plan, options: ProveOptions): Promise<Answers> {
-    const { seconds, isConsistent, signal, memory, isRecall } = options, unasked = new Map<Question, Earlier | undefined>(), sided = new Map<Question, NonNullable<Answer['sides']> & { milliseconds: number }>();
-    const contradictory = async (uses: readonly Cause[]): Promise<Answers> => ({ consistency: 'contradictory', conflicts: [await prover.contradictionOf(consistency, uses)], answers: new Map(), examples: [], situations: [] });
+    const { seconds, evidence, signal, memory, isRecall } = options, isConsistent = options.isConsistent || !!evidence?.isConsistent, unasked = new Map<Question, Earlier | undefined>(), sided = new Map<Question, NonNullable<Answer['sides']> & { milliseconds: number }>();
+    const contradictory = async (uses: readonly Cause[]): Promise<Answers> => ({ consistency: isConsistent ? 'disputed' : 'contradictory', conflicts: [await prover.contradictionOf(consistency, uses)], answers: new Map(), examples: [], situations: [] });
     const prover = new Prover(options, options.turns ?? everybody);
     const first = isConsistent ? undefined : await prover.ask(consistency);
     signal?.throwIfAborted();
@@ -753,12 +783,14 @@ export async function prove({ consistency, questions, possibilities, isEverythin
                 return;
             }
             const found = await prover.ask(() => question.problem, question);
-            if (found.op === 'proof' && !found.usesGoal && first) { prover.contradiction = found.uses; return; }
+            if (found.op === 'proof' && !found.usesGoal) { prover.contradiction = found.uses; return; }
             if (found.op === 'nothing' && found.isUnasked) { unasked.set(question, memory!.wasAsked(question) ? memory!.earlierOf(memory!.read(question.problem)) : undefined); return; }
             const why = found.op === 'proof' && question.idle ? await prover.follows(question.idle, Math.min(seconds, 2)) : undefined, milliseconds = Math.round(performance.now() - start);
             if (why) idle.set(question, why);
+            const saved = found.op !== 'proof' && found.saved && { saved: found.saved };
             answers.set(question, found.op === 'proof' ? { verdict: 'proved', uses: distinct(found.uses), ...why && { isIdle: true }, milliseconds }
-                : found.op === 'model' ? { verdict: 'refuted', uses: [], ...found.state !== undefined && { state: found.state }, milliseconds } : { verdict: 'undecided', uses: [], doubt: found.doubt, seconds: found.seconds, milliseconds });
+                : found.op === 'model' ? { verdict: 'refuted', uses: [], ...found.state !== undefined && { state: found.state }, ...saved, milliseconds }
+                    : { verdict: 'undecided', uses: distinct(found.uses ?? []), doubt: found.doubt, seconds: found.seconds, ...saved, milliseconds });
         }),
         ...isEverything ? [prover.possible(possibilities).then(found => { possible = found; })] : []
     ]), exemplified = Promise.all(examples.map(async (asked): Promise<Exemplified> => {
@@ -771,7 +803,7 @@ export async function prove({ consistency, questions, possibilities, isEverythin
     await Promise.all([decided, exemplified, shown]);
     signal?.throwIfAborted();
     for (const { true: isTrue, false: isFalse } of sided.values()) if (isTrue.verdict === 'none' && isFalse.verdict === 'none') prover.contradiction ??= distinct([...isTrue.uses, ...isFalse.uses]);
-    if (prover.contradiction && first) return contradictory(prover.contradiction);
+    if (prover.contradiction) return contradictory(prover.contradiction);
     // Whichever state was found satisfies the axioms.
     const isKnown = !first || first.op === 'model' || [...answers.values(), ...[...sided.values()].flatMap(sides => [sides.true, sides.false])].some(found => found.state !== undefined);
     for (const [question, sides] of sided) {
@@ -793,6 +825,7 @@ export async function prove({ consistency, questions, possibilities, isEverythin
         // What was found possible, or could not be decided in all its time, is not asked about again.
         if (known || possible) return known === undefined ? undefined : claimOf(known);
         for (const name of needs) {
+            if (evidence?.has(claimOf(name))) continue;
             const claim = claimOf(name), problem = possibilities.together([name]), found = await prover.follows(problem, Math.min(seconds, 2));
             if (!found) continue;
             empty.push({ problem, uses: found, of: { claim, below: [] } });

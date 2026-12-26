@@ -496,7 +496,7 @@ context Purchase {
 conjecture notBelowPrice: all p: Purchase | p.total >= p.product.price
 conjecture cheap: all p: Purchase | p.total < 10
 conjecture noLoss: all p: Purchase | some p.paid implies p.paid >= p.product.price` });
-        const session = new TontoSession({ workspace: root }), { ontologies: [{ claims }] } = await session.prove([root]);
+        const session = new TontoSession({ workspace: root }), { ontologies: [{ claims }] } = await session.prove([root], { seconds: 60 });
         const at = (text: string, name: string) => Number(new RegExp(`${name} = (-?[\\d.]+)`).exec(text)![1]);
         const [below, dear, loss] = claims.map(({ state }) => state!);
         expect(at(below, 'copies') * at(below, 'price')).toBeLessThan(at(below, 'price'));

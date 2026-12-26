@@ -242,3 +242,4 @@ are local to each topic and imply no chronology.
 | VER-17 | [A counterexample is a state that an evaluation confirms](verification.md#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms) | Accepted |
 | VER-18 | [A redundant invariant is pointed out, not reported as wrong](verification.md#ver-18-a-redundant-invariant-is-pointed-out-not-reported-as-wrong) | Accepted |
 | VER-19 | [An independence claim needs a state for either side](verification.md#ver-19-an-independence-claim-needs-a-state-for-either-side) | Accepted |
+| VER-20 | [A saved state is evidence for the prover](verification.md#ver-20-a-saved-state-is-evidence-for-the-prover) | Accepted |

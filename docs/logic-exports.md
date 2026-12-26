@@ -392,7 +392,7 @@ implies …` also holds, since nobody satisfies its condition. The answer then i
 it says nothing, and why.
 
 **Refuted** means that the axioms admit a finite situation in which the
-conjecture is false. Vampire looks for one at the same time as for a proof. It
+conjecture is false. One that you [saved](#55-what-saved-states-settle) is enough. Without it, Vampire looks for one at the same time as for a proof. It
 describes the situation without names or values, so `tonto prove` writes a state for it, with
 the types of types that it needs,
 leaves out what the example does not need, and evaluates it. The conjecture is
@@ -544,7 +544,7 @@ again** stands in its place. **Prove the rest** above the header asks only what 
 that is under way goes on if you edit another conjecture, and stops if the axioms change. What
 was found is kept with the other data that VS Code has of the workspace, so it is there after the window was closed.
 
-`tonto prove` in a terminal asks everything anew each time.
+`tonto prove` in a terminal asks everything anew each time, except what your [saved states](#55-what-saved-states-settle) show.
 
 ### 5.4 Independence claims
 
@@ -617,13 +617,65 @@ axioms settle the formula, the verdict is `refuted`, and `forced` says to what. 
 to write in its place: its `text`, and the `edits` that put it there.
 
 Save the two states beside the axioms. Since each says what it `expect`s, every later `tonto check` tests that
-both are still possible, without a prover.
+both are still possible, without a prover, and `tonto prove` [need not look for them again](#55-what-saved-states-settle).
 
 **In the editor**, **Check independence** stands above such a claim, and then its verdict. **Show where it is true**
 and **Show where it is false** open the states. Beside **Not independent**, **Turn into a conjecture**, or **Turn into a
 conjecture that says the opposite**, replaces the claim, and there is a quick fix that does the same. The conjecture is mostly known to be proved
 at once. After a change, each state stays as long as an evaluation
 confirms it. If one is lost, **Was independent: ask again** takes the place of the verdict.
+
+### 5.5 What saved states settle
+
+A state that you wrote can show what Vampire would have to find. So `tonto prove` first evaluates every saved state of
+the ontology, and asks Vampire only what is still open. A state that satisfies the axioms settles this:
+
+| In the state | What follows |
+|---|---|
+| The axioms hold | They do not contradict each other. |
+| A type has an instance, or a relation or an attribute has a value | That is possible, and so is everything above it. |
+| A conjecture is false, or the formula of `--query` | It is refuted. |
+| The formula of an independence claim is true, or it is false | There is a state for that side. |
+
+The answer names the file. In the [example of groups](examples/structures/README.md), one state has a group in which
+the order of the operands makes no difference, and another has one in which it does:
+
+```text
+The axioms of groups are consistent, every type can have instances, and every relation and attribute can have values.
+Rearrangements.state and Turns.state satisfy them.
+composition.axioms:27:5  independent  Group.commutative
+    It is true in Turns.state, which satisfies the axioms.
+    It is false in Rearrangements.state, which satisfies the axioms.
+```
+
+No state proves a conjecture, since the next one could refute it. If no saved state does, Vampire is asked.
+
+**Which states count.** Those in the workspace whose header names the ontology. Nobody has to trust them: each run evaluates them with
+the axioms as they are now, as `tonto check` does, and one with an error shows nothing. So these do not count:
+
+- a state that breaks an axiom, a multiplicity or another rule, also if it says `expect violation of` it,
+- a state in which something that it `expect`s is not so,
+- a state that was valid until an axiom changed.
+
+A state that expects the violation of a *conjecture* does count, since no axiom is broken there. The answer names the states with an
+error, so that you know why they made no difference.
+
+**Whether a state is true of its subject** is for you to say. A state in which 4 divides 6 can satisfy every axiom of an order. What it
+settles is still right, because the questions are only about what the axioms allow. If it refutes a conjecture and should not be possible, an axiom is missing.
+Write in the state what you know of it, as in `expect: d12.lower = {d4, d6}`. The answer says so if a state that it relies on expects nothing.
+
+**If a proof and a state disagree**, one of them is wrong, and so is Tonto or Vampire. `tonto prove` then takes no side. Where Vampire is
+remembered to have proved a conjecture that a saved state refutes, the answer is `undecided`, with the proof and the file. Where Vampire
+derives a contradiction from axioms that a state satisfies, nothing else is concluded. Please report either.
+
+**In the editor**, **Refuted by Parallel.state: show it** stands above a conjecture as soon as a saved state refutes it. This takes no
+prover. A state counts as it was saved last, and not as it is being edited. While you write, a state whose evaluation takes more than a fifth of a second
+waits until you ask.
+
+`tonto examples` still looks for states of its own, since an example should be small and differ from the next one in one thing only.
+
+With `--json`, `states` lists the files that were `used`, and those that were `unused` because of an error. `saved` beside a verdict or a side has the `file`,
+and `isUntested` if that state expects nothing.
 
 ## 6. Showing an axiom by examples
 

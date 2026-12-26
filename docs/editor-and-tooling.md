@@ -214,7 +214,8 @@ adds `expect violation of` with the conjecture. No check proves a conjecture. Th
 summary of `tonto check` and the answer of `tonto_validate` say how many there are
 that no prover has checked. [`tonto prove`](logic-exports.md#5-proving-a-conjecture)
 and `tonto_prove` ask one, if Vampire is installed, and so does **Prove** above each
-conjecture in the editor.
+conjecture in the editor. What a [saved state](logic-exports.md#55-what-saved-states-settle) shows is not
+asked: the editor says **Refuted by Parallel.state: show it** as soon as that file is saved.
 
 An [independence claim](relational-extension.md#2103-independence-claims) says that the axioms leave a
 formula open, as in `independence severalBikes: some p: Person | #p.bikes > 1`. A check reads its names and types, and

@@ -92,8 +92,9 @@ It proves none, so never describe a conjecture as proved because validation is
 silent. `tonto_prove` asks the theorem prover Vampire, and answers `proved`,
 `refuted`, with a state in which it is false, or `undecided` for each, or that the
 axioms contradict each other. Report an undecided one as such. It also names the types
-that the axioms leave without any possible instance. Show the user the state that
-refutes a conjecture, and ask whether such a state should be possible.
+that the axioms leave without any possible instance. A saved state that satisfies the
+axioms settles what it shows, without Vampire, and the answer names its file. Show the
+user the state that refutes a conjecture, and ask whether such a state should be possible.
 
 An `independence` claim says that the axioms leave a formula open on purpose. It
 constrains nothing either. `tonto_prove` answers `independent`, with a state in which the

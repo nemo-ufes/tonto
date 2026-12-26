@@ -12,7 +12,8 @@ const whyNone = (doubt: Doubt, seconds: number): string => ({
     infinite: 'No finite one was found, and no proof that there is none.',
     kinds: 'The only one that was found needs an individual of a kind, or of a common subtype, that the ontology does not declare. An ontology that imports it could declare one.',
     dates: 'One was found, but it needs more days or times than there are between those that the axioms name.',
-    unconfirmed: 'One was found, but its evaluation did not confirm it.'
+    unconfirmed: 'One was found, but its evaluation did not confirm it.',
+    disagreement: 'Vampire has a proof that there is none, and a saved state shows the opposite.'
 })[doubt];
 
 /** How files are named, and how long each state was looked for. */
@@ -60,7 +61,7 @@ export function renderExamples({ ontologies }: Pick<ProofReport, 'ontologies'>, 
     const manner = { display, seconds }, told = ({ text, state }: Told) => [text, ...state === undefined ? [] : [indent(state, '    ')]];
     return ontologies.map(found => {
         const { ontology, consistency, conflicts, examples = [], situations = [] } = found, explained = new Set<number>();
-        if (consistency === 'contradictory') return contradictory(found, display);
+        if (consistency === 'contradictory' || consistency === 'disputed') return contradictory(found, display);
         const about = (one: AxiomExamples): string[] => {
             const { broken, change, conflict = -1 } = one, pair = pairOf(one);
             if (one.missing !== undefined) {
@@ -142,4 +143,4 @@ export function viewOf(one: AxiomExamples, conflicts: readonly AxiomConflict[], 
 
 /** Whether each example that was asked for was found. */
 export const isAllShown = ({ ontologies, diagnostics }: ProofReport): boolean => !diagnostics.length && ontologies.length > 0
-    && ontologies.every(({ consistency, examples = [], situations = [] }) => consistency !== 'contradictory' && [...examples.flatMap(({ satisfied, broken }) => broken ? [satisfied, broken] : [satisfied]), ...situations].every(({ state }) => state !== undefined));
+    && ontologies.every(({ consistency, examples = [], situations = [] }) => !['contradictory', 'disputed'].includes(consistency) && [...examples.flatMap(({ satisfied, broken }) => broken ? [satisfied, broken] : [satisfied]), ...situations].every(({ state }) => state !== undefined));

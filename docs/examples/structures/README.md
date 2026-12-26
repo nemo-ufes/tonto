@@ -79,7 +79,8 @@ where they are needed.
 ## What can be proved?
 
 The 20 conjectures and two independence claims test the prover as well. This
-needs Vampire and takes ten to twenty seconds for each ontology.
+needs Vampire and takes ten to twenty seconds for each ontology. The states are
+[evaluated first](../../logic-exports.md#55-what-saved-states-settle), and what one of them shows is not asked.
 
 ```sh
 node packages/language/bin/tonto.js prove docs/examples/structures/orders.tonto
@@ -92,7 +93,7 @@ node packages/language/bin/tonto.js prove docs/examples/structures/orders.tonto
 | `withoutCycle`, `twoColors`, `ordered` | undecided | no counterexample, `ordered` not finished | yes, by induction |
 | `isTree`, `deeper`, `next` | undecided | no counterexample | yes, by induction and counting |
 | `involution` | undecided | no counterexample | yes, by a short calculation |
-| `sameDegrees` | undecided | counterexample | no, see [Parallel](Parallel.state) |
+| `sameDegrees` | refuted by [Parallel](Parallel.state) | counterexample | no |
 
 - **Finite and infinite.** What Vampire proves holds in infinite structures as
   well. The whole numbers in their order form a lattice without a top, so
@@ -108,10 +109,13 @@ node packages/language/bin/tonto.js prove docs/examples/structures/orders.tonto
   they had no answer in 20.
 - **A wrong conjecture.** `sameDegrees` says that an isomorphism keeps the degree of each
   vertex. Alloy found that it does not. The definition looks at neighbors only, and two edges can
-  connect the same two vertices. [Parallel](Parallel.state) keeps the case as a test.
-- **Independence.** That a lattice can be a chain or not is shown with two states. For
-  a group that is not commutative the prover would have to find 6 elements and
+  connect the same two vertices. [Parallel](Parallel.state) keeps the case as a test. Without that file, Vampire finds
+  neither a proof nor a counterexample.
+- **Independence.** That a lattice can be a chain or not, and a group commutative or not, is shown with
+  two states each. For a group that is not commutative Vampire would have to find 6 elements and
   36 compositions, and it does not. [Rearrangements](Rearrangements.state) has them.
+- **Possible structures.** Whether there can be a rooted tree takes a state of some size too. Vampire alone does
+  not find one in ten seconds, and [Family](Family.state) has one.
 
 ## What cannot be said?
 
@@ -146,14 +150,11 @@ being, it means that each state chooses the part of mathematics it speaks of.
 
 ## What would help most?
 
-1. **Let the prover read the states.** `tonto prove trees.tonto` cannot tell whether there can be a
-   rooted tree, and `Family.state` beside it has one. It would also settle whether
-   every group is commutative.
-2. **Give each type a sort of its own** in what Vampire reads, where the axioms never mix them.
-3. **Sums**, and the least and the greatest of several numbers. `height` shows how to do
+1. **Give each type a sort of its own** in what Vampire reads, where the axioms never mix them.
+2. **Sums**, and the least and the greatest of several numbers. `height` shows how to do
    without the last two.
-4. **Say when only an infinite structure would do**, instead of `undecided`.
-5. **Recursion along an end without cycles**, for values such as depth, distance and size.
+3. **Say when only an infinite structure would do**, instead of `undecided`.
+4. **Recursion along an end without cycles**, for values such as depth, distance and size.
    It is an [open question](../../relational-extension.md#13-open-questions).
 
 ## Changes to try

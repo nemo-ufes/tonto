@@ -325,6 +325,27 @@ tonto prove library.tonto
 
 ```text
 The axioms of library are consistent, every type can have instances, and every relation and attribute can have values.
+friday.state and saturday.state satisfy them.
+lending.axioms:15:5  refuted  Borrower.oneLoanEach
+    It is false in saturday.state, which satisfies the axioms.
+lending.axioms:18:1  proved  oneBorrowerPerBook
+    From the definition of Borrower.books (library.tonto:25) and the multiplicity [0..1] at the Borrower end of borrows (library.tonto:25).
+1 proved, 1 refuted
+```
+
+The first line matters. From axioms that contradict each other everything
+follows, so `tonto prove` looks for a contradiction first and reports the axioms that
+it takes. It also names each type that no state can have an instance of, with the axioms that
+exclude it together, and none that the conflict does not need. A conjecture about such a type is
+`proved` and says nothing, and the answer says so.
+
+Your saved states are evaluated before Vampire is asked. One that satisfies the axioms settles whatever it
+shows: that a conjecture is false, that a type can have instances, or that the axioms do not contradict each other. Here,
+`saturday.state` refutes `oneLoanEach`, so Vampire need not look for a counterexample. One with an error shows nothing.
+
+Without `saturday.state`, the answer has a state that Vampire found. Save it as a `.state` file to keep it:
+
+```text
 lending.axioms:15:5  refuted  Borrower.oneLoanEach
     The axioms admit a state in which it is false:
         state OneLoanEachFails of library {
@@ -351,19 +372,9 @@ lending.axioms:15:5  refuted  Borrower.oneLoanEach
             }
             expect violation of oneLoanEach
         }
-lending.axioms:18:1  proved  oneBorrowerPerBook
-    From the definition of Borrower.books (library.tonto:25) and the multiplicity [0..1] at the Borrower end of borrows (library.tonto:25).
-1 proved, 1 refuted
 ```
 
-The first line matters. From axioms that contradict each other everything
-follows, so `tonto prove` looks for a contradiction first and reports the axioms that
-it takes. It also names each type that no state can have an instance of, with the axioms that
-exclude it together, and none that the conflict does not need. A conjecture about such a type is
-`proved` and says nothing, and the answer says so.
-
-A refuted conjecture comes with a state like the one you wrote above. Save it as a `.state`
-file to keep it. A conjecture that is neither proved nor refuted in ten seconds is
+A conjecture that is neither proved nor refuted in ten seconds is
 `undecided`, with the reason. `--time=60` gives it longer.
 
 Add `--invariants` to list all the invariants that already follow from the others or from the
@@ -390,26 +401,16 @@ independence severalLoans: some b: Borrower | #b.loans > 1
 ```
 
 It says that the axioms allow both a state in which this is true and one in which it is false. Like a conjecture, it
-constrains nothing. One state shows only one of the two, so no check reports it. `tonto prove` looks for both:
+constrains nothing. One state shows only one of the two, so no check reports it. `tonto prove` takes both:
 
 ```text
 lending.axioms:21:1  independent  severalLoans
-    The axioms admit a state in which it is true and one in which it is false.
-    It is true here:
-        // Independence: severalLoans is true here.
-        state SeveralLoansTrue of library {
-            …
-            expect: some b: Borrower | #b.loans > 1
-        }
-    It is false here:
-        // Independence: severalLoans is false here.
-        state SeveralLoansFalse of library {
-            …
-            expect: not (some b: Borrower | #b.loans > 1)
-        }
+    It is true in saturday.state, which satisfies the axioms.
+    It is false in friday.state, which satisfies the axioms.
 ```
 
-Save the two states, and every later check tests that both are still possible. Now add an axiom by which nobody has two
+You have a state for either side. For a side without one, the answer has the text of a state that Vampire found. Save
+it, and every later check tests that both are still possible. Now add an axiom by which nobody has two
 loans, `invariant oneAtATime: all l: Loan, m: Loan | l.borrower = m.borrower implies l = m`. The claim
 no longer holds:
 

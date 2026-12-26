@@ -536,3 +536,36 @@ independent of the others. [VER-18](#ver-18-a-redundant-invariant-is-pointed-out
 by a check. The two states can be saved beside the axioms. Every later check then tests that both are still possible.
 
 [Independence claims](../relational-extension.md#2103-independence-claims) · [With a prover](../logic-exports.md#54-independence-claims)
+
+## VER-20 A saved state is evidence for the prover
+
+**Accepted** · Extends [VER-16](#ver-16-a-prover-answers-proved-refuted-or-undecided)
+and [VER-17](#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms)
+
+**Question.** `tonto prove` cannot tell whether every group is commutative. The state beside the axioms has a group that is
+not. May the answer use it, and what if the state is wrong?
+
+**Decision.** Evaluate the saved states of the ontology before a prover is asked. One that satisfies the axioms as they are now settles
+what it shows: that the axioms are consistent, that a type, a relation or an attribute is possible, that a conjecture is
+false, and a side of an independence claim. Name the file. Ask the prover only the rest.
+
+Give a saved state no more trust than a situation that the prover found. One that has any error is no evidence, even if it
+says which axiom it breaks. Name those that should satisfy the axioms and do not.
+
+If a proof and a state disagree, report both and take no side.
+
+Do not judge whether a state is true of its subject. If one that is evidence expects nothing, say so.
+
+**Reason.** A state that satisfies the axioms and makes a conjecture false refutes it, whoever found it. The authors of a
+state often know a situation that a search does not reach, as a group with 6 elements and 36 compositions.
+
+An unrealistic state gives no wrong answer. It shows that the axioms admit it, which is what was asked. That it should be
+impossible is worth knowing too, and only its author can tell. So the answer names the file.
+
+The evaluation of a state and a proof go through different parts of Tonto. A disagreement between them can only be a defect in one of
+the two or in the prover, and to hide it behind either answer would keep it from being found.
+
+**Consequence.** A state counts twice: as a test of the axioms, and as an answer about them. `tonto prove` can give
+another answer after a state is added, but only in place of `undecided`.
+
+[What saved states settle](../logic-exports.md#55-what-saved-states-settle)

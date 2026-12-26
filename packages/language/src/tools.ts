@@ -774,7 +774,8 @@ function proveTool(): ToolDefinition {
         description: host => 'Use to find out whether a conjecture, or a formula given as a query, holds in every state that the axioms admit. '
             + 'Each is proved, with the axioms used, refuted, with a state in which it is false, or undecided. '
             + 'An independence claim gets a state for either side, or the axioms that settle it. '
-            + 'Reports too the axioms that contradict each other or make something impossible. '
+            + 'Also reports axioms that contradict each other or make something impossible. '
+            + 'Saved states that satisfy the axioms count as evidence. '
             + 'Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {

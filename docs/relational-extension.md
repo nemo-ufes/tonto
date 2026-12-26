@@ -1419,7 +1419,8 @@ as in `expect violation of oneBikeEach`.
 them because each bicycle has at most one loan, and a theorem
 prover can show that. [`tonto prove`](logic-exports.md#5-proving-a-conjecture) asks
 one, and says which axioms and declarations the proof uses, or gives a state that refutes
-the conjecture. A proof from axioms that
+the conjecture. A [saved state](logic-exports.md#55-what-saved-states-settle) that satisfies the axioms and refutes it is
+enough, and no prover is asked. A proof from axioms that
 contradict each other establishes nothing, so it settles that first.
 
 **Imports.** The conjectures of an imported ontology stay behind. Whether they

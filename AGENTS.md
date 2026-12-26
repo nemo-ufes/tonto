@@ -249,7 +249,9 @@ vampire`). It first establishes that the axioms do not contradict each other,
 since anything follows from those that do. Then each conjecture is `proved`,
 with the axioms that the proof uses, `refuted`, with a state in which it is
 false, or `undecided`, with the reason. An undecided one is neither: say so, and
-do not take it for proved (docs/logic-exports.md, section 5). A state that refutes a
+do not take it for proved (docs/logic-exports.md, section 5). The saved states are evaluated first. One that
+satisfies the axioms settles what it shows, as that a type is possible or a conjecture false, and the answer
+names its file; Vampire is asked the rest. A state that refutes a
 conjecture is worth saving beside the axioms if the conjecture was wrong. An `independence` claim is
 `independent`, with a state in which its formula is true and one in which it is false, or `not independent`,
 with the axioms that settle it and the `conjecture` to write instead if they are right. The command also

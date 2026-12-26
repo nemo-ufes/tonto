@@ -58,8 +58,9 @@ export async function standaloneProof(shared: LangiumSharedServices, { source, u
         ({ problem: { message: d.message, at: { file: pathOf(d.source), line: d.line, column: d.column } } });
     try {
         const program = isRecall ? '' : findVampire(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text])), examples));
-        const isNothingKnown = isRecall && memory.isEmpty;
-        if ('code' in read) return isNothingKnown ? {} : problem(read);
+        if ('code' in read) return problem(read);
+        // What a saved state shows is known without a prover.
+        const isNothingKnown = isRecall && memory.isEmpty && !read.hasStates;
         const basis = memory.read(consistencyOf(read.theory)).key;
         const reads = [...new Set([source, ...[...read.theory.documents.values()].map(d => d.file), ...publicationWorkspace(shared).selected([read.root]).documents.map(d => d.uri.toString())]
             .filter(uri => uri.startsWith('file:')).map(pathOf))];

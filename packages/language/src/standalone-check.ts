@@ -8,8 +8,9 @@ import { linkedVocabulary } from './state/link.js';
 import { tokenize } from './state/parse.js';
 import { statements, type Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
-import { StateError, type StateDiagnostic, type Token } from './state/syntax.js';
+import { StateError, type Location, type StateDiagnostic, type Token } from './state/syntax.js';
 import type { Theory } from './state/theory.js';
+import type { EvaluationBudget } from './state/work.js';
 import { translate, type TranslationName } from './translations.js';
 
 export interface StandaloneFinding extends StateDiagnostic {
@@ -115,16 +116,20 @@ export interface StandaloneAnswer {
     tested: number;
     /** What the formula of each independence claim is in the state. */
     independences: readonly Independent[];
+    /** Where each conjecture is stated that is false in the state, whether or not the state expects that. */
+    refuted: readonly Location[];
     /** The axioms that were read because an imported ontology has them. */
     imported: string[];
+    /** Whether the time was up before all of this was known. */
+    isIncomplete?: true;
 }
 
 /** Evaluate one state with some axioms, and answer queries about it if nothing is wrong. */
 export async function evaluateStandaloneState(shared: LangiumSharedServices, state: AxiomDocument, axioms: AxiomDocument[],
-    queries: readonly string[], unsaved: Unsaved = new Map()): Promise<StandaloneAnswer> {
+    queries: readonly string[], unsaved: Unsaved = new Map(), budget?: EvaluationBudget): Promise<StandaloneAnswer> {
     const texts = new Map([state, ...axioms].map(({ source, text }) => [source, text]));
     for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
-    return answer(shared, [{ document: state, axioms, evaluate: true, queries, unsaved: [...unsaved].map(([source, text]) => ({ source, text })) }], texts);
+    return answer(shared, [{ document: state, axioms, evaluate: true, queries, unsaved: [...unsaved].map(([source, text]) => ({ source, text })) }], texts, budget);
 }
 
 export interface StandaloneTranslation {
@@ -189,7 +194,7 @@ export async function admitsNothing(shared: LangiumSharedServices, root: Langium
     return !(await evaluateStandaloneState(shared, { source, text: `state Nothing of ${name} {}` }, axioms, [], unsaved)).findings.some(d => d.severity === 'error');
 }
 
-async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>): Promise<StandaloneAnswer> {
+async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>, budget?: EvaluationBudget): Promise<StandaloneAnswer> {
     const workspace = publicationWorkspace(shared), needed = new Set<LangiumDocument>();
     for (const { document, ontology = standaloneOntology(document.text) } of requests) {
         const unit = ontology === undefined ? undefined : ontologyNamed(workspace, ontology, document.source).unit;
@@ -198,13 +203,15 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
     // What an ontology says of itself decides whether its axioms can be read. In a language server that is known already, and it announces every build.
     const unread = [...needed].filter(d => d.state < DocumentState.Validated);
     if (unread.length) await shared.workspace.DocumentBuilder.build(unread, { validation: true });
-    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [], independences: Independent[] = [];
+    const found = new Map<string, StandaloneFinding>(), answered: StateResult['answers'] = [], violated: StandaloneFinding[] = [], independences: Independent[] = [], refuted: Location[] = [];
     const brought = new Set<string>();
-    let holding = 0;
+    let holding = 0, isIncomplete = false;
     for (const request of requests) {
-        const { diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0, independences: open = [], imported = [] } = await validateStandalone(workspace, request);
+        const { incomplete, diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0, independences: open = [], refuted: wrong = [], imported = [] } = await validateStandalone(workspace, request, budget);
+        isIncomplete ||= incomplete !== undefined;
         answered.push(...answers);
         independences.push(...open);
+        refuted.push(...wrong);
         for (const source of imported) brought.add(source);
         violated.push(...expected.map((d): StandaloneFinding => ({ ...d, severity: 'information', ...endOf(d, texts.get(d.source)) })));
         holding += tested;
@@ -212,7 +219,7 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
             for (const d of all) found.set(JSON.stringify([d.source, d.line, d.column, d.code, d.message]), { ...d, severity, ...endOf(d, texts.get(d.source)) });
         }
     }
-    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, independences, imported: [...brought] };
+    return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, independences, refuted, imported: [...brought], ...isIncomplete && { isIncomplete } };
 }
 
 function endOf({ line, column }: StateDiagnostic, text = ''): { endLine: number; endColumn: number } {

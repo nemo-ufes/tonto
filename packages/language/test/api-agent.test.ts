@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { collectFiles, workspaceRootOf, TontoSession } from '../src/api.js';
+import { workspaceRootOf, TontoSession } from '../src/api.js';
+import { collectFiles } from '../src/utils/collect.js';
 import { OntologySession } from './in-ontology.js';
 import { canonicalPath } from '../src/utils/paths.js';
 

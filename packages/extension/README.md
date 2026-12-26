@@ -100,7 +100,8 @@ follows from them. It constrains nothing, and a valid state that makes it false
 gets a warning. If the theorem prover [Vampire](https://vprover.github.io/) is
 installed, **Prove** above the conjecture asks it whether the conjecture follows. The
 answer appears in its place: click **Proved** to see the axioms that the proof uses, or
-**Refuted** to open a state in which the conjecture is false. **Prove all** above the
+**Refuted** to open a state in which the conjecture is false. If a state that you saved satisfies the
+axioms and refutes it, **Refuted by …** names that state, without asking Vampire. **Prove all** above the
 header, or **Tonto: Prove Conjectures**, asks about every conjecture, and also whether the
 axioms contradict each other or leave a type without any possible instance, or a relation or an attribute without any possible value. An invariant that
 follows from a multiplicity or repeats another axiom gets a hint as you type. **Prove all** finds the less obvious ones, which get **Follows from other axioms: show why**, and a quick fix that

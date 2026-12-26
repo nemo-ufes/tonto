@@ -73,6 +73,8 @@ export interface StateResult {
     independences?: Independent[];
     /** The violations that the state says it is an example of. They are no errors. */
     expected?: StateDiagnostic[];
+    /** Where each conjecture is stated that is false in the state, whether or not the state expects that. */
+    refuted?: Location[];
     /** How many formulas the state expects to hold and conjectures to be refuted, once each of them is. */
     tested?: number;
     /** The axioms that were read because an imported ontology has them. */
@@ -1549,6 +1551,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             query, result: render(evaluator.run(schema.ranges.expression(parseQuery(query, index, qualifications)), {}, doubt))
         }));
         const found = finish([...violated, ...failed], answers, () => false);
+        if (refuted.length) found.refuted = refuted.map(({ source, line, column }) => ({ source: nameOf(source), line, column }));
         if (evaluator.independences.length) found.independences = evaluator.independences.map(one => ({ ...one, source: nameOf(one.source) }));
         const count = formulas.length + violations!.refuted(refuted);
         return { found: count && !failed.length ? { ...found, tested: count } : found };
