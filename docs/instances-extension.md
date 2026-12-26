@@ -802,7 +802,10 @@ ground         ::= qualifiedName | literal | "-" number | value
 value          ::= qualifiedName (string | "{" (name "=" exact)* "}")
 expectation    ::= "expect" ":" formula
                  | "expect" "violation" "of" violation ("," violation)*
-violation      ::= qualifiedName ("." string)? | string
+violation      ::= qualifiedName ("." string | multiplicity)?
+                 | string | multiplicity qualifiedName
+multiplicity   ::= "[" bound (".." bound)? "]"
+bound          ::= number | "*"
 ```
 
 A `localType` reads as the header of a type in Tonto, subject to §3.1.
@@ -896,9 +899,8 @@ above) and supplies nothing. A false one is reported as
 `expectation-failed`, with the values that make it false.
 
 A state can instead be an example of what the axioms exclude. Name each
-invariant that it violates, with its context where several have that name.
-The rules of the language have no name in the axioms, so give their code
-between quotation marks. Suppose that `context BikeStyle` also has
+invariant that it violates, with its context where several have that name, and
+write each multiplicity with the end or the attribute that has it. Suppose that `context BikeStyle` also has
 `invariant inUse: fleetSize > 0`. The next state introduces a style that no
 bicycle has, and a bicycle that has no style.
 
@@ -910,9 +912,26 @@ state S2 of fleet {
     individual bike17 instanceOf MountainBike
     individual bike52 instanceOf Bicycle
 
-    expect violation of inUse, "multiplicity-violated"
+    expect violation of inUse, Bicycle.style [1]
 }
 ```
+
+A multiplicity has to say what it belongs to, since a state can violate several of them:
+
+- `Bicycle.style [1]` says how many styles each bicycle has. The name is that of
+  an attribute, an end or a relation, after the class that declares it. The class
+  can be left out if no other multiplicity reads the same.
+- An end may have no name. Its multiplicity then goes before the name of the
+  opposite end or of the relation, as in the declaration. Without the name
+  `loan`, `[0..1] Loan.bike` would say how many loans each bicycle has.
+- One that differs from that of the ontology is reported as
+  `expected-violation-unresolved`, with what the ontology says. So is one that
+  allows any number, since no state violates it.
+- `"multiplicity-violated"` is the code of a violation of any multiplicity, so it does not
+  say which one is meant. It is reported in the same way, with those that the state violates.
+
+The other rules of the language have no name and no text in the model, so give
+their code between quotation marks, as in `"disjointness-violated"`.
 
 An invariant can [do without a name](relational-extension.md#210-invariants), and a constraint
 such as `unique serial` never has one. Quote it as the axioms have it. Suppose
@@ -1138,5 +1157,6 @@ pairs unchanged.
 - **Concrete syntax and tooling.** Settle discovery
   and how to associate several documents with a state separately.
 - **Expectations.** An [expected violation](#51-what-a-state-expects) names or quotes
-  an axiom and not the instance that breaks it. A state cannot yet say that a formula has no value, or expect
+  an axiom or a multiplicity and not the instance that breaks it. Of another rule of the
+  language, such as the disjointness of a generalization set, it gives only the code. A state cannot yet say that a formula has no value, or expect
   something at one position of a history.

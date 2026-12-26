@@ -4,10 +4,12 @@ import { expressionScope, type AxiomDocument, type ExpressionScope } from '../st
 import { RULES } from '../state/expectations.js';
 import { importedAxioms, importedNames, qualificationsOf, readImported, type ImportedAxioms } from '../state/imports.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
+import { Multiplicities } from '../state/multiplicities.js';
 import { parseInput, tokenize, type Token } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
 import { References } from '../state/references.js';
-import { identifier, isName, StateError, type Input, type Name } from '../state/syntax.js';
+import { Schema } from '../state/schema.js';
+import { emptyInput, identifier, isName, StateError, type Input, type Name } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
 import { NATURE_KEYWORDS, STEREOTYPES, SUGGESTED_CLASS_STEREOTYPES } from '../validation/stereotype-model.js';
@@ -98,6 +100,19 @@ function inTermsOf(model: Vocabulary, imported: ImportedAxioms[], own: AxiomDocu
 
 const locationOf = ({ source, line, column }: Pick<Name, 'source' | 'line' | 'column'>) => ({ uri: source, line: line - 1, character: column - 1 });
 const placed = (name: Name, kind: SymbolKind, word: string): StandaloneSymbol => ({ label: name.text, kind, detail: word + ' ' + name.text, location: locationOf(name) });
+
+/** The multiplicities of an ontology, as a state writes them. */
+function multiplicitiesOf(model: Vocabulary): StandaloneSymbol[] {
+    const quiet = () => {};
+    try {
+        const { all } = new Multiplicities(new Schema(model, emptyInput(), [], quiet, { tolerate: quiet }));
+        return [...all].map(([label, { owner, relation, declarations: [declaration = relation!] }]) =>
+            ({ label, kind: relation ? 'end' : 'attribute', detail: `multiplicity of ${owner}`, location: locationOf(model.location(declaration)) }));
+    } catch (error) {
+        if (error instanceof StateError) return [];
+        throw error;
+    }
+}
 
 /** What a state can violate: the invariants, constraints and conjectures of some axioms, and the rules of the language. After a dot, those of a class by all of their name. */
 function violationsOf(axioms: AxiomDocument[], imported: Input[], qualifications?: ReadonlyMap<string, string>, isFull = false): StandaloneSymbol[] {
@@ -320,7 +335,11 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     /** What a qualified name can go on with. */
     const qualified = (all: StandaloneSymbol[]) => all.filter(s => s.label.startsWith(prefix)).map(s => ({ ...s, label: s.label.slice(prefix.length) }));
     if (role === 'violation') {
-        const found = violationsOf(others, inTermsOf(model, imported, others), qualificationsOf(model, imported), isAfterDot);
+        const multiplicities = ranked(Rank.Quoted, multiplicitiesOf(model)), first = before.length - (isAfterDot ? 2 * path.length : 0);
+        // After a bracket comes a name that this multiplicity goes before.
+        const bracket = before[first - 1]?.text === ']' ? before.slice(before.slice(0, first).map(t => t.text).lastIndexOf('['), first).map(t => t.text).join('') + ' ' : undefined;
+        const found = bracket ? multiplicities.flatMap(s => s.label.startsWith(bracket) ? [{ ...s, label: s.label.slice(bracket.length) }] : [])
+            : sorted([...violationsOf(others, inTermsOf(model, imported, others), qualificationsOf(model, imported), isAfterDot), ...multiplicities]);
         return isAfterDot ? qualified(found) : found;
     }
     const declared = new Declarations(model, imported, document, others), { symbols, members, classes, datatypes, qualifications } = declared;

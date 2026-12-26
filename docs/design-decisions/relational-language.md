@@ -1376,8 +1376,9 @@ does a state that should be impossible say so, without an error in every check?
 **Decision.** Let a state say `expect: Customer.instances = {Ana}`, and
 `expect violation of soldSomething` where it is meant to break that invariant.
 A rule of the language goes by its code, as in
-`expect violation of "multiplicity-violated"`, and an axiom without a name is
-[quoted](#rel-52-a-state-quotes-an-axiom-that-has-no-name). A check evaluates a state that
+`expect violation of "disjointness-violated"`. An axiom without a name is
+[quoted](#rel-52-a-state-quotes-an-axiom-that-has-no-name), and a multiplicity goes
+[with its end](#rel-53-a-state-writes-a-multiplicity-with-the-end-that-has-it). A check evaluates a state that
 expects something, and no other state.
 
 **Reason.** The expected result belongs beside the facts that produce it, where
@@ -1512,3 +1513,29 @@ this gives the axiom a name. Renaming a class or a member changes the
 quotations too.
 
 [What a state expects](../instances-extension.md#51-what-a-state-expects) · [Invariants](../relational-extension.md#210-invariants)
+
+## REL-53 A state writes a multiplicity with the end that has it
+
+**Provisional** · Extends [REL-52](#rel-52-a-state-quotes-an-axiom-that-has-no-name).
+
+**Question.** How does a state say which multiplicity it is an example of
+violating? The code `"multiplicity-violated"` is that of all of them.
+
+**Decision.** Write it after the name of its end, its attribute or its relation, as in
+`expect violation of Purchase.items [1..*]`. If the end has no name, write it before
+that of the opposite end or of the relation, as in `[1..*] Loan.borrower`. It has to be
+the multiplicity that the ontology declares. The shared code is no longer accepted.
+
+**Reason.** With the code, a purchase without a buyer passed as an example of
+a purchase without items. The form is that of the messages, which say
+`monday.items requires [1..*]`. The brackets tell the multiplicity from an
+invariant that has the name of the end, and show a reader what is violated without a look at the
+ontology. `Purchase.items."multiplicity-violated"` would need no new syntax, but it
+says less and could not refer to an end without a name.
+
+**Consequence.** After a change of the multiplicity, the state has an error until it is
+corrected, as after a change of a quoted axiom. The quick fix writes the new one.
+The other rules of the language still go by their code, so a state that expects
+`"disjointness-violated"` does not say of which generalization set.
+
+[What a state expects](../instances-extension.md#51-what-a-state-expects)

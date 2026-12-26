@@ -244,8 +244,14 @@ no longer breaks `alreadyHeld`.
 An invariant can do without a name, and `unique` and the other constraints never have
 one. Quote such an axiom as it is written, as in `expect violation of "lentOn < dueOn"`. If two
 classes have an axiom with the same text, put the class in front:
-`Loan."lentOn < dueOn"`. For a rule of the language, give its code between quotation
-marks, as in `expect violation of "multiplicity-violated"`.
+`Loan."lentOn < dueOn"`.
+
+A state can also be an example of violating a multiplicity. Write it after the attribute or
+the end that has it, as in `expect violation of Book.title [1]` for a book without a title. The
+multiplicity of an end without a name goes before the name of the opposite end or of the
+relation. If Ana and Bo borrow the same copy at the same time, for example, the state violates
+`Book.loan [0..1]` and `[0..1] Borrower.books`. For any other rule of the language, give its
+code between quotation marks, as in `expect violation of "disjointness-violated"`.
 
 `tonto check` evaluates every state that expects something, and so do
 `tonto_validate` and the editor while you type. What a state violates is not

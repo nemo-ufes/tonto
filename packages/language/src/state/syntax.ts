@@ -1,7 +1,9 @@
 import type { Range } from 'vscode-languageserver';
 import { TontoTerminals } from '../generated/ast.js';
 import type { Insight } from './insight.js';
+import type { Bounds } from './intervals.js';
 import type { Page } from './repairs.js';
+import type { Slot } from './schema.js';
 
 export interface Location {
     source: string;
@@ -28,9 +30,20 @@ export interface Repair {
 /** What finds a problem knows what would fit. The edits are worked out only for a finding that is reported. */
 export type Remedy = (pages: ReadonlyMap<string, Page>) => Repair[];
 
-export interface StateDiagnostic { source: string; line: number; column: number; code: string; message: string; repairs?: Repair[]; remedy?: Remedy }
+export interface StateDiagnostic {
+    source: string;
+    line: number;
+    column: number;
+    code: string;
+    message: string;
+    repairs?: Repair[];
+    remedy?: Remedy;
+    /** What has the multiplicity that is violated. The place is that of an entity, which has others too. */
+    slot?: Slot;
+}
 
 interface Failure {
+    slot?: Slot;
     /** Another place of the same problem. */
     previous?: Location;
     consequent?: boolean;
@@ -44,9 +57,9 @@ export class StateError extends Error {
     constructor(readonly diagnostic: StateDiagnostic, readonly related: StateDiagnostic[] = []) { super(diagnostic.message); }
 }
 
-export function fail(at: Location, code: string, message: string, { previous, consequent = false, remedy }: Failure = {}): never {
+export function fail(at: Location, code: string, message: string, { previous, consequent = false, remedy, slot }: Failure = {}): never {
     const diagnostic = ({ source, line, column }: Location): StateDiagnostic => ({ source, line, column, code, message });
-    const error = new StateError({ ...diagnostic(at), ...remedy ? { remedy } : {} }, previous ? [diagnostic(previous)] : []);
+    const error = new StateError({ ...diagnostic(at), ...remedy ? { remedy } : {}, ...slot ? { slot } : {} }, previous ? [diagnostic(previous)] : []);
     error.consequent = consequent;
     throw error;
 }
@@ -164,9 +177,15 @@ export const quoted = (text: string): string | undefined => ['"', "'"].filter(ma
 /**
  * What `expect violation of` lists: the name of an invariant or a conjecture,
  * or a quotation, which is the code of a rule or the text of an axiom without
- * a name. A name before a quotation is that of its class.
+ * a name. A name before a quotation is that of its class, and one with a
+ * multiplicity that of the member that has it or of the opposite end.
  */
-export interface Violation { at: Location; name?: string; quotation?: { text: string; at: Location } }
+export interface Violation {
+    at: Location;
+    name?: string;
+    quotation?: { text: string; at: Location };
+    multiplicity?: { label: string; bounds?: Bounds; isOpposite: boolean };
+}
 
 /** What to say of a `+` or `*` that repeats a step where another operand follows. */
 export const attached = (closure: string, step: string) => `"${closure}" is attached to "${step}" and repeats it. ` +

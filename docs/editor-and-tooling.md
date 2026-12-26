@@ -187,9 +187,10 @@ are read as well, also where another folder holds them.
 
 A state can also [say what it expects](instances-extension.md#51-what-a-state-expects),
 as in `expect: #Bicycle.instances = 2` or `expect violation of numbered`. An axiom without a
-name is quoted, as in `expect violation of "unique serial"`. Completion offers the names and
-the quotations, also between quotation marks that are already there. A quotation leads to
-its axiom, and renaming a member or a class changes it too. The
+name is quoted, as in `expect violation of "unique serial"`, and a multiplicity goes with its
+end, as in `expect violation of Bicycle.style [1]`. Completion offers all of these, the
+quotations also between quotation marks that are already there. A quotation leads to
+its axiom, and renaming a member or a class changes each entry that mentions it. The
 editor evaluates such a state while you type, and every check above does too.
 A violation that the state does not expect is reported at its name, since many
 states can break the same invariant.

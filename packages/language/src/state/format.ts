@@ -44,6 +44,8 @@ function spacedBraces(tokens: readonly Token[], blocks: ReadonlySet<number>): Se
 /** Whether a space separates a token from the one before it. */
 function isApart(tokens: readonly Token[], i: number, spaced: ReadonlySet<number>): boolean {
     const { text, closure } = tokens[i], previous = tokens[i - 1].text;
+    // The bracket of a multiplicity stands by itself, and that of a filter is attached to its path.
+    if (text === '[' && /^[\d*]/.test(tokens[i + 1]?.text ?? '')) return true;
     if (closure || ['.', ',', ':', ')', ']', '['].includes(text) || ['.', '(', '[', '#'].includes(previous)) return false;
     if (previous === '{' || text === '}') return spaced.has(previous === '{' ? i - 1 : i);
     if (previous === '-' && !endsOperand(tokens, i - 2)) return false;

@@ -216,6 +216,7 @@ patterns no-overlap`). Say so in them, and every later check tests the axioms ag
     expect: Customer.instances = {Ana}
     expect violation of soldSomething
     expect violation of "unique email"          // an axiom without a name, as it is written
+    expect violation of Purchase.items [1..*]   // a multiplicity, with the end that has it
 
 What you only believe to follow from the axioms goes in as a `conjecture`,
 written like an `invariant`. It constrains nothing. Each check looks for a

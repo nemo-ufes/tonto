@@ -86,7 +86,8 @@ ontology shows the listed axioms that are about it.
 
 A state can say what it should give, as in `expect: Adult.instances = {Ana}`,
 or what it should break, as in `expect violation of plausible` or, for an axiom
-without a name, `expect violation of "age < 130"`. It is then
+without a name, `expect violation of "age < 130"`. A multiplicity goes with its
+end, as in `expect violation of Loan.book [1]`. The state is then
 tested while you type, and by every `tonto check`.
 
 With the cursor on an invariant or a conjecture, *Write this at document level* and *Write this in the

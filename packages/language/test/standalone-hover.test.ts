@@ -124,7 +124,7 @@ const today = `state Today of library {
     individual L1 instanceOf Loan { startedOn = date "2026-01-01" borrower = Ana Emma in books }
     expect: Ana.loans.books = {Emma} and Borrower.instances = {Ana}
     expect: Ana.limit > 10
-    expect violation of "multiplicity-violated", few
+    expect violation of "coverage-violated", few
 }
 `;
 
@@ -263,7 +263,7 @@ describe('hover in axioms and states', () => {
         expect(few).toContain('invariant few: all l in loans');
         expect(few).toContain('Nobody borrows too much.');
         expect(few).toContain('*in* [rules.axioms:12](/rules.axioms#L12)');
-        expect(await hover('Today.state', '§"multiplicity-violated"')).toContain('**rule** `multiplicity-violated`');
+        expect(await hover('Today.state', '§"coverage-violated"')).toContain('**rule** `coverage-violated`');
     });
 
     test('a type has the invariants of its supertypes too, also one that the state declares', async () => {

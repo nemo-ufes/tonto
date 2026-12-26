@@ -82,7 +82,8 @@ and on one that should not. Pass a state as `source` if it only serves you as a
 test. Save one that is worth keeping, with an `expect` line, and every later
 validation tests it again. It names the axiom that it breaks, as in
 `expect violation of soldSomething`, or quotes one that has no name, as in
-`expect violation of "unique email"`.
+`expect violation of "unique email"`. A multiplicity goes with its end, as in
+`expect violation of Purchase.items [1..*]`.
 
 An `invariant` says what must hold. A `conjecture` says what you believe to follow
 from the axioms, and constrains nothing. Validation reports a state that refutes one.

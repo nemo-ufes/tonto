@@ -120,7 +120,7 @@ describe('what completion proposes', () => {
         expect(labels('subkind Van §\n}', 'state')).toEqual(['of', 'specializes']);
         expect(labels('subkind Van specializes §\n}', 'state')).toEqual([...classes, 'Van']);
         expect(labels('expect §\n}', 'state')).toEqual(['violation']);
-        expect(labels('expect violation of §\n}', 'state')).toContain('"multiplicity-violated"');
+        expect(labels('expect violation of §\n}', 'state')).toEqual(expect.arrayContaining(['Address.street [1]', '"coverage-violated"']));
         expect(first('expect: Ana.favorite = §\n}', 'state')).toEqual(['Color.red', 'Color.green']);
         expect(labels('expect: §\n}', 'state')).not.toContain('self');
     });

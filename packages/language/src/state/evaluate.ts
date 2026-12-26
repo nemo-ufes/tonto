@@ -1328,7 +1328,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
     let instant: number | undefined;
     const files = new Map<string, string>(), brought = new Set<string>();
     const pages = new Map<string, Page>(), nameOf = (source: string) => files.get(source) ?? source;
-    const report = ({ remedy, ...d }: StateDiagnostic): StateDiagnostic => {
+    const report = ({ remedy, slot: _, ...d }: StateDiagnostic): StateDiagnostic => {
         const repairs = remedy?.(pages).map(r => ({ ...r, edits: r.edits.map(e => ({ ...e, source: nameOf(e.source) })) }));
         return { ...d, source: nameOf(d.source), message: instant === undefined ? d.message : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {} };
     };
@@ -1449,7 +1449,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             }
             // Without an evaluation, there is no telling what the state violates, and another error can prevent one.
             if (!staticOnly) violated.push(...violations.unclear(issues.length ? issues : evaluator.refuted));
-            else if (violated.length) violated.push(...violations.unclear());
+            else if (violated.length) violated.push(...violations.unclear(violated, false));
             if (staticOnly || violated.some(d => !violations!.covers(d))) {
                 // The names of what the state expects are known even so.
                 if (observer && !staticOnly) evaluator.test(() => {});

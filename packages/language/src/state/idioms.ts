@@ -542,13 +542,24 @@ const facts: Rule = (r, format) => {
 /** Where something begins in a list of violations that is neither a name nor a quotation. */
 function unquoted(r: Reader): number {
     const isQuotation = (i: number) => /^["']/.test(r.word(i));
+    const isMultiplicity = (i: number) => /^\[(\d+|\*)(\.\.(\d+|\*))?\]$/.test(r.slice(i, r.closing(i) + 1).replace(/\s/g, ''));
     for (let from = 3; from < r.tokens.length;) {
-        let i = from;
+        // A multiplicity goes before a name or after it.
+        let i = r.word(from) === '[' && isMultiplicity(from) ? r.closing(from) + 1 : from;
         while (r.word(i + 1) === '.' && isName(r.word(i))) i += 2;
-        if (!isQuotation(i) && !isName(r.word(i)) || ![',', ''].includes(r.word(i + 1))) return from;
+        if (!isQuotation(i) && !isName(r.word(i))) return from;
+        if (r.word(i + 1) === '[' && isMultiplicity(i + 1)) i = r.closing(i + 1);
+        if (![',', ''].includes(r.word(i + 1))) return from;
         from = i + 2;
     }
     return r.tokens.length;
+}
+
+/** `Purchase [1..n] items` in the form that a multiplicity has here, if a name is there too. */
+function multiplicityIn(entry: string): string | undefined {
+    const [bounds, lower, upper] = /\[?\s*(\d+)\s*\.\.\s*(\d+|[*n])\s*\]?/.exec(entry) ?? [];
+    const names = bounds ? (entry.replace(bounds, ' ').match(/[^\s.,:()[\]]+/g) ?? []).filter(isName) : [];
+    return names.length ? `${names.join('.')} [${lower}..${upper === 'n' ? '*' : upper}]` : undefined;
 }
 
 /** What a state expects. */
@@ -560,7 +571,10 @@ const expectations: Rule = (r, format) => {
     if (r.word(0) === 'expect' && r.word(1) === 'violation' && r.word(2) === ':') return r.step(1, 3, 'violation of', 'Write "expect violation of …", with the names of invariants or conjectures.');
     if (r.word(0) === 'expect' && r.word(1) === 'violation' && r.word(2) === 'of') {
         const from = unquoted(r), last = r.tokens.length, axiom = r.slice(from, last), quotation = quoted(axiom);
-        if (from < last && quotation && !axiom.includes('\n')) return r.step(from, last, quotation, `Quote an axiom that has no name as it is written: ${quotation}.`);
+        if (r.word(from) === 'multiplicity' && r.word(from + 1) === 'of') return r.step(from, from + 3, r.word(from + 2), 'Write a multiplicity after the name of its attribute or end, as in "Purchase.items [1..*]".');
+        const comma = r.tokens.findIndex((t, i) => i > from && t.text === ','), to = comma < 0 ? last : comma, multiplicity = from < last ? multiplicityIn(r.slice(from, to)) : undefined;
+        if (multiplicity) return r.step(from, to, multiplicity, `A multiplicity goes in brackets after the name of its attribute or end: ${multiplicity}.`);
+        if (from < last && quotation && !axiom.includes('\n') && !axiom.includes('..')) return r.step(from, last, quotation, `Quote an axiom that has no name as it is written: ${quotation}.`);
     }
     const from = r.word(1) === ':' ? 2 : 1;
     return ['assert', 'check'].includes(r.word(0)) && r.tokens.length > 2 && r.word(1) !== '.' ? r.step(0, from, 'expect:', 'Write "expect: …" for a formula that holds in this state.') : undefined;

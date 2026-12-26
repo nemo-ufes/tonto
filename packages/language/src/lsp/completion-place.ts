@@ -79,6 +79,8 @@ function roleOf(before: readonly Token[], i: number, block?: string): Role {
         case 'of': return isWord && previous === 'violation' ? 'violation' : 'statement';
         case 'in': case 'no': return isWord ? 'slot' : 'statement';
         case '[': return 'filter';
+        // `expect violation of [2..5] Person.playsIn`, where a bracket after a name ends the entry.
+        case ']': return ['of', ','].includes(before[before.slice(0, i).map(t => t.text).lastIndexOf('[') - 1]?.text) ? 'violation' : 'statement';
         case ':': {
             // `let f(x: …)`, where a variable of a domain has no such parenthesis.
             let open = i - 1;

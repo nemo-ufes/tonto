@@ -14,7 +14,7 @@ export interface Bounds {
  * (in which case `checkCardinalityBounds` has already reported it, and
  * callers should skip any comparison rather than compare garbage).
  */
-export function getBounds(cardinality: Cardinality): Bounds | undefined {
+export function getBounds(cardinality: Pick<Cardinality, 'lowerBound' | 'upperBound'>): Bounds | undefined {
     const lower = cardinality.lowerBound;
     const upper = cardinality.upperBound;
 
@@ -37,7 +37,7 @@ export function getBounds(cardinality: Cardinality): Bounds | undefined {
     return Number.isFinite(upperNumber) ? { lower: lowerNumber, upper: upperNumber } : undefined;
 }
 
-export function formatBounds(cardinality: Cardinality): string {
+export function formatBounds(cardinality: Pick<Cardinality, 'lowerBound' | 'upperBound'>): string {
     return cardinality.upperBound === undefined
         ? `[${cardinality.lowerBound}]`
         : `[${cardinality.lowerBound}..${cardinality.upperBound}]`;

@@ -620,8 +620,10 @@ A state can say what it should give, and \`tonto check\` then evaluates it too.
 \`expect: F\` takes a formula that has to hold in it. A state that should not
 satisfy the axioms says which one it breaks, \`expect violation of soldSomething\`.
 Quote one that has no name as it is written, \`expect violation of "unique email"\`,
-with its class if two have the same, \`Person."age < 130"\`. A rule of the language goes
-by its code, \`expect violation of "multiplicity-violated"\`. That
+with its class if two have the same, \`Person."age < 130"\`. Write a multiplicity
+with the end or attribute that has it, \`expect violation of Purchase.items [1..*]\`,
+or before the name of the opposite end if its own has none, \`[1..*] Loan.borrower\`. Another
+rule of the language goes by its code, \`"disjointness-violated"\`. That
 violation is then no error, and any other still is. After the name of a
 conjecture, it says that this valid state refutes it.
 

@@ -77,7 +77,7 @@ describe('a conjecture in a state', () => {
     test('is not refuted by one that violates an axiom', async () => {
         const broken = await evaluate(state(['Ana b1', 'Ana b1']));
         expect([codes(broken.diagnostics), broken.warnings]).toEqual([['multiplicity-violated'], undefined]);
-        const known = await evaluate(state(['Ana b1', 'Ana b1'], 'expect violation of "multiplicity-violated"'));
+        const known = await evaluate(state(['Ana b1', 'Ana b1'], 'expect violation of Bicycle.loan [0..1]'));
         expect([known.diagnostics, known.warnings]).toEqual([[], undefined]);
     });
 
@@ -99,7 +99,7 @@ describe('a conjecture in a state', () => {
         }
         const absent = await evaluate(state(['Ana b1'], 'expect violation of oneBikeEach'));
         expect(absent.diagnostics).toMatchObject([{ code: 'expected-violation-absent', message: expect.stringContaining('does not refute oneBikeEach') }]);
-        const broken = await evaluate(state(['Ana b1', 'Ana b1'], 'expect violation of oneBikeEach, "multiplicity-violated"'));
+        const broken = await evaluate(state(['Ana b1', 'Ana b1'], 'expect violation of oneBikeEach, Bicycle.loan [0..1]'));
         expect(broken.diagnostics).toMatchObject([{ code: 'expectation-not-tested', message: expect.stringContaining('an example of multiplicity-violated') }]);
         const unknown = await check(state(two, 'expect violation of oneBike'));
         expect(unknown.diagnostics).toMatchObject([{ code: 'expected-violation-unresolved', message: expect.stringContaining('No invariant or conjecture is named oneBike.') }]);

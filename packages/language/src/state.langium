@@ -19,7 +19,7 @@ interface Expectation {
     formula: Expression
 }
 
-/** `expect violation of adult, "age < 130", "multiplicity-violated"` */
+/** `expect violation of adult, "age < 130", Purchase.items [1..*]` */
 interface ExpectedViolation {
     violations: Violation[]
 }
@@ -27,11 +27,20 @@ interface ExpectedViolation {
 /**
  * The name of an invariant or a conjecture, or in quotation marks the text of
  * an axiom without a name or the code of a rule of the language. A name before
- * a text is that of the class that the axiom is about.
+ * a text is that of the class that the axiom is about. A multiplicity follows
+ * the name of the member that has it, or goes before that of the opposite end.
  */
 interface Violation {
     segments: string[]
     quotation?: string
+    opposite?: Multiplicity
+    multiplicity?: Multiplicity
+}
+
+/** As in the ontology. `state/expectations.ts` compares it with what is declared there. */
+interface Multiplicity {
+    lowerBound: string
+    upperBound?: string
 }
 
 /**
@@ -70,7 +79,13 @@ ExpectedViolation returns ExpectedViolation:
 
 /** It spells out a `DottedName`, which would take the dot before a quotation for its own. */
 Violation returns Violation:
-    segments+=(Word | 'self') ('.' segments+=MemberWord)* ('.' quotation=(STRING | TEXT))? | quotation=(STRING | TEXT)
+    quotation=(STRING | TEXT)
+  | opposite=Multiplicity segments+=Word ('.' segments+=MemberWord)*
+  | segments+=(Word | 'self') ('.' segments+=MemberWord)* ('.' quotation=(STRING | TEXT) | multiplicity=Multiplicity)?
+;
+
+Multiplicity returns Multiplicity:
+    '[' lowerBound=(NUMBER | '*') ('..' upperBound=(NUMBER | '*'))? ']'
 ;
 
 StateType returns StateType:

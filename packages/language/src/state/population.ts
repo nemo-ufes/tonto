@@ -411,7 +411,7 @@ export class Population {
                         continue;
                     }
                     const through = slot.name ? undefined : this.schema.associationOf(slot);
-                    issues.push({ source: at.source, line: at.line, column: at.column, code: 'multiplicity-violated',
+                    issues.push({ source: at.source, line: at.line, column: at.column, code: 'multiplicity-violated', slot,
                         message: `${slot.name ? `${entity}.${slot.name} requires ${slot.label}` : `${entity} requires ${slot.label} ${slot.target}${through ? ` through ${through}` : ''}`}, found {${[...set].join(', ')}}.` });
                 }
             }

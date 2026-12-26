@@ -518,7 +518,7 @@ export class Schema {
     /** Whether a value has as many values of an attribute as the datatype asks for. */
     requireBounds(at: Location, name: string, slot: Slot, count: number, found: string): void {
         if (count >= slot.bounds.lower && count <= slot.bounds.upper) return;
-        fail(at, 'multiplicity-violated', `${name}.${slot.name} requires ${slot.label}, found ${found}.`);
+        fail(at, 'multiplicity-violated', `${name}.${slot.name} requires ${slot.label}, found ${found}.`, { slot });
     }
 
     private datum(at: Location, member: string, slot: Slot, { datatype, text, attributes = [] }: Datum): string {

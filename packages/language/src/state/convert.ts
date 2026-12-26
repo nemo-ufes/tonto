@@ -1,5 +1,6 @@
 import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
+import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { meaningOf } from './idioms.js';
 import { chainApart, change, defaultApart, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
@@ -449,8 +450,11 @@ export class Converter {
     private violation(node: ast.Violation): Violation {
         const quotation = node.quotation === undefined ? undefined : { text: node.quotation, at: this.property(node, 'quotation') };
         if (!node.segments.length) return { at: quotation!.at, quotation };
-        const { text: name, ...at } = this.dotted(node);
-        return { at, name, quotation };
+        const { text: name, ...at } = this.dotted(node), written = node.opposite ?? node.multiplicity;
+        if (!written) return { at, name, quotation };
+        // The entry can begin with its bracket, and what is named there comes later.
+        const named = at.written ?? { qualifier: [], parts: [{ ...at, text: name }] };
+        return { at: { ...this.at(node.$cstNode), written: named }, name, multiplicity: { label: formatBounds(written), bounds: getBounds(written), isOpposite: !!node.opposite } };
     }
 
     private stateType(item: ast.StateType, text: string, kept: string[]): void {

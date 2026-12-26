@@ -141,6 +141,16 @@ describe('the axioms of an imported ontology', () => {
         expect((await evaluate(state('expect violation of "1 + 1 = 3", people."1 + 1 = 3"'), both)).found).toEqual([]);
     });
 
+    test('come with multiplicities that an example can violate', async () => {
+        const wrong = 'individual Bo instanceOf people.Person { age = 41 tier = {people.Tier.Gold, people.Tier.Silver} }';
+        expect((await evaluate(state(wrong, 'expect violation of people.Person.tier [0..1]'))).found).toEqual([]);
+        expect((await evaluate(state(wrong, 'expect violation of tier [0..1]'))).messages).toEqual(['Several attributes or ends are named tier. Write Customer.tier [0..1] or people.Person.tier [0..1].']);
+        expect((await evaluate(state(wrong, 'expect violation of "multiplicity-violated"'))).messages).toEqual([expect.stringContaining('This state violates people.Person.tier [0..1].')]);
+        // What only an import imports has no name here.
+        const unsized = { 'org/rules.axioms': 'axioms rules of org\nindividual Acme instanceOf Company' };
+        expect((await evaluate(state('expect violation of "multiplicity-violated"'), unsized)).messages).toEqual([expect.stringContaining('This state violates one of org. Import that ontology too')]);
+    });
+
     test('are not another definition of the same thing', async () => {
         const { found, messages } = await evaluate(state(), { 'shop/shop.axioms': 'axioms sales of shop\npeople.Adult iff age > 21' });
         expect(found).toEqual(['shop/shop.axioms:2 error definition-not-owned']);

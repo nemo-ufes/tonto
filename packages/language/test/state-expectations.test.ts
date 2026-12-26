@@ -90,11 +90,11 @@ describe('violations that a state expects', () => {
         expect(codes(absent)).toEqual(['expected-violation-absent', 'expected-violation-absent']);
     });
 
-    test('a rule of the language goes by its code', async () => {
+    test('a multiplicity goes with its end, and another rule of the language by its code', async () => {
         const nobody = 'individual L3 instanceOf Loan { borrower = Ana }';
-        const result = await evaluate(state('expect violation of "multiplicity-violated"\nexpect: L3 in Ana.loans', nobody));
+        const result = await evaluate(state('expect violation of Loan.book [1]\nexpect: L3 in Ana.loans', nobody));
         expect([result.diagnostics, result.expected?.map(d => d.code), result.tested]).toEqual([[], ['multiplicity-violated'], 1]);
-        expect(codes(await check(state('expect violation of "multiplicity-violated"', nobody)))).toEqual([]);
+        expect(codes(await check(state('expect violation of Loan.book [1]', nobody)))).toEqual([]);
         for (const [list, message] of [['"adult"', 'without quotation marks'], ['"syntax-error"', 'no code of a violation'], ['adul', 'The axioms name Loan.adult, Person.named, quiet.']]) {
             const { diagnostics } = await check(state('expect violation of ' + list));
             expect(diagnostics).toMatchObject([{ code: 'expected-violation-unresolved', message: expect.stringContaining(message) }]);
@@ -198,7 +198,7 @@ conjecture: all g: Guest | some g.room`;
             ['young', '"age >= 18"', 'What reads "age >= 18" has a name. Write grown.', ['Write grown']],
             ['young', '"grown"', 'grown is the name of an invariant. Write it without quotation marks.', ['Write grown']],
             ['small', '"beds > 0"', 'Several axioms read "beds > 0". Write Room."beds > 0" or Suite."beds > 0".', ['Write Room."beds > 0"', 'Write Suite."beds > 0"']],
-            ['old', '"multiplicity-violatd"', 'is no code of a violation', ['Write "multiplicity-violated"']],
+            ['old', '"coverage-violatd"', 'is no code of a violation', ['Write "coverage-violated"']],
             ['old', 'plausible', 'One without a name is quoted as it is written, as in "age < 130".', undefined]
         ] as const) {
             const { diagnostics: [found] } = await run(fact, entries);
@@ -244,7 +244,7 @@ conjecture: all g: Guest | some g.room`;
         expect(offered('§').slice(0, 8).map(s => s.label)).toEqual(['grown', '"age < 130"', 'Room."beds > 0"', `'number != ""'`, 'Suite."beds > 0"', '"#Room.instances < 3"', '"all g: Guest | some g.room"', '"unique email"']);
         expect(offered('§').map(s => s.label)).not.toContain('"invariant-violated"');
         expect(offered('§')[7]).toMatchObject({ detail: 'constraint of Guest', location: { line: 4, character: 4 } });
-        expect(offered('Guest.§').map(s => s.label)).toEqual(['grown', '"age < 130"', '"unique email"']);
+        expect(offered('Guest.§').map(s => s.label)).toEqual(['grown', '"age < 130"', '"unique email"', 'age [1]', 'email [0..1]', 'room [0..1]']);
         // Within a quotation, an editor asks where it begins.
         expect(offered('§"ag"').map(s => s.label)).toContain('"age < 130"');
     });
@@ -308,6 +308,151 @@ describe('the names in an expectation', () => {
     });
 });
 
+describe('a multiplicity', () => {
+    const ontology = `ontology shop
+datatype Address { city: string number: number [0..1] }
+kind Person { name: string nickname: string [*] address: Address [0..1] }
+role Customer specializes Person
+kind Item { price: number }
+kind Desk
+kind Team
+relator Purchase {
+    @mediation [*] -- [1] (buyer) Person
+    @mediation [0..1] -- [1..*] (items) Item
+}
+relator Employment {
+    @mediation (jobs) [1..*] -- [1] Person
+    @mediation [1] -- [1] (desk) Desk
+}
+relation Person [2..5] -- playsIn -- [0..2] Team`;
+    const axioms = 'axioms rules of shop\nCustomer iff some p: Purchase | p.buyer = self\ncontext Purchase { invariant cheap: all i in items | i.price < 100 }';
+    const facts = { valid: '', empty: 'individual P1 instanceOf Purchase { buyer = Ana }', idle: 'individual Bo instanceOf Person { name = "Bo" }', team: 'individual T1 instanceOf Team\nplaysIn(Ana, T1)',
+        both: 'individual P1 instanceOf Purchase { buyer = Ana }\nindividual Bo instanceOf Person { name = "Bo" }', place: 'Ana.address = Address { number = 3 }', vacant: 'individual D2 instanceOf Desk' };
+    const of = (fact: keyof typeof facts, entries: string) => `state Bad of shop {\nindividual Ana instanceOf Person { name = "Ana" jobs = E1 }\nindividual D1 instanceOf Desk\nindividual E1 instanceOf Employment { desk = D1 }\n${facts[fact]}\nexpect violation of ${entries}\n}`;
+    const run = (fact: keyof typeof facts, entries: string) => evaluateState({ ontology, axioms, state: of(fact, entries) });
+    const repaired = async (text: string, index = 0) => {
+        const { diagnostics: [found] } = await evaluateState({ ontology, axioms, state: text }), fix = found.repairs![index];
+        return [fix.title, TextDocument.applyEdits(TextDocument.create('', '', 0, text), fix.edits)];
+    };
+
+    test('goes with the name of its attribute, end or relation', async () => {
+        for (const [fact, entries] of [['empty', 'Purchase.items [1..*]'], ['empty', 'items[1..*]'], ['idle', 'Person.jobs [1..*]'], ['both', 'Person.jobs [1..*], Purchase.items [1..*]'], ['place', 'Address.city [1]'],
+            // The end at the other side has no name of its own.
+            ['team', '[2..5] Person.playsIn'], ['vacant', '[1] Employment.desk']] as const) {
+            const { diagnostics, expected } = await run(fact, entries);
+            expect([entries, diagnostics, new Set(expected?.map(d => d.code))]).toEqual([entries, [], new Set(['multiplicity-violated'])]);
+        }
+        expect((await run('empty', 'Purchase.items [1..*]')).expected).toEqual([{ source: 'state', line: 5, column: 12, code: 'multiplicity-violated', message: 'P1.items requires [1..*], found {}.' }]);
+    });
+
+    test('is told apart from any other that the state violates', async () => {
+        expect((await run('empty', 'Purchase.buyer [1]')).diagnostics.map(d => d.message)).toEqual(['P1.items requires [1..*], found {}.']);
+        expect((await run('both', 'Purchase.items [1..*]')).diagnostics.map(d => d.message)).toEqual(['Bo.jobs requires [1..*], found {}.']);
+        expect((await run('empty', 'Purchase.items [1..*], Purchase.buyer [1]')).diagnostics).toMatchObject([{ code: 'expected-violation-absent', message: expect.stringContaining('does not violate Purchase.buyer [1].') }]);
+        // Those at the two sides of an association differ too.
+        expect(codes(await run('team', 'Person.playsIn [0..2]'))).toEqual(['multiplicity-violated']);
+        expect(codes(await run('vacant', 'Employment.desk [1]'))).toEqual(['multiplicity-violated']);
+    });
+
+    test('is not told by the code that all of them share', async () => {
+        for (const [fact, entries, message, title, after] of [
+            ['empty', '"multiplicity-violated"', 'does not say which one. Write the multiplicity with the name of its attribute or end. This state violates Purchase.items [1..*].', 'Write Purchase.items [1..*]', 'Purchase.items [1..*]'],
+            ['empty', '"multiplicity-violatd"', 'This state violates Purchase.items [1..*].', 'Write Purchase.items [1..*]', 'Purchase.items [1..*]'],
+            ['both', '"multiplicity-violated"', 'This state violates Purchase.items [1..*] and Person.jobs [1..*].', 'Write Purchase.items [1..*], Person.jobs [1..*]', 'Purchase.items [1..*], Person.jobs [1..*]'],
+            ['both', 'Person.jobs [1..*], "multiplicity-violated"', 'This state violates Purchase.items [1..*].', 'Write Purchase.items [1..*]', 'Person.jobs [1..*], Purchase.items [1..*]'],
+            ['team', '"multiplicity-violated"', 'This state violates [2..5] Person.playsIn.', 'Write [2..5] Person.playsIn', '[2..5] Person.playsIn'],
+            ['place', '"multiplicity-violated"', 'This state violates Address.city [1].', 'Write Address.city [1]', 'Address.city [1]'],
+            ['empty', 'Purchase.items [1..*], "multiplicity-violated"', 'This state violates no multiplicity that is not listed already.', 'Stop expecting it', 'Purchase.items [1..*]']
+        ] as const) {
+            expect((await run(fact, entries)).diagnostics).toMatchObject([{ source: 'state', code: 'expected-violation-unresolved', message: expect.stringContaining(message) }]);
+            expect(await repaired(of(fact, entries))).toEqual([title, of(fact, after)]);
+            expect(codes(await run(fact, after))).toEqual([]);
+        }
+        expect((await run('valid', '"multiplicity-violated"')).diagnostics).toMatchObject([{ message: expect.stringContaining(', as in Address.city [1]. This state violates no multiplicity.') }]);
+    });
+
+    test('is looked for when the ontology has none like that', async () => {
+        for (const [entries, message, titles] of [
+            ['Purchase.items [2..*]', 'The ontology has no multiplicity Purchase.items [2..*]. Write Purchase.items [1..*].', ['Write Purchase.items [1..*]']],
+            ['[1..*] Purchase.items', 'Write Purchase.items [1..*] or [0..1] Purchase.items.', ['Write Purchase.items [1..*]', 'Write [0..1] Purchase.items']],
+            ['[1] Item.price', 'Write Item.price [1].', ['Write Item.price [1]']],
+            ['Purchase.itms [1..*]', 'No attribute, end or relation is named Purchase.itms.', ['Write Purchase.items [1..*]']],
+            ['Purchase [1..*]', 'Purchase is a class. Write which of its attributes or ends has the multiplicity [1..*], as in Purchase.items [1..*].', ['Write Purchase.items [1..*]']],
+            ['Purchase [3]', 'Purchase is a class. Write which of its attributes or ends has the multiplicity [3].', undefined],
+            ['Customer.jobs [1..*]', 'Customer.jobs is declared as Person.jobs. Write Person.jobs [1..*].', ['Write Person.jobs [1..*]']],
+            ['Person.nickname [0..*]', 'No state violates Person.nickname [0..*], which allows any number.', ['Stop expecting it']],
+            ['Purchase.items', 'Purchase.items is no invariant or conjecture. If you mean its multiplicity, write Purchase.items [1..*].', ['Write Purchase.items [1..*]']],
+            ['Purchase."items [1..*]"', 'A multiplicity is written without quotation marks. Write Purchase.items [1..*].', ['Write Purchase.items [1..*]']],
+            ['"[2..5] Person.playsIn"', 'Write [2..5] Person.playsIn.', ['Write [2..5] Person.playsIn']],
+            ['chep', 'A multiplicity goes with the name of its attribute or end, as in Address.city [1].', ['Change to "cheap"', 'Change to "Purchase.cheap"']]
+        ] as const) {
+            const { diagnostics: [found] } = await run('empty', entries);
+            expect([entries, found.code, found.message, found.repairs?.map(r => r.title)]).toEqual([entries, 'expected-violation-unresolved', expect.stringContaining(message), titles]);
+        }
+    });
+
+    test('goes in brackets after a name, and is put there if it does not', async () => {
+        for (const [entries, after] of [['Purchase.items 1..*', 'Purchase.items [1..*]'], ['Purchase [1..*] items', 'Purchase.items [1..*]'], ['cheap, Purchase.items (1..n)', 'cheap, Purchase.items [1..*]'],
+            ['Purchase.items: [1..*], cheap', 'Purchase.items [1..*], cheap'], ['multiplicity of Purchase.items [1..*]', 'Purchase.items [1..*]']] as const) {
+            const { diagnostics } = await run('empty', entries);
+            expect([entries, diagnostics]).toMatchObject([entries, [{ code: 'syntax-error', message: expect.stringMatching(/^(A|Write a) multiplicity (goes in brackets )?after the name of its attribute or end/) }]]);
+            expect((await repaired(of('empty', entries)))[1]).toBe(of('empty', after));
+        }
+        // An axiom beside one is still quoted.
+        expect((await repaired(of('empty', 'Purchase.items [1..*], [2..5] Person.playsIn, price < 100')))[1]).toBe(of('empty', 'Purchase.items [1..*], [2..5] Person.playsIn, "price < 100"'));
+    });
+
+    test('has the class where several have a member of that name', async () => {
+        const ontology = 'ontology shop\nkind Person { name: string }\nkind Item { name: string tag: string [0..2] }\nkind Box { tag: string [2] }';
+        const check = async (entries: string) => (await evaluateState({ ontology, axioms: '', state: `state s of shop { individual Ana instanceOf Person expect violation of ${entries} }` })).diagnostics;
+        expect(await check('name [1]')).toMatchObject([{ message: 'Several attributes or ends are named name. Write Person.name [1] or Item.name [1].' }]);
+        expect(await check('Person.name [1]')).toEqual([]);
+        // The number tells which is meant here.
+        expect(await check('Person.name [1], tag [2]')).toMatchObject([{ message: expect.stringContaining('does not violate tag [2]') }]);
+    });
+
+    test('is that of the very declaration that a state violates', async () => {
+        const ontology = `ontology shop
+kind Item
+kind Order { @componenthood <>-- [1..*] (lines) Item }
+subkind LargeOrder specializes Order { @componenthood <>-- [3..*] (lines redefines Order.lines) Item }`;
+        const check = async (type: string, lines: string, entries: string) => (await evaluateState({ ontology, axioms: '',
+            state: `state s of shop { individual i1 instanceOf Item individual i2 instanceOf Item individual o instanceOf ${type} { ${lines} } expect violation of ${entries} }` })).diagnostics.map(d => d.message);
+        expect(await check('LargeOrder', 'lines = {i1, i2}', 'LargeOrder.lines [3..*]')).toEqual([]);
+        expect(await check('LargeOrder', 'lines = {i1, i2}', 'Order.lines [1..*]')).toEqual(['o.lines requires [3..*], found {i1, i2}.']);
+    });
+
+    test('is offered where a name can go, and leads to what it names', async () => {
+        const folder = URI.file(process.cwd()).toString(), { shared } = createTontoServices(EmptyFileSystem);
+        await shared.workspace.WorkspaceManager.initializeWorkspace([]);
+        const doc = shared.workspace.LangiumDocumentFactory.fromString(ontology, URI.parse(`${folder}/shop.tonto`));
+        shared.workspace.LangiumDocuments.addDocument(doc);
+        await shared.workspace.DocumentBuilder.build([doc], { validation: true });
+        const offered = (entries: string) => {
+            const text = of('empty', entries);
+            return standaloneSymbols(publicationWorkspace(shared), { document: { source: `${folder}/Bad.state`, text: text.replace('§', '') }, offset: text.indexOf('§'), axioms: [{ source: `${folder}/rules.axioms`, text: axioms }] }).map(s => s.label);
+        };
+        expect(offered('§')).toEqual(expect.arrayContaining(['Purchase.items [1..*]', '[2..5] Person.playsIn', '[1] Employment.desk', 'Address.city [1]']));
+        expect(offered('§')).not.toContain('Person.nickname [*]');
+        expect(offered('Purchase.§')).toEqual(['cheap', 'buyer [1]', 'items [1..*]']);
+        expect(offered('[1] §')).toEqual(['Person.jobs', 'Employment.desk']);
+        expect(offered('[2..5] Person.§')).toEqual(['playsIn']);
+
+        const text = of('both', 'Purchase.items [1..*], [2..5] Person.playsIn, jobs [1..*]'), lines = text.split('\n'), line = lines.findIndex(l => l.startsWith('expect'));
+        const request = { documents: [{ source: `${folder}/rules.axioms`, text: axioms }, { source: `${folder}/Bad.state`, text }], uri: `${folder}/Bad.state`,
+            selections: { roots: [folder], selected: [{ root: folder, ontology: 'shop', files: [`${folder}/rules.axioms`], at: { source: `${folder}/shop.tonto`, line: 1, column: 1 } }], problems: [] } };
+        const at = (word: string) => ({ line, character: lines[line].indexOf(word) + 1 });
+        for (const [word, declared] of [['Purchase', 7], ['items', 9], ['Person', 2], ['playsIn', 15], ['jobs', 12]] as const) {
+            expect([word, (await standaloneMeaning(shared, { ...request, position: at(word) })).map(m => m.location.line)]).toEqual([word, [declared]]);
+        }
+        expect((await standaloneHover(shared, { ...request, position: at('items') }, shared.ServiceRegistry.all[0].lsp.HoverProvider as never))?.contents).toMatchObject({ value: expect.stringContaining('[1..*]') });
+        for (const [word, newName] of [['Purchase', 'Sale'], ['items', 'goods'], ['playsIn', 'belongsTo'], ['jobs', 'posts']] as const) {
+            const { edit, problem } = await standaloneRename(shared, { ...request, position: at(word), newName });
+            expect([word, problem, edit!.changes![`${folder}/Bad.state`].some(e => e.range.start.line === line)]).toEqual([word, undefined, true]);
+        }
+    });
+});
+
 describe('completion in an expectation', () => {
     test('offers what the formula can name, and invariants after "violation of"', async () => {
         const { shared } = createTontoServices(EmptyFileSystem);
@@ -323,8 +468,12 @@ describe('completion in an expectation', () => {
         expect(offered('expect: Ana.§')).toEqual(['age', 'name', 'loans', 'types']);
         expect(offered('expect: all l: Loan | l.§')).toEqual(['borrower', 'book', 'types']);
         expect(offered('expect: §')).toEqual(expect.arrayContaining(['Ana', 'Borrower']));
-        expect(offered('expect violation of §').slice(0, 4)).toEqual(['adult', 'named', 'quiet', '"multiplicity-violated"']);
-        expect(offered('expect violation of Loan.§')).toEqual(['adult']);
+        const violations = offered('expect violation of §');
+        expect(violations.slice(0, 6)).toEqual(['adult', 'named', 'quiet', 'Person.age [0..1]', 'Person.name [1]', 'Book.title [1]']);
+        expect(violations).toContain('"coverage-violated"');
+        // Nothing violates [*], and the code does not say which multiplicity.
+        for (const none of ['Book.loans [*]', '"multiplicity-violated"']) expect(violations).not.toContain(none);
+        expect(offered('expect violation of Loan.§')).toEqual(['adult', 'borrower [1]', 'book [1]']);
         expect(offered('expect violation of quiet, §')).toContain('adult');
         expect(offered('Bo.§')).not.toContain('adult');
         // After a complete name, the next statement can begin.
@@ -361,7 +510,7 @@ describe('the syntax', () => {
     });
 
     test('is laid out like an axiom', () => {
-        expect(formatStandalone('state', 'state s of library {\nexpect :Ana.age=3+4\n  expect  violation of  adult ,"multiplicity-violated"\n}'))
-            .toBe('state s of library {\n    expect: Ana.age = 3 + 4\n    expect violation of adult, "multiplicity-violated"\n}\n');
+        expect(formatStandalone('state', 'state s of library {\nexpect :Ana.age=3+4\n  expect  violation of  adult ,"coverage-violated",Loan.book[ 1 ..* ] , [*]Loan . book\n}'))
+            .toBe('state s of library {\n    expect: Ana.age = 3 + 4\n    expect violation of adult, "coverage-violated", Loan.book [1..*], [*] Loan.book\n}\n');
     });
 });
