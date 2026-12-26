@@ -1516,7 +1516,7 @@ quotations too.
 
 ## REL-53 A state writes a multiplicity with the end that has it
 
-**Provisional** · Extends [REL-52](#rel-52-a-state-quotes-an-axiom-that-has-no-name).
+**Accepted** · Extends [REL-52](#rel-52-a-state-quotes-an-axiom-that-has-no-name).
 
 **Question.** How does a state say which multiplicity it is an example of
 violating? The code `"multiplicity-violated"` is that of all of them.
@@ -1542,7 +1542,7 @@ The other rules of the language still go by their code, so a state that expects
 
 ## REL-54 A definition begins with `definition:`
 
-**Provisional** · Extends [REL-25](#rel-25-a-type-definition-has-no-parameter).
+**Accepted** · Extends [REL-25](#rel-25-a-type-definition-has-no-parameter).
 
 **Question.** How does a reader tell a definition from a formula and from a fact?
 `Worker iff some jobs` looks like the formula that two conditions are equivalent, and
@@ -1567,7 +1567,7 @@ attribute named `invariant` can now be defined like any other.
 
 ## REL-55 A colon binds and `in` tests
 
-**Provisional** · Extends [REL-09](#rel-09-compact-bindings-and-repeated-navigation) and [REL-20](#rel-20-binding-over-a-path).
+**Accepted** · Extends [REL-09](#rel-09-compact-bindings-and-repeated-navigation) and [REL-20](#rel-20-binding-over-a-path).
 
 **Question.** A variable for the instances of a type is written `p: Person`, and one for the values
 of a path `b in order.items`. Must an author know which of the two a name is before writing the sign after
@@ -1589,6 +1589,6 @@ error whose repair was to write `in`. The parentheses of `(: BikeStyle)` stay, s
 meant, whatever the ontology adds to a class later, and `self.Color` reads the end. A variable that stands for a type is one
 entity and not its instances, so `v: k` is an error for `k: CarModel`, and the repair writes `v: k.instances`.
 The parameter of an auxiliary still needs a type, since it goes through nothing. Repairs, messages and
-generated examples bind with the colon. The formatter leaves the spelling of the author.
+generated states write the colon, for a variable and for an individual. The formatter leaves the spelling of the author.
 
 [Bindings](../relational-extension.md#6-typed-comprehension-and-quantification) · [Instantiation](../relational-extension.md#311-several-instanceof-entries)

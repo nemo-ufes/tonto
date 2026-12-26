@@ -148,9 +148,9 @@ are local to each topic and imply no chronology.
 | REL-50 | [A relation of any stereotype can be defined](relational-language.md#rel-50-a-relation-of-any-stereotype-can-be-defined) | Accepted |
 | REL-51 | [Parts and constituents are intrinsic to the whole](relational-language.md#rel-51-parts-and-constituents-are-intrinsic-to-the-whole) | Accepted |
 | REL-52 | [A state quotes an axiom that has no name](relational-language.md#rel-52-a-state-quotes-an-axiom-that-has-no-name) | Accepted |
-| REL-53 | [A state writes a multiplicity with the end that has it](relational-language.md#rel-53-a-state-writes-a-multiplicity-with-the-end-that-has-it) | Provisional |
-| REL-54 | [A definition begins with `definition:`](relational-language.md#rel-54-a-definition-begins-with-definition) | Provisional |
-| REL-55 | [A colon binds and `in` tests](relational-language.md#rel-55-a-colon-binds-and-in-tests) | Provisional |
+| REL-53 | [A state writes a multiplicity with the end that has it](relational-language.md#rel-53-a-state-writes-a-multiplicity-with-the-end-that-has-it) | Accepted |
+| REL-54 | [A definition begins with `definition:`](relational-language.md#rel-54-a-definition-begins-with-definition) | Accepted |
+| REL-55 | [A colon binds and `in` tests](relational-language.md#rel-55-a-colon-binds-and-in-tests) | Accepted |
 
 ### Instances and identity
 
@@ -234,4 +234,4 @@ are local to each topic and imply no chronology.
 | VER-16 | [A prover answers proved, refuted or undecided](verification.md#ver-16-a-prover-answers-proved-refuted-or-undecided) | Accepted |
 | VER-17 | [A counterexample is a state that an evaluation confirms](verification.md#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms) | Accepted |
 | VER-18 | [A redundant invariant is pointed out, not reported as wrong](verification.md#ver-18-a-redundant-invariant-is-pointed-out-not-reported-as-wrong) | Accepted |
-| VER-19 | [An independence claim needs a state for either side](verification.md#ver-19-an-independence-claim-needs-a-state-for-either-side) | Provisional |
+| VER-19 | [An independence claim needs a state for either side](verification.md#ver-19-an-independence-claim-needs-a-state-for-either-side) | Accepted |

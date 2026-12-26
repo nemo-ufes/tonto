@@ -493,7 +493,7 @@ in the ontology header can make an invariant necessary that was not.
 
 ## VER-19 An independence claim needs a state for either side
 
-**Provisional** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms),
+**Accepted** · Extends [VER-13](#ver-13-conjectures-are-written-beside-the-axioms),
 [VER-16](#ver-16-a-prover-answers-proved-refuted-or-undecided)
 and [VER-17](#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms)
 
