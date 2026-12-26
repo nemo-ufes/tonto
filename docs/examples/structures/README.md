@@ -114,8 +114,6 @@ node packages/language/bin/tonto.js prove docs/examples/structures/orders.tonto
 - **Independence.** That a lattice can be a chain or not, and a group commutative or not, is shown with
   two states each. For a group that is not commutative Vampire would have to find 6 elements and
   36 compositions, and it does not. [Rearrangements](Rearrangements.state) has them.
-- **Possible structures.** Whether there can be a rooted tree takes a state of some size too. Vampire alone does
-  not find one in ten seconds, and [Family](Family.state) has one.
 
 ## What cannot be said?
 

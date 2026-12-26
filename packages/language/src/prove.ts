@@ -343,7 +343,7 @@ class Prover {
      * them exists and nothing tells which. A search for a proof seldom ends where there
      * is none, and a model that needs infinitely many things is no situation.
      */
-    async ask(given: Problem | (() => Problem), claim?: Claim, most = this.seconds, end = Infinity): Promise<Decision> {
+    async ask(given: Problem | (() => Problem), claim?: Claim, most = this.seconds, end = Infinity, line = this.line): Promise<Decision> {
         const witnessed = claim && await this.witnessed(given, claim);
         if (witnessed) return witnessed;
         if (claim && this.isRecall && !this.memory!.wasAsked(claim)) return { op: 'nothing', doubt: 'time', seconds: 0, isUnasked: true };
@@ -352,7 +352,7 @@ class Prover {
         const asked = this.memory?.read(problem), known = asked && await this.known(problem, asked, claim, most);
         if (known) return known;
         if (this.isRecall) return { op: 'nothing', doubt: 'time', seconds: 0, isUnasked: true };
-        if (!asked) return this.search(problem, claim, most, end);
+        if (!asked) return this.search(problem, claim, most, end, line);
         const { pending } = this.memory!;
         // Somebody else can be asking the same, as whether the axioms are consistent. That answer will do.
         for (let other = pending.get(asked.key); other; other = pending.get(asked.key)) {
@@ -361,7 +361,7 @@ class Prover {
             const known = await this.known(problem, asked, claim, most);
             if (known) return known;
         }
-        const searching = this.search(problem, claim, most, end).then(found => {
+        const searching = this.search(problem, claim, most, end, line).then(found => {
             if (this.signal?.aborted) return found;
             if (found.op === 'proof') this.memory!.keepProof(asked, found.from);
             else if (found.op === 'model') this.memory!.keepCounterexample(asked, { plain: found.plain, ...found.plain === undefined && (!claim || claim.possible) && { output: found.output } });
@@ -373,9 +373,9 @@ class Prover {
         return searching;
     }
 
-    private search(problem: Problem, claim: Claim | undefined, most: number, end: number): Promise<Decision & { output?: string }> {
-        return this.line.take(async () => {
-            const seconds = Math.min(most, (end - this.line.now()) / 1000), until = performance.now() + seconds * 1000;
+    private search(problem: Problem, claim: Claim | undefined, most: number, end: number, line: Line): Promise<Decision & { output?: string }> {
+        return line.take(async () => {
+            const seconds = Math.min(most, (end - line.now()) / 1000), until = performance.now() + seconds * 1000;
             if (seconds < 0.1) return { op: 'nothing', doubt: 'time', seconds: 0 };
             const { text, searches } = problem, stop = new AbortController(), signal = this.ended(stop);
             const { program } = this.options, proving = run(program, PROOF, text, seconds, signal);
@@ -643,8 +643,8 @@ class Prover {
     }
 
     async possible({ claims, lineageOf, together }: Possibilities): Promise<Possible> {
-        // All of these questions together have the time of one conjecture.
-        const known = new Set<string>(), impossible = new Map<string, readonly Cause[]>(), undecided: { claim: Possibility; doubt: Doubt; isUnasked?: boolean }[] = [], until = this.line.now() + this.seconds * 1000;
+        // All of these questions together have the time of one conjecture, and that begins when the first has its turn.
+        const line = this.line.beside(), known = new Set<string>(), impossible = new Map<string, readonly Cause[]>(), undecided: { claim: Possibility; doubt: Doubt; isUnasked?: boolean }[] = [], until = line.now() + this.seconds * 1000;
         const claimOf = new Map(claims.map(claim => [claim.name, claim])), isBelow = (name: string) => [...lineageOf(name)].some(other => other !== name && impossible.has(other));
         const isOpen = ({ name }: Possibility) => !known.has(name) && !impossible.has(name) && !isBelow(name);
         for (const claim of claims) if (this.options.evidence?.has(claim)) for (const one of lineageOf(claim.name)) known.add(one);
@@ -652,7 +652,7 @@ class Prover {
         /** Find out about a few of them with one situation, or else about each. */
         const settle = async (some: string[]): Promise<void> => {
             while (some.length) {
-                const found = await this.ask(together(some), { ...claimOf.get(some[0])!, possible: some.map(name => claimOf.get(name)!) }, 3, until), [first, ...others] = some;
+                const found = await this.ask(together(some), { ...claimOf.get(some[0])!, possible: some.map(name => claimOf.get(name)!) }, 3, until, line), [first, ...others] = some;
                 if (found.op === 'model') {
                     // What is possible for a type is so for every type above it.
                     for (const name of some) for (const one of lineageOf(name)) known.add(one);

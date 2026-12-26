@@ -597,6 +597,17 @@ tff(predicate_person,axiom,
         expect(await ask({}, files)).toEqual([['nobody', 'undecided', 'unconfirmed']]);
     });
 
+    test('about what is possible does not wait for every conjecture', async () => {
+        // It finds an instance of one type at a time, and takes all of its time for a conjecture.
+        const root = folder({ vampire: `#!/bin/sh\n[ "$1" = --version ] && exit 0\ntext=$(cat)\ncase "$1 $text" in *"tff(goal, conjecture"*) exec sleep 5;; --mode*|*"tff(some_1,"*) exit 1;; esac\necho "% SZS status Satisfiable for problem"\n` });
+        chmodSync(join(root, 'vampire'), 0o755);
+        vi.stubEnv('VAMPIRE', join(root, 'vampire'));
+        const kinds = ['Person', 'Bicycle', 'Tree', 'House'], files = { 'things.tonto': `ontology things axioms rules\n${kinds.map(kind => `kind ${kind}\n`).join('')}`, 'rules.axioms': `axioms rules of things\n${Array.from({ length: 8 }, (_, i) => `conjecture few${i}: #Person.instances < ${i + 2}\n`).join('')}` };
+        const model = folder(files), { ontologies: [{ undecided, claims }] } = await new TontoSession({ workspace: model }).prove([model], { seconds: 1 });
+        expect(claims.map(claim => claim.verdict)).toEqual(claims.map(() => 'undecided'));
+        expect(undecided).toEqual([]);
+    });
+
     test('ends every process that looked for it', async () => {
         const program = pretend({ proof: 'sleep 60 & echo $! > "$0.worker"; wait', model: 'until [ -s "$0.worker" ]; do sleep 0.02; done; echo "% SZS status CounterSatisfiable for problem"' });
         expect(await ask({ conjectures: ['onePurchase'] })).toEqual([['onePurchase', 'refuted']]);

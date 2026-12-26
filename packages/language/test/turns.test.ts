@@ -53,6 +53,31 @@ describe('the turns to ask a prover', () => {
         await Promise.all(all);
     });
 
+    test('go to both lines of an asker, who has no more of them for that and waits only for others', async () => {
+        const turns = new Turns(2), { begun, ask, end } = questions(), told: boolean[] = [], first = new Line(turns, undefined, isWaiting => told.push(isWaiting)), beside = first.beside(), other = new Line(turns);
+        const all = [...['a1', 'a2', 'a3'].map(name => ask(first, name)), ask(beside, 'b1'), ask(beside, 'b2'), ask(other, 'c1')], before = beside.now();
+        await new Promise(resolve => setTimeout(resolve, 30));
+        // Its own questions have every turn, so nobody is told that it waits, but this line has lost no time.
+        expect(beside.now()).toBe(before);
+        await end('a1');
+        await end('a2');
+        expect([begun, told]).toEqual([['a1', 'a2', 'c1', 'b1'], []]);
+        await end('b1');
+        expect(begun.slice(4)).toEqual(['a3']);
+        await end('a3');
+        await end('b2');
+        await end('c1');
+        await Promise.all(all);
+        const more = [ask(other, 'c2'), ask(other, 'c3'), ask(beside, 'b3')];
+        await soon();
+        expect(told).toEqual([true]);
+        await end('c2');
+        expect(told).toEqual([true, false]);
+        await end('c3');
+        await end('b3');
+        await Promise.all(more);
+    });
+
     test('are not needed by those that were stopped, who leave the others in peace', async () => {
         const turns = new Turns(1), { begun, ask, end } = questions(), stop = new AbortController(), told: boolean[] = [];
         const [first, stopped, third] = [new Line(turns), new Line(turns, stop.signal, isWaiting => told.push(isWaiting)), new Line(turns)];
