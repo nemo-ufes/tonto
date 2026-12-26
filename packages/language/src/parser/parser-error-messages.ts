@@ -84,7 +84,7 @@ function expectingAny(expected: TokenType[], actual: IToken | undefined): string
 export class TontoLexerErrorMessageProvider extends DefaultLexerErrorMessageProvider {
     override buildUnexpectedCharactersMessage(text: string, offset: number, length: number, line?: number, column?: number): string {
         const comparison = /^!?=/.exec(text.slice(offset, offset + 2))?.[0];
-        return comparison ? `Unexpected \`${comparison}\`. Write equations and conditions in an .axioms document, as in "context Order { total = … }".`
+        return comparison ? `Unexpected \`${comparison}\`. Write equations and conditions in an .axioms document, as in "context Order { definition: total = … }".`
             : super.buildUnexpectedCharactersMessage(text, offset, length, line, column);
     }
 }

@@ -190,7 +190,7 @@ directions.
 
 Together these tell us exactly who plays the role. We can already
 answer `Borrower.instances` with **{Ana, Bo}**. The axiom
-`Borrower iff some loans` would repeat what the mediation says.
+`definition: Borrower iff some loans` would repeat what the mediation says.
 
 **Try changing one premise.** Replace `[1..*]` with `[*]`. Ana and Bo
 still have to be borrowers. Now the mediation alone cannot rule Cy
@@ -227,7 +227,7 @@ to people already in that role.
 Replace the invariant with a **definition**.
 
 ```tonto
-MultiBikeBorrower iff #loans > 1
+definition: MultiBikeBorrower iff #loans > 1
 ```
 
 Read `iff` as “if and only if.” The declaration says that the role
@@ -269,7 +269,7 @@ To see what `derivedFrom Loan` supplies, read the equivalent axiom.
 There is no need to add it to your file.
 
 ```tonto
-borrows(person, bicycle) iff
+definition: borrows(person, bicycle) iff
     some loan: Loan | loan.borrower = person and loan.bike = bicycle
 ```
 
@@ -328,7 +328,7 @@ axioms gives its value.
 
 ```tonto
 context BikeStyle {
-    fleetSize = #instances
+    definition: fleetSize = #instances
 }
 ```
 
@@ -411,8 +411,8 @@ Define them in the axioms.
 
 ```tonto
 context Borrower {
-    bikeCount = #bikes
-    styleCount = #bikes.style
+    definition: bikeCount = #bikes
+    definition: styleCount = #bikes.style
 }
 ```
 
@@ -640,7 +640,7 @@ role StyleOnLoan specializes BikeStyle
 Define it in the axioms.
 
 ```tonto
-StyleOnLoan iff some b in instances | some b.loan
+definition: StyleOnLoan iff some b in instances | some b.loan
 ```
 
 Here `instances` means `self.instances`, where `self` is a style such as
@@ -669,7 +669,7 @@ relation Borrower [*] -- sharesStyleWith -- [*] (peers) Borrower
 The axioms say when it holds.
 
 ```tonto
-sharesStyleWith(p, q) iff
+definition: sharesStyleWith(p, q) iff
     p != q and some (p.bikes.style & q.bikes.style)
 ```
 
@@ -750,23 +750,23 @@ context Loan {
     invariant builtByLoanDate: bike.builtOn <= startedOn
 }
 
-MultiBikeBorrower iff #loans > 1
+definition: MultiBikeBorrower iff #loans > 1
 
 let stylesOf(p: Borrower) = p.bikes.style
 
 context Borrower {
-    bikeCount = #bikes
-    styleCount = #stylesOf(self)
+    definition: bikeCount = #bikes
+    definition: styleCount = #stylesOf(self)
 }
 
 context BikeStyle {
-    fleetSize = #instances
+    definition: fleetSize = #instances
 }
 
-StyleOnLoan iff
+definition: StyleOnLoan iff
     some b in instances | some b.loan
 
-sharesStyleWith(p, q) iff
+definition: sharesStyleWith(p, q) iff
     let common = stylesOf(p) & stylesOf(q) |
         p != q and some common
 ```
@@ -794,9 +794,9 @@ It depends on how the axiom begins.
 - **In a context**, `self` denotes each instance in turn. Inside
   `context Loan`, it is a loan.
 - **In the definition of a type**, `self` is the candidate.
-  `MultiBikeBorrower iff #loans > 1` counts `self.loans`.
+  `definition: MultiBikeBorrower iff #loans > 1` counts `self.loans`.
 - **In a relation predicate**, there is no `self`. You name
-  both participants. Choose fresh names. `sharesStyleWith(Ana, Bo) iff …` is an
+  both participants. Choose fresh names. `definition: sharesStyleWith(Ana, Bo) iff …` is an
   error in an ontology whose axioms name Ana, because a definition covers
   every pair.
 
@@ -818,7 +818,7 @@ spell out that definition, you could write it through `bikes`.
 
 ```tonto
 context Borrower {
-    bikes = loans.bike
+    definition: bikes = loans.bike
 }
 ```
 

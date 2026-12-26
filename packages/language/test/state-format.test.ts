@@ -25,16 +25,16 @@ describe('the layout of axioms and states', () => {
 
     test.each<[string, Format, string, string]>([
         ['the parts of an expression', 'axioms',
-            'Worker   iff some  jobs and #jobs>3\nworksFor( p ,o )iff o in p . jobs+ . employer [ Company ]\nlet  f( x :Person )=x.age*-1- -x.age+(2 -1)',
-            'Worker iff some jobs and #jobs > 3\nworksFor(p, o) iff o in p.jobs+.employer[Company]\nlet f(x: Person) = x.age * -1 - -x.age + (2 - 1)\n'],
+            'definition: Worker   iff some  jobs and #jobs>3\ndefinition: worksFor( p ,o )iff o in p . jobs+ . employer [ Company ]\nlet  f( x :Person )=x.age*-1- -x.age+(2 -1)',
+            'definition: Worker iff some jobs and #jobs > 3\ndefinition: worksFor(p, o) iff o in p.jobs+.employer[Company]\nlet f(x: Person) = x.age * -1 - -x.age + (2 - 1)\n'],
         ['sets and comprehensions', 'axioms',
             'invariant a:{ 1,2 }subsets{x in ages|x>1}\ninvariant :  no { }&{ y in{ 3 }|some(y) }',
             'invariant a: {1, 2} subsets { x in ages | x > 1 }\ninvariant: no {} & { y in {3} | some (y) }\n'],
         ['a word that is a name after a dot', 'axioms', 'invariant: x.in (y) and not(x in z)\ninvariant: some x.not+3', 'invariant: x.in(y) and not (x in z)\ninvariant: some x.not + 3\n'],
         ['the items of a context', 'axioms',
-            'context Person{\ntotal=a\n        + b\n  invariant :\n    total>0\n\n\n\n      unique name ,age }',
-            'context Person {\n    total = a\n            + b\n    invariant:\n      total > 0\n\n    unique name, age }\n'],
-        ['a line that continues a statement without being set off', 'axioms', 'Worker iff\nsome jobs\nand (\nx\n)', 'Worker iff\n    some jobs\n    and (\n    x\n)\n'],
+            'context Person{\ndefinition: total=a\n        + b\n  invariant :\n    total>0\n\n\n\n      unique name ,age }',
+            'context Person {\n    definition: total = a\n            + b\n    invariant:\n      total > 0\n\n    unique name, age }\n'],
+        ['a line that continues a statement without being set off', 'axioms', 'definition: Worker iff\nsome jobs\nand (\nx\n)', 'definition: Worker iff\n    some jobs\n    and (\n    x\n)\n'],
         ['the items of a state', 'state',
             '\n\nstate S of x{\nsubkind Van( instanceOf Model,Kind )specializes Car\n individual v instanceOf Van{ a= -3\nL in loans}\nno v.b\n  }\n\n',
             'state S of x {\n    subkind Van (instanceOf Model, Kind) specializes Car\n    individual v instanceOf Van { a = -3\n        L in loans }\n    no v.b\n}\n'],
@@ -45,8 +45,8 @@ describe('the layout of axioms and states', () => {
         ['an empty block', 'state', 'state S of x { }\n', 'state S of x {}\n'],
         ['tabs', 'axioms', 'context A {\n\tinvariant a:\n\t\t\tx\n}', 'context A {\n    invariant a:\n            x\n}\n'],
         ['comments', 'axioms',
-            '  // about it all\naxioms a of b   // the header\ncontext A {\n// before\n  x = 3 // aligned\n  yy = 4   // aligned\n  /* two\n     lines\n\n   */ z = 5 /* and */ + 1\n    // within\n    + 2\n// last\n}\n// after',
-            '// about it all\naxioms a of b   // the header\ncontext A {\n    // before\n    x = 3 // aligned\n    yy = 4   // aligned\n    /* two\n       lines\n\n     */ z = 5 /* and */ + 1\n      // within\n      + 2\n    // last\n}\n// after\n']
+            '  // about it all\naxioms a of b   // the header\ncontext A {\n// before\n  definition: x = 3 // aligned\n  definition: yy = 4   // aligned\n  /* two\n     lines\n\n   */ definition: z = 5 /* and */ + 1\n    // within\n    + 2\n// last\n}\n// after',
+            '// about it all\naxioms a of b   // the header\ncontext A {\n    // before\n    definition: x = 3 // aligned\n    definition: yy = 4   // aligned\n    /* two\n       lines\n\n     */ definition: z = 5 /* and */ + 1\n      // within\n      + 2\n    // last\n}\n// after\n']
     ])('sets out %s', (_, format, text, expected) => {
         expect(formatStandalone(format, text)).toBe(expected);
         expect(formatStandalone(format, expected)).toBe(expected);

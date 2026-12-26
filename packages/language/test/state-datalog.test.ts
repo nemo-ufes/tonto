@@ -63,7 +63,7 @@ test('whole numbers stay exact, and decimals are approximated with a notice', as
 test('an axiom without a translation is reported, with what depends on it', async () => {
     const { text, warnings } = await program({
         ontology: 'ontology shop\ndatatype Bill { due: date amount: number }\nkind Order { total: number bill: Bill }',
-        axioms: 'context Order {\n    bill = Bill { due = date "2026-01-31" amount = total }\n    invariant payable: bill.amount > 0\n}'
+        axioms: 'context Order {\n    definition: bill = Bill { due = date "2026-01-31" amount = total }\n    invariant payable: bill.amount > 0\n}'
     });
     expect(warnings.map(d => [d.code, d.line, d.message.split(', since')[0]])).toEqual([
         ['datalog-axiom-withheld', 2, 'The Datalog export leaves out bill'],

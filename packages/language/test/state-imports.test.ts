@@ -40,9 +40,9 @@ individual Ana instanceOf Person
 individual order instanceOf Person
 let grown = 18
 let senior(p: Person) iff p.age > 65
-Adult iff age >= grown
-Child iff age < grown
-knows(placed, customer) iff placed != customer and placed.age = customer.age
+definition: Adult iff age >= grown
+definition: Child iff age < grown
+definition: knows(placed, customer) iff placed != customer and placed.age = customer.age
 invariant golden: all Order: Gold | some Order.tier implies Order.tier = Gold
 invariant few: #{ total in Person.instances | senior(total) } < 3
 context Person {
@@ -70,8 +70,8 @@ relation people.Person (referrers) [*] -- refers -- [*] (senior) people.Person`,
     'shop/shop.axioms': `axioms sales of shop
 individual order instanceOf Order
 individual Ana instanceOf Order
-Customer iff some orders
-Adult iff total > 100
+definition: Customer iff some orders
+definition: Adult iff total > 100
 invariant grown: all c in Customer.instances | people.Adult(c)
 order.total = 1000
 Ana.total = 1`,
@@ -152,7 +152,7 @@ describe('the axioms of an imported ontology', () => {
     });
 
     test('are not another definition of the same thing', async () => {
-        const { found, messages } = await evaluate(state(), { 'shop/shop.axioms': 'axioms sales of shop\npeople.Adult iff age > 21' });
+        const { found, messages } = await evaluate(state(), { 'shop/shop.axioms': 'axioms sales of shop\ndefinition: people.Adult iff age > 21' });
         expect(found).toEqual(['shop/shop.axioms:2 error definition-not-owned']);
         expect(messages[0]).toContain('people');
     });
@@ -198,7 +198,7 @@ describe('imported axioms that cannot be read', () => {
         const other = await evaluate(state(...customer), { 'people/other.tonto': 'ontology others axioms missing' });
         expect(other.found).toEqual([]);
         const none = await evaluate(state('individual Bo instanceOf people.Person { age = 200 }'),
-            { 'people/people.tonto': people.replace(' axioms rules', ''), 'shop/shop.axioms': 'axioms sales of shop\nCustomer iff some orders' });
+            { 'people/people.tonto': people.replace(' axioms rules', ''), 'shop/shop.axioms': 'axioms sales of shop\ndefinition: Customer iff some orders' });
         expect([none.found, none.axioms]).toEqual([['shop/monday.state:2 error coverage-violated'], ['shop/shop.axioms', 'org/rules.axioms']]);
     });
 });
@@ -282,7 +282,7 @@ describe('an importing ontology', () => {
     });
 
     test('has a history held to the imported axioms at each position', async () => {
-        const root = folder({ ...files, 'shop/shop.axioms': 'axioms sales of shop\nCustomer iff some orders', 'org/org.tonto': files['org/org.tonto'].replace(' axioms rules', ''),
+        const root = folder({ ...files, 'shop/shop.axioms': 'axioms sales of shop\ndefinition: Customer iff some orders', 'org/org.tonto': files['org/org.tonto'].replace(' axioms rules', ''),
             'people/rules.axioms': peopleRules.split('\n').filter(l => !/^(Ana|order)\.|individual/.test(l)).join('\n') }), bo = (age: number) => ({ id: 'Bo', name: 'Bo', status: 'mutable', nature: 'endurant', classes: ['people::Person'], values: { age } });
         const at = (position: number, ...ages: number[]) => evaluateHistory({
             ontology: files['shop/shop.tonto'], ontologyPath: join(root, 'shop/shop.tonto'), axioms: [], position,

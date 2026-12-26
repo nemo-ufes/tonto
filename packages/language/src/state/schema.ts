@@ -204,7 +204,7 @@ export class Schema {
             this.lineage.set(name, new Set([name, ...[...collectAncestors(type)].map(c => vocabulary.key(c))]));
             for (const attr of type.attributes) {
                 if (attr.isDerived) this.notify('warning', vocabulary.location(attr), 'legacy-derived-flag',
-                    `"derived" does not say how ${name}.${attr.name} is determined. Give it an equation, as in "context ${name} { ${attr.name} = … }", or remove the flag.`, this.inOntology('Remove "derived"', [this.edits.withoutWord(attr, 'isDerived')]));
+                    `"derived" does not say how ${name}.${attr.name} is determined. Give it an equation, as in "context ${name} { definition: ${attr.name} = … }", or remove the flag.`, this.inOntology('Remove "derived"', [this.edits.withoutWord(attr, 'isDerived')]));
                 const slot = this.attribute(name, attr);
                 slot.constant = attr.isConst;
                 slot.addOnly = attr.isAddOnly;
@@ -244,7 +244,7 @@ export class Schema {
             const { at, owner, name } = def;
             // The context has already been refused.
             if (owner && !this.classes.has(owner)) return;
-            // `worksFor(Ana, Acme) iff …` binds variables of those names and
+            // `definition: worksFor(Ana, Acme) iff …` binds variables of those names and
             // defines every pair, however much it reads like a fact.
             for (const parameter of [def.parameter, def.second]) {
                 const participant = def.participants?.find(p => p.text === parameter);
@@ -751,8 +751,8 @@ export class Schema {
             { remedy: together(similar(at, name, () => this.slots.flatMap(s => s.owner === owner && s.name ? [s.name] : [])), other && relocated(at, other.owner)) });
     }
 
-    // `runners = legs.runner` in Relay says what `ranIn(p, r) iff p in
-    // r.legs.runner` does. As that predicate it obeys every rule about
+    // `definition: runners = legs.runner` in Relay says what `definition:
+    // ranIn(p, r) iff p in r.legs.runner` does. As that predicate it obeys every rule about
     // definitions of a relation, including those on endpoint dependencies.
     private endPredicate(def: Definition, slot: Slot): Definition {
         const { at, body } = def, value = `a value of ${slot.name}`;
@@ -955,7 +955,7 @@ export class Schema {
             [ownerOf(r) ? this.vocabulary.key(r as Relation & { name: string }) : r.name, `${left}.${r.name}`].includes(d.name) && (!d.owner || d.owner === left));
         if (def) fail(def.at, 'relation-definition-over-datatype',
             `${r.name} has the datatype ${this.nameOf(value!)} at one end, so a predicate could relate an entity to infinitely many values. ` +
-            `Name that end and give it an equation, as in "context ${value === target ? left : right} { ${(value === target ? r.targetMeta : r.sourceMeta)?.name ?? 'values'} = … }".`);
+            `Name that end and give it an equation, as in "context ${value === target ? left : right} { definition: ${(value === target ? r.targetMeta : r.sourceMeta)?.name ?? 'values'} = … }".`);
         const forward = new Slot(left, r.targetMeta?.name, right, this.kindOfType(right), r.targetCardinality, r);
         const backward = new Slot(right, r.sourceMeta?.name, left, this.kindOfType(left), r.sourceCardinality, r);
         forward.inverse = backward;

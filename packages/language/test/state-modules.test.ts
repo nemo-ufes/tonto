@@ -32,7 +32,7 @@ const state = `state S of company {
 
 test('import aliases distinguish declarations, including in filters, helpers and local equations on imported receivers', async () => {
     const axioms = [
-        { source: 'teams', text: 'context people.Person { teams = Team.instances }' },
+        { source: 'teams', text: 'context people.Person { definition: teams = Team.instances }' },
         { source: 'members', text: `let adult(p: people.Person) iff p.age >= 18
             context people.Person { invariant: adult(self) implies some teams }
             invariant: all p: people.Person | people.Person.knows(p, p)` }
@@ -45,9 +45,9 @@ test('import aliases distinguish declarations, including in filters, helpers and
     }
 });
 
-test.each(['people.Person iff true', 'context people.Person { age = 10 }', 'context people.Person { friends = self }',
-    'people.knows(p, q) iff p = q', 'people.Person.knows(p, q) iff p = q', 'knownBy(p, q) iff p = q',
-    'context people.Person { knownTo = self }'])('the importer cannot define %s', async axioms => {
+test.each(['definition: people.Person iff true', 'context people.Person { definition: age = 10 }', 'context people.Person { definition: friends = self }',
+    'definition: people.knows(p, q) iff p = q', 'definition: people.Person.knows(p, q) iff p = q', 'definition: knownBy(p, q) iff p = q',
+    'context people.Person { definition: knownTo = self }'])('the importer cannot define %s', async axioms => {
     const result = await evaluateState({ ...company, state, axioms });
     expect(result.diagnostics).toMatchObject([{ source: 'axioms', code: 'definition-not-owned' }]);
 });
@@ -70,7 +70,7 @@ test('state-local types can specialize bundled classifiers and instantiate class
         'styles.tonto': 'package styles in fleet\ntype Style { count: number }'
     });
     const state = 'state S of fleet { subkind RoadBike (instanceOf Style) specializes Bicycle individual R instanceOf RoadBike }';
-    const result = await evaluateState({ ...input, state, axioms: 'context styles.Style { count = #instances }',
+    const result = await evaluateState({ ...input, state, axioms: 'context styles.Style { definition: count = #instances }',
         queries: ['R.style', 'RoadBike.count', 'bikes.Bicycle.instances'] });
     expect(result.diagnostics).toEqual([]);
     expect(result.answers.map(a => a.result)).toEqual(['{RoadBike}', '1', '{R}']);
@@ -119,7 +119,7 @@ relator Employment {
 
 test('two spellings of one declaration in inline packages still have one definition', async () => {
     const ontology = 'ontology fleet package core kind Bicycle { count: number }';
-    const axioms = ['context core.Bicycle { count = 1 }', 'context Bicycle { count = 2 }'].map((text, i) => ({ source: String(i), text }));
+    const axioms = ['context core.Bicycle { definition: count = 1 }', 'context Bicycle { definition: count = 2 }'].map((text, i) => ({ source: String(i), text }));
     const result = await evaluateState({ ontology, state: 'state S of fleet {}', axioms });
     expect(result.diagnostics).toMatchObject([{ source: '1', code: 'definition-duplicate' }, { source: '0', code: 'definition-duplicate' }]);
 });

@@ -34,7 +34,7 @@ relator Loan {
     @mediation (loan) [0..1] -- involvesBike -- [1] (const bike) Bicycle
 }`;
 const axioms = `axioms rules of fleet
-Borrower iff some loans
+definition: Borrower iff some loans
 invariant small: #Loan.instances < 5
 context Person {
     conjecture oneBikeEach: #loans <= 1
@@ -141,7 +141,7 @@ describe('a conjecture in a document of axioms', () => {
     test('proves nothing that the axioms leave open', async () => {
         const phases = 'ontology people\nkind Person { age: number }\nphase Child specializes Person\nphase Adult specializes Person\ndisjoint complete genset ages { general Person specifics Child, Adult }';
         const found = async (more: string) => {
-            const { diagnostics, warnings = [] } = await checkAxioms({ ontology: phases, axioms: `Child iff age < 18\nAdult iff age > 18\n${more}` });
+            const { diagnostics, warnings = [] } = await checkAxioms({ ontology: phases, axioms: `definition: Child iff age < 18\ndefinition: Adult iff age > 18\n${more}` });
             return codes([...diagnostics, ...warnings]);
         };
         const each = await Promise.all(['', 'context Person { invariant never: age != 18 }', 'context Person { conjecture never: age != 18 }'].map(found));
@@ -157,7 +157,7 @@ describe('a conjecture in a document of axioms', () => {
         const structure = 'ontology mathematics\nkind Theorem { conjecture: string }\nrelation Theorem [*] -- [*] (lemmas) Theorem';
         expect((await evaluateState({ ontology: structure, axioms: 'context Theorem { conjecture conjecture: conjecture != "" }',
             state: 'state S of mathematics { individual conjecture instanceOf Theorem { conjecture = "a" } expect: conjecture.conjecture = "a" }' })).diagnostics).toEqual([]);
-        expect(await found('context Theorem { conjecture = "a" }', structure)).toEqual([expect.stringContaining('"conjecture" begins a conjecture here')]);
+        expect(await found('context Theorem { definition: conjecture = "a" }', structure)).toEqual([]);
     });
 
     test('is written in no other document', async () => {
@@ -269,7 +269,7 @@ describe('an export to a language of logic', () => {
         expect(goal.exec(text)![1]).toBe('(oneBikeEach & conjecture_2 & noBikeTwice)');
         expect(goal.exec(await exported('tptp', { queries: ['some Loan.instances'] }))![1]).toBe('? [Instances: thing]: loan(Instances)');
         expect(goal.exec(await exported('tptp', { state: state(two) }))![1]).not.toContain('oneBikeEach');
-        expect(await exported('tptp', { axioms: 'Borrower iff some loans' })).not.toMatch(goal);
+        expect(await exported('tptp', { axioms: 'definition: Borrower iff some loans' })).not.toMatch(goal);
     });
 
     test.runIf(isInstalled('vampire'))('lets a prover show which of them follow', async () => {

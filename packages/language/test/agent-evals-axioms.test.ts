@@ -47,11 +47,11 @@ const define: Files = {
     ...listed('define', 'toolhire.tonto', 'rules'),
     'rules.axioms': `axioms rules of toolhire
 
-CurrentCustomer iff some h in hires | h.isReturned = false
-RegularCustomer iff #hires >= 3
+definition: CurrentCustomer iff some h in hires | h.isReturned = false
+definition: RegularCustomer iff #hires >= 3
 
 context Hire {
-    total = days * tool.dailyRate - (discount else 0)
+    definition: total = days * tool.dailyRate - (discount else 0)
 }
 `
 };
@@ -141,18 +141,18 @@ const answers: Record<string, { right: Files; others?: Files[]; mistakes: Mistak
     define: {
         right: define,
         others: [{ ...define, 'rules.axioms': `axioms rules of toolhire
-CurrentCustomer iff false in hires.isReturned
-RegularCustomer iff #hires > 2
-context Hire { total = (0 - (discount else 0)) + days * tool.dailyRate }
+definition: CurrentCustomer iff false in hires.isReturned
+definition: RegularCustomer iff #hires > 2
+context Hire { definition: total = (0 - (discount else 0)) + days * tool.dailyRate }
 ` }],
         mistakes: [
             ['the axioms are not listed', { 'rules.axioms': define['rules.axioms'] }, ['list the axioms', 'current customers', 'regular customers', 'with a discount', 'without one']],
-            ['conditions that are only necessary', { ...define, 'rules.axioms': define['rules.axioms'].replace(/(\w+) iff (.*)/g, 'context $1 { invariant: $2 }') }, ['current customers', 'regular customers']],
+            ['conditions that are only necessary', { ...define, 'rules.axioms': define['rules.axioms'].replace(/definition: (\w+) iff (.*)/g, 'context $1 { invariant: $2 }') }, ['current customers', 'regular customers']],
             ['any hire', but(define, 'rules.axioms', 'some h in hires | h.isReturned = false', 'some hires'), ['current customers']],
             ['no hire that was returned', but(define, 'rules.axioms', 'some h in hires | h.isReturned = false', 'all h in hires | h.isReturned = false'), ['current customers']],
             ['more than three', but(define, 'rules.axioms', '>= 3', '> 3'), ['regular customers']],
             ['no value without a discount', but(define, 'rules.axioms', '(discount else 0)', 'discount'), ['current customers', 'regular customers', 'with a discount', 'without one']],
-            ['an invariant for a definition', but(define, 'rules.axioms', '    total = ', '    invariant: total = '), ['current customers', 'regular customers', 'with a discount', 'without one']],
+            ['an invariant for a definition', but(define, 'rules.axioms', '    definition: total = ', '    invariant: total = '), ['current customers', 'regular customers', 'with a discount', 'without one']],
             ['no discount', but(define, 'rules.axioms', ' - (discount else 0)', ''), ['with a discount']],
             ['a changed declaration', but(define, 'toolhire.tonto', 'discount: number [0..1]', 'discount: number'), ['keep what was not to change', 'without one']]
         ]

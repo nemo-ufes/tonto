@@ -38,7 +38,7 @@ describe('standalone checking without a state', () => {
     });
 
     test('checks equations, cycles, and both sites of a duplicate across documents', async () => {
-        const body = 'context Person { name = "A" }';
+        const body = 'context Person { definition: name = "A" }';
         const result = await checkAxioms({ ontology, axioms: ['first', 'second'].map(source => ({ source, text: body })) });
         expect(result.diagnostics.map(d => d.source).sort()).toEqual(['first', 'second']);
         for (const [expr, code] of [['name', 'definition-cycle'], ['1', 'expression-type-mismatch']]) {
@@ -51,7 +51,7 @@ describe('standalone checking without a state', () => {
 describe('standalone language server requests', () => {
     test('headers use the grammar tokens, including comments and contextual keywords', async () => {
         expect(standaloneOntology('// axioms x of hidden\n axioms a /* test */ of hiring')).toBe('hiring');
-        expect(standaloneOntology('axioms(x, y) iff x = y')).toBeUndefined();
+        expect(standaloneOntology('definition: axioms(x, y) iff x = y')).toBeUndefined();
         const ws = await workspace();
         const check = (text: string, ontology?: string) => validateStandalone(ws, { document: { source, text }, ontology });
         expect((await check('invariant: true')).diagnostics[0].code).toBe('axioms-without-ontology');

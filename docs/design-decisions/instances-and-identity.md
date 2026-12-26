@@ -191,7 +191,7 @@ RoadBike no `terrain` property on the classifier itself. A separate
 `BikeStyle(RoadBike)` supplies the missing classification.
 
 **Consequence.** Do not let loading order, a member spelling or a later
-query result select a classification. If `Adult iff age >= 18` and Ana is 40,
+query result select a classification. If `definition: Adult iff age >= 18` is given and Ana is 40,
 a state still says `Adult(Ana)` before it gives her a member that only adults
 have. The error names the types that have the member. Collapse repeated paths to the
 same declaration. Report unrelated members of the same name as

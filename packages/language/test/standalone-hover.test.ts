@@ -88,10 +88,10 @@ let late = { l in Loan.instances | some l.dueOn and l.dueOn < l.startedOn }
 let titled(p: Person, g: Genre) = { b in p.loans.books | some b.genre and b.genre = g }.title
 let isLong(l: Loan) iff #l.books > 3
 
-Borrower iff some loans
+definition: Borrower iff some loans
 
 context Person {
-    limit = 10 - #loans
+    definition: limit = 10 - #loans
     /// Nobody borrows too much.
     invariant few: all l in loans, b in l.books | some b.isbn implies #loans <= limit
     invariant: loans[isLong] subsets late or no loans.books[Atlas].maps
@@ -203,7 +203,7 @@ describe('hover in axioms and states', () => {
     });
 
     test('the participants of a relation have the types of its ends', async () => {
-        const axioms = 'worksAt(p, b) iff p.limit > 3 and some b.parent', hover = await editor({ 'library.tonto': library, 'rules.axioms': axioms }, listed);
+        const axioms = 'definition: worksAt(p, b) iff p.limit > 3 and some b.parent', hover = await editor({ 'library.tonto': library, 'rules.axioms': axioms }, listed);
         expect(signature(await hover('rules.axioms', 'some §b'))).toBe('b: Branch');
         expect(await hover('rules.axioms', '(§p')).toContain('Bound by `worksAt(p, b)`.');
     });
@@ -212,7 +212,7 @@ describe('hover in axioms and states', () => {
         const hover = await editor(files, listed);
         expect(await hover('rules.axioms', '§self not in')).toContain('self: Branch\n```\n\nStands for each instance of `Branch`.');
         expect(await hover('rules.axioms', 'some §self.loans')).toContain('Stands for each instance of `Person`. A test narrows its type here.');
-        const defined = await editor({ 'library.tonto': library, 'rules.axioms': 'Borrower iff some self.loans' }, listed);
+        const defined = await editor({ 'library.tonto': library, 'rules.axioms': 'definition: Borrower iff some self.loans' }, listed);
         expect(await defined('rules.axioms', '§self')).toContain('Whatever could be an instance of `Borrower`.');
     });
 
@@ -237,9 +237,9 @@ describe('hover in axioms and states', () => {
 
     test('a definition and a constraint are shown with what they are about, but not at themselves', async () => {
         const hover = await editor(files, listed);
-        expect(await hover('Today.state', '§Borrower.inst')).toContain('*defined in* [rules.axioms:7](/rules.axioms#L7)\n```tonto-axioms\nBorrower iff some loans\n```');
+        expect(await hover('Today.state', '§Borrower.inst')).toContain('*defined in* [rules.axioms:7](/rules.axioms#L7)\n```tonto-axioms\ndefinition: Borrower iff some loans\n```');
         expect(await hover('rules.axioms', '§Borrower iff')).not.toContain('defined in');
-        expect(await hover('rules.axioms', '<= §limit')).toContain('```tonto-axioms\nlimit = 10 - #loans\n```');
+        expect(await hover('rules.axioms', '<= §limit')).toContain('```tonto-axioms\ndefinition: limit = 10 - #loans\n```');
         expect(await hover('rules.axioms', 'b.§isbn')).toContain('*constrained in* [rules.axioms:19](/rules.axioms#L19)\n```tonto-axioms\nunique isbn\n```');
         expect(await hover('rules.axioms', '§limit = ')).not.toContain('defined in');
     });

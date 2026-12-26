@@ -29,7 +29,7 @@ const ranked = (rank: number, found: StandaloneSymbol[]) => found.map(s => ({ ..
 const fitting: Record<Role, SymbolKind[]> = {
     ontology: [], nature: [], violation: [], member: [], constrained: [], attribute: [],
     class: ['class'], filter: ['class'], range: ['class', 'enumeration'], parameter: ['class', 'enumeration', 'datatype'],
-    statement: ['class', 'relation', 'individual'], own: ['individual'], slot: ['individual'], value: ['individual', 'literal', 'datatype'],
+    statement: ['class', 'relation', 'individual'], defined: ['class', 'relation'], own: ['individual'], slot: ['individual'], value: ['individual', 'literal', 'datatype'],
     expression: ['class', 'relation', 'individual', 'literal', 'datatype', 'enumeration']
 };
 
@@ -430,7 +430,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
 }
 
 const everyWord = {
-    axioms: ['axioms', 'of', 'context', 'invariant', 'conjecture', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
+    axioms: ['axioms', 'of', 'context', 'definition', 'invariant', 'conjecture', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
         'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets'],
     state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES]
 };

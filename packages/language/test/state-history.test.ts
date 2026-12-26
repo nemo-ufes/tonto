@@ -101,7 +101,7 @@ describe('a four-leg relay', () => {
     });
 
     test('a completed event cannot change a constant attribute', async () => {
-        const model = ontology.replace('    runnerCount = #runners\n', '');
+        const model = ontology.replace('    definition: runnerCount = #runners\n', '');
         const states = history.states.map((frame, i) => i < 6 ? frame : {
             ...frame, individuals: { ...frame.individuals, r: { ...frame.individuals.r, values: { runnerCount: i - 2 } } }
         });

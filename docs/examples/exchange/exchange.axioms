@@ -1,12 +1,12 @@
 axioms partners of exchange
 
-AgreementPartner iff some (positionsHeld + positionsOwedTo)
+definition: AgreementPartner iff some (positionsHeld + positionsOwedTo)
 
-mediatesInPair(pair, partner) iff
+definition: mediatesInPair(pair, partner) iff
     partner in (pair.commitment.bearer + pair.commitment.counterparty
               + pair.claim.bearer + pair.claim.counterparty)
 
-mediatesInAgreement(agreement, partner) iff
+definition: mediatesInAgreement(agreement, partner) iff
     partner in agreement.pairs.pairPartners
 
 context EconomicPositionPair {

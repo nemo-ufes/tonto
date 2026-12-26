@@ -22,12 +22,12 @@ const said = async (request: Partial<StateRequest>) => (await run(request)).diag
 describe('an ontology holds declarations only (relational-extension §1.4)', () => {
     test.each([
         ['role Worker specializes Person iff some jobs', 'Write a definition in an .axioms document'],
-        ['Employee iff some jobs', 'Write a definition in an .axioms document'],
+        ['definition: Employee iff some jobs', 'Write a definition in an .axioms document'],
         ['kind City { size: number = 3 }', 'Write equations and conditions in an .axioms document'],
-        ['mediates(a, b) iff a != b', 'Write a definition in an .axioms document'],
+        ['definition: mediates(a, b) iff a != b', 'Write a definition in an .axioms document'],
         ['kind City { invariant few: some self }', 'Write an invariant in an .axioms document'],
         ['invariant some: some Person', 'Write an invariant in an .axioms document'],
-        ['context Person { age = 3 }', 'Write a context in an .axioms document'],
+        ['context Person { definition: age = 3 }', 'Write a context in an .axioms document'],
         ['individual Ana instanceOf Person', 'Declare an individual in an .axioms or a .state document']
     ])('%s', async (text, hint) => {
         const found = await new TontoSession().validateText(ontology + text);
@@ -45,8 +45,8 @@ describe('an ontology holds declarations only (relational-extension §1.4)', () 
 
 describe('axioms add no declaration (relational-extension §2.5)', () => {
     test.each([
-        ['role Worker specializes Person', 'An axiom adds no role. Write this role in the ontology, and its condition here, as in "Worker iff …".'],
-        ['kind City { size: number }', 'An axiom adds no kind. Write this kind in the ontology, and its condition here, as in "City iff …".'],
+        ['role Worker specializes Person', 'An axiom adds no role. Write this role in the ontology, and its condition here, as in "definition: Worker iff …".'],
+        ['kind City { size: number }', 'An axiom adds no kind. Write this kind in the ontology, and its condition here, as in "definition: City iff …".'],
         ['relation Person -- knows -- Person', 'An axiom adds no relation. Write this relation in the ontology.'],
         ['@material relation Person -- knows -- Person', 'An axiom adds no relation. Write this relation in the ontology.'],
         ['enum Shade { light, dark }', 'An axiom adds no enumeration. Write this enumeration in the ontology.'],
@@ -61,7 +61,7 @@ describe('axioms add no declaration (relational-extension §2.5)', () => {
         const words = ['axioms', 'individual', 'context', 'invariant', 'unique'];
         const names = 'ontology names\nkind Person { age: number }\nrelation Person [*] -- knows -- [*] (known) Person\n' +
             words.map(name => `phase ${name} specializes Person`).join('\n');
-        const axioms = words.map(name => `${name} iff age > 3`).join('\n');
+        const axioms = words.map(name => `definition: ${name} iff age > 3`).join('\n');
         const { diagnostics } = await evaluateState({ ontology: names, axioms, state: 'state S of names {}' });
         expect(diagnostics).toEqual([]);
     });
@@ -69,7 +69,7 @@ describe('axioms add no declaration (relational-extension §2.5)', () => {
 
 describe('permanent individuals and facts (relational-extension §2.5)', () => {
     test('hold in every state, for every document of axioms', async () => {
-        const axioms = [{ source: 'rules.axioms', text: 'Employee iff Acme in jobs.employer\ninvariant seat: Acme.site = "Oslo"' }, { source: 'names.axioms', text: acme }];
+        const axioms = [{ source: 'rules.axioms', text: 'definition: Employee iff Acme in jobs.employer\ninvariant seat: Acme.site = "Oslo"' }, { source: 'names.axioms', text: acme }];
         const queries = ['Employee.instances', 'Acme.site', 'Company.instances'];
         for (const documents of [axioms, axioms.toReversed()]) {
             const { diagnostics, answers } = await run({ axioms: documents, queries });
@@ -100,7 +100,7 @@ describe('permanent individuals and facts (relational-extension §2.5)', () => {
     });
 
     test('a state defines nothing', async () => {
-        for (const text of ['Employee iff some jobs', 'invariant: some Person.instances', 'context Person { age = 3 }']) {
+        for (const text of ['definition: Employee iff some jobs', 'invariant: some Person.instances', 'context Person { definition: age = 3 }']) {
             expect(await said({ axioms: acme, state: state.replace(/\}$/, text + '\n}') }), text).toMatchObject([['syntax-error', 'state', 4]]);
         }
     });

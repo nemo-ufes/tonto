@@ -3,8 +3,7 @@ import * as ast from '../generated-axioms/ast.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { meaningOf } from './idioms.js';
-import { chainApart, change, defaultApart, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
-import { conditions } from './recovery.js';
+import { chainApart, change, defaultApart, inContext, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
 import { attached, attempt, emptyInput, fail, quoted, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
     type Location, type Name, type Observer, type Parameter, type Violation } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
@@ -13,9 +12,6 @@ const examples = { date: 'a date such as "2026-02-28"', time: 'a time such as "1
     datetime: 'a date and time such as "2026-02-28T14:30:00Z"' };
 
 const { findNodeForKeyword, findNodeForProperty, findNodesForProperty } = GrammarUtils;
-
-/** A relation with one of these names is defined under its source. A reader would otherwise take the head for something else. */
-const beginAxioms = [...conditions, 'context', 'let', 'individual'];
 
 /** One segment of a dotted name, or the segments that name a declaration of a package or an import. */
 interface Segment { text: string; qualifier: CstNode[]; node: CstNode }
@@ -27,7 +23,7 @@ const isOperand = (node: ast.Expression) => ast.isGrouping(node) || ast.isNaviga
     ast.isTextValue(node) || ast.isStructuredValue(node) || ast.isStringLiteral(node) || ast.isNumberLiteral(node) || ast.isBooleanLiteral(node) || ast.isTemporalLiteral(node);
 
 /** For an equation at the top level that names no type. */
-export const needsContext = (member: string) => `This equation needs the context of a type. Write "context … { ${member} = … }".`;
+export const needsContext = (member: string) => `This equation needs the context of a type. Write "context … { definition: ${member} = … }".`;
 
 /**
  * Turns the parsed document into what the evaluator reads. The grammar admits
@@ -268,6 +264,17 @@ export class Converter {
         this.input.definitions.push({ ...definition, helpers: this.helpers });
     }
 
+    /**
+     * Without its first word a definition looks like a fact or a formula. It
+     * is one all the same, so that nothing else has to go without it.
+     */
+    private marked({ $cstNode }: AstNode, head: CstNode, sign: string): void {
+        const { offset, end } = head, at = this.at(head);
+        if ($cstNode!.offset === offset) attempt(this.observer, () => fail(at, 'bare-definition',
+            `Begin a definition with "definition:", as in "definition: ${$cstNode!.root.fullText.slice(offset, end)} ${sign} …".`,
+            { remedy: onPage(at, page => [repair('Insert "definition:"', [page.edit(offset, offset, 'definition: ')], true)]) }));
+    }
+
     /** A formula without a name is quoted in a message, on one line and without comments. */
     private written(formula: ast.Expression): string {
         const tokens = CstUtils.flattenCst(formula.$cstNode!).filter(t => !t.hidden).toArray();
@@ -311,30 +318,36 @@ export class Converter {
         else if (ast.isConstraint(item)) this.constraint(item, owner);
         else if (ast.isAuxiliary(item)) this.helpers.block!.auxiliaries.push(this.auxiliary(item));
         else {
-            const at = this.at(item.$cstNode);
-            if (conditions.includes(item.member)) {
-                fail(at, 'syntax-error', `"${item.member}" begins ${item.member === 'invariant' ? 'an invariant' : 'a conjecture'} here. Define the association by a predicate, as in "${owner}.r(x, y) iff …".`);
-            }
+            const member = findNodeForProperty(item.$cstNode, 'member')!, at = this.at(member);
+            this.marked(item, member, '=');
             this.define({ at, kind: 'attribute', owner, name: item.member, body: this.expression(item.value) });
         }
     }
 
-    private relation(node: ast.RelationDefinition): void {
-        const { head, condition } = node, { text: name, ...at } = this.dotted(head.predicate);
-        if (beginAxioms.includes(name)) {
-            fail(at, 'syntax-error', `"${name}" begins an axiom here. Qualify the relation by its source, as in "Person.${name}(x, y) iff …".`);
+    private definition(node: ast.Definition): void {
+        const { head, operator, body } = node, { text: name, ...at } = this.dotted(head.predicate), [argument] = head.arguments;
+        if (operator === '=') {
+            if (argument) fail(at, 'syntax-error', `This equation needs the context of the class that declares it. Write "context … { definition: ${name} = … }"${instead(this.participant(argument))}.`);
+            const owner = head.predicate.segments.slice(0, -1).join('.'), member = head.predicate.segments.at(-1)!;
+            fail(at, 'syntax-error', owner ? `Define an attribute or an end in the context of its type, as in "context ${owner} { definition: ${member} = … }".` : needsContext(member), { remedy: owner ? inContext(at, node) : undefined });
         }
-        const participants = head.arguments.map(a => this.participant(a));
+        this.marked(node, head.$cstNode!, operator);
+        if (argument) this.relation(node, name, at);
+        else this.define({ at, kind: 'type', name, body: this.condition(body) });
+    }
+
+    private relation(node: ast.Definition, name: string, at: Location): void {
+        const { head, body } = node, participants = head.arguments.map(a => this.participant(a));
         const [left, right] = participants;
-        if (!right) fail(at, 'syntax-error', `A type definition has no parameter. Write "${name} iff …"${instead(left)}.`, { remedy: withoutParameter(at, node, left.text) });
+        if (!right) fail(at, 'syntax-error', `A type definition has no parameter. Write "definition: ${name} iff …"${instead(left)}.`, { remedy: withoutParameter(at, node, left.text) });
         if (left.text === right.text) fail(at, 'relation-participant-repeated', 'Use distinct names for the two participants.');
-        this.define({ at, kind: 'relation', name, parameter: left.text, second: right.text, participants, body: this.condition(condition) });
+        this.define({ at, kind: 'relation', name, parameter: left.text, second: right.text, participants, body: this.condition(body) });
     }
 
     /** A definition covers every instance, so its head takes variables. */
     private participant(node: ast.GroundValue): Name {
         return ast.isDottedName(node) ? this.dotted(node) : fail(this.at(node.$cstNode), 'syntax-error',
-            'A definition covers every instance, so give its participants names, as in "worksFor(x, y) iff …".');
+            'A definition covers every instance, so give its participants names, as in "definition: worksFor(x, y) iff …".');
     }
 
     /** A value of a fact, and where it is written. */
@@ -407,15 +420,8 @@ export class Converter {
     }
 
     private statement(statement: ast.Statement): void {
-        if (ast.isTypeDefinition(statement)) {
-            const { text: name, ...at } = this.dotted(statement.target);
-            this.define({ at, kind: 'type', name, body: this.condition(statement.condition) });
-        } else if (ast.isRelationDefinition(statement)) this.relation(statement);
-        else if (ast.isParameterizedEquation(statement)) {
-            const { predicate, arguments: [argument] } = statement.head, name = this.dotted(predicate);
-            fail(name, 'syntax-error', 'An attribute equation needs the context of the class that declares it. ' +
-                `Write "context … { ${name.text} = … }"${instead(this.participant(argument))}.`);
-        } else if (ast.isInvariant(statement) || ast.isConjecture(statement)) this.proposition(statement);
+        if (ast.isDefinition(statement)) this.definition(statement);
+        else if (ast.isInvariant(statement) || ast.isConjecture(statement)) this.proposition(statement);
         else if (ast.isContext(statement)) this.context(statement);
         else if (ast.isAuxiliary(statement)) this.helpers.document.push(this.auxiliary(statement));
         else if (ast.isConstraint(statement)) {

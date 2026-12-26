@@ -28,7 +28,7 @@ export function documents(text: string): { ontology: string; axioms: string } {
     const axiom = (i: number) => {
         // The name of what is being declared, and not the start of an axiom.
         if (i && (Object.hasOwn(STEREOTYPES, word(i - 1)) || ['relation', '--', '@', '.', ','].includes(word(i - 1))) && word(i + 1) !== 'iff') return false;
-        if (['invariant', 'context', 'let', 'individual', 'no'].includes(word(i)) && (name(i + 1) || word(i + 1) === ':')) return true;
+        if (['definition', 'invariant', 'context', 'let', 'individual', 'no'].includes(word(i)) && (name(i + 1) || word(i + 1) === ':')) return true;
         let end = i + 1;
         while (word(end) === '.') end += 2;
         return name(i) && (['iff', '='].includes(word(end)) || word(end) === 'in' && name(end + 1) || word(end) === '(' && word(end + 1) !== 'instanceOf');

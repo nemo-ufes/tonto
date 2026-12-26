@@ -43,8 +43,8 @@ describe('closure over ends (relational-extension §4.2)', () => {
     });
 
     test('a bare step is read from self, and ends the axiom', async () => {
-        const axioms = `role Boss specializes Provider\nBoss iff some supervised+
-Trainee iff no supervised
+        const axioms = `role Boss specializes Provider\ndefinition: Boss iff some supervised+
+definition: Trainee iff no supervised
 invariant every: all p: Provider | not (p in p.supervisor+)
 context Provider {
     invariant notOwn: not self in supervisor+
@@ -61,12 +61,12 @@ context Provider {
 
     test('a computed end', async () => {
         const model = ontology + 'relation Provider [*] -- outranks -- [*] (juniors) Provider';
-        const axioms = 'context Provider { juniors = supervised }';
+        const axioms = 'context Provider { definition: juniors = supervised }';
         const { answers } = await run({ ontology: model, axioms, queries: ['Ana.juniors+ = Ana.supervised+', '#Ana.juniors+'] });
         expect(answers.map(a => a.result)).toEqual(['true', '3']);
-        expect(await code({ ontology: model, axioms: 'context Provider { juniors = juniors+ }' })).toBe('definition-cycle');
+        expect(await code({ ontology: model, axioms: 'context Provider { definition: juniors = juniors+ }' })).toBe('definition-cycle');
         // The closure of the ordinary end defines another relation.
-        const all = await run({ ontology: model, axioms: 'context Provider { juniors = supervised+ }', queries: ['#Ana.juniors'] });
+        const all = await run({ ontology: model, axioms: 'context Provider { definition: juniors = supervised+ }', queries: ['#Ana.juniors'] });
         expect(all.answers[0].result).toBe('3');
     });
 
@@ -200,7 +200,7 @@ subkind Emergency specializes Case
 
     test('beside a member of the same name', async () => {
         const model = cases.replace('kind Case\n', 'kind Case { acyclic: boolean [0..1] unique: number [0..1] }\n') +
-            '\ncontext Provider { unique licenseNumber acyclic supervisor }\ncontext Case { unique = 3 unique acyclic }';
+            '\ncontext Provider { unique licenseNumber acyclic supervisor }\ncontext Case { definition: unique = 3 unique acyclic }';
         const people = (a: number, b: number) => `state S of clinic { individual Ana instanceOf Provider { licenseNumber = ${a} } individual Bo instanceOf Provider { licenseNumber = ${b} } }`;
         expect((await evaluateState({ ontology: model, state: people(1, 2) })).diagnostics).toEqual([]);
         expect((await evaluateState({ ontology: model, state: people(1, 1) })).diagnostics).toMatchObject([{ source: 'axioms', code: 'invariant-violated' }]);

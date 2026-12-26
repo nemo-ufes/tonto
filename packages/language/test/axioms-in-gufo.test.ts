@@ -53,7 +53,7 @@ relation Person [*] -- worksFor -- [*] (employers) Organization`;
 
 describe('a definition goes into the ontology if the facts gathered over time show it', () => {
     test('existence along one path, or along one of several', async () => {
-        const { core, diagnostics } = await exported(employment, 'Worker iff some employments or some contracts');
+        const { core, diagnostics } = await exported(employment, 'definition: Worker iff some employments or some contracts');
         expect(core).toContain('owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( work:Person [ a owl:Class ; owl:unionOf ('
             + ' [ a owl:Restriction ; owl:onProperty [ owl:inverseOf work:Employment.mediatesPerson ] ; owl:someValuesFrom work:Employment ]'
             + ' [ a owl:Restriction ; owl:onProperty [ owl:inverseOf work:Contract.mediatesPerson ] ; owl:someValuesFrom work:Contract ] ) ] ) ] .');
@@ -75,20 +75,20 @@ describe('a definition goes into the ontology if the facts gathered over time sh
         ['no contracts', false],
         ['#employments > 1', false]
     ])('Worker iff %s', async (condition, expected) => {
-        expect(await isEquivalent(`Worker iff ${condition}`)).toBe(expected);
+        expect(await isEquivalent(`definition: Worker iff ${condition}`)).toBe(expected);
     });
 
     test('a relation that is one path implies its pairs, and one that says more does not', async () => {
-        const path = await exported(employment, 'worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o');
+        const path = await exported(employment, 'definition: worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o');
         expect(path.core).toContain('owl:propertyChainAxiom ( [ owl:inverseOf work:Employment.mediatesPerson ] work:Employment.mediatesOrganization )');
-        const filtered = await exported(employment, 'worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o and e.fullTime');
+        const filtered = await exported(employment, 'definition: worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o and e.fullTime');
         expect(filtered.core).not.toContain('propertyChainAxiom');
         expect(filtered.diagnostics.find(d => d.code === 'gufo-axiom-only-in-shapes')!.message)
             .toBe('The ontology does not state the definition of Person.employers, since OWL has no axiom that says so and is true of facts gathered over time. The shapes of the snapshot layer check a state for that.');
     });
 
     test('another relation as the definition is a subproperty', async () => {
-        const result = await exported(`${employment}\nrelation Organization [*] -- pays -- [*] Person`, 'pays(o, p) iff worksFor(p, o)');
+        const result = await exported(`${employment}\nrelation Organization [*] -- pays -- [*] Person`, 'definition: pays(o, p) iff worksFor(p, o)');
         expect(about(result, 'work:Person.worksFor')).toContain('rdfs:subPropertyOf [ owl:inverseOf work:Organization.pays ]');
     });
 
@@ -100,7 +100,7 @@ relation Car [*] -- fittedWith -- [*] (const fitted) Engine
 @componenthood relation Car [*] <>-- hasEngine -- [*] (const engines) Engine
 @componenthood relation Engine [*] <>-- hasCylinder -- [*] (const cylinders) Cylinder
 @componenthood relation Car [*] <>-- hasCylinders -- [*] (const allCylinders) Cylinder`;
-        const result = await exported(cars, 'hasEngine(c, e) iff e in c.fitted\ncontext Car { allCylinders = engines.cylinders }');
+        const result = await exported(cars, 'definition: hasEngine(c, e) iff e in c.fitted\ncontext Car { definition: allCylinders = engines.cylinders }');
         expect(about(result, 'work:Car.fittedWith')).toContain('rdfs:subPropertyOf work:Car.hasEngine');
         expect(about(result, 'work:Car.hasEngine')).toContain('rdfs:subPropertyOf [ owl:inverseOf gufo:isComponentOf ]');
         expect(result.core).not.toContain('propertyChainAxiom');
@@ -114,7 +114,7 @@ relation Car [*] -- fittedWith -- [*] (const fitted) Engine
         expect(ground.core).toContain('propertyChainAxiom');
         expect(about(ground, 'work:Graduate')).toContain('owl:equivalentClass');
         const defined = await exported(model,
-            'worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o and e.fullTime\nGraduate iff some g in graduations | g.withHonors');
+            'definition: worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o and e.fullTime\ndefinition: Graduate iff some g in graduations | g.withHonors');
         expect(defined.core).not.toContain('propertyChainAxiom');
         // Graduating stays necessary.
         expect(about(defined, 'work:Graduate')).toContain('rdfs:subClassOf work:Person, [ a owl:Restriction ; owl:onProperty work:Person.graduatedIn');
@@ -163,7 +163,7 @@ test('a time without a zone is no time stamp, which gUFO asks for', async () => 
 });
 
 test('axioms with errors, or a listed file that is missing, stop the export', async () => {
-    const root = workspace({ 'work.tonto': 'ontology work\nkind Person', 'work.axioms': 'axioms rules of work\nAdult iff true' }, { work: ['work.axioms'] });
+    const root = workspace({ 'work.tonto': 'ontology work\nkind Person', 'work.axioms': 'axioms rules of work\ndefinition: Adult iff true' }, { work: ['work.axioms'] });
     const broken = await new TontoSession({ workspace: [root] }).gufoFiles([join(root, 'work.tonto')]);
     expect(broken.files).toEqual([]);
     expect(broken.diagnostics.map(d => [d.code, d.line])).toEqual([['gufo-model-has-errors', 2], ['definition-target-unresolved', 2]]);
@@ -177,7 +177,7 @@ test('axioms with errors, or a listed file that is missing, stop the export', as
 test('an importing ontology leaves the axioms of what it imports to that one', async () => {
     const root = workspace({
         'people.tonto': 'ontology people\nkind Person { age: number }\nphase Adult specializes Person',
-        'people.axioms': 'axioms ages of people\nAdult iff age >= 18\nindividual Eve instanceOf Person',
+        'people.axioms': 'axioms ages of people\ndefinition: Adult iff age >= 18\nindividual Eve instanceOf Person',
         'shop.tonto': 'ontology shop\nimport people from <people.tonto>\nkind Sale { [*] -- [1] (buyer) people.Person }',
         'shop.axioms': 'axioms sales of shop\ncontext Sale { invariant ofAge: people.Adult(buyer) }'
     }, { people: ['people.axioms'], shop: ['shop.axioms'] });
@@ -191,7 +191,7 @@ test('an importing ontology leaves the axioms of what it imports to that one', a
 });
 
 test('the plain OWL export says the same without gUFO', async () => {
-    const root = workspace({ 'work.tonto': `ontology work\n${employment}`, 'work.axioms': 'axioms rules of work\nWorker iff some employments\nindividual Ana instanceOf Person' }, { work: ['work.axioms'] });
+    const root = workspace({ 'work.tonto': `ontology work\n${employment}`, 'work.axioms': 'axioms rules of work\ndefinition: Worker iff some employments\nindividual Ana instanceOf Person' }, { work: ['work.axioms'] });
     const { files, diagnostics } = await new TontoSession({ workspace: [root] }).owlFiles([join(root, 'work.tonto')], { snapshot: true });
     expect(diagnostics.filter(d => d.severity === 'error')).toEqual([]);
     expect(flat(files[0].content)).toContain('owl:equivalentClass');

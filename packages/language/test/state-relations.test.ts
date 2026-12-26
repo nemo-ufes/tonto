@@ -21,7 +21,7 @@ test.each(['employs(Co, Ana)', 'worksFor(Ana, Co)', 'Ana.employers = Co', 'Co.em
     expect(result.answers.map(a => a.result)).toEqual(expected);
 });
 
-test.each(['employs(c, p) iff p in c.staff', 'worksFor(p, c) iff p in c.staff', 'context Company { employees = staff }'])(
+test.each(['definition: employs(c, p) iff p in c.staff', 'definition: worksFor(p, c) iff p in c.staff', 'context Company { definition: employees = staff }'])(
     'an inverse declaration shares the definition: %s', async axioms => {
         const ontology = model + '\nrelation Company [*] -- hires -- [*] (staff) Person';
         const result = await evaluateState({ ontology, state: state('hires(Co, Ana) employs(Co, Ana)'), queries, axioms });
@@ -32,9 +32,9 @@ test.each(['employs(c, p) iff p in c.staff', 'worksFor(p, c) iff p in c.staff', 
     });
 
 test.each([
-    ['employs(c, p) iff true worksFor(p, c) iff true', 'definition-duplicate'],
-    ['worksFor(p, c) iff employs(c, p)', 'definition-cycle'],
-    ['context Company { employees = Person.instances } context Person { employers = Company.instances }', 'definition-duplicate']
+    ['definition: employs(c, p) iff true definition: worksFor(p, c) iff true', 'definition-duplicate'],
+    ['definition: worksFor(p, c) iff employs(c, p)', 'definition-cycle'],
+    ['context Company { definition: employees = Person.instances } context Person { definition: employers = Company.instances }', 'definition-duplicate']
 ])('duplicates and cycles through inverses: %s', async (axioms, code) => {
     const result = await evaluateState({ ontology: model, state: 'state S of work {}', axioms });
     expect(result.diagnostics[0]?.code).toBe(code);
@@ -77,7 +77,7 @@ test('an incomplete overlapping set permits gaps and overlap in a state', async 
 });
 
 test('computed specifics cannot supply missing ordinary evidence through a relation set', async () => {
-    const axioms = 'employsFullTime(c, p) iff true';
+    const axioms = 'definition: employsFullTime(c, p) iff true';
     const result = await evaluateState({ ontology: grouped, state: state(), axioms });
     expect(result.diagnostics[0]?.code).toBe('subsets-violated');
     expect((await evaluateState({ ontology: grouped, state: state('worksFor(Ana, Co)'), axioms })).diagnostics).toEqual([]);
@@ -93,7 +93,7 @@ test('one name on both inverse declarations identifies a single end', async () =
 test('qualify a verb in a definition, a fact and a predicate when another class owns the same name', async () => {
     const ontology = model + '\nkind Charity\nrelation Charity [*] -- employs -- [*] Person';
     const result = await evaluateState({ ontology, state: state('Company.employs(Co, Ana)'),
-        axioms: 'Company.employs(c, p) iff true', queries: ['Company.employs(Co, Ana)', 'Person.worksFor(Ana, Co)'] });
+        axioms: 'definition: Company.employs(c, p) iff true', queries: ['Company.employs(Co, Ana)', 'Person.worksFor(Ana, Co)'] });
     expect(result.diagnostics).toEqual([]);
     expect(result.answers.map(a => a.result)).toEqual(['true', 'true']);
 });

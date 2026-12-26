@@ -158,7 +158,7 @@ Use `some T.featuredBy`. A theorem plays no role. Both `role` and
 is explicitly relational.
 
 The investigation considered two alternatives. The first declares a role
-and defines it by `FeaturedTheorem iff some featuredBy`. The declaration
+and defines it by `definition: FeaturedTheorem iff some featuredBy`. The declaration
 already fails structural validation.
 
 ```tonto

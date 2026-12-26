@@ -23,9 +23,9 @@ relator Loan {
     @mediation (loans) [*] -- [1] (const book) Book
 }`;
 const axioms = `axioms rules of library
-Adult iff some age and age >= 18
-Child iff not (some age and age >= 18)
-Borrower iff some loans
+definition: Adult iff some age and age >= 18
+definition: Child iff not (some age and age >= 18)
+definition: Borrower iff some loans
 context Loan {
     invariant adult: some borrower.age implies borrower.age >= 12
 }
@@ -325,7 +325,7 @@ relator Employment {
     @mediation [1] -- [1] (desk) Desk
 }
 relation Person [2..5] -- playsIn -- [0..2] Team`;
-    const axioms = 'axioms rules of shop\nCustomer iff some p: Purchase | p.buyer = self\ncontext Purchase { invariant cheap: all i in items | i.price < 100 }';
+    const axioms = 'axioms rules of shop\ndefinition: Customer iff some p: Purchase | p.buyer = self\ncontext Purchase { invariant cheap: all i in items | i.price < 100 }';
     const facts = { valid: '', empty: 'individual P1 instanceOf Purchase { buyer = Ana }', idle: 'individual Bo instanceOf Person { name = "Bo" }', team: 'individual T1 instanceOf Team\nplaysIn(Ana, T1)',
         both: 'individual P1 instanceOf Purchase { buyer = Ana }\nindividual Bo instanceOf Person { name = "Bo" }', place: 'Ana.address = Address { number = 3 }', vacant: 'individual D2 instanceOf Desk' };
     const of = (fact: keyof typeof facts, entries: string) => `state Bad of shop {\nindividual Ana instanceOf Person { name = "Ana" jobs = E1 }\nindividual D1 instanceOf Desk\nindividual E1 instanceOf Employment { desk = D1 }\n${facts[fact]}\nexpect violation of ${entries}\n}`;

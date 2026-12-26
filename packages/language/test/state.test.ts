@@ -9,7 +9,7 @@ const state = read('examples/fleet/S1.state');
 const queries = ['Person.instances', 'Borrower.instances', 'Ana.bikes', 'Bo.bikes', 'BikeStyle.instances',
     'bike17.style', 'MountainBike.fleetSize', '{MountainBike, RoadBike}.instances'];
 const expected = ['{Ana, Bo}', '{Ana}', '{bike17}', '{}', '{MountainBike, RoadBike}', '{MountainBike}', '1', '{bike17, bike41}'];
-const structural = ontology.replace('Borrower iff some loans', '').replace(/context BikeStyle \{[^}]*\}/, '');
+const structural = ontology.replace('definition: Borrower iff some loans', '').replace(/context BikeStyle \{[^}]*\}/, '');
 const withFact = (text: string) => state.replace(/\}\s*$/, text + '\n}');
 const withoutLoan = state.slice(0, state.indexOf('individual L1')) + '}';
 const unclassified = state.replace(' (instanceOf BikeStyle)', '');
@@ -40,14 +40,14 @@ describe('the fleet in instances-extension §1', () => {
     });
 
     test('standalone definitions and contexts have the same meaning', async () => {
-        const equation = 'context BikeStyle { fleetSize = #instances }';
-        for (const definition of ['Borrower iff some loans', 'Borrower iff some self.loans']) {
+        const equation = 'context BikeStyle { definition: fleetSize = #instances }';
+        for (const definition of ['definition: Borrower iff some loans', 'definition: Borrower iff some self.loans']) {
             expect(await results({ ontology: structural, axioms: definition + '\n' + equation })).toEqual(expected);
         }
     });
 
     describe('standalone axioms', () => {
-        const axioms = 'Borrower iff some loans\ncontext BikeStyle { fleetSize = #instances }';
+        const axioms = 'definition: Borrower iff some loans\ncontext BikeStyle { definition: fleetSize = #instances }';
 
         test.each([axioms, 'axioms rentals of fleet\n' + axioms, '// rentals\naxioms rentals of fleet ' + axioms,
             axioms.replace('some loans', 'some self.loans')])('a type definition reads as it does in the model: %s', async axioms => {
@@ -89,12 +89,12 @@ describe('the fleet in instances-extension §1', () => {
             [axioms + '\naxioms rentals of fleet', 'syntax-error'],
             ['axioms of fleet\n' + axioms, 'syntax-error'],
             ['context Person { Borrower iff some loans }', 'syntax-error'],
-            ['borrows iff some loans', 'definition-target-unresolved'],
-            ['lends(p, b) iff b in p.bikes', 'definition-target-unresolved'],
-            ['borrows(p, p) iff p in p.bikes', 'relation-participant-repeated'],
+            ['definition: borrows iff some loans', 'definition-target-unresolved'],
+            ['definition: lends(p, b) iff b in p.bikes', 'definition-target-unresolved'],
+            ['definition: borrows(p, p) iff p in p.bikes', 'relation-participant-repeated'],
             // Each of these reads like a fact about one entity and would define every one.
-            ['borrows(Person, b) iff b in Person.bikes', 'parameter-names-declaration'],
-            ['borrows(p, Bicycle) iff Bicycle in p.bikes', 'parameter-names-declaration']
+            ['definition: borrows(Person, b) iff b in Person.bikes', 'parameter-names-declaration'],
+            ['definition: borrows(p, Bicycle) iff Bicycle in p.bikes', 'parameter-names-declaration']
         ])('rejects %s', async (axioms, code) => {
             await invalid({ ontology: structural, axioms }, code);
         });
@@ -106,17 +106,17 @@ describe('the fleet in instances-extension §1', () => {
             .diagnostics.map(d => [d.code, d.source, d.line]);
 
         test('contribute to one ontology, whatever their order', async () => {
-            const [borrower, size] = ['axioms lending of fleet\nBorrower iff some loans', 'context BikeStyle { fleetSize = #instances }'];
+            const [borrower, size] = ['axioms lending of fleet\ndefinition: Borrower iff some loans', 'context BikeStyle { definition: fleetSize = #instances }'];
             for (const axioms of [documents(borrower, size), documents(size, borrower)]) {
                 expect(await results({ ontology: structural, axioms })).toEqual(expected);
             }
         });
 
         test.each([
-            ['Borrower iff some loans', '\nBorrower iff no loans'],
-            ['context BikeStyle { fleetSize = #instances }', '\ncontext BikeStyle { fleetSize = 7 }'],
-            ['borrows(p, b) iff b in p.loans.bike', '\ncontext Person { bikes = loans.bike }'],
-            ['context Bicycle { borrower = loan.borrower }', '\ncontext Person { bikes = loans.bike }']
+            ['definition: Borrower iff some loans', '\ndefinition: Borrower iff no loans'],
+            ['context BikeStyle { definition: fleetSize = #instances }', '\ncontext BikeStyle { definition: fleetSize = 7 }'],
+            ['definition: borrows(p, b) iff b in p.loans.bike', '\ncontext Person { definition: bikes = loans.bike }'],
+            ['context Bicycle { definition: borrower = loan.borrower }', '\ncontext Person { definition: bikes = loans.bike }']
         ])('two definitions are reported at both places: %s', async (first, second) => {
             const code = 'definition-duplicate';
             expect(await places({ axioms: documents(first, second) })).toEqual([[code, 'b.axioms', 2], [code, 'a.axioms', 1]]);
@@ -124,7 +124,7 @@ describe('the fleet in instances-extension §1', () => {
         });
 
         test('two invariants of one classifier, or of none, need distinct names', async () => {
-            const code = 'invariant-name-duplicate', axioms = 'Borrower iff some loans\n';
+            const code = 'invariant-name-duplicate', axioms = 'definition: Borrower iff some loans\n';
             const named = (owner: string) => `context ${owner} { invariant a: true = true }`;
             expect(await places({ axioms: documents(axioms + named('Person'), named('Person')) })).toEqual([[code, 'b.axioms', 1], [code, 'a.axioms', 2]]);
             expect(await places({ axioms: axioms + 'invariant a: true = true\ninvariant a: true = true' })).toEqual([[code, 'axioms', 3], [code, 'axioms', 2]]);
@@ -151,10 +151,10 @@ describe('the fleet in instances-extension §1', () => {
     });
 
     test('neither a type definition nor an attribute equation has a parameter', async () => {
-        const type = await invalid({ ontology: structural, axioms: 'Borrower(p) iff some p.loans' }, 'syntax-error');
-        expect(type.message).toContain('"Borrower iff …", with "self" in place of p');
+        const type = await invalid({ ontology: structural, axioms: 'definition: Borrower(p) iff some p.loans' }, 'syntax-error');
+        expect(type.message).toContain('"definition: Borrower iff …", with "self" in place of p');
         const attribute = await invalid({ ontology: structural, axioms: 'fleetSize(s) = #s.instances' }, 'syntax-error');
-        expect(attribute.message).toContain('"context … { fleetSize = … }"');
+        expect(attribute.message).toContain('"context … { definition: fleetSize = … }"');
     });
 
     test.each([
@@ -302,8 +302,8 @@ describe('the fleet in instances-extension §1', () => {
             individual: boolean
         }`) + `
         context Person {
-            state = some loans
-            individual = state
+            definition: state = some loans
+            definition: individual = state
             invariant consistent: not individual or some loans
         }`;
         expect(await results({ ontology: model, queries: ['Ana.individual', 'Bo.state'] })).toEqual(['true', 'false']);
@@ -325,7 +325,7 @@ subkind Dog specializes Animal
 relation Person [*] -- owns -- [0..1] (pet) Animal
 relation Person [*] -- admires -- [0..1] (idol) Person
 relation Animal [*] -- treatedBy -- [1] (vet) Person
-role Fan specializes Person\nFan iff some idol
+role Fan specializes Person\ndefinition: Fan iff some idol
 subkind Adult specializes Person { limit: number }
 `;
     const people = `state S of library {
@@ -335,7 +335,7 @@ subkind Adult specializes Person { limit: number }
     const run = (change: Partial<StateRequest>) => evaluateState({ ontology: library, state: people, ...change });
     const code = async (change: Partial<StateRequest>) => (await run(change)).diagnostics[0]?.code;
     // Nobody is an Adult or a Fan, so nothing here depends on a population.
-    const adult = (formula: string) => ({ axioms: `context Adult { limit = 3 invariant claim: ${formula} }` });
+    const adult = (formula: string) => ({ axioms: `context Adult { definition: limit = 3 invariant claim: ${formula} }` });
 
     test.each(['age < 5', 'age < 5 and age > 3', 'some shoeSize and age < 5', '(age else shoeSize) < 5', 'active', 'not active',
         'active = true', 'active = false', 'age = 3', 'age != 3', 'not (age = 3)',
@@ -370,7 +370,7 @@ subkind Adult specializes Person { limit: number }
         const axioms = 'context Fan { invariant known: idol.name in emails }';
         expect(await code({ axioms })).toBeUndefined();
         expect(await code({ axioms: axioms.replace('Fan', 'Person') })).toBe('operand-may-be-absent');
-        const member = (condition: string) => library + `role Member specializes Person\nMember iff ${condition}
+        const member = (condition: string) => library + `role Member specializes Person\ndefinition: Member iff ${condition}
 relator Membership {
     @mediation (membership) [1] -- [1] Member
     @mediation [*] -- [1] Animal
@@ -405,7 +405,7 @@ relator Membership {
             'some Ana.age iff (Ana.active else false)', 'all p: Person | p.active else true'] })).answers.map(a => a.result))
             .toEqual(['true', 'false', 'true', 'true']);
         // The condition of a definition is a whole expression.
-        const cheerful = (condition: string) => code({ axioms: `Fan iff ${condition}`, ontology: library.replace('Fan iff some idol\n', '') });
+        const cheerful = (condition: string) => code({ axioms: `definition: Fan iff ${condition}`, ontology: library.replace('definition: Fan iff some idol\n', '') });
         expect(await cheerful('active else false')).toBeUndefined();
         expect(await cheerful('some age implies active else false')).toBe('syntax-error');
         expect(await code({ queries: ['Bo.age else "unknown"'] })).toBe('expression-type-mismatch');
@@ -414,13 +414,13 @@ relator Membership {
     });
 
     test('the equation of a mandatory attribute needs a value', async () => {
-        const limit = (value: string) => code({ axioms: `context Adult { limit = ${value} }` });
+        const limit = (value: string) => code({ axioms: `context Adult { definition: limit = ${value} }` });
         for (const value of ['age', 'idol.age', 'age else shoeSize']) {
             expect(await limit(value), value).toBe('mandatory-value-may-be-absent');
         }
         // What a filter leaves is known only from the population.
         for (const value of ['3', 'age else 18', '#emails', '(age & shoeSize)']) expect(await limit(value), value).toBeUndefined();
-        expect(await code({ ontology: library.replace('limit: number', 'limit: number [0..1]'), axioms: 'context Adult { limit = age }' })).toBeUndefined();
+        expect(await code({ ontology: library.replace('limit: number', 'limit: number [0..1]'), axioms: 'context Adult { definition: limit = age }' })).toBeUndefined();
     });
 
     test('a complete set of redefinitions raises the minimum of an end', async () => {

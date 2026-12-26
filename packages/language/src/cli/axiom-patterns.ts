@@ -40,7 +40,7 @@ relator Loan {
     @mediation (loans) [*] -- [1] (const book) Book
 }`,
  `axioms lending of library
-Borrower iff some loans`,
+definition: Borrower iff some loans`,
  `state Monday of library {
     individual Ana instanceOf Person
     individual Bo instanceOf Person
@@ -65,8 +65,8 @@ phase Child specializes Person
 phase Adult specializes Person
 disjoint complete genset lifeStages where Child, Adult specializes Person`,
  `axioms ages of people
-Adult iff age >= 18
-Child iff not Adult(self)`,
+definition: Adult iff age >= 18
+definition: Child iff not Adult(self)`,
  `state Today of people {
     individual Ana instanceOf Person { age = 18 }
     individual Bo instanceOf Person { age = 17 }
@@ -87,7 +87,7 @@ kind Person
 relation Person [*] -- hasParent -- [0..2] (const parents) Person
 relation Person [*] -- hasGrandparent -- [0..4] (const grandparents) Person`,
  `axioms kinship of family
-hasGrandparent(p, g) iff g in p.parents.parents`,
+definition: hasGrandparent(p, g) iff g in p.parents.parents`,
  `state ThreeGenerations of family {
     individual Rosa instanceOf Person
     individual Ana instanceOf Person { parents = {Rosa} }
@@ -118,7 +118,7 @@ relator Stay {
 }`,
  `axioms prices of lodging
 context Stay {
-    total = nights * nightlyRate - (discount else 0)
+    definition: total = nights * nightlyRate - (discount else 0)
     invariant someNights: nights >= 1
 }`,
  `state Weekend of lodging {
@@ -477,7 +477,7 @@ export const axiomPatternBody = ({ axioms }: AxiomPattern): string => axioms.sli
 export function axiomPatternSnippet(pattern: AxiomPattern): string {
     const body = axiomPatternBody(pattern), words = (text: string) => text.match(/[A-Za-z_]\w*/g) ?? [];
     const declared = new Set(words(pattern.model)), named = new Set([...body.matchAll(/\b(?:invariant|conjecture) (\w+):/g)].map(match => match[1]));
-    const variables = new Set([...body.matchAll(/\b(?:all|some|no|one) ([^|{]*?)\|/g), ...body.matchAll(/^\w+\(([^)]*)\) iff/gm)].flatMap(match => match[1].split(',')).map(part => words(part)[0]));
+    const variables = new Set([...body.matchAll(/\b(?:all|some|no|one) ([^|{]*?)\|/g), ...body.matchAll(/^definition: \w+\(([^)]*)\) iff/gm)].flatMap(match => match[1].split(',')).map(part => words(part)[0]));
     const stops = new Map<string, number>();
     const text = body.replace(/[\\$}]/g, character => `\\${character}`).replace(/[A-Za-z_]\w*/g, word => {
         if (variables.has(word) || KEYWORDS.has(word) || !declared.has(word) && !named.has(word)) return word;

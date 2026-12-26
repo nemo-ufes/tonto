@@ -28,7 +28,7 @@ const code = async (change: Partial<StateRequest>) => (await run(change)).diagno
 
 // `Found` is the type that the axioms define, and its instances the answer.
 async function found(axioms: string, condition: string) {
-    const result = await run({ axioms: `${axioms}\nFound iff ${condition}`, queries: ['Found.instances'] });
+    const result = await run({ axioms: `${axioms}\ndefinition: Found iff ${condition}`, queries: ['Found.instances'] });
     expect(result.diagnostics).toEqual([]);
     return result.answers[0].result;
 }
@@ -123,7 +123,7 @@ describe('a variable that holds a type as a predicate (relational-extension §3.
     });
 
     test('it shows nothing about members', async () => {
-        expect(await code({ axioms: 'Fan iff some favorite\nlet f(style: BikeStyle, p: Person) iff style(p) and RoadBike(p.favorite)\n' +
+        expect(await code({ axioms: 'definition: Fan iff some favorite\nlet f(style: BikeStyle, p: Person) iff style(p) and RoadBike(p.favorite)\n' +
             'invariant a: all s: BikeStyle, p: Person | f(s, p)' })).toBe('operand-may-be-absent');
     });
 
@@ -153,7 +153,7 @@ describe('a variable that holds a type as a predicate (relational-extension §3.
         expect(result.answers.map(a => a.result)).toEqual(['true', 'true']);
         // The analysis of what a definition reads takes it for the relation too.
         const { diagnostics, warnings = [] } = await run({ ontology: ontology + 'phase Cyclist specializes Person',
-            axioms: 'Cyclist iff some borrows: BikeStyle, b: Bicycle | borrows(b) and borrows(self, b)' });
+            axioms: 'definition: Cyclist iff some borrows: BikeStyle, b: Bicycle | borrows(b) and borrows(self, b)' });
         expect(diagnostics).toEqual([]);
         expect(warnings.map(w => w.code)).toContain('phase-definition-not-intrinsic');
     });

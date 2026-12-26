@@ -66,7 +66,7 @@ describe.runIf(pyshacl).concurrent('the shapes find what the evaluator finds', (
 
 test('what a definition determines is computed in each query, and a claim is only checked', async () => {
     const { text } = await shapesOf('ontology shop\nkind Person { age: number }\nphase Adult specializes Person\nkind Ticket {\n    [*] -- [1] (holder) Person\n}',
-        'Adult iff age >= 18\ncontext Ticket { invariant forAdults: Adult(holder) }');
+        'definition: Adult iff age >= 18\ncontext Ticket { invariant forAdults: Adult(holder) }');
     expect(text).toContain('CONSTRUCT { $this a shop:Adult . }\nWHERE {\n  $this shop:Person.age ?age .\n  FILTER(?age >= 18)\n}');
     expect(text).toContain('Adult: {$this} is stated to be one, and its definition does not give that.');
     // The invariant asks for the age of the holder, not for whether the graph says "Adult".
@@ -84,7 +84,7 @@ role Employee specializes Person
 relator Employment { @mediation [*] -- [1] (const employee) Person @mediation [*] -- [1] (const company) Company }
 relation Person [*] -- worksFor -- [0..1] (employer) Company
 relation Employee [*] -- uses -- [1] (desk) Desk
-kind Desk`, 'worksFor(p, c) iff some e: Employment | e.employee = p and e.company = c\nEmployee iff some employer');
+kind Desk`, 'definition: worksFor(p, c) iff some e: Employment | e.employee = p and e.company = c\ndefinition: Employee iff some employer');
     expect(text).not.toMatch(/sh:path work:Person\.worksFor/);
     expect(text).not.toMatch(/sh:class work:Employee/);
     expect(text).toContain('Person.employer [0..1]: {$this} has another number of them.');
@@ -96,10 +96,10 @@ test('a closure follows a relation that is defined as a path, and says so where 
 kind Person { grade: number }
 relator Supervision { @mediation [*] -- hasBoss -- [1] (const boss) Person @mediation [0..1] -- hasReport -- [1] (const report) Person }
 relation Person [*] -- reportsTo -- [0..1] (manager) Person`;
-    const path = await shapesOf(model, 'reportsTo(a, b) iff some s: Supervision | s.report = a and s.boss = b\ncontext Person { acyclic manager }');
+    const path = await shapesOf(model, 'definition: reportsTo(a, b) iff some s: Supervision | s.report = a and s.boss = b\ncontext Person { acyclic manager }');
     expect(path.text).toContain('$this (^firm:Supervision.hasReport/firm:Supervision.hasBoss)+ $this .');
     expect(path.result.diagnostics.map(d => d.code)).not.toContain('gufo-axiom-withheld');
-    const compared = await shapesOf(model, 'reportsTo(a, b) iff a.grade < b.grade\ncontext Person { acyclic manager }');
+    const compared = await shapesOf(model, 'definition: reportsTo(a, b) iff a.grade < b.grade\ncontext Person { acyclic manager }');
     expect(compared.result.diagnostics.filter(d => d.code === 'gufo-axiom-withheld').map(d => [d.severity, d.message])).toEqual([['warning',
         'The shapes leave out acyclic manager, since it repeats manager, whose definition says more than which links connect two entities, and a property path cannot.']]);
 });

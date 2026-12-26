@@ -126,7 +126,7 @@ export class Population {
         if (inherited) {
             const isEquation = inherited === entity && schema.isOwn(at, entity) && !schema.slots.some(s => s.owner === entity && s.name === member && s.ordered);
             return !at.source.startsWith('axioms') ? { hint: ' Its instances have it, so name the one that this fact is about.' }
-                : { hint: ` Its instances have it. For what holds of each of them, write "context ${entity} { ${isEquation ? '' : 'invariant: '}${member} = … }".`,
+                : { hint: ` Its instances have it. For what holds of each of them, write "context ${entity} { ${isEquation ? 'definition' : 'invariant'}: ${member} = … }".`,
                     remedy: isEquation ? contextual(at, entity) : undefined };
         }
         const types = declaring.filter(type => this.identity.admits(entity, type, [...known])).slice(0, 3);

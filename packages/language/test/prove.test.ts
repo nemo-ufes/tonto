@@ -63,7 +63,7 @@ relator Purchase {
     @mediation [*] -- [1] (const product) Product
 }`,
     'rules.axioms': `axioms rules of shop
-Customer iff some purchases
+definition: Customer iff some purchases
 context Customer { invariant adult: age >= 18 }
 conjecture grown: all c: Customer | c.age > 17
 conjecture onePurchase: all c: Customer | #c.purchases = 1`
@@ -390,7 +390,7 @@ invariant never: all c: Comet | c.tail > 3 and c.tail < 2 implies some Star.inst
 
     test('says of which invariants it is not known, where the axioms calculate', async () => {
         const root = folder({ ...shop, 'rules.axioms': `axioms rules of shop
-context Purchase { total = copies * product.price }
+context Purchase { definition: total = copies * product.price }
 invariant cheap: all p: Product | p.price < 1000
 invariant several: all p: Purchase | p.copies > 1
 invariant some1: all p: Purchase | p.copies > 0
@@ -454,9 +454,9 @@ conjecture cars: no c: Car | Insurable(c)`
 
     test('calculates in a counterexample, with numbers that fit', async () => {
         const root = folder({ ...shop, 'rules.axioms': `axioms rules of shop
-Customer iff some purchases
+definition: Customer iff some purchases
 context Purchase {
-    total = copies * product.price
+    definition: total = copies * product.price
     invariant several: copies >= 1
     invariant discounted: some paid implies paid = total * 0.9
 }
@@ -478,14 +478,14 @@ conjecture noLoss: all p: Purchase | some p.paid implies p.paid >= p.product.pri
 
     test('leaves a total out of the search for a counterexample if nothing else mentions it', async () => {
         const totals = (more = '') => ({ ...shop, 'rules.axioms': `${shop['rules.axioms']}
-context Purchase { total = copies * product.price  paid = total / 2 }
-context Customer { spent = #purchases + 1 }
+context Purchase { definition: total = copies * product.price  definition: paid = total / 2 }
+context Customer { definition: spent = #purchases + 1 }
 ${more}` });
         expect(await verdicts(totals())).toMatchObject({ onePurchase: 'refuted' });
         // Where something depends on it, a situation without it would be no evidence.
         expect(await verdicts(totals('invariant modest: all c: Customer | c.spent < 3'), [], 1)).toEqual({ grown: ['the invariant adult'], onePurchase: 'calculation' });
         // A divisor that may be zero leaves the attribute without a value.
-        expect(await verdicts({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ncontext Purchase { paid = 1 / copies }` }, [], 3)).toMatchObject({ onePurchase: 'refuted' });
+        expect(await verdicts({ ...shop, 'rules.axioms': `${shop['rules.axioms']}\ncontext Purchase { definition: paid = 1 / copies }` }, [], 3)).toMatchObject({ onePurchase: 'refuted' });
     });
 });
 

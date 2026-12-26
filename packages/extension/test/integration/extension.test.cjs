@@ -623,7 +623,7 @@ describe('the tonto extension in VS Code', () => {
 
     it('shows what an axiom allows beside the smallest change that it forbids', async () => {
         const rules = vscode.Uri.file(path.join(workspace, 'limits.axioms'));
-        writeFileSync(rules.fsPath, 'axioms limits of hiring\n\ninvariant few: #Person.instances < 2\nEmployee iff Person(self)\n');
+        writeFileSync(rules.fsPath, 'axioms limits of hiring\n\ninvariant few: #Person.instances < 2\ndefinition: Employee iff Person(self)\n');
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
         const lenses = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', rules)).map(({ command }) => command);
         await eventually(async () => (await lenses()).length === 3, 15000, 'a lens on the header and on both axioms');
@@ -667,7 +667,7 @@ describe('the tonto extension in VS Code', () => {
         // The first is the role that its relator defines.
         await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
         await inserting;
-        assert.equal(editor.document.getText(), 'axioms booking of hiring\n\nBorrower iff some loans\n');
+        assert.equal(editor.document.getText(), 'axioms booking of hiring\n\ndefinition: Borrower iff some loans\n');
         assert.equal(editor.document.getText(editor.selection), 'Borrower');
         await vscode.commands.executeCommand('workbench.action.files.revert');
         rmSync(rules.fsPath);

@@ -14,7 +14,7 @@ const run = async (ontology: string, facts: string, queries: string[] = [], axio
 
 describe('parts of endurants', () => {
     const units = 'ontology units\n' + blocks.find(b => b.startsWith('kind OrganizationalUnit'))!;
-    const ancestors = blocks.find(b => b.startsWith('hasAncestor(unit, ancestor) iff'))!;
+    const ancestors = blocks.find(b => b.startsWith('definition: hasAncestor(unit, ancestor) iff'))!;
     const three = `individual University instanceOf OrganizationalUnit { children = Faculty }
 individual Faculty instanceOf OrganizationalUnit { children = Department }
 individual Department instanceOf OrganizationalUnit`;
@@ -73,13 +73,13 @@ individual Solar instanceOf PlanetarySystem { stars = Sun }
 individual Alpha instanceOf PlanetarySystem { stars = ${alpha} }
 individual Sun instanceOf Star
 individual Proxima instanceOf Star`;
-        for (const axioms of ['context Galaxy { stars = systems.stars }', 'context PlanetarySystem { invariant: true }\ncontext Galaxy { stars = { s in Star.instances | s in systems.stars } }']) {
+        for (const axioms of ['context Galaxy { definition: stars = systems.stars }', 'context PlanetarySystem { invariant: true }\ncontext Galaxy { definition: stars = { s in Star.instances | s in systems.stars } }']) {
             expect(await run(sky, facts('Proxima'), ['MilkyWay.stars'], axioms)).toEqual({ found: [], answers: ['{Sun, Proxima}'] });
         }
         // The bounds at both ends hold of what is computed.
-        expect((await run(sky, facts('{}'), [], 'context Galaxy { stars = systems.stars }')).found.filter(f => !f.includes('Alpha'))).toEqual([
+        expect((await run(sky, facts('{}'), [], 'context Galaxy { definition: stars = systems.stars }')).found.filter(f => !f.includes('Alpha'))).toEqual([
             'multiplicity-violated: MilkyWay.stars requires [2..*], found {Sun}.', 'multiplicity-violated: Proxima requires [1] Galaxy through Galaxy.stars, found {}.']);
-        expect((await run(sky, facts('Proxima') + '\nindividual Andromeda instanceOf Galaxy { stars = {Sun, Proxima} }', [], 'context Galaxy { stars = systems.stars }')).found[0])
+        expect((await run(sky, facts('Proxima') + '\nindividual Andromeda instanceOf Galaxy { stars = {Sun, Proxima} }', [], 'context Galaxy { definition: stars = systems.stars }')).found[0])
             .toBe('tuple-contradicts-definition: Andromeda.stars is missing {Sun, Proxima}.');
     });
 });
@@ -143,7 +143,7 @@ kind Tender specializes Vessel { [*] <>-- [*] (carries) Vessel }`;
     test('among the parts that a definition gives', async () => {
         const defined = 'ontology units kind Unit { @componenthood [*] <>-- [*] (subunits) Unit [*] -- oversees -- [*] (overseen) Unit }';
         const facts = 'individual A instanceOf Unit { overseen = B } individual B instanceOf Unit { overseen = A }';
-        expect((await run(defined, facts, [], 'context Unit { subunits = overseen }')).found).toEqual([cycle('A → B → A')]);
+        expect((await run(defined, facts, [], 'context Unit { definition: subunits = overseen }')).found).toEqual([cycle('A → B → A')]);
     });
 
     test('axioms alone have no parts to check', async () => {
@@ -164,7 +164,7 @@ relation Relay [*] -- planned -- [*] (legsPlanned) Leg
         links: isPlanned && relay === 'settled' ? [{ relation: 'rel:relays::Relay->relays::Leg::planned', source: 'r', target: 'l', status: 'settled' }] : []
     })) });
     const at = async (position: number, stereotype: string, isPlanned = true) => {
-        const { diagnostics, answers } = await evaluateHistory({ ontology: declared(stereotype), axioms: 'context Relay { legs = legsPlanned }', history: history(isPlanned), position, queries: ['l.relay', 'r.legs'] });
+        const { diagnostics, answers } = await evaluateHistory({ ontology: declared(stereotype), axioms: 'context Relay { definition: legs = legsPlanned }', history: history(isPlanned), position, queries: ['l.relay', 'r.legs'] });
         return { found: diagnostics.map(d => d.message), answers: answers.map(a => a.result) };
     };
 

@@ -13,7 +13,7 @@ kind Person {
     nicknames: addOnly string [*]
     veteran: boolean
 }
-context Person { veteran = some employments }
+context Person { definition: veteran = some employments }
 quality Stamina { level: const number @characterization (stamina) [1] -- [1] (const athlete) Person }
 kind Organization { powertrain: const Powertrain }
 role Employee specializes Person
@@ -41,53 +41,53 @@ const message = async (axioms: string) => {
 describe('which types take a definition (relational-extension §8.7)', () => {
     test.each(['kind Animal', 'relator Contract', 'event Concert', 'type Style'])('%s gives identity and takes none', async type => {
         const relator = type.includes('relator') ? '\n{ @mediation [*] -- a -- [2] (const parties) Person }' : '';
-        expect(await said(`${type}${relator}\n${type.split(' ')[1]} iff true`)).toContain('diagnostics ultimate-sortal-with-definition');
+        expect(await said(`${type}${relator}\ndefinition: ${type.split(' ')[1]} iff true`)).toContain('diagnostics ultimate-sortal-with-definition');
     });
 
     test('rigid types read nothing that can change', async () => {
-        expect(await said('subkind Elder specializes Person\nElder iff bornOn < date "1950-01-01"')).toEqual([]);
-        expect(await said('subkind Athlete specializes Person\nAthlete iff stamina.level > 5')).toEqual(['diagnostics rigid-definition-reads-mutable']);
-        expect(await said('subkind Clean specializes Organization\nClean iff powertrain = electric or powertrain = hybrid')).toEqual([]);
-        expect(await said('subkind Honored specializes Graduation\nHonored iff honors')).toEqual([]);
-        expect(await said('category Agent of functional-complexes\nAgent iff Person(self) or Organization(self)')).toEqual([]);
+        expect(await said('subkind Elder specializes Person\ndefinition: Elder iff bornOn < date "1950-01-01"')).toEqual([]);
+        expect(await said('subkind Athlete specializes Person\ndefinition: Athlete iff stamina.level > 5')).toEqual(['diagnostics rigid-definition-reads-mutable']);
+        expect(await said('subkind Clean specializes Organization\ndefinition: Clean iff powertrain = electric or powertrain = hybrid')).toEqual([]);
+        expect(await said('subkind Honored specializes Graduation\ndefinition: Honored iff honors')).toEqual([]);
+        expect(await said('category Agent of functional-complexes\ndefinition: Agent iff Person(self) or Organization(self)')).toEqual([]);
         for (const condition of ['some employments', 'ageInYears > 18', 'Employee(self)', 'some graduations', 'self in Employee.instances',
             'some p: Person | p = self', 'let old iff ageInYears > 60 | old']) {
-            expect(await said(`subkind Special specializes Person\nSpecial iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
+            expect(await said(`subkind Special specializes Person\ndefinition: Special iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
         }
         // The types of an instance include the one being defined.
-        expect(await said('subkind Special specializes Person\nSpecial iff Employee in self.types')).toEqual(
+        expect(await said('subkind Special specializes Person\ndefinition: Special iff Employee in self.types')).toEqual(
             ['diagnostics definition-cycle', 'diagnostics rigid-definition-reads-mutable']);
-        expect(await message('subkind Special specializes Person\nSpecial iff ageInYears > 18 and some employments')).toBe(
+        expect(await message('subkind Special specializes Person\ndefinition: Special iff ageInYears > 18 and some employments')).toBe(
             'Special is a subkind, so its instances never leave it. Its definition reads Person.ageInYears, Person.employments, which can change.');
     });
 
     test('built-in navigation from the type itself is a read of others', async () => {
         const models = `\ntype Style\n@instantiation relation Organization [*] -- in -- [*] (styles) Style\n`;
-        expect(await said(models + 'role Used specializes Style\nUsed iff some instances')).toEqual([]);
+        expect(await said(models + 'role Used specializes Style\ndefinition: Used iff some instances')).toEqual([]);
         for (const condition of ['some instances', 'some self.instances', 'some subtypes']) {
-            expect(await said(models + `subkind Used specializes Style\nUsed iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
+            expect(await said(models + `subkind Used specializes Style\ndefinition: Used iff ${condition}`), condition).toEqual(['diagnostics rigid-definition-reads-mutable']);
         }
-        expect(await said(models + 'subkind Special specializes Style\nSpecial iff some supertypes')).toEqual([]);
+        expect(await said(models + 'subkind Special specializes Style\ndefinition: Special iff some supertypes')).toEqual([]);
     });
 
     test('a historical role can rest on a rigid type of event', async () => {
-        const honors = 'subkind HonorsGraduation specializes Graduation\nHonorsGraduation iff honors\n';
+        const honors = 'subkind HonorsGraduation specializes Graduation\ndefinition: HonorsGraduation iff honors\n';
         for (const condition of ['some g in graduations | HonorsGraduation(g)', 'some graduations[HonorsGraduation]', 'some g: HonorsGraduation | g.graduate = self']) {
-            expect(await said(`${honors}historicalRole HonorsGraduate specializes Person\nHonorsGraduate iff ${condition}`), condition).toEqual([]);
+            expect(await said(`${honors}historicalRole HonorsGraduate specializes Person\ndefinition: HonorsGraduate iff ${condition}`), condition).toEqual([]);
         }
     });
 
     test('a phase stays within the entity and a role leaves it', async () => {
-        expect(await said('phase Teen specializes Person\nTeen iff ageInYears < 18')).toEqual([]);
-        expect(await said('phase Fit specializes Person\nFit iff stamina.level > 5')).toEqual([]);
-        expect(await said('phase Worker specializes Person\nWorker iff some employments')).toEqual(['warnings phase-definition-not-intrinsic']);
+        expect(await said('phase Teen specializes Person\ndefinition: Teen iff ageInYears < 18')).toEqual([]);
+        expect(await said('phase Fit specializes Person\ndefinition: Fit iff stamina.level > 5')).toEqual([]);
+        expect(await said('phase Worker specializes Person\ndefinition: Worker iff some employments')).toEqual(['warnings phase-definition-not-intrinsic']);
         // The attribute is defined by what others do.
-        expect(await said('phase Former specializes Person\nFormer iff veteran')).toEqual(['warnings phase-definition-not-intrinsic']);
-        expect(await said('role Staff specializes Employee\nStaff iff some employments')).toEqual([]);
-        expect(await said('role Senior specializes Person\nSenior iff ageInYears >= 65')).toEqual(['warnings role-definition-intrinsic']);
+        expect(await said('phase Former specializes Person\ndefinition: Former iff veteran')).toEqual(['warnings phase-definition-not-intrinsic']);
+        expect(await said('role Staff specializes Employee\ndefinition: Staff iff some employments')).toEqual([]);
+        expect(await said('role Senior specializes Person\ndefinition: Senior iff ageInYears >= 65')).toEqual(['warnings role-definition-intrinsic']);
         // Whoever qualifies is already in a role.
-        expect(await said('role Senior specializes Employee\nSenior iff ageInYears >= 65')).toEqual([]);
-        expect(await said('roleMixin Listed of functional-complexes\nListed iff self = self'))
+        expect(await said('role Senior specializes Employee\ndefinition: Senior iff ageInYears >= 65')).toEqual([]);
+        expect(await said('roleMixin Listed of functional-complexes\ndefinition: Listed iff self = self'))
             .toEqual(['warnings anti-rigid-definition-immutable', 'warnings role-definition-intrinsic']);
     });
 
@@ -113,7 +113,7 @@ collective Cluster
 phase Dwarf specializes Star
 phase One specializes `;
         const warned = async (type: string, condition: string, stereotype = 'phase') =>
-            ((await checkAxioms({ ontology: sky.replace(/phase One specializes $/, `${stereotype} One specializes ${type}`), axioms: `Dwarf iff mass < 1\nOne iff ${condition}` })).warnings ?? []).map(w => `${w.code}: ${w.message}`);
+            ((await checkAxioms({ ontology: sky.replace(/phase One specializes $/, `${stereotype} One specializes ${type}`), axioms: `definition: Dwarf iff mass < 1\ndefinition: One iff ${condition}` })).warnings ?? []).map(w => `${w.code}: ${w.message}`);
         for (const [type, condition] of [['System', 'one stars'], ['System', '#stars > 1 and some mainStar'], ['System', 'some m in planets.moons | m.diameter > 100'], ['System', 'all s in stars | Dwarf(s)'],
             ['System', 'some s in stars | hasStar(self, s) and s.mass > 2'], ['Nebula', '#clouds > 1'], ['Nebula', 'some core'], ['Nebula', 'some c in clouds | isConstitutedOf(self, c)']]) {
             expect(await warned(type, condition), condition).toEqual([]);
@@ -126,13 +126,13 @@ phase One specializes `;
     });
 
     test('an anti-rigid type has to be able to lose instances', async () => {
-        expect(await said('role ElectricMaker specializes Organization\nElectricMaker iff powertrain = electric'))
+        expect(await said('role ElectricMaker specializes Organization\ndefinition: ElectricMaker iff powertrain = electric'))
             .toEqual(['warnings anti-rigid-definition-immutable', 'warnings role-definition-intrinsic']);
-        expect(await said('phase ElectricMaker specializes Organization\nElectricMaker iff powertrain = electric')).toEqual(['warnings anti-rigid-definition-immutable']);
+        expect(await said('phase ElectricMaker specializes Organization\ndefinition: ElectricMaker iff powertrain = electric')).toEqual(['warnings anti-rigid-definition-immutable']);
     });
 
     test('nobody leaves a historical role', async () => {
-        const role = (condition: string) => said(`historicalRole Alumnus specializes Person\nAlumnus iff ${condition}`);
+        const role = (condition: string) => said(`historicalRole Alumnus specializes Person\ndefinition: Alumnus iff ${condition}`);
         for (const condition of ['some graduations', 'not (not (some graduations))', 'some g in graduations | g.honors', 'some graduations and bornOn < date "2000-01-01"',
             'some graduations.graduate', 'some g: Graduation | self = g.graduate', '"Ana" in nicknames', 'bornOn < date "2000-01-01" implies some graduations']) {
             expect(await role(condition), condition).toEqual([]);
@@ -141,23 +141,23 @@ phase One specializes `;
             'some graduations and some employments', 'some (graduations - { g in graduations | #nicknames > 1 })', 'some graduations implies veteran']) {
             expect(await role(condition), condition).toEqual(['diagnostics historical-definition-can-lapse']);
         }
-        expect(await said('historicalRole Alumnus specializes Employee\nAlumnus iff some graduations')).toEqual(['diagnostics historical-definition-can-lapse']);
-        expect(await message('historicalRole Alumnus specializes Person\nAlumnus iff one graduations')).toBe(
+        expect(await said('historicalRole Alumnus specializes Employee\ndefinition: Alumnus iff some graduations')).toEqual(['diagnostics historical-definition-can-lapse']);
+        expect(await message('historicalRole Alumnus specializes Person\ndefinition: Alumnus iff one graduations')).toBe(
             'Alumnus is a historicalRole, which nobody leaves once in it, but its condition can become false again: "one" lapses with the second value.');
     });
 
     test('the condition of a mixin does not show which instances could leave it', async () => {
-        expect(await said('mixin Insurable of functional-complexes specializes Thing\nInsurable iff Person(self)\ncategory Thing of functional-complexes'))
+        expect(await said('mixin Insurable of functional-complexes specializes Thing\ndefinition: Insurable iff Person(self)\ncategory Thing of functional-complexes'))
             .toEqual(['information modal-analysis-unavailable']);
     });
 
     test('a category without a supertype takes candidates of its natures', async () => {
-        const result = await evaluateState({ ontology: model + 'category Agent of functional-complexes\nAgent iff Person(self) or Organization(self)',
+        const result = await evaluateState({ ontology: model + 'category Agent of functional-complexes\ndefinition: Agent iff Person(self) or Organization(self)',
             state: `state S of work { individual Ana instanceOf Person { ageInYears = 3 bornOn = date "2020-01-01" stamina = s }
                 individual s instanceOf Stamina { level = 3 } individual Acme instanceOf Organization { powertrain = electric } }`,
             queries: ['Agent.instances', 'Agent(Ana)'] });
         expect(result).toEqual({ diagnostics: [], answers: [{ query: 'Agent.instances', result: '{Ana, Acme}' }, { query: 'Agent(Ana)', result: 'true' }] });
-        const any = await evaluateState({ ontology: 'ontology all\nkind Person\ncategory Agent\nAgent iff Person(self)', state: 'state S of all { individual Ana instanceOf Person }', queries: ['Agent.instances'] });
+        const any = await evaluateState({ ontology: 'ontology all\nkind Person\ncategory Agent\ndefinition: Agent iff Person(self)', state: 'state S of all { individual Ana instanceOf Person }', queries: ['Agent.instances'] });
         expect(any.diagnostics).toEqual([]);
         expect(any.answers[0].result).toBe('{Ana}');
     });
@@ -184,18 +184,18 @@ event Meeting event Talk situation Crisis\n`;
     test.each(Object.entries(relations))('@%s does', async (stereotype, [relation, more]) => {
         const [, source, target] = /^(\w+) .* (\w+)$/.exec(relation)!, declared = (name: string) => `@${stereotype} relation ${relation.replaceAll('N', name)}\n`;
         const state = `state S of things { individual a instanceOf ${source} individual b instanceOf ${target} given(a, b) ${more ? `individual c instanceOf ${more} given(a, c)` : ''} }`;
-        const { diagnostics, answers } = await evaluateState({ ontology: things + declared('given') + declared('defined'), state, axioms: 'defined(x, y) iff given(x, y)', queries: ['defined(a, b)'] });
+        const { diagnostics, answers } = await evaluateState({ ontology: things + declared('given') + declared('defined'), state, axioms: 'definition: defined(x, y) iff given(x, y)', queries: ['defined(a, b)'] });
         expect(answers).toEqual([{ query: 'defined(a, b)', result: 'true' }]);
         expect(diagnostics).toEqual([]);
     });
 
     test('a defined end keeps the flags that its steps have', async () => {
-        const colleagues = (flag: string, steps: string) => said(`relation Employment [*] -- of -- [*] (${flag} found) Organization\nof(e, o) iff ${steps}`);
+        const colleagues = (flag: string, steps: string) => said(`relation Employment [*] -- of -- [*] (${flag} found) Organization\ndefinition: of(e, o) iff ${steps}`);
         expect(await colleagues('const', 'o in e.employer')).toEqual(['warnings definition-multiplicity-weaker']);
         expect(await colleagues('const', 'o in e.employer.employments.employer')).toEqual(['hints definition-flag-not-implied']);
         const graduates = 'relation Person [*] -- metAt -- [*] (addOnly met) Person\n';
-        expect(await said(graduates + 'metAt(a, b) iff some g in a.graduations | b = g.graduate')).toEqual([]);
-        expect(await said(graduates + 'metAt(a, b) iff some e in a.employments | b = e.employee')).toEqual(['hints definition-flag-not-implied']);
+        expect(await said(graduates + 'definition: metAt(a, b) iff some g in a.graduations | b = g.graduate')).toEqual([]);
+        expect(await said(graduates + 'definition: metAt(a, b) iff some e in a.employments | b = e.employee')).toEqual(['hints definition-flag-not-implied']);
     });
 });
 
@@ -208,28 +208,28 @@ kind Person {
 `;
 
     test('repeating a step from nothing yields nothing', async () => {
-        expect(await said('context Person { superiors = boss.boss* }', boss('[*]'))).toEqual([]);
-        expect(await said('context Person { superiors = boss* }', boss('[*]'))).toEqual(Array(2).fill('warnings material-cardinality-weaker'));
+        expect(await said('context Person { definition: superiors = boss.boss* }', boss('[*]'))).toEqual([]);
+        expect(await said('context Person { definition: superiors = boss* }', boss('[*]'))).toEqual(Array(2).fill('warnings material-cardinality-weaker'));
     });
 
     test('a set that depends on the partner says nothing about how many there are', async () => {
         for (const set of ['(p.boss else s)', '{s.boss, s.boss.boss} - p.reports', '{s}']) {
-            expect(await said(`answersTo(p, s) iff s in ${set}`, boss('[*]')), set).not.toContain('warnings material-cardinality-weaker');
-            expect(await said(`answersTo(p, s) iff s in ${set}`, boss('[4]')), set).not.toContain('diagnostics material-cardinality-mismatch');
+            expect(await said(`definition: answersTo(p, s) iff s in ${set}`, boss('[*]')), set).not.toContain('warnings material-cardinality-weaker');
+            expect(await said(`definition: answersTo(p, s) iff s in ${set}`, boss('[4]')), set).not.toContain('diagnostics material-cardinality-mismatch');
         }
     });
 
     test('a participant named self reads its members like any receiver', async () => {
-        const [bare, written] = await Promise.all(['reports', 'self.reports'].map(set => said(`answersTo(self, s) iff s in ${set}`, boss('[2..*]'))));
+        const [bare, written] = await Promise.all(['reports', 'self.reports'].map(set => said(`definition: answersTo(self, s) iff s in ${set}`, boss('[2..*]'))));
         expect(bare).toEqual(written);
         expect(bare).not.toContain('diagnostics material-cardinality-mismatch');
         // At the other end it stands for the person at that end.
-        expect(await said('answersTo(s, self) iff s in boss', boss('[*]'))).toEqual(await said('answersTo(s, self) iff s in self.boss', boss('[*]')));
-        expect(await said('answersTo(self, s) iff some s.boss', boss('[*]'))).toContain('warnings relation-participant-unused');
+        expect(await said('definition: answersTo(s, self) iff s in boss', boss('[*]'))).toEqual(await said('definition: answersTo(s, self) iff s in self.boss', boss('[*]')));
+        expect(await said('definition: answersTo(self, s) iff some s.boss', boss('[*]'))).toContain('warnings relation-participant-unused');
     });
 
     const relation = (target: string, definition: string, source = '[*]') =>
-        said(`relation Person (staff) ${source} -- worksAt -- ${target} (places) Organization\nworksAt(p, o) iff ${definition}`);
+        said(`relation Person (staff) ${source} -- worksAt -- ${target} (places) Organization\ndefinition: worksAt(p, o) iff ${definition}`);
 
     test('links are followed from either end', async () => {
         expect(await relation('[*]', 'some e: Employment | e.employee = p and e.employer = o')).toEqual([]);
@@ -237,12 +237,12 @@ kind Person {
         // Not everyone is an employee, so nothing gives a person an employer.
         expect(await relation('[1..*]', 'some e in p.employments | o = e.employer')).toEqual(['hints definition-multiplicity-narrower']);
         const roles = model.replace('(employments) [*] -- [1] (const employee) Person', '(employments) [1..*] -- [1] (const employee) Employee')
-            .replace('context Person { veteran = some employments }\n', '') + 'relation Employee (staff) [*] -- worksAt -- [*] (places) Organization\nworksAt(p, o) iff some e: Employment | p = e.employee and o in e.employer';
+            .replace('context Person { definition: veteran = some employments }\n', '') + 'relation Employee (staff) [*] -- worksAt -- [*] (places) Organization\ndefinition: worksAt(p, o) iff some e: Employment | p = e.employee and o in e.employer';
         expect(await said('', roles)).toEqual(['warnings definition-multiplicity-weaker']);
     });
 
     test('a written interval that no count satisfies is an error', async () => {
-        const team = (size: string, body: string) => said(`kind Team {\n [*] -- ledBy -- [2] (const leads) Person\n [*] -- helpedBy -- [1..3] (helpers) Person\n [*] -- has -- ${size} (members) Person\n}\ncontext Team { members = ${body} }`);
+        const team = (size: string, body: string) => said(`kind Team {\n [*] -- ledBy -- [2] (const leads) Person\n [*] -- helpedBy -- [1..3] (helpers) Person\n [*] -- has -- ${size} (members) Person\n}\ncontext Team { definition: members = ${body} }`);
         expect(await team('[2]', 'leads')).toEqual([]);
         expect(await team('[2..5]', 'leads + helpers')).toEqual([]);
         expect(await team('[6..*]', 'leads + helpers')).toEqual(['diagnostics definition-multiplicity-mismatch']);
@@ -256,7 +256,7 @@ kind Person {
     });
 
     test('attributes', async () => {
-        const order = (attribute: string, value: string) => said(`kind Order {\n total: number\n units: number\n tax: number [0..1]\n emails: string [*]\n verified: string [*]\n [1] -- lists -- [1..*] (items) Organization\n [1] -- may -- [*] (extras) Organization\n ${attribute}\n}\ncontext Order { ${attribute.split(':')[0]} = ${value} }`);
+        const order = (attribute: string, value: string) => said(`kind Order {\n total: number\n units: number\n tax: number [0..1]\n emails: string [*]\n verified: string [*]\n [1] -- lists -- [1..*] (items) Organization\n [1] -- may -- [*] (extras) Organization\n ${attribute}\n}\ncontext Order { definition: ${attribute.split(':')[0]} = ${value} }`);
         expect(await order('average: number', 'total / units')).toEqual(['hints definition-multiplicity-narrower']);
         expect(await order('average: number', 'total / 2')).toEqual([]);
         expect(await order('average: number', 'total / #items')).toEqual([]);
@@ -277,7 +277,7 @@ subkind Van specializes Vehicle { capacity: number seats: const number }
 subkind Boxy specializes Vehicle
 type VehicleModel
 subkind TruckModel specializes VehicleModel
-role Favorite specializes VehicleModel\nFavorite iff some fans
+role Favorite specializes VehicleModel\ndefinition: Favorite iff some fans
 kind Fan { @material (fans) [*] -- likes -- [*] (liked) VehicleModel }
 event Race
 @participation relation Vehicle (const entrants) [1..*] -- entered -- [*] (addOnly races) Race
@@ -291,14 +291,14 @@ type RaceFormat
         const mutable = ['diagnostics rigid-definition-reads-mutable'];
         for (const condition of ['Truck(self) and self.capacity > 3', 'self.capacity > 3 and Truck(self)', 'self in Truck.instances and self.capacity > 3',
             'not (Truck(self) implies self.capacity > 3)', 'some v in {self} | Truck(v) and v.capacity > 3', 'some { v in {self} | Truck(v) }.capacity']) {
-            expect(await said(`Boxy iff ${condition}`, levels), condition).toEqual(mutable);
+            expect(await said(`definition: Boxy iff ${condition}`, levels), condition).toEqual(mutable);
         }
-        expect(await said('Boxy iff Van(self) and self.seats > 3', levels)).toEqual([]);
-        expect(await said('subkind Loader specializes Fan\nLoader iff some (VehicleModel.instances & TruckModel.instances).instances.capacity', levels)).toEqual(mutable);
+        expect(await said('definition: Boxy iff Van(self) and self.seats > 3', levels)).toEqual([]);
+        expect(await said('subkind Loader specializes Fan\ndefinition: Loader iff some (VehicleModel.instances & TruckModel.instances).instances.capacity', levels)).toEqual(mutable);
     });
 
     test('instances of a union are as lasting as those of its least lasting part', async () => {
-        const past = (type: string) => said(`historicalRole Past specializes Fan\nPast iff some ${type}`, levels);
+        const past = (type: string) => said(`historicalRole Past specializes Fan\ndefinition: Past iff some ${type}`, levels);
         const lapses = ['diagnostics historical-definition-can-lapse'];
         // A completed race stays one, and a vehicle can be scrapped.
         expect(await past('RaceFormat.instances.instances')).toEqual([]);
@@ -315,15 +315,15 @@ type RaceFormat
         ['some e: Employmnt | e.employee = self', 'unresolved-reference'], ['some { e: Employmnt | true }', 'unresolved-reference'],
         ['some n: number | n > 3', 'binding-over-datatype'], ['some foo()', 'expression-type-mismatch'], ['#foo() > 1', 'expression-type-mismatch']
     ])('a mistake in "%s" is reported where it is', async (condition, code) => {
-        for (const head of ['Employee iff', 'subkind Elder specializes Person\nElder iff', 'historicalRole Past specializes Person\nPast iff']) {
+        for (const head of ['definition: Employee iff', 'subkind Elder specializes Person\ndefinition: Elder iff', 'historicalRole Past specializes Person\ndefinition: Past iff']) {
             expect((await said(`${head} ${condition}`))[0]).toBe('diagnostics ' + code);
         }
     });
 
-    const samples = ['Employee iff some e: Employment | e.employee = self and #employments > 1',
-        'Adult iff all g in graduations[Graduation] | g.honors implies some (employments.employer & Organization.instances)',
-        '@material relation Person [*] -- worksFor -- [*] (employers) Organization\nworksFor(p, o) iff some { e in p.employments | e.employer = o }',
-        'phase Minor specializes Person disjoint complete genset Ages { general Person specifics Minor, Adult }\nMinor iff ageInYears < 18\nAdult iff not (ageInYears < 18)'];
+    const samples = ['definition: Employee iff some e: Employment | e.employee = self and #employments > 1',
+        'definition: Adult iff all g in graduations[Graduation] | g.honors implies some (employments.employer & Organization.instances)',
+        '@material relation Person [*] -- worksFor -- [*] (employers) Organization\ndefinition: worksFor(p, o) iff some { e in p.employments | e.employer = o }',
+        'phase Minor specializes Person disjoint complete genset Ages { general Person specifics Minor, Adult }\ndefinition: Minor iff ageInYears < 18\ndefinition: Adult iff not (ageInYears < 18)'];
     test.each(samples)('no slip in "%s" stops the checker', async sample => {
         expect((await evaluateState({ ontology: model + sample, state: 'state Empty of work {}' })).diagnostics).toEqual([]);
         const parts = sample.split(/(\w+)/), results: Promise<unknown>[] = [];
@@ -375,7 +375,7 @@ describe('grounds (relational-extension §2.7)', () => {
     test('a comparison can be derived from several aspects', async () => {
         const build = 'quality Build { mass: number @characterization (build) [1] -- [1] (const bearer) Person }\n';
         expect(await said(`${build}@comparative relation Person [*] -- outlasts -- [*] Person derivedFrom Build, Stamina
-outlasts(a, b) iff a.build.mass < b.build.mass and a.stamina.level > b.stamina.level`)).toEqual([]);
+definition: outlasts(a, b) iff a.build.mass < b.build.mass and a.stamina.level > b.stamina.level`)).toEqual([]);
     });
 
     const loyalty = `ontology market
@@ -399,9 +399,9 @@ extrinsicMode Loyalty {
         expect(await ask('@material relation Person (fans) [*] -- isLoyalTo -- [*] (brands) Brand derivedFrom Loyalty', 'Ana.brands', 'Bo.brands', 'Acme.fans'))
             .toEqual(['{Acme}', '{}', '{Ana}']);
         expect(await ask('@material relation Brand (brands) [*] -- retains -- [*] (fans) Person derivedFrom Loyalty', 'retains(Acme, Ana)', 'Ana.brands')).toEqual(['true', '{Acme}']);
-        expect(await ask('@material relation Person (fans) [*] -- isLoyalTo -- [*] (brands) Brand derivedFrom Loyalty\nisLoyalTo(p, b) iff p != Bo or some b.received'))
+        expect(await ask('@material relation Person (fans) [*] -- isLoyalTo -- [*] (brands) Brand derivedFrom Loyalty\ndefinition: isLoyalTo(p, b) iff p != Bo or some b.received'))
             .toEqual(['Unknown entity Bo.']);
-        expect(await ask('@material relation Person (fans) [*] -- isLoyalTo -- [*] (brands) Brand derivedFrom Loyalty\nisLoyalTo(p, b) iff some b.received and p = p'))
+        expect(await ask('@material relation Person (fans) [*] -- isLoyalTo -- [*] (brands) Brand derivedFrom Loyalty\ndefinition: isLoyalTo(p, b) iff some b.received and p = p'))
             .toEqual(['isLoyalTo(Bo, Acme) has no Loyalty that relates the two.']);
     });
 
@@ -423,7 +423,7 @@ extrinsicMode Trust {
         expect(open.warnings).toMatchObject([{ code: 'material-cardinality-ambiguous', line: 7,
             message: expect.stringContaining('in 2 ways: inheresIn and dependsOn, or dependsOn and inheresIn') }]);
         expect((await run('confidesIn(Ana, Cy)')).diagnostics).toMatchObject([{ code: 'definition-exceeds-ground', message: 'confidesIn(Ana, Cy) has no Trust that relates the two.' }]);
-        const defined = await run('', 'confidesIn(a, b) iff some t: Trust | t.truster = a and t.trustee = b');
+        const defined = await run('', 'definition: confidesIn(a, b) iff some t: Trust | t.truster = a and t.trustee = b');
         expect(defined.warnings).toBeUndefined();
         expect(defined.answers.map(a => a.result)).toEqual(['{Bo}', '{}']);
     });
@@ -443,21 +443,21 @@ ${definition}`;
 
     test('a comparison reads only the aspects it is derived from', async () => {
         const run = (definition: string) => evaluateState({ ontology: heights(definition), state: pair(), queries: ['Ana.shorter', 'Bo.shorter'] });
-        for (const definition of ['tallerThan(a, b) iff a.height.centimeters > b.height.centimeters',
-            'tallerThan(a, b) iff some h: Height, k: Height | h.bearer = a and k.bearer = b and h.centimeters > k.centimeters']) {
+        for (const definition of ['definition: tallerThan(a, b) iff a.height.centimeters > b.height.centimeters',
+            'definition: tallerThan(a, b) iff some h: Height, k: Height | h.bearer = a and k.bearer = b and h.centimeters > k.centimeters']) {
             const { diagnostics, answers } = await run(definition);
             expect(diagnostics).toEqual([]);
             expect(answers.map(a => a.result)).toEqual(['{Bo, Cy}', '{}']);
         }
-        for (const definition of ['tallerThan(a, b) iff some h in Height.instances, k in Height.instances | h.bearer = a and k.bearer = b and h.centimeters > k.centimeters',
-            'tallerThan(a, b) iff Height in a.height.types and a.height.centimeters > b.height.centimeters']) {
+        for (const definition of ['definition: tallerThan(a, b) iff some h in Height.instances, k in Height.instances | h.bearer = a and k.bearer = b and h.centimeters > k.centimeters',
+            'definition: tallerThan(a, b) iff Height in a.height.types and a.height.centimeters > b.height.centimeters']) {
             const { diagnostics, answers } = await run(definition);
             expect(diagnostics, definition).toEqual([]);
             expect(answers.map(a => a.result), definition).toEqual(['{Bo, Cy}', '{}']);
         }
-        for (const [definition, label] of [['tallerThan(a, b) iff a.types = b.types', 'types'], ['tallerThan(a, b) iff a in Person.instances and b.height.centimeters > 3', 'Person'],
-            ['tallerThan(a, b) iff some Person.instances and a.height.centimeters > b.height.centimeters', 'instances'], ['tallerThan(a, b) iff a.age > b.age', 'Person.age'], ['tallerThan(a, b) iff a.height.centimeters > b.height.centimeters and older(a, b)', 'older'],
-            ['tallerThan(a, b) iff a.height.bearer.age > b.age', 'Person.age']]) {
+        for (const [definition, label] of [['definition: tallerThan(a, b) iff a.types = b.types', 'types'], ['definition: tallerThan(a, b) iff a in Person.instances and b.height.centimeters > 3', 'Person'],
+            ['definition: tallerThan(a, b) iff some Person.instances and a.height.centimeters > b.height.centimeters', 'instances'], ['definition: tallerThan(a, b) iff a.age > b.age', 'Person.age'], ['definition: tallerThan(a, b) iff a.height.centimeters > b.height.centimeters and older(a, b)', 'older'],
+            ['definition: tallerThan(a, b) iff a.height.bearer.age > b.age', 'Person.age']]) {
             const { diagnostics } = await run('relation Person [*] -- older -- [*] Person\n' + definition);
             expect(diagnostics[0], definition).toMatchObject({ code: 'comparative-reads-beyond-ground', message: `tallerThan compares by Height, but its definition reads ${label}.` });
         }

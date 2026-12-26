@@ -27,9 +27,9 @@ relator Loan {
     @mediation (loans) [*] -- [1] (const book) Book
 }`;
 const lending = `axioms lending of library
-Adult iff some age and age >= 18
-Child iff not (some age and age >= 18)
-Borrower iff some loans
+definition: Adult iff some age and age >= 18
+definition: Child iff not (some age and age >= 18)
+definition: Borrower iff some loans
 context Loan { invariant oldEnough: some borrower.age implies borrower.age >= 12 }
 context Person { invariant named: name != "" }
 invariant quiet: #Loan.instances < 3`;
@@ -42,7 +42,7 @@ subkind Road specializes Bicycle
 disjoint complete genset byStyle { general Bicycle categorizer Style specifics Mountain, Road }
 @instantiation relation Bicycle [*] -- hasStyle -- [1..*] (styles) Style`;
 const sizes = `axioms sizes of fleet
-context Style { fleetSize = #instances }
+context Style { definition: fleetSize = #instances }
 Mountain.terrain = "trails"
 Road.terrain = "roads"`;
 
@@ -55,7 +55,7 @@ relator Employment {
     @mediation [*] -- [1] (const company) Company
 }
 @material relation Employee [*] -- worksFor -- [*] (employers) Company derivedFrom Employment`;
-const employed = 'axioms employment of work\nEmployee iff some employers';
+const employed = 'axioms employment of work\ndefinition: Employee iff some employers';
 
 const sports = `ontology sports
 kind Player { age: number appearances: number }
@@ -67,8 +67,8 @@ subkind YouthTeam specializes Team {
     [*] -- fieldsJunior -- [*] (juniors redefines players) Player specializes fields
 }`;
 const squads = `axioms squads of sports
-fieldsJunior(t, p) iff p in t.players and p.age < 21
-fieldsVeteran(t, p) iff t in Team.instances and p.appearances > 100`;
+definition: fieldsJunior(t, p) iff p in t.players and p.age < 21
+definition: fieldsVeteran(t, p) iff t in Team.instances and p.appearances > 100`;
 
 const shop = `ontology shop
 kind Order {
@@ -82,8 +82,8 @@ kind Order {
 kind OrderLine { price: number pieces: number }`;
 const totals = `axioms totals of shop
 context Order {
-    total = subtotal + (shippingCost else 0)
-    unitPrice = subtotal / units
+    definition: total = subtotal + (shippingCost else 0)
+    definition: unitPrice = subtotal / units
     invariant worthwhile: units = 0 or subtotal / units > 0.5
     invariant itemized: all line in lines | line.price * line.pieces <= subtotal
 }`;
@@ -120,7 +120,7 @@ kind Person {
 }`;
 const hierarchy = `axioms hierarchy of company
 context Person {
-    superiors = boss+
+    definition: superiors = boss+
     acyclic boss
     unique badge
     disjoint trusted, avoided
@@ -226,13 +226,13 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual A instanceOf Order { subtotal = 1 units = 4 lines = a }
     individual a instanceOf OrderLine { price = 0.5 pieces = 4 }
 }` },
-    { name: 'a definition beyond its ground', ontology: families, axioms: 'marriedTo(a, b) iff a != b', queries: [], state: `state Today of families {
+    { name: 'a definition beyond its ground', ontology: families, axioms: 'definition: marriedTo(a, b) iff a != b', queries: [], state: `state Today of families {
     individual Ana instanceOf Person
     individual Bo instanceOf Person
     individual Cy instanceOf Person
     individual M instanceOf Marriage { spouses = {Ana, Bo} }
 }` },
-    { name: 'a comparison', ontology: heights, axioms: 'tallerThan(a, b) iff a.height.centimeters > b.height.centimeters', queries: ['Ana.shorter', 'Bo.shorter', 'Cy.taller'], state: `state Today of people {
+    { name: 'a comparison', ontology: heights, axioms: 'definition: tallerThan(a, b) iff a.height.centimeters > b.height.centimeters', queries: ['Ana.shorter', 'Bo.shorter', 'Cy.taller'], state: `state Today of people {
     individual Ana instanceOf Person { age = 30 height = h1 }
     individual Bo instanceOf Person { age = 40 height = h2 }
     individual Cy instanceOf Person { age = 40 height = h3 }
@@ -263,7 +263,7 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
 }` },
     { name: 'dates in an invariant', ontology: clinic, axioms: records, queries: [], state: 'state Yesterday of clinic { individual Ana instanceOf Patient { born = date "1890-04-01" } }' },
     { name: 'incompatible natures', ontology: 'ontology clinic\nkind Patient\ncategory Incident of events\nevent Fall specializes Incident', axioms: '', queries: [], state: 'state Monday of clinic { individual Ana instanceOf Patient, Incident }' },
-    { name: 'a role of anything of a nature, whatever category it is in', ontology: insurance, axioms: 'axioms cover of insurance\nInsured iff some p: Policy | self = p.holder', queries: ['Insured.instances', 'Agent.instances - Insured.instances'], state: `state Monday of insurance {
+    { name: 'a role of anything of a nature, whatever category it is in', ontology: insurance, axioms: 'axioms cover of insurance\ndefinition: Insured iff some p: Policy | self = p.holder', queries: ['Insured.instances', 'Agent.instances - Insured.instances'], state: `state Monday of insurance {
     individual Ana instanceOf Person
     individual Bo instanceOf Person
     individual Acme instanceOf Company
@@ -271,11 +271,11 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual P1 instanceOf Policy { holder = Ana insurer = Acme }
     individual P2 instanceOf Policy { holder = tower insurer = Acme }
 }` },
-    { name: 'a value that identifies two things', ontology: passports, axioms: 'axioms rules of travel\ncontext Person { inOslo = addresses.city = "Oslo" }', queries: [], state: `state Monday of travel {
+    { name: 'a value that identifies two things', ontology: passports, axioms: 'axioms rules of travel\ncontext Person { definition: inOslo = addresses.city = "Oslo" }', queries: [], state: `state Monday of travel {
     individual Ana instanceOf Person { numbers = PassportNumber { country = "NO" digits = "12" } }
     individual Bo instanceOf Person { numbers = {PassportNumber { digits = "12" country = "NO" }, PassportNumber { country = "BR" digits = "12" }} }
 }`, lostInGraph: ['multiplicity-violated'] },
-    { name: 'a value with exactly these attributes', ontology: passports, axioms: 'axioms rules of travel\ncontext Person { inOslo = Address { city = "Oslo" } in addresses }', queries: ['{ p: Person | p.inOslo = true }', '#Ana.addresses'], state: `state Monday of travel {
+    { name: 'a value with exactly these attributes', ontology: passports, axioms: 'axioms rules of travel\ncontext Person { definition: inOslo = Address { city = "Oslo" } in addresses }', queries: ['{ p: Person | p.inOslo = true }', '#Ana.addresses'], state: `state Monday of travel {
     individual Ana instanceOf Person { addresses = {Address { city = "Oslo" street = "Karl Johans gate" }, ForeignAddress { city = "Oslo" country = "NO" }} }
     individual Bo instanceOf Person { addresses = Address { city = "Oslo" } }
 }` },

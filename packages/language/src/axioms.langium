@@ -14,24 +14,15 @@ interface Axiomatization {
 
 type Statement = Definition | Invariant | Conjecture | Context | Auxiliary | Constraint | Individual | Fact;
 
-type Definition = TypeDefinition | RelationDefinition | ParameterizedEquation;
-
-/** `Worker iff …` */
-interface TypeDefinition {
-    target: DottedName
-    condition: Expression
-}
-
-/** `worksFor(e, o) iff …`, whose head reads as a claim until the `iff`. */
-interface RelationDefinition {
+/**
+ * `definition: Worker iff …` or `definition: worksFor(e, o) iff …`. A head
+ * without arguments is that of a type. One with `=` is read only so that the
+ * answer can show the context in which an attribute gets its equation.
+ */
+interface Definition {
     head: Claim
-    condition: Expression
-}
-
-/** `total(o) = …`, which no attribute takes. It is read so that the answer can show the context to write. */
-interface ParameterizedEquation {
-    head: Claim
-    value: Expression
+    operator: string
+    body: Expression
 }
 
 interface Invariant {
@@ -52,7 +43,7 @@ interface Context {
 
 type ContextItem = Equation | Invariant | Conjecture | Constraint | Auxiliary;
 
-/** `total = …`, for an attribute or an end of the context's type. */
+/** `definition: total = …`, for an attribute or an end of the context's type. */
 interface Equation {
     member: string
     value: Expression
@@ -72,18 +63,28 @@ entry Axiomatization returns Axiomatization:
     {Axiomatization} ('axioms' name=Word 'of' ontology=MemberWord)? statements+=Statement*
 ;
 
-/** Definitions and facts begin alike, so one rule reads the name and the next token decides. */
+/**
+ * A definition without its first word begins like a fact, so one rule reads
+ * the name and the next token decides. It is read so that the answer can say
+ * what to write, and so that nothing else has to go without it.
+ */
 Statement returns Statement:
-    Invariant | Conjecture | Context | Auxiliary | Constraint | Individual | ValueLedFact
+    Definition | Invariant | Conjecture | Context | Auxiliary | Constraint | Individual | ValueLedFact
   | DottedName (
-        {TypeDefinition.target=current} 'iff' condition=Expression
+        {Claim.predicate=current} {Definition.head=current} operator='iff' body=Expression
       | {ValueFact.slot=current} '=' ExactValue
       | {MemberFact.value=current} Content? 'in' slot=DottedName
-      | {Claim.predicate=current} '(' arguments+=GroundValue (',' arguments+=GroundValue)? ')' (
-            {RelationDefinition.head=current} 'iff' condition=Expression
-          | {ParameterizedEquation.head=current} '=' value=Expression
-        )?
+      | {Claim.predicate=current} '(' arguments+=GroundValue (',' arguments+=GroundValue)? ')'
+        ({Definition.head=current} operator=('iff' | '=') body=Expression)?
     )
+;
+
+Definition returns Definition:
+    'definition' ':' head=DefinitionHead operator=('iff' | '=') body=Expression
+;
+
+DefinitionHead returns Claim:
+    predicate=DottedName ('(' arguments+=GroundValue (',' arguments+=GroundValue)? ')')?
 ;
 
 Invariant returns Invariant:
@@ -103,7 +104,7 @@ ContextItem returns ContextItem:
 ;
 
 Equation returns Equation:
-    member=Word '=' value=Expression
+    ('definition' ':')? member=Word '=' value=Expression
 ;
 
 Constraint returns Constraint:

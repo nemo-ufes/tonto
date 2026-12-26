@@ -67,7 +67,7 @@ relation Person (staff) [*] -- worksFor -- [*] (employers) Company`;
 
 const rules = `axioms rules of hiring
 let seniors = { p in Person.instances | p.rank = senior }
-Employee iff some employers
+definition: Employee iff some employers
 context Person {
     let bosses(c: Company) = c.staff
     invariant ranked: all c in employers | Person(self) and self in bosses(c)
@@ -91,7 +91,7 @@ const selected = { hiring: ['rules.axioms'] };
 
 describe('the names in axioms and states', () => {
     const examples = new URL('../../../docs/examples/', import.meta.url).pathname;
-    const words = new Set([...connectives, ...operators, ...quantifiers, 'self', 'true', 'false', 'of', 'context', 'invariant', 'let', 'individual',
+    const words = new Set([...connectives, ...operators, ...quantifiers, 'self', 'true', 'false', 'of', 'context', 'definition', 'invariant', 'let', 'individual',
         'instanceOf', 'specializes', 'date', 'time', 'datetime', 'unique', 'disjoint', 'acyclic']);
     const directories = readdirSync(examples).filter(d => !d.includes('.') && readdirSync(join(examples, d)).some(f => /\.(axioms|state)$/.test(f)));
 
@@ -129,7 +129,7 @@ describe('the names in axioms and states', () => {
         expect(await references('rules.axioms', 'context §Person', false)).toEqual([...uses, 'hiring.tonto:5:27', 'hiring.tonto:7:10'].sort());
         // The editor already finds the references within the ontology.
         expect(await references('hiring.tonto', 'kind §Person')).toEqual(uses);
-        expect(await references('hiring.tonto', '(§employers)')).toEqual(['Today.state:5:17', 'rules.axioms:3:19', 'rules.axioms:6:32']);
+        expect(await references('hiring.tonto', '(§employers)')).toEqual(['Today.state:5:17', 'rules.axioms:3:31', 'rules.axioms:6:32']);
         expect(await references('hiring.tonto', '§worksFor')).toEqual(['Today.state:7:12']);
         expect(await references('hiring.tonto', '§senior')).toEqual(['rules.axioms:2:50']);
         expect(await references('hiring.tonto', 'ontology §hiring')).toEqual(['Today.state:1:16', 'rules.axioms:1:17']);
@@ -242,7 +242,7 @@ describe('renaming in axioms and states', () => {
     });
 
     test('an error does not hide a use of the old name', async () => {
-        const damaged = rules.replace('Employee iff some employers', 'Employee iff some employers and').replace('let seniors', 'invariant broken: some Person.instances +\nlet seniors');
+        const damaged = rules.replace('definition: Employee iff some employers', 'Employee iff some employers and').replace('let seniors', 'invariant broken: some Person.instances +\nlet seniors');
         const { rename, range } = await editor({ ...files, 'rules.axioms': damaged }, selected);
         expect(await rename('rules.axioms', 'context §Person', 'Human')).toBe('An error leaves open what "Person" means in rules.axioms:2. Repair it first.');
         // From the ontology the rename goes on, and says what it left.

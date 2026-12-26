@@ -59,8 +59,8 @@ test('each conjecture is found where it begins', () => {
 
 test('each axiom that examples can show is found where it begins', () => {
     const text = `axioms a of b
-Employee iff some jobs
-paid(p, o) iff some j: Job | j.staff = p
+definition: Employee iff some jobs
+definition: paid(p, o) iff some j: Job | j.staff = p
 Ana.age = 3
 individual Ana instanceOf Person { age = 4 }
 let old(p: Person) iff p.age > 90
@@ -69,13 +69,13 @@ context Person {
     let young = age < 9
     invariant adult: age > 17
     invariant: age < 200
-    total = 1 + 2
+    definition: total = 1 + 2
     unique email, name
     acyclic parents
 }
-unique(p) iff p.age = 1
+definition: unique(p) iff p.age = 1
 invariant last: true`;
-    expect(axiomsIn(text).map(({ line, column }) => `${line}:${column}`)).toEqual(['2:1', '3:1', '10:5', '11:5', '12:5', '13:5', '14:5', '16:1', '17:1']);
+    expect(axiomsIn(text).map(({ line, column }) => `${line}:${column}`)).toEqual(['2:13', '3:13', '10:5', '11:5', '12:17', '13:5', '14:5', '16:13', '17:1']);
 });
 
 describe.skipIf(process.platform === 'win32')('an editor', () => {

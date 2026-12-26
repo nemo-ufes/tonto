@@ -75,8 +75,8 @@ describe('the values of a datatype (relational-extension §5.4)', () => {
 
     test('an equation builds a value, unless what a mandatory attribute needs is missing', async () => {
         const axioms = `context Person {
-    addresses = others + {Address { city = "Oslo" }}
-    bill = Bill { sum = Money { amount = #others + 1 currency = "BRL" } due = date "2026-01-01" paid = some others colors = favorites }
+    definition: addresses = others + {Address { city = "Oslo" }}
+    definition: bill = Bill { sum = Money { amount = #others + 1 currency = "BRL" } due = date "2026-01-01" paid = some others colors = favorites }
 }`;
         const { diagnostics, answers } = await run({ axioms, state: people('{ others = Address { city = "Rome" } likes(self, red) }').replace('likes(self, red)', 'red in favorites'),
             queries: ['Ana.addresses.city', 'Ana.bill'] });
@@ -158,22 +158,22 @@ describe('relations to values', () => {
     });
 
     test('take a definition where the values can be listed', async () => {
-        const defined = await run({ axioms: 'likes(p, c) iff c = red and some p.others or some p.bill and c in p.bill.colors',
+        const defined = await run({ axioms: 'definition: likes(p, c) iff c = red and some p.others or some p.bill and c in p.bill.colors',
             state: people('{ others = Address { city = "Rome" } }'), queries: ['Ana.favorites', 'Color.red.fans'] });
         expect(defined).toMatchObject({ diagnostics: [], answers: [{ result: '{Color.red}' }, { result: '{Ana}' }] });
-        const axioms = 'livesAt(p, a) iff a in p.others';
+        const axioms = 'definition: livesAt(p, a) iff a in p.others';
         expect(said(await checkAxioms({ ontology, axioms }))).toEqual(['relation-definition-over-datatype: livesAt has the datatype Address at one end, ' +
-            'so a predicate could relate an entity to infinitely many values. Name that end and give it an equation, as in "context Person { addresses = … }".']);
+            'so a predicate could relate an entity to infinitely many values. Name that end and give it an equation, as in "context Person { definition: addresses = … }".']);
     });
 
     test('say nothing about other entities, as an attribute does', async () => {
         const phase = ontology + 'phase RedFan specializes Person\nrelation Person [*] -- knows -- [*] (friends) Person\n';
         const warned = async (axioms: string) => (await checkAxioms({ ontology: phase, axioms })).warnings?.map(d => d.code) ?? [];
-        for (const condition of ['red in favorites', 'likes(self, red)', 'some a in addresses | a.city = "Rome"', 'red in favorites\nlikes(p, c) iff c = red and some p.home']) {
-            expect(await warned(`RedFan iff ${condition}`), condition).toEqual([]);
+        for (const condition of ['red in favorites', 'likes(self, red)', 'some a in addresses | a.city = "Rome"', 'red in favorites\ndefinition: likes(p, c) iff c = red and some p.home']) {
+            expect(await warned(`definition: RedFan iff ${condition}`), condition).toEqual([]);
         }
-        for (const condition of ['some favorites.fans', 'red in favorites\nlikes(p, c) iff c = red and some p.friends']) {
-            expect(await warned(`RedFan iff ${condition}`), condition).toEqual(['phase-definition-not-intrinsic']);
+        for (const condition of ['some favorites.fans', 'red in favorites\ndefinition: likes(p, c) iff c = red and some p.friends']) {
+            expect(await warned(`definition: RedFan iff ${condition}`), condition).toEqual(['phase-definition-not-intrinsic']);
         }
     });
 

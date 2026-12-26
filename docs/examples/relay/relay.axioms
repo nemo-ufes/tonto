@@ -1,10 +1,10 @@
 axioms running of race
 
-ranIn(p, r) iff p in r.legs.runner
+definition: ranIn(p, r) iff p in r.legs.runner
 
-FourRunnerRelay iff #runners = 4
+definition: FourRunnerRelay iff #runners = 4
 
 context Relay {
-    runnerCount = #runners
+    definition: runnerCount = #runners
     invariant severalRunners: #runners > 1
 }

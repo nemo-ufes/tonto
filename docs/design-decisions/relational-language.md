@@ -17,7 +17,7 @@ term to compute.
 
 **Reason.** Consider a person with a loan who is outside Borrower.
 An invariant on borrowers alone never examines that person.
-`Borrower iff some loans` does. Conversely, an assertion of Borrower in an open ontology entails a loan.
+`definition: Borrower iff some loans` does. Conversely, an assertion of Borrower in an open ontology entails a loan.
 
 **Consequence.** Evaluate the predicate on eligible candidates, including
 people whose membership is still to be determined. A class invariant
@@ -35,7 +35,7 @@ beginning before its bicycle exists contradicts the intended ontology.
 end, or by a predicate on the pair? Should the head repeat the types
 in `borrows(p: Person, b: Bicycle)`?
 
-**Decision.** Write `borrows(p, b) iff …`. [REL-23](#rel-23-defining-a-relation-through-an-end)
+**Decision.** Write `definition: borrows(p, b) iff …`. [REL-23](#rel-23-defining-a-relation-through-an-end)
 adds a form for relations given by a single path, and [REL-25](#rel-25-a-type-definition-has-no-parameter)
 removes the parameter from the definition of a type. The structural declaration
 supplies the parameter types in source-to-target order. Both names are
@@ -430,7 +430,7 @@ ontological definitions for refinement remains open.
 **Question.** Should an author also be able to define an attribute
 with a function-style head such as `bikeCount(borrower) = #borrower.bikes`?
 
-**Decision.** Use `context Borrower { bikeCount = #bikes }` as the
+**Decision.** Use `context Borrower { definition: bikeCount = #bikes }` as the
 only form, even for one attribute. The context names the
 declaring classifier and binds `self` to each instance in turn.
 
@@ -572,9 +572,9 @@ for the placement of a predicate.
 **Question.** A runner in a relay is whoever ran one of its legs. Must
 the author bind both participants to say so?
 
-**Decision.** Allow `context Relay { runners = legs.runner }`. The
+**Decision.** Allow `context Relay { definition: runners = legs.runner }`. The
 equation gives the value of an end that the class owns and defines the
-whole association. Keep `R(x, y) iff …` for conditions on the pair.
+whole association. Keep `definition: R(x, y) iff …` for conditions on the pair.
 
 **Reason.** Most predicates in our examples only restate a path from one
 participant to the other. REL-02 rejected navigation from one end because
@@ -629,10 +629,10 @@ rule.
 **Accepted** · Amends [REL-02](#rel-02-a-relation-definition-binds-both-participants).
 
 **Question.** The definition of a type was written
-`Worker(p) iff some p.employments`, like that of a relation. Does it
+`definition: Worker(p) iff some p.employments`, like that of a relation. Does it
 need the parameter?
 
-**Decision.** Write `Worker iff some employments`. The candidate is
+**Decision.** Write `definition: Worker iff some employments`. The candidate is
 `self`. Drop the form with a parameter.
 
 **Reason.** A type definition concerns one entity at a time,
@@ -642,7 +642,7 @@ Parentheses in a head now always mean a relation. We kept the definition
 outside `context Worker`, because a context ranges over the workers and
 the definition says who they are.
 
-**Consequence.** A participant in a relation head cannot take the name of a classifier or an individual. `worksFor(Ana, Acme) iff
+**Consequence.** A participant in a relation head cannot take the name of a classifier or an individual. `definition: worksFor(Ana, Acme) iff
 …` would otherwise look like a fact and define every pair. The evaluator
 preview rejects the retired form and shows the new one.
 
@@ -882,14 +882,14 @@ requires a value there and in the arguments of `C(x)` and `R(x, y)`.
 **Accepted**
 
 **Question.** Should `context EconomicAgreement` also admit
-`mediatesInAgreement(agreement, partner) iff …`?
+`definition: mediatesInAgreement(agreement, partner) iff …`?
 
 **Decision.** Write the predicate at the top level. To define the
 association inside a context, use an equation for a named end.
 
 ```tonto
 context EconomicAgreement {
-    agreementPartners = pairs.pairPartners
+    definition: agreementPartners = pairs.pairPartners
 }
 ```
 
@@ -1003,7 +1003,7 @@ from the shared name.
 
 **Consequence.** `parameter-names-declaration` covers every binding. Only a
 participant in a relation head is also kept apart from named individuals,
-because `worksFor(Ana, Acme) iff …` looks like a fact. Elsewhere a variable
+because `definition: worksFor(Ana, Acme) iff …` looks like a fact. Elsewhere a variable
 simply hides an individual. The evaluator preview applies this rule.
 
 [Typing of bindings](../relational-extension.md#62-typing) · [Predicates](../relational-extension.md#35-resolving-a-predicate) · [REL-28](#rel-28-a-bare-name-in-a-context-is-a-member-first)
@@ -1368,7 +1368,7 @@ state has no line that declares the value.
 
 **Accepted** · Extends [VER-08](verification.md#ver-08-commitments-expectations-and-exploration).
 
-**Question.** `Customer iff some purchases` has a state in which Ana buys
+**Question.** `definition: Customer iff some purchases` has a state in which Ana buys
 bread. Somebody evaluated it once and saw that Ana is a customer. After the
 definition changes, how does anybody notice that she no longer is one? And how
 does a state that should be impossible say so, without an error in every check?
@@ -1402,7 +1402,7 @@ invariant about Ana could not.
 
 **Accepted** · Extends [REL-44](#rel-44-the-ontology-lists-the-axioms-checked-together).
 
-**Question.** `people` defines `Adult iff age >= 18` and `shop` imports
+**Question.** `people` defines `definition: Adult iff age >= 18` and `shop` imports
 `people`. A state of `shop` says that Bo is 30. Is Bo a `people.Adult`? Or
 does the importer have to list the axioms of `people` again?
 
@@ -1434,7 +1434,7 @@ and [REL-23](#rel-23-defining-a-relation-through-an-end).
 
 **Question.** A galaxy has stars and planetary systems as components, and each
 system has stars. The author wants the stars of a galaxy to be those of its
-systems. May `context Galaxy { stars = systems.stars }` define a
+systems. May `context Galaxy { definition: stars = systems.stars }` define a
 `@componenthood`? We first allowed a definition only without a stereotype and
 for `@material`, `@comparative`, `@mediation` and `@participation`. The pairs
 of every other relation counted as facts of their own.
@@ -1465,7 +1465,7 @@ so the check of the part waits for it.
 **Accepted** · Qualifies the reads of
 [well-formed definitions](../relational-extension.md#87-ontological-well-formedness-of-definitions).
 
-**Question.** `SingleStarSystem iff one stars` defines a type of planetary
+**Question.** `definition: SingleStarSystem iff one stars` defines a type of planetary
 system by its stars, which are its components. Is this a `phase`? We first
 counted every association with another entity as relational and proposed a
 `role`.
@@ -1539,3 +1539,28 @@ The other rules of the language still go by their code, so a state that expects
 `"disjointness-violated"` does not say of which generalization set.
 
 [What a state expects](../instances-extension.md#51-what-a-state-expects)
+
+## REL-54 A definition begins with `definition:`
+
+**Provisional** · Extends [REL-25](#rel-25-a-type-definition-has-no-parameter).
+
+**Question.** How does a reader tell a definition from a formula and from a fact?
+`Worker iff some jobs` looks like the formula that two conditions are equivalent, and
+`total = 11` in a context like a fact in a state. Every other statement about all states begins
+with a word that says what it is.
+
+**Decision.** Begin every definition with `definition:`, whether of a type, a relation, an
+attribute or an end: `definition: Worker iff some jobs` and, in the context of `Order`,
+`definition: total = subtotal + shippingCost`. The word is required.
+
+**Reason.** The word is the same as that of the messages and of the proofs, which cite "the definition
+of Worker". With `definition:` optional, there would be two ways of writing one thing, and a reader
+of the short one would still have to know the difference. The colon is that of `invariant:`. A
+definition has no name between the two, since what it defines already identifies it.
+
+**Consequence.** A definition without the word is still read, so that everything else in the document
+can be checked, but it is the error `bare-definition`. `tonto check --fix=bare-definition` inserts the word
+throughout a workspace. After `definition:` nothing but a name can follow, so a relation or an
+attribute named `invariant` can now be defined like any other.
+
+[Documents of axioms](../relational-extension.md#252-documents-of-axioms)

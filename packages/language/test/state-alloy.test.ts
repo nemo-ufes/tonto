@@ -68,7 +68,7 @@ describe.runIf(existsSync(jar)).concurrent('an Alloy model', () => {
     test('of an ontology shows what the axioms exclude and what they admit', async () => {
         const { text } = await model({
             ontology: 'ontology shop\nkind Person { age: number }\nrole Customer specializes Person\nrole Reseller specializes Person\nrelator Purchase {\n    @mediation (purchases) [*] -- bindsBuyer -- [1] (const buyer) Person\n    @mediation (sales) [*] -- bindsSeller -- [1] (const seller) Person\n    price: number\n}',
-            axioms: 'Customer iff some purchases\nReseller iff some purchases and no purchases\ncontext Purchase { invariant fair: buyer != seller invariant paid: price * 2 > 7 }\nconjecture sellersBuy: all p: Purchase | some p.seller.purchases\nconjecture: all p: Purchase | p.buyer in Customer.instances'
+            axioms: 'definition: Customer iff some purchases\ndefinition: Reseller iff some purchases and no purchases\ncontext Purchase { invariant fair: buyer != seller invariant paid: price * 2 > 7 }\nconjecture sellersBuy: all p: Purchase | some p.seller.purchases\nconjecture: all p: Purchase | p.buyer in Customer.instances'
         });
         const scope = text.slice(text.lastIndexOf(' for '));
         const checks = `check buyersAreCustomers { valid implies all p: Purchase | p.buyer in Customer and p.seller != p.buyer }${scope}\ncheck sellersAreCustomers { valid implies all p: Purchase | p.seller in Customer }${scope}\nrun cheap { valid and some p: Purchase | p.price < 4 }${scope}`;
@@ -82,7 +82,7 @@ describe.runIf(existsSync(jar)).concurrent('an Alloy model', () => {
 test('a type is a signature or a subset, and a definition is a fact', async () => {
     const { text, information } = await model({
         ontology: 'ontology shop\nkind Person { age: number }\nrole Customer specializes Person\nrelator Purchase {\n    @mediation (purchases) [*] -- bindsBuyer -- [1] (const buyer) Person\n    @mediation (sales) [*] -- bindsSeller -- [1] (const seller) Person\n}',
-        axioms: 'Customer iff some purchases\ncontext Purchase { invariant grownUp: buyer.age >= 18 }'
+        axioms: 'definition: Customer iff some purchases\ncontext Purchase { invariant grownUp: buyer.age >= 18 }'
     });
     for (const line of ['sig Person extends Thing {\n    age: set Number\n}', 'sig Customer in Person {}', '    Customer = { customer: Person | some buyer.customer }',
         '    all purchase: Purchase | some purchase.buyer.age & Number_18.*next_number', '// invariant-violated: grownUp\npred grownUp {', '    all purchase: Purchase | one purchase.buyer', 'run Customer_possible { valid and some Customer } for ']) {
@@ -94,11 +94,11 @@ test('a type is a signature or a subset, and a definition is a fact', async () =
 });
 
 test('a number that an axiom calculates with is an integer, and each of them can stand for a fraction', async () => {
-    const { text, information } = await model({ ontology: 'ontology shop\nkind Order { net: number total: number }', axioms: 'context Order { total = net + 0.5 invariant dear: net != 0 implies total / net > 1.5 }' });
+    const { text, information } = await model({ ontology: 'ontology shop\nkind Order { net: number total: number }', axioms: 'context Order { definition: total = net + 0.5 invariant dear: net != 0 implies total / net > 1.5 }' });
     expect(text).toContain('one order.total and order.total = plus[order.net, 1]');
     expect(text).toContain('(order.net > 0 => mul[order.total, 2] > mul[order.net, 3] else mul[order.total, 2] < mul[order.net, 3])');
     expect(information.map(d => [d.code, d.message])).toEqual([['alloy-numbers-approximated', expect.stringContaining('each worth 1/2')]]);
-    const large = await model({ ontology: 'ontology shop\nkind Order { net: number total: number }', axioms: 'context Order { total = net + 1000 }' });
+    const large = await model({ ontology: 'ontology shop\nkind Order { net: number total: number }', axioms: 'context Order { definition: total = net + 1000 }' });
     expect(large.warnings.map(d => [d.code, d.message])).toEqual([['alloy-axiom-withheld', 'The Alloy export leaves out total, since it calculates with 1000, and Alloy has to list every whole number up to there.']]);
 });
 

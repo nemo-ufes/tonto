@@ -69,9 +69,9 @@ describe('what people write by mistake', () => {
     /** Each line with the title of a repair, and what it makes of the line. */
     const inAxioms: [wrong: string, title: string, right: string][] = [
         // Words and signs of other languages.
-        ['Adult if self.age >= 18', 'Change to "iff"', 'Adult iff self.age >= 18'],
-        ['Adult iff age >= 18 && some cars', 'Change to "and"', 'Adult iff age >= 18 and some cars'],
-        ['Adult iff !(age < 18)', 'Change to "not"', 'Adult iff not (age < 18)'],
+        ['definition: Adult if self.age >= 18', 'Change to "iff"', 'definition: Adult iff self.age >= 18'],
+        ['definition: Adult iff age >= 18 && some cars', 'Change to "and"', 'definition: Adult iff age >= 18 and some cars'],
+        ['definition: Adult iff !(age < 18)', 'Change to "not"', 'definition: Adult iff not (age < 18)'],
         ['invariant a: ∀ p: Person | p.age ≥ 0', 'Change "∀" to "all" and "≥" to ">="', 'invariant a: all p: Person | p.age >= 0'],
         ['invariant a: exists p: Person | p.age > 60', 'Change to "some"', 'invariant a: some p: Person | p.age > 60'],
         // Something is missing, or is there for no reason.
@@ -81,13 +81,18 @@ describe('what people write by mistake', () => {
         ['context Person { invariant a: some (cars & SportsCar.instances }', 'Insert ")"', 'context Person { invariant a: some (cars & SportsCar.instances) }'],
         ['individual Ana Person', 'Insert "instanceOf"', 'individual Ana instanceOf Person'],
         // The language says it in another way.
-        ['Adult(p) iff p.age >= 18', 'Write "Adult iff …"', 'Adult iff self.age >= 18'],
+        // One repair for what another language writes and for the word that a definition begins with.
+        ['Adult iff age >= 18 && cars->notEmpty()', 'Write "definition: Adult iff age >= 18 and some cars"', 'definition: Adult iff age >= 18 and some cars'],
+        ['Adult iff age >= 18', 'Insert "definition:"', 'definition: Adult iff age >= 18'],
+        ['context Person { age = 3 }', 'Insert "definition:"', 'context Person { definition: age = 3 }'],
+        ['definition: Person.age = 3', 'Write "context Person { definition: age = … }"', 'context Person {\n    definition: age = 3\n}'],
+        ['definition: Adult(p) iff p.age >= 18', 'Write "Adult iff …"', 'definition: Adult iff self.age >= 18'],
         ['context Person { invariant a: 0 < age < 150 }', 'Write "… and age < …"', 'context Person { invariant a: 0 < age and age < 150 }'],
         // An equation about every instance, outside the context of the type.
-        ['Person.age = #cars + 1', 'Write "context Person { age = … }"', 'context Person {\n    age = #cars + 1\n}'],
-        ['Person.age = #(Person.cars & Car.instances) // so far', 'Write "context Person { age = … }"', 'context Person {\n    age = #(cars & Car.instances)\n} // so far'],
-        ['Person.name = "Ana"', 'Write "context Person { name = … }"', 'context Person {\n    name = "Ana"\n}'],
-        ['Person.size = Person.size', 'Write "context Person { size = … }"', 'context Person {\n    size = size\n}'],
+        ['Person.age = #cars + 1', 'Write "context Person { definition: age = … }"', 'context Person {\n    definition: age = #cars + 1\n}'],
+        ['Person.age = #(Person.cars & Car.instances) // so far', 'Write "context Person { definition: age = … }"', 'context Person {\n    definition: age = #(cars & Car.instances)\n} // so far'],
+        ['Person.name = "Ana"', 'Write "context Person { definition: name = … }"', 'context Person {\n    definition: name = "Ana"\n}'],
+        ['Person.size = Person.size', 'Write "context Person { definition: size = … }"', 'context Person {\n    definition: size = size\n}'],
         // A type follows ":", and what gives values follows "in".
         ['context Person { invariant a: all c: cars | SportsCar(c) }', 'Write "c in cars"', 'context Person { invariant a: all c in cars | SportsCar(c) }'],
         ['invariant a: all p: Person | some c : p.cars | SportsCar(c)', 'Write "c in p.cars"', 'invariant a: all p: Person | some c in p.cars | SportsCar(c)'],
@@ -97,8 +102,8 @@ describe('what people write by mistake', () => {
         ['invarient ok: some Person.instances', 'Change to "invariant"', 'invariant ok: some Person.instances'],
         ['invariant ok: some Preson.instances', 'Change to "Person"', 'invariant ok: some Person.instances'],
         ['invariant ok: all p: Person | some p.casr', 'Change to "cars"', 'invariant ok: all p: Person | some p.cars'],
-        ['Adult iff size = Size.lage', 'Change to "large"', 'Adult iff size = Size.large'],
-        ['Adlut iff age >= 18', 'Change to "Adult"', 'Adult iff age >= 18']
+        ['definition: Adult iff size = Size.lage', 'Change to "large"', 'definition: Adult iff size = Size.large'],
+        ['definition: Adlut iff age >= 18', 'Change to "Adult"', 'definition: Adult iff age >= 18']
     ];
     const inState: typeof inAxioms = [
         ['individual Ana instanceOf Person { age: 3 name = "A" }', 'Change to "="', 'individual Ana instanceOf Person { age = 3 name = "A" }'],
@@ -173,7 +178,7 @@ describe('what people write by mistake', () => {
         const said = async (example: Partial<AxiomExample>) => (await check({ ontology: shop, ...example })).result.diagnostics.map(d => d.message);
         const inShop = (line: string) => said({ axioms: `axioms rules of shop\n${line}` });
         expect(await inShop('individual Ana instanceOf Person\nAna.license = "B"')).toEqual(['No member license on Ana. Instances of Adult have it. If Ana is one, say so, as in "Adult(Ana)".']);
-        expect(await inShop('Person.name = "Ana"')).toEqual(['No member name on Person. Its instances have it. For what holds of each of them, write "context Person { name = … }".']);
+        expect(await inShop('Person.name = "Ana"')).toEqual(['No member name on Person. Its instances have it. For what holds of each of them, write "context Person { definition: name = … }".']);
         // Only the type that declares something can define it.
         expect(await inShop('Adult.name = "Ana"')).toEqual(['No member name on Adult. Its instances have it. For what holds of each of them, write "context Adult { invariant: name = … }".']);
         expect(await said({ state: 'state S of shop { Person.name = "Ana" }' })).toEqual(['No member name on Person. Its instances have it, so name the one that this fact is about.']);
@@ -181,8 +186,8 @@ describe('what people write by mistake', () => {
         expect(await inShop('individual Herbie instanceOf Car\nHerbie.license = "B"')).toEqual(['No member license on Herbie.']);
         // What computes nothing is a fact, which an individual can have and a type cannot.
         expect(await inShop('individual Ana instanceOf Person\nAna.age = 3 + 4')).toEqual(['A fact gives values with "=" or "in", and computes nothing, so "+" has no place here.']);
-        expect(await inShop('Person.age = 3 + 4')).toEqual(['A fact computes nothing. For an equation about every Person, write "context Person { age = … }".']);
-        expect(await inShop('age = 3 + 4')).toEqual(['This equation needs the context of a type. Write "context … { age = … }".']);
+        expect(await inShop('Person.age = 3 + 4')).toEqual(['A fact computes nothing. For an equation about every Person, write "context Person { definition: age = … }".']);
+        expect(await inShop('age = 3 + 4')).toEqual(['This equation needs the context of a type. Write "context … { definition: age = … }".']);
     });
 
     test('a document keeps its line endings, and other statements their mistakes', async () => {

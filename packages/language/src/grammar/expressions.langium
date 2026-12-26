@@ -31,7 +31,7 @@ terminal TEXT: /'[^']*'|"[^"]*"/;
  * names wherever one is expected.
  */
 PositionalWord returns string:
-    'axioms' | 'state' | 'of' | 'invariant' | 'conjecture' | 'context' | 'let' | 'individual' | 'instanceOf' | 'specializes' |
+    'axioms' | 'state' | 'of' | 'definition' | 'invariant' | 'conjecture' | 'context' | 'let' | 'individual' | 'instanceOf' | 'specializes' |
     'unique' | 'disjoint' | 'acyclic' | 'date' | 'time' | 'datetime' | 'expect' | 'violation'
 ;
 
@@ -52,7 +52,7 @@ MemberWord returns string:
 /**
  * A name with whatever qualifies it, as in `core.Person` or
  * `Company.worksFor`. Only the ontology says how far the qualification goes.
- * A relation can be called `self`, and is then defined by `self(x, y) iff …`.
+ * A relation can be called `self`, and is then defined by `definition: self(x, y) iff …`.
  */
 interface DottedName {
     segments: string[]

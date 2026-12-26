@@ -59,10 +59,10 @@ An `.axioms` file names itself and the ontology it is about.
 axioms lending of library
 
 // Whoever has a loan is a borrower, and nobody else is.
-Borrower iff some loans
+definition: Borrower iff some loans
 
 context Borrower {
-    bookCount = #books
+    definition: bookCount = #books
 }
 
 context Loan {
@@ -71,13 +71,13 @@ context Loan {
 }
 ```
 
-- `Borrower iff ...` is a **definition**. It says exactly when a person is a
+- `definition: Borrower iff ...` is a **definition**. It says exactly when a person is a
   borrower. The ontology still declares `Borrower` as a role. A relation can
-  have a definition too, as in `worksFor(e, o) iff ...`, whatever its
+  have a definition too, as in `definition: worksFor(e, o) iff ...`, whatever its
   stereotype. Only an `@instantiation` cannot, since what is an instance of what
   already decides it, and neither can a `kind` or another ultimate sortal.
-- `bookCount = #books` is an **equation**. It gives the value of an attribute,
-  or the individuals at a named end, such as the parts of a whole, for each
+- `definition: bookCount = #books` defines an attribute by an **equation**. It gives
+  the value of the attribute, or the individuals at a named end, such as the parts of a whole, for each
   instance of the class that owns it. That class is named by the `context`.
 - An `invariant` is a condition that holds for every instance of its context.
   A violation is an impossible situation: the library cannot lend a book

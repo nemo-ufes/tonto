@@ -13,7 +13,7 @@ import { applicableImports, ownerOf, publicationWorkspace } from './workspace.js
  */
 function elsewhere(text: string, offset: number): string | undefined {
     const rest = text.slice(offset);
-    if (/^(?:[\w.]+\s*(?:\([^()]*\)\s*)?)?\biff\b/.test(rest)) return 'Write a definition in an .axioms document, as in "Worker iff …".';
+    if (/^definition\s*:|^(?:[\w.]+\s*(?:\([^()]*\)\s*)?)?\biff\b/.test(rest)) return 'Write a definition in an .axioms document, as in "definition: Worker iff …".';
     const [condition] = /^(invariant|conjecture)\b/.exec(rest) ?? /\b(invariant|conjecture)(?=\s+$)/.exec(text.slice(0, offset)) ?? [];
     if (condition) return `Write ${condition === 'invariant' ? 'an invariant' : 'a conjecture'} in an .axioms document.`;
     if (/^context\b/.test(rest)) return 'Write a context in an .axioms document.';

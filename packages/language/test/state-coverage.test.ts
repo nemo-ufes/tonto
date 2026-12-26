@@ -60,7 +60,7 @@ describe('elimination across generalization sets', () => {
 
     test('a forced defined specific must pass its own predicate', async () => {
         const model = catalog.replace('kind Bicycle\n', 'kind Bicycle { eligible: boolean }\n')
-            .replace('subkind UnassistedBike specializes Bicycle', 'role UnassistedBike specializes Bicycle\nUnassistedBike iff eligible = true');
+            .replace('subkind UnassistedBike specializes Bicycle', 'role UnassistedBike specializes Bicycle\ndefinition: UnassistedBike iff eligible = true');
         expect(await answers(model, withFact('bike17.eligible = true'), 'UnassistedBike.instances')).toEqual(['{bike17}']);
         await invalid(model, withFact('bike17.eligible = false'), 'membership-contradicts-definition');
     });

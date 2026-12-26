@@ -240,8 +240,8 @@ const isPath = (node: ast.Expression): boolean => ast.isNameReference(node) || a
 function isFormula(node: AstNode): boolean {
     const { $container: outer, $containerProperty: property } = node;
     if (ast.isGrouping(outer) || ast.isLocalAuxiliary(outer) && property === 'body') return isFormula(outer);
-    return ast.isInvariant(outer) || ast.isExpectation(outer) || ast.isTypeDefinition(outer) || ast.isNegation(outer) ||
-        ast.isRelationDefinition(outer) && property === 'condition' || ast.isQuantifiedFormula(outer) && property === 'body' ||
+    return ast.isInvariant(outer) || ast.isExpectation(outer) || ast.isDefinition(outer) && property === 'body' || ast.isNegation(outer) ||
+        ast.isQuantifiedFormula(outer) && property === 'body' ||
         ast.isComprehension(outer) && property === 'condition' || ast.isAuxiliary(outer) && outer.operator === 'iff' ||
         ast.isBinaryExpression(outer) && connectives.includes(outer.operator);
 }
@@ -317,9 +317,11 @@ export const unwrapped = (at: Location): Remedy => onPage(at, page => {
     return [repair(`Write "${text} in …"`, [page.edit(offset, end, ast.isDefaultedValue(set.elements[0]) ? `(${text})` : text)])];
 });
 
+const memberOf = (node: ast.Equation) => findNodeForProperty(node.$cstNode, 'member');
+
 /** For an equation in the context of a type that does not declare its member. */
 export const relocated = (at: Location, owner: string): Remedy => onPage(at, page => {
-    const equation = page.find(at, ast.isEquation), context = equation?.$container;
+    const equation = page.find(at, ast.isEquation, memberOf), context = equation?.$container;
     if (!equation || !ast.isContext(context) || !isWritable(owner)) return [];
     const title = `Move it to "context ${owner}"`, { offset, end } = context.type.$cstNode!;
     if (context.items.length === 1) return [repair(title, [page.edit(offset, end, owner)])];
@@ -383,7 +385,7 @@ function bindingOf(page: Page, at: Location): { name: CstNode; readers: AstNode[
         return ast.isLocalAuxiliary(outer) ? { name: findNodeForProperty(auxiliary.$cstNode, 'name')!, readers: [outer.body] } : undefined;
     }
     const participant = page.find(at, ast.isDottedName), claim = participant?.$container, outer = claim?.$container;
-    return ast.isClaim(claim) && ast.isRelationDefinition(outer) ? { name: participant!.$cstNode!, readers: [outer.condition] } : undefined;
+    return ast.isClaim(claim) && ast.isDefinition(outer) ? { name: participant!.$cstNode!, readers: [outer.body] } : undefined;
 }
 
 /** For a variable with a name that something else has: another name, wherever the variable is read. */
@@ -424,9 +426,9 @@ export const chainApart = (at: Location, node: ast.BinaryExpression, isDefinitio
     return isLonger ? [] : isDefinition ? [wrapped(page, node)] : [wrapped(page, left), wrapped(page, (left as ast.BinaryExpression).right, right)];
 });
 
-/** `Adult(p) iff p.age >= 18` becomes `Adult iff self.age >= 18`, unless something else in it is called `p` as well. */
-export const withoutParameter = (at: Location, { head, condition }: ast.RelationDefinition, parameter: string): Remedy => onPage(at, page => {
-    const nodes = AstUtils.streamAst(condition).toArray();
+/** `definition: Adult(p) iff p.age >= 18` becomes `definition: Adult iff self.age >= 18`, unless something else in it is called `p` as well. */
+export const withoutParameter = (at: Location, { head, body }: ast.Definition, parameter: string): Remedy => onPage(at, page => {
+    const nodes = AstUtils.streamAst(body).toArray();
     const isBound = nodes.some(n => (ast.isVariable(n) || ast.isParameter(n) || ast.isAuxiliary(n)) && n.name === parameter ||
         ast.isFilteredPath(n) && n.predicate.segments[0] === parameter);
     if (isBound) return [];
@@ -527,19 +529,36 @@ export const asType = (at: Location, name: string, stereotype: string, general: 
 /** A fact about a type that was meant for each of its instances. */
 export const contextual = (at: Location, owner: string): Remedy => onPage(at, page => {
     const fact = outermost(page, at);
-    if (!ast.isValueFact(fact) || !isWritable(owner)) return [];
-    const { offset, end } = fact.$cstNode!, member = fact.slot.segments.at(-1)!, prefix = `${owner}.`;
-    let value = '', from = findNodeForKeyword(fact.$cstNode, '=')!.end;
-    for (const read of fact.values) {
-        // Within the context, its members need no type in front of them.
-        const { offset, text } = read.$cstNode!;
-        if (!ast.isDottedName(read) || !text.startsWith(prefix) || navigation.includes(text.slice(prefix.length))) continue;
-        value += page.text.slice(from, offset);
-        from = offset + prefix.length;
-    }
-    value = (value + page.text.slice(from, end)).trim();
-    return [repair(`Write "context ${owner} { ${member} = … }"`, [page.edit(offset, end, `context ${owner} {\n    ${member} = ${value}\n}`)])];
+    return ast.isValueFact(fact) && isWritable(owner) ? [moved(page, fact, fact.slot)] : [];
 });
+
+/** For `definition: Cake.share = weight / 3`. */
+export const inContext = (at: Location, node: ast.Definition): Remedy => onPage(at, page => [moved(page, node, node.head.predicate)]);
+
+function moved(page: Page, statement: AstNode, target: ast.DottedName): Repair | undefined {
+    const { offset, end } = statement.$cstNode!, from = target.$cstNode!.offset;
+    const found = contextFor(page.text, page.tokens.filter(t => t.offset >= from && t.offset < end));
+    return found && repair(found.title, [page.edit(offset, end, found.text)]);
+}
+
+/** `Cake.share = weight / 3`, given by its tokens, as a definition within the context of the type. */
+export function contextFor(text: string, tokens: readonly Token[]): { title: string; text: string } | undefined {
+    const word = (j: number) => tokens[j]?.text ?? '';
+    let last = 0;
+    while (word(last + 1) === '.') last += 2;
+    if (!last || word(last + 1) !== '=' || tokens.length < last + 3) return undefined;
+    const type = tokens.slice(0, last - 1).map(t => t.text), owner = type.join(''), member = word(last), final = tokens.at(-1)!;
+    let value = '', from = tokens[last + 2].offset;
+    for (let j = last + 2; j < tokens.length; j++) {
+        // Within the context, its members need no type in front of them.
+        const step = j + type.length + 1;
+        if (word(j - 1) === '.' || word(step - 1) !== '.' || navigation.includes(word(step)) || type.some((part, k) => part !== word(j + k))) continue;
+        value += text.slice(from, tokens[j].offset);
+        from = tokens[step].offset;
+    }
+    return { title: `Write "context ${owner} { definition: ${member} = … }"`,
+        text: `context ${owner} {\n    definition: ${member} = ${value + text.slice(from, final.offset + final.text.length)}\n}` };
+}
 
 /** Keep a state as a known counterexample to a conjecture. */
 export const expected = (name: string): Remedy => pages => {

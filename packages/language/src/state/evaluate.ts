@@ -1129,7 +1129,7 @@ function* cyclesThrough(starts: Iterable<string>, next: (x: string) => Iterable<
     }
 }
 
-// In `worksFor(e, o) iff some e.employments` everyone employed works everywhere.
+// In `definition: worksFor(e, o) iff some e.employments` everyone employed works everywhere.
 function unusedParticipants(schema: Schema): StateDiagnostic[] {
     return schema.relations.flatMap(({ predicate: def, owner, target }) => {
         if (!def || def.end) return [];

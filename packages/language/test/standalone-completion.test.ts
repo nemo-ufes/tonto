@@ -50,6 +50,11 @@ describe('what completion proposes', () => {
         expect(labels(body)).toEqual(expected);
     });
 
+    test('what can be defined, after the word for it', () => {
+        expect(labels('definition: §')).toEqual([...classes, 'rides', 'worksFor']);
+        expect(labels('definition §')).toEqual([]);
+    });
+
     test.each([
         'individual §', 'let §', 'invariant §', 'context Person { invariant §', 'invariant: all §', 'invariant: all p, §', 'invariant: { p in Person.instances | some home }\nlet f(§'
     ])('nothing where a new name is due: %s', body => {
@@ -57,25 +62,26 @@ describe('what completion proposes', () => {
     });
 
     test.each([
-        ['§', ['invariant', 'conjecture', 'context', 'let', 'individual', 'no']],
+        ['§', ['definition', 'invariant', 'conjecture', 'context', 'let', 'individual', 'no']],
         ['individual Bo §', ['instanceOf']],
         ['context Person { invariant: some home §', ['and', 'or', 'implies', 'iff', 'else']],
         ['invariant: all p: Person | p.home §', ['in', 'subsets', 'not', 'and', 'or', 'implies', 'iff', 'else']],
         ['invariant: all p: Person | p.home not §', ['in']],
-        ['rides(p, b) §', ['iff']]
+        ['definition: rides(p, b) §', ['iff']]
     ])('the words that the grammar admits: %s', (body, expected) => {
         expect(complete(body).filter(s => s.kind === 'keyword').map(s => s.label)).toEqual(expected);
     });
 
     test('a new line can begin another statement or go on with the last one', () => {
         const words = complete('context Person {\n    invariant: some home\n    §').filter(s => s.kind === 'keyword').map(s => s.label);
-        expect(words.slice(0, 6).sort()).toEqual(['acyclic', 'conjecture', 'disjoint', 'invariant', 'let', 'unique']);
-        expect(words.slice(6)).toEqual(['and', 'or', 'implies', 'iff', 'else']);
+        expect(words.slice(0, 7).sort()).toEqual(['acyclic', 'conjecture', 'definition', 'disjoint', 'invariant', 'let', 'unique']);
+        expect(words.slice(7)).toEqual(['and', 'or', 'implies', 'iff', 'else']);
     });
 
     test('the members of the context, and only the ends where a constraint takes ends', () => {
         const attributes = ['married', 'home', 'born', 'favorite'], ends = ['bicycles', 'employers'];
-        expect(first('context Person { §')).toEqual([...attributes, ...ends]);
+        expect(labels('context Person { definition: §')).toEqual([...attributes, ...ends]);
+        expect(labels('context Person { §')).toEqual(['definition', 'invariant', 'conjecture', 'unique', 'disjoint', 'acyclic', 'let']);
         expect(labels('context Person { unique §')).toEqual([...attributes, ...ends]);
         expect(labels('context Person { disjoint bicycles, §')).toEqual(ends);
         expect(labels('context Person { acyclic §')).toEqual(ends);

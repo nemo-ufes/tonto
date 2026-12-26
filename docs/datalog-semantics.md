@@ -354,7 +354,7 @@ exactly the requested reachability relation.
 ### A counterexample with four fixed points
 
 Replace the partner definition in the sale with
-`AgreementPartner iff some mediatedBy`. The program's `cycle` case deliberately runs
+`definition: AgreementPartner iff some mediatedBy`. The program's `cycle` case deliberately runs
 the raw recursive rules alongside the acyclic translation.
 
 Write `P` for a proposed set of partners. Let `H` contain the unfiltered

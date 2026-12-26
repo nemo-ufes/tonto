@@ -12,7 +12,7 @@ import { TRANSLATED_STATES } from './translations.fixture.js';
 const formats = Object.keys(TRANSLATIONS).filter(isTranslation);
 const shop = {
     'shop.tonto': 'ontology shop axioms rules\nkind Person { age: number }\nrole Customer specializes Person\nrelator Purchase {\n    @mediation (purchases) [*] -- bindsBuyer -- [1] (const buyer) Person\n    @mediation (sales) [*] -- bindsSeller -- [1] (const seller) Person\n}\n',
-    'rules.axioms': 'axioms rules of shop\nCustomer iff some purchases\ncontext Purchase { invariant fair: buyer != seller }\n',
+    'rules.axioms': 'axioms rules of shop\ndefinition: Customer iff some purchases\ncontext Purchase { invariant fair: buyer != seller }\n',
     'monday.state': 'state Monday of shop {\n    individual Ana instanceOf Person { age = 30 }\n    individual Bo instanceOf Person { age = 41 }\n    individual P1 instanceOf Purchase { buyer = Ana seller = Bo }\n}\n',
     'tonto.json': '{}'
 };
@@ -73,7 +73,7 @@ describe.each(formats)('the %s export', format => {
             const root = folder({ ...shop, ...files }), { files: made, diagnostics } = await new TontoSession({ workspace: root }).translate(format, { files: [root] });
             return [made.length, diagnostics.map(d => `${relative(root, d.file)}:${d.line} ${d.code}`)];
         };
-        expect(await said({ 'rules.axioms': 'axioms rules of shop\nCustomer iff some sails' })).toEqual([0, ['rules.axioms:2 navigation-end-unresolved']]);
+        expect(await said({ 'rules.axioms': 'axioms rules of shop\ndefinition: Customer iff some sails' })).toEqual([0, ['rules.axioms:2 navigation-end-unresolved']]);
         expect(await said({ 'shop.tonto': shop['shop.tonto'].replace('role Customer specializes Person', 'role Customer specializes Persson') })).toEqual([0, ['shop.tonto:3 linking-error']]);
         expect(await said({ 'shop.tonto': shop['shop.tonto'].replace('rules', 'lost') })).toEqual([0, ['shop.tonto:1 publication-configuration']]);
     });

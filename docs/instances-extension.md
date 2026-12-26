@@ -83,10 +83,10 @@ axioms rentals of fleet
 individual Ana instanceOf Person
 MountainBike.terrain = "trails"
 
-Borrower iff some loans
+definition: Borrower iff some loans
 
 context BikeStyle {
-    fleetSize = #instances
+    definition: fleetSize = #instances
 }
 ```
 
@@ -735,7 +735,7 @@ Check the declared value type, endpoint types and multiplicities.
 A declaration body on a classifier continues to describe its instances.
 Use `MountainBike.terrain = "trails"` to supply a fact about MountainBike
 itself. The [equation](relational-extension.md#253-contexts)
-`context BikeStyle { fleetSize = #instances }` defines a value for
+`context BikeStyle { definition: fleetSize = #instances }` defines a value for
 each bicycle style. The fact `MountainBike.fleetSize = 1` makes a
 claim about one style.
 
@@ -1093,7 +1093,7 @@ people, even though each can be reached through both pairs.
 | Replace Ana with a third person Cy in the payment commitment and claim only | Both pairs still have two partners. The agreement has three and violates its bound |
 
 Repeat the table with the [alternative role definition](relational-extension.md#77-the-parties-to-an-economic-agreement)
-`AgreementPartner iff some mediatedBy`. The six links in the unmodified sale and the
+`definition: AgreementPartner iff some mediatedBy`. The six links in the unmodified sale and the
 seven in the three-person variant are the same under both definitions.
 In the variant retain the seventh link for the failed count check.
 

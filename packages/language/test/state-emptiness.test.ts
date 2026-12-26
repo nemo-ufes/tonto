@@ -28,11 +28,11 @@ test('whoever asks a prover is told which types were reported', async () => {
 
 describe('a type that can have no instances', () => {
     test.each([
-        ['a definition that takes what a disjoint set leaves', 'IceGiant iff not GasGiant(self)',
-            ['1:1 Terrestrial can have no instances. This definition of IceGiant excludes them, together with the disjoint set planetTypes.']],
-        ['a definition that can never hold', 'IceGiant iff GasGiant(self)',
-            ['1:1 GasGiant and IceGiant can have no instances. This definition of IceGiant excludes them, together with the disjoint set planetTypes.']],
-        ['its own definition', 'GasGiant iff some nickname and no nickname', ['1:1 GasGiant can have no instances. Its definition excludes them.']],
+        ['a definition that takes what a disjoint set leaves', 'definition: IceGiant iff not GasGiant(self)',
+            ['1:13 Terrestrial can have no instances. This definition of IceGiant excludes them, together with the disjoint set planetTypes.']],
+        ['a definition that can never hold', 'definition: IceGiant iff GasGiant(self)',
+            ['1:13 GasGiant and IceGiant can have no instances. This definition of IceGiant excludes them, together with the disjoint set planetTypes.']],
+        ['its own definition', 'definition: GasGiant iff some nickname and no nickname', ['1:13 GasGiant can have no instances. Its definition excludes them.']],
         ['a condition on every instance of a type', 'invariant: all p: Planet | GasGiant(p) or IceGiant(p)',
             ['1:1 Terrestrial can have no instances. This invariant excludes them, together with the disjoint set planetTypes.']],
         ['a condition that there is none', 'invariant: no HotJupiter.instances', ['1:1 HotJupiter can have no instances. This invariant excludes them.']],
@@ -50,7 +50,7 @@ describe('a type that can have no instances', () => {
     ])('%s', async (_, axioms, expected) => expect(await found(axioms)).toEqual(expected));
 
     test.each([
-        'IceGiant iff not GasGiant(self) and not Terrestrial(self)',
+        'definition: IceGiant iff not GasGiant(self) and not Terrestrial(self)',
         'context Planet { invariant: GasGiant(self) implies one orbited\n invariant: HotJupiter(self) implies #orbited > 0 }',
         'context Galaxy { invariant: #stars <= 2 }',
         // A conjecture is no premise.
@@ -109,7 +109,7 @@ test.skipIf(spawnSync('vampire', ['--version']).status !== 0)('a prover agrees',
         const { theory } = await resolveAxioms({ ontology: planets, axioms, queries: [query] });
         return /SZS status Theorem/.test(spawnSync('vampire', ['--mode', 'casc', '-t', '5'], { input: translate(theory!, 'tptp', 'astronomy.p', 'astronomy').text, encoding: 'utf8' }).stdout);
     };
-    for (const [axioms, type] of [['IceGiant iff not GasGiant(self)', 'Terrestrial'], ['context Galaxy { invariant: #stars < 2 }', 'System'],
+    for (const [axioms, type] of [['definition: IceGiant iff not GasGiant(self)', 'Terrestrial'], ['context Galaxy { invariant: #stars < 2 }', 'System'],
         ['context Planet { invariant: IceGiant(self) implies no orbited }', 'IceGiant']]) {
         expect(await proves(axioms, `no ${type}.instances`), axioms).toBe(true);
     }

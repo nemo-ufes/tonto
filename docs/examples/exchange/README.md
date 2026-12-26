@@ -58,7 +58,7 @@ Replace the definition of the role in a copy of the axioms and run the
 same queries with that copy.
 
 ```tonto
-AgreementPartner iff some mediatedBy
+definition: AgreementPartner iff some mediatedBy
 ```
 
 The six answers stay the same. This definition refers to a relation

@@ -37,6 +37,12 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
     const word = (i: number) => tokens[i]?.text ?? '';
     const opensLine = (i: number) => !tokens[i - 1] || tokens[i - 1].line < tokens[i].line;
     const named = (i: number) => isName(word(i + 1)) && tokens[i].line === tokens[i + 1].line;
+    /** The sign after the head of a definition. */
+    const defines = (i: number) => {
+        let last = i;
+        while (word(last + 1) === '.') last += 2;
+        return isName(word(i)) && ['iff', '=', '('].includes(word(last + 1));
+    };
     /** Two words that nothing but the start of a statement can combine. */
     const keyword = (i: number): number => {
         if (word(i - 1) === '.') return 0;
@@ -44,12 +50,12 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === ':') return 2;
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === 'violation' && word(i + 2) === 'of') return 3;
         if (format === 'state') return Object.hasOwn(STEREOTYPES, word(i)) && named(i) ? 2 : 0;
-        return word(i) === 'context' && named(i) ? 2 : conditions.includes(word(i)) && word(i + 2) === ':' && named(i) ? 3 : 0;
+        return word(i) === 'context' && named(i) || word(i) === 'definition' && word(i + 1) === ':' && defines(i + 2) ? 2 : conditions.includes(word(i)) && word(i + 2) === ':' && named(i) ? 3 : 0;
     };
     const head = (i: number): number => {
         const known = keyword(i);
         if (known) return known;
-        if (format === 'axioms' && conditions.includes(word(i)) && word(i + 1) === ':') return 2;
+        if (format === 'axioms' && ['definition', ...conditions].includes(word(i)) && word(i + 1) === ':') return 2;
         if (format === 'axioms' && ['let', 'unique', 'disjoint', 'acyclic'].includes(word(i)) && named(i)) return 2;
         if (!isName(word(i))) return 0;
         let last = i;

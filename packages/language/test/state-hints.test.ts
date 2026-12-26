@@ -150,12 +150,12 @@ describe('symmetric equality, inequality, and empty inclusion (relational-extens
 
     test('inclusion on an empty-possible left side warns in definitions only', async () => {
         expect(await codes('context Person { invariant: emails subsets {"a@b.com"} }')).toEqual([]);
-        const { found } = await evaluate('phase Tagged specializes Person\nTagged iff emails subsets {"a@b.com"}');
+        const { found } = await evaluate('phase Tagged specializes Person\ndefinition: Tagged iff emails subsets {"a@b.com"}');
         expect(found).toMatchObject([{ code: 'inclusion-holds-when-empty',
             message: 'emails may be empty, because Person.emails is [*]. The inclusion holds then, which adds whatever has no value to Tagged. ' +
                 'Write "some emails and …" to require a value, or "no emails or …" to say that there need not be one.' }]);
-        expect(await codes('phase Tagged specializes Person\nTagged iff some emails and emails subsets {"a@b.com"}')).toEqual([]);
-        expect(await codes('phase Tagged specializes Person\nTagged iff no emails or emails subsets {"a@b.com"}')).toEqual([]);
+        expect(await codes('phase Tagged specializes Person\ndefinition: Tagged iff some emails and emails subsets {"a@b.com"}')).toEqual([]);
+        expect(await codes('phase Tagged specializes Person\ndefinition: Tagged iff no emails or emails subsets {"a@b.com"}')).toEqual([]);
         expect(found.map(d => d.code)).toEqual(inclusion);
     });
 
@@ -164,14 +164,14 @@ describe('symmetric equality, inequality, and empty inclusion (relational-extens
         ['no e in {licenseNumber} | emails subsets {"a@b.com"}', false], ['not not (emails subsets {"a@b.com"})', true],
         ['not (licenseNumber > 3 and not (emails subsets {"a@b.com"}))', true], ['licenseNumber > 3 implies emails subsets {"a@b.com"}', true],
         ['all e in {licenseNumber} | emails subsets {"a@b.com"}', true]])('%s warns: %s', async (formula, warns) => {
-        expect(await codes(`phase Tagged specializes Person\nTagged iff ${formula}`)).toEqual(warns ? inclusion : []);
+        expect(await codes(`phase Tagged specializes Person\ndefinition: Tagged iff ${formula}`)).toEqual(warns ? inclusion : []);
     });
 
     test('the warning names what the author wrote', async () => {
         const message = async (axioms: string) => (await evaluate(axioms)).found.find(d => d.code === inclusion[0])?.message;
-        expect(await message('relation Person [*] -- echoes -- [*] Person\nechoes(p, q) iff p.emails subsets q.emails'))
+        expect(await message('relation Person [*] -- echoes -- [*] Person\ndefinition: echoes(p, q) iff p.emails subsets q.emails'))
             .toMatch(/^p\.emails may be empty.* to echoes\. Write "some p\.emails and …"/);
-        expect(await message('phase Tagged specializes Person\nTagged iff (emails + emails) subsets {"a@b.com"}'))
+        expect(await message('phase Tagged specializes Person\ndefinition: Tagged iff (emails + emails) subsets {"a@b.com"}'))
             .toMatch(/^The left side, E, may be empty.*Write "some E and …".*"no E or …"/);
     });
 });
@@ -195,14 +195,14 @@ describe('tests of what is always present (relational-extension §8.4.3)', () =>
             'subtotal always has a value here, because Account.subtotal is [1]. The default never applies.');
         expect(await text('invariant: all p: Person | no p.debts implies p.licenseNumber = 0')).toBe(
             'p.debts always has a value here, because Person.debts is [1..*]. The test with "no" is always false.');
-        expect(await text('role Keeper specializes Person\nKeeper iff some pet\ncontext Keeper { invariant: some pet }')).toBe(
+        expect(await text('role Keeper specializes Person\ndefinition: Keeper iff some pet\ncontext Keeper { invariant: some pet }')).toBe(
             'pet always has a value here, because the definition of its type tests for one. The test with "some" is always true.');
         expect(await text('invariant: some Account')).toBe(
             'Account always has a value here, because it names the type itself, and its instances are Account.instances. The test with "some" is always true.');
     });
 
     test('a candidate, a parameter and a query need not have a value', async () => {
-        expect(await codes('role Debtor specializes Person\nDebtor iff some loans\nrelation Debtor [*] -- took -- [1..*] (loans) Debt')).toEqual([]);
+        expect(await codes('role Debtor specializes Person\ndefinition: Debtor iff some loans\nrelation Debtor [*] -- took -- [1..*] (loans) Debt')).toEqual([]);
         expect(await codes('let known(p: Person) iff some p and p.licenseNumber > 0\ncontext Person { invariant: known(pet.tag else self) }'.replace('pet.tag else self', 'self'))).toEqual([]);
         expect(await codes('let owing(p: Person) iff some p.debts')).toEqual(redundant);
         expect((await evaluate('', ['some Person.instances.debts', 'all p: Person | some p.debts'])).found).toEqual([]);
@@ -211,7 +211,7 @@ describe('tests of what is always present (relational-extension §8.4.3)', () =>
 
 describe('generalization sets over defined types (relational-extension §8.8)', () => {
     async function partition(modifiers: string, attributes: string, conditions: Record<string, string>, more = '') {
-        const phases = Object.entries(conditions).map(([name, condition]) => `phase ${name} specializes Person\n${name} iff ${condition}`).join('\n');
+        const phases = Object.entries(conditions).map(([name, condition]) => `phase ${name} specializes Person\ndefinition: ${name} iff ${condition}`).join('\n');
         const { diagnostics, warnings = [] } = await evaluateState({ state: 'state S of people {}', ontology: `ontology people
 enum Size { small, medium, large }
 kind Person { ${attributes} }
@@ -236,7 +236,7 @@ ${more}` });
             'defined-specifics-overlap: LifeStage is disjoint, but an instance of Person with age = 17 would belong to both Child and Minor.']);
         expect(await partition('disjoint', 'emails: string [*]', { A: '"a" in emails', B: '"b" in emails' })).toEqual([
             'defined-specifics-overlap: LifeStage is disjoint, but an instance of Person with emails = {"a", "b"} would belong to both A and B.']);
-        expect(await partition('disjoint', 'half: number age: number', { Child: 'age < 18', Minor: 'age < 21' }, 'context Person { age = half + half }')).toHaveLength(1);
+        expect(await partition('disjoint', 'half: number age: number', { Child: 'age < 18', Minor: 'age < 21' }, 'context Person { definition: age = half + half }')).toHaveLength(1);
         expect(await partition('', age, { Child: 'age < 18', Minor: 'age < 21' })).toEqual([]);
     });
 
@@ -255,8 +255,8 @@ ${more}` });
 enum Powertrain { combustion, hybrid, electric }
 kind Car
 type CarModel { powertrain: const Powertrain }
-subkind E specializes CarModel\nE iff powertrain = electric
-subkind H specializes CarModel\nH iff powertrain = hybrid
+subkind E specializes CarModel\ndefinition: E iff powertrain = electric
+subkind H specializes CarModel\ndefinition: H iff powertrain = hybrid
 disjoint complete genset byPowertrain { general CarModel specifics E, H }
 `;
         const codes = async (more = '') => (await evaluateState({ ontology: ontology + more, state: 'state S of cars {}' })).diagnostics.map(d => d.code);
@@ -270,8 +270,8 @@ disjoint complete genset models { general Car categorizer CarModel specifics Lea
         const run = async (association: string, set: string, more = '') => (await evaluateState({ state: 'state S of cars {}', ontology: `ontology cars
 kind Car
 type CarModel { doors: const number }
-subkind Compact specializes CarModel\nCompact iff doors < 4
-subkind Coupe specializes CarModel\nCoupe iff doors < 3
+subkind Compact specializes CarModel\ndefinition: Compact iff doors < 4
+subkind Coupe specializes CarModel\ndefinition: Coupe iff doors < 3
 disjoint genset bySize { general CarModel specifics Compact, Coupe }
 subkind Leaf (instanceOf CarModel) specializes Car
 subkind Prius (instanceOf CarModel) specializes Car
@@ -292,9 +292,9 @@ kind Car
 type VehicleModel { doors: const number }
 subkind CarModel specializes VehicleModel
 subkind Compact specializes ${general}
-Compact iff doors < 4
+definition: Compact iff doors < 4
 subkind Coupe specializes ${general}
-Coupe iff doors < 3
+definition: Coupe iff doors < 3
 disjoint genset bySize { general ${general} specifics Compact, Coupe }
 @instantiation relation Car [*] -- hasModel -- [1] CarModel
 subkind Leaf specializes Car subkind Prius specializes Car
@@ -306,9 +306,9 @@ disjoint complete genset models { general Car categorizer CarModel specifics Lea
     test('an attribute computed from what a witness has can rule it out', async () => {
         const overlap = { A: '"a" in names', B: '"b" in names' };
         expect((await partition('disjoint', 'names: string [1..*]', overlap))[0]).toContain('would belong to both A and B');
-        expect((await partition('disjoint', 'names: string [1..*] several: string [*]', overlap, 'context Person { several = names }'))[0]).toContain('would belong to both A and B');
-        expect(await partition('disjoint', 'names: string [1..*] first: string', overlap, 'context Person { first = names }')).toEqual([]);
-        expect(await partition('disjoint', 'names: string [1..*] first: string', overlap, 'context Person { first = names - {"c"} }')).toEqual([]);
+        expect((await partition('disjoint', 'names: string [1..*] several: string [*]', overlap, 'context Person { definition: several = names }'))[0]).toContain('would belong to both A and B');
+        expect(await partition('disjoint', 'names: string [1..*] first: string', overlap, 'context Person { definition: first = names }')).toEqual([]);
+        expect(await partition('disjoint', 'names: string [1..*] first: string', overlap, 'context Person { definition: first = names - {"c"} }')).toEqual([]);
     });
 
     test('what else is said about a person can rule a witness out', async () => {
@@ -336,7 +336,7 @@ describe('axioms checked without a state', () => {
             .toEqual(['invariant-redundant']);
         expect(await check('axioms A of clinic context Case { invariant: #staff > 3 }')).toEqual([]);
         const phases = model + 'phase Low specializes Account phase High specializes Account disjoint genset Level { general Account specifics Low, High }';
-        expect((await checkAxioms({ ontology: phases, axioms: 'axioms A of clinic Low iff subtotal < 5 High iff subtotal > 3' })).diagnostics.map(d => d.code))
+        expect((await checkAxioms({ ontology: phases, axioms: 'axioms A of clinic definition: Low iff subtotal < 5 definition: High iff subtotal > 3' })).diagnostics.map(d => d.code))
             .toEqual(['defined-specifics-overlap']);
     });
 });
@@ -347,7 +347,7 @@ describe('claims and comparisons in a state', () => {
 kind Person
 role Student specializes Person
 role Employee specializes Person
-role Assistant specializes Student, Employee\nAssistant iff some assignments
+role Assistant specializes Student, Employee\ndefinition: Assistant iff some assignments
 relator Assignment {
     @mediation (assignments) [*] -- [1] (const assistant) Assistant
     @mediation [*] -- of -- [1] (const course) Course

@@ -3,7 +3,7 @@ import { evaluateState } from './documents.js';
 
 const model = `ontology clubs
 kind Person { eligible: boolean }
-role Member specializes Person\nMember iff some clubs
+role Member specializes Person\ndefinition: Member iff some clubs
 kind Club {
     open: boolean [1]
     [*] -- enrolls -- [*] (enrolled) Member
@@ -11,7 +11,7 @@ kind Club {
 }
 relation Member [*] -- belongsTo -- [*] Club inverseOf Club.includes
 `;
-const predicate = 'includes(c, m) iff m in c.enrolled';
+const predicate = 'definition: includes(c, m) iff m in c.enrolled';
 const empty = 'state Empty of clubs {}';
 const state = `state S of clubs {
     individual Ana instanceOf Person { eligible = true }
@@ -22,13 +22,13 @@ const queries = ['Member.instances', 'C.members', 'Ana.clubs', 'belongsTo(Ana, C
 
 test.each([
     ['some c: Club | includes(c, self)', predicate],
-    ['some c: Club | belongsTo(self, c)', 'belongsTo(m, c) iff m in c.enrolled'],
-    ['some clubs', 'let listed(c: Club) = c.enrolled\nincludes(c, m) iff c.open and m in listed(c)'],
-    ['some clubs', 'includes(c, m) iff let listed = c.enrolled | m in listed and c.open'],
-    ['some clubs', 'context Club { let participants = enrolled members = participants }'],
-    ['some clubs', 'let admits(m: Member, c: Club) iff m in c.enrolled\nincludes(c, m) iff admits(m, c)'],
+    ['some c: Club | belongsTo(self, c)', 'definition: belongsTo(m, c) iff m in c.enrolled'],
+    ['some clubs', 'let listed(c: Club) = c.enrolled\ndefinition: includes(c, m) iff c.open and m in listed(c)'],
+    ['some clubs', 'definition: includes(c, m) iff let listed = c.enrolled | m in listed and c.open'],
+    ['some clubs', 'context Club { let participants = enrolled definition: members = participants }'],
+    ['some clubs', 'let admits(m: Member, c: Club) iff m in c.enrolled\ndefinition: includes(c, m) iff admits(m, c)'],
     ['let joined = clubs | some joined', predicate],
-    ['some clubs', 'includes(c, m) iff m in c.enrolled and m.eligible']
+    ['some clubs', 'definition: includes(c, m) iff m in c.enrolled and m.eligible']
 ])('independent paths with %s and %s', async (condition, axioms) => {
     const ontology = model.replace('some clubs', condition);
     const result = await evaluateState({ ontology, state, axioms, queries });
@@ -65,7 +65,7 @@ test.each([
     [wider, predicate + ' and m.eligible'],
     [wider.replace('some clubs', 'eligible or some clubs'), predicate + ' and c.open'],
     [wider.replace('some clubs', 'eligible or some clubs'), predicate + ' and (m.eligible or c.open)'],
-    [model, 'includes(c, m) iff m in c.enrolled or m in c.members']
+    [model, 'definition: includes(c, m) iff m in c.enrolled or m in c.members']
 ])('unsupported dependencies fail without relying on the population %#', async (ontology, axioms) => {
     for (const input of [empty, state]) {
         const result = await evaluateState({ ontology, state: input, axioms });
@@ -75,7 +75,7 @@ test.each([
 
 const employment = `ontology work
 kind Person
-role Employee specializes Person\nEmployee iff some employers
+role Employee specializes Person\ndefinition: Employee iff some employers
 kind Company
 relator Employment {
     @mediation [*] -- [1] (const employee) Employee
@@ -99,7 +99,7 @@ test('a mediation to a broader type cannot justify a narrower participant', asyn
 
 test('a cycle through an attribute and an association reports the intervening definitions', async () => {
     const ontology = model.replace('iff some clubs', 'iff registered').replace('eligible: boolean', 'eligible: boolean registered: boolean');
-    const axioms = predicate + '\ncontext Person { registered = some c: Club | includes(c, self) }';
+    const axioms = predicate + '\ncontext Person { definition: registered = some c: Club | includes(c, self) }';
     const result = await evaluateState({ ontology, state: empty, axioms });
     expect(result.diagnostics[0]).toMatchObject({ code: 'definition-cycle', message: expect.stringContaining('Member → Person.registered → includes → Member') });
 });
@@ -113,7 +113,7 @@ test('reading the types of another kind does not depend on the role under evalua
 
 test('a helper filter on a wider path must establish the alternative for the very same individual', async () => {
     const ontology = wider.replace('some clubs', 'some clubs or eligible');
-    const axioms = 'let approved(p: Person) iff p.eligible\nincludes(c, m) iff m in c.enrolled[approved]';
+    const axioms = 'let approved(p: Person) iff p.eligible\ndefinition: includes(c, m) iff m in c.enrolled[approved]';
     const result = await evaluateState({ ontology, state: state.replace('enrolled = Ana', 'enrolled = {Ana, Bo}'), axioms, queries });
     expect(result.diagnostics).toEqual([]);
     expect(result.answers.map(a => a.result)).toEqual(['{Ana}', '{Ana}', '{C}', 'true']);
@@ -121,7 +121,7 @@ test('a helper filter on a wider path must establish the alternative for the ver
 
 test('an independent conjunct can come before the supporting path', async () => {
     const ontology = model.replace('some clubs', 'some c in Club.instances | belongsTo(self, c)');
-    const axioms = 'includes(c, m) iff m in Person.instances and m in c.enrolled';
+    const axioms = 'definition: includes(c, m) iff m in Person.instances and m in c.enrolled';
     const result = await evaluateState({ ontology, state, axioms, queries });
     expect(result.diagnostics).toEqual([]);
     expect(result.answers.map(a => a.result)).toEqual(['{Ana}', '{Ana}', '{C}', 'true']);
@@ -139,7 +139,7 @@ test('an empty higher-order selection cannot hide a dependency on a possible cla
         type BikeUse
         @instantiation relation Bicycle [*] -- hasUse -- [*] BikeUse
         role InUse (instanceOf BikeUse) specializes Bicycle
-            InUse iff some t in { u: BikeUse | u != u } | t(self)`;
+            definition: InUse iff some t in { u: BikeUse | u != u } | t(self)`;
     const result = await evaluateState({ ontology, state: 'state Empty of fleet {}' });
     expect(result.diagnostics[0]).toMatchObject({ code: 'definition-cycle' });
 });

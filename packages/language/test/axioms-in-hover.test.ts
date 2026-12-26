@@ -58,8 +58,8 @@ kind Branch
 @componenthood relation Branch (parent) [0..1] <>-- [*] (branches) Branch
 `,
     'rules.axioms': `axioms rules of library
-Borrower iff some loans
-hasBorrowed(p, b) iff b in p.loans.books
+definition: Borrower iff some loans
+definition: hasBorrowed(p, b) iff b in p.loans.books
 context Person {
     /// Nobody borrows too much.
     invariant few: #loans <= limit
@@ -68,21 +68,21 @@ context Person {
 context Book { unique isbn }
 context Branch { acyclic parent }
 `,
-    'limits.axioms': 'axioms limits of library\ncontext Person { limit = 10 }\n',
+    'limits.axioms': 'axioms limits of library\ncontext Person { definition: limit = 10 }\n',
     'draft.axioms': 'axioms draft of library\ncontext Person { unique name }\n'
 };
 
 /** Everything after the card, which says what the declaration is. */
 const axioms = (text: string) => text.slice(text.search(/\n\n\*(defined in|constrained in|invariants)\*?/)).trim();
 const few = '[few](/rules.axioms#L6), [line 7](/rules.axioms#L7)', inherited = `*invariants inherited from* \`Person\`: ${few}`;
-const defined = '*defined in* [rules.axioms:3](/rules.axioms#L3)\n```tonto-axioms\nhasBorrowed(p, b) iff b in p.loans.books\n```';
+const defined = '*defined in* [rules.axioms:3](/rules.axioms#L3)\n```tonto-axioms\ndefinition: hasBorrowed(p, b) iff b in p.loans.books\n```';
 
 describe('the axioms in the hover of an ontology', () => {
     test.each([
-        ['a type', 'people.tonto', 'role §Borrower', '*defined in* [rules.axioms:2](/rules.axioms#L2)\n```tonto-axioms\nBorrower iff some loans\n```\n\n' + inherited],
+        ['a type', 'people.tonto', 'role §Borrower', '*defined in* [rules.axioms:2](/rules.axioms#L2)\n```tonto-axioms\ndefinition: Borrower iff some loans\n```\n\n' + inherited],
         ['the invariants of a type', 'people.tonto', 'kind §Person', '*invariants*: ' + few],
         ['a use in another file', 'lending.tonto', '(const borrower) §Person', '*invariants*: ' + few],
-        ['an attribute, from the second file', 'people.tonto', '§limit', '*defined in* [limits.axioms:2](/limits.axioms#L2)\n```tonto-axioms\nlimit = 10\n```'],
+        ['an attribute, from the second file', 'people.tonto', '§limit', '*defined in* [limits.axioms:2](/limits.axioms#L2)\n```tonto-axioms\ndefinition: limit = 10\n```'],
         ['a constraint', 'lending.tonto', '§isbn', '*constrained in* [rules.axioms:9](/rules.axioms#L9)\n```tonto-axioms\nunique isbn\n```'],
         ['a relation', 'lending.tonto', '-- §hasBorrowed', defined], ['its one end', 'lending.tonto', '(§readers)', defined], ['its other end', 'lending.tonto', '(§borrowed)', defined],
         ['a relation without a name, by its end', 'lending.tonto', '[0..1] §<>--', '*constrained in* [rules.axioms:10](/rules.axioms#L10)\n```tonto-axioms\nacyclic parent\n```']
@@ -116,15 +116,15 @@ context Company { invariant sells: some types invariant: some types }
     });
 
     test('unsaved axioms count as they are', async () => {
-        const hover = await editor(files, { 'limits.axioms': '\ncontext Person { limit = 20 - #loans }\n' });
-        expect(await hover('people.tonto', '§limit')).toContain('[limits.axioms:2](/limits.axioms#L2)\n```tonto-axioms\nlimit = 20 - #loans\n```');
+        const hover = await editor(files, { 'limits.axioms': '\ncontext Person { definition: limit = 20 - #loans }\n' });
+        expect(await hover('people.tonto', '§limit')).toContain('[limits.axioms:2](/limits.axioms#L2)\n```tonto-axioms\ndefinition: limit = 20 - #loans\n```');
     });
 
     test('an error in one axiom, or a file that is missing, leaves the others', async () => {
-        const hover = await editor({ ...files, 'limits.axioms': 'context Person { limit = nothing }\ncontext Book { invariant: some }\n' });
-        expect(axioms(await hover('people.tonto', 'role §Borrower'))).toContain('Borrower iff some loans');
+        const hover = await editor({ ...files, 'limits.axioms': 'context Person { definition: limit = nothing }\ncontext Book { invariant: some }\n' });
+        expect(axioms(await hover('people.tonto', 'role §Borrower'))).toContain('definition: Borrower iff some loans');
         const { 'limits.axioms': _, ...rest } = files;
-        expect(axioms(await (await editor(rest))('people.tonto', 'role §Borrower'))).toContain('Borrower iff some loans');
+        expect(axioms(await (await editor(rest))('people.tonto', 'role §Borrower'))).toContain('definition: Borrower iff some loans');
     });
 
     test('an error in the ontology leaves its declarations', async () => {

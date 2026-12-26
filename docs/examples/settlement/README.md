@@ -80,7 +80,7 @@ The [axioms](examinations.axioms) define the phase
 `ApprovedExaminationFormat` by it.
 
 ```tonto
-ApprovedExaminationFormat iff approved = true
+definition: ApprovedExaminationFormat iff approved = true
 ```
 
 ```sh

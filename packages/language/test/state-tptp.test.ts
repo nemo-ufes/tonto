@@ -45,11 +45,11 @@ relator Loan {
 }
 kind Unit { @componenthood (parent) [0..1] <>-- [*] (parts) Unit rank: number }`,
     axioms: `axioms rules of library
-Adult iff age >= 18
-Child iff not (age >= 18)
-Borrower iff some loans
+definition: Adult iff age >= 18
+definition: Child iff not (age >= 18)
+definition: Borrower iff some loans
 context Loan {
-    total = fee + (tax else 0)
+    definition: total = fee + (tax else 0)
     invariant grownUp: borrower.age >= 12
 }
 context Person { invariant trusted: #loans >= 3 implies self in Adult.instances }
@@ -92,7 +92,7 @@ describe.runIf(isInstalled(vampire)).concurrent('a TPTP problem', () => {
 
     test('of an ontology shows that its axioms contradict one another, or that a type has no instance', async () => {
         const ontology = 'ontology shop\nkind Person { age: number }\nrole Reseller specializes Person\nrelator Sale {\n    @mediation (sales) [*] -- bindsSeller -- [1] (const seller) Person\n    @mediation (purchases) [*] -- bindsBuyer -- [1] (const buyer) Person\n}';
-        const none = await problem({ ontology, axioms: 'Reseller iff some sales and no sales' });
+        const none = await problem({ ontology, axioms: 'definition: Reseller iff some sales and no sales' });
         expect(none.text).not.toContain('conjecture');
         expect(await prove(asking(none.text, '! [X: thing]: (~ reseller(X) & ~ (person(X) & sale(X)))'))).toBe('Theorem');
         const broken = await problem({ ontology, axioms: 'individual Ana instanceOf Person\ncontext Person { invariant young: age < 3 invariant old: age > 3 }' });
@@ -102,14 +102,14 @@ describe.runIf(isInstalled(vampire)).concurrent('a TPTP problem', () => {
     test('of an ontology leaves open what does not follow', async () => {
         const ontology = 'ontology work\nkind Person\nrole Worker specializes Person\nkind Company\nrelator Contract { @mediation (contracts) [*] -- [1] (const worker) Person @mediation [*] -- [1] (const company) Company }';
         const about = async (axioms: string, query: string) => prove((await problem({ ontology, axioms, queries: [query] })).text, 10);
-        const ana = 'individual Ana instanceOf Person', hired = `${ana}\nindividual C instanceOf Contract { worker = Ana }`, definition = 'Worker iff some contracts';
+        const ana = 'individual Ana instanceOf Person', hired = `${ana}\nindividual C instanceOf Contract { worker = Ana }`, definition = 'definition: Worker iff some contracts';
         expect(await Promise.all([about(hired, 'Worker(Ana)'), about(`${hired}\n${definition}`, 'Worker(Ana)'), about(`${ana}\n${definition}`, 'Worker(Ana)'), about(`${ana}\n${definition}`, 'not Worker(Ana)')]))
             .toEqual(['CounterSatisfiable', 'Theorem', 'CounterSatisfiable', 'CounterSatisfiable']);
     }, 60_000);
 });
 
 test.runIf(isInstalled(eprover))('a prover without arithmetic reads the problems that need none', async () => {
-    const { text } = await problem({ ontology: 'ontology library\nkind Person\nrole Borrower specializes Person\nrelator Loan { @mediation (loans) [*] -- [1] (const borrower) Person }', axioms: 'Borrower iff some loans', queries: ['all l: Loan | Borrower(l.borrower)'] });
+    const { text } = await problem({ ontology: 'ontology library\nkind Person\nrole Borrower specializes Person\nrelator Loan { @mediation (loans) [*] -- [1] (const borrower) Person }', axioms: 'definition: Borrower iff some loans', queries: ['all l: Loan | Borrower(l.borrower)'] });
     expect(await status(eprover, ['--auto', '-s', '--cpu-limit=20'], text)).toBe('Theorem');
 }, 30_000);
 
@@ -127,12 +127,12 @@ test('a type is a predicate, a definition an equivalence and a condition an axio
 
 test('a count is a function where no few variables can say it', async () => {
     const ontology = 'ontology fleet\nkind Person { bikeCount: number }\nkind Bike { (bikes) [*] -- belongsTo -- [0..1] (owner) Person }';
-    const { text } = await problem({ ontology, axioms: 'context Person { bikeCount = #bikes invariant few: #bikes <= 2 invariant many: #bikes < 40 }' });
+    const { text } = await problem({ ontology, axioms: 'context Person { definition: bikeCount = #bikes invariant few: #bikes <= 2 invariant many: #bikes < 40 }' });
     expect(text).toContain('BikeCount = $to_rat(number_of_bikes(Person))');
     expect(text).toMatch(/tff\(few, axiom,\s+! \[Person: thing\]: \(person\(Person\) => ! \[Bikes: thing, Bikes_2: thing, Bikes_3: thing\]/);
     expect(text).toContain('$less(number_of_bikes(Person), 40)');
     const state = 'state Monday of fleet { individual Ana instanceOf Person individual a instanceOf Bike { owner = Ana } individual b instanceOf Bike { owner = Ana } }';
-    const { text: given } = await problem({ ontology, axioms: 'context Person { bikeCount = #bikes }', state });
+    const { text: given } = await problem({ ontology, axioms: 'context Person { definition: bikeCount = #bikes }', state });
     expect(given).toContain('number_of_bikes(Person) = $sum(number_of_bikes_share(Person, a), number_of_bikes_share(Person, b))');
 });
 

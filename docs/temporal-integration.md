@@ -71,7 +71,7 @@ Ana borrows bike17 through L1. For a second loan L2 involving the same
 person and bicycle, the simulator produced the following results.
 The probe used the structural subset with Person, Bicycle, Loan, the
 two mediations and the material relation. The last column is the
-prediction of the proposed `Borrower iff some loans` definition.
+prediction of the proposed `definition: Borrower iff some loans`.
 
 | Change after L1 | Active loans after each step | Number of `borrows(Ana, bike17)` pairs | Borrower |
 |---|---|---|---|
@@ -124,7 +124,7 @@ still counted her as a participant at settlement. A check requiring
 her presence at completion would reject this history.
 
 The [historical role elaboration](relational-extension.md#273-historical-role)
-gives `Graduate iff some graduations` in the Person context. Applying
+gives `definition: Graduate iff some graduations`. Applying
 it to all visible simulator links would confer Graduate at instant 2.
 Tonto keeps evidence of occurrence separate. The ordinary participation
 tuple first enters the relation at instant 4 and persists at instant 5.

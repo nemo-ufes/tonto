@@ -73,7 +73,7 @@ describe('enumerations (relational-extension §5.4)', () => {
     test('a variable ranges over the literals, and an attribute being defined expects them', async () => {
         expect(await ask('{ s: LoanStatus | no { l: Loan | l.status = s } }', '#{ s: LoanStatus | true }', 'all l: Loan | l.status in l.allowed'))
             .toEqual(['{LoanStatus.lost}', '3', 'false']);
-        const defined = ontology + '\ncontext Loan { allowed = {open} + (status else lost) }';
+        const defined = ontology + '\ncontext Loan { definition: allowed = {open} + (status else lost) }';
         const { answers, diagnostics } = await run({ ontology: defined, state: state.replace('allowed = {open, LoanStatus.closed}', '')
             .replace('LoanStatus.lost in allowed', ''), queries: ['l1.allowed', 'l2.allowed'] });
         expect(diagnostics).toEqual([]);
@@ -157,7 +157,7 @@ describe('datatypes', () => {
 
     test('a relation to a datatype takes no predicate', async () => {
         const relation = ontology + 'relation Person [*] -- exceedsAge -- [*] number\n';
-        expect(await code({ ontology: relation + 'exceedsAge(p, n) iff some p.loans' })).toEqual(['relation-definition-over-datatype']);
+        expect(await code({ ontology: relation + 'definition: exceedsAge(p, n) iff some p.loans' })).toEqual(['relation-definition-over-datatype']);
         expect(await code({ ontology: relation })).toEqual([]);
     });
 
@@ -196,7 +196,7 @@ relation Person [*] -- admires -- [*] Company`;
     test('a member hides an individual', async () => {
         const named = model + '\nindividual employers instanceOf Company';
         // Without a receiver the same name is the individual.
-        const axioms = 'context Person { invariant: some employers }\nworksFor(p, c) iff some p.instanceCount or c = employers';
+        const axioms = 'context Person { invariant: some employers }\ndefinition: worksFor(p, c) iff some p.instanceCount or c = employers';
         const { answers, diagnostics, warnings } = await ask({ ontology: named, state: people.replace(' Ana.employers = Acme', ''), axioms, queries: ['Ana.employers'] });
         expect(warnings).toMatchObject([{ code: 'member-hides-declaration', source: 'axioms', line: 1, column: 34 }]);
         expect(diagnostics).toEqual([]);
@@ -207,9 +207,9 @@ relation Person [*] -- admires -- [*] Company`;
     test('a definition names an association that has a name', async () => {
         const defined = (text: string) => ask({ ontology: model + '\n' + text, state: people.replace(' Ana.employers = Acme', '') });
         const relation = 'relation Company [*] -- rivals -- [*] Company\n';
-        expect((await defined(relation + 'rivals(a, b) iff a != b')).diagnostics).toEqual([]);
-        expect((await defined(relation + 'rival(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'definition-target-unresolved' }]);
-        expect((await defined('relation Company [*] -- [*] Company\nrivals(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'definition-target-unresolved' }]);
+        expect((await defined(relation + 'definition: rivals(a, b) iff a != b')).diagnostics).toEqual([]);
+        expect((await defined(relation + 'definition: rival(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'definition-target-unresolved' }]);
+        expect((await defined('relation Company [*] -- [*] Company\ndefinition: rivals(a, b) iff a != b')).diagnostics).toMatchObject([{ code: 'definition-target-unresolved' }]);
     });
 
     test('an entry that another one entails', async () => {

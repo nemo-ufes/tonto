@@ -5,7 +5,7 @@ import type { Axiomatization, Query, StateDescription } from '../generated-axiom
 import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-messages.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { Converter, needsContext } from './convert.js';
-import { braced, isBareFormula, isTotal, misread, noTotal, translated } from './idioms.js';
+import { asDefinition, braced, isBareFormula, isTotal, misread, noTotal, translated } from './idioms.js';
 import { conditions, declaredIn, statements, suspects, type Statement } from './recovery.js';
 import { nearest, onPage, Page, rewritten } from './repairs.js';
 import { isolated, limit as readable, syntaxRepairs } from './syntax-repairs.js';
@@ -109,7 +109,7 @@ function outsideContext(tokens: IToken[], start: number, i: number): Advice | un
     const member = tokens[last].image, owner = tokens.slice(start, last - 1).map(t => t.image).join('');
     if (!owner) return { at: start, message: needsContext(member) };
     return tokens.some(({ image }, j) => image === 'individual' && tokens[j + 1]?.image === owner) ? { at: i, message: computesNothing(computes) }
-        : { at: start, message: `A fact computes nothing. For an equation about every ${owner}, write "context ${owner} { ${member} = … }".` };
+        : { at: start, message: `A fact computes nothing. For an equation about every ${owner}, write "context ${owner} { definition: ${member} = … }".` };
 }
 
 /** Outside every bracket of a document of axioms. */
@@ -119,7 +119,7 @@ function atTopLevel(tokens: IToken[], i: number): Advice | undefined {
     if (at !== undefined) {
         const declared = structural(tokens, at)!;
         return { at, message: `An axiom adds no ${declared}. Write this ${declared} in the ontology` +
-            `${Object.hasOwn(STEREOTYPES, declared) ? `, and its condition here, as in "${tokens[at + 1].image} iff …"` : ''}.` };
+            `${Object.hasOwn(STEREOTYPES, declared) ? `, and its condition here, as in "definition: ${tokens[at + 1].image} iff …"` : ''}.` };
     }
     if (tokens[i - 1]?.image === 'axioms') return { at: i - 1, message: 'Write the header "axioms … of …" once, before everything else.' };
     return undefined;
@@ -130,14 +130,14 @@ function inBlock(tokens: IToken[], bracket: number, i: number): Advice | undefin
     const word = tokens[i]?.image, name = tokens[i - 1]?.image;
     if (tokens[bracket].image === '(' && word === ':' && isName(tokens[bracket - 1]?.image)) {
         return { at: i, message: 'The declaration of the relation gives the types of its participants. Write only their names, as in ' +
-            `"${tokens[bracket - 1].image}(x, y) iff …".` };
+            `"definition: ${tokens[bracket - 1].image}(x, y) iff …".` };
     }
     let start = bracket - 1;
     while (tokens[start - 1]?.image === '.') start -= 2;
     if (tokens[start - 1]?.image !== 'context' || !isName(name)) return undefined;
     const owner = tokens.slice(start, bracket).map(t => t.image).join('');
-    return word === '(' ? { at: i - 1, message: `Define a relation outside the context, as in "${owner}.${name}(x, y) iff …".` }
-        : word === 'iff' ? { at: i - 1, message: `Define a type outside the context, as in "${name} iff …".` } : undefined;
+    return word === '(' ? { at: i - 1, message: `Define a relation outside the context, as in "definition: ${owner}.${name}(x, y) iff …".` }
+        : word === 'iff' ? { at: i - 1, message: `Define a type outside the context, as in "definition: ${name} iff …".` } : undefined;
 }
 
 /** Whether a brace lists values. The brace of a context or an individual follows a name, and a comprehension has a bar. */
@@ -166,7 +166,7 @@ function withoutKeyword(format: Format, tokens: IToken[], i: number): Advice | u
         if (!isType && keyword.image !== 'individual' || !isName(name.image) || tokens[at - 3]?.image === '.') continue;
         // Another statement can follow, even on the same line.
         if (!isName(other?.image) || other.startLine !== name.startLine || Object.hasOwn(STEREOTYPES, other.image) ||
-            ['instanceOf', 'specializes', 'of', 'individual', 'context', ...conditions, 'let'].includes(other.image) ||
+            ['instanceOf', 'specializes', 'of', 'individual', 'context', 'definition', ...conditions, 'let'].includes(other.image) ||
             ['.', '=', '(', 'in', 'iff'].includes(tokens[at + 1]?.image)) continue;
         const [word] = nearest(other.image, [isType ? 'specializes' : 'instanceOf']);
         if (word) return { at, message: `Write "${word}" here, and not "${other.image}".` };
@@ -218,7 +218,7 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0): Adv
     const top = brackets.length === (format === 'state' ? 1 : 0);
     const unclassified = format === 'query' ? undefined : withoutKeyword(format, tokens, i);
     if (unclassified) return unclassified;
-    if (format === 'state' && (word === 'iff' || top && [...conditions, 'context', 'let'].includes(previous!))) {
+    if (format === 'state' && (word === 'iff' || top && ['definition', ...conditions, 'context', 'let'].includes(previous!))) {
         return { at: word === 'iff' ? i : i - 1, message: conditions.includes(previous!) ? expected(previous!) : factsOnly };
     }
     if (format === 'state' && i === 2 && tokens[0].image === 'state') return { at: i, message: `Write "state ${previous} of … { … }", with the name of the ontology.` };
@@ -304,9 +304,10 @@ function meantBy(format: Format, text: string, found: readonly Statement[], at: 
         const from = tokens[statement.from].offset, to = end(statement.end - 1), written = text.slice(from, to);
         const alone = isolated(text, format, tokens, [statement]), known = new Set(tokens.filter((_, i) => tokens[i - 1]?.text === 'let').map(t => t.text));
         const fits = (part: string) => parses(format, alone.slice(0, from) + part + alone.slice(to));
-        const said = translated(format, written, read, name => known.has(name)), word = format === 'state' ? 'expect' : 'invariant';
+        const isInContext = found.some(s => s.from < statement.from && s.end > statement.from), word = format === 'state' ? 'expect' : 'invariant';
+        const other = translated(format, written, read, name => known.has(name)), said = other && (format === 'state' ? other : { ...other, text: asDefinition(other.text, read, isInContext) });
         if (said && fits(said.text)) return { ...said, at: from + said.at, from, to, statement };
-        const formula = said?.text ?? written, isInContext = found.some(s => s.from < statement.from && s.end > statement.from);
+        const formula = said?.text ?? written;
         if (isBareFormula(formula, read) && fits(`${word}: ${formula}`)) {
             const reads = read(formula).some(t => t.text === 'self') && !isInContext && format === 'axioms';
             if (reads) return { said: 'Write "context … { invariant: … }" for a formula about "self", with the type that it stands for.', at: from, from, to, isSafe: false, statement };

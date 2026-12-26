@@ -55,7 +55,7 @@ describe('historical dependence', () => {
     test('a computed dependence outlives both persons too (relational-extension §8.7)', async () => {
         const model = family + `
 @historicalDependence relation Person (addOnly descendants) [*] -- dependsOn -- [*] (const predecessors) Person
-dependsOn(x, y) iff hasFather(x, y)`;
+definition: dependsOn(x, y) iff hasFather(x, y)`;
         const ask = ['Ana.predecessors', 'Paul.descendants', 'Person.instances'];
         expect(await answers(model, history('family'), 2, ask)).toEqual(['{}', '{}', '{}']);
         expect(await answers(model, history('family'), 3, ask)).toEqual(['{Paul}', '{Ana}', '{Ana}']);
@@ -103,7 +103,7 @@ describe('change and manifestation', () => {
     test.each(['participation', 'change'])('a computed %s retains its participants after their loss', async stereotype => {
         const model = glass + `
 @${stereotype} relation Glass (const affected) [1] -- affectedIn -- [*] (addOnly incidents) Shattering
-affectedIn(x, s) iff shatteredIn(x, s)`;
+definition: affectedIn(x, s) iff shatteredIn(x, s)`;
         expect(await answers(model, history('glass'), 4, ['s.affected', 'g.incidents'])).toEqual(['{g}', '{s}']);
     });
 
@@ -128,7 +128,7 @@ describe('approval of an examination format', () => {
 
     test('a former role does not shadow an end of the current role', async () => {
         const model = exams.replace('approvedExams', 'examsByStatus') + `
-role WithdrawnFormat specializes ExaminationFormat\nWithdrawnFormat iff approved = false
+role WithdrawnFormat specializes ExaminationFormat\ndefinition: WithdrawnFormat iff approved = false
 @instantiation relation Examination (examsByStatus) [*] -- hasWithdrawnFormat -- [0..1] (withdrawnFormat) WithdrawnFormat`;
         const h = history('examinations');
         expect(await answers(model, h, 4, ['FormatX.examsByStatus', 'E1.approvedFormat', 'E1.withdrawnFormat']))

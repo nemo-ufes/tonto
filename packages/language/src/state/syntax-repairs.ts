@@ -1,7 +1,7 @@
 import { conditions, statements, type Format, type Statement } from './recovery.js';
 import { arrowed, foreign, masked, quantified } from './idioms.js';
-import { nearest, onPage, repair, type Page } from './repairs.js';
-import { comparisons, connectives, isName, navigation, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
+import { contextFor, nearest, onPage, repair, type Page } from './repairs.js';
+import { comparisons, connectives, isName, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
 /** What the parser stopped at, with the statements that may have caused it. */
 export interface Misfit {
@@ -19,7 +19,7 @@ interface Change { from: number; to: number; text: string }
 interface Attempt { title: string; changes: Change[]; batchSafe?: boolean }
 
 const keywords: Readonly<Record<Format, readonly string[]>> = {
-    axioms: ['axioms', 'of', ...conditions, 'context', 'let', 'individual', 'instanceOf', 'unique', 'disjoint', 'acyclic', 'self', 'true', 'false',
+    axioms: ['axioms', 'of', 'definition', ...conditions, 'context', 'let', 'individual', 'instanceOf', 'unique', 'disjoint', 'acyclic', 'self', 'true', 'false',
         ...connectives, ...quantifiers, 'in', 'subsets'],
     state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', 'self', 'true', 'false', ...connectives, ...quantifiers, 'in', 'subsets']
 };
@@ -107,7 +107,7 @@ function* advised(text: string, format: Format, tokens: readonly Token[], i: num
         const from = conditions.includes(word(i)) ? i : i - 1, colon = word(from + 1) === ':' ? from + 1 : from + 2;
         if (conditions.includes(word(from)) && word(colon) === ':') yield { title: 'Write "expect: …"', changes: [{ from: tokens[from].offset, to: end(colon), text: 'expect:' }] };
     }
-    // `worksFor(x: Person, y: Company) iff …`
+    // `definition: worksFor(x: Person, y: Company) iff …`
     if (format === 'axioms' && word(i) === ':' && isName(word(i - 1))) {
         const changes: Change[] = [];
         let last = i;
@@ -143,22 +143,10 @@ function* advised(text: string, format: Format, tokens: readonly Token[], i: num
 
 /** `Cake.share = weight / 3`, which is about every cake. */
 function* contextual(text: string, tokens: readonly Token[], { token: start, suspects }: Misfit): Generator<Attempt> {
-    const word = (j: number) => tokens[j]?.text ?? '', statement = suspects.at(-1);
-    let last = start;
-    while (word(last + 1) === '.') last += 2;
-    if (statement?.from !== start || last === start || word(last + 1) !== '=' || last + 2 >= statement.end) return;
-    const { offset, text: final } = tokens[statement.end - 1], to = offset + final.length;
-    const type = tokens.slice(start, last - 1).map(t => t.text), owner = type.join(''), member = word(last);
-    let value = '', from = tokens[last + 2].offset;
-    for (let j = last + 2; j < statement.end; j++) {
-        // Within the context, its members need no type in front of them.
-        const step = j + type.length + 1;
-        if (word(j - 1) === '.' || word(step - 1) !== '.' || navigation.includes(word(step)) || type.some((part, k) => part !== word(j + k))) continue;
-        value += text.slice(from, tokens[j].offset);
-        from = tokens[step].offset;
-    }
-    yield { title: `Write "context ${owner} { ${member} = … }"`, changes: [{ from: tokens[start].offset, to,
-        text: `context ${owner} {\n    ${member} = ${value + text.slice(from, to)}\n}` }] };
+    const statement = suspects.at(-1);
+    if (statement?.from !== start) return;
+    const { offset, text: final } = tokens[statement.end - 1], found = contextFor(text, tokens.slice(start, statement.end));
+    if (found) yield { title: found.title, changes: [{ from: tokens[start].offset, to: offset + final.length, text: found.text }] };
 }
 
 /** The start of the operand that ends before a token. */
@@ -209,7 +197,7 @@ function* exchanged(tokens: readonly Token[], at: readonly number[]): Generator<
 /** Whether a statement can still take one of the signs that it has only once, or open its block. */
 function isFree(tokens: readonly Token[], from: number, at: number, word: string): boolean {
     // `iff` would make a type of a word that begins a statement.
-    if (word !== ':' && !closers.includes(word) && at === from + 1 && [...conditions, 'context'].includes(tokens[from].text)) return false;
+    if (word !== ':' && !closers.includes(word) && at === from + 1 && ['definition', ...conditions, 'context'].includes(tokens[from].text)) return false;
     if (word === '{') return ['context', 'individual', 'state'].includes(tokens[from].text) && tokens.slice(from + 1, at).every(t => isName(t.text) || ['.', ',', 'instanceOf', 'of'].includes(t.text));
     if (!['iff', '='].includes(word)) return true;
     // No statement has two of its own.

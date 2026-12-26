@@ -79,7 +79,7 @@ describe('the tools agents call, defined once for every host', () => {
         const shop = {
             'shop.tonto': 'ontology shop axioms rules\nkind Person {\n    age: number [0..1]\n}\nrole Customer specializes Person\nrelator Purchase {\n'
                 + '    @mediation (purchases) [1..*] -- [1] (const buyer) Customer\n    @mediation [*] -- [1] (const seller) Person\n}\n',
-            'rules.axioms': 'axioms rules of shop\nCustomer iff some purchases\ncontext Purchase {\n    invariant twoPeople: buyer != seller\n}\n',
+            'rules.axioms': 'axioms rules of shop\ndefinition: Customer iff some purchases\ncontext Purchase {\n    invariant twoPeople: buyer != seller\n}\n',
             'good.state': 'state Good of shop {\n    individual Ana instanceOf Person\n    individual Bo instanceOf Person\n'
                 + '    individual P1 instanceOf Purchase { buyer = Ana seller = Bo }\n}\n',
             'tonto.json': '{}'

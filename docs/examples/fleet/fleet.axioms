@@ -3,8 +3,8 @@ axioms rentals of fleet
 individual Ana instanceOf Person
 MountainBike.terrain = "trails"
 
-Borrower iff some loans
+definition: Borrower iff some loans
 
 context BikeStyle {
-    fleetSize = #instances
+    definition: fleetSize = #instances
 }

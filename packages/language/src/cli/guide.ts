@@ -54,10 +54,10 @@ kind Order {
 /** Axioms and a state of the worked example, which the same test evaluates. */
 export const SAMPLE_AXIOMS = `axioms rules of sales
 
-Customer iff some purchases
+definition: Customer iff some purchases
 
 context Purchase {
-    total = units * unitPrice
+    definition: total = units * unitPrice
     invariant soldSomething: units > 0
 }
 `;
@@ -528,17 +528,17 @@ The state is valid. In it, \`Customer.instances\` is \`{Ana}\` and \`P1.total\` 
 
 An axiom has one of four forms:
 
-- **A condition for a type.** \`Customer iff ...\` says that exactly the people
-  who meet the condition are customers. The declaration stays in the ontology.
-  An ultimate sortal takes no condition.
-- **A condition for a relation.** \`worksFor(e, o) iff ...\` names the source,
-  then the target. Any relation but an \`@instantiation\` can have one, and it
+- **The definition of a type.** \`definition: Customer iff ...\` says that exactly
+  the people who meet the condition are customers. The declaration stays in the
+  ontology. An ultimate sortal takes no definition.
+- **The definition of a relation.** \`definition: worksFor(e, o) iff ...\` names the
+  source, then the target. Any relation but an \`@instantiation\` can have one, and it
   still has to satisfy its stereotype and multiplicities. A
   \`@material\` relation with a \`derivedFrom\` seldom needs
   one, since its relator already settles which pairs are related. A
   \`@comparative\` one does, to say which comparison it makes.
-- **An equation** for an attribute or a named end, in the \`context\` of the
-  class that owns it.
+- **The definition of an attribute or a named end**, in the \`context\` of the
+  class that owns it: \`definition: total = ...\`.
 - **An \`invariant\`** for every instance of its context. Its name is optional.
   Outside a context, bind each variable:
   \`invariant: all p: Purchase | p.units > 0\`. In a context, \`unique a, b\`,

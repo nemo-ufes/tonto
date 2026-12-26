@@ -36,7 +36,7 @@ describe('an invariant that says nothing new', () => {
         ['a disjoint set', 'context HotJupiter { invariant: not Terrestrial(self) }', ['1:22 This follows from the disjoint set planetTypes.']],
         ['a specialization', 'context HotJupiter { invariant: Planet(self) }', ['1:22 This follows from what the ontology declares of its types.']],
         ['a rule of the language', 'context Planet { acyclic inner }', ['1:18 This follows from the rule that nothing is a part of itself.']],
-        ['a definition', 'HotJupiter iff mass > 3\ncontext GasGiant { invariant: mass > 3 implies HotJupiter(self) }', ['2:20 This follows from the definition of HotJupiter in line 1.']],
+        ['a definition', 'definition: HotJupiter iff mass > 3\ncontext GasGiant { invariant: mass > 3 implies HotJupiter(self) }', ['2:20 This follows from the definition of HotJupiter in line 1.']],
         ['two axioms', 'context Planet {\n    invariant a: GasGiant(self) implies one inner\n    invariant b: one inner implies mass > 3\n    invariant c: HotJupiter(self) implies mass > 3\n}',
             ['4:5 This follows from the invariant a in line 2 and the invariant b in line 3.']],
         ['a stronger one that comes later', 'context Galaxy {\n    invariant some3: #stars >= 3\n    invariant some4: #stars >= 4\n}', ['2:5 This follows from the invariant some4 in line 3.']],

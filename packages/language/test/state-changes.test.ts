@@ -38,7 +38,7 @@ describe('the changing fleet', () => {
     });
 
     test('a classifier can gain and lose a higher-order role while keeping its sortal', async () => {
-        const model = fleet + '\nrole PopulatedStyle specializes BikeStyle\nPopulatedStyle iff some instances';
+        const model = fleet + '\nrole PopulatedStyle specializes BikeStyle\ndefinition: PopulatedStyle iff some instances';
         for (const position of [2, 3, 4]) {
             const result = await check(fleetHistory(), model, position, ['RoadBike.types', 'PopulatedStyle(RoadBike)']);
             expect(result.diagnostics).toEqual([]);
@@ -136,7 +136,7 @@ describe('ordinary associations between intrinsically immutable individuals', ()
 
     test('a later conference can join the history and a rigid subtype can read the fixed inverse', async () => {
         const history = { states: [meeting(['A'], ['A']), meeting(['A', 'B'], ['A', 'B'])] };
-        const result = await check(history, talks + '\nsubkind WithTheorems specializes Conference\nWithTheorems iff some theorems',
+        const result = await check(history, talks + '\nsubkind WithTheorems specializes Conference\ndefinition: WithTheorems iff some theorems',
             1, ['T.conferences', 'A.theorems', 'WithTheorems.instances']);
         expect(result.diagnostics).toEqual([]);
         expect(result.answers.map(a => a.result)).toEqual(['{A, B}', '{T}', '{A, B}']);
@@ -177,7 +177,7 @@ describe('ordinary associations between intrinsically immutable individuals', ()
     test('a common club is an external ground', async () => {
         const history: SimulationHistory = JSON.parse(read('../classification/club.json'));
         const ontology = read('../classification/club.tonto') + '\nrelation Theorem [*] -- sharesSyllabusWith -- [*] Theorem';
-        const predicate = 'sharesSyllabusWith(first, second) iff some (first.studiedBy & second.studiedBy)';
+        const predicate = 'definition: sharesSyllabusWith(first, second) iff some (first.studiedBy & second.studiedBy)';
         for (const position of [0, 1, 2]) {
             const result = await evaluateHistory({ history, ontology, axioms: predicate, queries: ['sharesSyllabusWith(T, U)'], position });
             expect(result.diagnostics).toEqual([]);
@@ -212,7 +212,7 @@ describe('ordered attributes', () => {
     });
 
     test('an equation cannot determine a sequence even for an empty population', async () => {
-        const result = await evaluateState({ ontology: ordered + '\ncontext Book { titles = {"One"} }', state: 'state Empty of books {}' });
+        const result = await evaluateState({ ontology: ordered + '\ncontext Book { definition: titles = {"One"} }', state: 'state Empty of books {}' });
         expect(result.diagnostics[0].code).toBe('ordered-attribute-definition');
     });
 });

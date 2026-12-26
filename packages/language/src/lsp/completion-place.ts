@@ -18,8 +18,10 @@ export type Role =
     | 'filter'
     | 'nature'
     | 'violation'
-    /** What begins a definition or a fact. */
+    /** What begins a fact. */
     | 'statement'
+    /** What a definition is of, outside a context. */
+    | 'defined'
     /** An attribute or an end of the type whose block this is. */
     | 'member'
     /** The same, after `unique`, `disjoint` or `acyclic`. */
@@ -46,12 +48,12 @@ export interface Place {
 }
 
 /** Words that begin a statement of their own, and a value that could begin a fact. */
-const starters = ['context', ...conditions, 'let', 'unique', 'disjoint', 'acyclic', 'individual', 'no', 'expect'];
+const starters = ['context', 'definition', ...conditions, 'let', 'unique', 'disjoint', 'acyclic', 'individual', 'no', 'expect'];
 const values = ['true', 'false', 'date', 'time', 'datetime'];
 /** Words that begin a formula, which no comparison takes on its right. */
 const formulas = ['not', 'all', 'some', 'no', 'one', 'let'];
 /** After one of these, a new name follows, or that of what the statement is about. */
-const introducing = ['axioms', 'state', 'context', 'individual', 'let', 'unique', 'disjoint', 'acyclic', ...conditions, 'expect'];
+const introducing = ['axioms', 'state', 'context', 'individual', 'let', 'unique', 'disjoint', 'acyclic', 'definition', ...conditions, 'expect'];
 
 /** Where a list or a qualified name begins that goes on at the end of some tokens, given by the token before it. */
 function introducerOf(before: readonly Token[]): number {
@@ -82,6 +84,7 @@ function roleOf(before: readonly Token[], i: number, block?: string): Role {
         // `expect violation of [2..5] Person.playsIn`, where a bracket after a name ends the entry.
         case ']': return ['of', ','].includes(before[before.slice(0, i).map(t => t.text).lastIndexOf('[') - 1]?.text) ? 'violation' : 'statement';
         case ':': {
+            if (previous === 'definition' && before[i - 2]?.text !== '.') return 'defined';
             // `let f(x: …)`, where a variable of a domain has no such parenthesis.
             let open = i - 1;
             while (open > 0 && !['(', '{', '|'].includes(before[open].text)) open--;
@@ -149,11 +152,13 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
         // On the same line, what is there goes on, if it can. The attributes of a value usually share a line.
         if (role !== 'attribute' && goesOn.length && last && !['{', '}'].includes(last.text) && !text.slice(last.offset, offset).includes('\n')) return { words: new Set(goesOn), introducer, begins: false };
         for (const word of values) words.delete(word);
-        // The grammar reads a constraint outside a context to say where it belongs.
+        // The grammar also reads a definition without its first word, and a constraint outside a context, to say what to write.
+        if (role === 'member') role = undefined;
         if (format === 'axioms' && !block) for (const word of ['unique', 'disjoint', 'acyclic']) words.delete(word);
         if (!last) words.add(format);
     }
-    return { words, role, introducer, begins };
+    // The grammar lists it last among what a context takes.
+    return { words: begins && words.has('definition') ? new Set(['definition', ...words]) : words, role, introducer, begins };
 }
 
 /** What closes everything that is open after some tokens, with a condition for each variable that has none yet. */

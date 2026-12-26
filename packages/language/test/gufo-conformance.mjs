@@ -247,9 +247,9 @@ type Sector { risk: number }
 subkind Bank (instanceOf Sector) specializes Organization
 `,
     'work.axioms': `axioms rules of work
-Worker iff some e: Employment | e.employee = self
-worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o
-Large iff #employees >= 2
+definition: Worker iff some e: Employment | e.employee = self
+definition: worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o
+definition: Large iff #employees >= 2
 context Employment { invariant paid: salary.amount > 0 }
 Bank.risk = 0.5
 individual Ana instanceOf Person

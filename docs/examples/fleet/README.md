@@ -70,7 +70,7 @@ axioms lending of fleet
 
 individual Ana instanceOf Person
 
-Borrower iff some loans
+definition: Borrower iff some loans
 ```
 
 Put the facts and the equation about styles in `inventory.axioms`.
@@ -79,7 +79,7 @@ Put the facts and the equation about styles in `inventory.axioms`.
 MountainBike.terrain = "trails"
 
 context BikeStyle {
-    fleetSize = #instances
+    definition: fleetSize = #instances
 }
 ```
 
@@ -169,7 +169,7 @@ role PopulatedStyle specializes BikeStyle
 Define it in a copy of the axioms.
 
 ```tonto
-PopulatedStyle iff some instances
+definition: PopulatedStyle iff some instances
 ```
 
 Ask for `RoadBike.types`. At position 3 you get
@@ -305,7 +305,7 @@ checks `.axioms` and `.state` files against the ontology in the workspace.
 - Try [the economic agreement](../exchange/README.md) for binary
   relation definitions, specialization and covering redefinitions.
   An equation in the context of the class that owns an end defines the
-  same relation, as in `context EconomicAgreement { agreementPartners =
+  same relation, as in `context EconomicAgreement { definition: agreementPartners =
   pairs.pairPartners }`. Remove the predicate first.
   For a role defined through a computed end, the preview follows
   positive paths and unions through auxiliaries and independent filters.

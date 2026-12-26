@@ -34,7 +34,7 @@ kind Car { insured: boolean }
 type CoverageType
 role Insured (instanceOf CoverageType) specializes Car
 @instantiation relation Car (cars) [*] -- hasCoverage -- [*] (coverage) CoverageType`;
-        const axioms = 'Insured iff insured';
+        const axioms = 'definition: Insured iff insured';
         for (const claim of ['Insured(c)', 'hasCoverage(c, Insured)', 'Insured.cars = c']) {
             const state = `state S of cars { individual c instanceOf Car { insured = false } ${claim} }`;
             const invalid = await evaluateState({ ontology, state, axioms });
@@ -74,7 +74,7 @@ role Insured (instanceOf CoverageType) specializes Car
     test('an identity test can produce a cycle of instantiation without recursion', async () => {
         const ontology = 'ontology cars type Scheme role Active specializes Scheme';
         const state = 'state S of cars { Scheme(Active) }';
-        const result = await evaluateState({ ontology, state, axioms: 'Active iff self = self' });
+        const result = await evaluateState({ ontology, state, axioms: 'definition: Active iff self = self' });
         expect(result.diagnostics).toMatchObject([{ code: 'instantiation-cycle', message: expect.stringContaining('Active → Active') }]);
     });
 

@@ -18,7 +18,7 @@ a person qualifies as an agreement partner through a position held
 or owed to them. Consider replacing just that definition with
 
 ```tonto
-AgreementPartner iff some mediatedBy
+definition: AgreementPartner iff some mediatedBy
 ```
 
 Both specialized mediations have `AgreementPartner` as their target.

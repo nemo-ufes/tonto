@@ -162,8 +162,9 @@ class Reader {
         return this.tokens.length;
     }
 
-    /** Whether a condition begins here, as in `inv positive: …`. */
+    /** Whether a condition or a definition begins here, as in `inv positive: …`. */
     heads(i: number): boolean {
+        if (this.word(i) === 'definition' && this.word(i + 1) === ':') return this.word(i - 1) !== '.';
         const isHead = conditions.includes(this.word(i)) || lookup(headed, this.word(i)) !== undefined;
         const next = /^[\p{L}_"']/u.test(this.word(i + 1)) ? i + 2 : i + 1;
         return isHead && this.word(i - 1) !== '.' && (this.word(next) === ':' || next > i + 1 && ['{', '='].includes(this.word(next)));
@@ -441,7 +442,7 @@ const heads: Rule = r => {
         }
     }
     for (let i = 0; i < last; i++) {
-        if (!r.heads(i)) continue;
+        if (!r.heads(i) || r.word(i) === 'definition') continue;
         const word = r.word(i), kind = lookup(headed, word), next = r.word(i + 1), end = r.formulaEnd(i);
         if (kind) return r.step(i, i + 1, kind, `Write "${kind}" for "${word}".`, ['assert', 'check', 'claim'].includes(word));
         if (/^["']/.test(next)) {
@@ -451,7 +452,11 @@ const heads: Rule = r => {
         }
         if (r.word(i + 2) === '{' && r.closing(i + 2) === end - 1) return r.step(i + 1, end, `${next}: ${r.slice(i + 3, end - 1)}`, `Write "${word} ${next}: …", without braces.`);
     }
-    if (defining.includes(r.word(0)) && isName(r.word(1))) return r.step(0, r.word(2) === ':' && r.word(3) !== '=' ? 3 : 2, r.word(1) + (r.word(2) === ':' && r.word(3) !== '=' ? ' iff' : ''), `A definition begins with what it defines, as in "${r.word(1)} iff …".`);
+    if (defining.includes(r.word(0)) && (isName(r.word(1)) || r.word(0) !== 'definition' && r.word(1) === ':')) {
+        // `def Customer: …` and `def: Customer iff …`
+        const from = r.word(1) === ':' ? 2 : 1, after = r.afterName(from), isColon = r.word(after) === ':' && r.word(after + 1) !== '=', name = r.slice(from, after);
+        return isName(name.split('.')[0]) ? r.step(0, isColon ? after + 1 : after, `definition: ${name}${isColon ? ' iff' : ''}`, `Begin a definition with "definition:", as in "definition: ${name} ${isColon ? 'iff' : r.word(after) === '=' ? '=' : 'iff'} …".`) : undefined;
+    }
     if (predicates.includes(r.word(0)) && isName(r.word(1)) && r.word(2) === '(') {
         let from = r.closing(2) + 1, to = last;
         const parameters = r.slice(1, from);
@@ -464,34 +469,35 @@ const heads: Rule = r => {
 
 /** `Customer(c) := …` and `∀c: Person | Customer(c) iff …`, which are about the instance. */
 const definitions: Rule = r => {
-    const last = r.tokens.length, close = r.word(1) === '(' ? r.closing(1) : 0;
-    const said = (type: string, isGuess = false) => ({ said: `Write "${type} iff …" to define ${type}, with "self" for the instance.`, isGuess });
+    const first = r.word(0) === 'definition' && r.word(1) === ':' ? 2 : 0, last = r.tokens.length, close = r.word(first + 1) === '(' ? r.closing(first + 1) : 0;
+    const said = (type: string, isGuess = false) => ({ said: `Write "definition: ${type} iff …" to define ${type}, with "self" for the instance.`, isGuess });
     const signed = (i: number) => r.word(i) === 'iff' ? i + 1 : r.word(i) === ':' && r.word(i + 1) === '=' ? i + 2 : [':', '=', 'if'].includes(r.word(i)) ? i + 1 : 0;
-    if (r.word(0) === 'all') {
+    if (r.word(first) === 'all') {
         // The variable, its type and the bar.
         // Without a type, the colon or the bar is right before what is defined.
-        const variable = r.word(1), isTyped = r.word(2) === ':' && r.word(r.afterName(3)) === '|', bar = isTyped ? r.afterName(3) : 2, after = r.afterName(bar + 1), sign = signed(after + 3);
+        const variable = r.word(first + 1), type = first + 3, isTyped = r.word(first + 2) === ':' && r.word(r.afterName(type)) === '|', bar = isTyped ? r.afterName(type) : first + 2, after = r.afterName(bar + 1), sign = signed(after + 3);
         if (!['|', ':', '.', ','].includes(r.word(bar)) || !isCapital(r.word(after - 1)) || r.slice(after, after + 3).replace(/\s/g, '') !== `(${variable})` || !sign || isBoundIn(r, sign, last, variable)) return undefined;
-        return { ...r.step(0, last, `${r.slice(bar + 1, after)} iff ${asSelf(r, sign, last, variable)}`), ...said(r.slice(bar + 1, after), true) };
+        return { ...r.step(0, last, `definition: ${r.slice(bar + 1, after)} iff ${asSelf(r, sign, last, variable)}`), ...said(r.slice(bar + 1, after), true) };
     }
-    if (!isCapital(r.word(0)) || !isName(r.word(0))) return undefined;
-    if (close && isName(r.word(2)) && !r.has(2, close, [','])) {
-        const sign = signed(close + 1), name = r.word(2);
-        return sign && !isBoundIn(r, sign, last, name) ? { ...r.step(0, last, `${r.word(0)} iff ${asSelf(r, sign, last, name)}`), ...said(r.word(0)) } : undefined;
+    const type = r.word(first);
+    if (!isCapital(type) || !isName(type)) return undefined;
+    if (close && isName(r.word(first + 2)) && !r.has(first + 2, close, [','])) {
+        const sign = signed(close + 1), name = r.word(first + 2);
+        return sign && !isBoundIn(r, sign, last, name) ? { ...r.step(0, last, `definition: ${type} iff ${asSelf(r, sign, last, name)}`), ...said(type) } : undefined;
     }
     // `Customer = { p: Person | … }` gives the instances by their condition.
-    const set = signed(1);
+    const set = signed(first + 1);
     if (set && r.word(set) === '{' && r.closing(set) === last - 1 && isName(r.word(set + 1)) && r.word(set + 2) === ':') {
         const bar = r.afterName(set + 3), name = r.word(set + 1);
-        if (r.word(bar) === '|' && !isBoundIn(r, bar + 1, last, name)) return { ...r.step(0, last, `${r.word(0)} iff ${asSelf(r, bar + 1, last - 1, name)}`), ...said(r.word(0)) };
+        if (r.word(bar) === '|' && !isBoundIn(r, bar + 1, last, name)) return { ...r.step(0, last, `definition: ${type} iff ${asSelf(r, bar + 1, last - 1, name)}`), ...said(type) };
     }
-    return r.word(1) === ':' && r.word(2) === '=' ? { ...r.step(1, 3, 'iff'), ...said(r.word(0)) } : undefined;
+    return r.word(first + 1) === ':' && r.word(first + 2) === '=' ? { ...r.step(0, first + 3, `definition: ${type} iff`), ...said(type) } : undefined;
 };
 
 /** `Ana: Customer { name: "Ana", age: 3 }` and the other ways to introduce an individual. */
 const introductions: Rule = (r, format) => {
     const isMarked = individuals.includes(r.word(0)) && isName(r.word(1)), first = isMarked ? 1 : 0, last = r.tokens.length;
-    if (!isMarked && format === 'axioms' || !isName(r.word(first)) || Object.hasOwn(STEREOTYPES, r.word(0)) || ['expect', 'state'].includes(r.word(0))) return undefined;
+    if (!isMarked && format === 'axioms' || !isName(r.word(first)) || Object.hasOwn(STEREOTYPES, r.word(0)) || ['expect', 'state', 'definition'].includes(r.word(0))) return undefined;
     const names = [r.word(first)];
     let i = first + 1;
     for (; isMarked && r.word(i) === ',' && isName(r.word(i + 1)); i += 2) names.push(r.word(i + 1));
@@ -526,7 +532,7 @@ const introductions: Rule = (r, format) => {
 
 /** `name: "Ana", tags: ["a", "b"]` within the facts of an individual. */
 const facts: Rule = (r, format) => {
-    if (format === 'axioms' && r.word(0) !== 'individual' || ['expect', 'context', ...conditions].includes(r.word(0))) return undefined;
+    if (format === 'axioms' && r.word(0) !== 'individual' || ['expect', 'context', 'definition', ...conditions].includes(r.word(0))) return undefined;
     for (let i = 0; i < r.tokens.length; i++) {
         const isMember = isName(r.word(i + 1)) && [':', '='].includes(r.word(i + 2));
         if (r.word(i) === ':' && isName(r.word(i - 1)) && (i === 1 || !['.', 'individual', 'expect'].includes(r.word(i - 2))) && r.word(i + 1) !== '=' && r.word(0) !== r.word(i + 1)) {
@@ -639,12 +645,18 @@ function difference(before: Reader, after: Reader): { said: string; at: number }
     return written && meant ? { said: instead(written, meant), at: before.text.indexOf(written, start ? before.end(start - 1) : 0) } : undefined;
 }
 
+/** A statement that defines something, with the word that a definition begins with. Within a context an attribute can get an equation. */
+export function asDefinition(text: string, tokenize: (text: string) => Token[], isInContext: boolean): string {
+    const r = new Reader(text, tokenize), after = r.afterName(0), sign = r.word(after) === '(' ? r.closing(after) + 1 : after;
+    return isName(r.word(0)) && !['definition', 'let', ...conditions].includes(r.word(0)) && (r.word(sign) === 'iff' || isInContext && after === 1 && r.word(1) === '=') ? `definition: ${text}` : text;
+}
+
 /** Whether a statement is a formula that no word introduces. An equation is also how a fact begins. */
 export function isBareFormula(text: string, tokenize: (text: string) => Token[]): boolean {
     const r = new Reader(text, tokenize), [first] = [r.word(0)];
     if ([...quantifiers, 'not', 'self', '#', '('].includes(first)) return true;
     const sign = r.find(0, r.tokens.length, [...comparisons, ...connectives]);
-    return isName(first) && !['individual', 'context', 'let', 'unique', 'disjoint', 'acyclic', 'expect', ...conditions].includes(first) && sign < r.tokens.length &&
+    return isName(first) && !['individual', 'context', 'let', 'unique', 'disjoint', 'acyclic', 'expect', 'definition', ...conditions].includes(first) && sign < r.tokens.length &&
         !['=', 'in', 'iff'].includes(r.word(sign)) && [...operators, ...connectives].includes(r.word(sign));
 }
 

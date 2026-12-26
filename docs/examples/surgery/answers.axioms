@@ -1,7 +1,7 @@
 axioms answers of surgery
 
 context CareProvider {
-    supervisor = supervision.overseer
+    definition: supervisor = supervision.overseer
 
     unique licenseNumber
     acyclic supervisor

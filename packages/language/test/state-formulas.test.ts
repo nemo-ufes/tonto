@@ -62,14 +62,14 @@ describe('connectives (relational-extension §5.5)', () => {
     });
 
     test('the iff of a definition is the first of a chain', async () => {
-        const axioms = (body: string) => ({ ontology: ontology + `\nrole Lead specializes Person\nLead iff ${body}` });
+        const axioms = (body: string) => ({ ontology: ontology + `\nrole Lead specializes Person\ndefinition: Lead iff ${body}` });
         expect(await code(axioms('Surgeon(self) iff Nurse(self)'))).toBe('syntax-error');
         expect(await code(axioms('(Surgeon(self) iff Nurse(self))'))).toBeUndefined();
         expect(await code(axioms('all c: Case | c.startedOn > 0 iff c.startedOn > 0'))).toBeUndefined();
     });
 
     test('an invariant ends where a definition begins', async () => {
-        const axioms = 'invariant a: some Person.instances and some Case.instances\nLead iff some x: Case | self in x.staff';
+        const axioms = 'invariant a: some Person.instances and some Case.instances\ndefinition: Lead iff some x: Case | self in x.staff';
         const { diagnostics, answers } = await run({ ontology: ontology + '\nrole Lead specializes Person', axioms, queries: ['Lead.instances'] });
         expect(diagnostics).toEqual([]);
         expect(answers[0].result).toBe('{Ana, Bo, Cy}');
@@ -196,7 +196,7 @@ describe('quantifiers and comprehensions (relational-extension §6)', () => {
     });
 
     test('a definition reads the type it defines through an ordinary end but not through its extension', async () => {
-        const model = (condition: string) => ({ ontology: `${ontology}role Senior specializes Provider\nSenior iff ${condition}` });
+        const model = (condition: string) => ({ ontology: `${ontology}role Senior specializes Provider\ndefinition: Senior iff ${condition}` });
         expect(await code(model('some s in supervised | some s.scores or s = s'))).toBeUndefined();
         expect(await code(model('some s: Senior | s in supervised'))).toBe('definition-cycle');
     });

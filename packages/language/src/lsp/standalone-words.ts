@@ -55,6 +55,7 @@ const headers: Record<string, string> = {
     axioms: 'Axioms of the ontology that is named after `of`. They apply where the header of the ontology lists this file.',
     state: 'One situation to try the axioms on. What neither its facts nor the definitions give is not the case.',
     context: 'What follows in braces is about each instance of this type, `self`, whose members need no `self.` before them.',
+    definition: 'What instantiates a type, which pairs a relation has, or within a context what an attribute or an end has. Nothing else adds to it.',
     invariant: 'A condition that has to hold in every state, and within a context for every instance of its type.',
     conjecture: 'A condition that should follow from the axioms. It adds nothing to them, and a state that satisfies them but not this one refutes it.',
     let: 'A name for an expression, to use it in others. It adds nothing to the ontology.',

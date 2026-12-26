@@ -69,11 +69,11 @@ context Loan {
     });
 
     test('is what a rule compares, and what a definition gives beside what it does not', async () => {
-        expect(await wanted(`Borrower iff some loans
-hasRead(p, b) iff some l in p.loans | l.book = b and l.returned = true
+        expect(await wanted(`definition: Borrower iff some loans
+definition: hasRead(p, b) iff some l in p.loans | l.book = b and l.returned = true
 context Person { unique email }
 context Loan {
-    total = (fee else 0) + days * 2
+    definition: total = (fee else 0) + days * 2
     acyclic renewed
 }`)).toEqual({
             'unique email': ['some x, y: Person | x != y and some x.email and some y.email', 'some Person.instances !', 'true'],
@@ -112,9 +112,9 @@ async function tonto(root: string, ...args: string[]): Promise<{ code: number; o
 }
 
 const rules = `axioms rules of lending
-Borrower iff some loans
+definition: Borrower iff some loans
 context Loan {
-    total = (fee else 0) + days
+    definition: total = (fee else 0) + days
     invariant feeOnReturn: some fee implies returned = true
 }
 `;
@@ -124,7 +124,7 @@ describe.runIf(isInstalled)('the examples', () => {
         const root = folder({ 'lending.tonto': lending, 'rules.axioms': rules }), { code, out, err } = await tonto(root, 'examples', join(root, 'lending.tonto'), '--write');
         expect(code).toBe(0);
         expect(err.trim().split('\n')).toEqual(['BorrowerExample', 'LoanTotalExample', 'FeeOnReturnHolds', 'FeeOnReturnFails'].map(name => `wrote ${name}.state`));
-        expect(out).toMatch(/^rules\.axioms:2:1 {2}Borrower\n {4}Example:\n {8}state BorrowerExample of lending \{\n/);
+        expect(out).toMatch(/^rules\.axioms:2:13 {2}Borrower\n {4}Example:\n {8}state BorrowerExample of lending \{\n/);
         expect(out).toMatch(/\n {12}expect: Borrower\.instances = \{borrower1\}\n {8}\}\n/);
         expect(out).toMatch(/\n {12}expect: loan1\.total = -?\d+\n {8}\}\n/);
         // The situation is told once, and then the change.
@@ -148,7 +148,7 @@ describe.runIf(isInstalled)('the examples', () => {
 
     test('are missing where an axiom says nothing, follows from the others or leaves nothing to show', async () => {
         const root = folder({ 'lending.tonto': lending, 'rules.axioms': `axioms rules of lending
-Borrower iff some loans and age < 0
+definition: Borrower iff some loans and age < 0
 invariant grown: all p: Person | p.age > 17
 invariant alive: all p: Person | p.age > 0
 invariant young: all p: Person | p.age < 0 implies p.limit = 1
@@ -191,7 +191,7 @@ rules.axioms:5:5  Loan.paid
         expect(found.out).toMatch(/^query 1 {2}some l: Loan \| l\.total > 100 and some l\.fee\n {4}This state makes it true:\n {8}state Example of lending \{/);
         expect(found.out).toContain('expect: some l: Loan | l.total > 100 and some l.fee\n');
         expect(found.out).toMatch(/query 2 {2}[^\n]+\n {4}No state that satisfies the axioms makes it true\. Excluded by the invariant feeOnReturn \(rules\.axioms:5\)/);
-        expect((await tonto(root, 'examples', root, '--axiom=Borrower', '--axiom=total')).out.match(/^\S+ {2}\S+$/gm)).toEqual(['rules.axioms:2:1  Borrower', 'rules.axioms:4:5  Loan.total']);
+        expect((await tonto(root, 'examples', root, '--axiom=Borrower', '--axiom=total')).out.match(/^\S+ {2}\S+$/gm)).toEqual(['rules.axioms:2:13  Borrower', 'rules.axioms:4:17  Loan.total']);
         expect(await tonto(root, 'examples', root, '--axiom=missing')).toMatchObject({ code: 2, err: 'tonto: No axiom is named missing. The names are Loan.feeOnReturn, Borrower, Loan.total.\n' });
         expect(await tonto(root, 'examples', root, '--where=Loan.instances')).toMatchObject({ code: 2, err: expect.stringContaining('A state makes a formula true, and Loan.instances gives values.') });
         expect(await tonto(root, 'examples', '--axiom')).toMatchObject({ code: 2, err: expect.stringMatching(/^Usage: tonto examples /) });

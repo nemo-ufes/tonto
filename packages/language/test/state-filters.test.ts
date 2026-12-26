@@ -95,6 +95,6 @@ describe('filters (relational-extension §5.7)', () => {
 
     test('names are resolved where there is nothing to select', async () => {
         expect(await code({ queries: ['{}[Missing]'] })).toBe('predicate-unresolved');
-        expect(await code({ axioms: 'Rider iff some mentees[Rider]' })).toBe('definition-cycle');
+        expect(await code({ axioms: 'definition: Rider iff some mentees[Rider]' })).toBe('definition-cycle');
     });
 });

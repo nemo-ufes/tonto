@@ -35,7 +35,7 @@ There is a vocabulary choice here. With `Borrower` at the endpoint,
 `loans` is a member of Borrower. To ask about an arbitrary person `p`,
 use `some l: Loan | l.borrower = p`. With `Person` at the endpoint,
 `p.loans` is available for every person. The fleet defines
-`Borrower iff some loans` to select exactly the borrowers. Moving the endpoint also affects the
+`definition: Borrower iff some loans` to select exactly the borrowers. Moving the endpoint also affects the
 source of the material relation and its bounds.
 
 **Preview check.** In a copy of the fleet, remove the definition of

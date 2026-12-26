@@ -33,7 +33,7 @@ example, the ontology declares a role `Worker` specializing `Person`, and
 an axiom defines it.
 
 ```tonto
-Worker iff some (employments + contracts)
+definition: Worker iff some (employments + contracts)
 ```
 
 The examples use proposed syntax and omit surrounding declarations
@@ -78,7 +78,7 @@ role Worker specializes Person
 An axiom defines it.
 
 ```tonto
-Worker iff some (employments + contracts)
+definition: Worker iff some (employments + contracts)
 ```
 
 The axiom has two directions.
@@ -211,7 +211,7 @@ through one model interface.
 
 Use Tonto's existing reasoning about identity, rigidity, dependence,
 grounding, classification and change in every host. For instance,
-`Adult iff ageInYears >= 18` reads a mutable attribute if that is
+`definition: Adult iff ageInYears >= 18` reads a mutable attribute if that is
 how `ageInYears` is declared. The same formula can define a phase and
 would give `rigid-definition-reads-mutable` for a subkind (§8.7).
 The host must expose the distinction. A missing semantic capability
@@ -272,9 +272,9 @@ category Agent of functional-complexes specializes SocialEntity
 ```
 
 ```tonto
-TeachingAssistant iff some teachingAssignments
+definition: TeachingAssistant iff some teachingAssignments
 
-Agent iff Person(self) or Organization(self)
+definition: Agent iff Person(self) or Organization(self)
 ```
 
 The predicate alone decides membership in `C`. An instance needs no
@@ -306,7 +306,7 @@ subkind ElectricCarModel specializes CarModel
 ```
 
 ```tonto
-ElectricCarModel iff powertrain = electric
+definition: ElectricCarModel iff powertrain = electric
 ```
 
 The same rule applies. The candidates are `CarModel.instances`, which
@@ -330,7 +330,7 @@ same information by specifying all the partners of each receiver.
 ```
 
 ```tonto
-worksFor(e, o) iff
+definition: worksFor(e, o) iff
     some x: Employment | x.employee = e and x.employer = o
 ```
 
@@ -381,7 +381,7 @@ to end in a datatype, but a predicate such as `n > p.age` would then
 relate each person to infinitely many numbers. Report
 `relation-definition-over-datatype`. An equation says what the values
 are, so use one for an attribute (§2.4) or for the end at the datatype
-(§2.6.1), as in `context Person { addresses = homes.address }`.
+(§2.6.1), as in `context Person { definition: addresses = homes.address }`.
 
 ### 2.4 Defining the values of an attribute
 
@@ -395,7 +395,7 @@ kind Order {
 
 ```tonto
 context Order {
-    total = subtotal + shippingCost
+    definition: total = subtotal + shippingCost
 }
 ```
 
@@ -441,7 +441,7 @@ Declarations, axioms and states are written in separate formats. See
 | `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants, constraints and conjectures |
 
 For example, the ontology declares `role Worker specializes Person`, a
-document of axioms adds `Worker iff …`, and a state says that Ana has an
+document of axioms adds `definition: Worker iff …`, and a state says that Ana has an
 employment. One ontology can have several documents of axioms, and many
 states.
 
@@ -449,7 +449,7 @@ Tonto's grammar and its keywords stay as they are. When a `.tonto` file
 contains a condition, an equation or an invariant, report the error and
 say that it belongs in a document of axioms. When a document of axioms
 contains a declaration, say that it belongs in the ontology, and show the
-axiom that defines the declared type, as in `Worker iff …`.
+axiom that defines the declared type, as in `definition: Worker iff …`.
 
 Whether a `.tonto` file should also name individuals is a
 [later question](#13-open-questions).
@@ -461,14 +461,15 @@ axiomatization   ::= axiomsHeader? (definition | invariantDecl | conjectureDecl
                                     | contextDecl | auxiliary | individualDecl
                                     | fact)*
 axiomsHeader     ::= "axioms" name "of" name
-definition       ::= target "iff" condition
-                   | target "(" name "," name ")" "iff" condition
+definition       ::= "definition" ":" target "iff" condition
+                   | "definition" ":" target "(" name "," name ")" "iff" condition
 target           ::= head ("." member)*
 invariantDecl    ::= "invariant" name? ":" formula
 conjectureDecl   ::= "conjecture" name? ":" formula
 contextDecl      ::= "context" qualifiedName "{" contextItem* "}"
-contextItem      ::= name "=" setExpr | invariantDecl | conjectureDecl
+contextItem      ::= equation | invariantDecl | conjectureDecl
                    | memberConstraint | auxiliary
+equation         ::= "definition" ":" name "=" setExpr
 memberConstraint ::= "unique" name ("," name)* | "disjoint" name ("," name)+
                    | "acyclic" name
 ```
@@ -478,35 +479,40 @@ or a binding's body (§5.5). `individualDecl` and `fact` are those of the
 [instances extension](instances-extension.md#43-grammar).
 Section 5.5 gives the shared expression grammar.
 
+Every definition begins with `definition:`, as every invariant begins
+with `invariant`. Without the word, `Worker iff …` reads like a
+formula that two conditions are equivalent, and `total = 11` like a fact.
+Still read a definition that lacks it, report `bare-definition`, and offer to
+insert the word. See
+[REL-54](design-decisions/relational-language.md#rel-54-a-definition-begins-with-definition).
+
 An equation defines an attribute, or an association through an end
 (§2.6.1). Only a `context` block can contain one. Resolve
-its left side against the declaring classifier. It begins with the bare
-name of the member, so a member named `invariant` or `conjecture` cannot
-have one. Either word begins a statement of its own. Define its association
-by a predicate.
+its left side against the declaring classifier. After `definition:` it has the
+bare name of the member, which can be `invariant` or another keyword.
 
 | Head | Target | Bindings |
 |---|---|---|
-| `C iff …` | Classifier `C` | `self` is the candidate of §2.1, with static type `C` |
-| `R(x, y) iff …` | Named association `R` | `x` is the source, `y` the target |
-| `context C { a = … }` | Attribute `a` declared by `C` | `self` has type `C`. Check the result against the attribute type and multiplicity |
-| `context C { e = … }` | The association with the end `e` owned by `C` (§2.6.1) | `self` has type `C`. Check the result against the type and multiplicity at `e` |
+| `definition: C iff …` | Classifier `C` | `self` is the candidate of §2.1, with static type `C` |
+| `definition: R(x, y) iff …` | Named association `R` | `x` is the source, `y` the target |
+| `context C { definition: a = … }` | Attribute `a` declared by `C` | `self` has type `C`. Check the result against the attribute type and multiplicity |
+| `context C { definition: e = … }` | The association with the end `e` owned by `C` (§2.6.1) | `self` has type `C`. Check the result against the type and multiplicity at `e` |
 
 For example, one document can hold the definitions of §§1, 2.3 and 2.4.
 
 ```tonto
-Worker iff some (employments + contracts)
+definition: Worker iff some (employments + contracts)
 
-worksFor(e, o) iff
+definition: worksFor(e, o) iff
     some x: Employment | x.employee = e and x.employer = o
 
 context Order {
-    total = subtotal + shippingCost
+    definition: total = subtotal + shippingCost
 }
 ```
 
 In the definition of `Worker`, `employments` abbreviates
-`self.employments`, where `self` is the candidate. `Worker(p) iff …` is a syntax error. Offer the form without
+`self.employments`, where `self` is the candidate. `definition: Worker(p) iff …` is a syntax error. Offer the form without
 the parameter, with `self` in place of `p`. In the equation, `subtotal`
 abbreviates `self.subtotal`. The equation defines the total for every
 order. In a formula, `o.total = 11` compares the total of one order
@@ -514,22 +520,21 @@ with 11.
 
 Write a relation predicate at the top level. If the
 relation name is ambiguous, qualify it by its source, as in
-`Employee.worksFor(e, o) iff …` (§3.4). Neither participant is the
+`definition: Employee.worksFor(e, o) iff …` (§3.4). Neither participant is the
 implicit receiver. They have distinct variable names even for a
 self relation. They may denote the same entity unless the predicate
-or another axiom excludes it. Also qualify a relation named `invariant`
-or `conjecture`, as in `Employee.invariant(x, y) iff …`. A relation can be named `self`
-(§3.3), and `self(x, y) iff …` then defines it. No receiver can stand in
-the place of a head. `worksFor(e, o) iff …` binds names.
+or another axiom excludes it. A relation can be named `self` or `invariant`
+(§3.3), and `definition: self(x, y) iff …` then defines it. No receiver can stand in
+the place of a head. `definition: worksFor(e, o) iff …` binds names.
 `worksFor(e, o)` in a formula tests a pair (§5.6). See
 [REL-25](design-decisions/relational-language.md#rel-25-a-type-definition-has-no-parameter).
 
-**Participant names.** A head such as `worksFor(Ana, Acme) iff …` looks
+**Participant names.** A head such as `definition: worksFor(Ana, Acme) iff …` looks
 like a statement about Ana and Acme, but would bind two variables with
 those names and define the relation for every pair. Report
 `parameter-names-declaration` if a participant has the name of a visible
 classifier or named individual. Warn with `relation-participant-unused`
-if the condition never uses a participant. In `worksFor(e, o) iff some
+if the condition never uses a participant. In `definition: worksFor(e, o) iff some
 e.employments`, every employed person would work for every organization.
 
 **Header.** A document can begin by naming itself and its ontology.
@@ -569,7 +574,7 @@ its own, against the ontology in its header. See
 
 **Axioms of imported ontologies.** An import brings along the axioms that
 the imported ontology declares, and those of the
-ontologies that it imports itself. If `people` has the axiom `Adult iff age >= 18`
+ontologies that it imports itself. If `people` has the axiom `definition: Adult iff age >= 18`
 and `shop` imports `people`, then a state of `shop` in which Bo is 30
 classifies Bo as a `people.Adult`.
 
@@ -614,8 +619,8 @@ use declarations from the [tutorial](relational-tutorial.md).
 
 ```tonto
 context Borrower {
-    bikeCount = #bikes
-    styleCount = #bikes.style
+    definition: bikeCount = #bikes
+    definition: styleCount = #bikes.style
 }
 
 context Loan {
@@ -642,7 +647,7 @@ context Loan {
   outside the block. An invariant inside the block may still test a pair
   with `R(self, other)` when `other` is in scope.
 - A context can have its own auxiliary bindings (§6.4). A type's
-  membership condition is written outside the context as `T iff …`,
+  membership condition is written outside the context as `definition: T iff …`,
   since its candidates may include entities outside `T.instances`.
 
 #### 2.5.4 Ownership and uniqueness
@@ -713,11 +718,11 @@ from it. State the path as the value of the end.
 
 ```tonto
 context Employee {
-    employers = employments.employer
+    definition: employers = employments.employer
 }
 
 context Relay {
-    runners = legs.runner
+    definition: runners = legs.runner
 }
 ```
 
@@ -728,8 +733,8 @@ equivalent to a predicate on the association, here with the participants
 in source-to-target order.
 
 ```tonto
-worksFor(e, o) iff o in e.employments.employer
-ranIn(p, r) iff p in r.legs.runner
+definition: worksFor(e, o) iff o in e.employments.employer
+definition: ranIn(p, r) iff p in r.legs.runner
 ```
 
 The equation determines the whole association. The opposite end follows
@@ -769,7 +774,7 @@ state the restriction to cars in the equation, here with
 
 ```tonto
 context Person {
-    registeredCars = ownerships[RegisteredOwnership].vehicle[Car]
+    definition: registeredCars = ownerships[RegisteredOwnership].vehicle[Car]
 }
 ```
 
@@ -890,7 +895,7 @@ nothing selects a direction. See
 The following clause makes the chosen direction explicit.
 
 ```tonto
-supervises(a, b) iff
+definition: supervises(a, b) iff
     some s: Supervision | s.supervisor = a and s.supervisee = b
 ```
 
@@ -901,7 +906,7 @@ Generate no elaboration and no ambiguity warning. The ground remains a
 constraint, and the author can write the definition.
 
 ```tonto
-marriedTo(a, b) iff
+definition: marriedTo(a, b) iff
     some m: Marriage | a in m.spouses and b in m.spouses and a != b
 ```
 
@@ -932,7 +937,7 @@ subkind RegisteredOwnership specializes Ownership
 The following predicate preserves both restrictions.
 
 ```tonto
-ownsRegisteredCar(p, c) iff
+definition: ownsRegisteredCar(p, c) iff
     some r: RegisteredOwnership | r.owner = p and r.vehicle = c
 ```
 
@@ -961,7 +966,7 @@ extrinsicMode BrandLoyalty {
 The following clause expresses the same condition.
 
 ```tonto
-isLoyalTo(p, b) iff
+definition: isLoyalTo(p, b) iff
     some m: BrandLoyalty | m.loyalPerson = p and m.brand = b
 ```
 
@@ -1015,7 +1020,7 @@ historicalRole HonorsGraduate specializes Person derivedFrom Person.graduatedIn
 ```
 
 ```tonto
-HonorsGraduate iff some g in graduations | g.withHonors
+definition: HonorsGraduate iff some g in graduations | g.withHonors
 ```
 
 The ground still requires a graduation of everyone in the role. It no
@@ -1044,7 +1049,7 @@ quality Height {
 ```
 
 ```tonto
-tallerThan(a, b) iff
+definition: tallerThan(a, b) iff
     a.height.centimeters > b.height.centimeters
 ```
 
@@ -1709,9 +1714,9 @@ axiom has to be able to refer to it.
 
 | Word | Where it stands | An element of that name |
 |---|---|---|
-| `invariant`, `conjecture`, `context`, `let`, `individual` | Begin an axiom, a conjecture or a declaration | Preserve the name after `.`, before `iff`, and wherever a name is expected. Qualify a relation in a head, as in `Employee.invariant(x, y) iff …` (§2.5.2) |
-| `axioms`, `state` | Begin a header, before a name (§2.5.2) | Preserve the name elsewhere, including a relation defined by `axioms(x, y) iff …` |
-| `unique`, `acyclic`, `disjoint` | Begin a constraint in a context, before a name (§2.10.1) | Preserve the name elsewhere, including an attribute defined by `unique = …` |
+| `definition`, `invariant`, `conjecture`, `context`, `let`, `individual` | Begin an axiom, a conjecture or a declaration | Preserve the name after `.`, after `definition:`, and wherever a name is expected, as in `definition: invariant(x, y) iff …` (§2.5.2) |
+| `axioms`, `state` | Begin a header, before a name (§2.5.2) | Preserve the name elsewhere, including a relation defined by `definition: axioms(x, y) iff …` |
+| `unique`, `acyclic`, `disjoint` | Begin a constraint in a context, before a name (§2.10.1) | Preserve the name elsewhere, including an attribute defined by `definition: unique = …` |
 | `subsets` | Compares two sets in an expression (§5.1) | After `.` |
 | `iff` | Introduces a type or relation predicate, or joins two formulas (§5.5) | After `.` |
 | `self` | Begins an expression as a value | A relation in a head (§2.5.2), or a member after `.`. Reserve it for the receiver at a path head (§3.4) |
@@ -1975,7 +1980,7 @@ kind Person {
 
 ```tonto
 context Person {
-    emails = personalEmails + professionalEmails
+    definition: emails = personalEmails + professionalEmails
 }
 ```
 
@@ -2118,7 +2123,7 @@ kind Order {
 
 ```tonto
 context Order {
-    total = subtotal + (shippingCost else 0)
+    definition: total = subtotal + (shippingCost else 0)
 }
 ```
 
@@ -2210,9 +2215,9 @@ other position it is **infix** and needs an operand on each side.
 
 ```tonto
 context OrganizationalUnit {
-    ancestorCount = #parent+
-    childCount = #children
-    related = parent+ + children
+    definition: ancestorCount = #parent+
+    definition: childCount = #children
+    definition: related = parent+ + children
 }
 ```
 
@@ -2479,7 +2484,7 @@ context Loan {
 could take it to mean that all three agree, whereas either grouping
 also holds when just one of them is true. The `iff` of a definition or
 an auxiliary counts as the first of a chain. To define a type or relation
-by a biconditional, parenthesize it, as in `T iff (A(self) iff B(self))`.
+by a biconditional, parenthesize it, as in `definition: T iff (A(self) iff B(self))`.
 A biconditional in the body of a binding needs no parentheses.
 
 An invariant with `iff` defines nothing. The one above compares the
@@ -2563,7 +2568,7 @@ For example, an auxiliary can select the loans without a due date.
 ```tonto
 let openEnded(l: Loan) iff no l.dueOn
 
-OpenEndedBorrower iff some loans[openEnded]
+definition: OpenEndedBorrower iff some loans[openEnded]
 ```
 
 Each value of `E` must be a legal argument of `P`. Apply the checks of
@@ -2801,7 +2806,7 @@ uses it. The latter determines the result kind of the whole `let`.
 For example, the tutorial compares the styles borrowed by two borrowers.
 
 ```tonto
-sharesStyleWith(p, q) iff
+definition: sharesStyleWith(p, q) iff
     let common = p.bikes.style & q.bikes.style |
         p != q and some common
 ```
@@ -2816,7 +2821,7 @@ let stylesOf(p: Borrower) = p.bikes.style
 let haveCommonStyle(p: Borrower, q: Borrower) iff
     some (stylesOf(p) & stylesOf(q))
 
-sharesStyleWith(p, q) iff p != q and haveCommonStyle(p, q)
+definition: sharesStyleWith(p, q) iff p != q and haveCommonStyle(p, q)
 ```
 
 **Scope.** Collect declarations in each scope before checking bodies.
@@ -2839,7 +2844,7 @@ cannot see auxiliaries in the first.
 ```tonto
 context Borrower {
     let borrowedStyles = bikes.style
-    styleCount = #borrowedStyles
+    definition: styleCount = #borrowedStyles
 }
 ```
 
@@ -2878,7 +2883,7 @@ kind Person {
 ```
 
 ```tonto
-bornOnDifferentDateFrom(a, b) iff
+definition: bornOnDifferentDateFrom(a, b) iff
     a.birthDate != b.birthDate
 ```
 
@@ -2901,7 +2906,7 @@ kind OrganizationalUnit {
 ```
 
 ```tonto
-hasAncestor(unit, ancestor) iff
+definition: hasAncestor(unit, ancestor) iff
     ancestor in unit.parent+
 ```
 
@@ -2938,7 +2943,7 @@ subkind ElectricCarModel specializes CarModel
 ```
 
 ```tonto
-ElectricCarModel iff powertrain = electric
+definition: ElectricCarModel iff powertrain = electric
 ```
 
 Suppose `Corolla.powertrain` is `hybrid`. Then `Corolla` belongs to
@@ -2961,7 +2966,7 @@ role PopulatedCarModel specializes CarModel
 ```
 
 ```tonto
-PopulatedCarModel iff some instances
+definition: PopulatedCarModel iff some instances
 ```
 
 A car model belongs to `PopulatedCarModel` exactly when at least one car of that model exists.
@@ -2994,7 +2999,7 @@ relator ServiceContract {
 ```
 
 ```tonto
-Worker iff some (employments + contracts)
+definition: Worker iff some (employments + contracts)
 ```
 
 Here the employment and contract ends belong to `Worker`. The two
@@ -3064,13 +3069,13 @@ The axioms define the role and the two mediations.
 ```tonto
 axioms partners of exchange
 
-AgreementPartner iff some (positionsHeld + positionsOwedTo)
+definition: AgreementPartner iff some (positionsHeld + positionsOwedTo)
 
-mediatesInPair(pair, partner) iff
+definition: mediatesInPair(pair, partner) iff
     partner in (pair.commitment.bearer + pair.commitment.counterparty
               + pair.claim.bearer + pair.claim.counterparty)
 
-mediatesInAgreement(agreement, partner) iff
+definition: mediatesInAgreement(agreement, partner) iff
     partner in agreement.pairs.pairPartners
 
 context EconomicPositionPair {
@@ -3095,7 +3100,7 @@ both the agreement and its position pairs (§2.13).
 mediates = mediatesInPair ∪ mediatesInAgreement
 ```
 
-**Try omitting the role definition.** Remove `AgreementPartner iff …`.
+**Try omitting the role definition.** Remove `definition: AgreementPartner iff …`.
 Every bearer and counterparty must be a partner. Conversely, each
 partner must occur in `mediatedBy` by `[1..*]`. Every such link comes
 from the union above, and both paths lead back to a bearer or
@@ -3106,7 +3111,7 @@ this example lets us compare two explicit definitions.
 with
 
 ```tonto
-AgreementPartner iff some mediatedBy
+definition: AgreementPartner iff some mediatedBy
 ```
 
 Every path from a pair to a partner ends at `bearer` or `counterparty`.
@@ -3143,7 +3148,7 @@ historicalRole RelayRunner specializes Person derivedFrom Person.ranIn
 ```
 
 ```tonto
-ranIn(p, r) iff p in r.legs.runner
+definition: ranIn(p, r) iff p in r.legs.runner
 ```
 
 The person is the source of each participation. If Ana runs two legs,
@@ -3165,10 +3170,10 @@ subkind FourRunnerRelay specializes Relay
 Keep the definition of `ranIn` above and add these axioms.
 
 ```tonto
-FourRunnerRelay iff #runners = 4
+definition: FourRunnerRelay iff #runners = 4
 
 context Relay {
-    runnerCount = #runners
+    definition: runnerCount = #runners
     invariant severalRunners: #runners > 1
 }
 ```
@@ -3440,7 +3445,7 @@ the read.
 
 A biconditional refines neither operand. In `P iff Q` each operand
 needs a truth value whether the other is true or false. Reject
-`BatteryElectricVehicle(v) iff v.batteryCapacityKWh > 0` for a truck v.
+`definition: BatteryElectricVehicle(v) iff v.batteryCapacityKWh > 0` for a truck v.
 Write `BatteryElectricVehicle(v) implies v.batteryCapacityKWh > 0`.
 
 Keep these assumptions local to their respective operands. For the
@@ -3561,7 +3566,7 @@ Normalize an equation in a context to the same bound expression
 as a top-level definition. Check all auxiliary references for cycles,
 including forward references and unused bindings. Track calls through
 auxiliaries when computing the dependencies of their users. For example,
-`let active(p: Person) iff Worker(p)` and `Worker iff active(self)`
+`let active(p: Person) iff Worker(p)` and `definition: Worker iff active(self)`
 give `Worker → active → Worker`. Retain the full path for diagnostics.
 
 Make one node for each defined extension, including elaborations. Draw
@@ -3597,7 +3602,7 @@ a predicate enumerates the supertype. For example, given
 definition reads all people and has no cycle.
 
 ```tonto
-Leader iff some p: Person | p.manager = self
+definition: Leader iff some p: Person | p.manager = self
 ```
 
 By contrast, `Worker.instances` in the definition of `Worker` reads the
@@ -3883,8 +3888,8 @@ only an existing pet, write `pet subsets Dog.instances` or
 Inclusion always holds for an empty set. For an end `pets` with several values,
 `pets subsets Dog.instances` holds for a person without pets. In an
 invariant this is the standard universal reading ("every pet, if any, is a
-dog") and needs no warning. In a type or relation `iff` definition,
-however, `role DogOwner specializes Person iff pets subsets Dog.instances`
+dog") and needs no warning. In the definition of a type or a relation,
+however, `definition: DogOwner iff pets subsets Dog.instances`
 silently classifies everyone who has no pets. Warn with
 `inclusion-holds-when-empty` when `E subsets F` inside a definition has
 an unguarded left side that may be empty (`min = 0`), and offer
@@ -3920,7 +3925,7 @@ variable, on `E` and on the paths that `E` extends. The right operand of
 For example, let `BorrowedBike` be a role of bicycles.
 
 ```tonto
-BorrowedBike iff some loan
+definition: BorrowedBike iff some loan
 
 context BorrowedBike {
     invariant builtByLoanDate: builtOn <= loan.startedOn
@@ -3965,7 +3970,7 @@ relator Loan {
 
 ```tonto
 context Loan {
-    deadline = dueOn
+    definition: deadline = dueOn
 }
 ```
 
@@ -4030,10 +4035,11 @@ something is missing or left over, offer to insert or remove it. Offer
 none of these unless the statement can then be read. An equation outside
 the context of its type is a frequent case, since a fact begins in the same
 way. For `Order.total = subtotal + shippingCost`, offer
-`context Order { total = subtotal + shippingCost }`.
+`context Order { definition: total = subtotal + shippingCost }`.
 
 | Code | Severity | Condition | Detail and repair |
 |---|---|---|---|
+| `bare-definition` | error | A definition without `definition:` before it (§2.5.2) | Read it as the definition all the same. Offer to insert the word. |
 | `navigation-end-unresolved` | error | Unknown end or use of `self` or implicit navigation where no receiver is in scope | Receiver type and available ends. A near name is offered as `Change to "…"`. For a member of a type that a test establishes for `self`, offer the explicit `self.` form (§3.4). For a fact, name the types that have the member and offer the missing classification, as in `Adult(Ana)`, `batchSafe: false`. For `Adult.instances = {Ana}` or `Ana.types = {Adult}`, offer `Adult(Ana)`, or an `expect:` in front if that is known already. If the entity is itself such a type, offer the equation in its context. |
 | `navigation-by-relation-name` | error | A relation's verb name used as a navigation step | Offer the appropriate named end if available. |
 | `member-navigated-from-classifier` | error | A member of a classifier's instances navigated from the classifier entity (`Person.employers`) | Offer `Person.instances.employers`. |
@@ -4280,8 +4286,8 @@ disjoint complete genset LifeStage {
 ```
 
 ```tonto
-Child iff ageInYears < 18
-Adult iff ageInYears >= 18
+definition: Child iff ageInYears < 18
+definition: Adult iff ageInYears >= 18
 ```
 
 This is the standard shape of a phase partition given by definitions. Both predicates read one intrinsic attribute, and their comparisons are complementary.
@@ -4734,7 +4740,7 @@ their author noticing. Suppose that a disjoint set divides planets into
 follows.
 
 ```tonto
-IceGiant iff not GasGiant(self)
+definition: IceGiant iff not GasGiant(self)
 ```
 
 The definition makes every terrestrial planet an ice giant, and the disjoint
@@ -4821,14 +4827,14 @@ models separately from the proposed syntax.
 | A definition of a type or a relation with `=` | Syntax error. An equation defines an attribute, or an association through a named end (§2.6.1) |
 | `parent + {self}` and `parent + { p: Person \| p != self }` | Union with a set literal and with a comprehension, respectively |
 | A closure ending an axiom, followed by a definition head with `iff`, an equation, a constraint, a `let`, a `context` block or an individual | Closure ends the axiom. The next one is separate |
-| `ancestorCount = #parent+` followed by `childCount = #children` in `context OrganizationalUnit` | Two equations. The same for `#(parent+)` |
+| `definition: ancestorCount = #parent+` followed by `definition: childCount = #children` in `context OrganizationalUnit` | Two equations. The same for `#(parent+)` |
 | `some parent + others(u) iff F` in an invariant | One biconditional whose left side tests a union |
 | `context Order { invariant balanced: subtotal + shippingCost = total }` | One invariant over a sum |
 | Attribute definition using `=` | Exact value definition with type and cardinality checks |
-| `worksFor(e, o) iff …` in §2.3 | Infer `Employee` and `Organization` from the declaration. One predicate determines both ends |
+| `definition: worksFor(e, o) iff …` in §2.3 | Infer `Employee` and `Organization` from the declaration. One predicate determines both ends |
 | One employment of Ana at A and another of Bo at B | Neither (Ana, B) nor (Bo, A) follows from these witnesses |
 | Two employments of Ana at A | One pair (Ana, A), visible from each end |
-| `supervises(x, x) iff …` | `relation-participant-repeated` |
+| `definition: supervises(x, x) iff …` | `relation-participant-repeated` |
 | `self` in an internal relation predicate | `navigation-end-unresolved` |
 | `iff e.employments.employer` as a relation predicate | `expression-type-mismatch`. A set of organizations cannot serve as a formula |
 | `iff o in e.employments.employer` | Equivalent to the shared-witness predicate in §2.3 |
@@ -4836,7 +4842,7 @@ models separately from the proposed syntax.
 | Closure over cyclic finite relation | Evaluation terminates |
 | Defined type over asserted mediation | No spurious computational cycle |
 | Cyclic definitions | Dependency error |
-| `role Leader specializes Person iff some p: Person \| p.manager = self` | Accepted. Enumerating `Person` does not depend on `Leader` |
+| `definition: Leader iff some p: Person \| p.manager = self` for a role of Person | Accepted. Enumerating `Person` does not depend on `Leader` |
 | A positive cycle remaining after §8.3.1, including one through an `inverseOf` reference | `definition-cycle`. No fixed point is chosen |
 | `unit.parent+` versus `unit.(parent.parent)+` | The first repeats a single step. Reject the second. A named end of a defined relation may be repeated |
 | Defined association multiplicity violation | Verification counterexample |
@@ -4889,20 +4895,20 @@ models separately from the proposed syntax.
 | `historicalRole … derivedFrom Person.graduatedIn` | Equivalent to `iff some graduations`. Agrees with the gUFO export's `owl:equivalentClass` |
 | `historicalRole … derivedFrom BirthInBrazil` with `birth` of multiplicity `[1]` | Equivalent to `iff BirthInBrazil(birth)`. With `[0..1]`, to `iff some b in birth \| BirthInBrazil(b)` |
 | `@comparative … derivedFrom Height` without `iff` | No elaboration. Supervenience checked on concrete models |
-| `tallerThan(a, b) iff …` grounded in `Height` but reading an unrelated property | `comparative-reads-beyond-ground` error |
+| `definition: tallerThan(a, b) iff …` grounded in `Height` but reading an unrelated property | `comparative-reads-beyond-ground` error |
 | Explicit `iff` beside an elaborating `derivedFrom` | The explicit definition replaces the elaboration |
-| `worksFor(e, o) iff o in e.admiredOrganizations` with `derivedFrom Employment`, and a pair without an employment | `definition-exceeds-ground`. Accept the state if each such pair has an employment |
+| `definition: worksFor(e, o) iff o in e.admiredOrganizations` with `derivedFrom Employment`, and a pair without an employment | `definition-exceeds-ground`. Accept the state if each such pair has an employment |
 | `HonorsGraduate` in §2.7.3 with one graduate without honors | Accepted. That person is outside the role |
 | The same role with `iff some awards` and an award holder who never graduated | `definition-exceeds-ground` |
 | Written multiplicity disjoint from the derived one | Error, as `material-cardinality-mismatch` today |
-| `worksFor(e, o) iff o in e.employments.employer` on a relation without a stereotype, written `[3]` against an inferred `[1..2]` | `definition-multiplicity-mismatch` |
+| `definition: worksFor(e, o) iff o in e.employments.employer` on a relation without a stereotype, written `[3]` against an inferred `[1..2]` | `definition-multiplicity-mismatch` |
 | The same written `[0..2]` | `definition-multiplicity-weaker`, with `[1..2]` offered |
 | Derived multiplicity of `employments.employer` | Composition of the two mediations' bounds |
 | `(instanceOf CarModel, ProductType)` in §3.1.1 | `.types` contains both and CatalogType. CarModel supplies identity |
 | `instanceOf` listing a type and one of its supertypes | `instance-of-redundant` warning, removal offered |
-| `subkind ElectricCarModel specializes CarModel iff …` | Candidates are `CarModel`'s instances |
+| `definition: ElectricCarModel iff …` for a subkind of CarModel | Candidates are `CarModel`'s instances |
 | `self` in a defined type's `iff` | Typed as the classifier being defined. Its ends and its supertypes' ends resolve |
-| `Worker iff some (employments + contracts)` with `Worker`-typed mediations | Membership computed from the asserted tuples. No cycle |
+| `definition: Worker iff some (employments + contracts)` with `Worker`-typed mediations | Membership computed from the asserted tuples. No cycle |
 | A defined type's `iff` reading a defined attribute of that same classifier | `definition-cycle` |
 | `name: derived number` (former flag) | `legacy-derived-flag` warning. Flag removal offered, not batch-safe |
 | `total: number = …` | Defined attribute |
@@ -4962,9 +4968,9 @@ models separately from the proposed syntax.
 | The definition of `C` reads `some x in e \| F`, where `e` is an ordinary end with values in `C` | No cycle from the binding. `some x: C \| x in e and F` gives `definition-cycle` |
 | `P iff Q` for each combination of truth values | True exactly when both agree |
 | `A implies B iff C`, `A iff B implies C` | `(A implies B) iff C` and `A iff (B implies C)` |
-| `A iff B iff C`, or `T iff A(self) iff B(self)` | Syntax error. Accept `T iff (A(self) iff B(self))` |
+| `A iff B iff C`, or `definition: T iff A(self) iff B(self)` | Syntax error. Accept `definition: T iff (A(self) iff B(self))` |
 | `all x: T \| A(x) iff B(x)` as the whole condition of a definition | Accepted. The `iff` belongs to the body of the binding |
-| `invariant a: P(x)` before `Q iff F` or `R(u, v) iff F` | The invariant ends and a definition begins |
+| `invariant a: P(x)` before `definition: Q iff F` or `definition: R(u, v) iff F` | The invariant ends and a definition begins |
 | `A and some x: T \| B or C` | `A and (some x: T \| (B or C))` |
 | `(some x: T \| B) or C` | The disjunction applies outside the quantifier |
 | `not all x: T \| A implies B` | `not (all x: T \| (A implies B))` |
@@ -4995,7 +5001,7 @@ models separately from the proposed syntax.
 | `Agent(a) and Person(a) and a = o` for an organization `o` | `expression-type-mismatch`, from the guarantee of `Person(a)` |
 | `Person(Acme)` and `Acme in Person.instances` in a query, with Acme an organization | False. `Acme = Ana` gives `expression-type-mismatch` |
 | `closed iff some returnedOn` with `closed` optional | `operand-may-be-absent`. `(closed else false) iff some returnedOn` holds with neither value |
-| `BatteryElectricVehicle(v) iff v.batteryCapacityKWh > 0` for `v: Truck` | `navigation-end-unresolved`. Neither operand refines the other |
+| `definition: BatteryElectricVehicle(v) iff v.batteryCapacityKWh > 0` for `v: Truck` | `navigation-end-unresolved`. Neither operand refines the other |
 | `unique provider, hospital` with two appointments of Ana at one hospital | `invariant-violated` once, naming both appointments. Accept one appointment at each of two hospitals |
 | The same constraint in a history where one appointment ends before the other begins | Accepted |
 | `unique licenseNumber` with two providers without a number | Accepted |
@@ -5003,7 +5009,7 @@ models separately from the proposed syntax.
 | `unique patient, staff` for two cases with the same patient and overlapping, unequal staff | Accepted |
 | `unique patient` on SurgicalCase, where each case has one patient | `unique-restates-multiplicity`. Offer a maximum of one at the other end, or removal of the constraint if it is there. No hint for an attribute or for several members |
 | `unique provider, provider` or `disjoint staff, staff` | `constraint-member-repeated` |
-| `unique = …` in the context of a type with an attribute `unique: boolean` | An equation |
+| `definition: unique = …` in the context of a type with an attribute `unique: boolean` | An equation |
 | `disjoint staff, patient` with Ana in both ends of one case | `invariant-violated` naming Ana. Accept Ana on the staff of one case and the patient of another |
 | `disjoint a, b, c` with a value shared by `b` and `c` alone | `invariant-violated` |
 | `disjoint staff, leadSurgeon` where `leadSurgeon` subsets `staff` | `disjoint-ends-related` |
@@ -5011,7 +5017,7 @@ models separately from the proposed syntax.
 | `acyclic supervisor` where Ana supervises Bo and Bo supervises Ana, or Ana supervises herself | `invariant-violated` with the cycle |
 | `acyclic supervisor` with `supervisor` of multiplicity `[1]` | `acyclic-end-required` |
 | `acyclic employers` | `closure-not-repeatable` |
-| `acyclic = …` in the context of a type with an attribute `acyclic: boolean` | An equation |
+| `definition: acyclic = …` in the context of a type with an attribute `acyclic: boolean` | An equation |
 | `disjoint staff, patient` at the top level | Syntax error. The constraint needs a context |
 | `#employers` with two employments at the same organization | Singleton containing one |
 | `units / 0` | Empty set |
@@ -5046,7 +5052,7 @@ models separately from the proposed syntax.
 | `mails: string [1..*] = {privateMail, workMail}`, both mandatory | Accepted. The literal supplies one or two values |
 | `late: boolean = some d in dueOn \| d < returnedOn` for a mandatory `late` | Accepted. A formula always supplies a value |
 | `mainEmail: string = { e in emails \| e in verifiedEmails }` | `definition-multiplicity-narrower`. Report `multiplicity-violated` for a person with no verified address, or with two |
-| `runners = legs.runner` with `runners` declared `[1..*]` and `legs` `[*]` | `definition-multiplicity-narrower`. An association keeps the hint |
+| `definition: runners = legs.runner` with `runners` declared `[1..*]` and `legs` `[*]` | `definition-multiplicity-narrower`. An association keeps the hint |
 | An optional general end that a covering redefinition makes effectively `[1]` | Counts as present |
 | `a.badgeNumber = b.badgeNumber`, both optional | `operand-may-be-absent`. Accept either form in §8.4.3 |
 | `currency = "EUR"`, `currency != "EUR"`, `not (currency = "EUR")` and `closed = false` with optional attributes | `operand-may-be-absent` in axioms. In queries, warning and false, true, true, false respectively |
@@ -5054,7 +5060,7 @@ models separately from the proposed syntax.
 | `currency != "EUR" or no currency` | Accepted. No warning. The disjunct establishes presence |
 | `emails != {"a@b.com"}` with `emails` `[*]` | Accepted. No warning |
 | `currency = {}` and `currency != {}` with an optional currency | Accepted. Explicit set tests |
-| `role DogOwner specializes Person iff pets subsets Dog.instances` with `pets` `[*]` | `inclusion-holds-when-empty` warning. Silent with `some pets and` or `no pets or`, in an invariant, and in `iff not (pets subsets Dog.instances)` |
+| `definition: DogOwner iff pets subsets Dog.instances` with `pets` `[*]` | `inclusion-holds-when-empty` warning. Silent with `some pets and` or `no pets or`, in an invariant, and in `iff not (pets subsets Dog.instances)` |
 | `-shippingCost else 0`, `#items else 0`, `a else -b` | Syntax error. Offer parentheses around the unary expression |
 | `-(shippingCost else 0)`, `a else (-1)` | Accepted |
 | `(-shippingCost) else 0` with an optional `shippingCost` | `operand-may-be-absent`, since `-` needs an operand. A query warns and yields 0 without a cost |
@@ -5113,12 +5119,12 @@ models separately from the proposed syntax.
 | Two invariants of one class with one name | `invariant-name-duplicate` |
 | Two invariants of one class without a name, as in `invariant: #wheels = 3` | Accepted. A violation quotes the formula |
 | An invariant and a conjecture of one class with one name | `invariant-name-duplicate` |
-| `IceGiant iff not GasGiant(self)` with the disjoint `TerrestrialPlanet`, `GasGiant` and `IceGiant` | `type-always-empty` for `TerrestrialPlanet`, naming the definition and the disjoint set. None with `and not TerrestrialPlanet(self)` added |
+| `definition: IceGiant iff not GasGiant(self)` with the disjoint `TerrestrialPlanet`, `GasGiant` and `IceGiant` | `type-always-empty` for `TerrestrialPlanet`, naming the definition and the disjoint set. None with `and not TerrestrialPlanet(self)` added |
 | `invariant: #stars >= 1` for galaxies with `[2..*]` stars | `invariant-redundant`, naming the multiplicity. None for `#stars >= 3`, or for a conjecture |
 | Two invariants with the same formula | `invariant-redundant` at the later one, naming the earlier |
 | `invariant: #stars < 2` for galaxies with `[2..*]` stars, each star in a galaxy | `type-always-empty` for `Galaxy`, with `Star` as a consequence |
 | `conjecture: no IceGiant.instances` | No `type-always-empty`. A conjecture excludes nothing |
-| `Child iff age < 18` and `Adult iff age > 18` in a complete set, with `invariant: age != 18` for every person | Coverage established. With `conjecture` in place of `invariant`, `defined-specifics-incomplete` |
+| `definition: Child iff age < 18` and `definition: Adult iff age > 18` in a complete set, with `invariant: age != 18` for every person | Coverage established. With `conjecture` in place of `invariant`, `defined-specifics-incomplete` |
 | `subkind Corolla (instanceOf ElectricCarModel) specializes Car` in §2.9 | Accepted. Entails `CarModel(Corolla)` and an electric powertrain |
 
 ### 11.4 Population checks and stereotypes
@@ -5155,10 +5161,10 @@ models separately from the proposed syntax.
 | `const` written on a defined end over mutable steps | `definition-flag-not-implied` (hint) |
 | `kind … iff …` | `ultimate-sortal-with-definition` |
 | A relation of each stereotype except `@instantiation`, defined by another with the same stereotype, bounds and flags | Accepted. Both have the same pairs, in a state and at every position of a history |
-| A galaxy with `stars` and `systems` as components, and `context Galaxy { stars = systems.stars }` | Accepted. A star outside every system violates the `[1]` at its whole end |
-| `context Unit { subunits = overseen }`, where two units oversee each other and `subunits` is a `@componenthood` | `parthood-cycle` |
-| `relation Person [*] -- exceedsAge -- [*] number` with `exceedsAge(p, n) iff n > p.age` | `relation-definition-over-datatype` |
-| `likes(p, c) iff c in p.bike.colors` with an enumeration `Color` at the second end | Accepted. Each literal is a candidate |
+| A galaxy with `stars` and `systems` as components, and `context Galaxy { definition: stars = systems.stars }` | Accepted. A star outside every system violates the `[1]` at its whole end |
+| `context Unit { definition: subunits = overseen }`, where two units oversee each other and `subunits` is a `@componenthood` | `parthood-cycle` |
+| `relation Person [*] -- exceedsAge -- [*] number` with `definition: exceedsAge(p, n) iff n > p.age` | `relation-definition-over-datatype` |
+| `definition: likes(p, c) iff c in p.bike.colors` with an enumeration `Color` at the second end | Accepted. Each literal is a candidate |
 | `relation Person (fans) [1..*] -- likes -- [*] Color` and nobody who likes `blue` | `multiplicity-violated` for `Color.blue.fans` |
 | `relation Person (residents) [2..*] -- livesAt -- [*] Address` | Each address where someone lives needs two residents. An address without any is not counted |
 | A statue made of clay that is in turn made of the statue | `constitution-cycle` |
@@ -5170,15 +5176,15 @@ models separately from the proposed syntax.
 | `role … iff ageInYears >= 65` | `role-definition-intrinsic`. `phase` offered |
 | `historicalRole … iff no graduations` | `historical-definition-can-lapse` |
 | `role PopulatedCarModel … iff some instances`, nothing mediates it | Accepted. `role-without-relator` does not apply |
-| `Child iff ageInYears < 18`, `Adult iff ageInYears >= 18`, `disjoint complete`, age mandatory | Proven disjoint and complete |
+| `definition: Child iff ageInYears < 18`, `definition: Adult iff ageInYears >= 18`, `disjoint complete`, age mandatory | Proven disjoint and complete |
 | The same with `ageInYears: number [0..1]` | `operand-may-be-absent` for each. With `some a in ageInYears \| …` in both, `defined-specifics-incomplete` (warning). `[1]` offered in both cases |
 | A general with two subkinds in a `disjoint` set without `complete` and an instance of neither subkind | Accepted. Adding `complete` gives `coverage-violated` for that instance |
-| `Child iff ageInYears < 18`, `Minor iff ageInYears < 21`, `disjoint` | `defined-specifics-overlap` |
+| `definition: Child iff ageInYears < 18`, `definition: Minor iff ageInYears < 21`, `disjoint` | `defined-specifics-overlap` |
 | `iff some instances` over `CarModel` with a defined type among its instances | Dependency on that classifier |
 | `late: boolean = some d in dueDate \| d < returnedOn`, optional `dueDate` absent | Singleton containing false |
 | A material path implies a link, but a second claimed link has no supporting path | The OWL chain implies the first link. The second makes the state invalid |
-| gUFO export of `Worker iff some (employments + contracts)` | `owl:equivalentClass` in the ontology. SHACL rule in the snapshot layer |
-| gUFO export of `Child iff ageInYears < 18` | Snapshot layer only. Withheld from the ontology and noted |
+| gUFO export of `definition: Worker iff some (employments + contracts)` | `owl:equivalentClass` in the ontology. SHACL rule in the snapshot layer |
+| gUFO export of `definition: Child iff ageInYears < 18` | Snapshot layer only. Withheld from the ontology and noted |
 
 ### 11.5 Multi-level modeling
 
@@ -5259,40 +5265,41 @@ axioms. Allow the source locations to differ.
 
 | Test | Expected result |
 |---|---|
-| The same `Adult iff ageInYears >= 18` given a phase or a subkind and a mutable age | The subkind gives `rigid-definition-reads-mutable` in every host |
-| `Worker iff some (employments + contracts)` in §7.6 | Search people, resolve the two ends on `Worker`, and read the asserted links before checking endpoints |
+| The same `definition: Adult iff ageInYears >= 18` given a phase or a subkind and a mutable age | The subkind gives `rigid-definition-reads-mutable` in every host |
+| `definition: Worker iff some (employments + contracts)` in §7.6 | Search people, resolve the two ends on `Worker`, and read the asserted links before checking endpoints |
 | The tutorial roles `MultiBikeBorrower` and `StyleOnLoan` defined in a document of axioms | Both definitions supply a relational condition. Omit `role-without-relator` in both cases |
 | Two same-typed mediations with no shared order in a graphical editor | Moving their symbols leaves `material-cardinality-ambiguous` unchanged. An explicit definition can select the roles |
-| `context Order { total = subtotal + shippingCost }` | Same definition as §2.4. Read its value with `o.total` |
-| `total(o) = o.subtotal + o.shippingCost` or `Order.total(o) = …` | Syntax error even with a unique owner. Use `context Order` |
-| `total = subtotal + shippingCost` at the top level | Syntax error. An equation needs a context |
+| `context Order { definition: total = subtotal + shippingCost }` | Same definition as §2.4. Read its value with `o.total` |
+| `Worker iff some (employments + contracts)`, or `total = subtotal + shippingCost` in `context Order` | `bare-definition`. Offer to insert `definition:`. Everything else is reported as if it were there |
+| `definition: total(o) = o.subtotal + o.shippingCost` or `definition: Order.total(o) = …` | Syntax error even with a unique owner. Use `context Order` |
+| `definition: total = subtotal + shippingCost` at the top level | Syntax error. An equation needs a context |
 | Two classifiers declare `total` | `context Order` selects the declaration on Order |
-| Two classes each declare a relation `has`, and `has(a, b) iff …` | `definition-target-ambiguous`. Offer both qualified heads |
-| `invariant(x, y) iff …` and `invariant = …` for a relation and an end of that name, or the same with `conjecture` | Syntax errors. Accept `Employee.invariant(x, y) iff …` |
+| Two classes each declare a relation `has`, and `definition: has(a, b) iff …` | `definition-target-ambiguous`. Offer both qualified heads |
+| `definition: invariant(x, y) iff …` and `definition: invariant = …` for a relation and an end of that name, or the same with `conjecture` or `definition` | Accepted |
 | `age` in an equation in `context Person` and `Person.age` in a value expression | Resolve the former on the owner and navigate the classifier entity in the latter |
-| `context Relay { runners = legs.runner }` in place of the predicate in §7.8 | Same pairs, inverse navigation, dependencies, bounds and diagnostics |
-| `context Person { runners = … }` in §7.8 | `definition-target-unresolved`. Relay owns the end. Offer `context Relay` |
+| `context Relay { definition: runners = legs.runner }` in place of the predicate in §7.8 | Same pairs, inverse navigation, dependencies, bounds and diagnostics |
+| `context Person { definition: runners = … }` in §7.8 | `definition-target-unresolved`. Relay owns the end. Offer `context Relay` |
 | Equations for both ends of `ranIn`, or one equation and a predicate | `definition-duplicate` with both locations |
 | `Team` specializes `Group` and both own an end `members` | `context Team` defines `Team.members`. `Group.members` is unaffected |
 | `Team` only inherits `members` from `Group` | `definition-target-unresolved` in `context Team`. Offer `context Group` |
 | `crm` relates `shop.Customer` to its own `Agent` by an end `contacts` | `crm` can define it in `context shop.Customer`. An equation there for an end that `shop` declares gives `definition-not-owned` |
 | An equation for an end that an `inverseOf` pair names twice | One definition of one association |
 | `registeredCars` in §2.6.1 without `[Car]` | `expression-type-mismatch`. Offer the filter |
-| `runners = runners` | `definition-cycle` |
+| `definition: runners = runners` | `definition-cycle` |
 | `invariant sameRunners: runners = legs.runner` beside a definition of `ranIn` | Accepted. The invariant defines nothing |
-| `context BikeStyle { fleetSize = #instances }` with an existing numeric attribute | Count the bicycles of each style separately |
-| `context Employee { worksFor(e, o) iff … }` | Syntax error. Offer to move the predicate to the top level and qualify it by `Employee` if needed |
-| `Employee.worksFor(e, o) iff o in e.employments.employer` at the top level | Resolve the relation on Employee. Bind both participants. Reject an implicit `self` in the predicate |
-| `context Employee { employers = employments.employer }` instead | Same association, including the inverse `employees`. Supplying both definitions gives `definition-duplicate` |
-| `Worker(p) iff some p.employments` | Syntax error. Offer `Worker iff some self.employments` |
-| `worksFor iff F` for a relation | `definition-target-unresolved`. Offer a head with two participants |
-| `Worker iff F` inside `context Person` or `context Worker` | Syntax error. Offer to move it out of the context |
-| `worksFor(Ana, o) iff F` with an individual `Ana` | `parameter-names-declaration` |
-| `worksFor(e, o) iff some e.employments` | `relation-participant-unused` for `o` |
+| `context BikeStyle { definition: fleetSize = #instances }` with an existing numeric attribute | Count the bicycles of each style separately |
+| `context Employee { definition: worksFor(e, o) iff … }` | Syntax error. Offer to move the predicate to the top level and qualify it by `Employee` if needed |
+| `definition: Employee.worksFor(e, o) iff o in e.employments.employer` at the top level | Resolve the relation on Employee. Bind both participants. Reject an implicit `self` in the predicate |
+| `context Employee { definition: employers = employments.employer }` instead | Same association, including the inverse `employees`. Supplying both definitions gives `definition-duplicate` |
+| `definition: Worker(p) iff some p.employments` | Syntax error. Offer `definition: Worker iff some self.employments` |
+| `definition: worksFor iff F` for a relation | `definition-target-unresolved`. Offer a head with two participants |
+| `definition: Worker iff F` inside `context Person` or `context Worker` | Syntax error. Offer to move it out of the context |
+| `definition: worksFor(Ana, o) iff F` with an individual `Ana` | `parameter-names-declaration` |
+| `definition: worksFor(e, o) iff some e.employments` | `relation-participant-unused` for `o` |
 | `axioms lending of bikeloans` before the first axiom | The document belongs to `bikeloans`. `lending` is not a name in scope |
 | The same header with a host that supplies `fleet` | `wrong-ontology` |
 | No header, with and without an ontology from the host | Accepted, and `axioms-without-ontology` |
-| `people` has `Adult iff age >= 18`. A state of `shop`, which imports it and has a subkind `Adult` of its own, gives Bo the age 30 | Bo is a `people.Adult` and no `Adult` |
+| `people` has `definition: Adult iff age >= 18`. A state of `shop`, which imports it and has a subkind `Adult` of its own, gives Bo the age 30 | Bo is a `people.Adult` and no `Adult` |
 | The same with an unknown name in the axioms of `people` | `imported-axioms-invalid` once at the state |
 | A header after an axiom, or two headers | Syntax error |
 | A name declared by two packages of the ontology | Ambiguous until qualified by its package |

@@ -250,7 +250,7 @@ describe('the patterns for axioms', () => {
             expect(text, pattern.name).toBe(axiomPatternBody(pattern));
             expect(defaults.size, pattern.name).toBeGreaterThan(1);
         }
-        expect(axiomPatternSnippet(AXIOM_PATTERNS.find(pattern => pattern.name === 'derived-relation')!)).toBe('${1:hasGrandparent}(p, g) iff g in p.${2:parents}.${2}$0');
+        expect(axiomPatternSnippet(AXIOM_PATTERNS.find(pattern => pattern.name === 'derived-relation')!)).toBe('definition: ${1:hasGrandparent}(p, g) iff g in p.${2:parents}.${2}$0');
         expect(axiomInsertionProblem('axioms a of b\n\n', 14)).toBeUndefined();
         expect(axiomInsertionProblem('context Person {\n\n}', 17)).toMatch(/not inside a context\.$/);
     });

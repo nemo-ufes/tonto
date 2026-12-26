@@ -834,7 +834,7 @@ without taking anything away, and otherwise withheld with
   dependence that is itself under the property, which OWL 2 DL's regularity
   condition forbids.
 
-A predicate that the ontology's axioms give the relation, `worksFor(p, o) iff
+A predicate that the ontology's axioms give the relation, `definition: worksFor(p, o) iff
 ...`, takes the place of the derivation. The chain is then the one that the
 predicate states, if it states one (section 19.2).
 
@@ -1942,9 +1942,9 @@ relation Person [*] -- worksFor -- [*] (employers) Organization
 
 ```text
 axioms rules of work
-Worker iff some employments
-Employee iff some e in employments | e.fullTime
-worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o
+definition: Worker iff some employments
+definition: Employee iff some e in employments | e.fullTime
+definition: worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o
 context Person { invariant twoJobs: #employments <= 2 }
 individual Ana instanceOf Person
 ```

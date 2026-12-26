@@ -30,7 +30,7 @@ relator Employment {
     const queries = ['Ana.employers', 'Bo.employers', 'Beta.employees'];
 
     test('each pair needs a witness', async () => {
-        const admired = 'worksFor(e, o) iff o in e.admired';
+        const admired = 'definition: worksFor(e, o) iff o in e.admired';
         const { diagnostics } = await run({ ontology, state, axioms: admired });
         expect(diagnostics).toMatchObject([{ source: 'axioms', line: 1, code: 'definition-exceeds-ground',
             message: 'worksFor(Ana, Beta) has no Employment that relates the two.' }]);
@@ -40,21 +40,21 @@ relator Employment {
     });
 
     test('the predicate may leave out pairs that the ground would supply', async () => {
-        const axioms = 'worksFor(e, o) iff o in e.employments.employer and o in e.admired and #e.admired > 1';
+        const axioms = 'definition: worksFor(e, o) iff o in e.employments.employer and o in e.admired and #e.admired > 1';
         expect(await run({ ontology, state, axioms, queries })).toEqual({ diagnostics: [], answers: ['{Acme}', '{}', '{}'] });
     });
 
     test('an equation for either end, in either direction', async () => {
-        for (const axioms of ['context Employee { employers = admired }', 'context Organization { employees = Employee.instances }']) {
+        for (const axioms of ['context Employee { definition: employers = admired }', 'context Organization { definition: employees = Employee.instances }']) {
             const { diagnostics } = await run({ ontology, state, axioms });
             expect(new Set(diagnostics.map(d => d.code))).toEqual(new Set(['definition-exceeds-ground']));
         }
-        expect(await run({ ontology, state, axioms: 'context Organization { employees = employments.employee }', queries }))
+        expect(await run({ ontology, state, axioms: 'context Organization { definition: employees = employments.employee }', queries }))
             .toEqual({ diagnostics: [], answers: ['{Acme}', '{Beta}', '{Bo}'] });
     });
 
     test('one definition is still the limit', async () => {
-        const axioms = 'worksFor(e, o) iff o in e.employments.employer\ncontext Employee { employers = employments.employer }';
+        const axioms = 'definition: worksFor(e, o) iff o in e.employments.employer\ncontext Employee { definition: employers = employments.employer }';
         expect((await run({ ontology, state, axioms })).diagnostics[0].code).toBe('definition-duplicate');
     });
 
@@ -68,10 +68,10 @@ relator Marriage { @mediation (marriages) [*] -- [2] (const spouses) Person }
     individual Ana instanceOf Person individual Bo instanceOf Person individual Cy instanceOf Person
     individual m instanceOf Marriage { spouses = {Ana, Bo} }
 }`;
-        const axioms = 'marriedTo(a, b) iff some m: Marriage | a in m.spouses and b in m.spouses and a != b';
+        const axioms = 'definition: marriedTo(a, b) iff some m: Marriage | a in m.spouses and b in m.spouses and a != b';
         expect(await run({ ontology: marriage, state: couple, axioms, queries: ['Ana.partners', 'Bo.partners', 'Cy.partners'] }))
             .toEqual({ diagnostics: [], answers: ['{Bo}', '{Ana}', '{}'] });
-        const { diagnostics } = await run({ ontology: marriage, state: couple, axioms: 'marriedTo(a, b) iff a != b' });
+        const { diagnostics } = await run({ ontology: marriage, state: couple, axioms: 'definition: marriedTo(a, b) iff a != b' });
         expect(diagnostics.map(d => d.message)).toContain('marriedTo(Ana, Cy) has no Marriage that relates the two.');
         expect(diagnostics.map(d => d.message)).not.toContain('marriedTo(Ana, Bo) has no Marriage that relates the two.');
     });
@@ -88,13 +88,13 @@ relator Supervision {
     individual Ana instanceOf Person individual Bo instanceOf Person
     individual s instanceOf Supervision { supervisor = Ana supervisee = Bo }
 }`;
-        const axioms = 'reportsTo(a, b) iff some s: Supervision | s.supervisee = a and s.supervisor = b';
+        const axioms = 'definition: reportsTo(a, b) iff some s: Supervision | s.supervisee = a and s.supervisor = b';
         expect(await run({ ontology: supervision, state: pair, queries: ['Bo.bosses', 'Ana.bosses'] }))
             .toEqual({ diagnostics: [], answers: ['{}', '{Bo}'] });
         expect(await run({ ontology: supervision, state: pair, axioms, queries: ['Bo.bosses', 'Ana.bosses'] }))
             .toEqual({ diagnostics: [], answers: ['{Ana}', '{}'] });
         // Ana supervises, but nobody supervises her.
-        const { diagnostics } = await run({ ontology: supervision, state: pair, axioms: 'reportsTo(a, b) iff a = b and some a.given' });
+        const { diagnostics } = await run({ ontology: supervision, state: pair, axioms: 'definition: reportsTo(a, b) iff a = b and some a.given' });
         expect(diagnostics.map(d => d.message)).toEqual(['reportsTo(Ana, Ana) has no Supervision that relates the two.']);
     });
 });
@@ -117,18 +117,18 @@ historicalRole Alumnus specializes Person derivedFrom Person.graduatedIn
 
     test('the predicate can select among those with a founding event', async () => {
         expect(await run({ ontology, state, queries })).toEqual({ diagnostics: [], answers: ['{Ana, Bo}'] });
-        for (const axioms of ['Alumnus iff some g in graduations | g.honors', 'Alumnus iff some graduations and awards > 0']) {
+        for (const axioms of ['definition: Alumnus iff some g in graduations | g.honors', 'definition: Alumnus iff some graduations and awards > 0']) {
             expect(await run({ ontology, state, axioms, queries }), axioms).toEqual({ diagnostics: [], answers: ['{Ana}'] });
         }
     });
 
     test('it cannot admit anyone else', async () => {
-        const { diagnostics } = await run({ ontology, state, axioms: 'Alumnus iff awards > 0' });
+        const { diagnostics } = await run({ ontology, state, axioms: 'definition: Alumnus iff awards > 0' });
         expect(diagnostics).toMatchObject([{ source: 'axioms', line: 1, code: 'definition-exceeds-ground', message: 'Alumnus(Cy) has no founding Graduation.' }]);
     });
 
     test('two predicates are too many', async () => {
-        const axioms = 'Alumnus iff some graduations\nAlumnus iff awards > 0';
+        const axioms = 'definition: Alumnus iff some graduations\ndefinition: Alumnus iff awards > 0';
         expect((await run({ ontology, state, axioms })).diagnostics[0].code).toBe('definition-duplicate');
     });
 });
@@ -139,7 +139,7 @@ type Style
 kind Bike
 subkind Racer (instanceOf Style) specializes Bike
 @instantiation relation Bike [*] -- hasStyle -- [*] (styles) Style`;
-    for (const axioms of ['hasStyle(b, s) iff b in s.instances', 'context Bike { styles = Style.instances }']) {
+    for (const axioms of ['definition: hasStyle(b, s) iff b in s.instances', 'context Bike { definition: styles = Style.instances }']) {
         expect((await run({ ontology, state: 'state Empty of styles {}', axioms })).diagnostics[0].code).toBe('relation-definition-not-allowed');
     }
 });
@@ -152,8 +152,8 @@ relation Person [*] -- worksFor -- [*] (employers) Organization
 relation Person [*] -- advises -- [*] (advised) Organization`;
     const state = 'state S of work { individual Ana instanceOf Person individual Acme instanceOf Organization { } Ana.advised = Acme }';
     const warned = async (axioms: string) => (await evaluateState({ ontology, state, axioms })).warnings?.map(w => [w.code, w.message.split(',')[0]]);
-    expect(await warned('worksFor(e, o) iff some e.advised')).toEqual([['relation-participant-unused', 'The definition of worksFor never uses o']]);
-    expect(await warned('worksFor(e, o) iff o in e.advised')).toBeUndefined();
-    expect(await warned('worksFor(e, o) iff let known = e.advised | some x in known | x = o')).toBeUndefined();
-    expect(await warned('context Person { employers = Organization.instances }')).toBeUndefined();
+    expect(await warned('definition: worksFor(e, o) iff some e.advised')).toEqual([['relation-participant-unused', 'The definition of worksFor never uses o']]);
+    expect(await warned('definition: worksFor(e, o) iff o in e.advised')).toBeUndefined();
+    expect(await warned('definition: worksFor(e, o) iff let known = e.advised | some x in known | x = o')).toBeUndefined();
+    expect(await warned('context Person { definition: employers = Organization.instances }')).toBeUndefined();
 });

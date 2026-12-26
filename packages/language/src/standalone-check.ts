@@ -24,11 +24,14 @@ export function standaloneFormat(text: string): Format | undefined {
     return (first.text === 'axioms' || first.text === 'state') && name ? first.text : undefined;
 }
 
-/** Where a statement of a document begins, and what it says without its comments and its layout within a line. */
+/** Where a statement of a document is known to be, and what it says without its comments and its layout within a line. */
 export interface Stated { line: number; column: number; said: string }
 
+/** A definition is known by the name in its head, which its first word and a colon precede. */
+const known = (tokens: readonly Token[], from: number): Token => tokens[from].text === 'definition' && tokens[from + 1]?.text === ':' ? tokens[from + 2] ?? tokens[from] : tokens[from];
+
 const stated = (tokens: readonly Token[], { from, to }: { from: number; to: number }): Stated => ({
-    line: tokens[from].line, column: tokens[from].column,
+    line: known(tokens, from).line, column: known(tokens, from).column,
     // The last token is the end of the text.
     said: tokens.slice(from, to).filter(token => token.text).reduce((text, token, i, all) => `${text}${!i ? '' : all[i - 1].line === token.line ? ' ' : '\n'}${token.text}`, '')
 });
@@ -40,9 +43,9 @@ export function conjecturesIn(text: string): Stated[] {
         .map(one => stated(tokens, one));
 }
 
-/** The text of the statement that begins somewhere, as its author wrote it, or nothing if none does. */
+/** The text of the statement that is known to be somewhere, as its author wrote it, or nothing if none does. */
 export function statementAt(text: string, { line, column }: { line: number; column: number }): string {
-    const tokens = tokenize('', text), one = statements('axioms', tokens).found.find(({ from }) => tokens[from].line === line && tokens[from].column === column);
+    const tokens = tokenize('', text), one = statements('axioms', tokens).found.find(({ from }) => known(tokens, from).line === line && known(tokens, from).column === column);
     if (!one) return '';
     const last = tokens.slice(one.from, one.to).filter(token => token.text).at(-1)!;
     return text.slice(tokens[one.from].offset, last.offset + last.text.length);
@@ -51,16 +54,10 @@ export function statementAt(text: string, { line, column }: { line: number; colu
 /** Where a document of axioms has one that states can show by examples: an invariant, or the definition of a type, a relation or an attribute. */
 export function axiomsIn(text: string): Stated[] {
     const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text, { found } = statements('axioms', tokens);
-    const isInContext = (from: number) => found.some(s => word(s.from) === 'context' && s.from < from && from < s.end);
     const isAxiom = (from: number): boolean => {
-        const first = word(from)!, next = word(from + 1)!;
-        if (first === 'invariant' && [next, word(from + 2)].includes(':')) return true;
-        if (['unique', 'disjoint', 'acyclic'].includes(first) && /^[\p{L}_]/u.test(next ?? '') && next !== 'iff') return true;
-        if (['conjecture', 'let', 'individual', 'context'].includes(first) && /^[\p{L}_:]/u.test(next ?? '') && next !== 'iff') return false;
-        let last = from + 1;
-        while (word(last) === '.') last += 2;
-        if (word(last) === '(') last = tokens.findIndex((t, i) => i > last && t.text === ')') + 1;
-        return word(last) === 'iff' || word(last) === '=' && isInContext(from);
+        const first = word(from)!, next = word(from + 1) ?? '';
+        return first === 'definition' && next === ':' || first === 'invariant' && [next, word(from + 2)].includes(':') ||
+            ['unique', 'disjoint', 'acyclic'].includes(first) && /^[\p{L}_]/u.test(next) && next !== 'iff';
     };
     return found.filter(({ from }) => isAxiom(from)).map(one => stated(tokens, one));
 }

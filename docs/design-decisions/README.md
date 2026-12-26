@@ -149,6 +149,7 @@ are local to each topic and imply no chronology.
 | REL-51 | [Parts and constituents are intrinsic to the whole](relational-language.md#rel-51-parts-and-constituents-are-intrinsic-to-the-whole) | Accepted |
 | REL-52 | [A state quotes an axiom that has no name](relational-language.md#rel-52-a-state-quotes-an-axiom-that-has-no-name) | Accepted |
 | REL-53 | [A state writes a multiplicity with the end that has it](relational-language.md#rel-53-a-state-writes-a-multiplicity-with-the-end-that-has-it) | Provisional |
+| REL-54 | [A definition begins with `definition:`](relational-language.md#rel-54-a-definition-begins-with-definition) | Provisional |
 
 ### Instances and identity
 

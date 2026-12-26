@@ -85,11 +85,11 @@ describe('the command-line interface', () => {
             kind Bicycle { riderCount: number }
             relation Bicycle [*] -- usedBy -- [*] (riders) people.Person`);
         const state = file('S.state', 'state S of fleet { individual Ana instanceOf people.Person individual B instanceOf Bicycle { riders = Ana } }');
-        const count = file('count.axioms', 'axioms counts of fleet\ncontext vehicles.Bicycle { riderCount = #riders }');
+        const count = file('count.axioms', 'axioms counts of fleet\ncontext vehicles.Bicycle { definition: riderCount = #riders }');
         const check = file('check.axioms', 'context people.Person { invariant: some b: Bicycle | self in b.riders }');
         const args = ['evaluate', join(dir, 'model.tonto'), state, '--axioms=' + check, '--axioms=' + count];
         expect(await tonto(...args, '--query=B.riderCount')).toEqual({ code: 0, out: 'B.riderCount = 1\n', err: '' });
-        file('check.axioms', 'usedBy(b, p) iff b = b');
+        file('check.axioms', 'definition: usedBy(b, p) iff b = b');
         const warning = await tonto(...args, '--json');
         expect(JSON.parse(warning.out).warnings).toMatchObject([{ source: check, code: 'relation-participant-unused' }]);
     });
@@ -391,8 +391,8 @@ describe('the command-line interface', () => {
             expect(await codes(with_('P1.total = 8'))).toEqual(['tuple-contradicts-definition']);
             expect(await codes(SAMPLE_STATE.replace('units = 3', 'units = 0'))).toEqual(['invariant-violated']);
             expect(await codes(SAMPLE_STATE.replace('units = 3', ''))).toContain('multiplicity-violated');
-            expect(await codes(SAMPLE_STATE, `${SAMPLE_AXIOMS}Person iff some name\n`)).toContain('ultimate-sortal-with-definition');
-            expect(await codes(SAMPLE_STATE, `${SAMPLE_AXIOMS}Customer iff no purchases\n`)).toContain('definition-duplicate');
+            expect(await codes(SAMPLE_STATE, `definition: ${SAMPLE_AXIOMS}Person iff some name\n`)).toContain('ultimate-sortal-with-definition');
+            expect(await codes(SAMPLE_STATE, `definition: ${SAMPLE_AXIOMS}Customer iff no purchases\n`)).toContain('definition-duplicate');
             expect(await codes(SAMPLE_STATE, `${SAMPLE_AXIOMS}individual Cy instanceOf Person\ncontext Purchase { unique buyer, product }\n`)).toEqual([]);
         });
     });
