@@ -61,6 +61,27 @@ describe('which types take a definition (relational-extension §8.7)', () => {
             'Special is a subkind, so its instances never leave it. Its definition reads Person.ageInYears, Person.employments, which can change.');
     });
 
+    test('what relates two abstract individuals never changes, unless something else grounds it (TIME-15)', async () => {
+        const graphs = `ontology work
+abstractum Vertex {
+    (before) [*] -- leadsTo -- [*] (after) Vertex
+    (beside) [*] -- touches -- [*] (neighbors) Vertex
+}
+abstractum Edge { [*] -- connects -- [1..2] (ends) Vertex }
+kind Club { (choosers) [*] -- chooses -- [*] (chosen) Vertex }
+event Talk { (talks) [*] -- mentions -- [*] (mentioned) Vertex }
+subkind Special specializes Vertex
+`;
+        const byEdge = 'definition: touches(v, w) iff some e: Edge | e.ends = v + w', byClub = 'definition: touches(v, w) iff some c: Club | c.chosen = v + w';
+        for (const condition of ['some after', 'some before', 'self in after+', 'some neighbors', '#neighbors.after > 2']) {
+            expect(await said(`${byEdge}\ndefinition: Special iff ${condition}`, graphs), condition).toEqual([]);
+        }
+        const mutable = ['diagnostics rigid-definition-reads-mutable'];
+        expect(await said(`${byClub}\ndefinition: Special iff some neighbors`, graphs)).toEqual(mutable);
+        // A club changes its mind, and there can always be another talk.
+        for (const condition of ['some choosers', 'some talks']) expect(await said(`${byEdge}\ndefinition: Special iff ${condition}`, graphs), condition).toEqual(mutable);
+    });
+
     test('built-in navigation from the type itself is a read of others', async () => {
         const models = `\ntype Style\n@instantiation relation Organization [*] -- in -- [*] (styles) Style\n`;
         expect(await said(models + 'role Used specializes Style\ndefinition: Used iff some instances')).toEqual([]);

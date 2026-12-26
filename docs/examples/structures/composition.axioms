@@ -1,0 +1,28 @@
+axioms composition of groups
+
+context Composition {
+    invariant: unique left, right
+}
+
+context Group {
+    invariant total: all x: elements | x.asLeft.right = elements
+    invariant closed: elements.asLeft.result subsets elements
+    invariant neutral: all x: elements, c: Composition |
+        (c.left = identity and c.right = x or c.left = x and c.right = identity) implies c.result = x
+    invariant inverses: all x: elements | x.inverse in elements and
+        all c: x.asLeft | c.right = x.inverse implies c.result = identity
+}
+
+/// (x y) z = x (y z)
+invariant associative: all xy: Composition, yz: Composition, l: xy.result.asLeft, r: yz.result.asRight |
+    xy.right = yz.left and l.right = yz.right and r.left = xy.left implies l.result = r.result
+
+definition: AbelianGroup iff all c: elements.asLeft, d: elements.asLeft |
+    c.left = d.right and c.right = d.left implies c.result = d.result
+
+context Group {
+    conjecture oneIdentity: all e: elements |
+        (all c: e.asLeft | c.result = c.right) implies e = identity
+    conjecture involution: all x: elements | x.inverse.inverse = x
+    independence commutative: AbelianGroup(self)
+}

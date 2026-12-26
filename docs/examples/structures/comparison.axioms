@@ -1,0 +1,30 @@
+axioms comparison of orders
+
+context Element {
+    invariant transitive: above.above subsets above
+    invariant antisymmetric: above & below = self
+}
+
+context PartialOrder {
+    invariant within: elements.above subsets elements
+}
+
+definition: isCoveredBy(x, y) iff y in x.above - x and no (x.above & y.below) - x - y
+
+definition: Chain iff all x: elements, y: elements | x in y.above + y.below
+
+definition: Lattice iff all x: elements, y: elements |
+    (some u: x.above & y.above | x.above & y.above subsets u.above) and
+    (some l: x.below & y.below | x.below & y.below subsets l.below)
+
+context PartialOrder {
+    conjecture chainsAreLattices: Chain(self) implies Lattice(self)
+}
+
+context Lattice {
+    conjecture oneJoin: all x: elements, y: elements |
+        one u: x.above & y.above | x.above & y.above subsets u.above
+    conjecture oneTop: #{ t: elements | elements subsets t.below } <= 1
+    conjecture hasTop: some t: elements | elements subsets t.below
+    independence comparable: Chain(self)
+}

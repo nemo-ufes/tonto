@@ -1,0 +1,46 @@
+axioms connections of graphs
+
+context Graph {
+    invariant within: edges.ends subsets vertices
+}
+
+context Arrow {
+    invariant twoEnds: ends = tail + head
+}
+
+definition: touches(v, w) iff some e: Edge | e.ends = v + w
+definition: leadsTo(v, w) iff some a: Arrow | a.tail = v and a.head = w
+definition: isTwoEdgesFrom(v, w) iff w in v.neighbors.neighbors
+
+context Vertex {
+    definition: degree = #edges + #{ e: edges | one e.ends }
+}
+
+definition: SimpleGraph iff all e: edges |
+    #e.ends = 2 and no f: edges | f != e and f.ends = e.ends
+definition: ConnectedGraph iff all v: vertices | vertices subsets v.neighbors*
+definition: BipartiteGraph iff no v: vertices | some v.neighbors & v.beyond*
+definition: DirectedGraph iff all e: edges | Arrow(e)
+definition: AcyclicGraph iff DirectedGraph(self) and no v: vertices | v in v.successors+
+
+context GraphMap {
+    invariant everyVertex: all v: domain.vertices | one p: pairs | p.argument = v
+    invariant fromTo: pairs.argument subsets domain.vertices and pairs.image subsets codomain.vertices
+    invariant keepsEdges: all p: pairs, q: pairs |
+        p.argument in q.argument.neighbors implies p.image in q.image.neighbors
+}
+
+definition: Isomorphism iff
+    (all w: codomain.vertices | one p: pairs | p.image = w) and
+    all p: pairs, q: pairs | p.image in q.image.neighbors implies p.argument in q.argument.neighbors
+
+context Graph {
+    conjecture noLoops: SimpleGraph(self) implies no v: vertices | v in v.neighbors
+    conjecture hasSource: AcyclicGraph(self) implies some v: vertices | no v.predecessors
+    conjecture twoColors: (some m: mapsFrom | SimpleGraph(m.codomain) and #m.codomain.vertices = 2)
+        implies BipartiteGraph(self)
+}
+
+context Isomorphism {
+    conjecture sameDegrees: all p: pairs | p.argument.degree = p.image.degree
+}

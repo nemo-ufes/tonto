@@ -113,6 +113,8 @@ export interface Parthood {
     relation: Relation;
     /** Lower bound at the part end; an omitted multiplicity means one. */
     least: number;
+    /** Upper bound there. */
+    most: number;
     /** Whether the model explicitly requires at least one such part. */
     mandatory: boolean;
 }
@@ -148,6 +150,7 @@ export function parthoodsWholedBy(lookup: ReverseLookup, whole: ClassDeclaration
         found.push({
             part: partEnd, whole, relation,
             least: bounds ? bounds.lower : 1,
+            most: bounds ? bounds.upper : 1,
             mandatory: isMandatory(cardinality)
         });
     }

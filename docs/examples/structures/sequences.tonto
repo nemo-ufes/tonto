@@ -1,0 +1,24 @@
+/// Sequences, in which the same thing can come more than once.
+///
+/// @namespace https://example.org/sequences#
+ontology sequences axioms succession
+
+/// Positions, one after the other, each with something in it.
+abstractum Sequence {
+    length: const number
+    (const sequence) [1] <>-- hasPosition -- [*] (const positions) Position
+}
+
+/// A place in a sequence.
+abstractum Position {
+    /// 1 for the first position.
+    index: const number
+    (previous) [0..1] -- isFollowedBy -- [0..1] (next) Position
+    (positions) [*] -- holds -- [1] (content) Symbol
+}
+
+/// Something that a sequence can hold, such as a letter.
+abstractum Symbol
+
+/// A sequence that is the same backwards.
+subkind Palindrome specializes Sequence

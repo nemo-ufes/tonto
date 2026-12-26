@@ -159,6 +159,17 @@ describe('symmetric equality, inequality, and empty inclusion (relational-extens
         expect(found.map(d => d.code)).toEqual(inclusion);
     });
 
+    test('a set from which a variable takes its value is not empty for it', async () => {
+        const said = (condition: string) => codes(`relation Person [*] -- echoes -- [*] Person\ndefinition: echoes(p, q) iff ${condition}`);
+        expect(await said('some e: p.emails & q.emails | p.emails & q.emails subsets {e}')).toEqual([]);
+        expect(await said('some e: p.emails + q.emails | (p.emails + q.emails) disjoint {"b"} and e != "c"')).toEqual([]);
+        expect(await said('some e: p.emails | p.emails subsets {e} and e in q.emails')).toEqual([]);
+        // Another set can still be empty, and so can this one outside the body.
+        expect(await said('some e: p.emails | p.emails & q.emails subsets {e}')).toEqual(inclusion);
+        expect(await said('some e: p.emails + q.emails | p.emails & q.emails subsets {e}')).toEqual(inclusion);
+        expect(await said('(some e: p.emails & q.emails | e != "c") and p.emails & q.emails subsets {"a@b.com"}')).toEqual(inclusion);
+    });
+
     // An empty set then keeps the candidate out, so nothing is added.
     test.each([['not (emails subsets {"a@b.com"})', false], ['emails subsets {"a@b.com"} implies licenseNumber > 3', false],
         ['no e in {licenseNumber} | emails subsets {"a@b.com"}', false], ['not not (emails subsets {"a@b.com"})', true],

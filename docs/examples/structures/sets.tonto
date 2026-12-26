@@ -1,0 +1,16 @@
+/// Sets of sets, and the numbers that can be built from them.
+///
+/// @namespace https://example.org/sets#
+ontology sets axioms membership
+
+/// A collection that is nothing more than its members, which are sets themselves.
+abstractum Set {
+    (containers) [*] -- hasMember -- [*] (members) Set
+    (included) [*] -- isIncludedIn -- [*] (including) Set
+}
+
+/// The set of all smaller numbers. Zero is the empty set.
+subkind Numeral specializes Set {
+    value: const number
+    (predecessor) [0..1] -- isFollowedBy -- [0..1] (successor) Numeral
+}

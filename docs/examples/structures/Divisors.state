@@ -1,0 +1,15 @@
+/// The divisors of 12, each below its multiples.
+state Divisors of orders {
+    individual divisorsOf12: PartialOrder {
+        elements = {d1, d2, d3, d4, d6, d12}
+    }
+    individual d1: Element { above = {d1, d2, d3, d4, d6, d12} }
+    individual d2: Element { above = {d2, d4, d6, d12} }
+    individual d3: Element { above = {d3, d6, d12} }
+    individual d4: Element { above = {d4, d12} }
+    individual d6: Element { above = {d6, d12} }
+    individual d12: Element { above = d12 }
+
+    expect: Lattice(divisorsOf12) and not Chain(divisorsOf12)
+    expect: d12.lower = {d4, d6}
+}

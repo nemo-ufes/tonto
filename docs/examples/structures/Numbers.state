@@ -1,0 +1,11 @@
+/// The numbers from 0 to 3, and a set that is no number.
+state Numbers of sets {
+    individual n1: Set { members = zero }
+    individual n2: Set { members = {zero, n1} }
+    individual n3: Set { members = {zero, n1, n2} }
+    individual onlyOne: Set { members = n1 }
+
+    expect: Numeral.instances = {zero, n1, n2, n3}
+    expect: n2.successor = n3 and n3.value = 3
+    expect: onlyOne.including = {onlyOne, n2, n3}
+}

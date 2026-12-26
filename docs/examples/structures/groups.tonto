@@ -1,0 +1,25 @@
+/// Groups, with a table of what each two elements give.
+///
+/// @namespace https://example.org/groups#
+ontology groups axioms composition
+
+/// Elements that can be composed, two at a time.
+abstractum Group {
+    (const) [1] <>-- hasElement -- [1..*] (const elements) Element
+    (const identityOf) [0..1] <>-- hasIdentity -- [1] (const identity subsets elements) Element specializes Group.hasElement
+}
+
+/// Something that can be composed with the others of its group.
+abstractum Element {
+    [1] -- hasInverse -- [1] (inverse) Element
+}
+
+/// What two elements give when they are composed in this order.
+abstractum Composition {
+    (asLeft) [1..*] -- hasLeft -- [1] (left) Element
+    (asRight) [1..*] -- hasRight -- [1] (right) Element
+    (compositions) [1..*] -- gives -- [1] (result) Element
+}
+
+/// A group in which the order of the two elements makes no difference.
+subkind AbelianGroup specializes Group

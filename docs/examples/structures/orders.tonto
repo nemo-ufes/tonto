@@ -1,0 +1,23 @@
+/// Partial orders, chains and lattices.
+///
+/// @namespace https://example.org/orders#
+ontology orders axioms comparison
+
+/// Elements of which some come before others.
+abstractum PartialOrder {
+    (const) [1] <>-- hasElement -- [1..*] (const elements) Element
+}
+
+/// A place in an order.
+abstractum Element {
+    /// Each element is at most itself.
+    (below) [*] -- isAtMost -- [*] (above) Element
+    /// The next one up, with nothing in between.
+    (lower) [*] -- isCoveredBy -- [*] (upper) Element
+}
+
+/// An order in which any two elements can be compared.
+subkind Chain specializes PartialOrder
+
+/// An order in which any two elements have a least upper bound and a greatest lower bound.
+subkind Lattice specializes PartialOrder

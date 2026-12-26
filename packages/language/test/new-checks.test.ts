@@ -1572,6 +1572,14 @@ describe('parthood is acyclic', () => {
             .toEqual([expect.stringContaining('Every "Car" has exactly one part')]);
     });
 
+    test('a whole that may have more than its one required part is not said to have exactly one', async () => {
+        const said = async (part: string) => (await validate(`package p\nabstractum Vertex\nabstractum Graph {\n[1] <>-- ${part} Vertex\n}`))
+            .diagnostics.filter(d => d.code === 'whole-with-one-part').map(d => d.message.split(',')[0]);
+        expect(await said('[1]')).toEqual(['Every "Graph" has exactly one part']);
+        expect(await said('[1..*]')).toEqual(['A "Graph" can have just one part']);
+        expect(await said('[2..*]')).toEqual([]);
+    });
+
     test('and a material relation between subtypes is grounded by the relator above them', async () => {
         await expectNoWarnings(
             'package p\nkind Person\nkind Org\nrelator Job {\n@mediation [1] -- [1] (const) Person\n'

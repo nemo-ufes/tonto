@@ -1,0 +1,22 @@
+/// Turning a triangle by none, one or two thirds of a circle.
+state Turns of groups {
+    individual turns: Group {
+        elements = {none, third, twoThirds}
+        identity = none
+    }
+    individual none: Element { inverse = none }
+    individual third: Element { inverse = twoThirds }
+    individual twoThirds: Element { inverse = third }
+
+    individual c1: Composition { left = none right = none result = none }
+    individual c2: Composition { left = none right = third result = third }
+    individual c3: Composition { left = none right = twoThirds result = twoThirds }
+    individual c4: Composition { left = third right = none result = third }
+    individual c5: Composition { left = third right = third result = twoThirds }
+    individual c6: Composition { left = third right = twoThirds result = none }
+    individual c7: Composition { left = twoThirds right = none result = twoThirds }
+    individual c8: Composition { left = twoThirds right = third result = none }
+    individual c9: Composition { left = twoThirds right = twoThirds result = third }
+
+    expect: AbelianGroup(turns)
+}

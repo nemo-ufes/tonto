@@ -1,0 +1,26 @@
+/// Trees, as graphs of a special form.
+///
+/// @namespace https://example.org/trees#
+ontology trees axioms growth
+
+import graphs from <graphs.tonto>
+
+/// A connected graph in which each edge is needed to keep it connected.
+subkind Tree specializes graphs.ConnectedGraph
+
+/// A directed graph whose arrows lead away from one vertex, the root, and to each other vertex in one way.
+subkind RootedTree specializes graphs.DirectedGraph {
+    /// How many arrows lead from the root to the vertex that is farthest from it.
+    height: const number
+    (rootOf) [0..1] -- growsFrom -- [1] (root) Node
+}
+
+/// A place in a rooted tree.
+subkind Node specializes graphs.Vertex {
+    /// How many arrows lead here from the root.
+    depth: const number
+    (parent) [0..1] -- isParentOf -- [*] (children) Node
+}
+
+/// A node without children.
+subkind Leaf specializes Node

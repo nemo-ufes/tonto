@@ -1,0 +1,61 @@
+/// Graphs, directed or not, and maps between them.
+///
+/// @namespace https://example.org/graphs#
+ontology graphs axioms connections
+
+/// Vertices, and edges that connect them.
+abstractum Graph {
+    (const graph) [1] <>-- hasVertex -- [1..*] (const vertices) Vertex
+    (const graph) [1] <>-- hasEdge -- [*] (const edges) Edge
+}
+
+/// A place in a graph. Nothing distinguishes it but how it is connected.
+abstractum Vertex {
+    /// How many times an edge ends here. A loop does so twice.
+    degree: const number
+    (isNextTo) [*] -- touches -- [*] (neighbors) Vertex
+    (predecessors) [*] -- leadsTo -- [*] (successors) Vertex
+    (behind) [*] -- isTwoEdgesFrom -- [*] (beyond) Vertex
+}
+
+/// A connection between two vertices, or from a vertex to itself.
+abstractum Edge {
+    (edges) [*] -- connects -- [1..2] (ends) Vertex
+}
+
+/// An edge with a direction.
+subkind Arrow specializes Edge {
+    (outgoing) [*] -- startsAt -- [1] (tail subsets ends) Vertex specializes Edge.connects
+    (incoming) [*] -- pointsTo -- [1] (head subsets ends) Vertex specializes Edge.connects
+}
+
+/// A graph without loops in which at most one edge connects any two vertices.
+subkind SimpleGraph specializes Graph
+
+/// A graph in which edges lead from any vertex to any other.
+subkind ConnectedGraph specializes Graph
+
+/// A graph whose vertices fall into two groups, with no edge inside either of them.
+subkind BipartiteGraph specializes Graph
+
+/// A graph whose edges are all arrows.
+subkind DirectedGraph specializes Graph
+
+/// A directed graph in which no walk along the arrows returns to where it began.
+subkind AcyclicGraph specializes DirectedGraph
+
+/// A way to send the vertices of one graph to those of another that keeps connected what is connected.
+abstractum GraphMap {
+    (mapsFrom) [*] -- startsFrom -- [1] (domain) Graph
+    (mapsTo) [*] -- arrivesAt -- [1] (codomain) Graph
+    (const) [1] <>-- hasPair -- [1..*] (const pairs) VertexPair
+}
+
+/// A vertex, and the one to which a map sends it.
+abstractum VertexPair {
+    (sent) [*] -- sends -- [1] (argument) Vertex
+    (received) [*] -- yields -- [1] (image) Vertex
+}
+
+/// A map that has an inverse. The two graphs have the same structure.
+subkind Isomorphism specializes GraphMap

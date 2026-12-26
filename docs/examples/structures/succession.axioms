@@ -1,0 +1,19 @@
+axioms succession of sequences
+
+context Sequence {
+    definition: length = #positions
+    invariant oneFirst: some positions implies one p: positions | no p.previous
+    invariant within: positions.next subsets positions
+}
+
+context Position {
+    definition: index = #previous*
+    invariant: acyclic next
+}
+
+definition: Palindrome iff all p: positions, q: positions |
+    p.index + q.index = length + 1 implies p.content = q.content
+
+context Sequence {
+    conjecture numbered: all p: positions, q: positions | p.index = q.index implies p = q
+}

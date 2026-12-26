@@ -1,0 +1,32 @@
+/// Two vertices, joined once in one graph and twice in the other. A map
+/// that keeps the neighbors of each vertex need not keep its degree.
+state Parallel of graphs {
+    individual a: Vertex
+    individual b: Vertex
+    individual single: Graph {
+        vertices = {a, b}
+        edges = ab
+    }
+    individual ab: Edge { ends = {a, b} }
+
+    individual c: Vertex
+    individual d: Vertex
+    individual double: Graph {
+        vertices = {c, d}
+        edges = {cd, dc}
+    }
+    individual cd: Edge { ends = {c, d} }
+    individual dc: Edge { ends = {d, c} }
+
+    individual map: GraphMap {
+        domain = single
+        codomain = double
+        pairs = {aToC, bToD}
+    }
+    individual aToC: VertexPair { argument = a image = c }
+    individual bToD: VertexPair { argument = b image = d }
+
+    expect: Isomorphism(map)
+    expect: a.degree = 1 and c.degree = 2
+    expect violation of sameDegrees
+}

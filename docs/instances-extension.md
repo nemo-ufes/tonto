@@ -18,7 +18,8 @@ its declarations together with its documents of axioms.
 
 Try the [fleet](examples/fleet/README.md), [transport](examples/transport/README.md),
 [exchange](examples/exchange/README.md) and [relay](examples/relay/README.md)
-examples with `tonto evaluate`.
+examples with `tonto evaluate`. [Abstract structures](examples/structures/README.md)
+has states of graphs, trees, sequences and groups.
 The preview implements part of these requirements. The
 [relational proposal](relational-extension.md) supplies the expression
 language, definitions and evaluation rules.

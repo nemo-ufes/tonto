@@ -1,0 +1,29 @@
+axioms membership of sets
+
+context Set {
+    invariant extensional: no other: Set | other != self and other.members = members
+    invariant: acyclic members
+}
+
+definition: isIncludedIn(a, b) iff no a.members - b.members
+
+definition: Numeral iff no members.members - members
+    and all m: members | no m.members.members - m.members
+
+definition: isFollowedBy(n, s) iff s.members = n.members + n
+
+context Numeral {
+    definition: value = #members
+
+    conjecture next: all s: successor | s.value = value + 1
+    conjecture ordered: all other: Numeral | other in included + including
+}
+
+context Set {
+    conjecture oneEmptySet: no members implies no other: Set | other != self and no other.members
+    conjecture sameSet: all other: included & including | other = self
+}
+
+/// The empty set, which every other set of this kind is built from.
+individual zero: Set
+zero.members = {}

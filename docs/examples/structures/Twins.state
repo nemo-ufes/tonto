@@ -1,0 +1,5 @@
+/// Two empty sets would be one and the same.
+state Twins of sets {
+    individual other: Set
+    expect violation of extensional
+}

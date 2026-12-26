@@ -42,7 +42,8 @@ and axioms are shown together, the declarations come first, in a block of
 their own. The [fleet](examples/fleet/README.md) and
 [transport](examples/transport/README.md) examples evaluate
 a subset of the expressions with `tonto evaluate`. The [VS Code preview](editor-and-tooling.md#standalone-axioms-and-states-preview)
-checks `.axioms` and `.state` files as you type. Only the ontology header changes in
+checks `.axioms` and `.state` files as you type. For definitions of graphs, trees and
+lattices, and for what cannot be said of them, see [abstract structures](examples/structures/README.md). Only the ontology header changes in
 Tonto. It can list the companion documents. Tonto already has `derivedFrom` and the old
 attribute flag.
 
@@ -4358,6 +4359,14 @@ immutable. Treat `subtypes` as `addOnly`. A new type can specialize an
 existing one. The same guarantees apply to `+` and `*` for that
 receiver. Analyze changes to the receiver set separately. See
 [classifier lifetimes](temporal-integration.md#classifier-lifetimes).
+
+An ordinary association between two abstract individuals is immutable
+without any flag. From an abstract individual to completed events it is
+`addOnly`, since another event can follow
+([TIME-15](design-decisions/temporal-semantics.md#time-15-ordinary-associations-between-intrinsically-immutable-individuals)).
+If a definition gives an association by a condition and no path, as in
+`some e: Edge | e.ends = v + w`, its partners change only as far as what
+the condition reads or the instances of their type can change.
 
 For an event, start at completion. In §7.8, `runners` is fixed then.
 An earlier occurring relay supplies no candidate for FourRunnerRelay

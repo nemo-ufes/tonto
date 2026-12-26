@@ -1,7 +1,7 @@
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { isParthood, wholeEndOf } from '../utils/relations.js';
-import { hasImmutableInstances } from '../validation/relation-nature-checks.js';
+import { hasImmutableInstances, ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
 import { atom, Expander, isFresh, mentions, named } from './expand.js';
 import { classesOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
@@ -81,7 +81,7 @@ export class Analysis {
     private readonly bodies = new Map<Definition, { body: Expression; names: Expression[] }>();
     private readonly changes = new Map<Slot | string, Reading>();
     private readonly equations = new Map<Slot, (Value & { reads: Read[] }) | undefined>();
-    private readonly predicates = new Map<Slot, { reads: Read[] } | undefined>();
+    private readonly predicates = new Map<Slot, Reading & { reads: Read[] } | undefined>();
     private readonly names: Scope;
     private readonly makeup = new Set<Slot>();
 
@@ -140,8 +140,8 @@ export class Analysis {
         return result;
     }
 
-    /** What the predicate of a relation reads. */
-    predicate(slot: Slot): { reads: Read[] } | undefined {
+    /** What the predicate of a relation reads, and whether it can lapse for two entities. */
+    predicate(slot: Slot): Reading & { reads: Read[] } | undefined {
         const { forward } = slot;
         if (this.predicates.has(forward)) return this.predicates.get(forward);
         // As for an equation, one that reads itself is reported elsewhere.
@@ -149,8 +149,7 @@ export class Analysis {
         const result = this.attempt(() => {
             const { body, variables } = this.participants(forward);
             const context = { variables, reads: [] };
-            this.formula(body, context);
-            return context;
+            return { ...this.formula(body, context), reads: context.reads };
         });
         this.predicates.set(forward, result);
         return result;
@@ -189,14 +188,27 @@ export class Analysis {
     /** Whether the values of a member can change. A flag settles it, whatever the definition says. */
     changeOf(slot: Slot): Reading {
         if (slot.constant) return fixed;
-        const implied = slot.defined ? this.implied(slot) : slot.relation || !hasImmutableInstances(this.schema.classes.get(slot.owner)!)
-            ? { change: Change.Mutable } : fixed;
+        const implied = slot.defined ? this.implied(slot) : this.presumed(slot);
         return slot.addOnly && implied.change === Change.Mutable ? { change: Change.Growing } : implied;
+    }
+
+    /** What holds of a member that has neither a flag nor a definition. */
+    private presumed(slot: Slot): Reading {
+        if (!slot.relation) return hasImmutableInstances(this.schema.classes.get(slot.owner)!) ? fixed : { change: Change.Mutable };
+        // Two abstract individuals or completed events are related for good or not at all (TIME-15).
+        const flag = ordinaryEndRestriction(slot.relation, slot === slot.forward ? 'target' : 'source');
+        return { change: flag === 'const' ? Change.Fixed : flag ? Change.Growing : Change.Mutable };
     }
 
     /** What a definition alone says about how the values of a member change. */
     implied(slot: Slot): Reading {
-        return this.remember(slot.root, () => (slot.relation ? this.partners(slot) : this.equation(slot)) ?? { change: Change.Mutable });
+        return this.remember(slot.root, () => (slot.relation ? this.partners(slot) ?? this.qualifying(slot) : this.equation(slot)) ?? { change: Change.Mutable });
+    }
+
+    /** The partners that a condition selects where it gives no path to them, as for the two ends of an edge. */
+    private qualifying(end: Slot): Reading | undefined {
+        const condition = this.predicate(end);
+        return condition && this.schema.classes.has(end.target) ? worst(condition, this.extension(end.target)) : undefined;
     }
 
     // A definition in a cycle, which is reported elsewhere, gives no guarantee.

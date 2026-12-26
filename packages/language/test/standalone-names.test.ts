@@ -92,16 +92,20 @@ const selected = { hiring: ['rules.axioms'] };
 
 describe('the names in axioms and states', () => {
     const examples = new URL('../../../docs/examples/', import.meta.url).pathname;
-    const words = new Set([...connectives, ...operators, ...quantifiers, 'self', 'true', 'false', 'of', 'context', 'definition', 'invariant', 'let', 'individual',
+    const words = new Set([...connectives, ...operators, ...quantifiers, 'self', 'true', 'false', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'expect', 'violation', 'let', 'individual',
         'instanceOf', 'specializes', 'date', 'time', 'datetime', 'unique', 'disjoint', 'acyclic']);
-    const directories = readdirSync(examples).filter(d => !d.includes('.') && readdirSync(join(examples, d)).some(f => /\.(axioms|state)$/.test(f)));
+    // Each document says what ontology it belongs to, and a folder can have several.
+    const subjects = readdirSync(examples).filter(d => !d.includes('.')).flatMap(directory => {
+        const about = readdirSync(join(examples, directory)).filter(f => /\.(axioms|state)$/.test(f)).map(f => /^(?:axioms|state) \w+ of (\w+)/m.exec(readFileSync(join(examples, directory, f), 'utf8'))![1]);
+        return [...new Set(about)].map(ontology => [directory, ontology]);
+    });
 
-    test.each(directories)('each name in the example %s refers to a declaration of that name', async directory => {
-        const names = readdirSync(join(examples, directory)), read = (name: string) => readFileSync(join(examples, directory, name), 'utf8');
+    test.each(subjects)('each name in the example %s refers to a declaration of that name (%s)', async (directory, ontology) => {
+        const read = (name: string) => readFileSync(join(examples, directory, name), 'utf8');
+        const all = readdirSync(join(examples, directory)), names = all.filter(n => new RegExp(`^(axioms|state) \\w+ of ${ontology}\\b`, 'm').test(read(n)));
         const axioms = names.filter(n => n.endsWith('.axioms')).map(source => ({ source, text: read(source) }));
         const states = names.filter(n => n.endsWith('.state'));
-        const [, ontology] = /^(?:axioms|state) \w+ of (\w+)/.exec(axioms[0]?.text ?? read(states[0]))!;
-        const file = names.find(n => n.endsWith('.tonto') && new RegExp(`^ontology ${ontology}\\b`, 'm').test(read(n)))!;
+        const file = all.find(n => n.endsWith('.tonto') && new RegExp(`^ontology ${ontology}\\b`, 'm').test(read(n)))!;
         const model = await link(read(file), join(examples, directory, file));
         for (const state of [undefined, ...states]) {
             const found: NamedPlace[] = [], text = state && read(state);

@@ -1431,9 +1431,12 @@ export function checkWeakSupplementation(
     if (least !== 1 || inherited) {
         return;
     }
+    // With "[1..*]" it can have more, and need not.
+    const count = parthoods.reduce((sum, parthood) => sum + parthood.most, 0) === 1
+        ? `Every "${classDeclaration.name}" has exactly one part` : `A "${classDeclaration.name}" can have just one part`;
     accept(
         'hint',
-        `Every "${classDeclaration.name}" has exactly one part, and supplementation requires a whole to have more than one. Consider whether other relevant parts in the domain are omitted from the model; if they are outside its scope, this is intentional. Otherwise, complete the decomposition or, where appropriate, widen a part end to "[2..*]".`,
+        `${count}, and supplementation requires a whole to have more than one. Consider whether other relevant parts in the domain are omitted from the model; if they are outside its scope, this is intentional. Otherwise, complete the decomposition or, where appropriate, widen a part end to "[2..*]".`,
         { node: classDeclaration, property: 'name', code: 'whole-with-one-part' }
     );
 }

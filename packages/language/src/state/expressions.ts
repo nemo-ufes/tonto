@@ -342,6 +342,13 @@ export function pathOf(expr: Expression, names: Scope): string | undefined {
     return receiver && `${receiver}.${expr.name}${expr.closure ?? ''}`;
 }
 
+/** What tells a union, an intersection or a difference of paths, as `x.above & y.above`, from any other. */
+function combined({ op, args }: Expression, names: Scope): string | undefined {
+    if (!['+', '-', '&'].includes(op) || args.length < 2) return undefined;
+    const sides = args.map(arg => combined(arg, names) ?? pathOf(arg, names));
+    return sides.every(Boolean) ? `(${sides.join(` ${op} `)})` : undefined;
+}
+
 /**
  * Only an explicit test counts (relational-extension.md, 8.4.3). A comparison
  * that holds does have two values, but `a < 5 and a > 3` would then let each
@@ -446,7 +453,9 @@ export function* assignments(domains: Domain[], scope: Scope, facts: Facts, repo
         if (isTypeItself(range)) ask('names the type itself here', name);
         if (range.single && scope.isBound(name) && isTypeItself({ ...range, named: true })) ask('stands for the type itself here', `${name}.instances`);
     }
-    const within = new Set([...facts, ...prefixes(range.path)]);
+    // A variable that ranges over `a & b` has one of its values, so that is not empty for it.
+    const selected = domain.values && combined(domain.values, scope);
+    const within = new Set([...facts, ...prefixes(range.path), ...selected ? [selected] : []]);
     const items = [...range.items];
     const bind = function* (index: number, scope: Scope, facts: Facts, exists: boolean, element: Values): Generator<Assignment> {
         const name = names[index];
@@ -812,6 +821,7 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
         }
     }
     const a = [...left.items], b = [...right.items];
+    const isSelected = (side: number) => present.has(combined(expr.args[side], scope) ?? '');
     if (op === 'in') {
         // Membership concerns one element. Taking the empty set for one would
         // make `Ana.pet in Dog.instances` hold when she has no pet.
@@ -831,11 +841,11 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
             requirePresent(at, `The left side of "${op}"`, left, report, 0);
             requirePresent(at, `The right side of "${op}"`, right, report, 1);
         }
-        if (op === 'subsets') checkInclusion(at, left, report);
+        if (op === 'subsets' && !isSelected(0)) checkInclusion(at, left, report);
         return op === 'subsets' ? included : op === '=' ? equal : !equal;
     }
     if (op === 'disjoint') {
-        for (const [i, side] of sets.entries()) if (checkInclusion(at, side, report, i)) break;
+        for (const [i, side] of sets.entries()) if (!isSelected(i) && checkInclusion(at, side, report, i)) break;
         return !a.some(value => right.items.has(value));
     }
     if (['>', '<', '>=', '<='].includes(op)) {

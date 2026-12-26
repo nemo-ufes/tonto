@@ -1,0 +1,27 @@
+axioms growth of trees
+
+definition: Tree iff graphs.ConnectedGraph(self) and #edges = #vertices - 1
+
+definition: RootedTree iff graphs.DirectedGraph(self)
+    and (one r: vertices | no r.incoming and vertices subsets r.successors*)
+    and all v: vertices | #v.incoming <= 1
+
+definition: Node iff RootedTree(graph)
+definition: isParentOf(p, c) iff c in p.successors
+definition: Leaf iff Node(self) and no children
+
+context RootedTree {
+    definition: root = { v: vertices[Node] | no v.incoming }
+    definition: height = { d: vertices[Node].depth | all e: vertices[Node].depth | e <= d }
+
+    conjecture withoutCycle: graphs.AcyclicGraph(self)
+    conjecture isTree: Tree(self)
+    conjecture hasLeaf: some vertices[Leaf]
+}
+
+context Node {
+    definition: depth = #parent+
+
+    conjecture deeper: all c: children | c.depth = depth + 1
+    conjecture sameRoot: parent.graph subsets graph
+}

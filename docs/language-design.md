@@ -446,6 +446,8 @@ The theorem undergoes no intrinsic change.
 keeps `role` and `roleMixin` unavailable for abstract individuals.
 Use the relation to the curriculum. For the [featured theorem](examples/classification/README.md#what-makes-a-theorem-featured),
 `some T.featuredBy` asks whether any club currently features T.
+The place that something has in an abstract structure never changes. A leaf
+of a [tree](examples/structures/README.md) is a `subkind` of its nodes.
 Whether to introduce another way to name the classification remains
 open. The [curator example](cambridge-properties.md#what-the-tools-do-today)
 shows the effect of changing links on exported upper bounds.
