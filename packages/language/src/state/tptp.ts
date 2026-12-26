@@ -2,13 +2,13 @@ import { causeOf, ONE_NATURE, ONE_SORTAL, type Cause } from './causes.js';
 import { Contents, labelOf } from './contents.js';
 import type { Kind } from './expressions.js';
 import { inductionsOf } from './induction.js';
-import { all as every, alternatives, and, conjuncts, free, isVariable, keyOf, mentions, read, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { all as every, alternatives, and, conjuncts, free, freeIn, isVariable, keyOf, mentions, not, number, or, read, renewed, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import { calculate, compareNumbers, fractionOf } from './numbers.js';
 import { kindOfTerm } from './quantities.js';
 import type { Schema, Slot } from './schema.js';
 import type { Division } from './sorted.js';
-import { contentOf, lacks, plain, Symbols, Untranslatable, type Translation } from './symbols.js';
-import { compareTemporal, shiftTemporal } from './temporal.js';
+import { contentOf, lacks, plain, Symbols, Untranslatable, type Approximation, type Translation } from './symbols.js';
+import { compareTemporal, shiftTemporal, isTemporal } from './temporal.js';
 import { kindsOf, sortedThings, type Axiom, type Theory } from './theory.js';
 
 const sorts: Partial<Record<Kind, string>> = { entity: 'thing', number: 'number', string: 'text', boolean: 'truth', date: 'date', time: 'time', datetime: 'moment', data: 'value' };
@@ -41,10 +41,19 @@ const quantified = (word: '!' | '?', variables: readonly string[], body: string)
 /** That some of these names are of one and the same thing. */
 const alike = (names: readonly string[]): string[] => names.flatMap((a, i) => names.slice(i + 1).map(b => `${a} = ${b}`));
 
+/** The predicates that put the things of a type in some order. */
+interface Row { kind: Kind; type?: string; first: string; next: string; final: string; before: string; lines: string[] }
+
 const capital = (word: string): string => word[0].toUpperCase() + word.slice(1);
 
 /** How many things there are that satisfy a condition, for each value of the variables that it leaves open. */
 interface Count { name: string; parameters: readonly Variable[]; variable: Variable; body: Formula }
+
+/** What some amounts add up to, one for each combination of the variables, for each value of the variables that this leaves open. */
+interface Total extends Pick<Term & { op: 'sum' }, 'variables' | 'amount' | 'body'> { name: string; parameters: readonly Variable[]; /** Each amount is one, and the function gives a whole number. */ isCount?: boolean }
+
+/** A state with more combinations than this in one sum would make a problem that no prover can read in time. */
+const MOST_ADDED = 1000;
 
 /**
  * An ontology, or one state, as axioms in the typed first-order form of TPTP.
@@ -64,7 +73,9 @@ class Tptp {
     private readonly declarations = { sort: [] as string[], type: [] as string[], field: [] as string[], entity: [] as string[], value: [] as string[], other: [] as string[] };
     private readonly constants = new Map<Kind, Map<string, string>>();
     private readonly natures = new Map<string, string>();
-    private readonly counts: Count[] = [];
+    private readonly counts: (Count | Total)[] = [];
+    /** The orders in which the things of a type are added up, by that type. */
+    private readonly rows = new Map<string, Row>();
     private readonly closures: { name: string; slots?: readonly Slot[]; nearer?: string }[] = [];
     /** The statements that say what a function counts. */
     private readonly counters = new Map<string, string>();
@@ -222,7 +233,10 @@ class Tptp {
             case 'entity': return this.atom(t.name);
             case 'value': return isWhole ? t.text : this.constant(t.kind, t.text);
             case 'count': return isWhole || this.isFinite ? this.count(t) : `$to_rat(${this.count(t)})`;
-            case 'arithmetic': return `${this.operation(t.operator)}(${t.args.map(arg => this.term(arg)).join(', ')})`;
+            case 'sum': return this.total(t);
+            case 'arithmetic':
+                if (t.operator === '*' && t.args.every(arg => arg.op !== 'value')) this.isMultiplying = true;
+                return `${this.operation(t.operator)}(${t.args.map(arg => this.term(arg)).join(', ')})`;
         }
     }
 
@@ -374,6 +388,15 @@ class Tptp {
         return this.applied(name, parameters.map(p => this.nameOf(p)));
     }
 
+    /** A sum as a function of whatever it depends on. */
+    private total({ variables, amount, body }: Term & { op: 'sum' }): string {
+        if (this.numbers === 'order') throw new Untranslatable('it calculates');
+        const own = [...variables, amount], parameters = [...free(body)].filter(v => !own.includes(v)), key = `sum ${parameters.map(p => p.kind).join()} ${keyOf(body, [...parameters, ...own])}`, isNew = !this.symbols.isGiven(key);
+        const name = this.declare('other', key, `sum_of_${amount.name}`, `${this.domainOf(parameters)}${this.sort('number')}`);
+        if (isNew) this.counts.push({ name, parameters, variables, amount, body });
+        return this.applied(name, parameters.map(p => this.nameOf(p)));
+    }
+
     private domainOf(parameters: readonly Variable[]): string {
         const names = parameters.map(p => this.sort(p.kind));
         return names.length ? `${names.length > 1 ? `(${names.join(' * ')})` : names[0]} > ` : '';
@@ -398,6 +421,7 @@ class Tptp {
             }
             if (f.op === 'link') for (const [i, end] of [f.left, f.right].entries()) if (isVariable(end, v) && !selected(f.slot, i)) found.push([...new Set(this.pairs.get(f.slot)!.map(pair => pair[i]))]);
             if (f.op === 'instance' && isVariable(f.of, v) && schema.classes.has(f.type) && !selected(f.type, 0)) found.push(things.filter(x => population.has(x, f.type)));
+            if (f.op === 'compare' && f.operator === '=') for (const [end, other] of [[f.left, f.right], [f.right, f.left]]) if (isVariable(end, v) && other.op === 'value') found.push([other.text]);
             if (f.op !== 'or') continue;
             const each = f.args.map(g => this.candidates(v, g));
             if (each.every(c => c)) found.push([...new Set(each.flatMap(c => c!))]);
@@ -409,8 +433,12 @@ class Tptp {
     /** What makes each count the number of things that it counts. */
     private counting(): string[] {
         const lines: string[] = [];
-        for (const { name, parameters, variable, body } of this.counts) {
-            const add = (label: string, make: () => string) => {
+        for (const count of this.counts) {
+            if ('amount' in count) {
+                lines.push(...this.isFinite ? this.addedInRow(count) : this.theory.isState && this.added(count) || this.addedUp(count));
+                continue;
+            }
+            const { name, parameters, variable, body } = count, add = (label: string, make: () => string) => {
                 lines.push(this.statement(`${name}_${label}`, 'axiom', this.fresh(make)));
                 this.counters.set(this.latest, name);
             };
@@ -438,6 +466,8 @@ class Tptp {
             const says = (v: string) => { this.written.set(variable, v); return this.formula(body); }, at = (v: string) => this.applied(index, [...own(), v]), [a, b, n] = ['A', 'B', 'N'];
             const total = () => this.applied(name, own()), of = (v: string) => this.bound(variable, v);
             const start = () => { for (const taken of [a, b, n]) this.taken.of(`own ${taken}`, taken); };
+            const one: Variable = { id: -1 - this.copies++, name: 'one', kind: 'number' };
+            lines.push(...this.beside({ name, parameters, variables: [variable], amount: one, body: and(body, { op: 'compare', operator: '=', left: read(one), right: number(1) }), isCount: true }));
             add('numbered', () => {
                 start();
                 return quantified('!', bound(), all([`$lesseq(0, ${total()})`, quantified('!', [of(a)], implied(says(a), `$lesseq(1, ${at(a)}) & $lesseq(${at(a)}, ${total()})`))]));
@@ -446,6 +476,135 @@ class Tptp {
             add('reached', () => { start(); return quantified('!', [...bound(), `${n}: $int`], implied(`$lesseq(1, ${n}) & $lesseq(${n}, ${total()})`, quantified('?', [of(a)], all([says(a), `${at(a)} = ${n}`])))); });
         }
         return lines;
+    }
+
+    // Adding up.
+
+    /** In a state, each combination that there can be has a share in the sum, which is nothing if it is not one of those that count. Nothing lists the values that are calculated. */
+    private added({ name, parameters, variables, amount, body }: Total): string[] | undefined {
+        const lists = variables.map(v => this.candidates(v, body)), size = lists.reduce((all, list) => all * (list?.length ?? Infinity), 1);
+        if (size > MOST_ADDED) return undefined;
+        const share = this.declare('other', `share ${name}`, `${name}_share`, `${this.domainOf([...parameters, ...variables])}${this.sort('number')}`), zero = this.constant('number', '0');
+        const add = (label: string, make: () => string) => this.statement(`${name}_${label}`, 'axiom', this.fresh(make)), all = [...parameters, ...variables], own = (v: Variable) => this.nameOf(v), bound = (vs: readonly Variable[]) => vs.map(v => this.bound(v));
+        const combinations = lists.reduce<string[][]>((all, list, i) => all.flatMap(one => list!.map(value => [...one, this.constant(variables[i].kind, value)])), [[]]);
+        return [...size ? [
+            add('share', () => quantified('!', bound([...all, amount]), implied(this.formula(body), `${this.applied(share, all.map(own))} = ${own(amount)}`))),
+            add('no_share', () => quantified('!', bound(all), implied(negated(this.formula(some(amount, body))), `${this.applied(share, all.map(own))} = ${zero}`)))
+        ] : [], add('sum', () => {
+            const shares = combinations.map(one => this.applied(share, [...parameters.map(own), ...one]));
+            return quantified('!', bound(parameters), `${this.applied(name, parameters.map(own))} = ${shares.length ? shares.reduceRight((sum, one) => `$sum(${one}, ${sum})`) : zero}`);
+        })];
+    }
+
+    /**
+     * What a proof about sums needs to know. First-order logic has no way to say what a sum is, so this lists what follows:
+     * what it is of up to two amounts, that none of them nor two together exceed it if none is negative, and which of two sums is the greater one.
+     */
+    private addedUp(total: Total): string[] {
+        const { name, parameters, variables, amount, body } = total, zero = number(0), known = { op: 'variable', variable: { ...amount, id: -1 - this.copies++, name: 'total' } } as const;
+        this.isAdding = true;
+        /** The combinations, each with variables of its own. */
+        const another = () => {
+            const own = new Map([...variables, amount].map(v => [v, { ...v, id: -1 - this.copies++ }])), at = (v: Variable) => own.get(v)!;
+            return { variables: variables.map(at), amount: read(at(amount)), all: [...own.values()], holds: renewed(body, new Map([...own].map(([v, w]) => [v, read(w)])), like => ({ ...like, id: -1 - this.copies++ })) };
+        };
+        type One = ReturnType<typeof another>;
+        const alike = (a: One, b: One) => and(...a.variables.map((v, i) => compared('=', read(v), read(b.variables[i])))), compared = (operator: Comparison, left: Term, right: Term): Formula => ({ op: 'compare', operator, left, right });
+        const each = (one: One, then: Formula) => one.all.reduceRight((inner, v, i): Formula => every(v, i === one.all.length - 1 ? one.holds : and(), inner), then), exists = (one: One) => one.all.reduceRight((inner, v) => some(v, inner), one.holds);
+        const add = (label: string, make: () => Formula) => this.statement(`${name}_${label}`, 'axiom', this.fresh(() => {
+            // The function is written for the variable that stands for it.
+            this.written.set(known.variable, this.applied(name, parameters.map(p => this.nameOf(p))));
+            const made = make(), given = made.op === 'implies' ? implied(this.formula(made.args[0]), this.formula(made.args[1])) : this.formula(made);
+            return quantified('!', parameters.map(p => this.bound(p)), given);
+        }));
+        const plus = (a: Term, b: Term): Term => ({ op: 'arithmetic', operator: '+', args: [a, b] }), [a, b, c] = [another(), another(), another()], isSingle = !variables.length;
+        const lines = [
+            add('of_none', () => ({ op: 'implies', args: [not(exists(a)), compared('=', known, zero)] })),
+            add('of_one', () => each(a, isSingle ? compared('=', known, a.amount) : { op: 'implies', args: [each(b, alike(a, b)), compared('=', known, a.amount)] })),
+            ...isSingle ? [] : [add('of_two', () => each(a, each(b, { op: 'implies', args: [and(not(alike(a, b)), each(c, or(alike(a, c), alike(b, c)))), compared('=', known, plus(a.amount, b.amount))] }))),
+                add('of_positive', () => ({ op: 'implies', args: [each(a, compared('>=', a.amount, zero)), and(compared('>=', known, zero), each(b, compared('>=', known, b.amount)), each(b, each(c, { op: 'implies', args: [not(alike(b, c)), compared('>=', known, plus(b.amount, c.amount))] })))] })),
+                add('of_negative', () => ({ op: 'implies', args: [each(a, compared('<=', a.amount, zero)), compared('<=', known, zero)] }))]
+        ];
+        return [...lines, ...isSingle ? [] : this.beside(total)];
+    }
+
+    /** Which of two sums is the greater one, or of a sum and a number of things, if both are about the same things. */
+    private beside(total: Total): string[] {
+        const lines: string[] = [], zero = number(0), compared = (operator: Comparison, left: Term, right: Term): Formula => ({ op: 'compare', operator, left, right });
+        for (const other of this.totals) for (const [less, more] of [[total, other], [other, total]] as const) {
+            if (total.isCount && other.isCount || less.parameters.map(p => p.kind).join() !== more.parameters.map(p => p.kind).join() || less.variables.map(v => v.kind).join() !== more.variables.map(v => v.kind).join()) continue;
+            lines.push(this.statement(`${less.name}_up_to_${more.name}`, 'axiom', this.fresh(() => {
+                const same = new Map([...less.parameters, ...less.variables].map((v, i) => [[...more.parameters, ...more.variables][i], read(v)])), beside = renewed(more.body, same, like => ({ ...like, id: -1 - this.copies++ }));
+                const own = less.amount, theirs = more.amount;
+                const at = (t: Total) => { const text = this.applied(t.name, less.parameters.map(p => this.nameOf(p))); return t.isCount ? `$to_rat(${text})` : text; };
+                const upTo = [...less.variables, own].reduceRight((inner, v, i, all): Formula => every(v, i === all.length - 1 ? less.body : and(), inner), some(theirs, and(beside, compared('<=', read(own), read(theirs)))));
+                const rest = [...less.variables, theirs].reduceRight((inner, v, i, all): Formula => every(v, i === all.length - 1 ? beside : and(), inner), or(compared('>=', read(theirs), zero), some(own, less.body)));
+                return quantified('!', less.parameters.map(p => this.bound(p)), implied(this.formula(and(upTo, rest)), `$lesseq(${at(less)}, ${at(more)})`));
+            })));
+        }
+        this.totals.push(total);
+        return lines;
+    }
+
+    private readonly totals: Total[] = [];
+    private isAdding = false;
+    private isMultiplying = false;
+
+    /** What the arithmetic of a prover does not know of the product of two unknown numbers. */
+    private multiplying(): string[] {
+        if (!this.isMultiplying || this.isFinite || this.theory.isState) return [];
+        return [['positive', '$greater'], ['not_negative', '$greatereq']].map(([word, is]) => this.statement(`product_${word}`, 'axiom', `! [X: $rat, Y: $rat]: ((${is}(X, 0/1) & ${is}(Y, 0/1)) => ${is}($product(X, Y), 0/1))`));
+    }
+
+    /**
+     * Among finitely many things the sum is found by going through them in some order, whatever that is, and adding
+     * the share of each. With several variables, the share of something in the first is the sum over the others.
+     */
+    private addedInRow({ name, parameters, variables, amount, body }: Total): string[] {
+        const lines: string[] = [], sum = this.operation('+'), zero = this.constant('number', '0');
+        const add = (label: string, of: string, make: () => string) => {
+            const text = this.fresh(make);
+            if (text === truth) return;
+            lines.push(this.statement(label, 'axiom', text));
+            this.counters.set(this.latest, of);
+        };
+        const shares = [name, ...variables.map((_, i) => this.declare('other', `share ${i} ${name}`, `${name}_${i === variables.length - 1 ? 'share' : `share_${i + 1}`}`, `${this.domainOf([...parameters, ...variables.slice(0, i + 1)])}${this.sort('number')}`))];
+        const at = (of: string, vs: readonly Variable[]) => this.applied(of, vs.map(v => this.nameOf(v))), bound = (vs: readonly Variable[]) => vs.map(v => this.bound(v)), all = [...parameters, ...variables], last = shares.at(-1)!;
+        add(`${last}_is_amount`, last, () => quantified('!', bound([...all, amount]), implied(this.formula(body), `${at(last, all)} = ${this.nameOf(amount)}`)));
+        add(`${last}_is_nothing`, last, () => quantified('!', bound(all), implied(negated(this.formula(some(amount, body))), `${at(last, all)} = ${zero}`)));
+        for (const [i, variable] of variables.entries()) {
+            const outer = all.slice(0, parameters.length + i), own = [...outer, variable], before: Variable = { ...variable, id: -1 - this.copies++ }, { first, next, final, holds } = this.row(variable, body);
+            const run = this.declare('other', `run ${i} ${name}`, `${shares[i]}_up_to`, `${this.domainOf(own)}${this.sort('number')}`), share = shares[i + 1];
+            add(`${run}_first`, run, () => quantified('!', bound(own), implied(`${first}(${this.nameOf(variable)})`, `${at(run, own)} = ${at(share, own)}`)));
+            add(`${run}_next`, run, () => quantified('!', bound([...own, before]), implied(`${next}(${this.nameOf(before)}, ${this.nameOf(variable)})`, `${at(run, own)} = ${sum}(${at(run, [...outer, before])}, ${at(share, own)})`)));
+            add(`${shares[i]}_is_last`, shares[i], () => quantified('!', bound(own), implied(`${final}(${this.nameOf(variable)})`, `${at(shares[i], outer)} = ${at(run, own)}`)));
+            add(`${shares[i]}_is_none`, shares[i], () => quantified('!', bound(outer), implied(negated(quantified('?', [this.bound(variable)], holds(this.nameOf(variable)))), `${at(shares[i], outer)} = ${zero}`)));
+        }
+        return lines;
+    }
+
+    /** Things of a type, or the values of a kind, one after the other. Which comes first does not matter, as long as each has its place. */
+    private row(variable: Variable, body: Formula): Row & { holds(x: string): string } {
+        const { kind } = variable, type = kind !== 'entity' ? undefined : conjuncts(body).flatMap(f => f.op === 'instance' && isVariable(f.of, variable) ? [f.type] : f.op === 'link' && isVariable(f.right, variable) ? [f.slot.target] : f.op === 'link' && isVariable(f.left, variable) ? [f.slot.owner] : [])
+            .find(name => this.schema.classes.has(name)), key = type ?? (kind === 'entity' ? '' : `kind ${kind}`), holds = (x: string) => type ? `${this.type(type)}(${x})` : truth, known = this.rows.get(key);
+        if (known) return { ...known, holds };
+        const thing = this.sort(kind), name = type ? this.type(type) : kind === 'entity' ? 'things' : thing, one = this.predicate([kind]), two = this.predicate([kind, kind]), isOrdered = kind === 'number' || isTemporal(kind);
+        const [first, next, final] = [['first', one], ['next', two], ['last', one]].map(([word, of]) => this.declare('other', `row ${word} ${key}`, `${word}_of_${name}`, of));
+        // Numbers and dates have an order already.
+        const before = isOrdered ? this.before(kind) : this.declare('other', `row before ${key}`, `before_of_${name}`, two);
+        const made: Row = { kind, type, first, next, final, before, lines: [] }, add = (label: string, text: string) => made.lines.push(this.statement(`${label}_${name}`, 'axiom', text)), [x, y, z] = ['X', 'Y', 'Z'].map(v => `${v}: ${thing}`);
+        const both = all([holds('X'), holds('Y')]), is = (label: string, own: string, says: string) => add(label, quantified('!', own.includes('Y') ? [x, y] : [x], same(own, says)));
+        if (!isOrdered) {
+            if (type) add('ends_of', quantified('!', [x, y], implied(`${before}(X, Y)`, both)));
+            add('order_of', quantified('!', [x, y, z], implied(`${before}(X, Y) & ${before}(Y, Z)`, `${before}(X, Z)`)));
+            add('strict_order_of', quantified('!', [x], `~ ${before}(X, X)`));
+            add('total_order_of', quantified('!', [x, y], implied(both, any([`${before}(X, Y)`, 'X = Y', `${before}(Y, X)`]))));
+        }
+        is('beginning_of', `${first}(X)`, all([holds('X'), quantified('!', [y], `~ ${before}(Y, X)`)]));
+        is('end_of', `${final}(X)`, all([holds('X'), quantified('!', [y], `~ ${before}(X, Y)`)]));
+        is('step_of', `${next}(X, Y)`, all([`${before}(X, Y)`, quantified('!', [z], `~ (${before}(X, Z) & ${before}(Z, Y))`)]));
+        this.rows.set(key, made);
+        return { ...made, holds };
     }
 
     // Closures.
@@ -512,6 +671,11 @@ class Tptp {
     }
 
     private isApproximated = false;
+
+    private approximations(): Approximation[] {
+        return [...this.isApproximated ? [{ what: 'closures' as const, where: 'Paths of any length, as in `parent+`, are described by what follows from them. What a prover derives holds, but a situation that it finds as a counterexample may have a path that never arrives.' }] : [],
+            ...this.isAdding ? [{ what: 'sums' as const, where: 'Sums are described by what follows from them. What a prover derives holds, but it may not find a proof about a sum of more than two amounts, and a situation that it finds as a counterexample may have another sum.' }] : []];
+    }
 
     /** What a proof about paths needs to know of them. A search for a situation has the paths themselves. */
     private inductions(): Map<string, string[]> {
@@ -692,17 +856,19 @@ class Tptp {
     private conditions(): { name: string; comment: string; text: string; cause: Cause }[] {
         const { contents, contents: { defined }, theory: { checks, expectations, isState, kinds } } = this, found: { name: string; comment: string; text: string; cause: Cause }[] = [];
         const add = (name: string, comment: string, text: string, cause: Cause) => { if (text !== truth) found.push({ name, comment, text, cause }); };
-        const claims = new Map<string, { comment: string; label: string; texts: string[] }>();
+        const claims = new Map<string, { comment: string; label: string; texts: string[]; cause: Cause }>();
         for (const claim of contents.claims()) {
-            const name = typeof claim.head === 'string' ? this.type(claim.head) : this.field(claim.head), key = `${claim.code} ${name}`;
-            if (!claims.has(key)) claims.set(key, { comment: `${claim.code}: what is said of ${name}`, label: `${claim.code === 'exact-set-mismatch' ? 'only' : 'stated'}_${name}`, texts: [] });
+            const name = typeof claim.head === 'string' ? this.type(claim.head) : this.field(claim.head), comment = `${claim.code}: what is said of ${name}`;
+            // In an ontology each is an axiom of its own, so that a proof can say whose facts it uses.
+            const about = isState ? undefined : 'subject' in claim ? claim.subject : claim.entity, key = `${claim.code} ${name} ${about ?? ''}`;
+            if (!claims.has(key)) claims.set(key, { comment, label: `${claim.code === 'exact-set-mismatch' ? 'only' : 'stated'}_${name}`, texts: [], cause: { label: about ? `the facts about ${about}` : comment.replace(/^.*?: /, '') } });
             const { texts } = claims.get(key)!;
             if (claim.code === 'membership-contradicts-definition') { texts.push(`${name}(${this.atom(claim.entity)})`); continue; }
             const { slot, subject, values } = claim, own = this.constant(slot.relation ? slot.inverse!.kind : 'entity', subject), others = values.map(v => this.constant(slot.kind, v));
             const pair = (v: string) => `${name}(${slot === slot.forward ? `${own}, ${v}` : `${v}, ${own}`})`;
             texts.push(...claim.code === 'tuple-contradicts-definition' ? others.map(pair) : [quantified('!', [`X: ${this.sort(slot.kind)}`], implied(pair('X'), any(others.map(v => `X = ${v}`))))]);
         }
-        for (const { comment, label, texts } of claims.values()) add(label, comment, all(texts), { label: comment.replace(/^.*?: /, '') });
+        for (const { comment, label, texts, cause } of claims.values()) add(label, comment, all(texts), cause);
         if (isState && kinds.length) {
             const things = sortedThings(this.theory), used = kinds.filter(k => defined.has(k) || things.some(x => this.theory.population.has(x, k))).map(k => this.type(k)), sort = this.sort('entity');
             const pairs = used.flatMap((a, i) => used.slice(i + 1).map(b => `~ (${a}(X) & ${b}(X))`));
@@ -794,7 +960,10 @@ class Tptp {
         const paths = this.closures.flatMap(({ name, slots, nearer }) => slots && contents.ownerKind(slots[0]) === 'entity' ? [[name, { nearer, steps: slots.map(slot => ({ field: this.field(slot), isTurned: slot !== slot.forward })) }] as const] : []);
         return {
             sort: this.sort('entity'), kinds: kinds.map(kind => this.type(kind)), constants, counts: this.counters, types: new Map([...[...types].map(([name, all]) => [this.type(name), all] as const), ...natures]),
-            fields: new Map(fields.map(slot => [this.field(slot), ends(slot)])), closures: new Map(paths), needless: new Set([...this.origins].flatMap(([statement, cause]) => cause === ONE_SORTAL ? [statement] : []))
+            fields: new Map([...fields.map(slot => [this.field(slot), ends(slot)] as const), ...[...this.rows.values()].filter(row => row.kind === 'entity').flatMap(({ type, first, next, final, before }) => {
+                const own = type === undefined ? kinds.map((_, i) => i) : types.get(type)!;
+                return [[first, [own]], [final, [own]], [next, [own, own]], [before, [own, own]]].map(([name, ends]) => [name as string, ends as number[][]] as const);
+            })]), closures: new Map(paths), needless: new Set([...this.origins].flatMap(([statement, cause]) => cause === ONE_SORTAL ? [statement] : []))
         };
     }
 
@@ -826,15 +995,15 @@ class Tptp {
             return this.statement(own, 'definition', same(own, text), name);
         });
         // Counts and closures can lead to more of them.
-        const inductions = this.inductions(), counting = this.counting(), closing = this.closing(inductions), values = this.values(), naming = this.naming();
+        const inductions = this.inductions(), counting = this.counting(), rows = [...this.rows.values()].flatMap(row => row.lines), closing = this.closing(inductions), products = this.multiplying(), values = this.values(), naming = this.naming();
         const section = (heading: string, lines: readonly string[]) => lines.length ? [`% ${heading}`, ...lines, ''] : [];
         const { sort, type, field, entity, value, other } = this.declarations;
-        return { origins: this.origins, names: this.names(), omitted: [], division: this.division(), ...this.isApproximated && { approximated: { what: 'closures' as const, where: 'Paths of any length, as in `parent+`, are described by what follows from them. What a prover derives holds, but a situation that it finds as a counterexample may have a path that never arrives.' } }, text: [title, '',
+        return { origins: this.origins, names: this.names(), omitted: [], division: this.division(), approximated: this.approximations(), text: [title, '',
             ...section('What there is.', sort), ...section('Types.', type), ...section('Relations and attributes.', field), ...section('Things that have a name.', entity), ...section('Values.', value),
             ...section(isState ? 'What the conditions, the answers and the axioms use.' : 'What the axioms use.', other),
             ...section('Different names, and the order of the values that have one.', naming), ...section('Values with attributes. Two with the same attributes are one.', values),
             ...section(isState ? 'The state. What it says of something defined is checked below.' : 'What the declarations say, and what holds in every state.', things),
-            ...section('Definitions.', definitions), ...section('Numbers of things.', counting), ...section('One or more steps.', closing),
+            ...section('Definitions.', definitions), ...section('Products.', products), ...section('Numbers of things, and sums.', [...rows, ...counting]), ...section('One or more steps.', closing),
             ...section(isState ? 'Conditions, each after the code of the rule that a state without it violates.' : 'Conditions that every state satisfies.', said),
             ...section('What the conjectures say. Each has a name here and is no axiom.', supposed),
             ...section('Answers.', asked),

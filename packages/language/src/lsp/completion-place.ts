@@ -2,7 +2,7 @@ import { AstUtils, GrammarAST } from 'langium';
 import { findNextFeatures } from 'langium/lsp';
 import { completionParser } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
-import { givesTypes, isName, memberProperties, quantifiers, type Token } from '../state/syntax.js';
+import { aggregates, givesTypes, isName, memberProperties, quantifiers, type Token } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
 /** What a name can stand for at a place in a document of axioms or in a state. */
@@ -79,7 +79,7 @@ export function isOfParameter(tokens: readonly Token[], colon: number): boolean 
 /** Whether what a variable stands for follows a `:` or an `in`, after a quantifier or within the braces of a set. */
 export const bindsVariable = (tokens: readonly Token[], sign: number): boolean => [':', 'in'].includes(tokens[sign]?.text) && isName(tokens[sign - 1]?.text) &&
     // The first statement of a block comes after a brace too, and its first word before a colon.
-    [...quantifiers, '{', ','].includes(tokens[sign - 2]?.text) && !['definition', 'expect', ...conditions].includes(tokens[sign - 1].text) &&
+    [...quantifiers, ...aggregates, '{', ','].includes(tokens[sign - 2]?.text) && !['definition', 'expect', ...conditions].includes(tokens[sign - 1].text) &&
     tokens[sign - 3]?.text !== '.' && !isOfParameter(tokens, sign);
 
 /** Whether what follows is compared, and is not what an equation gives to an attribute. */
@@ -140,6 +140,7 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
         else if (!['PositionalWord', 'OperatorWord', 'DottedName'].includes(rule)) (/^\p{L}/u.test(feature.value) ? words : punctuation).add(feature.value);
     }
     if (!words.size && !punctuation.size && !names.size) return undefined;
+    if (names.has('Aggregate')) for (const word of aggregates) words.add(word);
     const isExpression = names.has('NumberLiteral'), closes = punctuation.has('}');
     if (statement && before.length - statement.from === 1 && (introducing.includes(last!.text) || format === 'state' && Object.hasOwn(STEREOTYPES, last!.text))) {
         // The word could also be a name, about which nothing else is known.
@@ -165,7 +166,8 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     else if (names.has('Word.segments') || names.has('MemberWord.segments')) role = roleOf(before, introducer, block && before[block.from].text);
     if (isExpression && statement && goesWithoutFormula(before, introducer, statement.from)) for (const word of formulas) words.delete(word);
     if (isExpression && (isDomain || ['in', 'subsets', 'disjoint'].includes(before[introducer].text))) for (const word of values) words.delete(word);
-    if (isDomain) for (const word of formulas) words.delete(word);
+    // What a variable goes through is a set, and a sum is one number.
+    if (isDomain) for (const word of [...formulas, ...aggregates]) words.delete(word);
     // They are about the members of a context.
     if (isExpression && !block) for (const word of memberProperties) words.delete(word);
     const begins = !isExpression && !isSet && (closes || words.has('individual') || words.has('invariant'));
@@ -194,7 +196,7 @@ export function closing(before: readonly Token[]): string {
         }
         if (['(', '[', '{'].includes(text)) open.push(text === '(' ? ')' : text === '[' ? ']' : '}');
         // A set can begin like a comprehension, up to the comma.
-        if (text === '{' && binds(i + 1) && word(i + 2) !== ',' || ['all', 'some', 'no', 'one'].includes(text) && word(i - 1) !== '.' && binds(i + 1) ||
+        if (text === '{' && binds(i + 1) && word(i + 2) !== ',' || [...quantifiers, ...aggregates].includes(text) && word(i - 1) !== '.' && binds(i + 1) ||
             text === 'let' && ['|', '(', '=', 'and', 'or', 'not', 'implies', 'iff', ':'].includes(word(i - 1))) open.push('|');
     }
     return open.reverse().map(one => one === '|' ? ' | true' : one).join('');

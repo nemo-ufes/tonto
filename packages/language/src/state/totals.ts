@@ -2,7 +2,7 @@ import { conjuncts, freeIn, isVariable, walk, type Formula, type Term, type Vari
 import type { Schema, Slot } from './schema.js';
 import type { Rule, Theory } from './theory.js';
 
-/** Whether a term has a value whenever its variables have one. A quotient has none if the divisor is zero. */
+/** Whether a term has a value whenever its variables have one, as a count and a sum have. A quotient has none if the divisor is zero. */
 function isTotal(term: Term): boolean {
     if (term.op !== 'arithmetic') return true;
     const [, divisor] = term.args;

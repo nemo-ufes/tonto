@@ -102,7 +102,7 @@ export interface Expression {
     args: Expression[];
     /** The namespace that qualified the name. */
     namespace?: string;
-    /** What a quantifier or a comprehension ranges over. */
+    /** What a quantifier, a comprehension or a sum ranges over. */
     domains?: Domain[];
     parameters?: Parameter[];
     /**
@@ -258,6 +258,8 @@ export const operators = [...comparisons, '+', '-', '&', '*', '/'];
 export const memberProperties = ['unique', 'acyclic'];
 export const connectives = ['and', 'or', 'implies', 'iff', 'not', 'else'];
 export const quantifiers = ['all', 'some', 'no', 'one'];
+/** What makes one value of those that an expression has for each combination of some variables. */
+export const aggregates = ['sum', 'min', 'max'];
 /** The steps that lead from a type or an individual without a declaration. */
 export const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 export const isName = (word = '') => identifier.test(word) && ![...operators, ...connectives, ...quantifiers].includes(word);

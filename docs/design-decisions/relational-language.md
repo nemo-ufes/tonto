@@ -946,7 +946,8 @@ after a complete formula remain unambiguous. A filter guarantees
 what the comprehension does. `some pet[Dog]` also shows that `pet`
 is present. A condition used only once is still written as a
 comprehension. Computing a new value for each element, as OCL's `collect`
-does, is left for later, together with sums over a set. The
+does, takes a variable and `sum`, `min` or `max`
+([REL-63](#rel-63-a-sum-takes-one-number-for-each-thing)). The
 evaluator preview supports filters.
 
 [Filters](../relational-extension.md#57-filters) · [REL-05](#rel-05-helpers-have-lexical-scope) · [REL-10](#rel-10-typing-set-expressions)
@@ -1797,3 +1798,54 @@ those of the class are written with it, as in `PointGrade { points = 5 remark = 
 enumeration has no further instances. Datalog withholds a definition that puts together a value that no fact gives.
 
 [Values that are instances of a class](../relational-extension.md#543-values-that-are-instances-of-a-class) · [Values of an enumeration](../language-design.md#values-of-an-enumeration)
+
+## REL-63 A sum takes one number for each thing
+
+**Accepted** · Extends [REL-33](#rel-33-filters-in-brackets).
+
+**Question.** How does an axiom say that the total of an order is what its items cost together?
+
+```tonto
+kind Order { total: number  <>-- [1..*] (items) Item }
+kind Item { price: number }
+```
+
+`items.price` is a set. If two items cost 4, it has the 4 once, and a function of the set would give 4 for both.
+
+**Decision.** `sum` binds variables as a quantifier does, and adds the number after the bar for each combination of their values.
+`min` and `max` have the same form.
+
+```tonto
+context Order {
+    definition: total = sum i: items | i.price
+}
+```
+
+- Equal numbers of different items all count. The variable says what counts once.
+- The sum of nothing is 0. The least and the greatest value of nothing are absent.
+- The body is a single value that is present. It ends before a comparison or a connective, as an operand of `#` does.
+- The words mean this only before a variable with its domain. Elsewhere they are names, since many ontologies have a `max`.
+
+**Reason.** Alloy writes `sum i: o.items | i.price` with this meaning. OCL writes `items.price->sum()` and gets
+it right because `items.price` is a bag there. A path here is a set wherever it appears
+([REL-10](#rel-10-typing-set-expressions)), and a second kind of collection only for sums would make a reader ask in each place which
+of the two it is. SQL has the same trap with `SUM(DISTINCT price)`.
+
+We considered these alternatives.
+
+- `sum(items.price)` as a function of a set drops equal prices without a word. Authors who know OCL or a spreadsheet expect the
+  opposite.
+- `sum(items, price)` with a member as an argument has no place for `units * price`.
+- A body that goes on as far as possible, as that of a quantifier does, would make `sum i: items | i.price <= 100` an
+  error, since nobody can add up truth values. The comparison of the sum is what its author means.
+- A sum of nothing without a value would require a default in nearly every definition of a total.
+
+**Consequence.** `sum p: items.price | p` still is a sum over a set. `sum-of-equal-values` warns about it and its quick fix writes the
+form above. `items.price->sum()`, `sum(items.price)` and `max(a, b)` are recognized, and the message gives the same in this notation.
+A mean is a sum divided by a number, and has no word of its own.
+
+First-order logic cannot define a sum. A state is evaluated exactly, and so is every state that `tonto prove` looks for. For a proof, the
+axioms given to the prover say only some of what is true of sums, and `tptp-sums-approximated`
+says so. A conjecture that takes more stays undecided.
+
+[Sums, least and greatest values](../relational-extension.md#58-sums-least-and-greatest-values) · [REL-19](#rel-19-exactly-one)

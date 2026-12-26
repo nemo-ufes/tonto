@@ -684,7 +684,7 @@ class Evaluator implements Evaluated {
             fail(at, 'predicate-unresolved', `${name} is a member of ${member.owner} and no ${args[1] ? 'relation' : 'type'}. ` +
                 `Write "${!args[1] ? path : isSingle ? `${path} = ${value}` : `${value} in ${path}`}".`, { remedy: readAsPath(at, name, isSingle) });
         }
-        const meant = meaningOf(name, args.length, spoken(first?.path));
+        const meant = meaningOf(name, args.length, spoken(first?.path), n => this.schema.slots.some(s => s.name === n));
         if (meant) fail(at, 'predicate-unresolved', meant, { remedy: restated(at, n => this.schema.declares(n)) });
     }
 

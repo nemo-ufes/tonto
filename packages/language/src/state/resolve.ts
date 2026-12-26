@@ -1,5 +1,5 @@
 import { abbreviated, adding, call, collection, evaluate, guarantees, isFree, isHelper, names, prefixes, values, type Facts, type Kind, type Report, type Result, type Scope, type Values } from './expressions.js';
-import { all, and, compare, entity, FALSE, iff, implies, not, number, or, read, some, TRUE, truth, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { all, and, compare, entity, FALSE, iff, implies, not, number, or, read, some, sum, TRUE, truth, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Schema, Slot } from './schema.js';
 import type { Domain, Expression, Location } from './syntax.js';
 
@@ -104,8 +104,39 @@ export class Resolver {
 
     /** Whether an expression has a value. */
     private exists(expr: Expression, place: Place): Formula {
+        const [own, there] = this.reduced(expr, place);
+        // Of finitely many values one is the least, so there is one if there is anything to take it of.
+        if (own.op === 'aggregate' && own.name !== 'sum') return this.quantify(own.domains!, there, inner => this.exists(own.args[0], inner), (v, domain, inner) => some(v, and(domain, inner)));
+        if (this.term(own, there)) return TRUE;
         const value = this.variable(expr, place);
         return value ? some(value, this.member(read(value), expr, place)) : FALSE;
+    }
+
+    /** An expression without the names that abbreviate it and without braces around a single value. */
+    private reduced(expr: Expression, place: Place): [Expression, Place] {
+        const expansion = this.expansion(expr, place);
+        return expansion ? this.reduced(...expansion) : expr.op === 'set' && expr.args.length === 1 ? this.reduced(expr.args[0], place) : [expr, place];
+    }
+
+    /** One amount for each combination of values, though two of these amounts may be equal. */
+    private sum({ domains, args: [body] }: Expression, place: Place): Term {
+        let variables: readonly Variable[] = [], amount: Variable | undefined;
+        const all = this.quantify(domains!, place, (inner, found) => {
+            variables = found;
+            amount = this.variable(body, inner);
+            return amount ? this.member(read(amount), body, inner) : FALSE;
+        }, (_, domain, inner) => and(domain, inner));
+        return amount ? sum(variables, amount, all) : number(0);
+    }
+
+    /** That a value is one of those that the variables lead to, and that none of them is smaller, or greater. */
+    private extreme(x: Term, { name, domains, args: [body] }: Expression, place: Place): Formula {
+        const operator = name === 'min' ? '<=' : '>=';
+        const isOne = this.quantify(domains!, place, inner => this.member(x, body, inner), (v, domain, inner) => some(v, and(domain, inner)));
+        return and(isOne, this.quantify(domains!, place, inner => {
+            const other = this.term(body, inner), value = other ? undefined : this.variable(body, inner);
+            return other ? compare(operator, x, other) : value ? all(value, this.member(read(value), body, inner), compare(operator, x, read(value))) : TRUE;
+        }, all));
     }
 
     private count(expr: Expression, place: Place): Term {
@@ -117,7 +148,7 @@ export class Resolver {
     private variable(expr: Expression, place: Place, expected?: Kind): Variable | undefined {
         const { kind } = this.set(expr, place, expected);
         let step = expr;
-        while (['filter', 'set', '+', '&', '-', 'else'].includes(step.op) && step.args.length) step = step.args[0];
+        while (['filter', 'set', '+', '&', '-', 'else', 'aggregate'].includes(step.op) && step.args.length) step = step.args[0];
         const isWord = /^[\p{L}_][\p{L}\p{N}_]*$/u;
         const named = step.op === 'comprehension' ? step.domains![0].names[0].text : step.op === '.' || step.op === 'atom' ? step.name! : '';
         return kind === 'empty' ? undefined : this.fresh(isWord.test(named) ? named : 'value', kind);
@@ -140,6 +171,7 @@ export class Resolver {
         const { op, args } = expr;
         if (op === 'set') return args.length === 1 ? this.term(args[0], place, expected) : undefined;
         if (op === '#') return this.count(args[0], place);
+        if (op === 'aggregate' && expr.name === 'sum') return this.sum(expr, place);
         const value = this.type(expr, place, expected);
         if (typeof value === 'boolean') return undefined;
         const [item] = value.items;
@@ -198,6 +230,7 @@ export class Resolver {
             return and(this.within(x, domain, place), this.formula(args[0], this.open(domain, 0, x, this.range(domain, place), place)));
         }
         if (op === 'filter') return and(this.member(x, args[0], place, expected), this.selected(expr, x, place));
+        if (op === 'aggregate') return this.extreme(x, expr, place);
         // A bare name that is no variable is a member of `self`.
         if (op === 'atom') return this.member(x, { at, op: '.', name, args: [{ at, op: 'atom', name: 'self', args: [] }] }, place);
         if (op === '.') return this.with(args[0], place, y => this.step(y, collection(at, this.type(args[0], place)), expr, x));

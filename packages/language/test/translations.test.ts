@@ -68,6 +68,14 @@ describe.each(formats)('the %s export', format => {
         expect([other.files, other.diagnostics.map(d => [d.file, d.code])]).toEqual([[], [['query 1', 'syntax-error']]]);
     });
 
+    test('says that a fact of the axioms gives all the values that there are', async () => {
+        const root = folder({ 'numbers.tonto': 'ontology numbers axioms facts\nabstractum Number { (const previous) [0..1] -- precedes -- [0..1] (const next) Number }',
+            'facts.axioms': 'axioms facts of numbers\nindividual zero: Number\nno zero.previous' });
+        const { files: [{ content }], diagnostics } = await new TontoSession({ workspace: root }).translate(format, { files: [root] });
+        expect(diagnostics).toEqual([]);
+        expect(content).toContain('exact-set-mismatch');
+    });
+
     test('is not made from what has an error', async () => {
         const said = async (files: Record<string, string>) => {
             const root = folder({ ...shop, ...files }), { files: made, diagnostics } = await new TontoSession({ workspace: root }).translate(format, { files: [root] });

@@ -162,7 +162,7 @@ Notation of other languages is recognized. `items->size() > 1` from OCL,
 `forall p: Purchase. …` from logic, `pred big(p: Purchase) { … }` from Alloy
 and `Ana: Customer { name: "Ana" }` as programs write it are errors, and each
 message gives the same statement in Tonto. Its quick fix writes it. Where Tonto
-has nothing with the same meaning, such as a sum over several values, the message
+has nothing with the same meaning, such as a value that depends on a condition, the message
 says so.
 
 Where a rule can say what to write instead, **Quick Fix** offers it. For

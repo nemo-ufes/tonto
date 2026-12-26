@@ -47,7 +47,9 @@ const isTrue = ({ op, name }: Expression) => op === 'atom' && name === TRUE;
 /** How strongly an operator binds. A quantifier takes everything after it. */
 const strengths: Readonly<Record<string, number>> = {
     quantifier: 0, let: 0, 'let iff': 0, iff: 1, implies: 2, or: 3, and: 4, not: 5, some: 6, no: 6, one: 6,
-    '=': 7, '!=': 7, '<': 7, '<=': 7, '>': 7, '>=': 7, in: 7, subsets: 7, disjoint: 7, '+': 8, '-': 8, '&': 9, '*': 10, '/': 10, '#': 11
+    '=': 7, '!=': 7, '<': 7, '<=': 7, '>': 7, '>=': 7, in: 7, subsets: 7, disjoint: 7, '+': 8, '-': 8, '&': 9, '*': 10, '/': 10, '#': 11,
+    // It takes in everything up to a comparison, so parentheses go around it wherever it is a part of something else.
+    aggregate: 7
 };
 const [SUM, PREFIX, PATH] = [8, 11, 12];
 const strengthOf = ({ op, args }: Expression) => op === '-' && args.length === 1 ? PREFIX : strengths[op] ?? PATH;
@@ -85,6 +87,7 @@ class Writer {
             case 'else': return `(${this.tight(a, PATH)} else ${this.tight(b, PATH)})`;
             case 'comprehension': return `{ ${this.domain(domains[0])} | ${this.within(domains[0].names.map(n => n.text)).write(a)} }`;
             case 'quantifier': return this.quantified(expr);
+            case 'aggregate': return `${name} ${domains.map(d => this.domain(d)).join(', ')} | ${this.within(domains.flatMap(d => d.names.map(n => n.text))).tight(a, SUM)}`;
             case 'let': case 'let iff': {
                 const parameters = expr.parameters ?? [], inner = this.within(parameters.map(p => p.name.text)), taken = parameters.map(p => `${p.name.text}: ${p.type}`).join(', ');
                 return `let ${name}${expr.parameters ? `(${taken})` : ''} ${op === 'let' ? '=' : 'iff'} ${inner.tight(a, 1)} | ${this.within([name!]).write(b)}`;
@@ -148,6 +151,26 @@ function pathsIn(expr: Expression, isMember: (name: string) => boolean): Express
     const { domains = [], args, op, name } = expr, own = new Set([...domains.flatMap(d => d.names.map(n => n.text)), ...op.startsWith('let') ? [name!] : []]);
     const isFree = (member: string) => !own.has(member) && isMember(member);
     return [...domains.flatMap(d => d.values ? pathsIn(d.values, isMember) : []), ...args.flatMap(arg => pathsIn(arg, isFree))];
+}
+
+/** The same expression with other names for some variables. */
+function withNames(expr: Expression, names: ReadonlyMap<string, string>): Expression {
+    const { op, name, namespace, args, domains } = expr, renamed = (d: Domain): Domain => ({ ...d, ...d.values && { values: withNames(d.values, names) } });
+    return { ...expr, ...op === 'atom' && !namespace && names.has(name!) && { name: names.get(name!) }, args: args.map(arg => withNames(arg, names)), ...domains && { domains: domains.map(renamed) } };
+}
+
+/**
+ * Of each sum, least and greatest value in an expression, that two of its amounts are different. A sum
+ * of nothing, or the greatest of one number, says little about what it is. What depends on a variable is left out.
+ */
+function differing(expr: Expression, newName: (name: string) => string): Expression[] {
+    const { op, at, args, domains = [] } = expr, [body] = args;
+    if (op === 'aggregate') {
+        const names = new Map(domains.flatMap(d => d.names.map(({ text }) => [text, newName(text)] as const)));
+        const others = domains.map((d): Domain => ({ ...d, names: d.names.map(n => ({ ...n, text: names.get(n.text)! })), ...d.values && { values: withNames(d.values, names) } }));
+        return [{ at, op: 'quantifier', name: 'some', domains: [...domains, ...others], args: [{ at, op: '<', args: [body, withNames(body, names)] }] }];
+    }
+    return domains.length || op.startsWith('let') ? [] : args.flatMap(arg => differing(arg, newName));
 }
 
 /** The first type of the ontology that an expression names. */
@@ -219,7 +242,12 @@ class Statements {
 
     /** A variable for an instance of a type, which no name in an expression is. */
     private variable(type: string, ...within: Expression[]): string {
-        const letter = type.slice(type.lastIndexOf('.') + 1)[0].toLowerCase(), used = new Set<string>();
+        const letter = type.slice(type.lastIndexOf('.') + 1)[0].toLowerCase();
+        return this.unused([letter, 'x', 'y', 'z', ...Array.from({ length: 9 }, (_, i) => `x${i + 1}`)], ...within);
+    }
+
+    private unused(names: readonly string[], ...within: Expression[]): string {
+        const used = new Set<string>();
         const visit = ({ name, args, domains = [] }: Expression) => {
             if (name) used.add(name);
             for (const { names, values } of domains) {
@@ -229,7 +257,7 @@ class Statements {
             args.forEach(visit);
         };
         within.forEach(visit);
-        return [letter, 'x', 'y', 'z', ...Array.from({ length: 9 }, (_, i) => `x${i + 1}`)].find(v => !used.has(v) && !this.schema.locations.has(v)) ?? 'subject';
+        return names.find(v => !used.has(v) && !this.schema.locations.has(v)) ?? 'subject';
     }
 
     private isMemberOf(owner: string): (name: string) => boolean {
@@ -251,6 +279,8 @@ class Statements {
             const variable = this.variable(owner, body), isMember = this.isMemberOf(owner), writer = new Writer(isMember, variable);
             const about = (formulas: readonly string[]) => `some ${variable}: ${owner} | ${formulas.join(' and ')}`, given = (premise: Expression) => about([writer.write(premise)]);
             const paths = this.present(pathsIn(body, isMember), writer);
+            const unlike = this.unlike(body, writer);
+            if (unlike.length) wanted.push({ formula: about([...paths, ...unlike]), isNeeded: false });
             if (loose) wanted.push({ formula: given(loose), isNeeded: false });
             else if (paths.length) wanted.push({ formula: about(paths), isNeeded: false });
             if (strict) wanted.push({ formula: given(strict), isNeeded: true });
@@ -262,6 +292,11 @@ class Statements {
             else if (type) wanted.push({ formula: `some ${type}.instances`, isNeeded: false });
         }
         return this.tidy(wanted);
+    }
+
+    /** That each sum, least and greatest value is about different amounts. */
+    private unlike(body: Expression, writer: Writer): string[] {
+        return differing(body, name => this.unused([1, 2, 3, 4].map(i => `${name}${i + 1}`), body)).map(formula => `(${writer.write(formula)})`);
     }
 
     /** That each of some paths leads to something. */
@@ -286,10 +321,11 @@ class Statements {
     /** An attribute or an end whose value a definition gives, together with whatever that is computed from. */
     private ofMember({ owner, name, kind, target }: Slot, body?: Expression): Wanted[] {
         const variable = this.variable(owner, ...body ? [body] : []), isMember = this.isMemberOf(owner), has = `some ${variable}.${name}`, others = `some x: ${owner}, y: ${target} | not (y in x.${name})`;
-        const read = body ? this.present(pathsIn(body, isMember), new Writer(isMember, variable)) : [];
+        const writer = new Writer(isMember, variable), read = body ? this.present(pathsIn(body, isMember), writer) : [], unlike = body ? this.unlike(body, writer) : [];
         const formula = (...parts: string[]) => `some ${variable}: ${owner} | ${[...new Set(parts)].join(' and ')}`;
         return [
             ...kind === 'entity' ? [{ formula: `(${formula(has)}) and (${others})`, isNeeded: false }] : [],
+            ...unlike.length ? [{ formula: formula(has, ...read, ...unlike), isNeeded: false }] : [],
             ...read.length ? [{ formula: formula(has, ...read), isNeeded: false }] : [],
             { formula: formula(has), isNeeded: true }
         ];

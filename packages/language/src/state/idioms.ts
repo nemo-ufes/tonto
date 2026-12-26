@@ -51,7 +51,8 @@ const between = named(['overlaps', 'overlaps overlap intersects intersect'], ['i
     ['subsets', 'subsetOf isSubsetOf includedIn'], ['+', 'union'], ['&', 'intersection'], ['-', 'minus']);
 /** What a method does with a variable, as in `items->forAll(i | …)`. */
 const iterating = named(['all', 'forAll all every'], ['some', 'exists any some'], ['one', 'one'], ['no', 'none'], ['select', 'select filter'], ['reject', 'reject'], ['step', 'collect map']);
-const calculating = ['sum', 'avg', 'average', 'min', 'max'];
+/** What calculates one value from several. */
+const calculating = named(['sum', 'sum'], ['min', 'min minimum'], ['max', 'max maximum'], ['average', 'avg average mean']);
 const lengths = ['size', 'length', 'len'];
 const absent = ['null', 'nil', 'none', 'undefined'];
 
@@ -71,13 +72,23 @@ function brief(text: string): string {
 }
 const instead = (written: string, meant: string) => `Write "${brief(meant)}" for "${brief(written)}".`;
 
-export const noTotal = (name: string) => `There is no "${name}" over several values. "#" counts them, and a calculation takes single numbers.`;
+/** How to write a total, where nothing says what it is taken of. */
+export const howToTotal = (name: string) => `Write what each value is taken from before the bar, as in ${lookup(calculating, name) === 'average' ? '"(sum i: items | i.price) / #items"' : `"${lookup(calculating, name)} i: items | i.price"`}.`;
 
-/** What to write for a function or a method of another language, if a name is one. The argument is a path, where it is known. */
-export function meaningOf(name: string, args: number, argument?: string): string | undefined {
+/** `sum x: items | x.price` for the values of `items.price`, of which equal ones count each. An attribute of a single thing, such as `self.grades`, is a set of its own. */
+function totalOf(kind: string, path: string, x: string, isSingle: (name: string) => boolean): string {
+    const [, owner = '', member = ''] = /^(.*)\.(\w+)$/s.exec(path) ?? [], isOfEach = owner && !isSingle(owner);
+    const [things, value] = isOfEach ? [owner, `${x}.${member}`] : [path, x];
+    return kind === 'average' ? `(sum ${x}: ${things} | ${value}) / #${things}` : `${kind} ${x}: ${things} | ${value}`;
+}
+
+/** What to write for a function or a method of another language, if a name is one. The argument is a path, where it is known. What is no member can only be a variable or an individual there. */
+export function meaningOf(name: string, args: number, argument?: string, isMember: (name: string) => boolean = () => true): string | undefined {
     const last = name.slice(name.lastIndexOf('.') + 1), isMethod = name !== last, path = isMethod ? name.slice(0, -last.length - 1) : argument ?? 'items', x = argument ?? 'x';
     const question = lookup(questions, last), related = lookup(relating, last);
-    if (calculating.includes(last) && args < 2) return noTotal(last);
+    const total = lookup(calculating, last), of = isMethod ? path : argument;
+    if (total && args <= (isMethod ? 0 : 1)) return of ? instead(`${name}(${isMethod ? '' : of})`, totalOf(total, of, 'x', name => name === 'self' || /^\w+$/.test(name) && !isMember(name))) : howToTotal(last);
+    if (['min', 'max'].includes(total!) && !isMethod && args > 1) return `Write "${total} x: {…, …} | x" for the ${total === 'min' ? 'least' : 'greatest'} of several values.`;
     const meant = question && args === (isMethod ? 0 : 1) ? { count: `#${path}`, no: `no ${path}`, some: `some ${path}`, same: path, instances: `${path}.instances` }[question]
         : isMethod && related && args === 1 ? { in: `${x} in ${path}`, 'not in': `${x} not in ${path}`, subsets: `${x} subsets ${path}`, apart: `${path} disjoint ${x}`, '+': `${path} + ${x}`,
             '&': `${path} & ${x}`, '-': `${path} - ${x}`, type: `${argument ?? 'Type'}(${path})`, filter: `${path}[${argument ?? 'Type'}]`, step: `${path}.${x}` }[related] : undefined;
@@ -92,7 +103,7 @@ export const misread = (text: string): { offset: number; name: string } | undefi
     const found = text.includes('->') ? arrowed.exec(masked(text)) : undefined;
     return found ? { offset: found.index, name: /^\w+/.exec(text.slice(found.index + found[0].length))![0] } : undefined;
 };
-export const isTotal = (name: string) => calculating.includes(name);
+export const isTotal = (name: string) => lookup(calculating, name) !== undefined;
 
 export const isAbsent = (name: string) => absent.includes(name.toLowerCase());
 
@@ -208,7 +219,7 @@ type Rule = (r: Reader, format: Format | 'query', known: Known, isRead: boolean)
 /** The text with its strings and comments blank, since those can hold any sign. */
 export const masked = (text: string) => text.replace(/"[^"\r\n]*"|'[^'\r\n]*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, t => ' '.repeat(t.length));
 
-const methods = [...Object.keys(questions), ...Object.keys(relating), ...Object.keys(iterating), ...calculating];
+const methods = [...Object.keys(questions), ...Object.keys(relating), ...Object.keys(iterating), ...Object.keys(calculating)];
 /** `->` before one of the operations of OCL, which OCL calls on collections and other languages with a dot. */
 export const arrowed = new RegExp(`\\s*->\\s*(?=(?:${methods.join('|')})\\s*\\()`);
 const lambda = /([.(]\s*[\p{L}_]\w*\s*\(\s*[\p{L}_]\w*\s*)(=>|->)\s*/u;
@@ -375,6 +386,36 @@ const functions: Rule = (r, _, known, isRead) => {
         if (close === i + 2 || r.has(i + 2, close, [',', '|', ':'])) continue;
         const operand = r.path(close) === i + 2 ? arg : `(${arg})`;
         return { ...r.written(i, close + 1, { count: `#${operand}`, no: `no ${operand}`, some: `some ${operand}`, same: operand, instances: `${operand}.instances` }[question]), isLength: lengths.includes(r.word(i)) };
+    }
+    return undefined;
+};
+
+/** `items.price.sum()`, `sum(items.price)`, `items.sum(i | i.price)`, `sum(i.price for i in items)` and `max(a, b)`. */
+const totals: Rule = (r, _, known) => {
+    for (let i = 0; i < r.tokens.length; i++) {
+        const name = r.word(i), kind = lookup(calculating, name), isMethod = r.word(i - 1) === '.';
+        if (!kind || known(name)) continue;
+        const end = r.afterName(i + 1), isBare = !isMethod && isName(r.word(i + 1)) && !r.heads(i + 1) && ![':', ',', '|', 'in', '('].includes(r.word(end)) && r.tokens[i].line === r.tokens[i + 1].line;
+        // `sum items.price`, where an attribute called "sum" would have an operator after it.
+        if (isBare) return r.written(i, end, totalOf(kind, r.slice(i + 1, end), 'x', name => name === 'self' || isBoundIn(r, 0, r.tokens.length, name)), true);
+        if (r.word(i + 1) !== '(') continue;
+        const open = i + 1, close = r.closing(open), from = isMethod ? r.path(i - 1) : i, bar = r.find(open + 1, close, ['|']), loop = r.find(open + 1, close, ['for']), comma = r.find(open + 1, close, [',']);
+        const x = ['x', 'y', 'z'].find(x => !r.tokens.some(t => t.text === x)) ?? 'x', receiver = isMethod ? r.slice(from, i - 1) : '', isSingle = (name: string) => name === 'self' || isBoundIn(r, 0, r.tokens.length, name);
+        const over = (domain: string, body: string, things: string) => kind === 'average' ? `(sum ${domain} | ${body}) / #${things}` : `${kind} ${domain} | ${body}`;
+        /** What each value is taken from is named already, or else a path leads to the values. */
+        const bound = (): string | undefined => {
+            const isBinding = isName(r.word(open + 1)) && [':', 'in'].includes(r.word(open + 2));
+            if (bar < close && isBinding) return over(r.slice(open + 1, bar), r.slice(bar + 1, close), r.slice(open + 3, bar));
+            if (bar < close && isMethod && bar === open + 2) return over(`${r.word(open + 1)}: ${receiver}`, r.slice(bar + 1, close), receiver);
+            return loop < close && !isMethod && isName(r.word(loop + 1)) && r.word(loop + 2) === 'in' ? over(`${r.word(loop + 1)}: ${r.slice(loop + 3, close)}`, r.slice(open + 1, loop), r.slice(loop + 3, close)) : undefined;
+        };
+        const given = bound(), path = isMethod ? open + 1 === close ? receiver : undefined : open + 1 < close && comma === close && bar === close ? r.slice(open + 1, close) : undefined;
+        const listed = !given && !isMethod && comma < close && bar === close && ['min', 'max'].includes(kind) ? `${kind} ${x}: {${r.slice(open + 1, close)}} | ${x}` : undefined;
+        const text = given ?? (path && isName(r.word(isMethod ? from : open + 1)) && r.path(isMethod ? i - 1 : close) === (isMethod ? from : open + 1) ? totalOf(kind, path, x, isSingle) : listed);
+        if (!text) continue;
+        // It would take in what comes after it.
+        const isAlone = [undefined, ')', '}', ',', '|', ...connectives.filter(word => word !== 'else')].includes(r.tokens[close + 1]?.text) || r.heads(close + 1), isPart = ['+', '-', '*', '/', '#'].includes(r.word(from - 1));
+        return r.written(from, close + 1, isAlone && !isPart ? text : `(${text})`, !given && !listed);
     }
     return undefined;
 };
@@ -604,7 +645,7 @@ const expectations: Rule = (r, format) => {
     return ['assert', 'check'].includes(r.word(0)) && r.tokens.length > 2 && r.word(1) !== '.' ? r.step(0, from, 'expect:', 'Write "expect: …" for a formula that holds in this state.') : undefined;
 };
 
-const expressions = [calls, functions, infixes, tests, exclusive, conditional, domains];
+const expressions = [calls, functions, totals, infixes, tests, exclusive, conditional, domains];
 const rules: Readonly<Record<Format | 'query', readonly Rule[]>> = {
     axioms: [symbols, words, heads, definitions, introductions, facts, ...expressions],
     state: [symbols, expectations, introductions, facts, words, ...expressions],

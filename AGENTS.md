@@ -92,8 +92,8 @@ is for, what is easy to get wrong about it, and where it comes from. The
 rules say what not to write; these say what to write. Reach for one before
 inventing a shape.
 
-Fourteen more are for axioms: a role defined by its relator, a value that others
-give, uniqueness within a whole, parts that relate only within their whole, periods
+Fifteen more are for axioms: a role defined by its relator, a value that others
+give, a total over several things, uniqueness within a whole, parts that relate only within their whole, periods
 that do not overlap. Each has its ontology, a state that satisfies the axioms and one
 that breaks them. `tonto_patterns` gives their texts when one is named.
 
@@ -213,6 +213,8 @@ Each statement of an `.axioms` file begins with the word that says what it is:
 
 A variable takes its values after a colon, from a type (`all p: Purchase | ...`)
 or from any other expression (`all i: purchase.items | ...`). `in` tests for a member.
+`sum i: items | i.price` adds a number for each item, and `min` and `max` have the same form. A path such as
+`items.price` is a set, in which equal prices are one.
 `individual Ana: Person` and `(: Species)` say the same as `individual Ana instanceOf Person`
 and `(instanceOf Species)`.
 

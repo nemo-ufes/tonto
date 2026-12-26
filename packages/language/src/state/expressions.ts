@@ -2,9 +2,9 @@ import { checkCombinations } from './combinations.js';
 import type { Notify, Severity } from './notices.js';
 import { defaulted, united, type Bounds } from './intervals.js';
 import { calculate, compareNumbers } from './numbers.js';
-import { comparedByInstances, applied, askedFor, eachOf, inclusion, instancesCompared, instantiated, named, presence, setsCompared, together, typedDomain, unwrapped, withoutTest } from './repairs.js';
+import { addedForEach, applied, askedFor, comparedByInstances, eachOf, eachOwner, inclusion, instancesCompared, instantiated, named, presence, setsCompared, together, typedDomain, unwrapped, withoutTest } from './repairs.js';
 import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
-import { fail, type Auxiliary, type Domain, type Expression, type Location, type Name, type Parameter, type Remedy } from './syntax.js';
+import { aggregates, fail, type Auxiliary, type Domain, type Expression, type Location, type Name, type Parameter, type Remedy } from './syntax.js';
 import type { Slot } from './schema.js';
 
 /** The values of a datatype with attributes, or without a built-in datatype above it, are `data`. Their types say which one. */
@@ -33,6 +33,8 @@ export interface Lack {
     remedy?: Remedy;
     /** What to write instead, where a test with "some" would vouch for nothing. */
     advice?: string;
+    /** The path to test instead, where the value is taken from what this leads to. */
+    from?: string;
 }
 
 export interface Values {
@@ -194,7 +196,7 @@ function requirePresent(at: Location, operand: string, value: Values, report: Re
     if (value.lack && !(report.settled && value.items.size)) {
         report(at, 'operand-may-be-absent', `${operand} may be absent, because ${value.lack.reason}. ` +
             (value.lack.advice ?? 'Test it with "some … and" or "some … implies", or give a default with "(… else …)".'), value.lack,
-            together(index === undefined || value.lack.advice ? undefined : presence(at, index), value.lack.contingent ? undefined : value.lack.remedy));
+            together(index === undefined || value.lack.advice && !value.lack.from ? undefined : presence(at, index, value.lack.from), value.lack.contingent ? undefined : value.lack.remedy));
     }
 }
 
@@ -432,15 +434,15 @@ function classify(value: Values, facts: Facts, scope: Scope, at?: Location): Val
     return refined;
 }
 
-interface Assignment { scope: Scope; facts: Facts; element: Values; exists: boolean }
+interface Assignment { scope: Scope; facts: Facts; element: Values; exists: boolean; /** Why there may be no combination. */ lack?: Lack }
 
 /**
  * Every combination of values for the variables. An empty domain still gives
  * one with `exists` false, since names and types must be checked there too.
  */
-export function* assignments(domains: Domain[], scope: Scope, facts: Facts, report: Report, exists = true, element = values('empty', [])): Generator<Assignment> {
+export function* assignments(domains: Domain[], scope: Scope, facts: Facts, report: Report, exists = true, element = values('empty', []), lack?: Lack): Generator<Assignment> {
     const [domain, ...rest] = domains;
-    if (!domain) return yield { scope, facts, element, exists };
+    if (!domain) return yield { scope, facts, element, exists, lack };
     const { at, names, type, typeAt = at } = domain;
     // The variables of a domain are not visible in it, so read it once.
     // Whatever is being typed there can still become a path.
@@ -456,10 +458,10 @@ export function* assignments(domains: Domain[], scope: Scope, facts: Facts, repo
     // A variable that ranges over `a & b` has one of its values, so that is not empty for it.
     const selected = domain.values && combined(domain.values, scope);
     const within = new Set([...facts, ...prefixes(range.path), ...selected ? [selected] : []]);
-    const items = [...range.items];
+    const items = [...range.items], missing = lack ?? absence(range, type, facts);
     const bind = function* (index: number, scope: Scope, facts: Facts, exists: boolean, element: Values): Generator<Assignment> {
         const name = names[index];
-        if (!name) return yield* assignments(rest, scope, facts, report, exists, element);
+        if (!name) return yield* assignments(rest, scope, facts, report, exists, element, missing);
         for (const item of items.length ? items : [undefined]) {
             scope.checkpoint?.();
             // Two variables of one name never share a fact, not even where a
@@ -472,6 +474,12 @@ export function* assignments(domains: Domain[], scope: Scope, facts: Facts, repo
         }
     };
     yield* bind(0, scope, within, exists, element);
+}
+
+/** Why there may be nothing for a variable to stand for, with the path that a test for it needs. */
+function absence({ lack, path }: Values, type: string | undefined, facts: Facts): Lack | undefined {
+    const own = type ? `${type}.instances` : path;
+    return !lack || own && facts.has(own) ? undefined : { ...lack, from: spoken(own) };
 }
 
 /** These comparisons cannot reveal a missing value or another finding in a later binding. */
@@ -517,6 +525,61 @@ function comprehend({ at, domains, args: [body] }: Expression, scope: Scope, fac
         if (exists && holds) for (const item of element.items) result.items.add(item);
     }
     return result!;
+}
+
+/**
+ * `sum i: items | i.price` takes one number for each combination of values, so two items of the same price both count
+ * (relational-extension.md, 5.8). Of nothing the sum is zero, and there is no least and no greatest.
+ */
+function aggregate(expr: Expression, scope: Scope, facts: Facts, report: Report): Values {
+    const { at, domains, args: [body] } = expr, name = expr.name!, isSum = name === 'sum', known = `the ${name === 'min' ? 'least' : 'greatest'}`;
+    let isFirst = true, kind: Kind = 'number', answer: string | undefined = isSum ? '0' : undefined, absent: Lack | undefined, member: Slot | undefined;
+    for (const { exists, lack, ...context } of assignments(domains!, scope, facts, report)) {
+        // A domain can mention the variables before it, so all of them are read in here.
+        if (isFirst && isSum && report.notify) for (const [i, domain] of domains!.entries()) checkMerged(expr, i, domain, context.scope, context.facts, report.notify);
+        isFirst = false;
+        const value = evaluate(body, context.scope, context.facts, report), last = domains!.at(-1)!.names.at(-1)!.text;
+        if (typeof value === 'boolean' && isSum) mismatch(body.at, `"sum" adds numbers, and this is true or false. Write "#{ ${last}: … | … }" for how many satisfy a condition.`);
+        if (typeof value === 'boolean' || value.kind !== 'number' && value.kind !== 'empty' && (isSum || !isTemporal(value.kind))) {
+            mismatch(body.at, isSum ? `"sum" adds numbers. Write one after "|", as in "sum ${last}: … | ${last}.price".`
+                : `"${name}" gives ${known} of some numbers, dates, times or datetimes. Write one of them after "|", as in "${name} ${last}: … | ${last}.price".`);
+        }
+        const each = `"${name}" takes one value for each combination of its variables`, remedy = addedForEach(at, isSum && value.single);
+        if (!value.single) fail(body.at, 'operand-may-be-multivalued', `${each}, and this can be several. Let another variable range over them, as in "${name} ${last}: …, x: ${spoken(value.path) ?? '…'} | x".`, { remedy });
+        if (value.lack && !(report.settled && (!exists || value.items.size))) {
+            report(body.at, 'operand-may-be-absent', `${each}, and this one may be absent, because ${value.lack.reason}. ` +
+                `Give a default, as in "(${spoken(value.path) ?? '…'} else 0)", or leave out what has none, as in "${name} ${last}: …, x: ${spoken(value.path) ?? '…'} | x".`, value.lack, remedy);
+        }
+        if (value.kind !== 'empty') kind = value.kind;
+        // A query may take the least of values of which none is there. No test in front of it can read the variables.
+        absent = lack ?? (value.lack && { ...value.lack, from: undefined });
+        member = value.member;
+        const [item] = value.items;
+        if (!exists || item === undefined) continue;
+        if (isSum) answer = calculate('+', answer!, item);
+        else if (answer === undefined) answer = item;
+        else {
+            if (kind !== 'number' && incomparable(answer, item)) mismatch(body.at, `Only one of ${answer} and ${item} gives its offset from UTC, so neither is known to come first.`);
+            const order = (kind === 'number' ? compareNumbers : compareTemporal)(item, answer);
+            if (name === 'min' ? order < 0 : order > 0) answer = item;
+        }
+    }
+    const reason = absent && `there may be nothing to take ${known} of: ${absent.reason}`, tested = absent?.from ? `Write "some ${absent.from} and …" or "some ${absent.from} implies …" before it` : 'Test first that there is something';
+    return { ...values(kind, answer === undefined ? [] : [answer], [], true), member: isSum ? undefined : member, lack: isSum || !absent ? undefined
+        : { ...absent, reason: reason!, advice: `${tested}, or give a default, as in "((${name} … | …) else …)".` } };
+}
+
+/** A path from several things leads to a set, in which equal values are one. Adding them up needs a variable for the things too. */
+function checkMerged({ at }: Expression, index: number, { values: domain, names: [variable] }: Domain, scope: Scope, facts: Facts, notify: Notify): void {
+    if (domain?.op !== '.' && domain?.op !== 'atom') return;
+    // A member written alone is that of one instance.
+    const [found, owners] = [domain, ...domain.args].map(e => evaluate(e, scope, facts, silent)) as Values[];
+    const { member } = found, [all, several] = [found, owners].map(v => spoken(v?.path) ?? '…');
+    if (found.kind === 'entity' || !member || member.unique && !member.ordered) return;
+    if (member.ordered) return notify('warning', variable, 'sum-of-equal-values', `${all} can list a value more than once, and it is a set here, in which equal values are one. So each value is added once.`);
+    if (!owners || owners.single) return;
+    notify('warning', variable, 'sum-of-equal-values', `${all} is a set, in which equal values are one, so what two of ${several} have in common is added once. ` +
+        `Let a variable range over ${several}, as in "sum x: ${several}, ${variable.text}: x.${domain.name} | …".`, eachOwner(at, index, member.bounds.lower > 0 && member.bounds.upper === 1));
 }
 
 const silent: Report = () => {};
@@ -722,6 +785,7 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
     // Whoever reads the members has nothing to learn from the formula that stands for them.
     if (op === 'unique' || op === 'acyclic') return evaluate(expr.args[0], scope, present, Object.assign(only('warning', report), { unobserved: true }));
     if (op === 'comprehension') return comprehend(expr, scope, present, report);
+    if (op === 'aggregate') return aggregate(expr, scope, present, report);
     if (op === 'filter') return known(select(expr, scope, present, report));
     if (op === 'datum') return construct(expr, scope, present, report);
     if (op === 'let' || op === 'let iff') {

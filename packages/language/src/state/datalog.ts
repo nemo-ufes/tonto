@@ -39,6 +39,7 @@ function step(f: Formula): Formula {
 }
 
 const COUNT = 'count : { ';
+const SUM = 'sum ';
 
 const isAtom = (f: Formula) => ['instance', 'nature', 'classified', 'specializes', 'link', 'reach'].includes(f.op);
 
@@ -204,7 +205,7 @@ class Datalog {
             case 'entity': return [this.quoted(term.name)];
             case 'value': return [this.constant(term.kind, term.text)];
             case 'arithmetic': return ['(', ...this.pieces(term.args[0]), ` ${term.operator} `, ...this.pieces(term.args[1]), ')'];
-            case 'count': throw new Error('A count needs a literal of its own.');
+            case 'count': case 'sum': throw new Error('A count and a sum need a literal of their own.');
         }
     }
 
@@ -235,11 +236,20 @@ class Datalog {
         return relation;
     }
 
-    /** A term as an operand, with the literals that its counts need. */
+    /** A variable for what is added up. It has no meaning outside the braces of its sum, so one is enough. */
+    private readonly summand: Variable = { id: Number.MIN_SAFE_INTEGER, name: 'a', kind: 'number' };
+
+    /** A term as an operand, with the literals that its counts and sums need. */
     private operand(term: Term, literals: readonly Literal[], isWhole = false): { pieces: (string | Variable)[]; added: Literal[] } {
         if (term.op === 'arithmetic') {
             const [a, b] = term.args.map(t => this.operand(t, literals));
             return { pieces: ['(', ...a.pieces, ` ${term.operator} `, ...b.pieces, ')'], added: [...a.added, ...b.added] };
+        }
+        if (term.op === 'sum') {
+            // Two equal amounts are different rows, since each comes with what it is the amount of.
+            const { variables, amount, body } = term, own = [...variables, amount], outside = [...free(body)].filter(v => !own.includes(v)), relation = this.auxiliary(body, outside, own, literals, 'added');
+            const n: Variable = { id: -++this.counts, name: 'total', kind: 'number' };
+            return { pieces: [n], added: [{ pieces: [n, ' = ', SUM, this.summand, ' : { ', relation, '(', ...listed([...outside, ...own]).map(v => v === amount ? this.summand : variables.includes(v as Variable) ? '_' : v), ') }'], binds: [n], needs: outside }] };
         }
         if (term.op !== 'count') return { pieces: isWhole ? [(term as { text: string }).text] : this.pieces(term), added: [] };
         const { variable, body } = term, outside = [...free(body)].filter(v => v !== variable);
@@ -334,7 +344,7 @@ class Datalog {
         const symbols = new Symbols(reserved), counts = new Map<string, Variable>(), same = new Map<string | Variable, Variable>();
         // Soufflé 2.5 ends with a memory fault if a rule counts the same twice, so the second count goes by the variable of the first.
         for (const { pieces: [n, , ...counted] } of body) {
-            if (typeof n === 'string' || counted[0] !== COUNT) continue;
+            if (typeof n === 'string' || counted[0] !== COUNT && counted[0] !== SUM) continue;
             const key = this.texts({ pieces: counted }), first = counts.get(key);
             if (first) same.set(n, first);
             else counts.set(key, n);
@@ -438,8 +448,8 @@ class Datalog {
         }
         for (const [i, { slot, subject, values, exact }] of given.links.entries()) {
             const isDefined = this.rules.has(this.keyOf(slot.forward)), found = slot.read(subject);
-            // Which ordinary links there are is known here, so an exact set of them is checked only where it is wrong.
-            if (!exact || this.missing.has(this.keyOf(slot.forward)) || !isDefined && [...found].every(v => values.includes(v))) continue;
+            // Which ordinary links there are is known in a state, so an exact set of them is checked only where it is wrong.
+            if (!exact || this.missing.has(this.keyOf(slot.forward)) || this.theory.isState && !isDefined && [...found].every(v => values.includes(v))) continue;
             const kind = slot.kind, x = this.constant(slot.relation ? slot.inverse!.kind : 'entity', subject), relation = this.relation(slot.forward);
             const listed = this.helper(`listed ${i}`, `listed_${i + 1}`, `y: ${this.sort(kind)}`, name => values.map(v => `${name}(${this.constant(kind, v)}).`));
             result.push(violation('exact-set-mismatch', `${subject}.${slot.name ?? relation}`, this.witness(['y', kind]).join(''), `${relation}(${slot === slot.forward ? `${x}, y` : `y, ${x}`}), !${listed}(y)`));
@@ -526,7 +536,7 @@ class Datalog {
             ...section('Answers.', answers),
             '.output violation', ...this.theory.conjectures.length ? ['.output refuted'] : [], ...outputs, ''].join('\n');
         return { text, omitted, ...this.numeral === 'float' && {
-            approximated: { what: 'numbers' as const, where: 'Soufflé calculates decimals in binary floating point, so a program can find a difference where 0.1 + 0.2 is compared with 0.3, or miss one between long decimals. "tonto evaluate" calculates them exactly.' } } };
+            approximated: [{ what: 'numbers' as const, where: 'Soufflé calculates decimals in binary floating point, so a program can find a difference where 0.1 + 0.2 is compared with 0.3, or miss one between long decimals. "tonto evaluate" calculates them exactly.' }] } };
     }
 }
 

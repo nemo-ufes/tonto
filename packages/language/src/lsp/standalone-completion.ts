@@ -468,7 +468,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
 
 const everyWord = {
     axioms: ['axioms', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
-        'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets'],
+        'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets', 'sum', 'min', 'max'],
     state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES]
 };
 

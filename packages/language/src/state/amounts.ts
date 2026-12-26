@@ -17,6 +17,7 @@ export function amountsFor(theory: Theory): string[][] {
     const formulas: Formula[] = [...rules, ...typing, ...checks, ...conjectures].flatMap(({ domain, condition }) => [domain, condition]);
     for (const f of formulas) for (const part of walk(f)) {
         if (part.op === 'arithmetic') operators.add(part.operator);
+        if (part.op === 'sum') operators.add('+');
         if (part.op === 'value' && part.kind === 'number') found.add(calculate('+', part.text, '0')!);
     }
     for (const slot of schema.slots) if (slot.kind === 'number') for (const values of slot.data.values()) for (const value of values) found.add(calculate('+', value, '0')!);

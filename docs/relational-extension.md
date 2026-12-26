@@ -1848,6 +1848,7 @@ axiom has to be able to refer to it.
 | `axioms`, `state` | Begin a header, before a name (§2.5.2) | Preserve the name elsewhere, including a relation defined by `definition: axioms(x, y) iff …` |
 | `unique`, `acyclic` | Begin the formula of an invariant or a claim, before a name (§2.10.1) | Preserve the name elsewhere, including an attribute defined by `definition: acyclic = …`. In an ontology, `unique` is a modifier like `const`, and only an end can have that name |
 | `subsets`, `disjoint` | Compare two sets in an expression (§5.1) | After `.` |
+| `sum`, `min`, `max` | Before a variable and its domain (§5.8) | Preserve the name elsewhere |
 | `iff` | Introduces a type or relation predicate, or joins two formulas (§5.5) | After `.` |
 | `self` | Begins an expression as a value | A relation in a head (§2.5.2), or a member after `.`. Reserve it for the receiver at a path head (§3.4) |
 | `some`, `no`, `one`, `all`, `in`, `and`, `or`, `not`, `implies`, `else`, `true`, `false` (§5) | Only inside expressions | After `.` |
@@ -2350,6 +2351,9 @@ Its body takes everything to its right. `A and some x: T | B or C` means
 operand follows it, as in `(some x: T | B) or C`. The formatter keeps
 parentheses that an author writes around a quantifier.
 
+`sum`, `min` and `max` with bindings (§5.8) can stand wherever `#` can. Their body extends up
+to the next operator of level 7 or below, so `sum i: items | i.price <= limit` compares the sum.
+
 Postfix closure binds tighter than infix union, so `parent+ + relatedUnits` means `(parent+) + relatedUnits`.
 
 ### 5.3 Postfix and infix `+` and `*`
@@ -2637,7 +2641,8 @@ compOp        ::= "=" | "!=" | "<" | "<=" | ">" | ">=" | "not"? "in"
 sum           ::= intersection (("+" | "-") intersection)*
 intersection  ::= product ("&" product)*
 product       ::= prefix (("*" | "/") prefix)*
-prefix        ::= ("#" | "-") prefix | path
+prefix        ::= ("#" | "-") prefix | aggregate | path
+aggregate     ::= ("sum" | "min" | "max") domain ("," domain)* "|" sum
 path          ::= (primary | head closure?) ("." member closure? | filter)*
 filter        ::= "[" predicateName "]"
 closure       ::= "+" | "*"
@@ -2790,6 +2795,45 @@ syntax error. A bare name in a formula belongs to `self`, and here a
 reader would expect it to belong to the loan. Write
 `{ l: loans | no l.dueOn }`, or name the condition with `let`. See
 [REL-33](design-decisions/relational-language.md#rel-33-filters-in-brackets).
+
+### 5.8 Sums, least and greatest values
+
+`sum`, `min` and `max` calculate one value from several. They bind variables as a
+quantifier does (§6), and take the value after the bar for each combination.
+
+```tonto
+context Order {
+    definition: total = sum i: items | i.units * i.product.price
+    definition: weight = sum i: items, p: i.product.parts | p.weight
+    invariant withinBudget: (sum i: items | i.price) <= (budget else 1000)
+    invariant similar: (max i: items | i.price) - (min i: items | i.price) <= 50
+}
+```
+
+- **Every combination counts.** Two items with the price 4 add 8. The set
+  `items.price` has the 4 once, which is why the variable ranges over the items.
+- **Nothing to add.** A sum of nothing is 0. There is no least and no greatest value of
+  nothing, so `min` and `max` may be absent if every domain may be empty. Test first, as in
+  `some items and (max i: items | i.price) < 50`, or give a default, as in
+  `((max i: items | i.price) else 0)`.
+- **What is taken.** `sum` adds numbers. `min` and `max` also compare dates, times and
+  datetimes. The body is a single value that is always present. If it may be absent or be
+  several values, another variable takes those there are, as in
+  `sum i: items, d: i.discount | d`. For an absent number, `(i.discount else 0)` gives the same sum.
+- **Where it ends.** The body goes on up to a comparison, a connective or a closing
+  parenthesis. `sum i: items | i.price + 1` adds 1 for each item, and
+  `(sum i: items | i.price) + 1` adds it once.
+- **A mean** is the sum divided by the number, as in `(sum i: items | i.price) / #items`, where there is an item.
+
+The three words are names wherever no variable follows, so an ontology can have
+an attribute `max`.
+
+A variable over a set of values takes equal ones once. That is right for
+`sum g: grades | g` with a set of grades, and rarely for `sum p: items.price | p`. Warn with
+`sum-of-equal-values` if the path to the values begins at several things, and offer
+`sum x: items | x.price`. Give the same warning for an `ordered` attribute, which can list a value twice
+but is a set in an expression (§2.4). See
+[REL-63](design-decisions/relational-language.md#rel-63-a-sum-takes-one-number-for-each-thing).
 
 ## 6. Typed comprehension and quantification
 
@@ -3980,6 +4024,8 @@ yield between one and two distinct employers.
 | Singleton, including a scalar literal or `self` | 1 | 1 |
 | Set literal | Greatest minimum of its entries, or 0 for `{}` | Sum of the maxima of its entries |
 | `#E` | 1 | 1 |
+| `sum x: E \| F` | 1 | 1 |
+| `min x: E \| F`, `max x: E \| F` | The smaller of 1 and the minimum of `E` | 1 |
 | Arithmetic | 0 if a value may be absent or division by zero is possible, otherwise 1 | 1 |
 | Single end or attribute from one receiver | Declared minimum | Declared maximum |
 | Path `a.b` | As above | Product of maxima |
@@ -4075,6 +4121,7 @@ raise the declared one, for example through a covering redefinition (§8.4.2).
 | A Boolean value used as a formula | It is present |
 | `x in F`, `x not in F` | `x` is present |
 | `C(x)`, `R(x, y)` | Every argument is present |
+| `sum x: E \| F`, and the same with `min` or `max` | `F` is present for every `x` |
 | `E = F` and `E != F`, where both have a maximum of one and neither is `{}` | Every operand is present |
 
 Sets need nothing. `staff subsets hospital.employees`, `#loans`, `some
@@ -4290,6 +4337,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `operand-may-be-absent` | error, or warning in a query | An operation on single values has an operand that may be absent, or a division whose divisor may be zero (§8.4.3) | Identify the optional step and what the result would be without a value. Offer the tests `some E and …` and `some E implies …`, whose results differ without a value. In a sum, offer `else 0`. For `in`, offer `subsets`. If the attribute is declared in the same ontology, also offer `[1]`. Mark all of them `batchSafe: false`. For a divisor, say to test it with `units != 0 implies …` or to give a default, and offer no test with `some`. |
 | `inclusion-holds-when-empty` | warning | `E subsets F` or `E disjoint F` inside a type or relation `iff` definition where `E`, or either side of `disjoint`, may be empty (`min = 0`) and no guard establishes it, unless the definition needs the comparison to be false (§8.4.3) | Name the side. Say an empty set satisfies the comparison and adds candidates to the definition. Offer `some E and …` and `no E or …`, `batchSafe: false`. |
 | `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else` and, within the same ontology, a mandatory step. Offer an optional attribute only where the equation takes the value over unchanged, since arithmetic needs its operands in any case. Mark all of them `batchSafe: false`. |
+| `sum-of-equal-values` | warning | A variable of `sum` ranges over the values that several things have, or over an `ordered` attribute (§5.8) | Say that equal values are added once. Offer a variable for the things, `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x: E` ranges over the values of an expression. |
 | `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, the invariant is redundant and `invariant-redundant` says so. |
@@ -4394,7 +4442,8 @@ once true, it stays true. Immutable expressions qualify. Positive paths,
 union and intersection preserve growth. Applying `some` to a growing set
 preserves truth. Negation, `no`, `one`, `implies`, `iff`, `else`, set
 difference, universal quantification over a growing domain and comparisons
-of mutable values provide no such guarantee in general. For example,
+of mutable values provide no such guarantee in general. Nor do `sum`, `min` and `max`, whose
+value can change with each addition to the domain. For example,
 `one graduations` lapses at the second graduation. Treat reads through
 defined members transitively.
 
@@ -5344,6 +5393,13 @@ models separately from the proposed syntax.
 | `{1, "1"}`, `{Person(p)}`, `{(a = b)}` | `expression-type-mismatch` |
 | `{a = b}`, `{some x}`, `{x: E}`, `{x in E}` | Syntax error. A set lists values |
 | `{p.loans}` with a many-valued end | `operand-may-be-multivalued`. Use `p.loans` directly |
+| `sum i: items \| i.price` for two items with the price 4 | 8. Without items, 0 |
+| `sum p: items.price \| p` | `sum-of-equal-values`. Offer `sum x: items \| x.price` |
+| `sum i: items \| i.price <= 100` | Compares the sum |
+| `max i: items \| i.price` where `items` may be empty, as an operand | `operand-may-be-absent`. Accepted after `some items and`, or with `else` |
+| `sum i: items \| i.discount` with an optional discount | `operand-may-be-absent`. Offer `sum i: items, x: i.discount \| x` and `(i.discount else 0)` |
+| `sum i: items \| i.product` , `sum i: items \| i.gift` for a Boolean `gift` | `expression-type-mismatch` |
+| `definition: grand = sum` for an attribute `sum` | Accepted, also before another statement |
 | `#paragraphs` on an ordered attribute | Count distinct values. An equation defining the ordered attribute gives `ordered-attribute-definition` |
 | The three comparisons in §5.4 with matching temporal types | Accepted. `date "2025-02-29"` gives `invalid-temporal-literal` |
 | `date "2026-01-01" = datetime "2026-01-01T00:00:00Z"` or `birthDate + 18` | `expression-type-mismatch` |

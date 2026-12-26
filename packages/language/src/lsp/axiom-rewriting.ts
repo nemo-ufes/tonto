@@ -196,7 +196,7 @@ const isWord = (name: string) => ![...connectives, ...quantifiers, ...navigation
 /** Whether a variable or a local `let` has this name where a node stands. */
 function isBound(node: AstNode, name: string): boolean {
     for (let inner = node, outer = node.$container; outer; [inner, outer] = [outer, outer.$container]) {
-        const domains = ast.isQuantifiedFormula(outer) ? inner.$containerProperty === 'body' ? outer.domains : outer.domains.slice(0, inner.$containerIndex)
+        const domains = ast.isQuantifiedFormula(outer) || ast.isAggregate(outer) ? inner.$containerProperty === 'body' ? outer.domains : outer.domains.slice(0, inner.$containerIndex)
             : ast.isComprehension(outer) && inner.$containerProperty === 'condition' ? [outer.domain] : [];
         if (domains.some(d => d.variables.some(v => v.name === name))) return true;
         if (ast.isLocalAuxiliary(outer) && inner.$containerProperty === 'body' && outer.auxiliary.name === name) return true;

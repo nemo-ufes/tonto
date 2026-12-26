@@ -1,6 +1,7 @@
 import { DefaultTokenBuilder, type GrammarAST } from 'langium';
 import type { CustomPatternMatcherFunc, TokenType, TokenVocabulary } from 'chevrotain';
-import { identifier, isName } from '../state/syntax.js';
+import { TontoTerminals } from '../generated/ast.js';
+import { aggregates, identifier, isName } from '../state/syntax.js';
 import { isTemporal } from '../state/temporal.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
@@ -48,9 +49,28 @@ const text: CustomPatternMatcherFunc = (source, offset, tokens) => {
     return beginsFact ? null : [string] as unknown as RegExpExecArray;
 };
 
+const word = new RegExp(TontoTerminals.ID.source, 'y'), between = /(\s|\/\/[^\r\n]*|\/\*[^]*?\*\/)*/y;
+/** What begins a statement and has a colon after it, as the variables of a sum have. */
+const headings = ['definition', 'invariant', 'conjecture', 'independence', 'expect'];
+
+/**
+ * Tells `sum i: items | i.price` from a name, as in `definition: grand = sum`,
+ * after which the next statement can follow. Only a variable has a name before
+ * `:`, `in` or a comma.
+ */
+const aggregate: CustomPatternMatcherFunc = (source, offset, tokens) => {
+    const take = (pattern: RegExp, from: number) => { pattern.lastIndex = from; return pattern.exec(source)?.[0] ?? ''; };
+    const [found, before] = [take(word, offset), tokens.at(-1)?.image];
+    if (!aggregates.includes(found) || before === '.') return null;
+    const from = offset + found.length + take(between, offset + found.length).length, name = take(word, from), next = from + name.length;
+    const after = next + take(between, next).length;
+    return name && isName(name) && !headings.includes(name) && (/[:,]/.test(source[after]) || take(word, after) === 'in') ? [found] as unknown as RegExpExecArray : null;
+};
+
 const custom: Record<string, Pick<TokenType, 'PATTERN' | 'START_CHARS_HINT' | 'LINE_BREAKS'>> = {
     CLOSURE: { PATTERN: closure, START_CHARS_HINT: ['+', '*'], LINE_BREAKS: false },
-    TEXT: { PATTERN: text, START_CHARS_HINT: ['"', "'"], LINE_BREAKS: true }
+    TEXT: { PATTERN: text, START_CHARS_HINT: ['"', "'"], LINE_BREAKS: true },
+    AGGREGATE: { PATTERN: aggregate, START_CHARS_HINT: aggregates.map(name => name[0]), LINE_BREAKS: false }
 };
 
 export class AxiomTokenBuilder extends DefaultTokenBuilder {

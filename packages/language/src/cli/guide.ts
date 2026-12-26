@@ -609,12 +609,16 @@ without repetitions: \`purchases.product\` is everything that a customer bought.
   E + F, E - F, E & F          union, difference, intersection
   a + b, a - b, a * b, a / b   arithmetic, when the operands are numbers
   { x: C | ... }, E[C]         the instances of C that qualify, those of E in C
+  sum x: E | x.price           adds a number for each x; also min, max
   all x: C | ...               for each instance of C; also some, no, one
   all x: E | ...               for each value of E, as in all b: order.items | ...
   not, and, or, implies, iff   from the tightest to the loosest
   parent+, parent*             one or more steps, zero or more steps
   E else F                     F where E has no value
   let n = E | ...              a name for part of an expression
+
+A sum has a variable because \`items.price\` is a set, in which equal prices are one. It ends before
+a comparison, and needs parentheses before anything else: \`(sum i: items | i.price) + shipping\`.
 
 Text is \`"trails"\`, a date \`date "2026-01-31"\`, an enumeration literal
 \`Color.red\`, and a value of a datatype
@@ -642,7 +646,7 @@ In an ontology with packages the clause follows the last bundle entry. An ontolo
 satisfies the axioms. To ask what holds in a state, use
 \`tonto evaluate sales.tonto monday.state --query=Customer.instances\`, or
 \`tonto_evaluate\`. Try each axiom on a state that should satisfy it and on one
-that should not. Fourteen of the patterns that \`tonto patterns\` lists are axioms with two
+that should not. Fifteen of the patterns that \`tonto patterns\` lists are axioms with two
 such states, for example \`defined-role\`, \`unique-in-context\` and \`no-overlap\`.
 
 A state can say what it should give. \`expect: F\` takes a formula that has to hold in it.

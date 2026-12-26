@@ -1,6 +1,6 @@
 import type { Inferred } from '../state/insight.js';
 import { conditions, statements } from '../state/recovery.js';
-import { givesTypes, type Token } from '../state/syntax.js';
+import { givesTypes, isName, type Token } from '../state/syntax.js';
 import { bindsVariable } from './completion-place.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
@@ -35,6 +35,11 @@ const quantifiers: Record<string, string> = {
     some: 'The formula after the bar holds for at least one choice of values for the variables.',
     no: 'The formula after the bar holds for no choice of values for the variables.',
     one: 'The formula after the bar holds for exactly one choice of values for the variables.'
+};
+const aggregates: Record<string, string> = {
+    sum: 'Adds up the number after the bar for each choice of values for the variables, so that two equal numbers both count. If there is nothing to choose, it is `0`.',
+    min: 'The least of what the expression after the bar gives for each choice of values for the variables. There is none if there is nothing to choose.',
+    max: 'The greatest of what the expression after the bar gives for each choice of values for the variables. There is none if there is nothing to choose.'
 };
 const closures: Record<string, string> = { '+': 'Repeats the step before it: whatever one or more such steps lead to.',
     '*': 'Repeats the step before it: whatever zero or more such steps lead to, which includes the start.' };
@@ -85,6 +90,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     if (before(tokens, i) === '.' || inferred?.type && word(steps)) return word(steps);
     if (text === 'not' && tokens[i + 1]?.text === 'in') return 'The value on the left is not among those on the right. There has to be exactly one on the left.';
     if (word(quantifiers) && binds(tokens, i)) return word(quantifiers);
+    if (word(aggregates) && binds(tokens, i) && isName(tokens[i + 1].text)) return word(aggregates);
     if (['=', 'iff'].includes(text) && names(tokens, i)) return 'What follows is what the name stands for.';
     if (text === '{' && inferred) return binds(tokens, i) ? 'The values that meet the condition after the bar.' : inferred.type === 'nothing' ? 'No value at all.' : 'The listed values.';
     if (inferred) return word(tests) ?? (inferred.type === 'number' ? word(arithmetic) : word(sets)) ?? word(operators);

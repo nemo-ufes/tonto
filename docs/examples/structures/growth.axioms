@@ -12,7 +12,7 @@ definition: Leaf iff Node(self) and no children
 
 context RootedTree {
     definition: root = { v: vertices[Node] | no v.incoming }
-    definition: height = { d: vertices[Node].depth | all e: vertices[Node].depth | e <= d }
+    definition: height = max v: vertices[Node] | v.depth
 
     conjecture withoutCycle: graphs.AcyclicGraph(self)
     conjecture isTree: Tree(self)

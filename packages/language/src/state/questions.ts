@@ -108,10 +108,13 @@ const lazily = ({ text, names, origins }: Omit<Problem, 'searches'>, write: () =
 
 function searchesOf(theory: Theory, isClaim: boolean): readonly Search[] {
     const reduced = withoutTotals(theory), open = finiteOf(reduced, ''), searches: Search[] = [];
-    const add = ({ text, names, origins, division }: TptpProblem, isExact: boolean, doubt: Search['doubt'], share: number, isDivided = true) =>
+    const add = (problem: TptpProblem | undefined, isExact: boolean, doubt: Search['doubt'], share: number, isDivided = true) => {
+        if (!problem) return;
+        const { text, names, origins, division } = problem;
         searches.push({ text, names, origins, isExact, doubt, share, ...isDivided && division && { division } });
+    };
     // Where everything has a kind that is known here, each kind can have a sort of its own, and a situation is found much sooner.
-    const whole = (numbers?: readonly string[]) => finiteOf({ ...reduced, checks: [...reduced.checks, ...completing(reduced)] }, '', numbers)!;
+    const whole = (numbers?: readonly string[]) => finiteOf({ ...reduced, checks: [...reduced.checks, ...completing(reduced)] }, '', numbers);
     // If the axioms calculate, a search knows a few numbers only.
     if (!open) for (const [i, numbers] of amountsFor(reduced).entries()) add(whole(numbers), false, 'calculation', i ? 1 : 1 / 4);
     else {

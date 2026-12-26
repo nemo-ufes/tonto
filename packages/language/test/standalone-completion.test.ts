@@ -56,6 +56,18 @@ describe('what completion proposes', () => {
         expect(labels(body)).toEqual(expected);
     });
 
+    test('a sum, a least and a greatest value where a value can stand', () => {
+        const totals = ['sum', 'min', 'max'], offered = (body: string) => labels(body).filter(label => totals.includes(label));
+        for (const place of ['context Bicycle { definition: price = §', 'context Person { invariant: §', 'context Person { invariant: 3 < §', 'invariant: all p: Person | #p.bicycles = §', 'context Person { invariant: sum b: bicycles | §']) {
+            expect(offered(place), place).toEqual(totals);
+        }
+        for (const place of ['§', 'invariant: all p: §', 'context Person { invariant: some home §', 'context Person { invariant: sum §', 'context Person { invariant: 3 < sum b: §', 'invariant: all p: Person | p.§', 'context Person { invariant: unique §']) {
+            expect(offered(place), place).toEqual([]);
+        }
+        expect(first('invariant: all p: Person | 100 > sum b: p.bicycles | §')).toEqual(['p', 'b']);
+        expect(labels('invariant: all p: Person | 100 > sum b: p.bicycles | b.§')).toEqual(['color', 'price', 'rider', 'types']);
+    });
+
     test('what can be defined, after the word for it', () => {
         expect(labels('definition: §')).toEqual([...classes, 'rides', 'worksFor']);
         expect(labels('definition §')).toEqual([]);

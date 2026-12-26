@@ -13,6 +13,8 @@ export interface TranslatedState extends StateRequest {
     also?: string[];
     /** What a graph does not show, since it has a node for each occurrence of a value with attributes. */
     lostInGraph?: string[];
+    /** Why Alloy leaves something out of it. */
+    notInAlloy?: string;
 }
 
 const library = `ontology library
@@ -243,7 +245,63 @@ context Exam {
 invariant fourLetters: #LetterGrade.instances = 4
 invariant passed: some c: Course | Passed in c.scale`;
 
+/** What adds up numbers, of equal amounts and of nothing, over one variable or more. */
+const market = `ontology market
+kind Order {
+    total: number
+    limit: number
+    [1] -- contains -- [*] (lines) OrderLine
+}
+kind OrderLine { price: number pieces: number }`;
+const adding = `axioms adding of market
+context Order {
+    definition: total = sum l: lines | l.price * l.pieces
+    invariant light: sum l: lines | l.pieces <= limit
+}
+invariant paid: sum o: Order, l: o.lines | l.price < 100`;
+
+/** What takes the least and the greatest of some values. */
+const races = `ontology races
+kind Runner {
+    limit: number
+    fastest: number [0..1]
+    latest: date [0..1]
+    [1] -- ran -- [*] (runs) Run
+}
+event Run { minutes: const number held: const date }`;
+const timing = `axioms timing of races
+context Runner {
+    definition: fastest = min r: runs | r.minutes
+    definition: latest = max r: runs | r.held
+    invariant inTime: some runs implies (max r: runs | r.minutes) <= limit
+}`;
+const notInAlloy = 'it adds up numbers, and those of a state are only names in Alloy';
+
 export const TRANSLATED_STATES: readonly TranslatedState[] = [
+    { name: 'sums', ontology: market, axioms: adding, notInAlloy, queries: ['A.total', 'B.total', 'sum l: OrderLine | l.price', 'sum o: Order, l: o.lines | l.pieces', '(sum x: {1, 2, 3.5} | x) / 2',
+        '{ o: Order | o.total = sum l: o.lines | l.price }', 'sum p: OrderLine.instances.price | p'], state: `state Monday of market {
+    individual A instanceOf Order { limit = 5 lines = {a, b} }
+    individual a instanceOf OrderLine { price = 2.5 pieces = 2 }
+    individual b instanceOf OrderLine { price = 2.5 pieces = 1 }
+    individual B instanceOf Order { limit = 0 }
+}` },
+    { name: 'sums that invariants refuse', ontology: market, axioms: adding, notInAlloy, queries: [], state: `state Tuesday of market {
+    individual A instanceOf Order { limit = 5 lines = {a, b} }
+    individual a instanceOf OrderLine { price = 130 pieces = 4 }
+    individual b instanceOf OrderLine { price = -10 pieces = 2 }
+}` },
+    { name: 'least and greatest values', ontology: races, axioms: timing, queries: ['Ana.fastest', 'Ana.latest', 'Bo.fastest', 'max r: Runner | #r.runs', 'min r: Run | r.held', 'max x: {3, 1, 2} | x',
+        '(min r: Bo | r.fastest) = Bo.fastest and Bo.limit = 45', 'Bo.limit = 45 and (max r: Bo.runs | r.held) = Ana.latest'], state: `state Monday of races {
+    individual Ana instanceOf Runner { limit = 45 runs = {a, b} }
+    individual a instanceOf Run { minutes = 42.5 held = date "2026-01-07" }
+    individual b instanceOf Run { minutes = 41 held = date "2026-01-05" }
+    individual Bo instanceOf Runner { limit = 45 }
+}` },
+    { name: 'a greatest value above a limit', ontology: races, axioms: timing, queries: [], state: `state Tuesday of races {
+    individual Ana instanceOf Runner { limit = 45 runs = {a, b} }
+    individual a instanceOf Run { minutes = 48 held = date "2026-01-07" }
+    individual b instanceOf Run { minutes = 41 held = date "2026-01-05" }
+}` },
     { name: 'attributes that are unique', ontology: catalog, axioms: '', queries: ['Identified.instances', 'Sol.codes', '{ s: Star | s.id = "S1" }', 'Sol.codes disjoint Rigel.codes'], state: `state Monday of catalog {
     individual Sol instanceOf Star { id = "S1" codes = {1, 2} galaxy = Way }
     individual Rigel instanceOf Star { id = "S2" codes = 3 galaxy = Way }

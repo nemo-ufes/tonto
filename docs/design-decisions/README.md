@@ -158,6 +158,7 @@ are local to each topic and imply no chronology.
 | REL-60 | [A constraint is the formula of an invariant](relational-language.md#rel-60-a-constraint-is-the-formula-of-an-invariant) | Accepted |
 | REL-61 | [An enumeration has exactly its own literals](relational-language.md#rel-61-an-enumeration-has-exactly-its-own-literals) | Accepted |
 | REL-62 | [Literals and values are instances of the class above them](relational-language.md#rel-62-literals-and-values-are-instances-of-the-class-above-them) | Accepted |
+| REL-63 | [A sum takes one number for each thing](relational-language.md#rel-63-a-sum-takes-one-number-for-each-thing) | Accepted |
 
 ### Instances and identity
 

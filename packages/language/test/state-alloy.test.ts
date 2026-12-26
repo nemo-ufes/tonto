@@ -8,6 +8,8 @@ import { evaluateState, resolveAxioms, type StateRequest } from '../src/state/ev
 import { translate } from '../src/translations.js';
 import { TRANSLATED_STATES } from './translations.fixture.js';
 
+const CASES = TRANSLATED_STATES.filter(one => !one.notInAlloy);
+
 const jar = process.env.ALLOY_JAR ?? '/Applications/Alloy.app/Contents/Resources/org.alloytools.alloy.dist.jar';
 const folder = mkdtempSync(join(tmpdir(), 'tonto-alloy-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -43,13 +45,13 @@ function atomOf(value: string): string {
 describe.runIf(existsSync(jar)).concurrent('an Alloy model', () => {
     let states: Map<string, string>[], ontologies: Map<string, string>[], texts: string[];
     beforeAll(async () => {
-        const models = await Promise.all(TRANSLATED_STATES.map(async ({ state, queries, ...ontology }) => [await model({ ...ontology, state, queries }), await model(ontology)]));
+        const models = await Promise.all(CASES.map(async ({ state, queries, ...ontology }) => [await model({ ...ontology, state, queries }), await model(ontology)]));
         for (const { warnings } of models.flat()) expect(warnings).toEqual([]);
         texts = models.map(([own]) => own.text);
         [states, ontologies] = await Promise.all([execute('state', texts), execute('ontology', models.map(([, own]) => own.text))]);
     }, 240_000);
 
-    test.each(TRANSLATED_STATES.map((request, i) => ({ ...request, i })))('of a state finds what the evaluator finds: $name', async ({ i, ...request }) => {
+    test.each(CASES.map((request, i) => ({ ...request, i })))('of a state finds what the evaluator finds: $name', async ({ i, ...request }) => {
         const expected = await evaluateState(request), found = states[i], codeOf = (command: string) => new RegExp(`// ([a-z-]+): .*\npred ${command.slice(0, -'_holds'.length)} \\{`).exec(texts[i])![1];
         expect([found.get('error'), found.get('warning'), found.get('state')]).toEqual([undefined, undefined, 'SAT']);
         const failed = [...found].filter(([command, result]) => command.endsWith('_holds') && command !== 'everything_holds' && result === 'SAT').map(([command]) => codeOf(command));
@@ -60,7 +62,7 @@ describe.runIf(existsSync(jar)).concurrent('an Alloy model', () => {
         }
     });
 
-    test.each(TRANSLATED_STATES.map((request, i) => ({ name: request.name, i })))('of an ontology has an example with each of its types: $name', ({ i }) => {
+    test.each(CASES.map((request, i) => ({ name: request.name, i })))('of an ontology has an example with each of its types: $name', ({ i }) => {
         expect([...ontologies[i]].filter(([, result]) => result !== 'SAT')).toEqual([]);
         expect(ontologies[i].get('example')).toBe('SAT');
     });

@@ -26,6 +26,12 @@ terminal CLOSURE: '+' | '*';
 terminal TEXT: /'[^']*'|"[^"]*"/;
 
 /**
+ * Before variables and their domain, as in `sum i: items | i.price`. Anywhere else each of these is a name, which
+ * the next statement can follow, so `parser/axiom-token-builder.ts` decides this one too.
+ */
+terminal AGGREGATE: 'sum' | 'min' | 'max';
+
+/**
  * An ontology may already use any of the words of this language as a name.
  * These begin an axiom or a header, or stand between two names, so they are
  * names wherever one is expected.
@@ -94,6 +100,13 @@ interface QuantifiedFormula extends Expression {
 
 interface LocalAuxiliary extends Expression {
     auxiliary: Auxiliary
+    body: Expression
+}
+
+/** `sum i: items | i.price`, and the same with `min` and `max`. */
+interface Aggregate extends Expression {
+    function: string
+    domains: Domain[]
     body: Expression
 }
 
@@ -276,7 +289,12 @@ Product returns Expression:
 ;
 
 Prefix returns Expression:
-    {PrefixExpression} operator=('#' | '-') operand=Prefix | Path
+    {PrefixExpression} operator=('#' | '-') operand=Prefix | Aggregate | Path
+;
+
+/** Its body is no formula, so it ends before a comparison: `sum i: items | i.price <= 100` compares the sum. */
+Aggregate returns Aggregate:
+    function=AGGREGATE domains+=Domain (',' domains+=Domain)* '|' body=Sum
 ;
 
 Path returns Expression:

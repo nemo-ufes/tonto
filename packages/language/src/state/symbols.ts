@@ -3,12 +3,14 @@ import type { Location } from './syntax.js';
 /** What a translation cannot say, with the axiom that says it. */
 export interface Omission { at: Location; name: string; reason: string }
 
+/** What a language says only in part, and where that shows: its numbers, paths of any length, or sums. */
+export interface Approximation { what: 'numbers' | 'closures' | 'sums'; where: string }
+
 /** The text of an exported theory, and what is missing from it. */
 export interface Translation {
     text: string;
     omitted: Omission[];
-    /** What the language says only in part, and where that shows: its numbers, or paths of any length. */
-    approximated?: { what: 'numbers' | 'closures'; where: string };
+    approximated?: readonly Approximation[];
 }
 
 /** Thrown where a formula has no counterpart in the language of the translation. */

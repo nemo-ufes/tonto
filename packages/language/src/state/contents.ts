@@ -93,14 +93,14 @@ export class Contents {
 
     /** What is said of something defined, and which sets are said to be complete. */
     claims(): Claim[] {
-        const { schema, defined, hasTypes, theory: { population: { stated } } } = this, pairs = this.pairs(), found: Claim[] = [];
+        const { schema, defined, hasTypes, theory: { population: { stated }, isState } } = this, pairs = this.pairs(), found: Claim[] = [];
         for (const { entity, type } of stated.memberships) if (hasTypes || !schema.classes.has(entity)) found.push({ code: 'membership-contradicts-definition', head: type, entity });
         for (const { slot, subject, expected, exact } of stated.links) {
             if (!hasTypes && slot.relation?.stereotype === 'instantiation') continue;
             const head = slot.forward, values = [...expected];
             if (defined.has(head) && values.length) found.push({ code: 'tuple-contradicts-definition', head, slot, subject, values });
-            // The state gives what is not defined, so only what something else says of it can be too much.
-            const isGiven = !defined.has(head) && pairs.get(head)!.filter(pair => pair[slot === head ? 0 : 1] === subject).length === values.length;
+            // A state gives what is not defined, so only what something else says of it can be too much. To an ontology each state adds more.
+            const isGiven = isState && !defined.has(head) && pairs.get(head)!.filter(pair => pair[slot === head ? 0 : 1] === subject).length === values.length;
             if (exact && !isGiven) found.push({ code: 'exact-set-mismatch', head, slot, subject, values });
         }
         return found;

@@ -9,7 +9,7 @@ import { VIOLATIONS } from '../src/state/expectations.js';
 import { link } from '../src/state/link.js';
 import type { NamedPlace } from '../src/state/names.js';
 import { tokenize } from '../src/state/parse.js';
-import { connectives, identifier, operators, quantifiers } from '../src/state/syntax.js';
+import { aggregates, connectives, identifier, operators, quantifiers } from '../src/state/syntax.js';
 import { STEREOTYPES } from '../src/validation/stereotype-model.js';
 
 const uri = (name: string) => URI.file(join(process.cwd(), name)).toString();
@@ -92,7 +92,7 @@ const selected = { hiring: ['rules.axioms'] };
 
 describe('the names in axioms and states', () => {
     const examples = new URL('../../../docs/examples/', import.meta.url).pathname;
-    const words = new Set([...connectives, ...operators, ...quantifiers, 'self', 'true', 'false', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'expect', 'violation', 'let', 'individual',
+    const words = new Set([...connectives, ...operators, ...quantifiers, ...aggregates, 'self', 'true', 'false', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'expect', 'violation', 'let', 'individual',
         'instanceOf', 'specializes', 'date', 'time', 'datetime', 'unique', 'disjoint', 'acyclic']);
     // Each document says what ontology it belongs to, and a folder can have several.
     const subjects = readdirSync(examples).filter(d => !d.includes('.')).flatMap(directory => {

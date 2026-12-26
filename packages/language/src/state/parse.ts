@@ -6,11 +6,11 @@ import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-mes
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { claimed, withoutContext } from './constraint-text.js';
 import { Converter, needsContext } from './convert.js';
-import { asDefinition, braced, isBareFormula, isTotal, misread, noTotal, translated } from './idioms.js';
+import { asDefinition, braced, isBareFormula, howToTotal, isTotal, misread, translated } from './idioms.js';
 import { conditions, declaredIn, statements, suspects, type Statement } from './recovery.js';
 import { nearest, onPage, Page, rewritten } from './repairs.js';
 import { isolated, limit as readable, syntaxRepairs } from './syntax-repairs.js';
-import { attached, attempt, comparisons, connectives, emptyInput, fail, isName, memberProperties, operators, propositions, quantifiers, type Expression, type Input, type Location, type Observer, type Proposition, type Remedy, type Token } from './syntax.js';
+import { aggregates, attached, attempt, comparisons, connectives, emptyInput, fail, isName, memberProperties, operators, propositions, quantifiers, type Expression, type Input, type Location, type Observer, type Proposition, type Remedy, type Token } from './syntax.js';
 
 export type { Token };
 
@@ -238,6 +238,8 @@ function inExpression(format: Format, tokens: IToken[], bracket: number | undefi
  * statement of its own. `earlier` is where the one before it begins.
  */
 function advice(format: Format, tokens: IToken[], i: number, statement = 0, earlier = statement): Advice | undefined {
+    // `sum i | i.price`, where nothing says what the variable stands for.
+    if (aggregates.includes(tokens[i - 2]?.image) && tokens[i - 3]?.image !== '.' && isName(tokens[i - 1].image) && tokens[i]?.image === '|') return { at: i - 2, message: howToTotal(tokens[i - 2].image) };
     const word = tokens[i]?.image ?? '', previous = tokens[i - 1]?.image, brackets = open(tokens, i), bracket = brackets.at(-1);
     // The items of a state are already within its braces.
     const top = brackets.length === (format === 'state' ? 1 : 0);
@@ -391,7 +393,7 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
     const meant = !tokens.length ? undefined : cause !== undefined && cause < reached && meantBy(format, text, found, cause) || meantBy(format, text, found, Math.max(reached, 0));
     if (meant) return { value, error: { ...place(meant.at), message: meant.said, token: reached, suspects: [meant.statement], meant } };
     const arrow = misread(text);
-    if (arrow && isTotal(arrow.name) && upTo(arrow.offset) <= reached) return { value, error: { ...place(arrow.offset), message: noTotal(arrow.name), token: reached, suspects: suspects(found, reached).slice(-1), isFinal: true } };
+    if (arrow && isTotal(arrow.name) && upTo(arrow.offset) <= reached) return { value, error: { ...place(arrow.offset), message: howToTotal(arrow.name), token: reached, suspects: suspects(found, reached).slice(-1), isFinal: true } };
     if (strange !== undefined && (format !== 'axioms' || arrow)) return { value };
     // `subkind C D` and the next line can still look like the start of another statement.
     if (isLexical && (format === 'query' || !withoutKeyword(format, tokens, upTo(lexical.offset)))) {

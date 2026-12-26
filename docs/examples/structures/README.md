@@ -15,8 +15,8 @@ axioms. These six small ontologies test how far Tonto and its axioms get.
 | [groups](groups.tonto) | Groups, given by a table | [composition](composition.axioms) | [Turns](Turns.state), [Rearrangements](Rearrangements.state) |
 
 **In short.** Finite structures can be defined, recognized and checked, and
-the definitions stay close to those of a textbook. Three things are out of
-reach: recursion beyond the closure of an end, sums, and the claim that
+the definitions stay close to those of a textbook. Two things are out of
+reach: recursion beyond the closure of an end, and the claim that
 something exists which no state lists. None of the conjectures here that need
 induction, counting or a finite structure can be proved, although every state tests them.
 
@@ -54,7 +54,7 @@ definition: RootedTree iff graphs.DirectedGraph(self)
 
 **What a place is in it.** A leaf is a node without children, the depth of
 a node is the number of its ancestors, `#parent+`, and the height of a tree is the
-greatest depth in it. `root`, `parent` and `children` are ends with a definition.
+greatest depth in it, `max v: vertices[Node] | v.depth`. `root`, `parent` and `children` are ends with a definition.
 A [role](../../design-decisions/temporal-semantics.md#time-16-abstract-individuals-do-not-play-roles)
 would be wrong for any of them, because no vertex can stop being the root of its tree.
 
@@ -78,7 +78,7 @@ where they are needed.
 
 ## What can be proved?
 
-The 20 conjectures and two independence claims test the prover as well. This
+The 21 conjectures and two independence claims test the prover as well. This
 needs Vampire and takes ten to twenty seconds for each ontology. The states are
 [evaluated first](../../logic-exports.md#55-what-saved-states-settle), and what one of them shows is not asked.
 
@@ -92,6 +92,7 @@ node packages/language/bin/tonto.js prove docs/examples/structures/orders.tonto
 | `hasTop`, `hasSource`, `hasLeaf`, `numbered` | undecided | no counterexample | yes, because a state is finite |
 | `withoutCycle`, `twoColors`, `ordered` | undecided | no counterexample, `ordered` not finished | yes, by induction |
 | `isTree`, `deeper`, `next` | undecided | no counterexample | yes, by induction and counting |
+| `handshakes` | undecided | not finished | yes, by induction and a sum |
 | `involution` | undecided | no counterexample | yes, by a short calculation |
 | `sameDegrees` | refuted by [Parallel](Parallel.state) | counterexample | no |
 
@@ -107,6 +108,9 @@ node packages/language/bin/tonto.js prove docs/examples/structures/orders.tonto
   Written by hand with a sort for each type, two similar laws took Vampire
   less than two seconds. With one sort, the tests and a relation for each end, as Tonto writes them,
   they had no answer in 20.
+- **Sums.** `handshakes` says that the degrees of all vertices add up to twice the number of edges.
+  Every state tests it. A proof would have to count each edge from its ends, and what Vampire
+  knows of a sum is [too little for that](../../logic-exports.md#4-tptp).
 - **A wrong conjecture.** `sameDegrees` says that an isomorphism keeps the degree of each
   vertex. Alloy found that it does not. The definition looks at neighbors only, and two edges can
   connect the same two vertices. [Parallel](Parallel.state) keeps the case as a test. Without that file, `tonto prove`
@@ -120,14 +124,13 @@ node packages/language/bin/tonto.js prove docs/examples/structures/orders.tonto
 | Wanted | What happens | What to write instead |
 |---|---|---|
 | Depth by recursion, `depth = (parent.depth else 0) + 1` | `definition-cycle` | `#parent+`, which works where ancestors form a chain. The distance between two vertices of a graph has no such form |
-| The degrees of all vertices add up to twice the number of edges | There is no sum. `#` counts, and a set of numbers has each number once | Nothing |
 | The graph can be colored with three colors | `some m: GraphMap` finds only a map that the state has | List the map. For two colors, `BipartiteGraph` manages with a closure |
 | A tree falls apart without any one of its edges | A closure repeats a named end, not a path that leaves out an edge | Count: `#edges = #vertices - 1` |
 | Each number has a next one | No state is valid, since it would not end. `tonto prove` cannot tell whether the axioms are consistent | `[0..1]`, so a state has the numbers up to some point |
 | `x * y` for two elements | An end has one source | `Composition`, with `unique left, right` and an axiom that no combination is missing |
 | `letters = {"l", "e", "v", "e", "l"}` for an `ordered` attribute | An expression [reads it as a set](../../relational-extension.md#24-defining-the-values-of-an-attribute), here with three members | Positions, as in [Level](Level.state) |
 
-The third row deserves attention. A mathematician says that a coloring exists if
+The second row deserves attention. A mathematician says that a coloring exists if
 there could be one. A state is complete, so in it exists what it
 lists. This is right for persons and purchases. For abstract individuals, which do not come into
 being, it means that each state chooses the part of mathematics it speaks of.
@@ -148,11 +151,10 @@ being, it means that each state chooses the part of mathematics it speaks of.
 
 ## What would help most?
 
-1. **Give each type a sort of its own** in what Vampire reads, where the axioms never mix them.
-2. **Sums**, and the least and the greatest of several numbers. `height` shows how to do
-   without the last two.
-3. **Say when only an infinite structure would do**, instead of `undecided`.
-4. **Recursion along an end without cycles**, for values such as depth, distance and size.
+1. **Give each type a sort of its own** in what Vampire reads for a proof, where the axioms never
+   mix them. The search for a state [does so already](../../logic-exports.md#5-proving-a-conjecture).
+2. **Say when only an infinite structure would do**, instead of `undecided`.
+3. **Recursion along an end without cycles**, for values such as depth, distance and size.
    It is an [open question](../../relational-extension.md#13-open-questions).
 
 ## Changes to try

@@ -169,6 +169,7 @@ function written(expr: Expression, scope: Scope): string {
             const [{ names, type, values }] = domains!;
             return `{ ${names[0].text}: ${type ?? written(values!, scope)} | … }`;
         }
+        case 'aggregate': return `(${name} ${domains!.map(d => `${d.names.map(n => n.text).join(', ')}: ${d.type ?? written(d.values!, scope)}`).join(', ')} | ${written(args[0], scope)})`;
         default: return args.length === 1 ? `${op}${inner(args[0])}` : args.length === 2 ? args.map(inner).join(` ${op} `) : '…';
     }
 }

@@ -8,6 +8,7 @@ import type { Inferred, Insight } from '../state/insight.js';
 import type { Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
 import { conditions, statements } from '../state/recovery.js';
+import { aggregates, isName, quantifiers } from '../state/syntax.js';
 import { getEndCardinality } from '../utils/relations.js';
 import { formatBounds } from '../validation/cardinality-checks.js';
 import { writeMultiplicity } from '../validation/derivation-checks.js';
@@ -116,7 +117,7 @@ class Card {
         let depth = 0, from = index - 1;
         for (; from > 0; from--) {
             const { text } = tokens[from];
-            if (['all', 'some', 'no', 'one', 'let', '{'].includes(text) && !depth) break;
+            if ((['let', '{', ...quantifiers].includes(text) || aggregates.includes(text) && isName(tokens[from + 1].text)) && !depth) break;
             // A parameter and a participant belong to the name before the parenthesis.
             if (text === '(' && !depth) {
                 while (from > 0 && (tokens[from - 1].text === '.' || tokens[from].text === '.' || tokens[from].text === '(')) from--;

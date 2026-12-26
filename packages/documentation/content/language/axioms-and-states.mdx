@@ -513,6 +513,7 @@ be written `self`. In a query or a top-level invariant, it begins at a name.
 | `all l: Loan \| l.dueOn > l.lentOn` | A condition on each instance of a type. `some`, `no` and `one` work the same way. |
 | `all b: Ana.books \| b.title != ""` | A condition on each value of an expression. Use `in` to test for a member, as in `b in Ana.books`. |
 | `not`, `and`, `or`, `implies`, `iff` | Connectives, from the tightest to the loosest. |
+| `sum l: Ana.loans \| l.fee` | The sum of a number for each loan. `min` and `max` give the least and the greatest one. |
 | `parent+`, `parent*` | One or more steps along a relation, zero or more steps. |
 | `E else F` | `F` where `E` has no value. |
 
@@ -522,6 +523,11 @@ says that no two instances share a value of `a` and also one of `b`, and
 invariant, a conjecture or an independence claim, with a name or without. If a single
 attribute tells the instances apart, the ontology says so itself, as in
 [`nationalId: unique string`](/language/datatypes-and-attributes/#attributes).
+
+A sum has a variable because a path gives a set, in which equal values are one. If two loans cost 3 each,
+`Ana.loans.fee` is `{3}`, and `sum l: Ana.loans | l.fee` is 6. The part after the bar ends before a
+comparison, so `sum l: loans | l.fee <= 20` limits the sum. Put it in parentheses before any other operator, as
+in `(sum l: loans | l.fee) + deposit`. A sum of nothing is 0, and there is no least or greatest value of nothing.
 
 Where a value is optional, an axiom has to say what holds without it. For
 example, if `dueOn` were `[0..1]`, `lentOn < dueOn` would be reported as

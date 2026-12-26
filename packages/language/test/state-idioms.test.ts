@@ -37,6 +37,17 @@ const inAxioms: [wrong: string, right: string][] = [
     ['context Purchase { inv positive: total > 0 }', 'context Purchase { invariant positive: total > 0 }'],
     ['context p: Purchase inv positive: p.total > 0', 'context Purchase { invariant positive: self.total > 0 }'],
     ['invariant a: forall p in Purchase: p.total > 0', 'invariant a: all p: Purchase | p.total > 0'],
+    ['context Purchase { invariant a: total = items.price->sum() }', 'context Purchase { invariant a: total = sum x: items | x.price }'],
+    ['context Purchase { total = items.price->sum() }', 'context Purchase { definition: total = sum x: items | x.price }'],
+    ['context Purchase { invariant a: total = self.items->collect(i | i.price)->sum() }', 'context Purchase { invariant a: total = sum x: self.items | x.price }'],
+    ['context Purchase { invariant a: total = sum(items.price) }', 'context Purchase { invariant a: total = sum x: items | x.price }'],
+    ['context Purchase { invariant a: total = sum(i: items | i.price) }', 'context Purchase { invariant a: total = sum i: items | i.price }'],
+    ['context Purchase { invariant a: total = sum(i.price for i in items) }', 'context Purchase { invariant a: total = sum i: items | i.price }'],
+    ['context Purchase { invariant a: total = items.sum(i => i.price) }', 'context Purchase { invariant a: total = sum i: items | i.price }'],
+    ['context Purchase { invariant a: total = sum items.price }', 'context Purchase { invariant a: total = sum x: items | x.price }'],
+    ['context Purchase { invariant a: total >= items.price->max() }', 'context Purchase { invariant a: total >= max x: items | x.price }'],
+    ['context Purchase { invariant a: total >= avg(items.price) }', 'context Purchase { invariant a: total >= (sum x: items | x.price) / #items }'],
+    ['invariant a: all p: Purchase | p.total = sum(p.items.price)', 'invariant a: all p: Purchase | p.total = sum x: p.items | x.price'],
     ['invariant a: all p in Purchase | p.total > 0', 'invariant a: all p: Purchase | p.total > 0'],
     ['invariant a: forall p: Purchase. p.total > 0', 'invariant a: all p: Purchase | p.total > 0'],
     ['invariant a: forall p (Purchase(p) -> p.total > 0)', 'invariant a: all p: Purchase | p.total > 0'],
@@ -232,9 +243,12 @@ describe('what belongs to another language', () => {
         ['state', 'Ana: Customer', 'Write "individual Ana: Customer" to introduce an individual.'],
         ['state', 'individual Ana instanceOf Customer { name: "Ana" }', 'Write "name = …" for the value of name.'],
         ['state', 'expect some Customer.instances', 'Write "expect: some Ana.loans" for a formula that holds in this state, or "expect violation of …" for what it violates.'],
+        ['axioms', 'context Purchase { invariant a: total = items.price->sum() }', 'Write "sum x: items | x.price" for "items.price->sum()".'],
+        ['axioms', 'context Purchase { invariant a: total = sum(items.price) }', 'Write "sum x: items | x.price" for "sum(items.price)".'],
+        ['axioms', 'context Purchase { invariant a: total = max(total, 3) }', 'Write "max x: {…, …} | x" for the greatest of several values.'],
         // Nothing here means the same, so the message says what there is.
-        ['axioms', 'context Purchase { invariant a: total = items.price->sum() }', 'There is no "sum" over several values. "#" counts them, and a calculation takes single numbers.'],
-        ['axioms', 'context Purchase { invariant a: total = sum(items.price) }', 'There is no "sum" over several values. "#" counts them, and a calculation takes single numbers.'],
+        ['axioms', 'context Purchase { invariant a: total = sum i | i.price }', 'Write what each value is taken from before the bar, as in "sum i: items | i.price".'],
+        ['axioms', 'context Purchase { invariant a: total = sum() }', 'Write what each value is taken from before the bar, as in "sum i: items | i.price".'],
         ['axioms', 'context Purchase { total = if paid then 1 else 0 }', 'A value has no "if". Write "(discount else 0)" for a default, or an invariant for each case, as in "paid implies total = 1".'],
         ['axioms', 'context Purchase { invariant a: paid ? total > 0 : total = 0 }', 'There is no "?" here. Write "a implies b" for a condition, or "(a else b)" for a default.'],
         ['axioms', 'let big(p) iff p.total > 100', 'A parameter has a type, as in "let big(p: Person) …".'],
@@ -250,7 +264,7 @@ describe('what belongs to another language', () => {
     });
 
     test('and offers nothing where nothing means the same', async () => {
-        for (const text of ['total = items.price->sum()', 'invariant a: total = items.price->sum()']) {
+        for (const text of ['invariant a: total = sum i | i.price', 'invariant a: total = sum()']) {
             expect((await check('axioms', document('axioms', `context Purchase { ${text} }`))).flatMap(d => d.repairs ?? [])).toEqual([]);
         }
     });

@@ -136,6 +136,43 @@ context Stay {
     expect violation of someNights
 }`]],
 
+['total-of-parts', DEFINITIONS, 'A total over several things',
+ 'What several things amount to is computed from each of them.',
+ 'Let the variable stand for the things and not for their values. `parcels.weight` is a set, in which two equal weights are one, so a sum over it can be too small. `min` and `max` have the same form. The sum of nothing is 0, but the least and the greatest of nothing are absent, and need `else` or a test where there may be nothing.',
+ 'Warmer & Kleppe 2003 (sums over collections in OCL)',
+ [`ontology haulage axioms loads
+kind Truck {
+    maximumLoad: number
+}
+kind Parcel {
+    weight: const number
+}
+relator Transport {
+    load: number
+    @mediation (transports) [*] -- [1] (const truck) Truck
+    @mediation (transport) [0..1] -- [1..*] (const parcels) Parcel
+}`,
+ `axioms loads of haulage
+context Transport {
+    definition: load = sum p: parcels | p.weight
+    invariant notOverloaded: load <= truck.maximumLoad
+}`,
+ `state Monday of haulage {
+    individual Van: Truck { maximumLoad = 60 }
+    individual Books: Parcel { weight = 12.5 }
+    individual Records: Parcel { weight = 12.5 }
+    individual Lamp: Parcel { weight = 4 }
+    individual T1: Transport { truck = Van parcels = {Books, Records, Lamp} }
+    expect: T1.load = 29
+}`,
+ `state TooHeavy of haulage {
+    individual Van: Truck { maximumLoad = 60 }
+    individual Stove: Parcel { weight = 45 }
+    individual Safe: Parcel { weight = 45 }
+    individual T1: Transport { truck = Van parcels = {Stove, Safe} }
+    expect violation of notOverloaded
+}`]],
+
 ['exclusive-ends', CONSTRAINTS, 'Two ends that nobody shares',
  'Whoever is at one end of a relationship is not at the other end of the same one.',
  'This is about one sale at a time: Ana can sell one car and buy another. If nobody who sells may ever buy, the roles themselves are disjoint, which a `disjoint genset` in the ontology says.',

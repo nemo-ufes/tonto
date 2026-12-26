@@ -35,6 +35,7 @@ definition: Isomorphism iff
     all p: pairs, q: pairs | p.image in q.image.neighbors implies p.argument in q.argument.neighbors
 
 context Graph {
+    conjecture handshakes: (sum v: vertices | v.degree) = 2 * #edges
     conjecture noLoops: SimpleGraph(self) implies no v: vertices | v in v.neighbors
     conjecture hasSource: AcyclicGraph(self) implies some v: vertices | no v.predecessors
     conjecture twoColors: (some m: mapsFrom | SimpleGraph(m.codomain) and #m.codomain.vertices = 2)

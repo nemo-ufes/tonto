@@ -133,6 +133,7 @@ export class Converter {
         if (ast.isQuantifiedFormula(node)) {
             return { at, op: 'quantifier', name: node.quantifier, domains: node.domains.map(d => this.domain(d)), args: [this.expression(node.body)] };
         }
+        if (ast.isAggregate(node)) return { at, op: 'aggregate', name: node.function, domains: node.domains.map(d => this.domain(d)), args: [this.expression(node.body)] };
         if (ast.isLocalAuxiliary(node)) {
             const { at, name, parameters, formula, body } = this.auxiliary(node.auxiliary);
             return { at, op: formula ? 'let iff' : 'let', name, parameters, args: [body, this.expression(node.body)] };

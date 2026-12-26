@@ -49,7 +49,8 @@ export. They are then resolved into first-order formulas, once for all formats:
 The formulas say what the ontology declares as well: natures and
 specializations, generalization sets, multiplicities, subsetting and
 redefinition, acyclic parthood and constitution, and the grounds of derived
-relations and historical roles.
+relations and historical roles. A fact among the axioms holds in every state and gives all the
+values that there are, so `no zero.previous` is a condition too.
 
 A [conjecture](relational-extension.md#2102-conjectures) is resolved like an
 invariant and kept apart from everything else. Each format asks about it and
@@ -67,6 +68,7 @@ These conditions are reported, under the name of the format.
 | `datalog-axiom-withheld` | warning | An axiom has no counterpart in the language. The message says which and why. Any axiom that depends on it is withheld too, and has a message of its own. |
 | `datalog-numbers-approximated` | information | The numbers of the language can differ from those of the axioms, which are exact. |
 | `tptp-closures-approximated` | information | Paths of any length, as in `parent+`, are described in part. |
+| `tptp-sums-approximated` | information | Sums of any number of things, as in `sum i: items \| i.price`, are described in part. |
 
 ## 2. Datalog
 
@@ -92,6 +94,8 @@ everything. Each defined type, relation and attribute is printed as well, and
 | An invariant, a multiplicity | Rules for `violation`, which find its counterexamples. |
 | `all`, `no`, and negation inside a condition | A relation `some_1` with the exceptions, and its absence. |
 | `#e` | `count`, over a relation that lists each value once. |
+| `sum i: items \| i.price` | `sum`, over a relation `added_1` that has a row for each combination of the variables, so that equal numbers all count. |
+| `min`, `max` | A value such that no other one comes before or after it. |
 | `parent+` | A recursive relation, `reaches_parent`. No other rule is recursive, since a circular definition is refused before. |
 
 If the axioms have conjectures, `refuted` lists each one that the facts refute,
@@ -156,6 +160,7 @@ window prints them.
 | An invariant, a multiplicity, a generalization set | A predicate, after a comment with the code of its rule. `valid` is all of them. |
 | A path in an expression | A join: `sale.buyer.age`, and `buyer.customer` for the end at the other side. |
 | `parent+` | `^parent`. |
+| `sum i: items \| i.price` | `sum i: order.items \| i.price`, with integers. In a state, whose numbers are atoms, an axiom with a sum is withheld. |
 | An individual | `one sig Ana`. |
 | A type that is an instance of another | `one sig Mountain_type`, with the fields `types` and `specializes`. They are there only if the ontology has types of types or an axiom speaks of types. |
 | A datatype with attributes | A signature in `Data`. Two values with the same attributes are one. |
@@ -242,6 +247,7 @@ or false replace the goal.
 | A definition | An equivalence, `customer(X) <=> …`. |
 | An invariant, a multiplicity, a generalization set | An axiom, after a comment with the code of its rule. |
 | `#e` | A bound such as `#e >= 2` says that there are two different ones. Any other count is a function, `number_of_loans(X)`. |
+| `sum i: items \| i.price` | A function, `sum_of_price(X)`. `min` and `max` become a condition: a value that something has, and nothing a smaller or a greater one. |
 | `parent+` | A predicate, `parent_plus(X, Y)`. |
 | An individual | A constant, `ana`. Different names are different things. |
 | A type as a thing | A constant, `mountain_type`, with the predicates `instance_of` and `specializes`. |
@@ -260,6 +266,14 @@ calculated or a count is a function.
 **Counts** are exact too. In a state the function adds up what the condition
 selects. In an ontology an axiom numbers what is counted from one to that many,
 so that a prover can go from a count to the things and back.
+
+**Sums** cannot be defined for any number of things in first-order logic. The problem of an ontology says
+what a sum is of nothing, of one thing and of two, that it is no less than any part of it if all parts
+are positive, and which of two sums over the same things is greater if the parts of one are. Whatever a prover derives
+from this holds. It cannot find that two sums are equal because one splits up the other, and
+`tptp-sums-approximated` says so. For a state the sums are exact, unless a state gives more than 1000
+amounts, or only the axioms say which numbers are added. They are exact in each
+[counterexample](#5-proving-a-conjecture) that `tonto prove` finds.
 
 **Paths of any length.** No first-order axioms can say that `parent+` has the
 pairs with a path and no others. The problem of an ontology says that every
@@ -754,7 +768,8 @@ left as it is. `--json` has both states in full.
 **What a state that satisfies an invariant has to show.** An empty state satisfies most of them.
 The state therefore has something that the invariant is about. For
 `all l: Loan | some l.returnedOn implies …`, that is a loan that was returned. For
-`unique email`, it is two people with an email address. If there is no such state, a simpler one is given that still meets the
+`unique email`, it is two people with an email address, and for a sum, a least or a greatest value,
+it is two things with different numbers. If there is no such state, a simpler one is given that still meets the
 condition of the invariant. If nothing can meet that, the invariant says nothing, and the
 answer says so, with the axioms and declarations that prevent it.
 

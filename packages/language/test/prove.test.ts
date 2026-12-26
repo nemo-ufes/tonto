@@ -140,6 +140,15 @@ context Exam { conjecture strict: all g in grade[PointGrade] | not PassingGrade(
         expect(out).toMatch(/refuted {2}Exam\.strict\n[^]*PassingGrade\(PointGrade \{ points = \d+ \}\)\n[^]*grade = PointGrade \{ points = \d+ \}/);
     });
 
+    test('knows that a fact which holds in every state gives all the values that there are', async () => {
+        const numbers = (rest: string) => ({
+            'numbers.tonto': 'ontology numbers axioms facts\nabstractum Number {\n    marks: const number [*]\n    (const previous) [0..1] -- precedes -- [0..1] (const next) Number\n}',
+            'facts.axioms': `axioms facts of numbers\nindividual zero: Number { marks = {1, 2} }\nindividual big: Number\nno zero.previous\nno big.marks\n${rest}`
+        });
+        expect(await verdicts(numbers('conjecture first: no zero.previous\nconjecture two: #zero.marks = 2\nconjecture none: no big.marks\nconjecture last: no big.previous')))
+            .toEqual({ first: ['the facts about zero'], two: ['the facts about zero'], none: ['the facts about big'], last: 'refuted' });
+    }, 60_000);
+
     test('reads an attribute that a more specific type declares again as the inherited one', async () => {
         expect(await verdicts({ 'sky.tonto': `ontology sky axioms rules
 datatype Name { text: const string }

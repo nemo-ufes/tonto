@@ -321,6 +321,16 @@ export class Analysis {
             const { types } = this.refined(variable.text, element, guarantees(args[0], this.names).whenTrue);
             return { ...domain, ...worst(domain, body), types, lower: 0 };
         }
+        if (op === 'aggregate') {
+            const domains = expr.domains!.map(({ type, values, names, at }) => {
+                const { domain, element } = this.bind(type, values, at, context);
+                for (const n of names) context.variables.set(n.text, element);
+                return domain;
+            });
+            const body = this.value(args[0], context), said = { sum: 'the sum of them changes', min: 'the least of them changes', max: 'the greatest of them changes' }[name!]!;
+            // Even a set that only grows gets another sum with each new value, and can get another least one.
+            return datum(body.kind === 'empty' ? 'number' : body.kind, still(worst(...domains, body), at, said), { ...one, lower: name === 'sum' || domains.every(d => d.lower) ? 1 : 0 });
+        }
         const values = args.map(arg => this.value(arg, context)), [left, right] = values;
         if (op === '#') return datum('number', still(left, at, 'a count of them changes'));
         if (op === 'set') {

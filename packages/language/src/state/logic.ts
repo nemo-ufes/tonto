@@ -18,6 +18,8 @@ export type Term =
     /** A value as a state writes it. */
     | { readonly op: 'value'; readonly kind: Kind; readonly text: string }
     | { readonly op: 'count'; readonly variable: Variable; readonly body: Formula }
+    /** The sum of the amounts for which the body holds, one for each combination of values of the variables. */
+    | { readonly op: 'sum'; readonly variables: readonly Variable[]; readonly amount: Variable; readonly body: Formula }
     | { readonly op: 'arithmetic'; readonly operator: string; readonly args: readonly [Term, Term] };
 
 export type Comparison = '=' | '!=' | '<' | '<=' | '>' | '>=';
@@ -112,7 +114,11 @@ function parts(f: Formula): { terms: readonly Term[]; formulas: readonly Formula
     }
 }
 
-export const hasCount = (term: Term): boolean => term.op === 'count' || term.op === 'arithmetic' && term.args.some(hasCount);
+/** What a term with a body of its own binds there. */
+export const boundBy = (term: Term): readonly Variable[] => term.op === 'count' ? [term.variable] : term.op === 'sum' ? [...term.variables, term.amount] : [];
+
+/** Whether something has to be counted or added up, for which most engines have a form of their own. */
+export const hasCount = (term: Term): boolean => term.op === 'count' || term.op === 'sum' || term.op === 'arithmetic' && term.args.some(hasCount);
 
 /**
  * What an atom or its negation says, with a variable in the place of each
@@ -137,7 +143,7 @@ export function substitute(f: Formula, variable: Variable, by: Term): Formula {
 
 function replace(term: Term, variable: Variable, by: Term): Term {
     if (term.op === 'variable') return term.variable === variable ? by : term;
-    if (term.op === 'count') return { ...term, body: substitute(term.body, variable, by) };
+    if (term.op === 'count' || term.op === 'sum') return { ...term, body: substitute(term.body, variable, by) };
     if (term.op === 'arithmetic') return { ...term, args: [replace(term.args[0], variable, by), replace(term.args[1], variable, by)] };
     return term;
 }
@@ -151,9 +157,9 @@ export function renewed(f: Formula, terms: ReadonlyMap<Variable, Term>, fresh: (
     const term = (t: Term, by: ReadonlyMap<Variable, Term>): Term => {
         if (t.op === 'variable') return by.get(t.variable) ?? t;
         if (t.op === 'arithmetic') return { ...t, args: [term(t.args[0], by), term(t.args[1], by)] };
-        if (t.op !== 'count') return t;
-        const variable = fresh(t.variable);
-        return { ...t, variable, body: copy(t.body, new Map([...by, [t.variable, read(variable)]])) };
+        if (t.op !== 'count' && t.op !== 'sum') return t;
+        const own = new Map(boundBy(t).map(v => [v, fresh(v)])), body = copy(t.body, new Map([...by, ...[...own].map(([v, w]) => [v, read(w)] as const)]));
+        return t.op === 'count' ? { ...t, variable: own.get(t.variable)!, body } : { ...t, variables: t.variables.map(v => own.get(v)!), amount: own.get(t.amount)!, body };
     };
     const copy = (g: Formula, by: ReadonlyMap<Variable, Term>): Formula => {
         if (g.op === 'some' || g.op === 'all') {
@@ -176,8 +182,8 @@ export function free(f: Formula): Set<Variable> {
 export function freeIn(term: Term): Set<Variable> {
     if (term.op === 'variable') return new Set([term.variable]);
     if (term.op === 'arithmetic') return new Set(term.args.flatMap(t => [...freeIn(t)]));
-    const found = term.op === 'count' ? free(term.body) : new Set<Variable>();
-    if (term.op === 'count') found.delete(term.variable);
+    const found = term.op === 'count' || term.op === 'sum' ? free(term.body) : new Set<Variable>();
+    for (const v of boundBy(term)) found.delete(v);
     return found;
 }
 
@@ -223,7 +229,7 @@ export function* walk(f: Formula): Generator<Formula | Term> {
 
 function* walkTerm(term: Term): Generator<Formula | Term> {
     yield term;
-    if (term.op === 'count') yield* walk(term.body);
+    if (term.op === 'count' || term.op === 'sum') yield* walk(term.body);
     if (term.op === 'arithmetic') for (const t of term.args) yield* walkTerm(t);
 }
 
@@ -232,13 +238,23 @@ export const conjuncts = (f: Formula): readonly Formula[] => f.op === 'and' ? f.
 export const alternatives = (f: Formula): (readonly Formula[])[] => f.op === 'or' ? f.args.flatMap(alternatives) : [conjuncts(f)];
 export const isVariable = (t: Term, v: Variable): boolean => t.op === 'variable' && t.variable === v;
 export const mentions = (f: Formula | Term, v: Variable): boolean => (isTerm(f) ? freeIn(f) : free(f)).has(v);
-const isTerm = (part: Formula | Term): part is Term => ['variable', 'entity', 'value', 'count', 'arithmetic'].includes(part.op);
+const isTerm = (part: Formula | Term): part is Term => ['variable', 'entity', 'value', 'count', 'sum', 'arithmetic'].includes(part.op);
+
+/**
+ * A sum over some variables. One that gets its only value from the others, as `d` in `i: items, d: i.discount`,
+ * makes no further combination. It only leaves out what has none.
+ */
+export function sum(variables: readonly Variable[], amount: Variable, body: Formula): Term {
+    const isGiven = (v: Variable) => v.kind !== 'entity' && conjuncts(body).some(f => f.op === 'link' && f.slot.bounds.upper === 1 && isVariable(f.right, v) && !freeIn(f.left).has(v)), given = variables.find(isGiven);
+    if (given) return sum(variables.filter(v => v !== given), amount, some(given, body));
+    return isFalse(body) ? number(0) : { op: 'sum', variables, amount, body };
+}
 
 /** What two formulas have in common if they differ only in the names of the variables that they bind. */
 export function keyOf(part: object, bound: readonly Variable[] = []): string {
-    const { op, variable } = part as { op?: string; variable?: Variable }, inner = variable ? [...bound, variable] : bound;
+    const { op, variable } = part as { op?: string; variable?: Variable }, own = op === 'sum' ? boundBy(part as Term) : variable ? [variable] : [], inner = [...bound, ...own];
     if (op === 'variable') return bound.includes(variable!) ? `bound ${bound.lastIndexOf(variable!)}` : `free ${variable!.id}`;
     const written = (value: unknown): string => Array.isArray(value) ? `[${value.map(written).join()}]` : typeof value !== 'object' || !value ? JSON.stringify(value) : 'op' in value ? keyOf(value, inner)
         : `${(value as Slot).owner}.${(value as Slot).name ?? (value as Slot).relation?.name}.${(value as Slot).target}.${(value as Slot).inverse?.name}`;
-    return `{${Object.entries(part).filter(([k]) => k !== 'variable').map(([k, value]) => `${k}:${written(value)}`).join()}}`;
+    return `{${Object.entries(part).filter(([k]) => !['variable', 'variables', 'amount'].includes(k)).map(([k, value]) => `${k}:${written(value)}`).join()}}`;
 }

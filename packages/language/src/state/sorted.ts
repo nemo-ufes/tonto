@@ -454,7 +454,9 @@ class Sorter {
     private count(tree: Tree, of: string, combination: Combination): string | boolean {
         if (typeof tree === 'boolean' || tree.op !== '!') return this.write(tree, new Map());
         const body = tree.body as Arrow | Equation, says = (body.op === '=' ? body : body.args[1]) as Equation, counted = says.args.find(term => term.name === of)!;
-        const kinds = new Map(this.things(counted).map((arg, i) => [arg.name, combination[i]]));
+        const kinds = new Map(this.things(counted).map((arg, i) => [arg.name, combination[i]])), [own, others] = [true, false].map(isOwn => tree.variables.filter(([name]) => kinds.has(name) === isOwn));
+        // A sum goes from one thing to the next, which can be of any kind.
+        if (others.some(([, sort]) => sort === this.division.sort)) return this.quantified({ ...tree, variables: own }, this.split({ ...tree, variables: others }, kinds), kinds);
         return this.quantified(tree, this.write(this.simplify(tree.body, kinds), kinds), kinds);
     }
 }

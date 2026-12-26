@@ -226,7 +226,7 @@ export const applied = (at: Location, type: string, isFit: (name: string) => boo
     if (page.text.slice(from, to) !== type) return [];
     for (let node = [...page.nodes].filter(n => n.$cstNode?.offset === from).at(-1); node?.$container; node = node.$container) {
         const { $container: outer, $containerProperty: property } = node;
-        const domains = ast.isQuantifiedFormula(outer) && property === 'body' ? outer.domains : ast.isComprehension(outer) && property === 'condition' ? [outer.domain] : [];
+        const domains = (ast.isQuantifiedFormula(outer) || ast.isAggregate(outer)) && property === 'body' ? outer.domains : ast.isComprehension(outer) && property === 'condition' ? [outer.domain] : [];
         found.push(...domains.flatMap(d => d.variables.map(v => v.name)).reverse(), ...ast.isDefinition(outer) ? outer.head.arguments.map(a => a.$cstNode!.text).reverse() : [], ...ast.isContext(outer) || ast.isDefinition(outer) ? ['self'] : []);
     }
     const subject = found.find(isFit);
@@ -294,26 +294,64 @@ function replaced(page: Page, node: AstNode, text: string, isTight = false): Edi
     return page.edit(offset, end, beside ? `(${text})` : text);
 }
 
+/** The sum, or the least or the greatest value, that something is calculated for. */
+function aggregateAround(node: AstNode): ast.Aggregate | undefined {
+    for (let found: AstNode | undefined = node; found?.$container && !isFormula(found); found = found.$container) {
+        if (ast.isAggregate(found.$container) && found.$containerProperty === 'body') return found.$container;
+    }
+    return undefined;
+}
+
+/** Another variable for what a path in a sum leads to. It takes each of several values, and leaves out what has none. */
+function ranged(page: Page, { domains }: ast.Aggregate, path: AstNode): Repair {
+    const variable = page.unused(['x', 'y', 'z']), { end: last } = domains.at(-1)!.$cstNode!, { offset, end } = path.$cstNode!;
+    return repair(`Write "…, ${variable}: ${textOf(path)} | …"`, [page.edit(last, last, `, ${variable}: ${textOf(path)}`), page.edit(offset, end, variable)]);
+}
+
+const completedWithZero = (page: Page, path: AstNode): Repair => {
+    const { offset, end } = path.$cstNode!, text = `(${textOf(path)} else 0)`;
+    return repair(`Write "${text}"`, [page.edit(offset, end, text)]);
+};
+
+/** For what a sum takes of each thing, if that can be absent or several values. */
+export const addedForEach = (at: Location, isDefaulted: boolean): Remedy => onPage(at, page => {
+    const node = page.find(at, ast.isAggregate), path = node && inner(node.body);
+    return path && isPath(path) ? [ranged(page, node, path), isDefaulted ? completedWithZero(page, path) : undefined] : [];
+});
+
+/** For a sum of the values of several things, of which equal ones would be added once. */
+export const eachOwner = (at: Location, index: number, isMandatory: boolean): Remedy => onPage(at, page => {
+    const node = page.find(at, ast.isAggregate), domain = node?.domains[index], path = domain && inner(domain.values), body = node && inner(node.body);
+    if (!ast.isNavigation(path) || domain!.variables.length > 1) return [];
+    const [{ name }] = domain!.variables, own = page.unused(['x', 'y', 'z']), { offset, end } = domain!.$cstNode!, owners = `${own}: ${textOf(path.receiver)}`, value = `${own}.${path.member}`;
+    if (isMandatory && node!.domains.length === 1 && ast.isNameReference(body) && body.name === name) {
+        return [repair(`Write "sum ${owners} | ${value}"`, [page.edit(offset, node!.$cstNode!.end, `${owners} | ${value}`)])];
+    }
+    return [repair(`Write "${owners}, ${name}: ${value}"`, [page.edit(offset, end, `${owners}, ${name}: ${value}`)])];
+});
+
 const weak = (node: ast.Expression, operators: string[]) => ast.isDefaultedValue(node) || ast.isBinaryExpression(node) && operators.includes(node.operator);
 const parenthesized = (node: ast.Expression, operators: string[]) => weak(node, operators) ? `(${textOf(node)})` : textOf(node);
 
 /** For an operand that can be missing: ask for it, let the formula hold without it, or give a default to a sum. */
-export const presence = (at: Location, operand: number): Remedy => onPage(at, page => {
+export const presence = (at: Location, operand: number, from?: string): Remedy => onPage(at, page => {
     const comparison = comparisonAt(page, at);
     const node = comparison ? [comparison.left, comparison.right][operand] : page.find(at, ast.isApplication)?.arguments[operand];
-    if (!node || !isPath(inner(node))) return [];
-    const formula = formulaAround(node), path = textOf(inner(node)), { offset, end } = node.$cstNode!;
+    if (!node || !from && !isPath(inner(node))) return [];
+    // No test outside a sum can read its variables.
+    const added = aggregateAround(node), isAdded = !!comparison && ['+', '-'].includes(comparison.operator);
+    if (added) return from ? [] : [ranged(page, added, node), isAdded ? completedWithZero(page, inner(node)) : undefined];
+    const formula = formulaAround(node), path = from ?? textOf(inner(node)), { offset, end } = node.$cstNode!;
     const tested = !formula ? [] : [
         repair(`Write "some ${path} and …"`, [replaced(page, formula, `some ${path} and ${parenthesized(formula as ast.Expression, ['or', 'implies', 'iff'])}`, true)]),
         repair(`Write "some ${path} implies …"`, [replaced(page, formula, `some ${path} implies ${parenthesized(formula as ast.Expression, ['implies', 'iff'])}`)])
     ];
     // Whoever has no value has none outside the set either.
-    if (comparison?.operator === 'in' && !comparison.negated && tested.length) {
+    if (comparison?.operator === 'in' && !comparison.negated && tested.length && !from) {
         const { offset, end } = comparison.$cstNode!, text = `${textOf(comparison.left)} subsets ${textOf(comparison.right)}`;
         tested[1] = repair(`Write "${text}"`, [page.edit(offset, end, text)]);
     }
-    return [...tested, comparison && ['+', '-'].includes(comparison.operator)
-        ? repair(`Write "(${path} else 0)"`, [page.edit(offset, end, `(${path} else 0)`)]) : undefined];
+    return [...tested, isAdded && !from ? repair(`Write "(${path} else 0)"`, [page.edit(offset, end, `(${path} else 0)`)]) : undefined];
 });
 
 /** For an operand with several values, where an order needs one. */
@@ -409,7 +447,7 @@ function bindingOf(page: Page, at: Location): { name: CstNode; readers: AstNode[
     if (variable) {
         const { $container: domain } = variable, outer = domain.$container!;
         const readers = ast.isAuxiliary(domain) ? [domain.body]
-            : ast.isComprehension(outer) ? [outer.condition] : ast.isQuantifiedFormula(outer) ? [...outer.domains.slice(outer.domains.indexOf(domain as ast.Domain) + 1), outer.body] : [];
+            : ast.isComprehension(outer) ? [outer.condition] : ast.isQuantifiedFormula(outer) || ast.isAggregate(outer) ? [...outer.domains.slice(outer.domains.indexOf(domain as ast.Domain) + 1), outer.body] : [];
         return { name: findNodeForProperty(variable.$cstNode, 'name')!, readers };
     }
     const auxiliary = page.find(at, ast.isAuxiliary);
@@ -437,6 +475,7 @@ export const renamed = (at: Location, name: string, isTaken: (name: string) => b
 /** The operand at one side of an expression, as far as its operators go. */
 function edge(node: ast.Expression, side: 'left' | 'right'): ast.Expression {
     if (ast.isBinaryExpression(node)) return edge(node[side], side);
+    if (side === 'right' && ast.isAggregate(node)) return edge(node.body, side);
     return side === 'right' && (ast.isPrefixExpression(node) || ast.isSetTest(node) || ast.isNegation(node)) ? edge(node.operand, side) : node;
 }
 

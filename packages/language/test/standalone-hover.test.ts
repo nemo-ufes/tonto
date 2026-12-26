@@ -213,6 +213,17 @@ subkind Atlas specializes Book {
         expect(text).toContain(said);
     });
 
+    test('a sum says what it does, and its variable what it stands for', async () => {
+        const files = { 'market.tonto': 'ontology market axioms rules\nkind Item { price: number addedOn: date }\nkind Order {\n    total: number\n    @componenthood [1] <>-- [*] (items) Item\n}',
+            'rules.axioms': 'axioms rules of market\ncontext Order {\n    definition: total = sum i: items | i.price\n    invariant: some items implies (max j: items | j.addedOn) > date "2026-01-01"\n}' };
+        const at = await editor(files, { market: ['rules.axioms'] });
+        expect(await at('rules.axioms', '= s§um')).toContain('two equal numbers both count');
+        expect(await at('rules.axioms', '(m§ax')).toContain('greatest');
+        expect(await at('rules.axioms', 'sum §i')).toContain('i: Item');
+        expect(await at('rules.axioms', '| §i.price')).toContain('i: Item');
+        expect(await at('rules.axioms', 'j.added§On')).toContain('date');
+    });
+
     test('a variable that is bound in another line says in which', async () => {
         const axioms = 'invariant: all p in Person.instances |\n    some p.loans', hover = await editor({ 'library.tonto': library, 'rules.axioms': axioms }, listed);
         expect(await hover('rules.axioms', 'some §p')).toContain('Bound by `all p in Person.instances` in line 1.');

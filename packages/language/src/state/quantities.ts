@@ -19,6 +19,7 @@ export class Quantities {
         for (const f of formulas) for (const part of walk(f)) {
             if (part.op === 'link' && part.slot.kind === 'number') this.join({ slot: part.slot }, part.right);
             if (part.op === 'arithmetic') for (const t of part.args) for (const v of freeIn(t)) if (v.kind === 'number') this.calculated.add(this.of(v));
+            if (part.op === 'sum') this.calculated.add(this.of(part.amount));
             if (part.op !== 'compare' || kindOfTerm(part.left) !== 'number') continue;
             const [a, b] = [part.left, part.right];
             if (a.op === 'variable') this.join(a.variable, b);
@@ -34,7 +35,7 @@ export class Quantities {
 
     private join(part: { slot: Slot } | Variable, term: Term): void {
         const own = this.of(part);
-        if (term.op === 'arithmetic' || term.op === 'count') this.calculated.add(own);
+        if (term.op === 'arithmetic' || term.op === 'count' || term.op === 'sum') this.calculated.add(own);
         if (term.op !== 'variable') return;
         const other = this.of(term.variable);
         if (own === other) return;
@@ -48,7 +49,7 @@ export class Quantities {
 
     /** The numbers that are calculated with, and those that a calculated one is compared with. */
     constants(): string[] {
-        const found: string[] = [], isCalculated = (t: Term) => t.op === 'arithmetic' || t.op === 'variable' && this.isCalculated(t.variable);
+        const found: string[] = [], isCalculated = (t: Term) => t.op === 'arithmetic' || t.op === 'sum' || t.op === 'variable' && this.isCalculated(t.variable);
         const add = (...terms: Term[]) => { for (const t of terms) if (t.op === 'value') found.push(t.text); };
         for (const f of this.formulas) for (const part of walk(f)) {
             if (part.op === 'arithmetic') add(...part.args);

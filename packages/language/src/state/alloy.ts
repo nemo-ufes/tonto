@@ -187,7 +187,7 @@ class Alloy {
     }
 
     private isWholeTerm(term: Term): boolean {
-        return !this.theory.isState && (term.op === 'variable' ? this.isWhole(term.variable) : term.op === 'arithmetic' || term.op === 'count');
+        return !this.theory.isState && (term.op === 'variable' ? this.isWhole(term.variable) : term.op === 'arithmetic' || term.op === 'count' || term.op === 'sum');
     }
 
     private fraction(text: string): Quantity {
@@ -221,21 +221,56 @@ class Alloy {
             const known = this.written.get(term.variable);
             return typeof known === 'object' ? known : { factor: 1n, text: this.nameOf(term.variable), scale: this.scale, under: [] };
         }
+        if (term.op === 'sum') return this.added(term.variables, term.amount, conjuncts(term.body));
         if (term.op !== 'arithmetic') throw new Error(`No number for "${term.op}".`);
-        const [a, b] = term.args.map(t => this.quantity(t)), texts = (...qs: Quantity[]) => qs.flatMap(q => q.text ? [q.text] : []);
+        const [a, b] = term.args.map(t => this.quantity(t));
+        return this.combined(term.operator, a, b);
+    }
+
+    private combined(operator: string, a: Quantity, b: Quantity): Quantity {
+        const texts = (...qs: Quantity[]) => qs.flatMap(q => q.text ? [q.text] : []);
         const made = (factor: bigint, parts: string[], scale: bigint, under: string[]): Quantity => {
             const common = gcd(factor, scale) || 1n;
             return { factor: factor / common, scale: scale / common, under, ...parts.length && { text: this.times(1n, parts) } };
         };
-        if (term.operator === '*') return made(a.factor * b.factor, texts(a, b), a.scale * b.scale, [...a.under, ...b.under]);
-        if (term.operator === '/') {
+        if (operator === '*') return made(a.factor * b.factor, texts(a, b), a.scale * b.scale, [...a.under, ...b.under]);
+        if (operator === '/') {
             const sign = b.factor < 0n ? -1n : 1n;
             return made(sign * a.factor * b.scale, [...texts(a), ...b.under], a.scale * b.factor * sign, [...a.under, ...texts(b)]);
         }
-        const scale = a.scale * b.scale / gcd(a.scale, b.scale), sign = term.operator === '-' ? -1n : 1n, [x, y] = [a.factor * scale / a.scale, b.factor * scale / b.scale];
+        const scale = a.scale * b.scale / gcd(a.scale, b.scale), sign = operator === '-' ? -1n : 1n, [x, y] = [a.factor * scale / a.scale, b.factor * scale / b.scale];
         const under = [...a.under, ...b.under], [left, right] = [[...texts(a), ...b.under], [...texts(b), ...a.under]];
         if (!left.length && !right.length) return made(x + sign * y, [], scale, under);
         return { factor: 1n, text: `${sign > 0n ? 'plus' : 'minus'}[${this.times(x, left)}, ${this.times(y, right)}]`, scale, under };
+    }
+
+    /**
+     * A sum as Alloy writes it, `sum i: o.items | i.price`, with one variable inside another. What the amount is calculated
+     * from takes its place, since a result that is no whole number of units would otherwise be left out.
+     */
+    private added(variables: readonly Variable[], amount: Variable, parts: readonly Formula[]): Quantity {
+        const over = ({ factor, text, scale, under }: Quantity, head: string): Quantity => {
+            if (under.length) throw new Untranslatable('it adds up fractions of which something else gives the denominator, and Alloy has whole numbers only');
+            return { factor: text ? factor : 1n, text: `(${head} | ${text ?? this.literal(factor)})`, scale, under };
+        };
+        const [variable, ...others] = variables;
+        if (variable) {
+            const own = parts.filter(f => mentions(f, variable) && ![...others, amount].some(v => mentions(f, v))), set = this.setOf(variable, own);
+            return over(this.added(others, amount, parts.filter(f => !own.includes(f))), `sum ${this.nameOf(variable)}: ${set}`);
+        }
+        const only = ({ factor, text, scale, under }: Quantity, conditions: readonly Formula[]): Quantity => {
+            const given = all(conditions.map(f => this.formula(f)));
+            return given === truth ? { factor, text, scale, under } : { factor: text ? factor : 1n, text: `(${joined(given)} => ${text ?? this.literal(factor)} else 0)`, scale, under };
+        };
+        const inlined = this.inlined(amount, parts);
+        if (inlined) return only(this.quantity(read(amount)), inlined.rest);
+        const cases = this.cases(amount, parts);
+        if (cases) return cases.map(c => this.added([], amount, conjuncts(c))).reduce((a, b) => this.combined('+', a, b));
+        const nested = parts.find(f => f.op === 'some');
+        if (nested?.op !== 'some') throw new Untranslatable('Alloy has no name for the amounts that it adds up');
+        const inner = [...conjuncts(nested.body), ...parts.filter(f => f !== nested)], given = inner.filter(f => !mentions(f, amount)), value = this.inlined(nested.variable, given);
+        // There is one such value, so a sum over it is what is calculated from it.
+        return value ? only(this.added([], amount, inner.filter(f => mentions(f, amount))), value.rest) : this.added([nested.variable], amount, inner);
     }
 
     private comparison(operator: Comparison, a: Quantity, b: Quantity): string {
@@ -257,6 +292,7 @@ class Alloy {
             case 'count':
                 this.countsNumbers = true;
                 return `number[${this.setOf(term.variable, conjuncts(term.body))}]`;
+            case 'sum': throw new Untranslatable('it adds up numbers, and those of a state are only names in Alloy');
             case 'arithmetic':
                 if (this.results!.tooMany) throw new Untranslatable(this.results!.tooMany);
                 this.operators.add(term.operator);
@@ -1066,8 +1102,8 @@ class Alloy {
             // A situation that violates an axiom is no counterexample.
             ...following.map(({ name }) => command('check', `${name}_${isState ? 'holds' : 'follows'}`, `valid implies ${name}`)),
             ...open.flatMap(({ name }) => [command('run', `${name}_can_be_true`, `valid and ${name}`), command('run', `${name}_can_be_false`, `valid and not ${name}`)]), ''].join('\n');
-        return { text, omitted, ...isCounting && { approximated: { what: 'numbers' as const, where: `Alloy calculates with whole numbers from -${2 ** (Math.max(bits, 6) - 1)} to ${2 ** (Math.max(bits, 6) - 1) - 1} here`
-            + `${this.scale > 1n ? `, each worth 1/${this.scale}` : ''}, so a command misses the situations that need others. Raise the number before "Int" in the command to look further.` } } };
+        return { text, omitted, ...isCounting && { approximated: [{ what: 'numbers' as const, where: `Alloy calculates with whole numbers from -${2 ** (Math.max(bits, 6) - 1)} to ${2 ** (Math.max(bits, 6) - 1) - 1} here`
+            + `${this.scale > 1n ? `, each worth 1/${this.scale}` : ''}, so a command misses the situations that need others. Raise the number before "Int" in the command to look further.` }] } };
     }
 }
 

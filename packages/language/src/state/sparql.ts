@@ -1,6 +1,6 @@
 import { pathsBetween } from './accumulated.js';
 import type { Kind } from './expressions.js';
-import { and, compare, free, freeIn, hasCount, not, or, read, renewed, separated, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
+import { and, boundBy, compare, free, freeIn, hasCount, not, or, read, renewed, separated, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Slot } from './schema.js';
 import { Symbols, Untranslatable } from './symbols.js';
 import { kindsOf, type Axiom, type Rule, type Theory } from './theory.js';
@@ -380,7 +380,7 @@ export class Sparql {
             const atom = take(f => ['instance', 'link', 'reach'].includes(f.op) && !isComposed(f) && !isPart(f) && !isOpen(f)) ?? take(f => ['nature', 'classified', 'specializes'].includes(f.op)) ?? take(isComposed);
             if (atom) {
                 if (this.isKnown(atom)) continue;
-                const plain = separated(atom, term => term.op === 'count' || term.op === 'arithmetic', () => this.fresh({ name: 'n', kind: 'number' }));
+                const plain = separated(atom, term => ['count', 'sum', 'arithmetic'].includes(term.op), () => this.fresh({ name: 'n', kind: 'number' }));
                 const definition = plain === atom ? this.unfolded(atom) : plain;
                 if (definition) pending.push(definition);
                 else taken.push(...this.pattern(atom, isBound));
@@ -510,27 +510,33 @@ export class Sparql {
         if (term.op === 'value' && term.kind === 'number' && term.text.startsWith('-')) return { pieces: [`(${this.terms.value('number', term.text)})`], added: [] };
         // What compares with such a value does so by its attributes.
         if (this.madeOf(term) !== undefined) return { pieces: [], added: [], term };
-        if (term.op !== 'count') return { pieces: this.comparable(term), added: [], term };
-        const { variable, body } = term, outside = [...free(body)].filter(v => v !== variable && v !== this.self?.variable);
+        if (term.op !== 'count' && term.op !== 'sum') return { pieces: this.comparable(term), added: [], term };
+        const { body } = term, own = term.op === 'count' ? [term.variable] : term.variables, outside = [...free(body)].filter(v => !boundBy(term).includes(v) && v !== this.self?.variable);
         const self = this.self ? [this.self.variable] : [], context = this.grounding(outside, [...outer.parts, ...taken]);
         const inner: Outer = { bound: new Set(self), parts: [] }, bodies = this.group([body], inner, context);
-        if (!this.isIdentified(variable.kind, this.structures.get(variable))) for (const found of bodies) this.requireRepresentative(variable, found, body, context, inner);
-        const [some, n] = [this.fresh({ name: 'found', kind: 'number' }), this.fresh({ name: 'n', kind: 'number' })];
+        for (const v of own) if (!this.isIdentified(v.kind, this.structures.get(v))) for (const found of bodies) this.requireRepresentative(v, found, body, context, inner);
+        const [some, n, one] = ['found', term.op === 'sum' ? 'total' : 'n', 'one'].map(name => this.fresh({ name, kind: 'number' }));
         const binds = context.flatMap(part => part.binds).filter(v => v !== this.self?.variable);
         const written = (found: readonly Part[]) => this.lines(found).flatMap((line, i) => [...i ? [' '] : [], ...line]);
         const groups = bodies.map(written), inside = groups.length === 1 ? groups[0] : groups.flatMap((group, i) => [i ? ' UNION { ' : '{ ', ...group, ' }']);
-        const total = [' (COUNT(DISTINCT ', variable, ') AS '], isRead = (part: Part) => part.form !== 'pattern' && part.pieces.some(p => typeof p !== 'string' && binds.includes(p));
+        /** One row with the number, or the sum of one amount for each combination of the variables. An amount can be written in several ways. */
+        const select = (listed: readonly (string | Variable)[], total: Variable, where: readonly (string | Variable)[]) => {
+            if (term.op === 'count') return ['SELECT', ...listed, ' (COUNT(DISTINCT ', term.variable, ') AS ', total, ') WHERE { ', ...where, ' } GROUP BY', ...listed];
+            const each = [...listed, ...own.flatMap(v => [' ', v])];
+            return ['SELECT', ...listed, ' (SUM(', one, ') AS ', total, ') WHERE { SELECT', ...each, ' (MAX(', term.amount, ') AS ', one, ') WHERE { ', ...where, ' } GROUP BY', ...each, ' } GROUP BY', ...listed];
+        };
+        const isRead = (part: Part) => part.form !== 'pattern' && part.pieces.some(p => typeof p !== 'string' && binds.includes(p));
         if (!this.depth || !bodies.some(found => found.some(isRead))) {
             const listed = [' $this', ...outside.flatMap(v => [' ', v])];
-            return { pieces: [n], added: [{ form: 'value', binds: [n], needs: outside, pieces: ['OPTIONAL { SELECT', ...listed, ...total, some, ') WHERE { ', ...inside, ' } GROUP BY', ...listed, ' } BIND(COALESCE(', some, ', 0) AS ', n, ')'] }] };
+            return { pieces: [n], added: [{ form: 'value', binds: [n], needs: outside, pieces: ['OPTIONAL { ', ...select(listed, some, inside), ' } BIND(COALESCE(', some, ', 0) AS ', n, ')'] }] };
         }
         // Within "EXISTS", rdflib 7.6 hides from the conditions of a nested group what a group around it has bound too. So this one
         // has variables of its own, counts for all of their values, also where there is nothing, and is compared from outside.
         // An "OPTIONAL" would hide them in the same way.
         const copies = new Map(binds.map(v => [v, this.fresh(v)])), renamed = (pieces: readonly (string | Variable)[]) => pieces.map(p => typeof p === 'string' ? p : copies.get(p) ?? p);
         const listed = renamed([' $this', ...outside.flatMap(v => [' ', v])]), same = outside.flatMap((v, i) => [...i ? [' && '] : [], ...this.equal(read(copies.get(v)!), read(v))]);
-        return { pieces: [n], added: [{ form: 'value', binds: [n, ...outside.map(v => copies.get(v)!)], needs: outside, pieces: ['{ SELECT', ...listed, ...total, n, ') WHERE { { ', ...renamed(written(context)), ' }',
-            ...groups.flatMap(group => [' UNION { ', ...renamed(group), ' }']), ' } GROUP BY', ...listed, ' } FILTER(', ...same, ')'] }] };
+        return { pieces: [n], added: [{ form: 'value', binds: [n, ...outside.map(v => copies.get(v)!)], needs: outside, pieces: ['{ ', ...select(listed, n, ['{ ', ...renamed(written(context)), ...term.op === 'sum' ? [' BIND(0 AS ', term.amount, ')'] : [], ' }',
+            ...groups.flatMap(group => [' UNION { ', ...renamed(group), ' }'])]), ' } FILTER(', ...same, ')'] }] };
     }
 
     /** Counts the terms of one value once: only the first of them in the order of their texts. */
