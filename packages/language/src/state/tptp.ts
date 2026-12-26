@@ -6,6 +6,7 @@ import { all as every, alternatives, and, conjuncts, free, isVariable, keyOf, me
 import { calculate, compareNumbers, fractionOf } from './numbers.js';
 import { kindOfTerm } from './quantities.js';
 import type { Schema, Slot } from './schema.js';
+import type { Division } from './sorted.js';
 import { contentOf, lacks, plain, Symbols, Untranslatable, type Translation } from './symbols.js';
 import { compareTemporal, shiftTemporal } from './temporal.js';
 import { kindsOf, sortedThings, type Axiom, type Theory } from './theory.js';
@@ -64,7 +65,9 @@ class Tptp {
     private readonly constants = new Map<Kind, Map<string, string>>();
     private readonly natures = new Map<string, string>();
     private readonly counts: Count[] = [];
-    private readonly closures: { name: string; slots?: readonly Slot[] }[] = [];
+    private readonly closures: { name: string; slots?: readonly Slot[]; nearer?: string }[] = [];
+    /** The statements that say what a function counts. */
+    private readonly counters = new Map<string, string>();
     private readonly earlier = new Map<Kind, string>();
     private pairs = new Map<Slot, readonly (readonly [string, string])[]>();
     /** How the variables of the current axiom are written. */
@@ -407,7 +410,10 @@ class Tptp {
     private counting(): string[] {
         const lines: string[] = [];
         for (const { name, parameters, variable, body } of this.counts) {
-            const add = (label: string, make: () => string) => lines.push(this.statement(`${name}_${label}`, 'axiom', this.fresh(make)));
+            const add = (label: string, make: () => string) => {
+                lines.push(this.statement(`${name}_${label}`, 'axiom', this.fresh(make)));
+                this.counters.set(this.latest, name);
+            };
             const values = this.theory.isState ? this.candidates(variable, body) : undefined, own = () => parameters.map(p => this.nameOf(p)), bound = () => parameters.map(p => this.bound(p));
             if (this.isFinite) {
                 const count: Term & { op: 'count' } = { op: 'count', variable, body }, says = (value: string) => `${this.applied(name, own())} = ${value}`;
@@ -455,8 +461,8 @@ class Tptp {
 
     private closing(inductions: ReadonlyMap<string, readonly string[]>): string[] {
         const { isState } = this.theory, lines: string[] = [];
-        for (const { name, slots } of this.closures) {
-            const kind = slots ? this.contents.ownerKind(slots[0]) : 'entity', sort = this.sort(kind), [x, y, z] = ['X', 'Y', 'Z'], both = [`${x}: ${sort}`, `${y}: ${sort}`], middle = `${z}: ${sort}`;
+        for (const closure of this.closures) {
+            const { name, slots } = closure, kind = slots ? this.contents.ownerKind(slots[0]) : 'entity', sort = this.sort(kind), [x, y, z] = ['X', 'Y', 'Z'], both = [`${x}: ${sort}`, `${y}: ${sort}`], middle = `${z}: ${sort}`;
             const step = (a: string, b: string) => slots ? any(slots.map(s => `${this.field(s)}(${s === s.forward ? `${a}, ${b}` : `${b}, ${a}`})`)) : `${this.instanceOf()}(${a}, ${b})`;
             const add = (label: string, text: string) => lines.push(this.statement(`${name}_${label}`, 'axiom', text));
             if (!isState) {
@@ -468,6 +474,7 @@ class Tptp {
                 if (this.isFinite) {
                     // Each step comes nearer to the end. Among finitely many things that cannot go on forever, so the path arrives.
                     const nearer = this.declare('other', `nearer ${name}`, `${name}_nearer`, this.predicate([kind, kind, kind])), last = `W: ${sort}`;
+                    closure.nearer = nearer;
                     add('nearer_irreflexive', quantified('!', both, `~ ${nearer}(${y}, ${x}, ${x})`));
                     add('nearer_transitive', quantified('!', [...both, middle, last], implied(`${nearer}(${y}, ${x}, ${z}) & ${nearer}(${y}, ${z}, W)`, `${nearer}(${y}, ${x}, W)`)));
                     add('arrives', quantified('!', both, implied(`${name}(${x}, ${y})`, any([step(x, y), quantified('?', [middle], all([step(x, z), `${name}(${z}, ${y})`, `${nearer}(${y}, ${z}, ${x})`]))]))));
@@ -527,13 +534,14 @@ class Tptp {
     // Statements.
 
     private statement(name: string, role: 'axiom' | 'definition' | 'conjecture', text: string, comment?: string, cause?: Cause): string {
-        const title = this.titles.of(`statement ${this.titled++}`, name);
+        const title = this.latest = this.titles.of(`statement ${this.titled++}`, name);
         if (cause) this.origins.set(title, cause);
         const line = `tff(${title}, ${role},`, body = lacks(text, / (&|\||=>|<=>) /) ? text : `(${text})`;
         return `${comment ? `% ${comment.replace(/\s+/g, ' ')}\n` : ''}${line}${line.length + body.length > 110 ? '\n    ' : ' '}${body}).`;
     }
 
     private titled = 0;
+    private latest = '';
 
     /** Exactly what a predicate holds of. */
     private extension(name: string, kinds: readonly Kind[], rows: readonly (readonly string[])[], except = falsehood): string {
@@ -770,6 +778,26 @@ class Tptp {
         };
     }
 
+    /** What tells the kinds apart, unless types are among the things or one of these has a kind that nobody says. */
+    private division(): Division | undefined {
+        if (!this.isFinite) return undefined;
+        const { schema, theory, theory: { kinds }, contents, contents: { defined, fields, hasTypes, things } } = this, { lineage } = schema, names = [...schema.classes.keys()];
+        if (hasTypes || kinds.length < 2) return undefined;
+        const constants = new Map(things.map(x => [this.atom(x), kinds.indexOf(contents.kindOf(x) ?? '')]));
+        if ([...constants.values()].includes(-1)) return undefined;
+        // Something can be of a type and of a kind if nothing keeps them apart, and there is a type above or below both. A definition says itself what is an instance.
+        const isPossible = (type: string, kind: string) => !schema.incompatibility([{ types: new Set([type]) }], [{ types: new Set([kind]) }])
+            && (defined.has(type) || [...lineage.get(type)!].some(t => lineage.get(kind)!.has(t)) || names.some(t => lineage.get(t)!.has(type) && lineage.get(t)!.has(kind)));
+        const some = (isIncluded: (kind: string) => boolean) => kinds.flatMap((kind, i) => isIncluded(kind) ? [i] : []), types = new Map(names.map(name => [name, some(kind => isPossible(name, kind))]));
+        const natures = [...this.natures.keys()].map(nature => { const own = kindsOf(theory, nature); return [this.nature(nature), some(kind => own.includes(kind))] as const; });
+        const ends = (slot: Slot) => [slot.owner, slot.target].map((type, i) => [contents.ownerKind(slot), slot.kind][i] === 'entity' ? types.get(type)! : undefined);
+        const paths = this.closures.flatMap(({ name, slots, nearer }) => slots && contents.ownerKind(slots[0]) === 'entity' ? [[name, { nearer, steps: slots.map(slot => ({ field: this.field(slot), isTurned: slot !== slot.forward })) }] as const] : []);
+        return {
+            sort: this.sort('entity'), kinds: kinds.map(kind => this.type(kind)), constants, counts: this.counters, types: new Map([...[...types].map(([name, all]) => [this.type(name), all] as const), ...natures]),
+            fields: new Map(fields.map(slot => [this.field(slot), ends(slot)])), closures: new Map(paths), needless: new Set([...this.origins].flatMap(([statement, cause]) => cause === ONE_SORTAL ? [statement] : []))
+        };
+    }
+
     write(title: string): TptpProblem {
         const { schema, contents: { individuals, fields }, theory: { isState, queries } } = this;
         // The names of the ontology come before those that are made up here.
@@ -801,7 +829,7 @@ class Tptp {
         const inductions = this.inductions(), counting = this.counting(), closing = this.closing(inductions), values = this.values(), naming = this.naming();
         const section = (heading: string, lines: readonly string[]) => lines.length ? [`% ${heading}`, ...lines, ''] : [];
         const { sort, type, field, entity, value, other } = this.declarations;
-        return { origins: this.origins, names: this.names(), omitted: [], ...this.isApproximated && { approximated: { what: 'closures' as const, where: 'Paths of any length, as in `parent+`, are described by what follows from them. What a prover derives holds, but a situation that it finds as a counterexample may have a path that never arrives.' } }, text: [title, '',
+        return { origins: this.origins, names: this.names(), omitted: [], division: this.division(), ...this.isApproximated && { approximated: { what: 'closures' as const, where: 'Paths of any length, as in `parent+`, are described by what follows from them. What a prover derives holds, but a situation that it finds as a counterexample may have a path that never arrives.' } }, text: [title, '',
             ...section('What there is.', sort), ...section('Types.', type), ...section('Relations and attributes.', field), ...section('Things that have a name.', entity), ...section('Values.', value),
             ...section(isState ? 'What the conditions, the answers and the axioms use.' : 'What the axioms use.', other),
             ...section('Different names, and the order of the values that have one.', naming), ...section('Values with attributes. Two with the same attributes are one.', values),
@@ -818,6 +846,8 @@ export interface TptpProblem extends Translation {
     /** What each statement that has a source stands for, by its name in the text. */
     readonly origins: ReadonlyMap<string, Cause>;
     readonly names: Names;
+    /** What a search needs to give each kind a sort, where that is possible. */
+    readonly division?: Division;
 }
 
 /** How a problem calls what an ontology and its axioms speak of, for whoever reads a model of it. */

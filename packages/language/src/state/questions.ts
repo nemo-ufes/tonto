@@ -5,6 +5,7 @@ import { idleOf, neededBy, placeOf, saidOf, writtenIn } from './invariants.js';
 import { and, FALSE, keyOf, not, read, some, TRUE, type Formula, type Variable } from './logic.js';
 import type { Independence, Statement, Wanted } from './examples.js';
 import { membersOf } from './members.js';
+import type { Division } from './sorted.js';
 import type { Definition, Location } from './syntax.js';
 import type { Axiom, Theory } from './theory.js';
 import { withoutTotals } from './totals.js';
@@ -31,6 +32,8 @@ export interface Search {
     readonly doubt: 'unconfirmed' | 'calculation' | 'kinds';
     /** The part of the time that is left which it should have. */
     readonly share: number;
+    /** What tells the kinds of things apart, if the search is to have a sort for each of them. */
+    readonly division?: Division;
 }
 
 /** Something that should follow from the axioms of an ontology. */
@@ -105,13 +108,17 @@ const lazily = ({ text, names, origins }: Omit<Problem, 'searches'>, write: () =
 
 function searchesOf(theory: Theory, isClaim: boolean): readonly Search[] {
     const reduced = withoutTotals(theory), open = finiteOf(reduced, ''), searches: Search[] = [];
-    const add = ({ text, names, origins }: TptpProblem, isExact: boolean, doubt: Search['doubt'], share: number) => searches.push({ text, names, origins, isExact, doubt, share });
-    const whole = isClaim || !open ? { ...reduced, checks: [...reduced.checks, ...completing(reduced)] } : reduced;
+    const add = ({ text, names, origins, division }: TptpProblem, isExact: boolean, doubt: Search['doubt'], share: number, isDivided = true) =>
+        searches.push({ text, names, origins, isExact, doubt, share, ...isDivided && division && { division } });
+    // Where everything has a kind that is known here, each kind can have a sort of its own, and a situation is found much sooner.
+    const whole = (numbers?: readonly string[]) => finiteOf({ ...reduced, checks: [...reduced.checks, ...completing(reduced)] }, '', numbers)!;
     // If the axioms calculate, a search knows a few numbers only.
-    if (!open) for (const [i, numbers] of amountsFor(reduced).entries()) add(finiteOf(whole, '', numbers)!, false, 'calculation', i ? 1 : 1 / 4);
+    if (!open) for (const [i, numbers] of amountsFor(reduced).entries()) add(whole(numbers), false, 'calculation', i ? 1 : 1 / 4);
     else {
-        if (isClaim) add(finiteOf(whole, '')!, true, 'unconfirmed', 3 / 4);
-        add(open, !isClaim, 'kinds', 1);
+        if (isClaim) add(whole(), true, 'unconfirmed', 3 / 4);
+        else if (open.division) add(whole(), true, 'kinds', 1 / 2);
+        // This one admits what has a kind that no ontology declares yet, or two types without one below both.
+        add(open, !isClaim, 'kinds', 1, false);
     }
     return searches;
 }

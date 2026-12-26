@@ -193,10 +193,23 @@ export class Examination {
     private async least(situation: Situation, isExample: (without: ReadonlySet<Part>) => Promise<boolean>): Promise<ReadonlySet<Part>> {
         const until = performance.now() + PATIENCE;
         let without = new Set<Part>();
+        const leaveOut = async (parts: readonly Part[]) => {
+            const fewer = situation.withNeedy(without, parts), isLess = await isExample(fewer);
+            if (isLess) without = fewer;
+            return isLess;
+        };
+        // A situation can have something of every kind of a large ontology, of which an example needs one or two.
+        const leaveOutMost = async (islands: readonly Part[][]): Promise<void> => {
+            if (performance.now() > until || await leaveOut(islands.flat()) || islands.length < 2) return;
+            const half = islands.length >> 1;
+            await leaveOutMost(islands.slice(half));
+            await leaveOutMost(islands.slice(0, half));
+        };
+        const { islands } = situation;
+        if (islands.length > 1) await leaveOutMost(islands);
         for (const part of [...[...situation.things].reverse(), ...situation.links]) {
             if (performance.now() > until) break;
-            const fewer = new Set([...without, part]);
-            if (await isExample(fewer)) without = fewer;
+            if (!without.has(part)) await leaveOut([part]);
         }
         return without;
     }

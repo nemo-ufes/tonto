@@ -399,6 +399,13 @@ leaves out what the example does not need, and evaluates it. The conjecture is
 refuted if the state satisfies the axioms and makes it false, as `tonto evaluate`
 would find. Save the state beside the axioms, and every later check tests it.
 
+The problem for a proof has one sort for all things, as in [section 4](#4-tptp), since an ontology that imports this one can
+declare more kinds. The search for a state has a sort for each [ultimate sortal](instances-extension.md#37-identity-and-joint-classification)
+instead, as a state is complete and everything in it has one of them. A relation between persons and purchases is
+then tried with these only, so larger situations are found, and sooner. A category or a mixin has no sort, whatever it specializes.
+What an axiom says of its instances is said of each kind that they can have. A long problem in which this would
+repeat too much keeps the one sort, and so does an ontology that has types of types.
+
 If the axioms calculate, as in `total = price * copies`, the search has a list of numbers to
 try: those in the axioms, their neighbors, and a few others that the calculations lead
 to. It leaves out a total that nothing else mentions, since the evaluation adds it.

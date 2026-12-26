@@ -243,3 +243,4 @@ are local to each topic and imply no chronology.
 | VER-18 | [A redundant invariant is pointed out, not reported as wrong](verification.md#ver-18-a-redundant-invariant-is-pointed-out-not-reported-as-wrong) | Accepted |
 | VER-19 | [An independence claim needs a state for either side](verification.md#ver-19-an-independence-claim-needs-a-state-for-either-side) | Accepted |
 | VER-20 | [A saved state is evidence for the prover](verification.md#ver-20-a-saved-state-is-evidence-for-the-prover) | Accepted |
+| VER-21 | [A search for a state has a sort for each kind](verification.md#ver-21-a-search-for-a-state-has-a-sort-for-each-kind) | Accepted |

@@ -152,11 +152,14 @@ describe('the tonto extension in VS Code', () => {
         assert.equal(await vscode.commands.executeCommand('tonto.evaluateState'), false, 'a state is not valid without the listed axioms');
         // The choice is the command's answer to this, and what it writes is what the command line reads.
         await vscode.window.showTextDocument(docs[1]);
-        const choosing = vscode.commands.executeCommand('tonto.selectAxioms');
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        for (const step of ['quickOpenSelectNext', 'quickPickManyToggle', 'acceptSelectedQuickOpenItem']) await vscode.commands.executeCommand('workbench.action.' + step);
-        await choosing;
         const open = await vscode.workspace.openTextDocument(settings), broken = new vscode.WorkspaceEdit();
+        // The list closes without an answer when the window loses the focus, as when somebody is using the computer.
+        for (let attempt = 0; attempt < 3 && !open.isDirty; attempt++) {
+            const choosing = vscode.commands.executeCommand('tonto.selectAxioms');
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            for (const step of ['quickOpenSelectNext', 'quickPickManyToggle', 'acceptSelectedQuickOpenItem']) await vscode.commands.executeCommand('workbench.action.' + step);
+            await choosing;
+        }
         assert.equal(open.getText(), before.replace('ontology hiring', 'ontology hiring axioms staff'));
         await open.save();
         await eventually(() => !refused(), 15000, 'recheck of the saved header');

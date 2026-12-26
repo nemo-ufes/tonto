@@ -569,3 +569,40 @@ the two or in the prover, and to hide it behind either answer would keep it from
 another answer after a state is added, but only in place of `undecided`.
 
 [What saved states settle](../logic-exports.md#55-what-saved-states-settle)
+
+## VER-21 A search for a state has a sort for each kind
+
+**Accepted** · Extends [VER-16](#ver-16-a-prover-answers-proved-refuted-or-undecided)
+and [VER-17](#ver-17-a-counterexample-is-a-state-that-an-evaluation-confirms)
+
+**Question.** A prover gets one sort for all things, and a predicate for each type. A search for a finite model then tries every
+relation with every pair of things. It found no example of an agreement between two persons in 45 seconds. Nothing is of two
+ultimate sortals, so each could have a sort of its own. What becomes of the types that several of them specialize?
+
+**Decision.** Give each ultimate sortal a sort in the search for a state, and leave the problem for a proof as it is.
+
+A type that is no sortal gets no sort. Every type stays a predicate, with a copy for each kind that its instances can have. What
+an axiom says of all things is said of the things of each kind in turn, and what is false of a kind is left out.
+
+Take the kinds that a type can have from the rules that the check of a state has already: which types exclude each other, and
+which two need a common subtype. Do not derive them from who specializes what alone.
+
+Use one sort where the text would repeat too much, where types are among the things, and for the last search, which admits
+individuals of a kind that no ontology declares yet.
+
+Read what is found as a situation with one sort, and evaluate it as before. That the search finds nothing proves nothing.
+
+**Reason.** With sorts, the same example takes a few hundredths of a second. In an ontology with 40 kinds under 25
+categories, every type and relation turned out to be possible in the time in which one sort left more than 100 of them undecided.
+
+A sort for each group of kinds that share a category would avoid the copies. With multiple inheritance most
+kinds end up in one group, and nothing is gained. In 26 ontologies the copies made the problem one and a half times
+as long.
+
+A proof holds for the ontologies that import this one, and these can declare further kinds. A problem with a sort for each kind
+says that there are no others.
+
+**Consequence.** If a type is wrongly taken to have no instance of some kind, the search misses states. It still
+finds none that breaks an axiom, since the text says the same of every state that it admits.
+
+[How `tonto prove` looks for a state](../logic-exports.md#5-proving-a-conjecture)

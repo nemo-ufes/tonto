@@ -233,6 +233,40 @@ export class Situation {
 
     // The state.
 
+    private needed?: readonly { readonly element: string; readonly links: readonly Link[]; readonly lower: number }[];
+
+    /** The links of which each thing needs a number, by the multiplicities. */
+    private get needs() {
+        const { defined, fields } = this.contents;
+        return this.needed ??= fields.flatMap(field => defined.has(field) ? [] : [field, ...field.inverse ? [field.inverse] : []]).filter(slot => slot.bounds.lower > 0).flatMap(slot => {
+            const own = new Map<string, Link[]>(), all = new Set([slot, ...slot.specifics]);
+            for (const link of this.links) for (const [side, element] of [[link.slot, link.left], [link.slot.inverse, link.right]] as const) if (side && all.has(side)) own.set(element, [...own.get(element) ?? [], link]);
+            return [...own].map(([element, links]) => ({ element, links, lower: slot.bounds.lower }));
+        });
+    }
+
+    /** The things in groups that have nothing to do with each other: no link leads from one to another. */
+    get islands(): Thing[][] {
+        const islands = new Map(this.things.map(thing => [thing.element, [thing]]));
+        for (const { left, right } of this.links) {
+            const [one, other] = [islands.get(left), islands.get(right)];
+            if (!one || !other || one === other) continue;
+            one.push(...other);
+            for (const { element } of other) islands.set(element, one);
+        }
+        return [...new Set(islands.values())];
+    }
+
+    /** Some parts with others, and with whatever has too few links then. An edge goes with a vertex that it needs. */
+    withNeedy(parts: ReadonlySet<Part>, others: readonly Part[]): Set<Part> {
+        const gone = new Set([...parts, ...others]), things = new Map(this.things.map(thing => [thing.element, thing])), isThere = (element: string) => !things.has(element) || !gone.has(things.get(element)!);
+        for (let size = 0; size < gone.size;) {
+            size = gone.size;
+            for (const { element, links, lower } of this.needs) if (things.has(element) && links.length >= lower && links.filter(link => !gone.has(link) && isThere(link.left) && isThere(link.right)).length < lower) gone.add(things.get(element)!);
+        }
+        return gone;
+    }
+
     /** The state without some of its parts. Whatever is said of a thing goes with it. */
     write(header: string, last: string, without: ReadonlySet<Part> = new Set()): string {
         const things = this.things.filter(t => !without.has(t)), names = new Map(this.named), counts = new Map<string, number>(), values = new Set([...things.map(t => t.element), ...names.keys()].filter(e => this.isValue(e)));

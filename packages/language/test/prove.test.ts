@@ -597,6 +597,44 @@ tff(predicate_person,axiom,
         expect(await ask({}, files)).toEqual([['nobody', 'undecided', 'unconfirmed']]);
     });
 
+    test('that is a model with more than it takes is shown without the rest, although no thing in it can go alone', async () => {
+        pretend({
+            model: `echo "% SZS status CounterSatisfiable for problem
+% SZS output start FiniteModel for problem
+${[1, 2, 3, 4].map(n => `tff(declare_thing${n},type,fmb_thing_${n}:thing).`).join('\n')}
+tff(predicate_person,axiom,
+           person(fmb_thing_1)
+         & person(fmb_thing_2)
+         & person(fmb_thing_3)
+         & person(fmb_thing_4)
+).
+tff(predicate_teacher,axiom,
+           teacher(fmb_thing_1)
+         & ~teacher(fmb_thing_2)
+         & teacher(fmb_thing_3)
+         & ~teacher(fmb_thing_4)
+).
+tff(predicate_pupil,axiom,
+           ~pupil(fmb_thing_1)
+         & pupil(fmb_thing_2)
+         & ~pupil(fmb_thing_3)
+         & pupil(fmb_thing_4)
+).
+tff(predicate_teaches,axiom,
+           teaches(fmb_thing_1,fmb_thing_2)
+         & teaches(fmb_thing_3,fmb_thing_4)
+).
+% SZS output end FiniteModel for problem"`
+        });
+        const root = folder({
+            'school.tonto': 'ontology school axioms rules\nkind Person\nsubkind Teacher specializes Person\nsubkind Pupil specializes Person\nrelation Teacher [1] -- teaches -- [1..*] (pupils) Pupil',
+            'rules.axioms': 'axioms rules of school\nconjecture nobody: no Teacher.instances'
+        });
+        const { ontologies: [{ claims: [claim] }] } = await new TontoSession({ workspace: root }).prove([root]);
+        expect(claim.verdict).toBe('refuted');
+        expect(JSON.stringify(claim).match(/individual \w+: \w+/g)).toEqual(['individual teacher1: Teacher', 'individual pupil1: Pupil']);
+    });
+
     test('about what is possible does not wait for every conjecture', async () => {
         // It finds an instance of one type at a time, and takes all of its time for a conjecture.
         const root = folder({ vampire: `#!/bin/sh\n[ "$1" = --version ] && exit 0\ntext=$(cat)\ncase "$1 $text" in *"tff(goal, conjecture"*) exec sleep 5;; --mode*|*"tff(some_1,"*) exit 1;; esac\necho "% SZS status Satisfiable for problem"\n` });

@@ -32,7 +32,7 @@ interface Proof { readonly basis: readonly string[]; readonly usesNothing?: bool
 interface Silence { readonly seconds: number; readonly doubt?: Doubt }
 interface Saved { format: number; prover?: string; proofs: [string, Proof[]][]; models: [string, Counterexample[]][]; silences: [string, Silence][]; topics: string[] }
 
-/** Changes when what is saved is read in another way. What a problem says is part of its key, so another translation needs no other number. */
+/** Changes when what is saved is read in another way, or when a search gives sorts to things in another way. What a problem says is part of its key, so another translation needs no other number. */
 const FORMAT = 1;
 /** How many questions are remembered, and how many answers to each. What was of no use for the longest time goes first. */
 const QUESTIONS = 3000, ANSWERS = 12, STATES = 3;
@@ -124,7 +124,7 @@ export class ProofMemory {
         const goal = statements.filter(s => s.role === 'conjecture' || s.role === 'definition' || /^some_\d+$/.test(s.name)).map(s => s.said);
         let key: string | undefined;
         const reading: Reading = {
-            get key() { return key ??= hash([...statements.map(s => s.said), ...problem.searches.flatMap(s => [String(s.isExact), ...statementsOf(s.text).map(one => one.said)])].join()); },
+            get key() { return key ??= hash([...statements.map(s => s.said), ...problem.searches.flatMap(s => [`${s.isExact} ${!!s.division}`, ...statementsOf(s.text).map(one => one.said)])].join()); },
             goal: goal.length ? hash(goal.join()) : '', names,
             basis: used => {
                 const found = used.map(name => byName.get(name));

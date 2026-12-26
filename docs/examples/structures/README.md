@@ -103,14 +103,14 @@ node packages/language/bin/tonto.js prove docs/examples/structures/orders.tonto
   Tonto adds the step of an induction for what an axiom says of a single step or a conjecture
   of a path, as in "a parent is older". The conjectures here need more than that.
 - **Calculation.** `x.inverse.inverse = x` needs only the laws of a group, and is still not found.
-  The translation has one sort for everything and tests the type in each axiom.
+  For a proof, the translation has one sort for everything and tests the type in each axiom.
   Written by hand with a sort for each type, two similar laws took Vampire
   less than two seconds. With one sort, the tests and a relation for each end, as Tonto writes them,
   they had no answer in 20.
 - **A wrong conjecture.** `sameDegrees` says that an isomorphism keeps the degree of each
   vertex. Alloy found that it does not. The definition looks at neighbors only, and two edges can
-  connect the same two vertices. [Parallel](Parallel.state) keeps the case as a test. Without that file, Vampire finds
-  neither a proof nor a counterexample.
+  connect the same two vertices. [Parallel](Parallel.state) keeps the case as a test. Without that file, `tonto prove`
+  finds a counterexample itself.
 - **Independence.** That a lattice can be a chain or not, and a group commutative or not, is shown with
   two states each. For a group that is not commutative Vampire would have to find 6 elements and
   36 compositions, and it does not. [Rearrangements](Rearrangements.state) has them.

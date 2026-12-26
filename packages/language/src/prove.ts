@@ -6,6 +6,7 @@ import type { ProofMemory, Reading } from './proof-memory.js';
 import { causeOf, statementOf, type Cause } from './state/causes.js';
 import type { Statement } from './state/examples.js';
 import { keeping, leavingOut, type Claim, type Examples, type Invariant, type Possibilities, type Possibility, type Problem, type Question, type Search, type Sought } from './state/questions.js';
+import { sortedBy } from './state/sorted.js';
 import type { Evidence, SavedAs } from './saved-states.js';
 import { Line, Turns } from './turns.js';
 
@@ -257,6 +258,12 @@ const PROOF = ['--mode', 'casc', '-p', 'tptp'],
     // model it then works that out from every combination of values, which can take longer than any search.
     MODEL = ['-sa', 'fmb', '-fmbes', 'contour', '-p', 'on', '-updr', 'off'];
 
+/** What a search finds, in the words of its problem. */
+async function look(program: string, { text, division }: Search, seconds: number, signal: AbortSignal): Promise<Outcome> {
+    const sorted = division && sortedBy(text, division), outcome = await run(program, MODEL, sorted?.text ?? text, seconds, signal);
+    return sorted && outcome.op === 'model' ? { op: 'model', output: sorted.read(outcome.output) } : outcome;
+}
+
 /** Each question takes two processes, and half of the processors are left for whatever else the computer does. */
 const everybody = new Turns(Math.max(1, Math.min(4, availableParallelism() >> 2)));
 
@@ -382,7 +389,7 @@ class Prover {
             const examining = (async (): Promise<Shown & { doubt?: Doubt; output?: string } | undefined> => {
                 let last: Shown & { doubt?: Doubt } | undefined;
                 for (const search of searches) {
-                    const left = (until - performance.now()) / 1000, outcome = left > 0 ? await run(program, MODEL, search.text, left * search.share, signal) : undefined;
+                    const left = (until - performance.now()) / 1000, outcome = left > 0 ? await look(program, search, left * search.share, signal) : undefined;
                     if (outcome?.op !== 'model') continue;
                     // That something is possible needs no example, unless the search could be wrong about it.
                     const found = search.isExact && (!claim || claim.possible) ? {} : await this.examine(outcome.output, search, claim);
@@ -424,7 +431,7 @@ class Prover {
     private async settles(problem: Problem, most: number, end = Infinity, isHasty = false): Promise<readonly Cause[] | 'model' | undefined> {
         const asked = this.memory?.read(problem), how = isHasty ? 'hasty' : 'settled', proof = asked && this.memory!.proofOf(asked);
         if (proof) return this.proofBy(problem, proof).uses;
-        const { text, searches: [search] } = problem;
+        const { text, searches } = problem, [search] = searches;
         if (asked) {
             const { memory } = this, silence = memory!.silenceOf(asked, how);
             if (search.isExact && memory!.counterexamplesOf(asked).some(one => one.key === asked.key)) return 'model';
@@ -435,7 +442,15 @@ class Prover {
             const { program } = this.options, seconds = Math.min(most, (end - this.line.now()) / 1000);
             if (seconds < 0.1) return undefined;
             const stop = new AbortController(), signal = this.ended(stop), proving = run(program, PROOF, text, seconds, signal);
-            const isSearched = search.isExact || isHasty, searching = isSearched ? run(program, MODEL, search.text, seconds, signal) : proving;
+            const searching = (async (): Promise<Outcome> => {
+                if (!search.isExact) return isHasty ? look(program, search, seconds, signal) : proving;
+                const until = performance.now() + seconds * 1000, exact = searches.filter(one => one.isExact);
+                for (const one of exact) {
+                    const left = (until - performance.now()) / 1000, outcome = left > 0 && await look(program, one, one === exact.at(-1) ? left : left * one.share, signal);
+                    if (outcome && outcome.op === 'model') return outcome;
+                }
+                return proving;
+            })();
             const first = await Promise.race([proving, searching.then(async outcome => {
                 if (outcome.op !== 'model') return proving;
                 if (!search.isExact) await new Promise(resolve => setTimeout(resolve, LITTLE));
