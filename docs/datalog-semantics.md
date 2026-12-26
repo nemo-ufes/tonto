@@ -364,7 +364,7 @@ and Bo. The target guard on the pair mediation and the union give
 
 ```text
 M(P) = { (r,a) in H | a in P }
-F(P) = { a in Person | some r has (r,a) in M(P) }
+F(P) = { a: Person | some r has (r,a) in M(P) }
      = P ∩ {Ana, Bo}
 ```
 

@@ -13,6 +13,6 @@ context StaffAppointment {
 
 context SurgicalCase {
     disjoint staff, patient
-    invariant appointedHere: all s in staff |
+    invariant appointedHere: all s: staff |
         some a: StaffAppointment | a.provider = s and a.hospital = venue
 }

@@ -131,6 +131,8 @@ is stated for Bo, Bo has none. Give each individual its mandatory values, and
 leave out what the axioms define. The state does not say that Ana is a
 borrower. That follows from the loan.
 
+A colon can stand for `instanceOf`: `individual Ana: Person` says the same.
+
 ## Evaluate it
 
 The header `ontology library axioms lending` includes `lending.axioms`
@@ -462,7 +464,8 @@ be written `self`. In a query or a top-level invariant, it begins at a name.
 | `x in E`, `E subsets F`, `E = F` | Membership, inclusion and equality of sets. |
 | `E + F`, `E - F`, `E & F` | Union, difference and intersection. Between numbers, `+` and `-` are arithmetic, with `*` and `/`. |
 | `{ p: Person \| no p.loans }`, `E[Borrower]` | The people with no loans, and the members of `E` that are borrowers. |
-| `all l: Loan \| l.dueOn > l.lentOn` | A condition on each one. `some`, `no` and `one` work the same way, and `x in E` can replace `x: T`. |
+| `all l: Loan \| l.dueOn > l.lentOn` | A condition on each instance of a type. `some`, `no` and `one` work the same way. |
+| `all b: Ana.books \| b.title != ""` | A condition on each value of an expression. Use `in` to test for a member, as in `b in Ana.books`. |
 | `not`, `and`, `or`, `implies`, `iff` | Connectives, from the tightest to the loosest. |
 | `parent+`, `parent*` | One or more steps along a relation, zero or more steps. |
 | `E else F` | `F` where `E` has no value. |

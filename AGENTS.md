@@ -209,6 +209,11 @@ Each statement of an `.axioms` file begins with the word that says what it is:
         invariant positive: price > 0            // what every state has to satisfy
     }
 
+A variable takes its values after a colon, from a type (`all p: Purchase | ...`)
+or from any other expression (`all i: purchase.items | ...`). `in` tests for a member.
+`individual Ana: Person` and `(: Species)` say the same as `individual Ana instanceOf Person`
+and `(instanceOf Species)`.
+
 Write `ontology sales axioms pricing, eligibility` to include `pricing.axioms`
 and `eligibility.axioms` beside the ontology file. In a bundled ontology,
 put the clause after the last bundle entry. Unlisted files are drafts.

@@ -230,6 +230,9 @@ omit `instanceOf` or list one or more classifiers after it. For example,
 `individual Acme instanceOf Agent, LegalEntity` asserts both memberships.
 `individual Acme` with separate `Agent(Acme)` and `LegalEntity(Acme)`
 asserts the same facts. In either form §3.7 still applies.
+A colon can stand for `instanceOf`, as in `individual Acme: Agent, LegalEntity`
+and `subkind RoadBike (: BikeStyle) specializes Bicycle`
+([relational extension, §3.1.1](relational-extension.md#311-several-instanceof-entries)).
 Further memberships can be asserted about that same entity
 without declaring it again. For example, `Borrower(Ana)` concerns the
 person already named `Ana`. Reject undeclared references and duplicate
@@ -788,9 +791,9 @@ also contain `individualDecl` and `fact`
 ```ebnf
 stateDecl      ::= "state" name "of" name "{" stateItem* "}"
 stateItem      ::= individualDecl | localType | fact | expectation
-individualDecl ::= "individual" name ("instanceOf" typeList)? ("{" localFact* "}")?
+individualDecl ::= "individual" name (("instanceOf" | ":") typeList)? ("{" localFact* "}")?
 typeList       ::= qualifiedName ("," qualifiedName)*
-localType      ::= stereotype name ("of" natureList)? ("(" "instanceOf" typeList ")")?
+localType      ::= stereotype name ("of" natureList)? ("(" ("instanceOf" | ":") typeList ")")?
                    ("specializes" typeList)?
 fact           ::= predicateName "(" ground ("," ground)? ")"
                  | slot "=" exact | ground "in" slot | "no" slot
@@ -810,7 +813,7 @@ bound          ::= number | "*"
 
 A `localType` reads as the header of a type in Tonto, subject to §3.1.
 Its `stereotype` and `natureList` are Tonto's. Its optional
-`(instanceOf …)` clause uses the same
+`(instanceOf …)` clause, which can also be written `(: …)`, uses the same
 nonempty `typeList` as the [relational extension](relational-extension.md#311-several-instanceof-entries).
 Only individuals have a fact body.
 In `slot` the final segment names one end or attribute on the named

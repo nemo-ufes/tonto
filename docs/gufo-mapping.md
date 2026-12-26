@@ -1943,7 +1943,7 @@ relation Person [*] -- worksFor -- [*] (employers) Organization
 ```text
 axioms rules of work
 definition: Worker iff some employments
-definition: Employee iff some e in employments | e.fullTime
+definition: Employee iff some e: employments | e.fullTime
 definition: worksFor(p, o) iff some e: Employment | e.employee = p and e.employer = o
 context Person { invariant twoJobs: #employments <= 2 }
 individual Ana instanceOf Person

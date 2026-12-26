@@ -478,7 +478,7 @@ restates it.
 
 ## REL-20 Binding over a path
 
-**Accepted** · Extends [REL-09](#rel-09-compact-bindings-and-repeated-navigation).
+**Accepted** · Extends [REL-09](#rel-09-compact-bindings-and-repeated-navigation). Its spelling is that of [REL-55](#rel-55-a-colon-binds-and-in-tests).
 
 **Question.** Must an author name a type and then filter it to talk
 about the values a path reaches?
@@ -685,7 +685,7 @@ quantifiers. A quantifier after `and` needed parentheses. Are both
 necessary?
 
 **Decision.** Let a quantifier bind several variables, as in
-`all a, b in staff | F` and `some s: Surgeon, c: SurgicalCase | F`.
+`all a, b: staff | F` and `some s: Surgeon, c: SurgicalCase | F`.
 Allow a quantifier or local `let` as the last operand of a connective
 and after `not`. Its body extends as far right as possible.
 
@@ -754,8 +754,8 @@ hold? REL-07 answers no, but an author who writes the invariant rarely
 means that every loan needs a due date. Is a rule for evaluation enough?
 
 **Decision.** Reject an operation on single values if an operand may
-be absent. The author can test for a value, bind it with `all d in dueOn`
-or `some d in dueOn`, supply a [default](#rel-30-a-default-for-an-absent-value)
+be absent. The author can test for a value, bind it with `all d: dueOn`
+or `some d: dueOn`, supply a [default](#rel-30-a-default-for-an-absent-value)
 or change the multiplicity. Keep the rules of evaluation, and keep
 operations on sets as they are. Report only a warning in queries.
 
@@ -853,7 +853,7 @@ compared sets. Should one operator do both?
 **Reason.** The two agree only when the left side has exactly one value.
 `pet in Dog.instances` held for a person without a pet, which surprised
 readers because `in` sounds like membership. It also means membership in
-`all x in E | F` and in facts such as `bike17 in Ana.bikes`.
+facts such as `bike17 in Ana.bikes`.
 
 The difference matters most for types. `Corolla in CarModel.instances` concerns
 instantiation. `Corolla.instances subsets Car.instances` concerns what
@@ -1070,8 +1070,8 @@ gets none.
 
 **Accepted** · Extends [REL-27](#rel-27-several-variables-and-fewer-parentheses).
 
-**Question.** `all a, b in staff | knows(a, b)` requires every member to
-know themselves. `one a, b in staff | worksWith(a, b)` counts `(x, x)`.
+**Question.** `all a, b: staff | knows(a, b)` requires every member to
+know themselves. `one a, b: staff | worksWith(a, b)` counts `(x, x)`.
 Should the comma form exclude that pair?
 
 **Decision.** No. Variables may still denote the same entity. Hint with
@@ -1092,12 +1092,12 @@ A bare `a != b` under `all` does not repair the formula: `(x, x)` fails
 it, so the quantifier is false whenever the domain is nonempty. The
 license example already puts the inequality in an antecedent. Under
 `one`, `a != b` drops `(x, x)` and still leaves `(x, y)` and `(y, x)`.
-`one a, b in staff | a != b` is never true. A `disj` keyword would hide
+`one a, b: staff | a != b` is never true. A `disj` keyword would hide
 that, and would hide the choice between `a != b` and `a != b implies`
 under `all`.
 
-**Consequence.** `all a, b in staff | a != b implies F` and
-`no a, b in staff | a != b and F` need no hint, whatever else the
+**Consequence.** `all a, b: staff | a != b implies F` and
+`no a, b: staff | a != b and F` need no hint, whatever else the
 antecedent requires. A top-level `a != b` under `all` still does. `s: Surgeon, c: SurgicalCase` is a different
 pair of domains. The checker does not prove that two different
 expressions denote the same set, and it does not search for a formula
@@ -1146,7 +1146,7 @@ invariants such as `staff subsets hospital.employees`. Tightening
 
 **Consequence.** Formulas such as `currency = "EUR"`, `currency != "EUR"`,
 `active = true`, and `p.licenseNumber = licenseNumber` require a guard
-(`some currency and …`, `no currency or …`, `all c in currency | …`), a
+(`some currency and …`, `no currency or …`, `all c: currency | …`), a
 default (`currency else …`), or a membership test (`"EUR" in currency`).
 The evaluator preview implements all three parts and removes
 `inequality-holds-when-absent` and the `not (a = b)` rewrite.
@@ -1564,3 +1564,31 @@ throughout a workspace. After `definition:` nothing but a name can follow, so a 
 attribute named `invariant` can now be defined like any other.
 
 [Documents of axioms](../relational-extension.md#252-documents-of-axioms)
+
+## REL-55 A colon binds and `in` tests
+
+**Provisional** · Extends [REL-09](#rel-09-compact-bindings-and-repeated-navigation) and [REL-20](#rel-20-binding-over-a-path).
+
+**Question.** A variable for the instances of a type is written `p: Person`, and one for the values
+of a path `b in order.items`. Must an author know which of the two a name is before writing the sign after
+the variable? And can `individual Ana: Person` say what `individual Ana instanceOf Person` says?
+
+**Decision.** A colon follows the variable in every binding: `all p: Person | …` and
+`all b: order.items | …`. A type goes through its instances, and any other expression through its values.
+`in` tests whether something is a member. A colon can also stand for `instanceOf`, as in
+`individual Ana: Person` and `subkind RoadBike (: BikeStyle) specializes Bicycle`. The older
+spellings are still accepted: `all b in order.items | …` and `instanceOf`.
+
+**Reason.** `in` had two uses. In `all p in staff | p in invited` the first introduces a name and the second
+asks a question about it. With the colon, each sign has one use, and what stands after it can change
+from a type to a path without changing the sign. Someone who wrote a path after a colon got an
+error whose repair was to write `in`. The parentheses of `(: BikeStyle)` stay, since
+`subkind RoadBike : BikeStyle` would look as if a road bike were a kind of style.
+
+**Consequence.** A name after the colon can be that of a type and also of an end or an auxiliary. The type is
+meant, whatever the ontology adds to a class later, and `self.Color` reads the end. A variable that stands for a type is one
+entity and not its instances, so `v: k` is an error for `k: CarModel`, and the repair writes `v: k.instances`.
+The parameter of an auxiliary still needs a type, since it goes through nothing. Repairs, messages and
+generated examples bind with the colon. The formatter leaves the spelling of the author.
+
+[Bindings](../relational-extension.md#6-typed-comprehension-and-quantification) · [Instantiation](../relational-extension.md#311-several-instanceof-entries)

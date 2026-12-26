@@ -338,17 +338,17 @@ checks `.axioms` and `.state` files against the ontology in the workspace.
   Both characters can occur inside an identifier.
 - Quantify with `all`, `some`, `no` and `one`, over a type as in
   `all l: Loan | l.bike in l.borrower.bikes` or over a path as in
-  `some b in Ana.bikes | MountainBike(b)`. Select with
+  `some b: Ana.bikes | MountainBike(b)`. Select with
   `{ p: Person | #p.loans > 1 }`. Membership tests refine types and
   presence across connectives, in any order.
 - Name a value or a formula with `let`, within one expression, for one
   context or for the whole document, as in
   `let ridesInStyle(p: Person, s: BikeStyle) iff s in p.bikes.style`.
   A variable that ranges over types can be applied like a type, as in
-  `s: BikeStyle | some b in Ana.bikes | s(b)`.
+  `s: BikeStyle | some b: Ana.bikes | s(b)`.
 - Select with a type or with a `let` of one parameter in brackets, as in
   `Ana.bikes[MountainBike]`. It stands for
-  `{ b in Ana.bikes | MountainBike(b) }`.
+  `{ b: Ana.bikes | MountainBike(b) }`.
 - Repeat a step with `+` or `*`, as in `supervisor+`. The step can be an
   ordinary or computed end that leads back to the class it starts from.
 - Constrain the ends and attributes of a class with `unique`, `disjoint`
@@ -365,7 +365,7 @@ checks `.axioms` and `.state` files against the ontology in the workspace.
   `pets subsets Dog.instances` in a definition holds when `pets` is empty.
   Single-valued `=` and `!=` require both sides to be present unless
   compared with `{}`.
-- `all a, b in staff | …` also tests each member with itself, which
+- `all a, b: staff | …` also tests each member with itself, which
   [a hint](../../relational-extension.md#6-typed-comprehension-and-quantification)
   points out for `all`, `no` and `one`.
 

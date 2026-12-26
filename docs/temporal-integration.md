@@ -37,7 +37,7 @@ Tonto proposal is implemented yet.
 | **Instant**, **position**, **date** | Instant 0 precedes the first step. Step k leads from instant k−1 to k. Position orders instants. A step's optional date may even go backward. Tonto's `date`, `time` and `datetime` are values. Two steps on the same date can have different effects. |
 | **Narrative**, **step** | A narrative supplies putative changes. Changes in one step are simultaneous. The order in which the author lists them has no significance. |
 | **History**, **transition** | Playing out a narrative under a model's signature gives states alternating with transitions. A transition contains the changes effected, both admitted and entailed. A difference between states loses information such as which process brought a change about. |
-| **Record**, **revision** | The record explains outcomes, including refused changes. A correction revises the narrative. Ask what held **at** an instant **as of** a revision. Correcting a birth date introduces no change in the person's life. |
+| **Record**, **revision** | The record explains outcomes, including refused changes. A correction revises the narrative. Ask what held **at** an instant **as of** a revision. Correcting a birth date introduces no change: the person's life. |
 | **Signature** | The available classifiers, specializations, relations, attributes, generalization sets and cross-level structure. A history can extend it. A created classifier persists. A timeless classifier is always available. |
 
 Reserve *moment* for the UFO sense of an aspect, *world* for a possible
@@ -217,7 +217,7 @@ classification, presence, obtaining and inclusion in the state distinct.
 
 For a fixed history use one domain of identities. At each instant t,
 ordinary typed quantifiers range over the extension at t. A binding
-`x in E` ranges over the values of `E` at t, which can include a settled
+`x: E` ranges over the values of `E` at t, which can include a settled
 participant who is no longer present. Use the
 inclusion rules in §1 for endurants, processes, situations and
 abstract individuals. Distinguish a known occurrence from a completed
@@ -570,8 +570,8 @@ illustrative notation for questions about the fleet.
 | Scope | Question | Formula |
 |---|---|---|
 | State at t | Does Ana have a loan? | `some Ana.loans` |
-| Consecutive instants | Does at least one of her current loans continue through the next step? | `some l in Ana.loans \| next { l in Ana.loans }` |
-| Two selected instants | Does she borrow the same bicycle at t and u? | `some b in Ana.bikes \| at u { b in Ana.bikes }` evaluated at t |
+| Consecutive instants | Does at least one of her current loans continue through the next step? | `some l: Ana.loans \| next { l in Ana.loans }` |
+| Two selected instants | Does she borrow the same bicycle at t and u? | `some b: Ana.bikes \| at u { b in Ana.bikes }` evaluated at t |
 
 Assume Ana is present at both instants. For simultaneous replacement of
 L1 by L2 the answers are yes, no, yes. The last answer is also yes

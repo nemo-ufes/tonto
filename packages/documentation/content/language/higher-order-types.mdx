@@ -16,6 +16,9 @@ type Genus (instanceOf TaxonomicRank)
 kind Lion (instanceOf Species)
 ```
 
+A colon says the same in fewer characters, as in `kind Lion (: Species)`. The
+parentheses stay, so that no reader takes `Species` for what `Lion` specializes.
+
 Orders follow from what instantiates what: `Lion` is first order, `Species`
 second, `TaxonomicRank` third.
 

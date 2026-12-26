@@ -536,8 +536,8 @@ L3 has no due date. Does it satisfy the invariant? The formula does not say
 what you intended, so the checker asks you to choose.
 
 ```tonto
-all d in dueOn | startedOn <= d
-some d in dueOn | startedOn <= d
+all d: dueOn | startedOn <= d
+some d: dueOn | startedOn <= d
 ```
 
 The first holds for a loan with no due date, since there is no `d` to
@@ -547,7 +547,7 @@ the first.
 A query works the same way. Find the loans due before June 2.
 
 ```tonto
-{ l: Loan | some d in l.dueOn | d < date "2026-06-02" }
+{ l: Loan | some d: l.dueOn | d < date "2026-06-02" }
 ```
 
 This gives {L1, L2}. L3 would also be left out of the loans due *after* June
@@ -615,11 +615,11 @@ Borrower(p) and all l: Loan | l.borrower = p implies some l.dueOn
 With `p` bound to a borrower, you can range over their loans directly.
 
 ```tonto
-all l in p.loans | some l.dueOn
+all l: p.loans | some l.dueOn
 ```
 
 This is true for Ana and false for Bo. Write `l: Loan` to consider every
-loan and `l in p.loans` to consider only the ones a path reaches.
+loan and `l: p.loans` to consider only the ones a path reaches.
 
 </details>
 
@@ -640,7 +640,7 @@ role StyleOnLoan specializes BikeStyle
 Define it in the axioms.
 
 ```tonto
-definition: StyleOnLoan iff some b in instances | some b.loan
+definition: StyleOnLoan iff some b: instances | some b.loan
 ```
 
 Here `instances` means `self.instances`, where `self` is a style such as
@@ -764,7 +764,7 @@ context BikeStyle {
 }
 
 definition: StyleOnLoan iff
-    some b in instances | some b.loan
+    some b: instances | some b.loan
 
 definition: sharesStyleWith(p, q) iff
     let common = stylesOf(p) & stylesOf(q) |

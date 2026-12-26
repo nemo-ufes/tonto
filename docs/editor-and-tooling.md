@@ -62,7 +62,7 @@ declaration. Completion and hover also use the workspace model.
 Try this invariant in the same file.
 
 ```tonto
-invariant nonemptySerial: all bike in Bicycle.instances | bike.serial != ""
+invariant nonemptySerial: all bike: Bicycle | bike.serial != ""
 ```
 
 After `Bicycle.` the editor offers `instances`. After `bike.` it offers

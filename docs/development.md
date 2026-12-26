@@ -58,6 +58,9 @@ ask whether to delete it, and a build waits for the answer.
 - `src/state/convert.ts` turns the AST into what the evaluator reads. It
   also refuses what the grammar admits so that a message can explain it,
   such as a chain of `iff`.
+- `src/state/ranges.ts` decides whether the name after a variable's colon is
+  that of a type or of an end or auxiliary, which the grammar cannot tell. It does so once, before
+  anything reads the axioms.
 - `src/state/evaluate.ts` stops at the first error. It then checks the
   documents once more without evaluating them, and goes on after each
   error. An `Observer` (`src/state/syntax.ts`) receives these errors. It

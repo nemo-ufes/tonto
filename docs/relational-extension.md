@@ -601,7 +601,8 @@ MountainBike.terrain = "trails"
 
 Ana exists in every state of `fleet`, and mountain bikes are for trails in
 every one. All documents of axioms for the ontology, and all its states,
-can use the name `Ana`. A second declaration of it is an error
+can use the name `Ana`. `individual Ana: Person` says the same (§3.1.1).
+A second declaration of it is an error
 (`duplicate-name`), in another document or in a state. An axiom
 cannot name an individual that only a state declares.
 
@@ -995,7 +996,7 @@ The person's birth must instantiate `BirthInBrazil`. Since `birth` has
 multiplicity `[1]`, this is equivalent to `birth in BirthInBrazil.instances`.
 An application needs a single value that is present (§5.6). For an optional or
 multivalued event end, the elaboration quantifies over the events. If `birth`
-were optional, it would be `some b in birth | BirthInBrazil(b)`.
+were optional, it would be `some b: birth | BirthInBrazil(b)`.
 
 In a history, `graduatedIn` enters the ordinary extension at graduation
 completion. Earlier evidence of participation cannot confer Graduate.
@@ -1020,7 +1021,7 @@ historicalRole HonorsGraduate specializes Person derivedFrom Person.graduatedIn
 ```
 
 ```tonto
-definition: HonorsGraduate iff some g in graduations | g.withHonors
+definition: HonorsGraduate iff some g: graduations | g.withHonors
 ```
 
 The ground still requires a graduation of everyone in the role. It no
@@ -1622,6 +1623,22 @@ entails its defining condition (§2.9). When specialization of another
 entry already entails an entry, report `instance-of-redundant` and
 offer its removal.
 
+**A colon for `instanceOf`.** Accept `:` in place of `instanceOf`, both here
+and after the name of an individual.
+
+```tonto
+subkind Corolla (: CarModel, ProductType) specializes Car
+```
+
+```tonto
+individual Ana: Person
+```
+
+Both spellings mean the same and give the same diagnostics. Keep the
+parentheses of a type. Without them, a reader could take what follows the colon
+for what the type specializes. See
+[REL-55](design-decisions/relational-language.md#rel-55-a-colon-binds-and-in-tests).
+
 #### 3.1.2 Instantiation associations
 
 An `@instantiation` association `R` from `B` to `H` has an implicit
@@ -2038,7 +2055,7 @@ An absent value therefore fails this test, and also fails equality with
 `some closed and closed = true`, or `true in closed`. A formula used to
 define a Boolean attribute supplies its truth value. A direct value
 expression preserves absence. For example,
-`definition: late = some d in dueDate | d < returnedOn` yields false when
+`definition: late = some d: dueDate | d < returnedOn` yields false when
 `dueDate` is absent. Copying an absent optional Boolean attribute
 directly yields the empty set.
 
@@ -2078,8 +2095,7 @@ Corolla.instances subsets Car.instances
 
 The second formula says that Corolla is a car model, so it concerns
 instantiation. The fourth says that every Corolla is a car, which follows when
-Corolla specializes Car. `in` has the same sense in the binding
-`all x in E | F`. `subsets` has the same sense as in the declaration of an
+Corolla specializes Car. `subsets` has the same sense as in the declaration of an
 end, such as `(leadSurgeon subsets staff)`.
 
 The left side of `in` must be a single value (§8.4.3). If it can have
@@ -2153,7 +2169,7 @@ several paths to one value count once and an absent value counts for
 nothing. For example, `one items.sterilizationCycle` says that the items
 on a surgical tray share a sterilization cycle. If the cycle were
 optional, a tray with one known cycle and an item without any would
-also satisfy it. Add `all i in items | some i.sterilizationCycle` to
+also satisfy it. Add `all i: items | some i.sterilizationCycle` to
 exclude that case.
 
 `some` means at least one. Use `#E` for every other count, as in
@@ -2182,22 +2198,22 @@ The table runs from highest to lowest precedence.
 | 10 | `or` | left |
 | 11 | `implies` | right |
 | 12 | `iff` | none |
-| 13 | `all`, `some`, `no` or `one` with bindings, as in `x: T \| F` or `x, y in E \| F`, and `let` with its use, as in `let x = E \| F`, `let p iff C \| F` or `let p(y: T) iff C \| F` | the body extends as far right as possible |
+| 13 | `all`, `some`, `no` or `one` with bindings, as in `x: T \| F` or `x, y: E \| F`, and `let` with its use, as in `let x = E \| F`, `let p iff C \| F` or `let p(y: T) iff C \| F` | the body extends as far right as possible |
 
 A name followed by `:`, `in` or `,` after `some`, `no` or `one` begins a
-binding. Otherwise the word tests a set. Thus `some x in E` without a
-bar is a syntax error. Write `some (x & E)` to test for a common element.
+binding. Otherwise the word tests a set. Thus `some x: E` and `some x in E`
+without a bar are syntax errors. Write `some (x & E)` to test for a common element.
 
 A bar belongs to the innermost quantifier or `let` that still lacks one.
-Thus `let busy iff some l in loans | some l.dueOn | busy` first closes the
+Thus `let busy iff some l: loans | some l.dueOn | busy` first closes the
 quantifier and then the `let`.
 
 A quantifier or local `let` can be the last operand of any connective
 and can follow `not`, without parentheses.
 
 ```tonto
-some loans and all l in loans | some l.dueOn
-not some l in loans, d in l.dueOn | d < l.startedOn
+some loans and all l: loans | some l.dueOn
+not some l: loans, d: l.dueOn | d < l.startedOn
 ```
 
 Its body takes everything to its right. `A and some x: T | B or C` means
@@ -2329,8 +2345,8 @@ equivalent to `no p.loans`.
   at most one. An empty result contributes no element. Reject a
   potentially multivalued entry with `operand-may-be-multivalued`. Use
   set operations to combine collections. There are no sets of sets.
-- An entry cannot be a formula. `{a = b}` is a syntax error, since `{x in E`
-  already begins a comprehension. Report `expression-type-mismatch` for
+- An entry cannot be a formula. `{a = b}` is a syntax error, since a
+  comprehension already begins with `{x: E` or `{x in E`. Report `expression-type-mismatch` for
   `{Person(p)}` and for a formula in parentheses.
 - Retain every possible entity type as for union (§8.2). Datatype
   entries must have compatible types. Propagate an expected element
@@ -2424,7 +2440,7 @@ condition     ::= implication | defaulted
 defaulted     ::= path ("else" path)+
 localLet      ::= auxiliary "|" expression
 quantified    ::= ("all" | "some" | "no" | "one") domain ("," domain)* "|" expression
-domain        ::= name ("," name)* (":" qualifiedName | "in" sum)
+domain        ::= name ("," name)* (":" | "in") sum
 binding       ::= name ":" qualifiedName
 biconditional ::= implication ("iff" implication)?
 implication   ::= disjunction ("implies" implication)?
@@ -2444,7 +2460,7 @@ closure       ::= "+" | "*"
 primary       ::= literal | value | "self" | "(" expression ")" | comprehension | setLiteral | application
 application   ::= predicateName "(" expression ("," expression)* ")"
 predicateName ::= head ("." member)*
-comprehension ::= "{" name (":" qualifiedName | "in" sum) "|" expression "}"
+comprehension ::= "{" name (":" | "in") sum "|" expression "}"
 setLiteral    ::= "{" (entry ("," entry)*)? "}"
 entry         ::= sum | defaulted
 literal       ::= number | string | "true" | "false" | temporal
@@ -2468,6 +2484,8 @@ literals as names. Spacing distinguishes postfix
 and infix operators (§5.3). A closure on a head is legal only if that head
 resolves to a navigation step on the implicit receiver. The body of a
 quantifier or local `let` extends as far right as possible (§5.2).
+The `sum` of a domain is a type if it is no more than the name of one after a
+colon (§6).
 
 **Biconditional.** `P iff Q` holds when P and Q are both true or both
 false. Its operands are formulas. Compare sets with `=`. For example,
@@ -2531,8 +2549,8 @@ an explicit choice of quantifier. Suppose `graduations` can contain
 several events and `GraduationInBrazil` specializes `Graduation`.
 
 ```tonto
-some g in graduations | GraduationInBrazil(g)
-all g in graduations | GraduationInBrazil(g)
+some g: graduations | GraduationInBrazil(g)
+all g: graduations | GraduationInBrazil(g)
 ```
 
 The first formula requires at least one graduation in Brazil. The second
@@ -2544,7 +2562,7 @@ is an error.
 ### 5.7 Filters
 
 `E[P]` selects the values of `E` that satisfy `P`. It means
-`{ x in E | P(x) }` (§6).
+`{ x: E | P(x) }` (§6).
 
 ```tonto
 pets[Dog]
@@ -2586,7 +2604,7 @@ also shows that `pet` is present (§8.4.3).
 **Other conditions.** Brackets take a name, so `loans[no dueOn]` is a
 syntax error. A bare name in a formula belongs to `self`, and here a
 reader would expect it to belong to the loan. Write
-`{ l in loans | no l.dueOn }`, or name the condition with `let`. See
+`{ l: loans | no l.dueOn }`, or name the condition with `let`. See
 [REL-33](design-decisions/relational-language.md#rel-33-filters-in-brackets).
 
 ## 6. Typed comprehension and quantification
@@ -2595,38 +2613,57 @@ A binding gives a variable one of two domains.
 
 | Binding | Domain |
 |---|---|
-| `x: T` | `T.instances` for a classifier, or the declared literals of an enumeration. Reject built-in and user-defined datatypes with `binding-over-datatype`, and a path with `expected-classifier` |
-| `x in E` | The distinct values of the set expression `E`, which may be entities, classifiers or datatype values |
+| `x: T` | `T.instances` for a classifier, or the declared literals of an enumeration. Reject built-in and user-defined datatypes with `binding-over-datatype` |
+| `x: E` | The distinct values of the set expression `E`, which may be entities, classifiers or datatype values |
 
 Both bindings are available in every form.
 
-| Form | Result | Empty domain |
-|---|---|---|
-| `{ x: T \| F }`, `{ x in E \| F }` | Set of domain members satisfying `F` | Empty set |
-| `all x: T \| F`, `all x in E \| F` | Every member satisfies `F` | True |
-| `some x: T \| F`, `some x in E \| F` | At least one member satisfies `F` | False |
-| `no x: T \| F`, `no x in E \| F` | No member satisfies `F` | True |
-| `one x: T \| F`, `one x in E \| F` | Exactly one member satisfies `F` | False |
+**Which of the two.** What follows the colon is a type if it is the name of a
+classifier, an enumeration or a datatype, qualified or not, and nothing more.
+Any other expression gives its values, and so does a name in parentheses. If an end or an auxiliary has the same
+name as a type, the type is meant. Write `self.Color` for the
+values at an end `Color`. If a variable or `self` stands for a type `t`, `x: t`
+is an error, since `t` is one entity. Offer `x: t.instances`.
 
-**Binding over a path.** Use `x in E` to range over what a path reaches.
+**`in` for a colon.** Accept `x in E` as another spelling of `x: E`. It always
+takes `E` as an expression, so `x in T` for a type `T` is an error,
+and its repair writes the colon. Write a binding with a colon, and keep `in` for
+testing whether something is a member (§5.1).
 
 ```tonto
-all l in loans | some l.dueOn
-some a in staff | Anesthetist(a) and a != leadSurgeon
-all s in scores | s >= 0
+all b: order.items | b.price >= 0
+all p: Person | p in team.members
+```
+
+See [REL-55](design-decisions/relational-language.md#rel-55-a-colon-binds-and-in-tests).
+
+| Form | Result | Empty domain |
+|---|---|---|
+| `{ x: T \| F }`, `{ x: E \| F }` | Set of domain members satisfying `F` | Empty set |
+| `all x: T \| F`, `all x: E \| F` | Every member satisfies `F` | True |
+| `some x: T \| F`, `some x: E \| F` | At least one member satisfies `F` | False |
+| `no x: T \| F`, `no x: E \| F` | No member satisfies `F` | True |
+| `one x: T \| F`, `one x: E \| F` | Exactly one member satisfies `F` | False |
+
+**Binding over a path.** Use `x: E` to range over what a path reaches.
+
+```tonto
+all l: loans | some l.dueOn
+some a: staff | Anesthetist(a) and a != leadSurgeon
+all s: scores | s >= 0
 ```
 
 The first formula concerns the loans of the enclosing borrower. The
 second asks for an anesthetist on the staff other than the lead surgeon.
-The third reads a numeric attribute with several values, which a typed
-binding cannot range over.
+The third reads a numeric attribute with several values. A type could not
+stand there, since there are infinitely many numbers.
 
-If every value of `E` instantiates `T`, `some x in E | F` agrees with
-`some x: T | x in E and F`, and `all x in E | F` with
+If every value of `E` instantiates `T`, `some x: E | F` agrees with
+`some x: T | x in E and F`, and `all x: E | F` with
 `all x: T | x in E implies F`. The path form keeps the author from
 writing `and` under `all`, which would require every instance of `T` to
 belong to `E`. In a history the two can differ. A path can reach
-an entity that has left `T.instances` (§9.6), and only `x in E` ranges
+an entity that has left `T.instances` (§9.6), and only `x: E` ranges
 over it. See [REL-20](design-decisions/relational-language.md#rel-20-binding-over-a-path).
 
 **Several variables.** A quantifier can bind several variables.
@@ -2635,9 +2672,9 @@ domains. A comprehension binds one variable, since it returns a set of
 values.
 
 ```tonto
-all a, b in staff | a != b implies a.licenseNumber != b.licenseNumber
+all a, b: staff | a != b implies a.licenseNumber != b.licenseNumber
 some s: Surgeon, c: SurgicalCase | s in c.staff
-all s in staff, boss in s.supervisor | boss in staff
+all s: staff, boss: s.supervisor | boss in staff
 ```
 
 `all`, `some` and `no` with several variables abbreviate nested forms.
@@ -2650,14 +2687,14 @@ formula does. A bare `a != b` there is false for every member paired
 with itself. See
 [REL-27](design-decisions/relational-language.md#rel-27-several-variables-and-fewer-parentheses).
 
-**The diagonal.** `all a, b in staff | F`, `no a, b in staff | F` and
-`one a, b in staff | F` test the pair `(x, x)`. The comma form reads as
+**The diagonal.** `all a, b: staff | F`, `no a, b: staff | F` and
+`one a, b: staff | F` test the pair `(x, x)`. The comma form reads as
 two members. `some` needs no hint: nested `some` has the same diagonal.
 
 Hint with `quantifier-includes-diagonal` when the variables share a
 domain and the combinations being tested still include `(x, x)`. They
 share a domain when several names stand before one domain, when two
-domains resolve to the same expression (`a in staff, b in staff`), or
+domains resolve to the same expression (`a: staff, b: staff`), or
 when both name the same classifier (`a, b: Surgeon`). Do not compare
 two different expressions. `s: Surgeon, c: SurgicalCase` is not this
 hint. More than two names on one domain are the same hint.
@@ -2685,7 +2722,7 @@ When `one` binds two variables from the same domain and the body already
 excludes `(x, x)`, hint with `one-counts-ordered-pairs` if the remainder
 is unchanged by exchanging the two names. Unchanged means the exchanged
 formula differs only by the order of operands of `=` and `!=` and by the
-order of top-level `and` conjuncts. `one a, b in staff | a != b` is the
+order of top-level `and` conjuncts. `one a, b: staff | a != b` is the
 case with an empty remainder: it is never true, because the exchange is
 a second combination. If the remainder distinguishes order, do not guess
 and do not hint. Offer no edit. See
@@ -2725,7 +2762,7 @@ combinations that satisfy the body.
 one s: Surgeon, c: SurgicalCase | s in c.staff
 ```
 
-Combinations are ordered. `one a, b in staff | a != b` is never true,
+Combinations are ordered. `one a, b: staff | a != b` is never true,
 because exchanging `a` and `b` always gives a second one. That is
 `one-counts-ordered-pairs`, not a count of unordered pairs.
 
@@ -2738,7 +2775,7 @@ because exchanging `a` and `b` always gives a second one. That is
 Within this predicate, `p.birthDate` belongs to the candidate person.
 The unqualified `birthDate` belongs to the enclosing `self`. Binding a
 variable never changes `self` or introduces one at package level.
-In `x in E`, resolve `E` in the enclosing scope and with the variables
+In `x: E`, resolve `E` in the enclosing scope and with the variables
 of any domains to its left. The variable `x` is not visible in `E`.
 Report `binding-name-conflict` if one quantifier binds a name twice.
 
@@ -2755,7 +2792,7 @@ type. Report `parameter-names-declaration`. The same holds for the
 parameters of an auxiliary (§6.4). See
 [REL-36](design-decisions/relational-language.md#rel-36-a-variable-cannot-take-the-name-of-a-type).
 The scope of a variable is the body of the comprehension or quantifier.
-Its declared type is `T`. For `x in E` it has the type and all
+Its declared type is `T`. For `x: E` it has the type and all
 classifications known for the elements of `E` (§8.2.2), and upper bound
 one. Report `expression-type-mismatch` if `E` is a formula. Check the body
 as a formula. Report ambiguous references with the competing declarations.
@@ -2796,8 +2833,8 @@ Use `=` for a value, including a set, and `iff` for a formula. Use a
 bare name for a binding without parameters and a call for a
 parameterized binding. Each parameter names its type because there is
 no structural declaration from which to infer it. These parameters
-bind arguments, without enumerating a domain, so `x in E` is not
-available for them. The type may be a
+bind arguments, without enumerating a domain, so an expression cannot take the
+place of the type (`expected-classifier`). The type may be a
 classifier, enumeration or datatype. Section 6's restriction on
 quantification over datatypes applies only to enumeration of a domain.
 
@@ -3325,7 +3362,7 @@ checking operand compatibility (§5.1).
 | `A + B` | It can come from either operand | Check the step for every alternative |
 | `A & B` | It belongs to both operands | Combine the guarantees of both sides. A member supplied by either is available, subject to the ordinary ambiguity rules |
 | `A - B` | It comes from A | Keep A's guarantees. Removing elements supplies no additional member |
-| `A[P]` | It comes from A and satisfies P | As for `{ x in A \| P(x) }` (§8.2.3). For a classifier `C`, as for `A & C.instances` |
+| `A[P]` | It comes from A and satisfies P | As for `{ x: A \| P(x) }` (§8.2.3). For a classifier `C`, as for `A & C.instances` |
 | `A else B` | It can come from either operand | As for `A + B` |
 
 Carry the result through subsequent steps, including `instances`.
@@ -3364,7 +3401,7 @@ tests on the bound variable x establishes C when true.
 - `x in C.instances`
 - `C in x.types`
 
-For `{ x in E | F }`, start with the guarantees of `E` (§8.2.2) and
+For `{ x: E | F }`, start with the guarantees of `E` (§8.2.2) and
 add those of F in the same way.
 
 Resolve names first. The three tests express the same membership
@@ -3586,7 +3623,7 @@ equation through inheritance adds no new node.
 | Read an ordinary relation | None. A defined subrelation is checked against it and supplies no pairs (§2.11). Check obligations on a defined superrelation independently |
 | Compute a general association from covering redefinitions (§2.13) | The contributing association definitions and definitions needed for their domains, in addition to the general participant domains |
 | Enumerate `T.instances`, including a binding over `T` | The definition of `T`, if any. A defined subtype draws its candidates from `T`, so it adds neither a member nor a dependency |
-| Bind over an expression, `x in E` | The definitions that `E` requires. The binding enumerates no classifier |
+| Bind over an expression, `x: E` | The definitions that `E` requires. The binding enumerates no classifier |
 | Evaluate `E else F` | The definitions that either operand requires, whichever one supplies the values |
 | Read `x.types` | Memberships established by definitions that can contribute to the result |
 | Follow `instances` from a classifier-valued expression | Membership definitions for every possible receiver, plus the results needed to find those receivers |
@@ -3768,7 +3805,7 @@ yield between one and two distinct employers.
 | Default `E else F` | Minimum of `E` if positive, otherwise the smaller of 1 and the minimum of `F` | Greater maximum |
 | `r+` from one receiver | Minimum of one step | Unbounded |
 | `r*` from one receiver | Greater of 1 and the one-step minimum | Unbounded |
-| Comprehension `{ x in E \| F }` or filter `E[P]` | 0 | Maximum of `E` |
+| Comprehension `{ x: E \| F }` or filter `E[P]` | 0 | Maximum of `E` |
 | Other comprehension or built-in step without more information | 0 | Unbounded |
 
 These are conservative bounds. A zero factor gives a zero upper bound
@@ -3831,8 +3868,8 @@ date. Report `operand-may-be-absent` and let the author say which.
 
 | Meaning | Axiom |
 |---|---|
-| Any due date follows the start | `all d in dueOn \| startedOn <= d` |
-| There is a due date and it follows the start | `some d in dueOn \| startedOn <= d` |
+| Any due date follows the start | `all d: dueOn \| startedOn <= d` |
+| There is a due date and it follows the start | `some d: dueOn \| startedOn <= d` |
 | The same two, with a test | `some dueOn implies startedOn <= dueOn`, `some dueOn and startedOn <= dueOn` |
 | A loan without a due date is due at a standard date | `startedOn <= (dueOn else standardDueOn)` |
 | Every loan has a due date | Declare `dueOn: date` |
@@ -3883,7 +3920,7 @@ pet. An invariant with either would fail for a person without one, while
 `not Dog(pet)` would hold. The checker rejects both. To require a dog,
 write `some pet[Dog]` or `some pet and Dog(pet)`. To constrain
 only an existing pet, write `pet subsets Dog.instances` or
-`all p in pet | Dog(p)`.
+`all p: pet | Dog(p)`.
 
 Inclusion always holds for an empty set. For an end `pets` with several values,
 `pets subsets Dog.instances` holds for a person without pets. In an
@@ -3979,7 +4016,7 @@ default, as in `dueOn else startedOn`, an optional `deadline`, or a
 mandatory `dueOn`. The author chooses.
 
 A filter also has a minimum of zero, but only because the analysis cannot
-tell what remains. The equation `mainEmail = { e in emails |
+tell what remains. The equation `mainEmail = { e: emails |
 e in verifiedEmails }` for a mandatory `mainEmail` may well give one address for every person. Keep the
 hint of §8.4.1 for a minimum of zero that comes from an intersection, a difference, a filter or a
 comprehension, and check the bound on populations. Keep it for the ends
@@ -4061,15 +4098,15 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `axioms-without-ontology` | error | A document of axioms has no header and no host supplies its ontology (§2.5.2) | Explain the header `axioms … of …`. Offer it for the ontologies of the workspace, `batchSafe: false`. |
 | `imported-axioms-invalid` | error | The axioms that an import brings along have an error, or their list has one (§2.5.2) | Name the ontology, the file and the line, with the error itself. |
 
-| `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse. Also two operands, or an argument and its predicate, that can have no value in common (§5.1) | Expected and actual type, with the expression path. For two operands, name the two types and say whether their kinds or their natures differ. |
+| `expression-type-mismatch` | error | A definition's right-hand side, a navigation result, or an operand has the wrong type, including a classifier-valued expression where individuals are expected or the reverse. Also two operands, or an argument and its predicate, that can have no value: common (§5.1) | Expected and actual type, with the expression path. For two operands, name the two types and say whether their kinds or their natures differ. |
 | `predicate-unresolved` | error | No visible predicate of the requested name and arity (§3.5) | Identify the name and expected kind. If a declaration of the other kind exists, show its argument count. |
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
-| `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. For a comparison, offer `all x in E \| …` and `some x in E \| …`. Mark all of them `batchSafe: false`. |
+| `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. For a comparison, offer `all x: E \| …` and `some x: E \| …`. Mark all of them `batchSafe: false`. |
 | `operand-may-be-absent` | error, or warning in a query | An operation on single values has an operand that may be absent, or a division whose divisor may be zero (§8.4.3) | Identify the optional step and what the result would be without a value. Offer the tests `some E and …` and `some E implies …`, whose results differ without a value. In a sum, offer `else 0`. For `in`, offer `subsets`. If the attribute is declared in the same ontology, also offer `[1]`. Mark all of them `batchSafe: false`. For a divisor, say to test it with `units != 0 implies …` or to give a default, and offer no test with `some`. |
 | `inclusion-holds-when-empty` | warning | `E subsets F` inside a type or relation `iff` definition where `E` may be empty (`min = 0`) and no guard establishes it, unless the definition needs the inclusion to be false (§8.4.3) | Name the left side. Say an empty set satisfies inclusion and adds candidates to the definition. Offer `some E and …` and `no E or …`, `batchSafe: false`. |
 | `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else` and, within the same ontology, a mandatory step. Offer an optional attribute only where the equation takes the value over unchanged, since arithmetic needs its operands in any case. Mark all of them `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
-| `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x in E` ranges over the values of an expression. |
+| `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x: E` ranges over the values of an expression. |
 | `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, the invariant is redundant and `invariant-redundant` says so. |
 | `quantifier-includes-diagonal` | hint | `all`, `no` or `one` binds two or more variables from one domain and still tests a pair of a value with itself (§6) | Name the variables. For `all`, offer `a != b implies (F)`. For `no`, offer `a != b and (F)`. Mark either `batchSafe: false`. For `one`, offer no edit and say that `(x, x)` counts. |
 | `one-counts-ordered-pairs` | hint | `one` over one domain excludes a value paired with itself, and exchanging the names leaves the remainder unchanged (§6) | Say that the exchange is a second combination, so this does not count an unordered pair. Offer no edit. |
@@ -4171,7 +4208,7 @@ Keep all stereotype and change obligations on the original declarations.
 A rigid membership test on a fixed entity differs from enumerating all
 instances of a rigid classifier. New persons can appear without anyone
 ceasing to be a person. Include changes to the binding domain in the
-analysis of quantifiers, comprehensions and `instances`. For `x in E`
+analysis of quantifiers, comprehensions and `instances`. For `x: E`
 the binding domain changes exactly as `E` does. A quantifier over a
 `const` end therefore has a fixed domain.
 
@@ -4293,7 +4330,7 @@ definition: Adult iff ageInYears >= 18
 This is the standard shape of a phase partition given by definitions. Both predicates read one intrinsic attribute, and their comparisons are complementary.
 
 If `ageInYears` were optional, both comparisons would be errors (§8.4.3).
-Written as `some a in ageInYears | a < 18` and `some a in ageInYears | a >= 18`,
+Written as `some a: ageInYears | a < 18` and `some a: ageInYears | a >= 18`,
 they leave out a person without an age. Warn with
 `defined-specifics-incomplete` when absence is the only potential gap.
 Offer `[1]` if a mandatory age would be appropriate. An actual uncovered
@@ -4360,7 +4397,7 @@ cycle reach its starting entity.
 ### 9.4 Comprehension evaluation
 
 Enumerate the binding domain from §6, retaining each member for which
-the predicate holds. For `x in E`, evaluate `E` once for each enclosing
+the predicate holds. For `x: E`, evaluate `E` once for each enclosing
 binding. Evaluate `E[P]` as the comprehension it stands for. Indexes and query rewrites may avoid a full scan.
 They must preserve distinct results, empty domains and the enclosing
 receiver.
@@ -4498,7 +4535,7 @@ In a [history](temporal-integration.md#4-temporal-interpretation), use
 a fixed domain of identities and evaluate typed quantifiers over the
 selected instant's extensions. A bound variable still denotes one
 entity after it leaves the state. Translating it to the empty set
-would make inclusion vacuously true. A binding `x in E` ranges over the
+would make inclusion vacuously true. A binding `x: E` ranges over the
 values of `E` at the selected instant, including a participant in a
 settled event who is no longer present. Use a single relation extension
 for navigation, inverse lookup, application and applicable bounds.
@@ -4893,7 +4930,7 @@ models separately from the proposed syntax.
 | One inherited characterization and one inherited external dependence with a unique direction | Restrict the witness to the named extrinsic mode and filter both endpoints |
 | Two compatible mediation paths, one inherited | `material-cardinality-ambiguous` if neither the self-relation rule nor an explicit predicate selects the roles |
 | `historicalRole … derivedFrom Person.graduatedIn` | Equivalent to `iff some graduations`. Agrees with the gUFO export's `owl:equivalentClass` |
-| `historicalRole … derivedFrom BirthInBrazil` with `birth` of multiplicity `[1]` | Equivalent to `iff BirthInBrazil(birth)`. With `[0..1]`, to `iff some b in birth \| BirthInBrazil(b)` |
+| `historicalRole … derivedFrom BirthInBrazil` with `birth` of multiplicity `[1]` | Equivalent to `iff BirthInBrazil(birth)`. With `[0..1]`, to `iff some b: birth \| BirthInBrazil(b)` |
 | `@comparative … derivedFrom Height` without `iff` | No elaboration. Supervenience checked on concrete models |
 | `definition: tallerThan(a, b) iff …` grounded in `Height` but reading an unrelated property | `comparative-reads-beyond-ground` error |
 | Explicit `iff` beside an elaborating `derivedFrom` | The explicit definition replaces the elaboration |
@@ -4904,7 +4941,7 @@ models separately from the proposed syntax.
 | `definition: worksFor(e, o) iff o in e.employments.employer` on a relation without a stereotype, written `[3]` against an inferred `[1..2]` | `definition-multiplicity-mismatch` |
 | The same written `[0..2]` | `definition-multiplicity-weaker`, with `[1..2]` offered |
 | Derived multiplicity of `employments.employer` | Composition of the two mediations' bounds |
-| `(instanceOf CarModel, ProductType)` in §3.1.1 | `.types` contains both and CatalogType. CarModel supplies identity |
+| `(instanceOf CarModel, ProductType)` or `(: CarModel, ProductType)` in §3.1.1 | `.types` contains both and CatalogType. CarModel supplies identity |
 | `instanceOf` listing a type and one of its supertypes | `instance-of-redundant` warning, removal offered |
 | `definition: ElectricCarModel iff …` for a subkind of CarModel | Candidates are `CarModel`'s instances |
 | `self` in a defined type's `iff` | Typed as the classifier being defined. Its ends and its supertypes' ends resolve |
@@ -4935,13 +4972,13 @@ models separately from the proposed syntax.
 | `Person(42)` or `CarModel(c)` for an individual car `c` | `expression-type-mismatch` |
 | `C(x)` or `R(x, y)` with an argument that may be absent | `operand-may-be-absent` in an axiom. In a query a warning, then false. Negating the application yields true |
 | `Dog(pet)` with an optional `pet` | `operand-may-be-absent`. Accept `some pet[Dog]`, `some pet and Dog(pet)` and `no pet or Dog(pet)` |
-| `pets[Dog]`, `pets & Dog.instances` and `{ p in pets \| Dog(p) }` | Same set, type, bounds and dependencies |
+| `pets[Dog]`, `pets & Dog.instances` and `{ p: pets \| Dog(p) }` | Same set, type, bounds and dependencies |
 | `ownerships[RegisteredOwnership].vehicle[Car]` in §2.6.1 | The cars reached by registered ownerships only |
 | `{ s: BikeStyle \| #bikes[s] > 1 }` | The styles of which there are several bikes |
-| `loans[openEnded]` in §5.7 | The loans without a due date. The same as `{ l in loans \| no l.dueOn }` |
+| `loans[openEnded]` in §5.7 | The loans without a due date. The same as `{ l: loans \| no l.dueOn }` |
 | `some pet[Dog] and pet[Dog].licenseNumber > 0`, with a mandatory `licenseNumber` on `Dog` | Accepted. With `some pet` instead, `operand-may-be-absent` |
 | `parent+[Retired]` and `parent[Retired]+` | The first selects among all ancestors. The second is a syntax error |
-| `loans[no dueOn]` | Syntax error. Offer `{ l in loans \| no l.dueOn }` |
+| `loans[no dueOn]` | Syntax error. Offer `{ l: loans \| no l.dueOn }` |
 | `pets[Missing]`, `pets[worksFor]` and `pets[ownedBy]` where `ownedBy` is an auxiliary with two parameters | `predicate-unresolved` for the first two and `auxiliary-arity-mismatch` |
 | `Dog(pet) and Friendly(pet)` | `operand-may-be-absent` for both. Neither application shows that the pet exists |
 | `GraduationInBrazil(graduations)` with `graduations` of multiplicity `[*]` | `operand-may-be-multivalued` even with one observed event |
@@ -4951,7 +4988,8 @@ models separately from the proposed syntax.
 | `some (employments + contracts)` | Parenthesized set accepted |
 | `not (ageInYears < 18)` | Parenthesized predicate accepted |
 | `some x: T \| F`, `no x: T \| F`, `all x: T \| F`, `one x: T \| F` over empty `T` | False, true, true, false respectively |
-| The same four forms with `x in E` and an empty `E` | The same four results |
+| The same four forms with `x: E` and an empty `E` | The same four results |
+| Any form with `x in E` for `x: E` | The same result |
 | `one E` with zero, one and two distinct values | False, true, false. Same as `#E = 1` |
 | `one employers` with two employments at the same organization | True |
 | `one a = b` | Syntax error, as for `some a = b` |
@@ -4959,13 +4997,13 @@ models separately from the proposed syntax.
 | `one licenseNumber` in `context CareProvider`, which declares that attribute | `one-restates-multiplicity`. No hint for `one items.sterilizationCycle` |
 | `one p: CareProvider \| p.licenseNumber = licenseNumber`, with an optional number | `operand-may-be-absent`. Prefixing `some licenseNumber implies` is accepted, and holds for two providers without a number |
 | The first nested formula in §6 with one surgeon on one case and another on two | True, although three pairs satisfy the body |
-| `some x in E` without a bar | Syntax error |
-| `all s in scores \| s >= 0` for `scores: number [*]` | Accepted. Repeated scores are one value |
-| `some u in parent+ \| F` | Closure, then the body |
-| `all x in x.parts \| F` with no enclosing `x` | Unresolved. The variable is not visible in its own domain |
-| `some x in (a = b) \| F` | `expression-type-mismatch` |
-| `{ m in TruckModel.instances \| BatteryElectricModel(m) }.instances.batteryCapacityKWh` | Accepted, as in §8.2.3 |
-| The definition of `C` reads `some x in e \| F`, where `e` is an ordinary end with values in `C` | No cycle from the binding. `some x: C \| x in e and F` gives `definition-cycle` |
+| `some x: E` or `some x in E` without a bar | Syntax error |
+| `all s: scores \| s >= 0` for `scores: number [*]` | Accepted. Repeated scores are one value |
+| `some u: parent+ \| F` | Closure, then the body |
+| `all x: x.parts \| F` with no enclosing `x` | Unresolved. The variable is not visible in its own domain |
+| `some x: (a = b) \| F` | `expression-type-mismatch` |
+| `{ m: TruckModel.instances \| BatteryElectricModel(m) }.instances.batteryCapacityKWh` | Accepted, as in §8.2.3 |
+| The definition of `C` reads `some x: e \| F`, where `e` is an ordinary end with values in `C` | No cycle from the binding. `some x: C \| x in e and F` gives `definition-cycle` |
 | `P iff Q` for each combination of truth values | True exactly when both agree |
 | `A implies B iff C`, `A iff B implies C` | `(A implies B) iff C` and `A iff (B implies C)` |
 | `A iff B iff C`, or `definition: T iff A(self) iff B(self)` | Syntax error. Accept `definition: T iff (A(self) iff B(self))` |
@@ -4975,24 +5013,24 @@ models separately from the proposed syntax.
 | `(some x: T \| B) or C` | The disjunction applies outside the quantifier |
 | `not all x: T \| A implies B` | `not (all x: T \| (A implies B))` |
 | `A iff some x: T \| B iff C` | `A iff (some x: T \| (B iff C))` |
-| `some x, y in E \| x != y` with one and two values in `E` | False, true. No diagonal hint |
-| `all a, b in staff \| knows(a, b)` | `quantifier-includes-diagonal`. Offer `a != b implies (F)`. Do not apply it |
-| `all a, b in staff \| a != b` | The same hint. A bare inequality does not suppress it |
-| `all a, b in staff \| a != b implies F` | No hint |
-| `no a, b in staff \| conflicts(a, b)` | The hint. Offer `a != b and (F)` |
-| `no a, b in staff \| a != b and conflicts(a, b)` | No hint |
-| `some a, b in staff \| knows(a, b)` | No hint |
-| `one a, b in staff \| worksWith(a, b)` | The hint. No repair. `(x, x)` counts |
-| `one a, b in staff \| a != b` | `one-counts-ordered-pairs`. Never true |
-| `one a, b in staff \| a != b and a.reportsTo = b` | No hint. The remainder distinguishes order |
-| `all a: Surgeon, b: Surgeon \| F` and `all a in staff, b in staff \| F` | The hint |
+| `some x, y: E \| x != y` with one and two values in `E` | False, true. No diagonal hint |
+| `all a, b: staff \| knows(a, b)` | `quantifier-includes-diagonal`. Offer `a != b implies (F)`. Do not apply it |
+| `all a, b: staff \| a != b` | The same hint. A bare inequality does not suppress it |
+| `all a, b: staff \| a != b implies F` | No hint |
+| `no a, b: staff \| conflicts(a, b)` | The hint. Offer `a != b and (F)` |
+| `no a, b: staff \| a != b and conflicts(a, b)` | No hint |
+| `some a, b: staff \| knows(a, b)` | No hint |
+| `one a, b: staff \| worksWith(a, b)` | The hint. No repair. `(x, x)` counts |
+| `one a, b: staff \| a != b` | `one-counts-ordered-pairs`. Never true |
+| `one a, b: staff \| a != b and a.reportsTo = b` | No hint. The remainder distinguishes order |
+| `all a: Surgeon, b: Surgeon \| F` and `all a: staff, b: staff \| F` | The hint |
 | `all s: Surgeon, c: SurgicalCase \| F` | No hint |
-| `all x: T, y in x.parts \| F` | Same as `all x: T \| all y in x.parts \| F` |
-| `some y in x.parts, x: T \| F` with no enclosing `x` | Unresolved. A domain sees only the variables to its left |
+| `all x: T, y: x.parts \| F` | Same as `all x: T \| all y: x.parts \| F` |
+| `some y: x.parts, x: T \| F` with no enclosing `x` | Unresolved. A domain sees only the variables to its left |
 | `some x, x: T \| F` | `binding-name-conflict` |
 | `{ x, y: T \| F }` | Syntax error. A comprehension binds one variable |
 | `one s: Surgeon, c: SurgicalCase \| s in c.staff` with one surgeon on two cases | False. True with one surgeon on one case |
-| `one a, b in E \| a != b` | Always false |
+| `one a, b: E \| a != b` | Always false |
 | `a iff b` for two sets of entities | `expression-type-mismatch`. Use `=` |
 | `x.employee = x.employer`, the same with `!=`, `in`, `subsets`, `&` or `-`, `Organization(x.employee)`, `Organization in x.employee.types` and `x.employee[Organization]` in §2.3 | `expression-type-mismatch`. The two are of different kinds |
 | `p = Person` for a person `p`, and an agent of a category `of functional-complexes` compared with an event | `expression-type-mismatch` |
@@ -5025,7 +5063,7 @@ models separately from the proposed syntax.
 | `p.birthDate != self.birthDate` in a state that omits both mandatory dates | False, beside a `multiplicity-violated` for each |
 | `ageInYears < 18` in a state that omits the mandatory age | False, beside `multiplicity-violated` |
 | `startedOn <= dueOn` with an optional `dueOn` | `operand-may-be-absent` in an axiom. A warning and false in a query |
-| `all d in dueOn \| startedOn <= d` and `some d in dueOn \| startedOn <= d`, no due date | True, false |
+| `all d: dueOn \| startedOn <= d` and `some d: dueOn \| startedOn <= d`, no due date | True, false |
 | `some dueOn and startedOn <= dueOn`, in either order | Accepted |
 | `no dueOn or startedOn <= dueOn`, `some dueOn implies startedOn <= dueOn` | Accepted |
 | `not (dueOn < startedOn)` | `operand-may-be-absent` |
@@ -5050,8 +5088,8 @@ models separately from the proposed syntax.
 | `definition: average = total / #items` with a mandatory `average` and `items` `[1..*]` | Accepted without a hint. With `[*]`, `definition-multiplicity-narrower` |
 | `total / #items > 1` with `items` `[*]` | `operand-may-be-absent`. Prefixing `some items implies` or `#items > 0 implies` is accepted |
 | `definition: mails = {privateMail, workMail}` for `mails: string [1..*]`, both mandatory | Accepted. The literal supplies one or two values |
-| `definition: late = some d in dueOn \| d < returnedOn` for a mandatory `late` | Accepted. A formula always supplies a value |
-| `definition: mainEmail = { e in emails \| e in verifiedEmails }` for a mandatory `mainEmail` | `definition-multiplicity-narrower`. Report `multiplicity-violated` for a person with no verified address, or with two |
+| `definition: late = some d: dueOn \| d < returnedOn` for a mandatory `late` | Accepted. A formula always supplies a value |
+| `definition: mainEmail = { e: emails \| e in verifiedEmails }` for a mandatory `mainEmail` | `definition-multiplicity-narrower`. Report `multiplicity-violated` for a person with no verified address, or with two |
 | `definition: runners = legs.runner` with `runners` declared `[1..*]` and `legs` `[*]` | `definition-multiplicity-narrower`. An association keeps the hint |
 | An optional general end that a covering redefinition makes effectively `[1]` | Counts as present |
 | `a.badgeNumber = b.badgeNumber`, both optional | `operand-may-be-absent`. Accept either form in §8.4.3 |
@@ -5071,7 +5109,7 @@ models separately from the proposed syntax.
 | `subtotal + shippingCost else 0`, `a < b else c`, `some a else b` | Syntax error. Offer parentheses around the default |
 | `late implies waived else onTime`, `closed iff paid else false` | Syntax error. Offer parentheses around the default |
 | `a else b else c` with only `c` present | The value of `c` |
-| `let busy iff some l in loans \| some l.dueOn \| busy` | The first bar closes the quantifier and the second the `let` |
+| `let busy iff some l: loans \| some l.dueOn \| busy` | The first bar closes the quantifier and the second the `let` |
 | `subtotal else 0` with a mandatory subtotal | `presence-test-redundant` |
 | `(a < b) else c` | `expression-type-mismatch` |
 | `(preferred else general).name`, two entity sets | Resolve `name` on both alternatives |
@@ -5093,7 +5131,7 @@ models separately from the proposed syntax.
 | `{p.birthDate, q.birthDate}` with optional dates | Empty if both are absent. A single date if only one is present or both have the same value |
 | `{MountainBike, RoadBike}.instances` in the tutorial | All four bicycles. The literal contains two classifiers |
 | `{1, "1"}`, `{Person(p)}`, `{(a = b)}` | `expression-type-mismatch` |
-| `{a = b}`, `{some x}`, `{x in E}` | Syntax error. A set lists values |
+| `{a = b}`, `{some x}`, `{x: E}`, `{x in E}` | Syntax error. A set lists values |
 | `{p.loans}` with a many-valued end | `operand-may-be-multivalued`. Use `p.loans` directly |
 | `#paragraphs` on an ordered attribute | Count distinct values. An equation defining the ordered attribute gives `ordered-attribute-definition` |
 | The three comparisons in §5.4 with matching temporal types | Accepted. `date "2025-02-29"` gives `invalid-temporal-literal` |
@@ -5107,7 +5145,11 @@ models separately from the proposed syntax.
 | `units+` on an attribute | `closure-not-repeatable` |
 | `powertrain = electric`, `powertrain` of an enumeration type | Bare literal resolved by the expected type |
 | `{ d: date \| … }`, `all a: Address \| …` | `binding-over-datatype` |
-| `all c: cars \| …` for an end `cars` | `expected-classifier`. Offer `c in cars` |
+| `all c: cars \| …` for an end `cars` | Accepted. `c` goes through the values at the end |
+| `all c: Color \| …` for a class `Color`, in the context of a class with an end `Color` | `c` goes through the instances of the class |
+| `all c in Car \| …` for a class `Car` | `expression-type-mismatch`. Offer `c: Car` |
+| `all v: k \| …` in the scope of `k: CarModel` | `expression-type-mismatch`. Offer `v: k.instances` |
+| `let expensive(c: cars) iff …` | `expected-classifier` |
 | `all c: Color \| …` over an enumeration | Accepted |
 | `Address { city = "Rome" street = "Sete" } = Address { street = "Sete" city = "Rome" }` | True. The attributes have no order |
 | `Address { street = "Sete" }` where `city` is mandatory | `multiplicity-violated` |
@@ -5177,11 +5219,11 @@ models separately from the proposed syntax.
 | `historicalRole … iff no graduations` | `historical-definition-can-lapse` |
 | `role PopulatedCarModel … iff some instances`, nothing mediates it | Accepted. `role-without-relator` does not apply |
 | `definition: Child iff ageInYears < 18`, `definition: Adult iff ageInYears >= 18`, `disjoint complete`, age mandatory | Proven disjoint and complete |
-| The same with `ageInYears: number [0..1]` | `operand-may-be-absent` for each. With `some a in ageInYears \| …` in both, `defined-specifics-incomplete` (warning). `[1]` offered in both cases |
+| The same with `ageInYears: number [0..1]` | `operand-may-be-absent` for each. With `some a: ageInYears \| …` in both, `defined-specifics-incomplete` (warning). `[1]` offered in both cases |
 | A general with two subkinds in a `disjoint` set without `complete` and an instance of neither subkind | Accepted. Adding `complete` gives `coverage-violated` for that instance |
 | `definition: Child iff ageInYears < 18`, `definition: Minor iff ageInYears < 21`, `disjoint` | `defined-specifics-overlap` |
 | `iff some instances` over `CarModel` with a defined type among its instances | Dependency on that classifier |
-| `definition: late = some d in dueDate \| d < returnedOn`, optional `dueDate` absent | Singleton containing false |
+| `definition: late = some d: dueDate \| d < returnedOn`, optional `dueDate` absent | Singleton containing false |
 | A material path implies a link, but a second claimed link has no supporting path | The OWL chain implies the first link. The second makes the state invalid |
 | gUFO export of `definition: Worker iff some (employments + contracts)` | `owl:equivalentClass` in the ontology. SHACL rule in the snapshot layer |
 | gUFO export of `definition: Child iff ageInYears < 18` | Snapshot layer only. Withheld from the ontology and noted |

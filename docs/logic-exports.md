@@ -356,8 +356,8 @@ relation Adult [0..*] -- supervises -- [0..*] (supervised) Person
 ```tonto
 axioms rules of club
 
-invariant onlyAdults: all a: Adult, p in a.supervised | p.age > 17
-invariant onlyChildren: all a: Adult, p in a.supervised | p.age < 12
+invariant onlyAdults: all a: Adult, p: a.supervised | p.age > 17
+invariant onlyChildren: all a: Adult, p: a.supervised | p.age < 12
 ```
 
 A state without any supervision satisfies both. The answer reports the relation:
