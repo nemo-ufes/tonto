@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { dirname, isAbsolute, normalize, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, normalize, parse, relative, resolve, sep } from 'node:path';
 import { URI } from 'langium';
 
 /**
@@ -14,9 +14,12 @@ import { URI } from 'langium';
  * An absolute path is normalized, not resolved: on Windows, resolving one with
  * no drive -- `\project`, as a URI with no authority gives it -- adds the
  * current drive, and the path no longer matches the documents under it.
+ * Normalizing keeps a separator at the end, which the same folder has not when
+ * it is found as the parent of a file.
  */
 export function canonicalPath(path: string): string {
-    return URI.file(isAbsolute(path) ? normalize(path) : resolve(path)).fsPath;
+    const full = isAbsolute(path) ? normalize(path) : resolve(path);
+    return URI.file(full.endsWith(sep) && full !== parse(full).root ? full.slice(0, -1) : full).fsPath;
 }
 
 /** The file that a URI names. What was retrieved from elsewhere keeps its location. */

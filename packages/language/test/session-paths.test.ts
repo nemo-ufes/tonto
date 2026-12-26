@@ -2,8 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { TontoSession } from '../src/api.js';
+import { join, parse, sep } from 'node:path';
+import { TontoSession, workspaceRootOf } from '../src/api.js';
 import { canonicalPath } from '../src/utils/paths.js';
 
 /** A temporary folder, removed whatever the test does. */
@@ -32,6 +32,18 @@ describe('one file under two spellings of its folder', () => {
             expect(reported.filter(one => one.severity === 'error')).toEqual([]);
             expect((await session.ontologies()).map(one => one.errors)).toEqual([0]);
         }
+    }));
+});
+
+describe('a folder named with a separator at its end', () => {
+    test('is the same folder, so a state in it is read with the axioms', () => inFolder(async root => {
+        for (const [name, text] of [['fleet.tonto', 'ontology fleet axioms rules\nkind Person'], ['rules.axioms', 'axioms rules of fleet\nindividual Ana: Person'], ['Today.state', 'state Today of fleet { expect: Person.instances = {Ana} }']])
+            writeFileSync(join(root, name), text);
+        for (const workspace of [root, `${root}${sep}`, `${root}${sep}${sep}`]) {
+            expect(await new TontoSession({ workspace }).validateFiles([workspace])).toEqual([]);
+            expect(workspaceRootOf(workspace)).toBe(root);
+        }
+        expect(canonicalPath(parse(root).root)).toBe(parse(root).root);
     }));
 });
 
