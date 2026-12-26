@@ -78,7 +78,7 @@ class Tptp {
      * A search for finite models cannot have the rationals. In a problem for one, `order` makes numbers a sort
      * with an order, which says all of it where they are only compared: between any two of them there is room for
      * more. Where the axioms calculate, a list gives the only numbers that there are, with a table for each
-     * operation. A result outside the list is `beyond` it, and no attribute has that as its value.
+     * operation. A result outside the list is one of a few others, which no attribute has as its value.
      */
     constructor(private readonly theory: Theory, private readonly numbers: 'rational' | 'order' | readonly string[] = 'rational') {
         this.contents = new Contents(theory);
@@ -109,6 +109,31 @@ class Tptp {
 
     private beyond(): string {
         return this.declare('value', 'beyond', 'beyond', this.sort('number'));
+    }
+
+    /**
+     * What stands for the results that a list of numbers leaves out, by how many of the list are smaller, each with
+     * the first result there. So a result compares rightly with every listed number. Two in the same place are taken for one, and what
+     * is calculated from one of them is a guess. An evaluation finds out.
+     */
+    private unlisted(): Map<number, { name: string; value: string }> {
+        const known = [...this.constants.get('number')?.keys() ?? []].sort(compareNumbers), found = new Map<number, { name: string; value: string }>();
+        if (!Array.isArray(this.numbers) || !known.length) return found;
+        const add = (value: string) => {
+            const place = known.filter(one => compareNumbers(one, value) < 0).length;
+            if (known.includes(value) || found.has(place)) return false;
+            found.set(place, { value, name: place === known.length ? this.beyond() : this.declare('value', `outside ${place}`, place ? `between_${place}` : 'below', this.sort('number')) });
+            return true;
+        };
+        const size = (value: string) => value.replace(/\D/g, '').length;
+        for (let isMore = true; isMore;) {
+            const operands = [...known, ...[...found.values()].map(one => one.value)];
+            const results = [...this.operations.keys()].flatMap(op => operands.flatMap(a => operands.flatMap(b => calculate(op, a, b) ?? []))).map(plainNumber);
+            isMore = [...new Set(results)].sort((a, b) => size(a) - size(b) || compareNumbers(a, b)).map(add).some(Boolean);
+        }
+        // Counts and what has no result use it too.
+        add(calculate('+', known.at(-1)!, '1')!);
+        return found;
     }
 
     private predicate(kinds: readonly Kind[]): string {
@@ -668,7 +693,7 @@ class Tptp {
 
     /** What keeps the names of an ontology apart, and what each sort with a few values or an order says. */
     private naming(): string[] {
-        const { schema, contents: { things, hasTypes }, theory: { isState, kinds } } = this, lines: string[] = [];
+        const { schema, contents: { things, hasTypes }, theory: { isState, kinds } } = this, lines: string[] = [], outside = this.unlisted();
         const add = (name: string, text: string, cause?: Cause) => lines.push(this.statement(name, 'axiom', text, undefined, cause)), distinct = (name: string, names: readonly string[]) => {
             // Vampire crashes when it prints a finite model of ten names that are said to be distinct in one word.
             if (names.length > 1) add(name, this.isFinite ? all(names.flatMap((a, i) => names.slice(i + 1).map(b => `${a} != ${b}`))) : `$distinct(${names.join(', ')})`);
@@ -685,13 +710,13 @@ class Tptp {
         distinct('different_things', named.map(x => this.atom(x)));
         // What makes two values one could tell two of these apart no better than their order.
         for (const [kind, known] of this.constants) if (kind !== 'data') {
-            const sort = this.sort(kind), isListed = kind === 'number' && Array.isArray(this.numbers), names = [...known.values(), ...isListed ? [this.beyond()] : []];
+            const sort = this.sort(kind), isListed = kind === 'number' && Array.isArray(this.numbers), names = [...known.values(), ...isListed ? [...outside.values()].map(one => one.name) : []];
             distinct(`different_${sort}`, names);
             if (this.literals(kind) || isListed) add(`every_${sort}`, `! [X: ${sort}]: (${any(names.map(name => `X = ${name}`))})`);
         }
         for (const [kind, before] of this.earlier) {
-            const sort = this.sort(kind), values = [...this.constants.get(kind) ?? []].sort(([a], [b]) => kind === 'number' ? compareNumbers(a, b) : compareTemporal(a, b)), known = values.map(([, name]) => name);
-            if (kind === 'number' && Array.isArray(this.numbers)) known.push(this.beyond());
+            const sort = this.sort(kind), values = [...this.constants.get(kind) ?? [], ...kind === 'number' ? [...outside.values()].map(({ value, name }) => [value, name] as const) : []]
+                .sort(([a], [b]) => kind === 'number' ? compareNumbers(a, b) : compareTemporal(a, b)), known = values.map(([, name]) => name);
             add(`${before}_irreflexive`, `! [X: ${sort}]: ~ ${before}(X, X)`);
             add(`${before}_transitive`, `! [X: ${sort}, Y: ${sort}, Z: ${sort}]: ((${before}(X, Y) & ${before}(Y, Z)) => ${before}(X, Z))`);
             add(`${before}_total`, `! [X: ${sort}, Y: ${sort}]: (${before}(X, Y) | X = Y | ${before}(Y, X))`);
@@ -703,12 +728,13 @@ class Tptp {
             }
         }
         for (const [operator, name] of this.operations) {
-            const beyond = this.beyond(), known = [...this.constants.get('number')!], result = (a: string, b: string) => this.constants.get('number')!.get(plainNumber(calculate(operator, a, b))) ?? beyond;
+            const listed = this.constants.get('number')!, known = [...listed, ...[...outside.values()].map(({ value, name }) => [value, name] as const)];
+            const placed = (value: string) => outside.get([...listed.keys()].filter(one => compareNumbers(one, value) < 0).length)!.name;
+            const result = (a: string, b: string) => { const value = calculate(operator, a, b); return value === undefined ? this.beyond() : listed.get(plainNumber(value)) ?? placed(value); };
             add(`${name}_table`, all(known.flatMap(([a, x]) => known.map(([b, y]) => `${name}(${x}, ${y}) = ${result(a, b)}`))));
-            add(`${name}_beyond`, `! [X: ${this.sort('number')}]: (${name}(X, ${beyond}) = ${beyond} & ${name}(${beyond}, X) = ${beyond})`);
         }
         if (Array.isArray(this.numbers)) for (const slot of this.contents.fields) if (slot.kind === 'number') {
-            add(`${this.field(slot)}_listed`, `! [X: ${this.sort(this.contents.ownerKind(slot))}]: ~ ${this.field(slot)}(X, ${this.beyond()})`);
+            add(`${this.field(slot)}_listed`, quantified('!', [`X: ${this.sort(this.contents.ownerKind(slot))}`], all([...outside.values()].map(one => `~ ${this.field(slot)}(X, ${one.name})`))));
         }
         const natures = [...this.natures.keys()], { theory } = this;
         if (isState) for (const nature of natures) {

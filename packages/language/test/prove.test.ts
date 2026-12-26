@@ -476,6 +476,13 @@ conjecture noLoss: all p: Purchase | some p.paid implies p.paid >= p.product.pri
         }
     });
 
+    test('compares a result that is not among its numbers by its place in their order', async () => {
+        // Of these, -2 is tried too, and twice that is no more than 1. A search that took it for more found no other.
+        expect(await verdicts({ 'things.tonto': 'ontology things axioms rules\nkind Thing { size: number }', 'rules.axioms': `axioms rules of things
+conjecture none: no t: Thing | t.size <= 3 - t.size and t.size + t.size > 1
+conjecture between: no t: Thing | t.size / 2 > 1 and t.size / 2 < 2` })).toEqual({ none: 'refuted', between: 'refuted' });
+    });
+
     test('leaves a total out of the search for a counterexample if nothing else mentions it', async () => {
         const totals = (more = '') => ({ ...shop, 'rules.axioms': `${shop['rules.axioms']}
 context Purchase { definition: total = copies * product.price  definition: paid = total / 2 }
