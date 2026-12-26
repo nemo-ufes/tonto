@@ -6,7 +6,7 @@ Both examples use [the same ontology](relay.tonto) and
 A person ran in the relay if they ran at least one of its legs.
 
 ```tonto
-ranIn(p, r) iff p in r.legs.runner
+definition: ranIn(p, r) iff p in r.legs.runner
 ```
 
 ## Four legs, three runners

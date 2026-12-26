@@ -2038,7 +2038,7 @@ An absent value therefore fails this test, and also fails equality with
 `some closed and closed = true`, or `true in closed`. A formula used to
 define a Boolean attribute supplies its truth value. A direct value
 expression preserves absence. For example,
-`late: boolean = some d in dueDate | d < returnedOn` yields false when
+`definition: late = some d in dueDate | d < returnedOn` yields false when
 `dueDate` is absent. Copying an absent optional Boolean attribute
 directly yields the empty set.
 
@@ -2460,8 +2460,8 @@ followed by an argument list as an application (§3.5)
 before consuming its segments as navigation. At the top level,
 two untyped names in parentheses followed by `iff` bind the participants
 of a relation.
-In a context, a bare attribute or end name followed by `=` begins an
-equation (§2.5). Within an expression, `=` is equality. Check call arity after
+After `definition:`, a bare attribute or end name followed by `=` begins an
+equation (§2.5). Elsewhere `=` is equality. Check call arity after
 resolution. Structural predicates take one or two arguments. An auxiliary
 takes exactly its declared parameters. Resolve enumeration
 literals as names. Spacing distinguishes postfix
@@ -2489,7 +2489,7 @@ A biconditional in the body of a binding needs no parentheses.
 
 An invariant with `iff` defines nothing. The one above compares the
 stated value of `closed` with the stated return date. To compute the
-value instead, write `closed: boolean = some returnedOn` (§2.4). See
+value instead, write `definition: closed = some returnedOn` (§2.4). See
 [REL-21](design-decisions/relational-language.md#rel-21-biconditional-formulas).
 
 ### 5.6 Predicate application
@@ -4911,9 +4911,9 @@ models separately from the proposed syntax.
 | `definition: Worker iff some (employments + contracts)` with `Worker`-typed mediations | Membership computed from the asserted tuples. No cycle |
 | A defined type's `iff` reading a defined attribute of that same classifier | `definition-cycle` |
 | `name: derived number` (former flag) | `legacy-derived-flag` warning. Flag removal offered, not batch-safe |
-| `total: number = …` | Defined attribute |
+| `definition: total = …` | Defined attribute |
 | `total: number` | Attribute constrained by its type and multiplicity alone |
-| `total: number =` | Syntax error. The expression is missing |
+| `definition: total =` | Syntax error. The expression is missing |
 | A class or relation named `instances` | Accepted |
 | `x.types` in an expression | Built-in navigation, although `types` is a keyword |
 | An end named `some`, navigated as `self.some` | Navigation. A bare `some` is the operator |
@@ -5041,17 +5041,17 @@ models separately from the proposed syntax.
 | `Corolla in Car.instances`, where Corolla specializes Car | `expression-type-mismatch`. Corolla is a classifier. Offer `Corolla.instances subsets Car.instances` |
 | `E subsets F` for an empty `E`, `E = F` and `E` with a value outside `F` | True, true, false |
 | `a subsets b subsets c` | Syntax error, as for `a = b = c` |
-| `deadline: date = dueOn` with an optional `dueOn` | `mandatory-value-may-be-absent`. Accept `dueOn else startedOn`, and `deadline: date [0..1] = dueOn` |
+| `definition: deadline = dueOn` with a mandatory `deadline` and an optional `dueOn` | `mandatory-value-may-be-absent`. Accept `dueOn else startedOn`, and the same equation for `deadline: date [0..1]` |
 | `total / units = 2`, both mandatory | `operand-may-be-absent`, since `units` may be zero. Prefixing `units != 0 implies` is accepted |
 | `(some a or some b) and a = b`, both optional | `operand-may-be-absent`. Accept `some a and some b and a = b` |
 | `units > 0` and `total / units > 1` as two invariants of one class | `operand-may-be-absent` for the second. Accept one invariant that joins them with `and` |
-| `average: number = total / units`, both mandatory | `definition-multiplicity-narrower`, since `units` may be zero. Report `multiplicity-violated` for zero units. No hint for `total / 2` |
+| `definition: average = total / units`, all mandatory | `definition-multiplicity-narrower`, since `units` may be zero. Report `multiplicity-violated` for zero units. No hint for `total / 2` |
 | The same with an optional `units` | `mandatory-value-may-be-absent` |
-| `average: number = total / #items` with `items` `[1..*]` | Accepted without a hint. With `[*]`, `definition-multiplicity-narrower` |
+| `definition: average = total / #items` with a mandatory `average` and `items` `[1..*]` | Accepted without a hint. With `[*]`, `definition-multiplicity-narrower` |
 | `total / #items > 1` with `items` `[*]` | `operand-may-be-absent`. Prefixing `some items implies` or `#items > 0 implies` is accepted |
-| `mails: string [1..*] = {privateMail, workMail}`, both mandatory | Accepted. The literal supplies one or two values |
-| `late: boolean = some d in dueOn \| d < returnedOn` for a mandatory `late` | Accepted. A formula always supplies a value |
-| `mainEmail: string = { e in emails \| e in verifiedEmails }` | `definition-multiplicity-narrower`. Report `multiplicity-violated` for a person with no verified address, or with two |
+| `definition: mails = {privateMail, workMail}` for `mails: string [1..*]`, both mandatory | Accepted. The literal supplies one or two values |
+| `definition: late = some d in dueOn \| d < returnedOn` for a mandatory `late` | Accepted. A formula always supplies a value |
+| `definition: mainEmail = { e in emails \| e in verifiedEmails }` for a mandatory `mainEmail` | `definition-multiplicity-narrower`. Report `multiplicity-violated` for a person with no verified address, or with two |
 | `definition: runners = legs.runner` with `runners` declared `[1..*]` and `legs` `[*]` | `definition-multiplicity-narrower`. An association keeps the hint |
 | An optional general end that a covering redefinition makes effectively `[1]` | Counts as present |
 | `a.badgeNumber = b.badgeNumber`, both optional | `operand-may-be-absent`. Accept either form in §8.4.3 |
@@ -5181,7 +5181,7 @@ models separately from the proposed syntax.
 | A general with two subkinds in a `disjoint` set without `complete` and an instance of neither subkind | Accepted. Adding `complete` gives `coverage-violated` for that instance |
 | `definition: Child iff ageInYears < 18`, `definition: Minor iff ageInYears < 21`, `disjoint` | `defined-specifics-overlap` |
 | `iff some instances` over `CarModel` with a defined type among its instances | Dependency on that classifier |
-| `late: boolean = some d in dueDate \| d < returnedOn`, optional `dueDate` absent | Singleton containing false |
+| `definition: late = some d in dueDate \| d < returnedOn`, optional `dueDate` absent | Singleton containing false |
 | A material path implies a link, but a second claimed link has no supporting path | The OWL chain implies the first link. The second makes the state invalid |
 | gUFO export of `definition: Worker iff some (employments + contracts)` | `owl:equivalentClass` in the ontology. SHACL rule in the snapshot layer |
 | gUFO export of `definition: Child iff ageInYears < 18` | Snapshot layer only. Withheld from the ontology and noted |

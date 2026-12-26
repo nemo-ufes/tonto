@@ -211,8 +211,9 @@ ends shows [why the receiver matters](examples/classification/README.md#what-equ
   currently compares the entire classification of a settled event.
   Withdrawal in the example reclassifies FormatX alone.
 - **Attributes.** The concert's actual duration is fixed. In the preview,
-  `reviewerCount: number = #reviewer` drops from one to zero when the
-  reviewer leaves without replacement. Adding `const` rejects that history.
+  `definition: reviewerCount = #reviewer` drops from one to zero when the
+  reviewer leaves without replacement. Declaring the attribute `const` rejects
+  that history.
   The [structural check](../packages/language/src/validation/attribute-checks.ts)
   skips legacy `derived` attributes. A separate equation can make an
   otherwise ordinary declaration depend on outside facts. Preserve

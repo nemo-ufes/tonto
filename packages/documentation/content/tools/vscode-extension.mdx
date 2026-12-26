@@ -5,7 +5,7 @@ icon: "panel"
 ---
 
 The extension is the main place to write tonto. It bundles the language
-server, the checks, the formatter, the gUFO export and the agent tools; it
+server, the checks, the formatter, every export, and the agent tools; it
 needs no Node.js installation. See [Installation](/installation/).
 
 ## As you type
@@ -103,9 +103,15 @@ what is defined. Neither is saved. To keep them as tests, click **Save as Tests*
 | **Tonto: Insert Modeling Pattern...** | Inserts a validated [pattern](/modeling/patterns/) on a blank line, with linked names. |
 | **Tonto: Export to gUFO...** | Writes `<name>.ttl` beside each chosen ontology file. See [gUFO export](/tools/gufo-export/). |
 | **Tonto: Export to gUFO with Snapshot Layer...** | The same, with the snapshot module and SHACL shapes. |
+| **Tonto: Export to Plain OWL...** | Writes `<name>.owl.ttl` beside each chosen ontology file: the same ontology with no reference to gUFO. |
+| **Tonto: Export to Plain OWL with Snapshot Layer...** | The same, with the snapshot module and SHACL shapes. |
+| **Tonto: Export to Datalog...** | Writes an ontology with its axioms, or the open state with its facts, as a program for Soufflé. See [Take the axioms to another tool](/language/axioms-and-states/#take-the-axioms-to-another-tool). |
+| **Tonto: Export to Alloy...** | The same, as a model for the Alloy Analyzer. |
+| **Tonto: Export to TPTP...** | The same, as a problem for a theorem prover. |
 | **Tonto: Select Axiom Files...** | Lists the axioms of an ontology in its header. See [Axioms and states](/language/axioms-and-states/). |
 | **Tonto: Evaluate State** | Checks the open state against its ontology and the listed axioms. |
 | **Tonto: Prove Conjectures** | Asks Vampire about every conjecture of the open ontology or axiom file. |
+| **Tonto: Save as Tests** | Saves the states that show what an axiom says beside the axioms, where every check tests them. |
 | **Tonto: Fetch Ontology Dependencies** | Retrieves imported ontologies into the workspace cache. |
 | **Tonto: Refresh Ontology Dependencies** | Retrieves them again, replacing the cache. |
 | **Tonto: Set Up Codex and Claude in Workspace** | Writes agent instructions, the Claude Code hook, and the MCP configuration. See [Agents](/tools/agents/). |

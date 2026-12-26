@@ -153,7 +153,7 @@ If you also need gUFO-aligned OWL/Turtle, add a namespace above the ontology hea
 ontology people
 ```
 
-The gUFO export checks the ontology and its listed axioms and writes `people.ttl` beside its ontology file. If the header has no namespace, the gUFO export command asks for one and saves it in the header.
+The gUFO export checks the ontology and its listed axioms and writes `people.ttl` beside its ontology file. If the header has no namespace, the gUFO export command asks for one and saves it in the header. **Tonto: Export to Plain OWL...** writes the same ontology with no reference to gUFO, as `people.owl.ttl`.
 
 ## Agents
 

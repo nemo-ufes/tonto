@@ -136,7 +136,7 @@ relation Theorem [*] -- sharesSyllabusWith -- [*] Theorem
 Define it in a document of axioms, and select that with `--axioms`.
 
 ```tonto
-sharesSyllabusWith(first, second) iff some (first.studiedBy & second.studiedBy)
+definition: sharesSyllabusWith(first, second) iff some (first.studiedBy & second.studiedBy)
 ```
 
 In the preview, `--query='sharesSyllabusWith(T, U)'` returns true,

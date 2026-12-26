@@ -783,14 +783,14 @@ values. No accepted formula changed its result when a comparison with an
 absent operand was taken to be true instead of false. Counting comparisons as
 evidence broke this.
 
-The same reasoning covers an equation. `deadline: date = dueOn` claims
-that every loan has a deadline and takes it from a value that a loan may
-lack, so it is an error. A filter that might leave nothing still gets only
+The same reasoning covers an equation. With `deadline: date` in the ontology,
+`definition: deadline = dueOn` claims that every loan has a deadline and takes
+it from a value that a loan may lack, so it is an error. A filter that might leave nothing still gets only
 a hint. Its minimum of zero says that the analysis does not know, and an
 error would leave no way to write an equation that the author knows to be right.
 
 We first made a divisor that may be zero an error in an equation. The same
-objection applies. In `average: number = total / units` no multiplicity can
+objection applies. In `definition: average = total / units` no multiplicity can
 say that `units` differs from zero, so only an invented default remained.
 It now gets the hint, and a state with zero units violates the bound. We
 also let `#items` count as nonzero when there are items. An average over

@@ -201,6 +201,14 @@ file, never in a `.tonto` file. A `.state` file describes one situation to try
 the axioms on. The guide's *Axioms and states* has the notation, with an
 example of each. Both formats are a preview.
 
+Each statement of an `.axioms` file begins with the word that says what it is:
+
+    definition: Customer iff some purchases      // exactly the persons who are customers
+    context Purchase {
+        definition: total = price + (tax else 0) // how an attribute is computed
+        invariant positive: price > 0            // what every state has to satisfy
+    }
+
 Write `ontology sales axioms pricing, eligibility` to include `pricing.axioms`
 and `eligibility.axioms` beside the ontology file. In a bundled ontology,
 put the clause after the last bundle entry. Unlisted files are drafts.

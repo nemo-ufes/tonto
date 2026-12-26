@@ -38,6 +38,7 @@ cat draft.tonto | tonto check - --json --workspace=.
 | `tonto evaluate <ontology.tonto> <file.state>` | Whether the state satisfies its ontology and the axioms that its header lists. Exit status 1 on any error. See [Axioms and states](/language/axioms-and-states/). |
 | `--query=<expression>` | Print what the expression gives in that state. Repeat it for more queries. |
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
+| `--at=<position>` | With a JSON history of the simulator in place of the state: check its states up to this position, counted from zero. |
 | `--json` | The errors, warnings and results as JSON. |
 
 ## Proving conjectures
@@ -94,7 +95,8 @@ cat draft.tonto | tonto check - --json --workspace=.
 | `tonto new package <name> [folder] [--in=<ontology>]` | Write a package file and its `bundles` entry, splitting a one-file ontology first. |
 | `tonto split <ontology-file>` | Split a one-file ontology into its ontology file and a package file. |
 | `tonto format [path]` | Lay a model, or an `.axioms` or `.state` file, out canonically; standard input with no path. |
-| `tonto init [folder]` | Set a folder up for Codex and Claude Code. See [Agents](/tools/agents/). |
+| `tonto init [folder]` | Set a folder up for Codex and Claude Code, with a first ontology if it has none. `--ontology=<name>` names it, and `--no-ontology` leaves it out. See [Agents](/tools/agents/). |
+| `tonto hook` | What the hook of Claude Code runs after an edit, as `tonto init` installs it. |
 
 ## Inspecting
 
@@ -109,6 +111,17 @@ cat draft.tonto | tonto check - --json --workspace=.
 | --- | --- |
 | `tonto fetch [paths...]` | Retrieve missing remote imports into the workspace cache. `--refresh` replaces the cache; `--publication` ignores location mappings. |
 | `tonto gufo [paths...]` | Export the ontologies of these files as gUFO-aligned Turtle. See [gUFO export](/tools/gufo-export/). |
+| `tonto owl [paths...]` | Export them as plain OWL, with no reference to gUFO: `<name>.owl.ttl`. |
+
+`tonto gufo` and `tonto owl` take these options:
+
+| Option | What it does |
+| --- | --- |
+| `--write` | Write each ontology beside its ontology file. `--out=<file>` and `--out-dir=<dir>` write elsewhere, and without any of these the Turtle goes to standard output. |
+| `--snapshot` | Also write the bounds and the disjointness that hold at one instant, and SHACL shapes that check a graph of current state against them and against the axioms. Needs `--write`, `--out-dir` or `--json`. |
+| `--namespace-iri=<iri>` | The namespace of the one ontology whose header has no `@namespace`. |
+| `--direct-specializations` | Only with `tonto gufo`: also write the direct `rdfs:subClassOf` triples that gufoshapes reads without inference. |
+| `--publication` / `--locations=<json>` | Export the model with its original import locations, or with these mappings instead of those of `tonto.json`. |
 
 ## In CI
 

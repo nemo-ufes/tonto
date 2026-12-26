@@ -288,8 +288,8 @@ orientation, cycles and unproved paths.
 
 The [dependency tests](../packages/language/test/state-dependencies.test.ts)
 also exercise a club with a computed membership list. Compare
-`includes(c, m) iff m in c.enrolled and c.open` with the same predicate
-without the final test. If `enrolled` requires a Member, the link
+`definition: includes(c, m) iff m in c.enrolled and c.open` with the same
+definition without the final test. If `enrolled` requires a Member, the link
 still requires membership when the club closes. A closed club can
 no longer supply a witness through that path.
 
