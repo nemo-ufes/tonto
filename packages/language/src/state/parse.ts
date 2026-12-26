@@ -181,7 +181,7 @@ function inExpectation(tokens: IToken[], i: number): Advice | undefined {
     const [previous, before, first] = [1, 2, 3].map(n => tokens[i - n]?.image);
     if (previous === 'expect') return { at: i, message: 'Write "expect: some Ana.loans" for a formula that holds in this state, or "expect violation of …" for what it violates.' };
     return previous === 'violation' && before === 'expect' && first !== '.'
-        ? { at: i, message: 'Write "expect violation of …", with the names of invariants or conjectures.' } : undefined;
+        ? { at: i, message: 'Write "expect violation of …", with the names of invariants or conjectures. One without a name goes between quotation marks, as it is written.' } : undefined;
 }
 
 /** Within an expression of any of the formats, or a value of a fact. */

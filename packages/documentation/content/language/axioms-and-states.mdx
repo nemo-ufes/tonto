@@ -93,7 +93,7 @@ invariant dueLater: all l: Loan | l.lentOn < l.dueOn
 
 In VS Code, *Write this at document level* and *Write this in the context of "Loan"* turn one into
 the other. They are offered where the cursor is on an invariant or a conjecture. States that
-expect a violation of `Loan.dueLater` are changed too.
+expect a violation of `Loan.dueLater`, or that quote an axiom without a name, are changed too.
 
 `borrows` has no definition. It is derived from `Loan`, whose mediations
 already determine who borrows what.
@@ -239,8 +239,13 @@ state AprilTested of library {
 ```
 
 That violation is no longer an error. Any other one is, and so is a state that
-no longer breaks `alreadyHeld`. For a rule of the language, give its code
-between quotation marks, as in `expect violation of "multiplicity-violated"`.
+no longer breaks `alreadyHeld`.
+
+An invariant can do without a name, and `unique` and the other constraints never have
+one. Quote such an axiom as it is written, as in `expect violation of "lentOn < dueOn"`. If two
+classes have an axiom with the same text, put the class in front:
+`Loan."lentOn < dueOn"`. For a rule of the language, give its code between quotation
+marks, as in `expect violation of "multiplicity-violated"`.
 
 `tonto check` evaluates every state that expects something, and so do
 `tonto_validate` and the editor while you type. What a state violates is not

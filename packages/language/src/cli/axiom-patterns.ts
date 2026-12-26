@@ -166,7 +166,7 @@ context Sale {
     individual Ana instanceOf Person
     individual Beetle instanceOf Car
     individual S1 instanceOf Sale { seller = Ana buyer = Ana car = Beetle }
-    expect violation of "invariant-violated"
+    expect violation of "disjoint seller, buyer"
 }`]],
 
 ['unique-in-context', CONSTRAINTS, 'A name that is unique within something',
@@ -197,7 +197,7 @@ context Seat {
     individual Main instanceOf Room
     individual First instanceOf Seat { number = "1" room = Main }
     individual Second instanceOf Seat { number = "1" room = Main }
-    expect violation of "invariant-violated"
+    expect violation of "unique number, room"
 }`]],
 
 ['connected-within-whole', CONSTRAINTS, 'Parts that relate only within their whole',
@@ -348,7 +348,7 @@ context Course {
  `state Circular of teaching {
     individual Algebra instanceOf Course { prerequisites = {Calculus} }
     individual Calculus instanceOf Course { prerequisites = {Algebra} }
-    expect violation of "invariant-violated"
+    expect violation of "acyclic prerequisites"
 }`]],
 
 ['order-along-path', TIME, 'An order that a path follows',

@@ -618,8 +618,10 @@ such states, for example \`defined-role\`, \`unique-in-context\` and \`no-overla
 
 A state can say what it should give, and \`tonto check\` then evaluates it too.
 \`expect: F\` takes a formula that has to hold in it. A state that should not
-satisfy the axioms says which one it breaks, \`expect violation of soldSomething\`,
-or gives the code of a rule, \`expect violation of "multiplicity-violated"\`. That
+satisfy the axioms says which one it breaks, \`expect violation of soldSomething\`.
+Quote one that has no name as it is written, \`expect violation of "unique email"\`,
+with its class if two have the same, \`Person."age < 130"\`. A rule of the language goes
+by its code, \`expect violation of "multiplicity-violated"\`. That
 violation is then no error, and any other still is. After the name of a
 conjecture, it says that this valid state refutes it.
 

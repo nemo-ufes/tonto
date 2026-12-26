@@ -10,7 +10,7 @@ import { all, and, compare, FALSE, iff, not, number, or, read, some, TRUE, walk,
 import type { Population } from './population.js';
 import { link, reach, Resolver, type Checked, type Place } from './resolve.js';
 import type { Founding, MaterialPath, Schema, Slot } from './schema.js';
-import { StateError, type Definition, type Expression, type Location } from './syntax.js';
+import { constraintText, StateError, type Definition, type Expression, type Location } from './syntax.js';
 
 /** What determines the instances of a type, the pairs of a relation or the values of an attribute, and nothing else does. */
 export interface Rule {
@@ -333,8 +333,8 @@ export class TheoryBuilder {
     }
 
     private constraints(): void {
-        for (const { source: { at, owner, form, members }, slots } of this.schema.constraints) {
-            const x = this.variable(owner), y = this.variable(owner), name = `${form} ${members.map(m => m.text).join(', ')}`;
+        for (const { source, slots } of this.schema.constraints) {
+            const { at, owner, form } = source, x = this.variable(owner), y = this.variable(owner), name = constraintText(source);
             const add = (variables: Variable[], domain: Formula, condition: Formula) => this.axiom(this.checks, 'invariant-violated', name, at, variables, domain, condition);
             if (form === 'acyclic') add([x], this.is(x, owner), not(reach(slots[0], read(x), read(x))));
             if (form === 'unique') add([x, y], and(this.is(x, owner), this.is(y, owner), compare('!=', read(x), read(y))), not(and(...slots.map(slot => {

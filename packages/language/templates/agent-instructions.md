@@ -85,7 +85,9 @@ what was meant. Run
 `tonto evaluate <ontology-file> <state-file> --query=<expression>` on a state
 that should satisfy a new axiom and on one that should not. Keep a state outside
 the workspace if it only serves you as a test. Save one that is worth keeping,
-with an `expect` line, and every later check tests it again.
+with an `expect` line, and every later check tests it again. It names the axiom
+that it breaks, as in `expect violation of soldSomething`, or quotes one that has
+no name, as in `expect violation of "unique email"`.
 
 An `invariant` says what must hold. A `conjecture` says what you believe to follow
 from the axioms, and constrains nothing. A check reports a state that refutes one.

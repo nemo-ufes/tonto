@@ -55,7 +55,7 @@ describe('checking a folder with axioms and states', () => {
             'silent.state': state('Silent', 'A1', ''),
             'good.state': state('Good', 'B2', 'expect: #Bicycle.instances = 2'),
             'bad.state': state('Bad', 'A1', 'expect: #Bicycle.instances = 2'),
-            'example.state': state('Example', 'A1', 'expect violation of "invariant-violated"'),
+            'example.state': state('Example', 'A1', 'expect violation of "unique serial"'),
             'outdated.state': state('Outdated', 'B2', 'expect violation of numbered')
         });
         expect(await said(root)).toEqual(['bad.state:1:7-10 error invariant-violated', 'outdated.state:4:25-33 error expected-violation-absent']);

@@ -1,6 +1,6 @@
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import type { Schema, Slot } from './schema.js';
-import { type Definition, type Domain, type Expression, type Location } from './syntax.js';
+import { constraintText, type Definition, type Domain, type Expression, type Location } from './syntax.js';
 import { nameOf } from './theory.js';
 
 /** Something for a state to make true, so that it shows what an axiom says. */
@@ -163,8 +163,8 @@ class Statements {
             found.push({ at, owner, kind: 'invariant', isNamed: !unnamed, wanted: this.ofInvariant(def), title: this.title(unnamed ? `line ${at.line}` : name, owner),
                 name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}` });
         }
-        for (const { source: { at, owner, form, members }, slots } of schema.constraints) {
-            const name = `${form} ${members.map(m => m.text).join(', ')}`;
+        for (const { source, slots } of schema.constraints) {
+            const { at, owner, form } = source, name = constraintText(source);
             found.push({ at, owner, kind: 'invariant', isNamed: false, wanted: this.ofConstraint(owner, form, slots), title: this.title(name, owner), name });
         }
         const definition = (def: Definition, name: string, wanted: Wanted[], gives?: Statement['gives']) =>

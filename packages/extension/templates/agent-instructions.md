@@ -80,7 +80,9 @@ axioms leave without possible instances. It cannot tell whether an axiom says
 what was meant. Use `tonto_evaluate` on a state that should satisfy a new axiom
 and on one that should not. Pass a state as `source` if it only serves you as a
 test. Save one that is worth keeping, with an `expect` line, and every later
-validation tests it again.
+validation tests it again. It names the axiom that it breaks, as in
+`expect violation of soldSomething`, or quotes one that has no name, as in
+`expect violation of "unique email"`.
 
 An `invariant` says what must hold. A `conjecture` says what you believe to follow
 from the axioms, and constrains nothing. Validation reports a state that refutes one.

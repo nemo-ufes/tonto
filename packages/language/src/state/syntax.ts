@@ -63,6 +63,8 @@ export interface Observer {
      * arrive here, with names that are not written at their place.
      */
     resolved?(at: Location, name: string, targets: Location[], owner?: Location): void;
+    /** An axiom that a state quotes, where its text begins, and what declares it. */
+    quoted?(quotation: { text: string; at: Location }, from: Location, declared: Location): void;
     /** Takes what is inferred of each expression. */
     readonly insight?: Insight;
 }
@@ -130,6 +132,10 @@ export interface Definition {
     owner?: string;
     name: string;
     unnamed?: boolean;
+    /** The formula of an invariant or a conjecture on one line, as its author wrote it, and where it begins. */
+    written?: { text: string; at: Location };
+    /** What the names of the imported ontology that states it begin with. */
+    prefix?: string;
     parameter?: string;
     second?: string;
     participants?: Name[];
@@ -145,10 +151,22 @@ export interface Constraint {
     owner: string;
     form: string;
     members: Name[];
+    /** What the names of the imported ontology that states it begin with. */
+    prefix?: string;
 }
 
-/** What `expect violation of` lists: the name of an invariant or a conjecture, or the code of a rule. */
-export interface Violation { at: Location; name?: string; code?: string }
+/** A constraint as its author wrote it. */
+export const constraintText = ({ form, members }: Pick<Constraint, 'form' | 'members'>) => `${form} ${members.map(m => m.text).join(', ')}`;
+
+/** A text in the quotation marks that it does not have itself. One that has both cannot be quoted. */
+export const quoted = (text: string): string | undefined => ['"', "'"].filter(mark => !text.includes(mark)).map(mark => mark + text + mark)[0];
+
+/**
+ * What `expect violation of` lists: the name of an invariant or a conjecture,
+ * or a quotation, which is the code of a rule or the text of an axiom without
+ * a name. A name before a quotation is that of its class.
+ */
+export interface Violation { at: Location; name?: string; quotation?: { text: string; at: Location } }
 
 /** What to say of a `+` or `*` that repeats a step where another operand follows. */
 export const attached = (closure: string, step: string) => `"${closure}" is attached to "${step}" and repeats it. ` +

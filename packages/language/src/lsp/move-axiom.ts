@@ -5,9 +5,10 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import * as ast from '../generated-axioms/ast.js';
 import { checkStandaloneDocuments, theoryOf } from '../standalone-check.js';
 import { and, conjuncts, isVariable, keyOf, not, or, some, type Formula } from '../state/logic.js';
-import { comments, pageOf } from '../state/parse.js';
+import { comments, pageOf, tokenize } from '../state/parse.js';
+import { References } from '../state/references.js';
 import { repair, type Page } from '../state/repairs.js';
-import { connectives, navigation, quantifiers, StateError, type Edit, type Repair } from '../state/syntax.js';
+import { connectives, navigation, quantifiers, quoted, StateError, type Edit, type Repair } from '../state/syntax.js';
 import type { Axiom, Theory } from '../state/theory.js';
 import { pathOf } from '../utils/paths.js';
 import { axiomsWith } from './standalone-proof.js';
@@ -18,8 +19,8 @@ type Statement = ast.Invariant | ast.Conjecture;
 interface Change { from: number; to: number; text: string }
 /** A statement with the comments that belong to it. */
 interface Block { from: number; to: number; comments: string[]; trailing: string; isOnLines: boolean; indent: number }
-/** How a statement reads in the other place, and where that is. */
-interface Moved { title: string; text: string; place(block: Block): Edit[]; named(parts: string[], isOwn: boolean): string[] }
+/** How a statement reads in the other place, where that is, and what a state writes for it then, given what comes last in that. */
+interface Moved { title: string; text: string; place(block: Block): Edit[]; named(parts: string[], isOwn: boolean, last: string): string[] }
 
 /**
  * The invariant or the conjecture at a position, written at the other level:
@@ -46,14 +47,18 @@ export async function movedAxiom(shared: LangiumSharedServices, request: Standal
     };
     const theory = await theoryWith(texts), mover = theory && Mover.of(theory, page, node);
     if (!mover) return [];
-    const uses = node.name ? (await readings(shared, request)).flatMap(({ names, ontology }) => names.filter(n => n.source.endsWith('.state') && n.targets.some(t => t.source === uri && isNameOf(page, node, t))).map(name => ({ name, isOwn: ontology === theory.name }))) : [];
-    const sources = [uri, ...documents.filter(({ source, text }) => source.endsWith('.state') && node.name && text.includes(node.name)).map(d => d.source)];
+    // A state refers to it by its name, or by its text if it has none.
+    const states = documents.filter(({ source, text }) => source.endsWith('.state') && /\bviolation\b/.test(text) && (!node.name || text.includes(node.name))), sources = [uri, ...states.map(d => d.source)];
+    const uses = !states.length ? [] : (await readings(shared, request)).flatMap(({ names, ontology }) => names.filter(n => n.source.endsWith('.state') && !!n.isQuotation === !node.name &&
+        n.targets.some(t => t.source === uri && isNameOf(page, node, t))).map(name => ({ name, isOwn: ontology === theory.name })));
     const said = async (changed: ReadonlyMap<string, string>) => (await checkStandaloneDocuments(shared, sources, request.selections, source => changed.get(source) ?? read(source))).findings
         .filter(f => f.severity === 'error' || f.severity === 'warning').map(({ source, code }) => `${source} ${code}`).sort();
     const known = await said(texts), meaning = meaningsOf(theory).join('\n'), block = blockOf(page, node);
     for (const { title, text, place, named } of mover.ways()) {
+        const last = node.name ?? quoted(textOf(text));
+        if (last === undefined && uses.length) continue;
         const edits = [...place({ ...block, comments: [...block.comments, ...text.split(/\r?\n/).map((line, i) => i ? line : `${line}${block.trailing}`)] }),
-            ...uses.flatMap(({ name, isOwn }) => renamed(pageOf(name.source, read(name.source), 'state'), name, parts => named(parts, isOwn)))];
+            ...uses.flatMap(({ name, isOwn }) => renamed(pageOf(name.source, read(name.source), 'state'), name, parts => named(parts, isOwn, last!)))];
         const changed = new Map(texts);
         for (const source of new Set(edits.map(e => e.source))) changed.set(source, TextDocument.applyEdits(TextDocument.create(source, '', 0, read(source)), edits.filter(e => e.source === source)));
         const after = await theoryWith(changed);
@@ -81,6 +86,9 @@ function exceptions(f: Formula): Formula {
 const exceptionsTo = ({ variables, domain, condition }: Axiom): Formula => variables.reduceRight((f, v) => some(v, f), and(domain, exceptions(condition)));
 const statementsOf = ({ checks, conjectures }: Theory) => [...checks.filter(c => c.code === 'invariant-violated'), ...conjectures];
 const meaningsOf = (theory: Theory) => statementsOf(theory).map(axiom => `${axiom.code} ${keyOf(exceptionsTo(axiom))}`).sort();
+
+/** The formula of a statement on one line, without the comments in it. */
+const textOf = (statement: string) => tokenize('', statement.slice(statement.indexOf(':') + 1)).map(({ text, offset }, i, all) => (i && all[i - 1].offset + all[i - 1].text.length < offset ? ' ' : '') + text).join('').trim();
 
 function isNameOf(page: Page, node: Statement, { line, column }: { line: number; column: number }): boolean {
     const offset = page.offset({ source: page.source, line, column }), name = GrammarUtils.findNodeForProperty(node.$cstNode, 'name');
@@ -168,7 +176,7 @@ class Mover {
     }
 
     private outside(context: ast.Context): Moved {
-        const { page, node } = this, { formula, name } = node, type = context.type.segments.join('.'), variable = this.variable(type.split('.').at(-1)!);
+        const { page, node } = this, { formula } = node, type = context.type.segments.join('.'), variable = this.variable(type.split('.').at(-1)!);
         const changes = [...AstUtils.streamAst(formula)].flatMap((n): Change[] => {
             const { offset } = n.$cstNode!;
             if (ast.isSelfReference(n)) return [{ from: offset, to: offset + 'self'.length, text: variable }];
@@ -180,7 +188,7 @@ class Mover {
         return {
             title: 'Write this at document level', text,
             // The class goes, and the qualifier of an import stays.
-            named: (parts, isOwn) => parts.length < 2 ? parts : isOwn ? [name!] : [parts[0], name!],
+            named: (parts, isOwn, last) => parts.length < 2 || isOwn ? [last] : [parts[0], last],
             place: block => {
                 const { offset: from, end: to } = context.$cstNode!, indent = from - page.text.lastIndexOf('\n', from - 1) - 1;
                 const others = comments(page.text).filter(c => c.offset >= from && c.offset < to && !(c.offset >= block.from && c.offset < block.to));
@@ -205,7 +213,7 @@ class Mover {
         return {
             title: `Write this in the context of "${type}"`,
             text: head + (without ? this.worded(start, end, [...changes, without]) : body(formula.quantifier === 'no' ? denied(formula.body) : [])),
-            named: parts => this.isShared() ? [...parts.slice(0, -1), ...segments, parts.at(-1)!] : parts,
+            named: (parts, _, last) => [...parts.slice(0, -1), ...this.isShared(last) ? segments : [], last],
             place: block => {
                 const contexts = [...page.nodes].filter(ast.isContext).filter(c => c.type.segments.join('.') === type), context = contexts.filter(c => c.$cstNode!.offset < offset).at(-1) ?? contexts[0];
                 if (context) return [cut(page, block), ...added(page, context, block)];
@@ -216,9 +224,9 @@ class Mover {
     }
 
     /** Whether something else has the name, so that a state has to say which of them it means. */
-    private isShared(): boolean {
-        const { invariants, conjectures } = this.theory.schema;
-        return [...invariants, ...conjectures].filter(d => !d.unnamed && d.name === this.node.name).length > 1;
+    private isShared(last: string): boolean {
+        const { schema } = this.theory, { name } = this.node;
+        return name ? [...schema.invariants, ...schema.conjectures].filter(d => !d.unnamed && d.name === name).length > 1 : References.of(schema).reading(last.slice(1, -1)).length > 0;
     }
 
     /** `c` for a Customer, unless something here has that name. */

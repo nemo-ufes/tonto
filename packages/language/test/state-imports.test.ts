@@ -129,6 +129,18 @@ describe('the axioms of an imported ontology', () => {
         }
     });
 
+    test('can be violated by an example that quotes one without a name', async () => {
+        const of = (rules: string) => ({ 'people/rules.axioms': files['people/rules.axioms'] + rules });
+        const wrong = 'individual Bo instanceOf people.Person { age = 41 }', rules = '\ncontext Person {\n    invariant: age != 41\n}\ninvariant: no { p: Person | p.age = 41 }';
+        for (const entry of ['"age != 41", "no { p: Person | p.age = 41 }"', 'people.Person."age != 41", people."no { p: Person | p.age = 41 }"']) {
+            expect((await evaluate(state(wrong, 'expect violation of ' + entry), of(rules))).found).toEqual([]);
+        }
+        // What this ontology says itself comes first, and the other has to be written with its qualifier.
+        const same = '\ninvariant: 1 + 1 = 3', both = { ...of(same), 'shop/shop.axioms': files['shop/shop.axioms'] + same };
+        expect((await evaluate(state('expect violation of "1 + 1 = 3"'), both)).found).toEqual(['people/rules.axioms:17 error invariant-violated']);
+        expect((await evaluate(state('expect violation of "1 + 1 = 3", people."1 + 1 = 3"'), both)).found).toEqual([]);
+    });
+
     test('are not another definition of the same thing', async () => {
         const { found, messages } = await evaluate(state(), { 'shop/shop.axioms': 'axioms sales of shop\npeople.Adult iff age > 21' });
         expect(found).toEqual(['shop/shop.axioms:2 error definition-not-owned']);
@@ -315,6 +327,7 @@ describe('in an editor', () => {
         expect(at('expect: people.Ana.known.§')).toContain('age');
         expect(at('people.Ana.§')).toEqual(expect.arrayContaining(['age', 'tier']));
         expect(at('expect violation of §')).toEqual(expect.arrayContaining(['grown', 'people.golden', 'people.few', 'people.plausible']));
+        expect(at('expect violation of people.§')).toEqual(expect.arrayContaining(['golden', 'few', 'Person.plausible']));
         expect(at('expect: Ana.§')).toEqual(expect.arrayContaining(['total', 'customer']));
         expect(complete('shop/shop.axioms', 'axioms sales of shop\ninvariant a: people.Ana.§')).toContain('age');
         // An error in them leaves the declarations of the ontologies.

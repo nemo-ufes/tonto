@@ -1375,8 +1375,9 @@ does a state that should be impossible say so, without an error in every check?
 
 **Decision.** Let a state say `expect: Customer.instances = {Ana}`, and
 `expect violation of soldSomething` where it is meant to break that invariant.
-A rule without a name goes by its code, as in
-`expect violation of "multiplicity-violated"`. A check evaluates a state that
+A rule of the language goes by its code, as in
+`expect violation of "multiplicity-violated"`, and an axiom without a name is
+[quoted](#rel-52-a-state-quotes-an-axiom-that-has-no-name). A check evaluates a state that
 expects something, and no other state.
 
 **Reason.** The expected result belongs beside the facts that produce it, where
@@ -1483,3 +1484,31 @@ such a definition. A `role` whose definition reads nothing else gets
 `role-definition-intrinsic`, which offers `phase`.
 
 [Well-formed definitions](../relational-extension.md#87-ontological-well-formedness-of-definitions)
+
+## REL-52 A state quotes an axiom that has no name
+
+**Accepted** · Extends [REL-48](#rel-48-a-state-can-say-what-it-expects).
+
+**Question.** `invariant: age < 130` has no name, and `unique email` cannot
+have one. How does a state say that it is an example of breaking one of them? We
+first let it expect `"invariant-violated"`, the code that all of them share.
+
+**Decision.** Quote the axiom as it is written: `expect violation of "age < 130"`,
+`expect violation of "unique email"`. The class goes before it where two classes have the
+same text, as in `Room."beds > 0"`. This also serves for a conjecture without
+a name. The shared code is no longer accepted.
+
+**Reason.** A state that expected the shared code passed whatever axiom it
+broke. A guest of 12 years was accepted as an example of breaking
+`age < 130`, because the state broke another invariant, `age >= 18`. The messages already quote
+a formula without a name, so an author can copy it from there. Requiring a
+name instead would leave the constraints out, and nobody could write an
+example for an unnamed axiom of an ontology that others maintain.
+
+**Consequence.** After a change of the formula, the state has an error until
+its quotation is corrected. That is a good moment to look at the example again, and
+the quick fix offers the axioms that the state now violates. An author who does not want
+this gives the axiom a name. Renaming a class or a member changes the
+quotations too.
+
+[What a state expects](../instances-extension.md#51-what-a-state-expects) · [Invariants](../relational-extension.md#210-invariants)

@@ -11,6 +11,7 @@ import { Analysis, Change } from './analysis.js';
 import { Checks } from './checks.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { ExpectedViolations, VIOLATIONS } from './expectations.js';
+import { References } from './references.js';
 import { closureOf } from '../publication/workspace.js';
 import { cannotShareInstances } from '../utils/disjointness.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
@@ -32,7 +33,7 @@ import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Asked, type Evaluated, type Theory } from './theory.js';
 import { pageOf, parseInput, parseQuery } from './parse.js';
-import { attempt, emptyInput, fail, navigation, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
+import { attempt, constraintText, emptyInput, fail, navigation, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;
@@ -917,25 +918,31 @@ class Evaluator implements Evaluated {
             }
         });
         for (const def of this.schema.conjectures) attempt(this.observer, () => {
-            const { at: { source, line, column }, owner, name, unnamed } = def, exceptions = [...this.exceptions(def, this.supposing)], [first] = exceptions;
+            const { at: { source, line, column }, name } = def, exceptions = [...this.exceptions(def, this.supposing)], [first] = exceptions;
             if (!first) return;
             // One counterexample refutes it as much as many do.
             const entities = exceptions.flatMap(({ entity }) => entity ?? []), shown = entities.length > 4 ? [...entities.slice(0, 3), `${entities.length - 3} more`] : entities;
             this.refuted.push({ source, line, column, code: 'conjecture-refuted', message: `${name} is false${shown.length ? ' for ' + enumerate(shown) : ''}${exceptions.length > 1 ? '.' : first.found}` +
-                ' This state satisfies the axioms, so the conjecture does not follow from them.', remedy: unnamed ? undefined : expected(owner ? `${owner}.${name}` : name) });
+                ' This state satisfies the axioms, so the conjecture does not follow from them.', remedy: this.expecting(def) });
         });
         if (this.staticOnly) return issues;
         for (const { source, slots } of this.schema.constraints) {
-            const { at: { source: file, line, column }, form, members } = source;
+            const { at: { source: file, line, column }, form } = source;
             const instances = this.instances(source.owner);
             const failures = form === 'unique' ? this.repeated(instances, slots)
                 : form === 'disjoint' ? this.shared(instances, slots) : this.cycles(instances, slots[0]);
             for (const failure of failures) {
                 issues.push({ source: file, line, column, code: 'invariant-violated',
-                    message: `${form} ${members.map(m => m.text).join(', ')} fails. ${failure}` });
+                    message: `${constraintText(source)} fails. ${failure}` });
             }
         }
         return issues;
+    }
+
+    /** Lets a state say that it refutes a conjecture. */
+    private expecting({ at }: Definition): Remedy | undefined {
+        const references = References.of(this.schema), statement = references.at(at), written = statement && references.to(statement, !!statement.name);
+        return written ? expected(written) : undefined;
     }
 
     /** The instances for which an invariant or a conjecture is false, or one exception without an instance if it is about none. */
@@ -1354,7 +1361,8 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         }
     };
     const resolved: Observer['resolved'] = names && ((...found) => index!.add(...found));
-    const observer: Observer | undefined = staticOnly ? { lost, tolerate, resolved, insight } : (names || insight) && { resolved, insight };
+    const quoted: Observer['quoted'] = names && ((...found) => index!.quote(...found));
+    const observer: Observer | undefined = staticOnly ? { lost, tolerate, resolved, quoted, insight } : (names || insight) && { resolved, quoted, insight };
     const collect = (schema: Schema, population: Population) => {
         names?.push(...index!.all.map(found => ({ ...found, source: nameOf(found.source), targets: found.targets.map(t => ({ ...t, source: nameOf(t.source) })) })));
         insight?.complete(schema, nameOf, staticOnly ? undefined : population);
@@ -1439,6 +1447,9 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                 const key = [d.source, d.line, d.column].join(' ');
                 if (!refutations.has(key)) refutations.set(key, instant === undefined ? d : { ...d, message: `At position ${instant}: ${d.message}` });
             }
+            // Without an evaluation, there is no telling what the state violates, and another error can prevent one.
+            if (!staticOnly) violated.push(...violations.unclear(issues.length ? issues : evaluator.refuted));
+            else if (violated.length) violated.push(...violations.unclear());
             if (staticOnly || violated.some(d => !violations!.covers(d))) {
                 // The names of what the state expects are known even so.
                 if (observer && !staticOnly) evaluator.test(() => {});

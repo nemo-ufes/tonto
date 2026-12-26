@@ -1,8 +1,11 @@
 import { EmptyFileSystem, URI } from 'langium';
 import { describe, expect, test } from 'vitest';
+import { AXIOM_PATTERNS } from '../src/cli/axiom-patterns.js';
 import { standaloneSymbols } from '../src/lsp/standalone-completion.js';
 import { publicationWorkspace } from '../src/publication/workspace.js';
-import { standaloneRename } from '../src/lsp/standalone-names.js';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import { standaloneHover } from '../src/lsp/standalone-hover.js';
+import { standaloneMeaning, standaloneRename } from '../src/lsp/standalone-names.js';
 import { checkStandalone, evaluateState } from '../src/state/evaluate.js';
 import { link } from '../src/state/link.js';
 import { formatStandalone } from '../src/state/format.js';
@@ -108,6 +111,168 @@ describe('violations that a state expects', () => {
     });
 });
 
+describe('an axiom without a name', () => {
+    const ontology = `ontology hotel
+kind Guest { age: number email: string [0..1] }
+kind Room { beds: number number: string }
+kind Suite { beds: number }
+relation Guest [*] -- sleepsIn -- [0..1] (room) Room`;
+    const axioms = `axioms rules of hotel
+context Guest {
+    invariant: age < 130
+    invariant grown: age >= 18
+    unique email
+}
+context Room {
+    invariant: beds > 0
+    invariant:
+        number != ""  // Every door has one.
+}
+context Suite {
+    invariant: beds > 0
+}
+invariant: #Room.instances < 3
+conjecture: all g: Guest | some g.room`;
+    const facts = { old: 'individual Ana instanceOf Guest { age = 340 }', young: 'individual Ana instanceOf Guest { age = 12 }', fine: 'individual Ana instanceOf Guest { age = 30 }',
+        twins: 'individual Ana instanceOf Guest { age = 30 email = "a" }\nindividual Bo instanceOf Guest { age = 31 email = "a" }',
+        bare: 'individual r1 instanceOf Room { beds = 0 number = "" }', small: 'individual r1 instanceOf Room { beds = 0 number = "1" }\nindividual s1 instanceOf Suite { beds = 0 }' };
+    const of = (fact: keyof typeof facts, entries: string) => `state Bad of hotel {\n${facts[fact]}\nexpect violation of ${entries}\n}`;
+    const run = (fact: keyof typeof facts, entries: string) => evaluateState({ ontology, axioms, state: of(fact, entries) });
+    /** A state after a repair of its first error. */
+    const repaired = async (text: string, index = 0) => {
+        const { diagnostics: [found] } = await evaluateState({ ontology, axioms, state: text }), fix = found.repairs![index];
+        return [fix.title, TextDocument.applyEdits(TextDocument.create('', '', 0, text), fix.edits)];
+    };
+
+    test('is quoted as it is written, whatever the layout and the quotation marks', async () => {
+        for (const [fact, entries] of [['old', '"age < 130"'], ['old', "'age<130'"], ['old', 'Guest."age   <\n 130"'], ['twins', '"unique email"'], ['twins', 'Guest."unique email"'],
+            ['bare', `'number != ""', Room."beds > 0"`], ['bare', `"number != ''", Room."beds > 0"`], ['fine', '"all g: Guest | some g.room"']] as const) {
+            expect([entries, codes(await run(fact, entries))]).toEqual([entries, []]);
+        }
+    });
+
+    test('is told apart from any other that the state violates', async () => {
+        expect((await run('young', '"age < 130"')).diagnostics.map(d => d.message)).toEqual(['grown fails for Ana, where age = 12.']);
+        expect((await run('old', 'grown, "age < 130"')).diagnostics.map(d => d.message)).toEqual([expect.stringContaining('does not violate grown')]);
+        expect((await run('fine', 'Guest."age < 130"')).diagnostics.map(d => d.message)).toEqual([expect.stringContaining('does not violate Guest."age < 130"')]);
+        // Outside of any class, it is told apart from the same text in one.
+        expect(codes(await run('small', 'Room."beds > 0"'))).toEqual(['invariant-violated']);
+        expect(codes(await run('small', 'Room."beds > 0", Suite."beds > 0"'))).toEqual([]);
+    });
+
+    test('is not told by the code that all of them share', async () => {
+        for (const [fact, entries, message, title, after] of [
+            ['old', '"invariant-violated"', 'does not say which axiom. Write its name, or quote one that has no name as it is written. This state violates "age < 130".', 'Write "age < 130"', '"age < 130"'],
+            ['bare', '"invariant-violated"', `This state violates Room."beds > 0" and 'number != ""'.`, `Write Room."beds > 0", 'number != ""'`, `Room."beds > 0", 'number != ""'`],
+            ['young', '"invariant-violated"', 'This state violates grown.', 'Write grown', 'grown'],
+            ['twins', '"invariant-violated"', 'This state violates "unique email".', 'Write "unique email"', '"unique email"'],
+            ['young', 'grown, "invariant-violated"', 'This state violates no axiom that is not listed already.', 'Stop expecting it', 'grown'],
+            ['fine', '"conjecture-refuted"', 'does not say which conjecture. Write its name, or quote one that has no name as it is written. This state refutes "all g: Guest | some g.room".',
+                'Write "all g: Guest | some g.room"', '"all g: Guest | some g.room"']
+        ] as const) {
+            const { diagnostics, warnings } = await run(fact, entries);
+            expect(diagnostics).toMatchObject([{ source: 'state', code: 'expected-violation-unresolved', message: expect.stringContaining(message) }]);
+            expect(warnings).toBeUndefined();
+            expect(await repaired(of(fact, entries))).toEqual([title, of(fact, after)]);
+            expect(codes(await run(fact, after))).toEqual([]);
+        }
+    });
+
+    test('is found for every pattern whose axioms lose their names', async () => {
+        await Promise.all(AXIOM_PATTERNS.map(async ({ name, model, axioms, states: [, broken] }) => {
+            const plain = { ontology: model.replace(/^(ontology\s+\w+)\s+axioms\s+\w+/m, '$1'), axioms: axioms.replace(/\b(invariant|conjecture)\s+\w+:/g, '$1:') };
+            const vague = broken.replace(/(expect violation of ).*/, (line, head: string) => /"[a-z]+(-[a-z]+)+"/.test(line) ? line : `${head}"invariant-violated"`);
+            const { diagnostics: [found] } = await evaluateState({ ...plain, state: vague });
+            if (vague === broken) return expect([name, found]).toEqual([name, undefined]);
+            const [fix] = found.repairs!, after = TextDocument.applyEdits(TextDocument.create('', '', 0, vague), fix.edits);
+            expect([name, fix.title]).toEqual([name, expect.stringMatching(/^Write ["']/)]);
+            expect([name, (await evaluateState({ ...plain, state: after })).diagnostics]).toEqual([name, []]);
+        }));
+    });
+
+    test('is looked for when no axiom reads like that', async () => {
+        for (const [fact, entries, message, titles] of [
+            ['old', '"age < 120"', 'No axiom without a name reads "age < 120". This state violates "age < 130".', ['Write "age < 130"']],
+            ['bare', 'Room."bed > 0", "number != 1"', 'No axiom of Room without a name reads "bed > 0". This state violates', ['Write Room."beds > 0"', `Write Room."beds > 0", 'number != ""'`, 'Write Suite."beds > 0"']],
+            ['old', '"something else entirely"', 'This state violates "age < 130".', ['Write "age < 130"']],
+            ['young', '"age >= 18"', 'What reads "age >= 18" has a name. Write grown.', ['Write grown']],
+            ['young', '"grown"', 'grown is the name of an invariant. Write it without quotation marks.', ['Write grown']],
+            ['small', '"beds > 0"', 'Several axioms read "beds > 0". Write Room."beds > 0" or Suite."beds > 0".', ['Write Room."beds > 0"', 'Write Suite."beds > 0"']],
+            ['old', '"multiplicity-violatd"', 'is no code of a violation', ['Write "multiplicity-violated"']],
+            ['old', 'plausible', 'One without a name is quoted as it is written, as in "age < 130".', undefined]
+        ] as const) {
+            const { diagnostics: [found] } = await run(fact, entries);
+            expect([found.code, found.message, found.repairs?.map(r => r.title)]).toEqual(['expected-violation-unresolved', expect.stringContaining(message), titles]);
+        }
+    });
+
+    test('is looked for beside another error too, and is not tested where nothing is', async () => {
+        const text = of('old', '"age < 120"\nindividual Cy instanceOf Gest');
+        expect((await evaluateState({ ontology, axioms, state: text })).diagnostics.map(d => [d.code, d.message]).sort()).toEqual([
+            ['expected-violation-unresolved', 'No axiom without a name reads "age < 120".'], ['unresolved-reference', expect.any(String)]]);
+        const both = 'state Bad of hotel {\nindividual X instanceOf Guest, Room { age = 3 beds = 1 number = "1" }\nexpect violation of "invalid-ultimate-sortal", "age < 120"\n}';
+        expect(codes(await evaluateState({ ontology, axioms, state: both }))).toEqual(['expectation-not-tested']);
+    });
+
+    test('goes between quotation marks, and is put there if it does not', async () => {
+        for (const [fact, entries, after] of [['twins', 'unique email', '"unique email"'], ['old', 'age < 130', '"age < 130"'], ['bare', 'Room."beds > 0", number != ""', `Room."beds > 0", 'number != ""'`],
+            ['fine', 'all g: Guest | some g.room', '"all g: Guest | some g.room"']] as const) {
+            const { diagnostics } = await run(fact, entries);
+            expect(diagnostics).toMatchObject([{ code: 'syntax-error', message: expect.stringContaining('Quote an axiom that has no name as it is written: ') }]);
+            expect((await repaired(of(fact, entries)))[1]).toBe(of(fact, after));
+        }
+    });
+
+    test('is offered as something that a counterexample refutes', async () => {
+        const text = 'state Bad of hotel {\n    individual Ana instanceOf Guest { age = 30 }\n}', { warnings } = await evaluateState({ ontology, axioms, state: text }), [fix] = warnings![0].repairs!;
+        expect(fix.title).toBe('Write expect violation of "all g: Guest | some g.room"');
+        const after = TextDocument.applyEdits(TextDocument.create('', '', 0, text), fix.edits);
+        expect(await evaluateState({ ontology, axioms, state: after })).toMatchObject({ diagnostics: [], tested: 1 });
+    });
+
+    test('is laid out as it is, and offered with the class where it needs one', async () => {
+        expect(formatStandalone('state', of('old', 'Room  .  "beds>0" ,"age < 130"'))).toContain('    expect violation of Room."beds>0", "age < 130"\n');
+        const { shared } = createTontoServices(EmptyFileSystem);
+        await shared.workspace.WorkspaceManager.initializeWorkspace([]);
+        const doc = shared.workspace.LangiumDocumentFactory.fromString(ontology, URI.parse('file:///w/hotel.tonto'));
+        shared.workspace.LangiumDocuments.addDocument(doc);
+        await shared.workspace.DocumentBuilder.build([doc], { validation: true });
+        const offered = (entries: string) => {
+            const text = of('old', entries);
+            return standaloneSymbols(publicationWorkspace(shared), { document: { source: 'file:///w/Bad.state', text: text.replace('§', '') }, offset: text.indexOf('§'), axioms: [{ source: 'file:///w/rules.axioms', text: axioms }] });
+        };
+        expect(offered('§').slice(0, 8).map(s => s.label)).toEqual(['grown', '"age < 130"', 'Room."beds > 0"', `'number != ""'`, 'Suite."beds > 0"', '"#Room.instances < 3"', '"all g: Guest | some g.room"', '"unique email"']);
+        expect(offered('§').map(s => s.label)).not.toContain('"invariant-violated"');
+        expect(offered('§')[7]).toMatchObject({ detail: 'constraint of Guest', location: { line: 4, character: 4 } });
+        expect(offered('Guest.§').map(s => s.label)).toEqual(['grown', '"age < 130"', '"unique email"']);
+        // Within a quotation, an editor asks where it begins.
+        expect(offered('§"ag"').map(s => s.label)).toContain('"age < 130"');
+    });
+
+    test('leads to the axiom, and the names in it are renamed with those of the axiom', async () => {
+        const folder = URI.file(process.cwd()).toString(), { shared } = createTontoServices(EmptyFileSystem);
+        await shared.workspace.WorkspaceManager.initializeWorkspace([]);
+        const doc = shared.workspace.LangiumDocumentFactory.fromString(ontology, URI.parse(`${folder}/hotel.tonto`));
+        shared.workspace.LangiumDocuments.addDocument(doc);
+        await shared.workspace.DocumentBuilder.build([doc], { validation: true });
+        const text = `state Bad of hotel {\n${facts.bare}\nexpect violation of Room."beds > 0",\n  "number\n    != ''"\n}`, lines = text.split('\n');
+        const request = { documents: [{ source: `${folder}/rules.axioms`, text: axioms }, { source: `${folder}/Bad.state`, text }], uri: `${folder}/Bad.state`,
+            selections: { roots: [folder], selected: [{ root: folder, ontology: 'hotel', files: [`${folder}/rules.axioms`], at: { source: `${folder}/hotel.tonto`, line: 1, column: 1 } }], problems: [] } };
+        const at = (line: number, word: string) => ({ line, character: lines[line].indexOf(word) + 1 });
+        expect(await standaloneMeaning(shared, { ...request, position: at(2, 'beds') })).toMatchObject([{ label: '"beds > 0"', location: { uri: `${folder}/rules.axioms`, line: 7 } }]);
+        expect(await standaloneMeaning(shared, { ...request, position: at(2, 'Room') })).toMatchObject([{ location: { uri: `${folder}/hotel.tonto`, line: 2 } }]);
+        expect(JSON.stringify((await standaloneHover(shared, { ...request, position: at(2, '> 0') }))?.contents)).toContain('invariant: beds > 0');
+        const rename = async (line: number, word: string, newName: string) => {
+            const { edit, problem } = await standaloneRename(shared, { ...request, position: at(line, word), newName });
+            expect(problem).toBeUndefined();
+            return TextDocument.applyEdits(TextDocument.create('', '', 0, text), edit!.changes![`${folder}/Bad.state`]).split('\n').slice(2, 5);
+        };
+        expect(await rename(2, 'beds', 'places')).toEqual(['expect violation of Room."places > 0",', '  "number', "    != ''\""]);
+        expect(await rename(3, 'number', 'door')).toEqual(['expect violation of Room."beds > 0",', '  "door', "    != ''\""]);
+        expect(await rename(2, 'Room', 'Chamber')).toEqual(['expect violation of Chamber."beds > 0",', '  "number', "    != ''\""]);
+    });
+});
+
 describe('a check', () => {
     test('evaluates a state only if it says what it expects', async () => {
         expect(codes(await check(state('', minor)))).toEqual([]);
@@ -158,7 +323,8 @@ describe('completion in an expectation', () => {
         expect(offered('expect: Ana.§')).toEqual(['age', 'name', 'loans', 'types']);
         expect(offered('expect: all l: Loan | l.§')).toEqual(['borrower', 'book', 'types']);
         expect(offered('expect: §')).toEqual(expect.arrayContaining(['Ana', 'Borrower']));
-        expect(offered('expect violation of §').slice(0, 4)).toEqual(['adult', 'named', 'quiet', '"invariant-violated"']);
+        expect(offered('expect violation of §').slice(0, 4)).toEqual(['adult', 'named', 'quiet', '"multiplicity-violated"']);
+        expect(offered('expect violation of Loan.§')).toEqual(['adult']);
         expect(offered('expect violation of quiet, §')).toContain('adult');
         expect(offered('Bo.§')).not.toContain('adult');
         // After a complete name, the next statement can begin.

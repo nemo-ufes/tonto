@@ -9,6 +9,7 @@ import { Draft, type Fact } from './state/draft.js';
 import type { Kind } from './state/expressions.js';
 import { tokenize } from './state/parse.js';
 import type { Claim, Search } from './state/questions.js';
+import { References } from './state/references.js';
 import { Situation, type Part } from './state/situation.js';
 import type { Location } from './state/syntax.js';
 import { isTemporal, readTemporal } from './state/temporal.js';
@@ -126,10 +127,12 @@ export class Examination {
     }
 
     /** What a state can say that it shows, the most telling first. */
-    private async expectations({ name, isNamed, isQuery, example }: Claim, text: string, title: string): Promise<string[]> {
-        const violated = (code: string) => [`expect violation of ${isNamed ? name.slice(name.lastIndexOf('.') + 1) : `"${code}"`}`, ...isNamed ? [`expect violation of ${name}`] : []];
-        if (!example) return isQuery ? [] : violated('conjecture-refuted');
-        if (example.isBroken) return violated('invariant-violated');
+    private async expectations({ name, isQuery, example, at }: Claim, text: string, title: string): Promise<string[]> {
+        if (!example && isQuery) return [];
+        if (!example || example.isBroken) {
+            const references = References.of(this.theory.schema), statement = references.at(at), written = statement && references.to(statement);
+            return written ? [`expect violation of ${written}`] : [];
+        }
         const expect = (formulas: readonly string[]) => formulas.map(formula => `expect: ${formula}`).join('\n'), { gives } = example;
         const ask = async (queries: readonly string[]) => (await this.evaluate(text, title, queries)).answers.map(a => a.result);
         if (!gives) return [expect([name.replace(/\s+/g, ' ')])];

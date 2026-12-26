@@ -119,7 +119,7 @@ class Terms {
             individuals: input.individuals.map(n => this.renamed(n)), contexts: input.contexts.map(n => this.renamed(n)),
             // Whether a conjecture follows is a question about the ontology that states it.
             definitions: input.definitions.filter(d => d.kind !== 'conjecture').map(d => this.definition(d)), helpers: input.helpers.map(h => this.helpers(h)),
-            constraints: input.constraints.map((c): Constraint => ({ ...c, owner: this.name(c.owner) })),
+            constraints: input.constraints.map((c): Constraint => ({ ...c, owner: this.name(c.owner), prefix: this.prefix })),
             facts: input.facts.map(f => this.fact(f)), entries: input.entries.map(e => e.map(n => this.renamed(n)))
         };
     }
@@ -157,7 +157,7 @@ class Terms {
         const end = relation && (parameter === 'self' ? getRelationSource(relation) : second === 'self' ? relation.target?.ref : undefined);
         const members = this.membersOf(kind === 'type' ? name : isClassDeclaration(end) ? this.own.key(end) : owner);
         const bound: Bound = new Map([...this.lets(def.helpers), ...[parameter, second].flatMap(p => p && p !== 'self' ? [[p, 'variable'] as const] : [])]);
-        return { ...def, helpers, owner: owner && this.name(owner), body: this.expression(def.body, bound, members),
+        return { ...def, helpers, prefix: this.prefix, owner: owner && this.name(owner), body: this.expression(def.body, bound, members),
             name: kind === 'type' ? this.name(name) : isRelation ? this.relation(name) : kind === 'invariant' && !owner && !def.unnamed ? this.prefix + name : name };
     }
 

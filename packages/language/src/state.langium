@@ -19,15 +19,19 @@ interface Expectation {
     formula: Expression
 }
 
-/** `expect violation of adult, "multiplicity-violated"` */
+/** `expect violation of adult, "age < 130", "multiplicity-violated"` */
 interface ExpectedViolation {
     violations: Violation[]
 }
 
-/** The name of an invariant or a conjecture, or the code of a rule that has no name in the axioms. */
+/**
+ * The name of an invariant or a conjecture, or in quotation marks the text of
+ * an axiom without a name or the code of a rule of the language. A name before
+ * a text is that of the class that the axiom is about.
+ */
 interface Violation {
-    invariant?: DottedName
-    code?: string
+    segments: string[]
+    quotation?: string
 }
 
 /**
@@ -64,8 +68,9 @@ ExpectedViolation returns ExpectedViolation:
     'expect' 'violation' 'of' violations+=Violation (',' violations+=Violation)*
 ;
 
+/** It spells out a `DottedName`, which would take the dot before a quotation for its own. */
 Violation returns Violation:
-    invariant=DottedName | code=(STRING | TEXT)
+    segments+=(Word | 'self') ('.' segments+=MemberWord)* ('.' quotation=(STRING | TEXT))? | quotation=(STRING | TEXT)
 ;
 
 StateType returns StateType:

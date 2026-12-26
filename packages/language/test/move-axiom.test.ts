@@ -177,6 +177,16 @@ conjecture last: true
         expect(await moved(inside, 'x:')).toEqual([OUT, `${header}let grown(p: Person) iff p.age > 17\ninvariant x: all c: Customer | grown(c) and (let n = #c.friends | n < c.age)\n`]);
     });
 
+    test('changes the states that quote one without a name', async () => {
+        const state = (entry: string) => `state Odd of shop {\n    individual Ana instanceOf Person { age = 3 }\n    expect violation of ${entry}\n}\n`, inside = `${header}context Person {\n    invariant: age >= 18\n}\n`;
+        const files = { 'shop.tonto': shop, 'rules.axioms': inside, 'odd.state': state('Person."age >= 18"'), 'short.state': state('"age>=18"') }, move = await workspace(files), outside = (await move('age'))!.files;
+        expect(outside).toMatchObject({ 'odd.state': state('"all p: Person | p.age >= 18"'), 'short.state': state('"all p: Person | p.age >= 18"') });
+        expect((await move('all p', outside))!.files).toMatchObject({ 'rules.axioms': inside, 'odd.state': state('"age >= 18"') });
+        // Another class has one that reads the same.
+        const two = { ...outside, 'rules.axioms': `${outside['rules.axioms']}\ncontext Customer {\n    invariant: age >= 18\n}\n` };
+        expect((await move('all p', two))?.files).toMatchObject({ 'odd.state': state('Person."age >= 18"') });
+    });
+
     test('is made in an ontology with packages, and in a state of an ontology that imports it', async () => {
         const files = {
             'library.tonto': 'ontology library bundles\n    people from <people.tonto>\naxioms rules', 'people.tonto': 'package people in library\nkind Reader { age: number }',

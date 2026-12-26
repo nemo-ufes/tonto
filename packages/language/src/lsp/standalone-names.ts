@@ -144,8 +144,9 @@ export async function readings(shared: LangiumSharedServices, files: StandaloneF
     return result;
 }
 
-export function nameAt(found: Reading[], uri: string, { line, character }: Position): NamedPlace | undefined {
-    return found.flatMap(r => r.names).find(n => n.source === uri && n.line === line + 1 &&
+/** The name at a position. An axiom that is quoted there is what the state refers to, and only the names in it can be renamed. */
+export function nameAt(found: Reading[], uri: string, { line, character }: Position, isRenamed = false): NamedPlace | undefined {
+    return found.flatMap(r => r.names).sort((a, b) => Number(!!b.isQuotation) - Number(!!a.isQuotation)).find(n => !(isRenamed && n.isQuotation) && n.source === uri && n.line === line + 1 &&
         n.column - 1 <= character && character <= n.column - 1 + n.text.length);
 }
 
@@ -206,7 +207,7 @@ export async function standaloneReferences(shared: LangiumSharedServices, reques
     const structural = isStructural({ source: uri, line: 0, column: 0 });
     const place = structural ? declarations.placeAt(uri, position) : undefined;
     if (structural && !place) return [];
-    const found = await readings(shared, request), name = structural ? undefined : nameAt(found, uri, position);
+    const found = await readings(shared, request), name = structural ? undefined : nameAt(found, uri, position, true);
     const targets = together(found, place ? [place] : name?.targets ?? []);
     const uses = found.flatMap(r => r.names).filter(n => n.targets.some(t => targets.has(key(t))) && (includeDeclaration || !targets.has(key(n))));
     // The editor asks for the references in the structural documents itself when the search begins there.
@@ -223,7 +224,7 @@ export async function standaloneMeaning(shared: LangiumSharedServices, request: 
         const location = { uri: target.source, line: target.line - 1, character: target.column - 1 };
         if (!isStructural(target)) {
             const document = request.documents.find(d => d.source === target.source) ?? saved(target.source);
-            return document ? [{ label: name.text, detail: `${kindOf(document, target)} ${name.text}`, location }] : [];
+            return document ? [{ label: name.text, detail: `${name.isQuotation ? 'axiom' : kindOf(document, target)} ${name.text}`, location }] : [];
         }
         const node = declarations.node(target), model = found[0].model;
         const symbol = node && structuralSymbol(model, node);
@@ -259,7 +260,7 @@ export function kindOf(document: AxiomDocument, place: Place): string {
 
 /** The name that would be renamed, or why it cannot be. */
 export async function standaloneRenameRange(shared: LangiumSharedServices, request: StandaloneName): Promise<{ range: Range; placeholder: string } | { problem: string }> {
-    const found = await readings(shared, request, request.uri), name = nameAt(found, request.uri, request.position);
+    const found = await readings(shared, request, request.uri), name = nameAt(found, request.uri, request.position, true);
     if (!name) return { problem: 'Nothing that can be renamed was found here. An error in this statement can be the reason.' };
     const problem = refusal(name);
     return problem ? { problem } : { range: range(name, name.text.length), placeholder: name.text };
@@ -278,7 +279,7 @@ export async function standaloneRename(shared: LangiumSharedServices, request: S
     const structural = isStructural({ source: uri, line: 0, column: 0 });
     const place = structural ? declarations.placeAt(uri, position) : undefined;
     if (structural && !place) return {};
-    const found = await readings(shared, request), name = structural ? undefined : nameAt(found, uri, position);
+    const found = await readings(shared, request), name = structural ? undefined : nameAt(found, uri, position, true);
     if (!structural && !name) return { problem: 'Nothing that can be renamed was found here. An error in this statement can be the reason.' };
     const refused = name && refusal(name);
     if (refused) return { problem: refused };

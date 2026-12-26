@@ -26,7 +26,7 @@ export function causeOf(part: Axiom | Rule): Cause {
     switch (code) {
         case 'specialization': case 'nature': case 'endpoint': return {};
         case 'invariant-violated': return isConstraint(name) ? { at, form: 'constraint', label: `the constraint "${name}"` }
-            : { at, form: 'invariant', label: name.startsWith('Invariant "') ? 'the i' + name.slice(1) : `the invariant ${name}` };
+            : { at, form: 'invariant', label: /^Invariant ["']/.test(name) ? 'the i' + name.slice(1) : `the invariant ${name}` };
         case 'membership-contradicts-definition': return { at, form: 'definition', label: `the definition of ${name}`, isDefinitionOf: name };
         case 'disjointness-violated': return { at, label: `the disjoint set ${name}` };
         case 'coverage-violated': return { at, label: `the complete set ${name}` };

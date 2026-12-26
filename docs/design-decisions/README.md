@@ -147,6 +147,7 @@ are local to each topic and imply no chronology.
 | REL-49 | [An import brings the axioms along](relational-language.md#rel-49-an-import-brings-the-axioms-along) | Accepted |
 | REL-50 | [A relation of any stereotype can be defined](relational-language.md#rel-50-a-relation-of-any-stereotype-can-be-defined) | Accepted |
 | REL-51 | [Parts and constituents are intrinsic to the whole](relational-language.md#rel-51-parts-and-constituents-are-intrinsic-to-the-whole) | Accepted |
+| REL-52 | [A state quotes an axiom that has no name](relational-language.md#rel-52-a-state-quotes-an-axiom-that-has-no-name) | Accepted |
 
 ### Instances and identity
 

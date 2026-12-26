@@ -802,7 +802,7 @@ ground         ::= qualifiedName | literal | "-" number | value
 value          ::= qualifiedName (string | "{" (name "=" exact)* "}")
 expectation    ::= "expect" ":" formula
                  | "expect" "violation" "of" violation ("," violation)*
-violation      ::= qualifiedName | string
+violation      ::= qualifiedName ("." string)? | string
 ```
 
 A `localType` reads as the header of a type in Tonto, subject to §3.1.
@@ -914,6 +914,35 @@ state S2 of fleet {
 }
 ```
 
+An invariant can [do without a name](relational-extension.md#210-invariants), and a constraint
+such as `unique serial` never has one. Quote it as the axioms have it. Suppose
+that each `Bicycle` has a `serial: string`, and that its context has
+`unique serial` and `invariant: serial != ""`:
+
+```tonto
+state S3 of fleet {
+    individual bike60 instanceOf MountainBike { serial = "A1" }
+    individual bike61 instanceOf MountainBike { serial = "A1" }
+
+    expect violation of "unique serial"
+}
+```
+
+- Two texts are the same if they have the same words and signs. Spacing,
+  comments and the kind of quotation marks do not matter. A formula that contains `"` goes
+  between `'`, as in `'serial != ""'`. One that contains both needs a name.
+- A name before the text is that of the class, as in `Bicycle."unique serial"`. It
+  can be left out if only one class has an axiom with this text. An axiom outside
+  of any class comes first, and one of an imported ontology last.
+- A text that no such axiom has is reported as `expected-violation-unresolved`, and so
+  is the text of an axiom that has a name. Say which axioms the state does violate,
+  and offer them and those with a similar text.
+- `"invariant-violated"` is the code of a violation of any axiom, so it does not say
+  which one is meant. It is reported in the same way.
+- Renaming something also renames it within the quotations.
+
+The same holds for every entry of the list:
+
 - Each listed violation has to occur. Otherwise report
   `expected-violation-absent`.
 - Any other violation is still an error, so the state is not an example of
@@ -925,7 +954,7 @@ state S2 of fleet {
   `"syntax-error"` cannot be expected.
 
 A state can also be a counterexample to a
-[conjecture](relational-extension.md#2102-conjectures). Name the conjecture
+[conjecture](relational-extension.md#2102-conjectures). Name or quote the conjecture
 in the same place, as in `expect violation of oneBikeEach`. The state is valid
 then, and has to be, since only a state that satisfies the axioms shows that
 something does not follow from them. If it violates an axiom, report
@@ -1108,6 +1137,6 @@ pairs unchanged.
   of a domain in an otherwise incomplete state requires a later design.
 - **Concrete syntax and tooling.** Settle discovery
   and how to associate several documents with a state separately.
-- **Expectations.** An [expected violation](#51-what-a-state-expects) names
-  an invariant or a conjecture and not the instance that breaks it. A state cannot yet say that a formula has no value, or expect
+- **Expectations.** An [expected violation](#51-what-a-state-expects) names or quotes
+  an axiom and not the instance that breaks it. A state cannot yet say that a formula has no value, or expect
   something at one position of a history.

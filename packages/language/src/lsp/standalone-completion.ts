@@ -1,11 +1,12 @@
 import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, type Attribute, type ClassDeclaration, type Datatype, type Relation } from '../generated/ast.js';
 import { ownerOf, type PublicationWorkspace } from '../publication/workspace.js';
 import { expressionScope, type AxiomDocument, type ExpressionScope } from '../state/evaluate.js';
-import { VIOLATIONS } from '../state/expectations.js';
+import { RULES } from '../state/expectations.js';
 import { importedAxioms, importedNames, qualificationsOf, readImported, type ImportedAxioms } from '../state/imports.js';
 import { linkedVocabulary, Vocabulary } from '../state/link.js';
 import { parseInput, tokenize, type Token } from '../state/parse.js';
-import { conditions, statements } from '../state/recovery.js';
+import { conditions, statements, type Format } from '../state/recovery.js';
+import { References } from '../state/references.js';
 import { identifier, isName, StateError, type Input, type Name } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
@@ -19,7 +20,7 @@ const words = (names: Iterable<string>, detail: string, kind: SymbolKind = 'keyw
 const step = (names: string[]) => words(names, 'Built-in navigation', 'step');
 
 /** What comes first among the proposals. What would be a value of the expected type comes before all of these. */
-const Rank = { Expected: 0, Local: 1, Member: 2, Word: 3, Declared: 4, Qualified: 5, Continuing: 6 };
+const Rank = { Expected: 0, Local: 1, Member: 2, Word: 3, Declared: 4, Quoted: 5, Qualified: 6, Continuing: 7 };
 const ranked = (rank: number, found: StandaloneSymbol[]) => found.map(s => ({ ...s, rank: s.rank ?? rank }));
 
 /** The declarations that a name can stand for. An attribute or an end depends on whose it is. */
@@ -57,15 +58,8 @@ type ScopeAt = (text: string, before: readonly Token[], offset: number) => Expre
  * complete just the missing name and whatever is still open. */
 function scopesOf(model: Vocabulary, source: string, others: AxiomDocument[], imported: ImportedAxioms[]): ScopeAt {
     const isState = source.endsWith('.state'), qualifications = qualificationsOf(model, imported);
-    const read = (source: string, text: string) => {
-        try {
-            // Only this label gives the state its own names. A mistake in another statement does not matter here.
-            return parseInput(source.endsWith('.state') ? 'state' : 'axioms', text, source.endsWith('.state') ? 'state' : source, qualifications, { tolerate: () => {} });
-        } catch (error) {
-            if (error instanceof StateError) return undefined;
-            throw error;
-        }
-    };
+    // Only this label gives the state its own names.
+    const read = (source: string, text: string) => source.endsWith('.state') ? tolerant('state', text, 'state', qualifications) : tolerant('axioms', text, source, qualifications);
     let named: Input[] | undefined;
     return (text, before, offset) => {
         // Facts have no expressions, and a state can have many of them.
@@ -82,6 +76,16 @@ function scopesOf(model: Vocabulary, source: string, others: AxiomDocument[], im
     };
 }
 
+/** What can be read of a document. A mistake in another statement does not matter here. */
+function tolerant(format: Format, text: string, source: string, qualifications?: ReadonlyMap<string, string>): Input | undefined {
+    try {
+        return parseInput(format, text, source, qualifications, { tolerate: () => {} });
+    } catch (error) {
+        if (error instanceof StateError) return undefined;
+        throw error;
+    }
+}
+
 /** Imported axioms with an error are reported elsewhere, and offer nothing here. */
 function inTermsOf(model: Vocabulary, imported: ImportedAxioms[], own: AxiomDocument[]): Input[] {
     try {
@@ -95,14 +99,18 @@ function inTermsOf(model: Vocabulary, imported: ImportedAxioms[], own: AxiomDocu
 const locationOf = ({ source, line, column }: Pick<Name, 'source' | 'line' | 'column'>) => ({ uri: source, line: line - 1, character: column - 1 });
 const placed = (name: Name, kind: SymbolKind, word: string): StandaloneSymbol => ({ label: name.text, kind, detail: word + ' ' + name.text, location: locationOf(name) });
 
-/** The invariants and the conjectures that some axioms name, and the codes of the rules that have no name there. */
-function violationsOf(axioms: AxiomDocument[], imported: Name[]): StandaloneSymbol[] {
-    const named = axioms.flatMap(({ source, text }) => {
-        const tokens = tokenize(source, text);
-        return tokens.flatMap((t, i) => conditions.includes(tokens[i - 1]?.text) && tokens[i + 1]?.text === ':' && t.text !== ':' ? [placed(t, 'invariant', tokens[i - 1].text)] : []);
+/** What a state can violate: the invariants, constraints and conjectures of some axioms, and the rules of the language. After a dot, those of a class by all of their name. */
+function violationsOf(axioms: AxiomDocument[], imported: Input[], qualifications?: ReadonlyMap<string, string>, isFull = false): StandaloneSymbol[] {
+    const inputs = [...axioms.flatMap(({ source, text }) => tolerant('axioms', text, source, qualifications) ?? []), ...imported];
+    const references = new References(inputs.flatMap(i => i.definitions), inputs.flatMap(i => i.constraints));
+    const found = references.all.flatMap((s): StandaloneSymbol[] => {
+        const label = references.to(s, isFull), word = s.isConjecture ? 'conjecture' : 'invariant', of = s.place ? ` of ${s.place}` : '';
+        return label === undefined ? [] : s.name ? [placed({ ...s.at.written?.parts.at(-1) ?? s.at, text: label }, 'invariant', word)]
+            : [{ label, kind: 'invariant', detail: `${s.from === s.at ? 'constraint' : word}${of}`, location: locationOf(s.at) }];
     });
-    return [...ranked(Rank.Declared, [...named, ...imported.map(n => placed(n, 'invariant', 'invariant'))]),
-        ...ranked(Rank.Qualified, words([...VIOLATIONS].map(code => `"${code}"`), 'Rule of the language', 'rule'))];
+    const each = found.filter((s, i) => found.findIndex(other => other.label === s.label) === i), isQuoted = ({ label }: StandaloneSymbol) => /["']/.test(label);
+    return [...ranked(Rank.Declared, each.filter(s => !isQuoted(s))), ...ranked(Rank.Quoted, each.filter(isQuoted)),
+        ...ranked(Rank.Qualified, words([...RULES].map(code => `"${code}"`), 'Rule of the language', 'rule'))];
 }
 
 /** The datatype in front of a brace, as in `Address {`, if a name is there. */
@@ -312,7 +320,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     /** What a qualified name can go on with. */
     const qualified = (all: StandaloneSymbol[]) => all.filter(s => s.label.startsWith(prefix)).map(s => ({ ...s, label: s.label.slice(prefix.length) }));
     if (role === 'violation') {
-        const found = violationsOf(others, importedNames(model, imported, 'invariant'));
+        const found = violationsOf(others, inTermsOf(model, imported, others), qualificationsOf(model, imported), isAfterDot);
         return isAfterDot ? qualified(found) : found;
     }
     const declared = new Declarations(model, imported, document, others), { symbols, members, classes, datatypes, qualifications } = declared;

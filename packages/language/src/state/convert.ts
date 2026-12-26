@@ -4,7 +4,7 @@ import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { meaningOf } from './idioms.js';
 import { chainApart, change, defaultApart, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
 import { conditions } from './recovery.js';
-import { attached, attempt, emptyInput, fail, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
+import { attached, attempt, emptyInput, fail, quoted, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
     type Location, type Name, type Observer, type Parameter, type Violation } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
 
@@ -18,6 +18,7 @@ const beginAxioms = [...conditions, 'context', 'let', 'individual'];
 
 /** One segment of a dotted name, or the segments that name a declaration of a package or an import. */
 interface Segment { text: string; qualifier: CstNode[]; node: CstNode }
+type Dotted = ast.DottedName | ast.Violation;
 
 /** What is read as one operand, so that a default beside it has a single reading. */
 const isOperand = (node: ast.Expression) => ast.isGrouping(node) || ast.isNavigation(node) || ast.isFilteredPath(node) ||
@@ -85,13 +86,13 @@ export class Converter {
             : [{ text: name, qualifier: segments.slice(0, count).map(s => s.node), node: segments[count].node }, ...segments.slice(count + 1)];
     }
 
-    private segments(name: ast.DottedName): Segment[] {
+    private segments(name: Dotted): Segment[] {
         const nodes = findNodesForProperty(name.$cstNode, 'segments');
         return this.qualify(name.segments.map((text, i) => ({ text, qualifier: [], node: nodes[i] })));
     }
 
     /** The whole name as one. If it names nothing, whoever looks it up says so. */
-    private dotted(name: ast.DottedName): Name {
+    private dotted(name: Dotted): Name {
         const segments = this.segments(name);
         return { ...this.place(segments), text: segments.map(s => s.text).join('.') };
     }
@@ -274,7 +275,8 @@ export class Converter {
 
     private proposition(node: ast.Invariant | ast.Conjecture, owner?: string): void {
         const kind = ast.isInvariant(node) ? 'invariant' : 'conjecture', start = this.at(node.$cstNode), at = node.name ? { ...start, written: { qualifier: [], parts: [this.name(node)] } } : start;
-        this.define({ at, kind, owner, unnamed: !node.name, name: node.name ?? `${kind === 'invariant' ? 'Invariant' : 'Conjecture'} "${this.written(node.formula)}"`,
+        const text = this.written(node.formula);
+        this.define({ at, kind, owner, unnamed: !node.name, written: { text, at: this.at(node.formula.$cstNode) }, name: node.name ?? `${kind === 'invariant' ? 'Invariant' : 'Conjecture'} ${quoted(text) ?? `"${text}"`}`,
             body: this.expression(node.formula) });
     }
 
@@ -444,10 +446,11 @@ export class Converter {
             body: this.expression(formula), helpers: this.helpers });
     }
 
-    private violation({ $cstNode, invariant, code }: ast.Violation): Violation {
-        if (!invariant) return { at: this.at($cstNode), code };
-        const { text: name, ...at } = this.dotted(invariant);
-        return { at, name };
+    private violation(node: ast.Violation): Violation {
+        const quotation = node.quotation === undefined ? undefined : { text: node.quotation, at: this.property(node, 'quotation') };
+        if (!node.segments.length) return { at: quotation!.at, quotation };
+        const { text: name, ...at } = this.dotted(node);
+        return { at, name, quotation };
     }
 
     private stateType(item: ast.StateType, text: string, kept: string[]): void {

@@ -1186,7 +1186,8 @@ invariant notSelfSupervision: all s: Supervision | s.supervisor != s.supervisee
 
 **Names.** The name is optional. Give one to an invariant that people
 will discuss, and leave it out where the formula says enough. A message
-about an unnamed invariant quotes its formula.
+about an unnamed invariant quotes its formula, and so does a state that is
+[an example of breaking it](instances-extension.md#51-what-a-state-expects).
 
 ```tonto
 context Tricycle {

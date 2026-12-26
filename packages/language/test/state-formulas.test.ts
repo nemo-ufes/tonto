@@ -115,7 +115,7 @@ describe('invariants without a name (relational-extension §2.10)', () => {
         }
         invariant: no { p: Person | p.name = "Bo" }` })).toEqual([
             'Invariant "#staff > 1" fails for c3, where staff is empty.', 'Invariant "#staff = 2" fails for c3, where staff is empty.',
-            'led fails for c2, where lead has no value.', 'led fails for c3, where lead has no value.', 'Invariant "no { p: Person | p.name = "Bo" }" fails, where { p: Person | … } = {Bo}.'
+            'led fails for c2, where lead has no value.', 'led fails for c3, where lead has no value.', 'Invariant \'no { p: Person | p.name = "Bo" }\' fails, where { p: Person | … } = {Bo}.'
         ]);
     });
 

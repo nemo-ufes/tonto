@@ -1,6 +1,6 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { conditions, type Format } from './recovery.js';
-import { comparisons, connectives, isName, operators, quantifiers, type Token } from './syntax.js';
+import { comparisons, connectives, isName, operators, quantifiers, quoted, type Token } from './syntax.js';
 
 /**
  * What people and models write from the habit of OCL, Alloy, logic or a
@@ -539,6 +539,18 @@ const facts: Rule = (r, format) => {
     return undefined;
 };
 
+/** Where something begins in a list of violations that is neither a name nor a quotation. */
+function unquoted(r: Reader): number {
+    const isQuotation = (i: number) => /^["']/.test(r.word(i));
+    for (let from = 3; from < r.tokens.length;) {
+        let i = from;
+        while (r.word(i + 1) === '.' && isName(r.word(i))) i += 2;
+        if (!isQuotation(i) && !isName(r.word(i)) || ![',', ''].includes(r.word(i + 1))) return from;
+        from = i + 2;
+    }
+    return r.tokens.length;
+}
+
 /** What a state expects. */
 const expectations: Rule = (r, format) => {
     if (format !== 'state') return undefined;
@@ -546,6 +558,10 @@ const expectations: Rule = (r, format) => {
         return { from: r.end(0), to: r.end(0), text: ':', said: 'Write "expect: some Ana.loans" for a formula that holds in this state, or "expect violation of …" for what it violates.' };
     }
     if (r.word(0) === 'expect' && r.word(1) === 'violation' && r.word(2) === ':') return r.step(1, 3, 'violation of', 'Write "expect violation of …", with the names of invariants or conjectures.');
+    if (r.word(0) === 'expect' && r.word(1) === 'violation' && r.word(2) === 'of') {
+        const from = unquoted(r), last = r.tokens.length, axiom = r.slice(from, last), quotation = quoted(axiom);
+        if (from < last && quotation && !axiom.includes('\n')) return r.step(from, last, quotation, `Quote an axiom that has no name as it is written: ${quotation}.`);
+    }
     const from = r.word(1) === ':' ? 2 : 1;
     return ['assert', 'check'].includes(r.word(0)) && r.tokens.length > 2 && r.word(1) !== '.' ? r.step(0, from, 'expect:', 'Write "expect: …" for a formula that holds in this state.') : undefined;
 };

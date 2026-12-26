@@ -39,8 +39,9 @@ export async function spareInvariants(shared: LangiumSharedServices, { places, d
         ...invariants.length > 1 ? [repair(`Turn ${all(invariants.length)} into conjectures`, invariants.flatMap(({ page, node }) => ast.isInvariant(node) ? [asConjecture(page, node)] : []))] : [],
         repair(`Remove ${all(found.length)}`, found.map(({ page, node }) => page.without(node)))
     ];
-    const names = invariants.flatMap(({ node }) => ast.isInvariant(node) && node.name ? [node.name] : []);
-    const sources = [...pages.keys(), ...documents.filter(({ source, text }) => source.endsWith('.state') && names.some(name => text.includes(name))).map(d => d.source)];
+    // A state quotes one that has no name.
+    const names = found.flatMap(({ node }) => ast.isInvariant(node) && node.name ? [node.name] : []), isNamed = names.length === found.length;
+    const sources = [...pages.keys(), ...documents.filter(({ source, text }) => source.endsWith('.state') && /\bviolation\b/.test(text) && (!isNamed || names.some(name => text.includes(name)))).map(d => d.source)];
     const selections = readSelections(publicationWorkspace(shared), texts), errorsOf = async (changed: ReadonlyMap<string, string> = new Map()) =>
         (await checkStandaloneDocuments(shared, sources, selections, source => changed.get(source) ?? read(source))).findings.filter(f => f.severity === 'error')
             // Lines move where something is removed, and what is said of a conjecture differs from what is said of an invariant.

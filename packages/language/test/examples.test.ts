@@ -139,6 +139,13 @@ describe.runIf(isInstalled)('the examples', () => {
         expect(readFileSync(join(root, 'FeeOnReturnFails.state'), 'utf8')).toBe('state Mine of lending {}');
     });
 
+    test('quote an axiom that has no name', async () => {
+        const root = folder({ 'lending.tonto': lending, 'rules.axioms': rules.replace(' feeOnReturn', '') });
+        expect(await tonto(root, 'examples', join(root, 'rules.axioms'), '--write')).toMatchObject({ code: 0 });
+        expect(readFileSync(join(root, 'Line5Fails.state'), 'utf8')).toContain('expect violation of "some fee implies returned = true"\n');
+        expect(await tonto(root, 'check', root)).toMatchObject({ code: 0 });
+    });
+
     test('are missing where an axiom says nothing, follows from the others or leaves nothing to show', async () => {
         const root = folder({ 'lending.tonto': lending, 'rules.axioms': `axioms rules of lending
 Borrower iff some loans and age < 0

@@ -57,6 +57,7 @@ class Card {
     sections(): string[] {
         const { tokens, index, request, reading } = this, token = tokens[index], here = { ...token, source: request.uri };
         const name = reading && nameAt([reading], request.uri, request.position), inferred = this.inferredAt(here);
+        if (name?.isQuotation) return name.targets.flatMap(t => this.stated(t, true));
         // With an error in the statement or in the ontology, a name can mean whatever has it.
         if (!name && !inferred && !explained(tokens, index, formatOf(request.uri), inferred) && !this.rule(token).length) return this.namesakes();
         const targets = name?.targets ?? [], [local] = targets.filter(t => !isStructural(t)), localKind = local && this.kindAt(local);
@@ -177,9 +178,9 @@ class Card {
     }
 
     /** A statement of the axioms or of a state that declares something. For a variable, its binding says enough. */
-    private stated(at: Place): string[] {
+    private stated(at: Place, isUnnamed = false): string[] {
         const document = this.documentOf(at.source), found = document && statementOf(document, at);
-        if (!document || !found || this.kindAt(at) === 'variable') return [];
+        if (!document || !found || !isUnnamed && this.kindAt(at) === 'variable') return [];
         const { tokens, statement: { from, to, end } } = found, { index } = tokenAt(document, at);
         // A `let` within a formula is part of the statement around it.
         if (this.kindAt(at) === 'let' && from !== index - 1) return [code(this.boundBy({ tokens, index }, true), languageOf(at.source))];

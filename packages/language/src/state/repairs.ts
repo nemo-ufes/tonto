@@ -148,7 +148,7 @@ export const change = (at: Location, names: Iterable<string>, batchSafe = false)
 const last = (name: string) => name.slice(name.lastIndexOf('.') + 1);
 
 /** How many slips turn one word into the other. Two letters in the wrong order are one slip. */
-function slips(a: string, b: string): number {
+export function slips(a: string, b: string): number {
     let before: number[] = [], previous = Array.from({ length: b.length + 1 }, (_, i) => i);
     for (let i = 1; i <= a.length; i++) {
         const current = [i];
@@ -546,7 +546,7 @@ export const expected = (name: string): Remedy => pages => {
     const page = pages.get('state'), last = page?.tokens.filter(t => t.text).at(-1);
     if (!page || last?.text !== '}') return [];
     const line = `expect violation of ${name}`, isAlone = /(^|[\r\n])[ \t]*$/.test(page.text.slice(0, last.offset));
-    return [repair(`Write "${line}"`, [page.edit(last.offset, last.offset, isAlone ? `    ${line}\n` : ` ${line} `)])];
+    return [repair(name.includes('"') ? `Write ${line}` : `Write "${line}"`, [page.edit(last.offset, last.offset, isAlone ? `    ${line}\n` : ` ${line} `)])];
 };
 
 /** A fact that gives all values of an attribute or an end gets those that other facts add. */

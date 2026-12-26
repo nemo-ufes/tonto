@@ -104,13 +104,23 @@ async function selectAxioms(client: LanguageClient): Promise<void> {
     }
 }
 
+const QUOTATION = /"[^"]*"|'[^']*'/;
+
+/** The quotation around the cursor in what a state expects to violate, where an axiom without a name or the code of a rule goes. */
+function quotationAt(doc: vscode.TextDocument, pos: vscode.Position): vscode.Range | undefined {
+    const range = doc.languageId === 'tonto-state' ? doc.getWordRangeAtPosition(pos, QUOTATION) : undefined;
+    if (!range?.start.isBefore(pos) || !range.end.isAfter(pos)) return undefined;
+    const before = doc.getText(new vscode.Range(new vscode.Position(0, 0), range.start)).replace(new RegExp(QUOTATION, 'g'), '');
+    return /\bviolation\s+of\s[^:={}]*$/.test(before) ? range : undefined;
+}
+
 /** The code of an invariant that says nothing new. */
 const REDUNDANT = 'invariant-redundant';
 
 function diagnostic(message: string, code: string, line = 1, column = 1, severity = vscode.DiagnosticSeverity.Error, doc?: vscode.TextDocument) {
     const point = new vscode.Position(line - 1, column - 1);
     // What says nothing new is the whole statement, of which the first line stands for the rest.
-    const range = code === REDUNDANT && doc ? new vscode.Range(point, doc.lineAt(point).range.end) : doc?.getWordRangeAtPosition(point);
+    const range = code === REDUNDANT && doc ? new vscode.Range(point, doc.lineAt(point).range.end) : doc?.getWordRangeAtPosition(point, QUOTATION) ?? doc?.getWordRangeAtPosition(point);
     const d = new vscode.Diagnostic(range ?? new vscode.Range(point, point.translate(0, 1)), message, severity);
     d.code = code;
     d.source = 'tonto';
@@ -328,8 +338,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         schedule();
     };
     const changed = (doc: vscode.TextDocument) => { if (standalone(doc) || isSettings(doc)) schedule(); };
-    const symbols = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) => {
-        const range = doc.getWordRangeAtPosition(pos);
+    const symbols = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken, range = doc.getWordRangeAtPosition(pos)) => {
         const offset = doc.offsetAt(range?.start ?? pos);
         const request = await withAxioms(doc, await selectionsOf(client));
         return client.sendRequest<StandaloneSymbol[]>('tonto/standaloneSymbols', { ...request, offset }, token);
@@ -352,16 +361,19 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             return false;
         }),
         vscode.languages.registerCompletionItemProvider(selector, {
-            async provideCompletionItems(doc, pos, token) {
-                return (await symbols(doc, pos, token)).map(s => {
+            async provideCompletionItems(doc, pos, token, { triggerCharacter }) {
+                const quotation = quotationAt(doc, pos);
+                if (triggerCharacter === '"' && !quotation) return [];
+                return (await symbols(doc, pos, token, quotation)).map(s => {
                     const item = new vscode.CompletionItem(s.label, proposalKinds[s.kind]);
+                    if (quotation) item.range = quotation;
                     item.sortText = `${s.rank ?? 0} ${s.label}`;
                     item.detail = s.detail;
                     item.documentation = s.documentation;
                     return item;
                 });
             }
-        }, '.'),
+        }, '.', '"'),
         // A violation can also be reported in the ontology, so its repairs are offered there too.
         vscode.languages.registerCodeActionsProvider([...selector, { scheme: 'file', language: 'tonto' }], {
             async provideCodeActions(doc, range, { only }, token) {

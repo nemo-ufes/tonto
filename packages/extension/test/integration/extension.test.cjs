@@ -599,6 +599,28 @@ describe('the tonto extension in VS Code', () => {
         rmSync(rules.fsPath);
     });
 
+    it('completes the axiom that a state quotes, leads to it and renames what it names', async () => {
+        const file = name => vscode.Uri.file(path.join(workspace, name)), files = { 'hotel.tonto': 'ontology hotel axioms doors\nkind Room { beds: number }\n',
+            'doors.axioms': 'axioms doors of hotel\ncontext Room {\n    invariant: beds > 0\n}\n', 'Bare.state': 'state Bare of hotel {\n    individual r1 instanceOf Room { beds = 0 }\n    expect violation of "be"\n}\n' };
+        for (const [name, text] of Object.entries(files)) writeFileSync(file(name).fsPath, text);
+        const { document } = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file('Bare.state')), { preview: false }), column = document.lineAt(2).text.indexOf('"');
+        const item = await eventually(async () => (await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', document.uri, new vscode.Position(2, column + 3))).items
+            .find(i => i.label === '"beds > 0"'), 15000, 'the quoted axiom');
+        const range = item.range.replacing ?? item.range;
+        assert.deepEqual([range.start.character, range.end.character], [column, column + 4]);
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(document.uri, range, item.insertText?.value ?? item.insertText ?? item.label);
+        await vscode.workspace.applyEdit(edit);
+        assert.equal(document.lineAt(2).text.trim(), 'expect violation of "beds > 0"');
+        const at = new vscode.Position(2, column + 2);
+        const [target] = await eventually(async () => { const all = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', document.uri, at); return all.length > 0 && all; }, 15000, 'the definition');
+        assert.deepEqual([path.basename((target.uri ?? target.targetUri).fsPath), (target.range ?? target.targetRange).start.line], ['doors.axioms', 2]);
+        const renamed = await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', document.uri, at, 'places');
+        assert.deepEqual(renamed.entries().map(([uri, edits]) => [path.basename(uri.fsPath), edits.length]).sort(), [['Bare.state', 2], ['doors.axioms', 1], ['hotel.tonto', 1]]);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+        for (const name of Object.keys(files)) rmSync(file(name).fsPath);
+    });
+
     it('shows what an axiom allows beside the smallest change that it forbids', async () => {
         const rules = vscode.Uri.file(path.join(workspace, 'limits.axioms'));
         writeFileSync(rules.fsPath, 'axioms limits of hiring\n\ninvariant few: #Person.instances < 2\nEmployee iff Person(self)\n');
