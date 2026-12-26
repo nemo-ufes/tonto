@@ -25,7 +25,8 @@ export async function movedAxiom(shared: LangiumSharedServices, request: Standal
     const read = (source: string) => texts.get(source) ?? readFileSync(URI.parse(source).fsPath, 'utf8');
     const page = pageOf(uri, read(uri), 'axioms'), at = page.offset({ source: uri, line: position.line + 1, column: position.character + 1 });
     const node = [...page.nodes].find((n): n is Statement => isProposition(n) && n.$cstNode!.offset <= at && at <= n.$cstNode!.end);
-    if (!node || ast.isAxiomatization(node.$container) && !domainOf(node)) return [];
+    // Outside of a context there are no members that `unique` could be about.
+    if (!node || ast.isMemberProperty(node.formula) || ast.isAxiomatization(node.$container) && !domainOf(node)) return [];
     const theoryWith = async (changed: ReadonlyMap<string, string>): Promise<Theory | undefined> => {
         try {
             const found = axiomsWith(shared, uri, changed);

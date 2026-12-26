@@ -58,7 +58,7 @@ describe('axioms add no declaration (relational-extension §2.5)', () => {
     });
 
     test('a type can have the name of a construct', async () => {
-        const words = ['axioms', 'individual', 'context', 'invariant', 'unique'];
+        const words = ['axioms', 'individual', 'context', 'invariant', 'acyclic'];
         const names = 'ontology names\nkind Person { age: number }\nrelation Person [*] -- knows -- [*] (known) Person\n' +
             words.map(name => `phase ${name} specializes Person`).join('\n');
         const axioms = words.map(name => `definition: ${name} iff age > 3`).join('\n');

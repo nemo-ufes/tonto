@@ -132,7 +132,7 @@ describe('the values of a datatype (relational-extension §5.4)', () => {
 let city(a: Address) = a.city
 context Person {
     invariant: all a in others[foreign] | city(a) != "Paris"
-    unique cpf
+    invariant: unique cpf
 }`;
         expect((await run({ axioms })).diagnostics).toEqual([]);
         const paris = await run({ axioms, state: state.replace('"Rome" country', '"Paris" country') });

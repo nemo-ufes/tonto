@@ -463,8 +463,8 @@ and no other counted quantifier.
 reads as `one a: StaffAppointment | a.provider = provider and
 a.hospital = hospital`. The alternative intersects two inverse
 navigations and counts the result, and is unavailable for attributes.
-The same form can compare license numbers. [REL-22](#rel-22-unique-disjoint-and-acyclic)
-abbreviates these two cases as `unique`. Alloy's `lone`
+The same form can compare license numbers. [REL-22](#rel-22-unique-and-acyclic)
+abbreviates such cases as `unique`. Alloy's `lone`
 is hard to guess, and `#E <= 1` is already clear.
 
 **Consequence.** `one` counts distinct values and ignores absent ones.
@@ -525,18 +525,19 @@ cases.
 
 [Grammar](../relational-extension.md#55-core-grammar) · [Boundaries](../relational-extension.md#53-postfix-and-infix--and-) · [Refinement](../relational-extension.md#825-refinement-through-implication) · [REL-01](#rel-01-what-a-definition-commits-the-ontology-to)
 
-## REL-22 Unique, disjoint and acyclic
+## REL-22 Unique and acyclic
 
-**Accepted**
+**Accepted** · Amended by [REL-58](#rel-58-the-ontology-says-which-attribute-is-unique),
+[REL-59](#rel-59-disjoint-compares-two-sets) and [REL-60](#rel-60-a-constraint-is-the-formula-of-an-invariant).
 
 **Question.** The constraints that answer common
 [anti-patterns](../editor-and-tooling.md) can be hard to read as
-formulas. Which of them deserve a declaration?
+formulas. Which of them deserve a form of their own?
 
-**Decision.** Add `unique a, b` over the ends and attributes of a
-classifier, and `disjoint a, b` and `acyclic e` over its ends. Define
-each as an abbreviation of an invariant. Leave the other constraints
-as formulas.
+**Decision (amended 2026-12-26).** Add `unique a, b` over the ends and attributes of a
+classifier, and `acyclic e` over one of its ends. Define
+each as an abbreviation of an invariant. Two instances break `unique a, b` if they have a value of
+`a` in common and one of `b`. Leave the other constraints as formulas.
 
 **Reason.** With [`one`](#rel-19-exactly-one), uniqueness can be written
 as a formula, but the author must bind a second appointment and repeat
@@ -544,21 +545,25 @@ each member. The formula also has a trap. Without a guard, two providers
 who both lack a license number count as having the same one. `unique
 licenseNumber` names the intent and leaves out absent values.
 
-`no (staff & patient)` and `not (self in supervisor+)` are
-standard statements about ends that make the reader decode set algebra
-or closure. The first also fills a gap beside `disjoint genset`, which
-would say that no care provider is ever a patient. By contrast, a
+`not (self in supervisor+)` is a standard statement about an end that makes the reader
+decode closure. By contrast, a
 condition that staff be appointed at the hospital of the case depends
 on a path specific to the domain. A keyword would add nothing.
 
+At first `unique` compared all the values of a member as one set. Two people with the e-mail addresses
+`{a, b}` and `{b, c}` then satisfied `unique emails`, although they share an address, which is what
+an author wants to exclude. It also made an attribute with several values differ from an end. For an end, the
+maximum of one on the other side says that no value is shared. A key in OWL (`owl:hasKey`) is about shared values
+as well. For members with at most one value the two readings agree.
+
 **Consequence.** `unique` compares the instances of one state, so an
 appointment can follow another with the same provider and hospital.
-Members are compared as sets. The anti-pattern checks can recognize these answers by
-their form. Omitting parentheses keeps the constraints distinct from
-definition heads. Symmetry, transitivity and similar properties get no
+Whoever means that no two teams have exactly the same members compares the sets in a formula. The
+anti-pattern checks can recognize these answers by
+their form. Symmetry, transitivity and similar properties get no
 keywords. `supervisor != self` is already short. A way to record that a
 reported situation is intended remains open. The evaluator preview checks
-all three on a state, as the [surgery example](../examples/surgery/README.md)
+both on a state, as the [surgery example](../examples/surgery/README.md)
 shows, and gives the hint `unique-restates-multiplicity`.
 
 [Constraints on ends and attributes](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Closure](../relational-extension.md#4-relational-closure-operators) · [REL-19](#rel-19-exactly-one)
@@ -977,8 +982,7 @@ Keep the colon.
 **Reason.** A name helps when it says something that the formula does
 not, such as the reason for a rule. Authors who must always supply one
 write names that only paraphrase. Without the colon, `invariant closed`
-could be a formula or an unfinished declaration. The constraints of
-[REL-22](#rel-22-unique-disjoint-and-acyclic) already do without a name.
+could be a formula or an unfinished declaration.
 
 **Consequence.** Messages quote the formula of an unnamed invariant.
 Names must still be distinct where they are given.
@@ -1279,7 +1283,7 @@ uses the same list ([REL-49](#rel-49-an-import-brings-the-axioms-along)).
 
 ## REL-45 Parts never form a cycle
 
-**Accepted** · Complements [REL-22](#rel-22-unique-disjoint-and-acyclic).
+**Accepted** · Complements [REL-22](#rel-22-unique-and-acyclic).
 
 **Question.** A state says that A is a part of B and B a part of A. The
 multiplicities can admit that. Does the author have to write `acyclic` to
@@ -1488,8 +1492,7 @@ such a definition. A `role` whose definition reads nothing else gets
 
 **Accepted** · Extends [REL-48](#rel-48-a-state-can-say-what-it-expects).
 
-**Question.** `invariant: age < 130` has no name, and `unique email` cannot
-have one. How does a state say that it is an example of breaking one of them? We
+**Question.** `invariant: age < 130` has no name, and neither has `invariant: unique email`. How does a state say that it is an example of breaking one of them? We
 first let it expect `"invariant-violated"`, the code that all of them share.
 
 **Decision.** Quote the axiom as it is written: `expect violation of "age < 130"`,
@@ -1501,7 +1504,7 @@ a name. The shared code is no longer accepted.
 broke. A guest of 12 years was accepted as an example of breaking
 `age < 130`, because the state broke another invariant, `age >= 18`. The messages already quote
 a formula without a name, so an author can copy it from there. Requiring a
-name instead would leave the constraints out, and nobody could write an
+name instead would not help with the axioms of others. Nobody could write an
 example for an unnamed axiom of an ontology that others maintain.
 
 **Consequence.** After a change of the formula, the state has an error until
@@ -1632,7 +1635,7 @@ the same or a more specific one, and its multiplicity lies within the inherited 
 No keyword is needed. For an association end, a warning asks whether it `subsets` or `redefines`
 the inherited end of the same name.
 
-**Reason.** Before, they were two attributes. With `unique id` in the context of `CelestialBody`, two identified bodies could
+**Reason.** Before, they were two attributes. With `unique id` for every `CelestialBody`, two identified bodies could
 share an `id` without any violation, since they had their value under the second attribute. A state then said
 nothing about the first. No author who writes this means two identifiers.
 
@@ -1645,3 +1648,78 @@ one of the declarations renames all of them. An attribute that shares its name w
 else needs another name. An enumeration cannot narrow another in the preview, since each has literals of its own.
 
 [Specialization, inheritance and redefinition](../relational-extension.md#212-specialization-inheritance-and-redefinition)
+
+## REL-58 The ontology says which attribute is unique
+
+**Accepted** · Amends [REL-22](#rel-22-unique-and-acyclic).
+
+**Question.** No two people have the same license number. That an end has this property is part of the ontology,
+since the multiplicity `[0..1]` at the other end says it. Why does an attribute need an axiom for the same thing?
+
+**Decision.** Add the modifier `unique` to an attribute, as in `id: const unique string [0..1]`. No two instances of the class
+have a value of it in common. A combination of several members, and what holds only in a more specific
+class, stay in the axioms.
+
+**Reason.** An attribute is written from one side, so there is no place for the opposite multiplicity. With an axiom, the reader of the
+ontology does not learn that the number identifies the person. An identifier is one of the first
+things that a structural model says, in UML as `{id}` and in database schemas as a key.
+
+Neither word fits better. `key` and `{id}` say that the attribute is what identifies the instances, although they can have several such
+attributes or a unique one that is absent. `[0..1]` in front of the name would repeat the notation of an end where
+nothing is an end. UML uses `{unique}` for a collection without repetitions. Every
+collection here is a set unless it is `ordered`, so that sense is not needed, and the guide says which one is meant.
+
+A datatype has no use for it. Two addresses with the same zip code are two values, and nothing prevents both from being there.
+What could be unique is the address of a person, and that is an attribute of the person.
+
+**Consequence.** A declaration in a more specific type keeps the property ([REL-57](#rel-57-an-attribute-declared-again-is-the-inherited-one)),
+and a warning asks to repeat the word. An invariant without a name that says this of one attribute gets a hint that offers to move it.
+The states, the prover and each export read the declaration as they read an axiom. The gUFO and plain OWL exports state it only in the
+shapes of the snapshot layer, because two people can have the same number at different times.
+A state can expect the violation with `expect violation of "unique id"`.
+
+[A unique attribute](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Unique attributes](../language-design.md#unique-attributes)
+
+## REL-59 Disjoint compares two sets
+
+**Accepted** · Amends [REL-22](#rel-22-unique-and-acyclic). Extends [REL-31](#rel-31-membership-and-inclusion).
+
+**Question.** `disjoint staff, patient` was a statement about two ends of a context. How does an author say that the staff of a
+case has nobody in common with the staff of another hospital, or that two people have no friend in common?
+
+**Decision.** Make `disjoint` an operator between two sets, with the precedence of `subsets`. `a disjoint b` means `no (a & b)`. Remove
+the statement. There is no `overlaps`, since `some (a & b)` says that.
+
+**Reason.** `no (a & b)` was available, but it hides a common question in set algebra, and authors who knew the statement looked for the
+word inside formulas. As an operator it takes any path, and can be combined with other conditions, denied, and used under a quantifier.
+Inclusion already works this way. The declaration of an end says `subsets`, and so does a formula.
+
+**Consequence.** For three sets the author writes three comparisons, which `disjoint a, b, c` abbreviated. The quick fix for the old
+form writes them. As inclusion does, `disjoint` holds for an empty set, so a definition that depends on it gets the same warning.
+Two sets that can never share a value, such as people and rooms, are an error, as in any comparison ([REL-41](#rel-41-operands-with-nothing-in-common)).
+An end and one that subsets it are compared with a warning, because this leaves the narrower one empty. In an ontology, `disjoint` keeps its place in a `genset`.
+
+[Membership, inclusion and disjointness](../relational-extension.md#51-values-and-sets)
+
+## REL-60 A constraint is the formula of an invariant
+
+**Accepted** · Amends [REL-22](#rel-22-unique-and-acyclic). Extends [REL-54](#rel-54-a-definition-begins-with-definition).
+
+**Question.** Every other statement in a context begins with the word that says what it is. `unique email` did not. Is it an axiom, or something
+that is only believed? And how is it given a name?
+
+**Decision.** `unique a, b` and `acyclic e` stand where a formula can: after `invariant:`, `conjecture:` or `independence:`, with a name or
+without one. They need a context and are the whole formula.
+
+**Reason.** Without the word, the short forms could state an axiom and nothing else. An author who believed that an `id` identifies stars
+had to write out the comparison of two stars in order to have a conjecture about it, and could not say that a combination is
+left open on purpose. A state could not refer to the constraint by a name. A reader had to learn a second kind of statement with rules of its own.
+
+They are not formulas like any other. A formula in a context is about one instance, `self`, and these are about all of them. Inside a larger
+formula, `some staff implies unique patient` would seem to compare only the cases with staff. For such a condition the
+equivalent formula with `one` or `no` shows what is compared.
+
+**Consequence.** The form without `invariant:` is an error with a quick fix. Messages, quotations and proofs treat these as any other
+invariant. A state quotes one without a name as `"unique patient, staff"`.
+
+[Constraints on ends and attributes](../relational-extension.md#2101-constraints-on-ends-and-attributes) · [Documents of axioms](../relational-extension.md#252-documents-of-axioms)

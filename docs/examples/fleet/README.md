@@ -351,8 +351,8 @@ checks `.axioms` and `.state` files against the ontology in the workspace.
   `{ b: Ana.bikes | MountainBike(b) }`.
 - Repeat a step with `+` or `*`, as in `supervisor+`. The step can be an
   ordinary or computed end that leads back to the class it starts from.
-- Constrain the ends and attributes of a class with `unique`, `disjoint`
-  and `acyclic`. Try [the surgery example](../surgery/README.md).
+- Constrain the ends and attributes of a class with `invariant: unique a, b`,
+  `invariant: acyclic supervisor` and `a disjoint b`. Try [the surgery example](../surgery/README.md).
 - An operation on single values needs [operands that are present](../../relational-extension.md#843-operands-that-may-be-absent).
   `operand-may-be-absent` is an error in axioms and a warning in queries.
   `mandatory-value-may-be-absent` reports an attribute equation that reads

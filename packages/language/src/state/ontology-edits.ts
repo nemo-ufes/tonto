@@ -56,9 +56,9 @@ export class OntologyEdits {
     }
 
     /** Take out a flag of an attribute or an end. */
-    unflagged(slot: Slot, flag: 'const' | 'addOnly' | 'derived' | 'ordered'): Edit | undefined {
+    unflagged(slot: Slot, flag: 'const' | 'addOnly' | 'derived' | 'ordered' | 'unique'): Edit | undefined {
         const { relation } = slot, [attribute] = slot.declarations;
-        const property = { const: 'isConst', addOnly: 'isAddOnly', derived: 'isDerived', ordered: 'isOrdered' }[flag];
+        const property = { const: 'isConst', addOnly: 'isAddOnly', derived: 'isDerived', ordered: 'isOrdered', unique: 'isUnique' }[flag];
         const node = !relation ? attribute : slot === slot.forward ? relation.targetMeta : relation.sourceMeta;
         const word = node && findNodeForProperty(node.$cstNode, property);
         if (!node || !word) return undefined;
@@ -70,8 +70,15 @@ export class OntologyEdits {
     fixed(slot: Slot): Edit | undefined {
         const [attribute] = slot.declarations;
         if (!attribute || !isAttribute(attribute)) return undefined;
-        const first = ['isOrdered', 'isDerived', 'type'].flatMap(p => findNodeForProperty(attribute.$cstNode, p) ?? []).sort((a, b) => a.offset - b.offset)[0];
+        const first = ['isUnique', 'isDerived', 'type'].flatMap(p => findNodeForProperty(attribute.$cstNode, p) ?? [])[0];
         return this.before(attribute, first, 'const ');
+    }
+
+    /** Say that no two instances share a value of an attribute. */
+    unique(slot: Slot): Edit | undefined {
+        const [attribute] = slot.declarations;
+        if (!attribute || !isAttribute(attribute) || attribute.isUnique) return undefined;
+        return this.before(attribute, ['isDerived', 'type'].flatMap(p => findNodeForProperty(attribute.$cstNode, p) ?? [])[0], 'unique ');
     }
 
     /** Take out a word that a declaration has for a property. */

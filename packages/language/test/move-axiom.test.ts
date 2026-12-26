@@ -166,7 +166,7 @@ conjecture last: true
         // It is about no type, or about whether there is an instance.
         for (const formula of ['true', 'some Person.instances', 'some p: Person | p.age > 3', 'all p in Person.instances | p.age > 3', 'one p: Person | p.age > 3']) expect(await moved(`${header}invariant x: ${formula}`, 'x:')).toBeUndefined();
         // Only an invariant and a conjecture have another place.
-        expect(await moved(`${header}context Person { unique age }`, 'unique')).toBeUndefined();
+        expect(await moved(`${header}context Person { invariant: unique age }`, 'unique')).toBeUndefined();
         expect(await moved(`definition: ${header}Customer iff age > 3`, 'iff')).toBeUndefined();
         // Nothing can be compared with an axiom that cannot be read.
         expect(await moved(`${header}context Person { invariant x: age > nothing }`, 'x:')).toBeUndefined();

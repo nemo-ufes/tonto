@@ -102,7 +102,7 @@ describe('closure and infix operators (relational-extension §5.3)', () => {
 });
 
 describe('the words of these formats are also names (relational-extension §3.3)', () => {
-    const operators = ['iff', 'implies', 'or', 'and', 'not', 'in', 'subsets', 'else', 'some', 'no', 'all', 'one', 'self', 'true', 'false'];
+    const operators = ['iff', 'implies', 'or', 'and', 'not', 'in', 'subsets', 'disjoint', 'else', 'some', 'no', 'all', 'one', 'self', 'true', 'false'];
     const spelled = (format: Format) => services[format].parser.TokenBuilder.buildTokens(services[format].Grammar) as { name: string }[];
     const keywords = [...new Set((['axioms', 'state', 'query'] as const).flatMap(format => spelled(format).map(t => t.name)))]
         .filter(name => /^[a-z]+$/i.test(name) && !/^[A-Z]+$/.test(name));
@@ -118,7 +118,7 @@ describe('the words of these formats are also names (relational-extension §3.3)
 
     test('those that are no operators are names wherever one is expected', () => {
         for (const word of keywords.filter(word => !operators.includes(word))) {
-            for (const text of [`definition: ${word} iff some x`, `context ${word} { unique ${word} }`, `individual ${word} instanceOf ${word}, ${word}`,
+            for (const text of [`definition: ${word} iff some x`, `context ${word} { invariant: unique ${word}, ${word} conjecture ${word}: acyclic ${word} }`, `individual ${word} instanceOf ${word}, ${word}`,
                 `invariant ${word}: all ${word}: ${word} | ${word}(${word}) and some ${word}.x`, `let ${word}(${word}: ${word}) = ${word}`,
                 `axioms ${word} of ${word}`, `${word}(${word}) ${word}.x = ${word}`]) {
                 expect(mistake('axioms', text), text).toBeUndefined();
@@ -153,11 +153,11 @@ describe('the words of these formats are also names (relational-extension §3.3)
         expect(mistake('axioms', text)).toBe(`${at} Begin a definition with "definition:", as in "definition: ${head} …".`);
     });
 
-    test('Only the header keyword is shared with Tonto', () => {
+    test('Tonto shares the header keyword, and what it says of an attribute or a generalization set', () => {
         const { TokenBuilder } = createTontoServices(EmptyFileSystem).Tonto.parser;
         const tonto = (TokenBuilder.buildTokens(TontoGrammar()) as { name: string }[]).map(t => t.name);
-        expect(tonto).toContain('axioms');
-        for (const word of ['state', 'context', 'invariant', 'let', 'iff', 'individual', 'unique', 'self', 'some']) {
+        for (const word of ['axioms', 'unique', 'disjoint']) expect(tonto).toContain(word);
+        for (const word of ['state', 'context', 'invariant', 'let', 'iff', 'individual', 'acyclic', 'self', 'some']) {
             expect(tonto).not.toContain(word);
         }
     });
@@ -183,7 +183,7 @@ describe('a mistake is reported where it is', () => {
         ['axioms', 'definition: Worker iff a 3 b', '1:26 Only a fact begins with a value, as in "3 in …". Otherwise an operator is missing before it.'],
         ['axioms', 'definition: Worker iff some jobs\naxioms a of b', '2:1 Write the header "axioms … of …" once, before everything else.'],
         ['axioms', "context C { name = 'Ana }", '1:20 Expected a closed string.'],
-        ['axioms', 'context C { disjoint a }', '1:13 Name the ends that have nothing in common, as in "disjoint a, …".'],
+        ['axioms', 'context C { disjoint a }', '1:13 "disjoint" stands between two sets, as in "invariant: staff disjoint patients".'],
         ['query', 'some x in E', "1:12 Expecting '|' but found the end of the query."],
         ['query', 'parent+ relatedUnits', '1:9 "+" is attached to "parent" and repeats it. If it should join two operands, put a space on each side of it.'],
         ['axioms', 'context C { definition: a = parent+ {} }', '1:37 "+" is attached to "parent" and repeats it. If it should join two operands, put a space on each side of it.'],
@@ -191,7 +191,7 @@ describe('a mistake is reported where it is', () => {
         ['query', '#parent +', '1:10 "+" needs something to its right here. To repeat "parent", attach it, as in "parent+".'],
         ['query', 'some a = b', '1:8 "some" gives a formula, which "=" cannot take. Put its operand in parentheses.'],
         ['query', 'a subsets b subsets c', '1:13 "subsets" cannot take the comparison before it. Join two comparisons with "and".'],
-        ['query', 'a not subsets b', '1:3 Only "in" takes "not" before it. Write "not (a subsets b)" if some member is outside, or "no (a & b)" if all are.'],
+        ['query', 'a not subsets b', '1:3 Only "in" takes "not" before it. Write "not (a subsets b)" if some member is outside, or "a disjoint b" if all are.'],
         ['axioms', 'context core.Employee { definition: worksFor(e, o) iff some e }', '1:37 Define a relation outside the context, as in "definition: core.Employee.worksFor(x, y) iff …".'],
         ['axioms', 'context Person { definition: Worker iff some jobs }', '1:30 Define a type outside the context, as in "definition: Worker iff …".'],
         ['axioms', 'context Person { Worker iff some jobs }', '1:18 Define a type outside the context, as in "definition: Worker iff …".'],

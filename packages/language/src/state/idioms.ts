@@ -44,8 +44,11 @@ const named = <T extends string>(...entries: [T, string][]): Readonly<Record<str
 const questions = named(['count', 'size count length len card cardinality'], ['no', 'isEmpty empty isNull isUndefined oclIsUndefined'],
     ['some', 'notEmpty nonEmpty isNotEmpty isDefined defined isPresent exists'], ['same', 'asSet asBag asSequence asOrderedSet toSet toList'], ['instances', 'allInstances']);
 /** What a method asks with another set or a type. */
-const relating = named(['in', 'includes contains has'], ['not in', 'excludes'], ['subsets', 'includesAll containsAll'], ['apart', 'excludesAll'], ['+', 'union'],
+const relating = named(['in', 'includes contains has'], ['not in', 'excludes'], ['subsets', 'includesAll containsAll'], ['apart', 'excludesAll disjoint disjointFrom isDisjointFrom disjointWith isDisjoint'], ['+', 'union'],
     ['&', 'intersection intersect'], ['-', 'difference minus'], ['type', 'oclIsKindOf oclIsTypeOf isKindOf isInstanceOf instanceOf'], ['filter', 'oclAsType'], ['step', 'collect map']);
+/** What stands between two sets elsewhere, where this language has another word or the other order. */
+const between = named(['overlaps', 'overlaps overlap intersects intersect'], ['in', 'contains includes'], ['not in', 'excludes'], ['disjoint', 'disjointFrom disjointWith isDisjointFrom'],
+    ['subsets', 'subsetOf isSubsetOf includedIn'], ['+', 'union'], ['&', 'intersection'], ['-', 'minus']);
 /** What a method does with a variable, as in `items->forAll(i | …)`. */
 const iterating = named(['all', 'forAll all every'], ['some', 'exists any some'], ['one', 'one'], ['no', 'none'], ['select', 'select filter'], ['reject', 'reject'], ['step', 'collect map']);
 const calculating = ['sum', 'avg', 'average', 'min', 'max'];
@@ -76,7 +79,7 @@ export function meaningOf(name: string, args: number, argument?: string): string
     const question = lookup(questions, last), related = lookup(relating, last);
     if (calculating.includes(last) && args < 2) return noTotal(last);
     const meant = question && args === (isMethod ? 0 : 1) ? { count: `#${path}`, no: `no ${path}`, some: `some ${path}`, same: path, instances: `${path}.instances` }[question]
-        : isMethod && related && args === 1 ? { in: `${x} in ${path}`, 'not in': `${x} not in ${path}`, subsets: `${x} subsets ${path}`, apart: `no (${path} & ${x})`, '+': `${path} + ${x}`,
+        : isMethod && related && args === 1 ? { in: `${x} in ${path}`, 'not in': `${x} not in ${path}`, subsets: `${x} subsets ${path}`, apart: `${path} disjoint ${x}`, '+': `${path} + ${x}`,
             '&': `${path} & ${x}`, '-': `${path} - ${x}`, type: `${argument ?? 'Type'}(${path})`, filter: `${path}[${argument ?? 'Type'}]`, step: `${path}.${x}` }[related] : undefined;
     return meant && instead(`${name}(${isMethod ? args ? x : '' : path})`, meant);
 }
@@ -349,7 +352,7 @@ const calls: Rule = (r, _, known) => {
         }
         if (!related || open + 1 === close || !args || bar < close) continue;
         const arg = r.slice(open + 1, close);
-        return written({ in: `${arg} in ${receiver}`, 'not in': `${arg} not in ${receiver}`, subsets: `${arg} subsets ${receiver}`, apart: `no (${receiver} & ${arg})`,
+        return written({ in: `${arg} in ${receiver}`, 'not in': `${arg} not in ${receiver}`, subsets: `${arg} subsets ${receiver}`, apart: `${receiver} disjoint ${arg}`,
             '+': `(${receiver} + ${arg})`, '&': `(${receiver} & ${arg})`, '-': `(${receiver} - ${arg})`, type: `${arg}(${receiver})`, filter: `${receiver}[${arg}]`, step: `${receiver}.${arg}` }[related]);
     }
     return undefined;
@@ -387,6 +390,23 @@ const tests: Rule = (r, format) => {
         const type = isTyped && ['a', 'an'].includes(r.word(next)) ? next + 1 : next, after = r.afterName(type);
         const isAsked = isTyped || word === ':' && [':', '|', ...connectives].includes(r.word(from - 1)) && !r.has(i + 1, r.formulaEnd(i), ['|', ',', '=', 'iff']);
         if (isAsked && isName(r.word(type)) && isCapital(r.word(after - 1))) return r.written(from, after, `${negates ? 'not ' : ''}${r.slice(type, after)}(${subject})`);
+    }
+    return undefined;
+};
+
+/** `friends overlaps enemies` and the like. What stands on each side is a path, or several with signs between them. */
+const infixes: Rule = (r, format, known) => {
+    for (let i = 1; i < r.tokens.length; i++) {
+        const meant = lookup(between, r.word(i)), isOperand = (text: string) => isName(text) || [')', ']', '}'].includes(text);
+        if (!meant || r.word(i - 1) === '.' || !isOperand(r.word(i - 1)) || !isName(r.word(i + 1)) && !['(', '{'].includes(r.word(i + 1)) || known(r.word(i))) continue;
+        let from = r.path(i);
+        while (['+', '-', '&', '*', '/'].includes(r.word(from - 1))) from = r.path(from - 1);
+        const end = r.find(i + 1, r.formulaEnd(i + 1), [...connectives, ...comparisons, ',', '|']), [left, right] = [r.slice(from, i), r.slice(i + 1, end)], before = r.word(from - 1);
+        if (meant === 'overlaps') {
+            const isDenied = ['no', 'not'].includes(before);
+            return r.written(isDenied || before === 'some' ? from - 1 : from, end, isDenied ? `${left} disjoint ${right}` : `some (${left} & ${right})`);
+        }
+        return r.written(from, end, meant === 'in' || meant === 'not in' ? `${right} ${meant} ${left}` : `${left} ${meant} ${right}`);
     }
     return undefined;
 };
@@ -584,7 +604,7 @@ const expectations: Rule = (r, format) => {
     return ['assert', 'check'].includes(r.word(0)) && r.tokens.length > 2 && r.word(1) !== '.' ? r.step(0, from, 'expect:', 'Write "expect: …" for a formula that holds in this state.') : undefined;
 };
 
-const expressions = [calls, functions, tests, exclusive, conditional, domains];
+const expressions = [calls, functions, infixes, tests, exclusive, conditional, domains];
 const rules: Readonly<Record<Format | 'query', readonly Rule[]>> = {
     axioms: [symbols, words, heads, definitions, introductions, facts, ...expressions],
     state: [symbols, expectations, introductions, facts, words, ...expressions],
@@ -656,7 +676,7 @@ export function isBareFormula(text: string, tokenize: (text: string) => Token[])
     const r = new Reader(text, tokenize), [first] = [r.word(0)];
     if ([...quantifiers, 'not', 'self', '#', '('].includes(first)) return true;
     const sign = r.find(0, r.tokens.length, [...comparisons, ...connectives]);
-    return isName(first) && !['individual', 'context', 'let', 'unique', 'disjoint', 'acyclic', 'expect', 'definition', ...conditions].includes(first) && sign < r.tokens.length &&
+    return isName(first) && !['individual', 'context', 'let', 'unique', 'acyclic', 'expect', 'definition', ...conditions].includes(first) && sign < r.tokens.length &&
         !['=', 'in', 'iff'].includes(r.word(sign)) && [...operators, ...connectives].includes(r.word(sign));
 }
 

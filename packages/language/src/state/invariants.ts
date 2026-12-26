@@ -1,6 +1,6 @@
 import { and, FALSE, keyOf, TRUE, type Formula, type Variable } from './logic.js';
 import { membersOf } from './members.js';
-import { constraintText, type Expression, type Location } from './syntax.js';
+import type { Expression, Location } from './syntax.js';
 import type { Axiom, Theory } from './theory.js';
 
 export const placeOf = ({ source, line, column }: Location): string => JSON.stringify([source, line, column]);
@@ -12,13 +12,12 @@ export function saidOf({ checks }: Theory): Map<string, Axiom[]> {
     return said;
 }
 
-/** An invariant or a constraint as its author wrote it. */
+/** An invariant as its author wrote it. */
 export interface Written {
     readonly name: string;
     readonly isNamed: boolean;
     readonly at: Location;
-    /** A constraint has none. */
-    readonly body?: Expression;
+    readonly body: Expression;
     /** Each thing that it says. There is none if it is true whatever the state is. */
     readonly axioms: readonly Axiom[];
 }
@@ -26,11 +25,9 @@ export interface Written {
 /** The invariants of these documents that could follow from something, in the order in which they are written. */
 export function writtenIn(theory: Theory, isAsked: (at: Location) => boolean): Written[] {
     const { schema } = theory, said = saidOf(theory);
-    return [
-        // One that lists the instances of a type closes the list for the exports too, whatever it follows from.
-        ...schema.invariants.filter(def => !schema.closes(def)).map(({ at, owner, name, unnamed, body }) => ({ at, body, isNamed: !unnamed, name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}` })),
-        ...schema.constraints.map(({ source }) => ({ at: source.at, body: undefined, isNamed: false, name: `Constraint "${constraintText(source)}"` }))
-    ].filter(({ at }) => isAsked(at)).sort(({ at: a }, { at: b }) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column)
+    // One that lists the instances of a type closes the list for the exports too, whatever it follows from.
+    return schema.invariants.filter(def => !schema.closes(def) && isAsked(def.at))
+        .map(({ at, owner, name, unnamed, body }) => ({ at, body, isNamed: !unnamed, name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}` })).sort(({ at: a }, { at: b }) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column)
         .map(one => ({ ...one, axioms: said.get(placeOf(one.at)) ?? [] }));
 }
 

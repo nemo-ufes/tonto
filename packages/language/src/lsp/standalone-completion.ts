@@ -101,27 +101,29 @@ function inTermsOf(model: Vocabulary, imported: ImportedAxioms[], own: AxiomDocu
 const locationOf = ({ source, line, column }: Pick<Name, 'source' | 'line' | 'column'>) => ({ uri: source, line: line - 1, character: column - 1 });
 const placed = (name: Name, kind: SymbolKind, word: string): StandaloneSymbol => ({ label: name.text, kind, detail: word + ' ' + name.text, location: locationOf(name) });
 
-/** The multiplicities of an ontology, as a state writes them. */
-function multiplicitiesOf(model: Vocabulary): StandaloneSymbol[] {
+/** What an ontology declares, without its axioms, unless something is wrong with it. */
+function declaredIn(model: Vocabulary): Schema | undefined {
     const quiet = () => {};
     try {
-        const { all } = new Multiplicities(new Schema(model, emptyInput(), [], quiet, { tolerate: quiet }));
-        return [...all].map(([label, { owner, relation, declarations: [declaration = relation!] }]) =>
-            ({ label, kind: relation ? 'end' : 'attribute', detail: `multiplicity of ${owner}`, location: locationOf(model.location(declaration)) }));
+        return new Schema(model, emptyInput(), [], quiet, { tolerate: quiet });
     } catch (error) {
-        if (error instanceof StateError) return [];
+        if (error instanceof StateError) return undefined;
         throw error;
     }
 }
 
-/** What a state can violate: the invariants, constraints and conjectures of some axioms, and the rules of the language. After a dot, those of a class by all of their name. */
-function violationsOf(axioms: AxiomDocument[], imported: Input[], qualifications?: ReadonlyMap<string, string>, isFull = false): StandaloneSymbol[] {
+/** The multiplicities of an ontology, as a state writes them. */
+const multiplicitiesOf = (schema: Schema): StandaloneSymbol[] => [...new Multiplicities(schema).all].map(([label, { owner, relation, declarations: [declaration = relation!] }]) =>
+    ({ label, kind: relation ? 'end' : 'attribute', detail: `multiplicity of ${owner}`, location: locationOf(schema.vocabulary.location(declaration)) }));
+
+/** What a state can violate: the invariants and conjectures of some axioms, the attributes that are declared `unique`, and the rules of the language. After a dot, those of a class by all of their name. */
+function violationsOf(axioms: AxiomDocument[], imported: Input[], schema?: Schema, qualifications?: ReadonlyMap<string, string>, isFull = false): StandaloneSymbol[] {
     const inputs = [...axioms.flatMap(({ source, text }) => tolerant('axioms', text, source, qualifications) ?? []), ...imported];
-    const references = new References(inputs.flatMap(i => i.definitions.filter(d => d.kind !== 'independence')), inputs.flatMap(i => i.constraints));
+    const references = new References(inputs.flatMap(i => i.definitions.filter(d => d.kind !== 'independence')), schema && References.declared(schema));
     const found = references.all.flatMap((s): StandaloneSymbol[] => {
         const label = references.to(s, isFull), word = s.isConjecture ? 'conjecture' : 'invariant', of = s.place ? ` of ${s.place}` : '';
         return label === undefined ? [] : s.name ? [placed({ ...s.at.written?.parts.at(-1) ?? s.at, text: label }, 'invariant', word)]
-            : [{ label, kind: 'invariant', detail: `${s.from === s.at ? 'constraint' : word}${of}`, location: locationOf(s.at) }];
+            : [{ label, kind: 'invariant', detail: s.code === 'unique-violated' ? `declared by ${s.place}` : `${word}${of}`, location: locationOf(s.at) }];
     });
     const each = found.filter((s, i) => found.findIndex(other => other.label === s.label) === i), isQuoted = ({ label }: StandaloneSymbol) => /["']/.test(label);
     return [...ranked(Rank.Declared, each.filter(s => !isQuoted(s))), ...ranked(Rank.Quoted, each.filter(isQuoted)),
@@ -342,11 +344,11 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     /** What a qualified name can go on with. */
     const qualified = (all: StandaloneSymbol[]) => all.filter(s => s.label.startsWith(prefix)).map(s => ({ ...s, label: s.label.slice(prefix.length) }));
     if (role === 'violation') {
-        const multiplicities = ranked(Rank.Quoted, multiplicitiesOf(model)), first = before.length - (isAfterDot ? 2 * path.length : 0);
+        const schema = declaredIn(model), multiplicities = ranked(Rank.Quoted, schema ? multiplicitiesOf(schema) : []), first = before.length - (isAfterDot ? 2 * path.length : 0);
         // After a bracket comes a name that this multiplicity goes before.
         const bracket = before[first - 1]?.text === ']' ? before.slice(before.slice(0, first).map(t => t.text).lastIndexOf('['), first).map(t => t.text).join('') + ' ' : undefined;
         const found = bracket ? multiplicities.flatMap(s => s.label.startsWith(bracket) ? [{ ...s, label: s.label.slice(bracket.length) }] : [])
-            : sorted([...violationsOf(others, inTermsOf(model, imported, others), qualificationsOf(model, imported), isAfterDot), ...multiplicities]);
+            : sorted([...violationsOf(others, inTermsOf(model, imported, others), schema, qualificationsOf(model, imported), isAfterDot), ...multiplicities]);
         return isAfterDot ? qualified(found) : found;
     }
     const declared = new Declarations(model, imported, document, others), { symbols, members, classes, datatypes, qualifications } = declared;
@@ -430,7 +432,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     const own = (!context ? members : declared.of(context)).filter(m => !context?.some(isAttributeOf) || m.symbol.kind === 'attribute').map(m => m.symbol);
     const isWithin = blocks.length > (format === 'state' ? 1 : 0);
     const offered = !role || isRead || ['member', 'own', 'attribute'].includes(role) || role === 'slot' && isWithin ? own
-        // Only the ends have something in common, or lead back to where they begin.
+        // Only an end leads back to where it begins.
         : role === 'constrained' ? before[place!.introducer].text === 'unique' ? own : own.filter(s => s.kind === 'end') : [];
     return sorted([...possible, ...names, ...ranked(Rank.Member, offered), ...['member', 'constrained', 'attribute'].includes(role ?? '') ? [] : namespaces,
         ...role === 'filter' ? ranked(Rank.Local, filters(tokens, before.length - 1)) : [], ...role === 'parameter' ? ranked(Rank.Qualified, words(BUILTIN_DATATYPE_NAMES, 'Built-in datatype', 'datatype')) : []]);
@@ -444,6 +446,6 @@ const everyWord = {
 
 /** On a new line, what begins another statement is likelier than what goes on with the last one. */
 function wordsAt({ words: fitting, begins }: Place): StandaloneSymbol[] {
-    const goesOn = ['in', 'subsets', 'not', 'and', 'or', 'implies', 'iff', 'else', 'instanceOf', 'specializes', 'of'];
+    const goesOn = ['in', 'subsets', 'disjoint', 'not', 'and', 'or', 'implies', 'iff', 'else', 'instanceOf', 'specializes', 'of'];
     return words(fitting, 'Tonto keyword').map(s => ({ ...s, rank: begins && goesOn.includes(s.label) ? Rank.Continuing : Rank.Word }));
 }

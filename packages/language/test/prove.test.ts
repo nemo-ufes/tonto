@@ -133,12 +133,12 @@ category Body of functional-complexes { id: string [0..1]  name: Name [0..1] }
 category Identified specializes Body { id: string }
 kind Star specializes Identified { name: CatalogName }
 kind Rock specializes Body`, 'rules.axioms': `axioms rules of sky
-context Body { unique id }
+context Body { invariant: unique id }
 conjecture key: all x: Identified, y: Identified | x.id = y.id implies x = y
 conjecture everyStar: all s: Star | some s.id and some s.name.catalog
 conjecture everyBody: all b: Body | some b.id
 independence nameless: some r: Rock | no r.name` })).toEqual({
-            key: ['the constraint "unique id"'], everyBody: 'refuted', nameless: 'independent',
+            key: ['the invariant "unique id"'], everyBody: 'refuted', nameless: 'independent',
             everyStar: expect.arrayContaining(['the multiplicity [1] of Identified.id', 'the type CatalogName of Star.name'])
         });
     });

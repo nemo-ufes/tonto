@@ -95,7 +95,7 @@ relation Head [*] -- advises -- [*] (advisees) Provider`;
     });
 });
 
-describe('unique, disjoint and acyclic (relational-extension §2.10.1)', () => {
+describe('unique, acyclic and disjoint (relational-extension §2.10.1)', () => {
     const cases = `ontology clinic
 kind Person
 role Provider specializes Person { licenseNumber: number [0..1] badges: number [*] }
@@ -111,96 +111,149 @@ relation Case [*] -- treats -- [1] (patient) Person
 relation Case [*] -- observedBy -- [*] (observers) Person
 subkind Emergency specializes Case
 `;
+    /** What `Case | unique patient` abbreviates here: the invariant without a name that says this of the type. */
+    const inContext = (constraint: string) => constraint.replace(/^(\w+) \| ([^]*)$/, 'context $1 { invariant: $2 }');
     const check = async (constraint: string, facts: string) => {
-        const { diagnostics } = await evaluateState({ ontology: cases, axioms: `context ${constraint}`, state: `state S of clinic {
+        const { diagnostics } = await evaluateState({ ontology: cases, axioms: inContext(constraint), state: `state S of clinic {
             individual Ana instanceOf Provider individual Bo instanceOf Provider individual Cy instanceOf Provider
             individual H instanceOf Hospital individual K instanceOf Hospital ${facts} }` });
         for (const d of diagnostics) expect(d.code).toBe('invariant-violated');
         return diagnostics.map(d => d.message);
     };
     const rejected = async (constraint: string, model = cases) =>
-        (await evaluateState({ ontology: model, axioms: `context ${constraint}`, state: 'state Empty of clinic {}' })).diagnostics[0]?.code;
+        (await evaluateState({ ontology: model, axioms: inContext(constraint), state: 'state Empty of clinic {}' })).diagnostics[0]?.code;
 
-    test('unique compares whole combinations', async () => {
+    test('unique compares combinations', async () => {
         const appoint = (id: string, who: string, where: string, more = '') =>
             `individual ${id} instanceOf Appointment { provider = ${who} hospital = ${where} ${more} } `;
-        const rule = 'Appointment { unique provider, hospital }';
+        const rule = 'Appointment | unique provider, hospital';
         expect(await check(rule, appoint('a', 'Ana', 'H') + appoint('b', 'Ana', 'K') + appoint('c', 'Bo', 'H'))).toEqual([]);
         // Three that clash are one failure.
         expect(await check(rule, appoint('a', 'Ana', 'H') + appoint('b', 'Ana', 'H') + appoint('c', 'Ana', 'H')))
-            .toEqual(['unique provider, hospital fails. a, b and c have the same provider Ana and hospital H.']);
-        const badge = 'Appointment { unique hospital, badgeNumber }';
+            .toEqual(['Invariant "unique provider, hospital" fails. a, b and c have the same provider Ana and hospital H.']);
+        const badge = 'Appointment | unique hospital, badgeNumber';
         expect(await check(badge, appoint('a', 'Ana', 'H', 'badgeNumber = 1') + appoint('b', 'Bo', 'H') + appoint('c', 'Cy', 'H'))).toEqual([]);
         expect(await check(badge, appoint('a', 'Ana', 'H', 'badgeNumber = 1.0') + appoint('b', 'Bo', 'H', 'badgeNumber = 1'))).toHaveLength(1);
     });
 
-    test('unique compares the values of a member as a set', async () => {
-        const treat = (id: string, staff: string) => `individual ${id} instanceOf Case { patient = Cy staff = {${staff}} } `;
-        const rule = 'Case { unique patient, staff }';
-        expect(await check(rule, treat('a', 'Ana, Bo') + treat('b', 'Ana'))).toEqual([]);
+    test('unique is broken by one shared value of every member', async () => {
+        const treat = (id: string, staff: string, patient = 'Cy') => `individual ${id} instanceOf Case { patient = ${patient} staff = {${staff}} } `;
+        const rule = 'Case | unique patient, staff', fails = 'Invariant "unique patient, staff" fails. ';
+        expect(await check(rule, treat('a', 'Ana, Bo') + treat('b', 'Ana'))).toEqual([fails + 'a and b share patient Cy and staff Ana.']);
         expect(await check(rule, treat('a', 'Ana, Bo') + treat('b', 'Bo, Ana'))).toHaveLength(1);
+        expect(await check(rule, treat('a', 'Ana') + treat('b', 'Bo'))).toEqual([]);
+        expect(await check(rule, treat('a', 'Ana') + treat('b', 'Ana', 'Bo'))).toEqual([]);
+        // What has no value shares none.
         expect(await check(rule, treat('a', '') + treat('b', ''))).toEqual([]);
+        // Sharing is not transitive: b clashes with both, and a not with c.
+        expect(await check('Case | unique staff', treat('a', 'Ana') + treat('b', 'Ana, Bo') + treat('c', 'Bo'))).toHaveLength(2);
     });
 
-    test('disjoint compares the ends of one instance', async () => {
-        const rule = 'Case { disjoint staff, patient, observers }';
-        expect(await check(rule, `individual a instanceOf Case { staff = Ana patient = Bo observers = {} }
-            individual b instanceOf Case { staff = Bo patient = Ana observers = Cy }`)).toEqual([]);
-        expect(await check(rule, 'individual a instanceOf Case { staff = Ana patient = Bo observers = {Bo, Ana} }'))
-            .toEqual(['disjoint staff, patient, observers fails. In a, Ana is in staff and observers.',
-                'disjoint staff, patient, observers fails. In a, Bo is in patient and observers.']);
-        // An inherited end, constrained for a subtype only.
-        const narrow = 'Emergency { disjoint staff, patient }', facts = '{ staff = Ana patient = Ana }';
+    test('unique, for an end or an attribute with several values', async () => {
+        const provider = (id: string, badges: string) => `${id}.badges = {${badges}} `;
+        expect(await check('Provider | unique badges', provider('Ana', '1, 2') + provider('Bo', '3'))).toEqual([]);
+        expect(await check('Provider | unique badges', provider('Ana', '1, 2') + provider('Bo', '2, 3')))
+            .toEqual(['Invariant "unique badges" fails. Ana and Bo share badges 2.']);
+    });
+
+    test('disjoint stands between two sets', async () => {
+        const rule = 'Case | staff disjoint patient', fails = 'Invariant "staff disjoint patient" fails';
+        expect(await check(rule, `individual a instanceOf Case { staff = Ana patient = Bo }
+            individual b instanceOf Case { staff = Bo patient = Ana }`)).toEqual([]);
+        const [only, ...others] = await check(rule, 'individual a instanceOf Case { staff = {Ana, Bo} patient = Bo }');
+        expect(others).toEqual([]);
+        expect(only).toContain(fails);
+        expect(only).toContain('staff and patient share Bo');
+        // An inherited end, for a subtype only.
+        const narrow = 'Emergency | staff disjoint patient', facts = '{ staff = Ana patient = Ana }';
         expect(await check(narrow, `individual a instanceOf Case ${facts}`)).toEqual([]);
         expect(await check(narrow, `individual a instanceOf Emergency ${facts}`)).toHaveLength(1);
+        // Any path, on either side.
+        const across = 'Case | staff.supervisor disjoint (patient & Provider.instances) + observers';
+        expect(await check(across, 'individual a instanceOf Case { staff = Ana patient = Bo observers = Cy } Ana.supervisor = Cy')).toHaveLength(1);
+        expect(await check(across, 'individual a instanceOf Case { staff = Ana patient = Bo observers = Cy } Ana.supervisor = Ana')).toEqual([]);
+    });
+
+    test('what disjoint gives in a query', async () => {
+        const facts = 'state S of clinic { individual Ana instanceOf Provider { badges = {1, 2} } individual Bo instanceOf Provider { badges = 3 } }';
+        const { answers, diagnostics } = await evaluateState({ ontology: cases, state: facts, queries: ['Ana.badges disjoint Bo.badges', 'Ana.badges disjoint {2}', 'not (Ana.badges disjoint {2})',
+            'Ana.supervisor disjoint Ana.supervisor', '{Ana} disjoint Provider.instances', 'all p: Provider | p.badges disjoint {4} and p.badges disjoint {5}', '{1} disjoint {2} iff no ({1} & {2})'] });
+        expect(diagnostics).toEqual([]);
+        // Nothing has something in common with the empty set.
+        expect(answers.map(a => a.result)).toEqual(['true', 'false', 'true', 'true', 'false', 'true', 'true']);
+        const codeOf = async (query: string) => (await evaluateState({ ontology: cases, state: facts, queries: [query] })).diagnostics[0]?.code;
+        expect(await codeOf('Ana.badges disjoint Bo.badges disjoint {1}')).toBe('syntax-error');
+        expect(await codeOf('Ana.badges not disjoint Bo.badges')).toBe('syntax-error');
+        expect(await codeOf('Ana.badges disjoint {Bo}')).toBe('expression-type-mismatch');
     });
 
     test.each(['supervisor', 'supervised'])('acyclic %s', async end => {
-        const rule = `Provider { acyclic ${end} }`;
+        const rule = `Provider | acyclic ${end}`, fails = `Invariant "acyclic ${end}" fails. `;
         expect(await check(rule, 'Ana.supervisor = Bo Bo.supervisor = Cy')).toEqual([]);
         expect(await check(rule, 'Ana.supervisor = Ana Bo.supervisor = Cy Cy.supervisor = Bo')).toEqual([
-            `acyclic ${end} fails. Ana → Ana is a cycle.`, `acyclic ${end} fails. Bo → Cy → Bo is a cycle.`]);
+            `${fails}Ana → Ana is a cycle.`, `${fails}Bo → Cy → Bo is a cycle.`]);
         // An instance that only leads to a cycle is not on it.
-        expect(await check(rule, 'Ana.supervisor = Bo Bo.supervisor = Cy Cy.supervisor = Bo')).toEqual([
-            `acyclic ${end} fails. Bo → Cy → Bo is a cycle.`]);
+        expect(await check(rule, 'Ana.supervisor = Bo Bo.supervisor = Cy Cy.supervisor = Bo')).toEqual([`${fails}Bo → Cy → Bo is a cycle.`]);
     });
 
     test('each agrees with the invariant it abbreviates', async () => {
         const facts = `individual a instanceOf Case { staff = {Ana, Bo} patient = Bo observers = Cy }
             individual b instanceOf Case { staff = {Bo, Ana} patient = Bo observers = {} }
             individual c instanceOf Case { staff = {} patient = Cy observers = Cy } Ana.supervisor = Bo Bo.supervisor = Ana Cy.supervisor = Ana`;
-        for (const [short, long, expected] of [
-            ['Case { unique patient, staff }', 'some patient and some staff implies one x: Case | x.patient = patient and x.staff = staff', 2],
-            ['Case { disjoint patient, observers }', 'no (patient & observers)', 1], ['Case { disjoint staff, observers }', 'no (staff & observers)', 0],
-            ['Provider { acyclic supervisor }', 'not (self in supervisor+)', 2]] as const) {
-            const owner = short.split(' ')[0];
-            // The invariant fails for each instance and the constraint once for a group.
-            expect(await check(`${owner} { invariant long: ${long} }`, facts), long).toHaveLength(expected);
-            expect(await check(short, facts), short).toHaveLength(Math.min(expected, 1));
+        for (const [short, long, expected, times] of [
+            // The long form fails for each instance and the short one once for a group.
+            ['Case | unique patient, staff', 'no x: Case | x != self and some (x.patient & patient) and some (x.staff & staff)', 1, 2],
+            ['Case | patient disjoint observers', 'no (patient & observers)', 1, 1], ['Case | staff disjoint observers', 'no (staff & observers)', 0, 0],
+            ['Provider | acyclic supervisor', 'not (self in supervisor+)', 1, 2]] as const) {
+            expect(await check(`${short.split(' ')[0]} | ${long}`, facts), long).toHaveLength(times);
+            expect(await check(short, facts), short).toHaveLength(expected);
         }
     });
 
+    test('each can be claimed, with a name or without one', async () => {
+        const claims = async (claim: string, facts: string) => (await evaluateState({ ontology: cases, axioms: `context Case { ${claim} }`,
+            state: `state S of clinic { individual Ana instanceOf Provider individual Bo instanceOf Provider ${facts} }` }));
+        const said = ({ diagnostics, warnings = [] }: Awaited<ReturnType<typeof claims>>) => [...diagnostics, ...warnings].map(d => [d.code, d.message]);
+        const same = 'individual a instanceOf Case { patient = Ana staff = Bo } individual b instanceOf Case { patient = Ana staff = Bo }';
+        const other = 'individual a instanceOf Case { patient = Ana staff = Bo } individual b instanceOf Case { patient = Bo staff = Ana }';
+        expect(said(await claims('invariant onceEach: unique patient', same))).toEqual([['invariant-violated', 'onceEach fails. a and b have the same patient Ana.']]);
+        expect(said(await claims('conjecture onceEach: unique patient', same))).toEqual([['conjecture-refuted', expect.stringContaining('a and b have the same patient Ana.')]]);
+        expect(said(await claims('conjecture: unique patient', same))).toEqual([['conjecture-refuted', expect.stringContaining('"unique patient"')]]);
+        for (const claim of ['invariant onceEach: unique patient', 'conjecture onceEach: unique patient', 'independence onceEach: unique patient']) expect(said(await claims(claim, other)), claim).toEqual([]);
+        // One state does not decide what the axioms leave open.
+        expect(said(await claims('independence onceEach: unique patient', same))).toEqual([]);
+    });
+
     test('ill-formed constraints are rejected over an empty state', async () => {
-        for (const [constraint, code] of [['Case { unique patient, patient }', 'constraint-member-repeated'], ['Case { disjoint staff, staff }', 'constraint-member-repeated'],
-            ['Case { disjoint staff, lead }', 'disjoint-ends-related'], ['Case { disjoint lead, patient, staff }', 'disjoint-ends-related'],
-            ['Case { disjoint staff }', 'syntax-error'], ['Provider { disjoint supervisor, badges }', 'expression-type-mismatch'],
-            ['Case { unique missing }', 'navigation-end-unresolved'], ['Case { acyclic staff }', 'closure-not-repeatable'],
-            ['Provider { acyclic badges }', 'closure-not-repeatable']]) {
+        for (const [constraint, code] of [['Case | unique patient, patient', 'constraint-member-repeated'], ['Case | unique missing', 'navigation-end-unresolved'],
+            ['Case | acyclic staff', 'closure-not-repeatable'], ['Provider | acyclic badges', 'closure-not-repeatable'], ['Provider | supervisor disjoint badges', 'expression-type-mismatch'],
+            // Each is the whole formula, of a kind that claims something about every instance.
+            ['Case | unique patient and some staff', 'syntax-error'], ['Case | not unique patient', 'syntax-error'], ['Case | some staff implies unique patient', 'syntax-error'],
+            ['Case | unique patient.supervisor', 'syntax-error'], ['Case | disjoint staff, patient', 'syntax-error'],
+            ['context Case { unique patient }', 'syntax-error'], ['context Provider { acyclic supervisor }', 'syntax-error'], ['context Case { disjoint staff, patient }', 'syntax-error'],
+            ['context Case { definition: patient = unique staff }', 'syntax-error'],
+            ['invariant: unique patient', 'syntax-error'], ['disjoint staff, patient', 'syntax-error']]) {
             expect(await rejected(constraint), constraint).toBe(code);
         }
         const required = cases.replace('[0..1] (supervisor)', '[1] (supervisor)') + 'role Trainee specializes Provider';
         for (const end of ['supervisor', 'supervised']) {
-            expect(await rejected(`Provider { acyclic ${end} }`, required)).toBe('acyclic-end-required');
+            expect(await rejected(`Provider | acyclic ${end}`, required)).toBe('acyclic-end-required');
             // Only the cycles through a trainee are excluded.
-            expect(await rejected(`Trainee { acyclic ${end} }`, required)).toBeUndefined();
+            expect(await rejected(`Trainee | acyclic ${end}`, required)).toBeUndefined();
         }
-        const { diagnostics } = await evaluateState({ ontology: cases, axioms: 'disjoint staff, patient', state: 'state Empty of clinic {}' });
-        expect(diagnostics[0].code).toBe('syntax-error');
+    });
+
+    test('ends that one another subsets are never disjoint', async () => {
+        for (const constraint of ['staff disjoint lead', 'lead disjoint staff', 'staff disjoint staff', 'staff disjoint self.staff']) {
+            const { diagnostics, warnings } = await evaluateState({ ontology: cases, axioms: `context Case { invariant: ${constraint} }`, state: 'state Empty of clinic {}' });
+            expect(diagnostics).toEqual([]);
+            expect(warnings?.map(w => w.code), constraint).toEqual(['disjoint-ends-related']);
+        }
     });
 
     test('beside a member of the same name', async () => {
-        const model = cases.replace('kind Case\n', 'kind Case { acyclic: boolean [0..1] unique: number [0..1] }\n') +
-            '\ncontext Provider { unique licenseNumber acyclic supervisor }\ncontext Case { definition: unique = 3 unique acyclic }';
+        const model = cases.replace('kind Case\n', 'kind Case { acyclic: boolean [0..1] }\nrelation Case [*] -- follows -- [0..1] (unique) Case\n') +
+            '\ncontext Provider { invariant: unique licenseNumber invariant: acyclic supervisor }\ncontext Case { definition: acyclic = true invariant: unique acyclic invariant: some acyclic invariant: unique unique }';
         const people = (a: number, b: number) => `state S of clinic { individual Ana instanceOf Provider { licenseNumber = ${a} } individual Bo instanceOf Provider { licenseNumber = ${b} } }`;
         expect((await evaluateState({ ontology: model, state: people(1, 2) })).diagnostics).toEqual([]);
         expect((await evaluateState({ ontology: model, state: people(1, 1) })).diagnostics).toMatchObject([{ source: 'axioms', code: 'invariant-violated' }]);
@@ -216,7 +269,7 @@ subkind Emergency specializes Case
         const tuesday = await evaluateState({ ontology: model, axioms, state: read('Tuesday.state') });
         expect(tuesday.diagnostics).toHaveLength(5);
         expect(readme).toContain(tuesday.diagnostics.map(d => d.message).join('\n'));
-        expect((await evaluateState({ ontology: model, state: read('Tuesday.state') })).diagnostics).toEqual([]);
+        expect((await evaluateState({ ontology: model, state: read('Tuesday.state') })).diagnostics.map(d => d.code)).toEqual(['unique-violated']);
         // The structure is ordinary Tonto, and the checks ask what the README says.
         const diagnostics = await new TontoSession({ antiPatterns: true }).validateText(model);
         expect(new Set(diagnostics.map(d => d.code))).toEqual(new Set(['BinOver', 'RepRel', 'AssocCyc', 'RelOver']));

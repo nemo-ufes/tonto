@@ -6,11 +6,11 @@ import { isParthood, wholeEndOf } from '../utils/relations.js';
 import { expandNatures, isUltimateSortal, NATURE_KEYWORDS } from '../validation/stereotype-model.js';
 import type { EndpointPlan } from './endpoints.js';
 import type { Kind, Values } from './expressions.js';
-import { all, and, compare, FALSE, iff, not, number, or, read, some, TRUE, walk, type Formula, type Term, type Variable } from './logic.js';
+import { and, compare, FALSE, iff, not, number, or, read, some, TRUE, walk, type Formula, type Term, type Variable } from './logic.js';
 import type { Population } from './population.js';
-import { link, reach, Resolver, type Checked, type Place } from './resolve.js';
+import { link, Resolver, type Checked, type Place } from './resolve.js';
 import type { Founding, MaterialPath, Schema, Slot } from './schema.js';
-import { constraintText, StateError, type Definition, type Expression, type Location } from './syntax.js';
+import { StateError, type Definition, type Expression, type Location } from './syntax.js';
 
 /** What determines the instances of a type, the pairs of a relation or the values of an attribute, and nothing else does. */
 export interface Rule {
@@ -124,7 +124,7 @@ export class TheoryBuilder {
         this.incompatibilities();
         this.sets();
         this.associations();
-        this.constraints();
+        this.uniqueness();
         this.conditions(this.checks, schema.invariants, 'invariant-violated');
         const conjectures: Axiom[] = [], independences: Axiom[] = [];
         this.conditions(conjectures, schema.conjectures, 'conjecture-refuted');
@@ -341,26 +341,24 @@ export class TheoryBuilder {
         between('constitution-cycle', 'nothing constitutes itself', r => r.stereotype === 'constitution' ? 'source' : undefined);
     }
 
-    private constraints(): void {
-        for (const { source, slots } of this.schema.constraints) {
-            const { at, owner, form } = source, x = this.variable(owner), y = this.variable(owner), name = constraintText(source);
-            const add = (variables: Variable[], domain: Formula, condition: Formula) => this.axiom(this.checks, 'invariant-violated', name, at, variables, domain, condition);
-            if (form === 'acyclic') add([x], this.is(x, owner), not(reach(slots[0], read(x), read(x))));
-            if (form === 'unique') add([x, y], and(this.is(x, owner), this.is(y, owner), compare('!=', read(x), read(y))), not(and(...slots.map(slot => {
-                const value = this.resolver.fresh(slot.name!, slot.kind), [a, b] = [x, y].map(z => link(slot, read(z), read(value)));
-                return slot.bounds.upper === 1 ? some(value, and(a, b)) : and(some(value, a), all(value, a, b), all(value, b, a));
-            }))));
-            if (form === 'disjoint') for (const [i, a] of slots.entries()) for (const b of slots.slice(i + 1)) {
-                const value = this.resolver.fresh(a.name!, a.kind);
-                add([x, value], and(this.is(x, owner), link(a, read(x), read(value))), not(link(b, read(x), read(value))));
-            }
-        }
+    private uniqueness(): void {
+        for (const slot of this.schema.uniques) this.unique(this.checks, 'unique-violated', `${nameOf(this.schema, slot)} is unique`, this.schema.vocabulary.location(slot.declarations[0]), slot.owner, [slot]);
+    }
+
+    /** Two variables at the front, for the same reason that a pair of instances is what violates it. */
+    private unique(to: Axiom[], code: string, name: string, at: Location, owner: string, slots: readonly Slot[]): void {
+        const [x, y] = [this.variable(owner), this.variable(owner)];
+        this.axiom(to, code, name, at, [x, y], and(this.is(x, owner), this.is(y, owner), compare('!=', read(x), read(y))), not(and(...slots.map(slot => {
+            const value = this.resolver.fresh(slot.name!, slot.kind);
+            return some(value, and(link(slot, read(x), read(value)), link(slot, read(y), read(value))));
+        }))));
     }
 
     private conditions(to: Axiom[], definitions: readonly Definition[], code: string): void {
         for (const def of definitions) {
-            const { owner, name, at, body, helpers } = def;
-            if (owner) {
+            const { owner, name, at, body, helpers } = def, slots = this.schema.properties.get(def);
+            if (slots && body.op === 'unique') this.unique(to, code, name, at, owner!, slots);
+            else if (owner) {
                 const x = this.variable(owner);
                 this.axiom(to, code, name, at, [x], this.is(x, owner), this.read(body, owner, x, def));
             } else this.axiom(to, code, name, at, [], TRUE, this.resolver.formula(body, this.evaluated.place({ helpers })));

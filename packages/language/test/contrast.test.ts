@@ -60,7 +60,7 @@ describe('the smallest change', () => {
     });
 
     test('can be in a text, a truth value, an enumeration, a list or a link', async () => {
-        expect(await least('context Person { unique name }', { allowed: `${person('ann')}\n${person('bob')}` })).toBe('with ann.name = "bob" instead of "ann"');
+        expect(await least('context Person { invariant: unique name }', { allowed: `${person('ann')}\n${person('bob')}` })).toBe('with ann.name = "bob" instead of "ann"');
         expect(await least('context Purchase { invariant: isPaid = true }', { allowed: purchase('total = 1') })).toBe('with sale.isPaid = false instead of true');
         expect(await least('context Purchase { invariant: status = open }', { allowed: purchase('total = 1') })).toBe('with sale.status = Status.closed instead of Status.open');
         expect(await least('context Person { invariant: "Annie" in nicknames }', { allowed: person('ann', 'nicknames = {"Annie", "An"}') })).toBe('with ann.nicknames = {"An"} instead of {"Annie", "An"}');

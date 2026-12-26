@@ -3236,7 +3236,7 @@ describe('repairs for begin and end points', () => {
     test('and beside the modifiers already there', async () => {
         const document = await parse(preamble + 'kind Person {\n@begin birth: derived Date [0..1]\n}');
         expect(applyFirst(document, await fixesFor(document, 'time-point-not-const')))
-            .toContain('birth: derived const Date');
+            .toContain('birth: const derived Date');
     });
 
     test('replaces an incompatible "addOnly" modifier', async () => {

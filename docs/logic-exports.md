@@ -505,8 +505,7 @@ hint, `invariant-redundant`, as you type, without Vampire. **Follows from other 
 invariant lists what it follows from. In **Problems** it is no warning but a hint, which the
 editor underlines with a few dots. Its quick fixes are **Turn into a conjecture, which is tested and constrains
 nothing** and **Remove the invariant**, for this one or for all that can go together. Neither is offered where it would cause
-an error, as in a state with `expect violation of` an invariant that would be gone. A
-constraint such as `unique email` has no form as a conjecture and can only be removed.
+an error, as in a state with `expect violation of` an invariant that would be gone.
 
 **What is not listed.** An invariant about something impossible follows from the
 [conflict](#51-which-axioms-are-in-conflict), which is what has to be corrected. An invariant such as
@@ -677,8 +676,8 @@ left as it is. `--json` has both states in full.
 
 **What a state that satisfies an invariant has to show.** An empty state satisfies most of them.
 The state therefore has something that the invariant is about. For
-`all l: Loan | some l.returnedOn implies …`, that is a loan that was returned. For `unique email`, it
-is two people with an email address. If there is no such state, a simpler one is given that still meets the
+`all l: Loan | some l.returnedOn implies …`, that is a loan that was returned. For
+`unique email`, it is two people with an email address. If there is no such state, a simpler one is given that still meets the
 condition of the invariant. If nothing can meet that, the invariant says nothing, and the
 answer says so, with the axioms and declarations that prevent it.
 

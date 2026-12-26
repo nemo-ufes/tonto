@@ -39,6 +39,8 @@ export async function settledClaim(shared: LangiumSharedServices, { root, theory
     const { source } = document, page = pageOf(source, document.text, 'axioms'), offset = page.offset({ ...at, source });
     const node = [...page.nodes].find((n): n is ast.Independence => ast.isIndependence(n) && n.$cstNode!.offset === offset), claim = theory.independences.find(a => a.at.source === at.source && page.offset({ ...a.at, source }) === offset);
     if (!node || !claim) return undefined;
+    // Whether two instances share a value depends on which there are, so only the facts of the axioms themselves could always break it.
+    if (!isTrue && ast.isMemberProperty(node.formula)) return undefined;
     let text: string, edits: Edit[];
     if (isTrue || !ast.isContext(node.$container)) {
         const changes = conjectured(node, isTrue);

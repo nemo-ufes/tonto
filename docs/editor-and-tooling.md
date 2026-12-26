@@ -43,15 +43,18 @@ Open a folder containing `fleet.tonto`.
 
 ```tonto
 ontology fleet
-kind Bicycle { serial: string }
+kind Bicycle { maker: string serial: string }
 ```
 
-In `inventory.axioms`, require different bicycles to have different serial numbers.
+Two makers can use the same serial number. In `inventory.axioms`, require that no two bicycles of one maker do.
 
 ```tonto
 axioms inventory of fleet
-context Bicycle { unique serial }
+context Bicycle { invariant: unique maker, serial }
 ```
+
+If `serial` alone were enough to tell bicycles apart, the ontology could say so with
+[`serial: unique string`](language-design.md#unique-attributes).
 
 The two files are [separate formats](relational-extension.md#251-three-formats).
 The editor can check the second on its own. Try changing `serial` to
@@ -90,16 +93,16 @@ Now open `Monday.state`.
 
 ```tonto
 state Monday of fleet {
-    individual Blue: Bicycle { serial = "A37" }
-    individual Red: Bicycle { serial = "A37" }
+    individual Blue: Bicycle { maker = "Rota" serial = "A37" }
+    individual Red: Bicycle { maker = "Rota" serial = "A37" }
 }
 ```
 
 1. Run **Tonto: Evaluate State**. With no axioms listed, the state
-   satisfies the structural model. Both bicycles have a serial number.
+   satisfies the structural model. Both bicycles have a maker and a serial number.
 2. Run **Tonto: Select Axiom Files...** and choose `inventory.axioms`.
-   Evaluate again. In **Problems**, the violation at `unique serial`
-   names Blue, Red and the shared value.
+   Evaluate again. In **Problems**, the violation at `unique maker, serial`
+   names Blue, Red and the values that they share.
 3. Give Red a different serial number and evaluate again. There is no
    need to save first.
 
@@ -118,7 +121,7 @@ are checked together, including duplicate definitions. An
 [individual declared in one](relational-extension.md#252-documents-of-axioms)
 is offered by completion in the others and in the states. Each file keeps
 its own `let` bindings.
-In `fleet.tonto`, hover on `serial` now also shows `unique serial`, with a
+In `fleet.tonto`, hover on `serial` now also shows `unique maker, serial`, with a
 link to its line. A type has the axiom that defines it and links to its
 invariants, conjectures and independence claims, with those that it inherits listed by supertype. An association
 has what is said of either end. Unsaved changes count. The axioms are those
@@ -187,7 +190,7 @@ are read as well, also where another folder holds them.
 
 A state can also [say what it expects](instances-extension.md#51-what-a-state-expects),
 as in `expect: #Bicycle.instances = 2` or `expect violation of numbered`. An axiom without a
-name is quoted, as in `expect violation of "unique serial"`, and a multiplicity goes with its
+name is quoted, as in `expect violation of "unique maker, serial"`, and a multiplicity goes with its
 end, as in `expect violation of Bicycle.style [1]`. Completion offers all of these, the
 quotations also between quotation marks that are already there. A quotation leads to
 its axiom, and renaming a member or a class changes each entry that mentions it. The

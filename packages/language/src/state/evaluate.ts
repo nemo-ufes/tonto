@@ -33,7 +33,7 @@ import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Asked, type Evaluated, type Theory } from './theory.js';
 import { pageOf, parseInput, parseQuery } from './parse.js';
-import { attempt, constraintText, emptyInput, fail, navigation, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
+import { attempt, emptyInput, fail, navigation, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;
@@ -957,15 +957,10 @@ class Evaluator implements Evaluated {
             if (!this.staticOnly) this.independences.push({ source, line, column, holds: !exception });
         });
         if (this.staticOnly) return issues;
-        for (const { source, slots } of this.schema.constraints) {
-            const { at: { source: file, line, column }, form } = source;
-            const instances = this.instances(source.owner);
-            const failures = form === 'unique' ? this.repeated(instances, slots)
-                : form === 'disjoint' ? this.shared(instances, slots) : this.cycles(instances, slots[0]);
-            for (const failure of failures) {
-                issues.push({ source: file, line, column, code: 'invariant-violated',
-                    message: `${constraintText(source)} fails. ${failure}` });
-            }
+        for (const slot of this.schema.uniques) {
+            const { source, line, column } = this.schema.vocabulary.location(slot.declarations[0]);
+            for (const failure of this.repeated(this.instances(slot.owner), [slot])) issues.push({ source, line, column, code: 'unique-violated',
+                message: `${slot.owner}.${slot.name} is unique. ${failure}` });
         }
         return issues;
     }
@@ -977,7 +972,14 @@ class Evaluator implements Evaluated {
     }
 
     /** The instances for which a proposition is false, or one exception without an instance if it is about none. */
-    private *exceptions({ owner, body, helpers }: Definition, report = this.axiom): Generator<{ entity?: string; found: string }> {
+    private *exceptions(def: Definition, report = this.axiom): Generator<{ entity?: string; found: string }> {
+        const { owner, body, helpers } = def, slots = this.schema.properties.get(def);
+        // What the instances have together is wrong with none of them alone.
+        if (slots) {
+            const instances = this.staticOnly ? [] : this.instances(owner!);
+            for (const failure of body.op === 'unique' ? this.repeated(instances, slots) : this.cycles(instances, slots[0])) yield { found: `. ${failure}` };
+            return;
+        }
         const domain = owner ? this.instances(owner) : [];
         for (const entity of domain.length ? domain : [undefined]) {
             const context = { self: owner ? this.self(owner, entity) : undefined, helpers }, holds = this.holds(body, context, report);
@@ -1081,29 +1083,21 @@ class Evaluator implements Evaluated {
         return profiles.length && profiles.every(p => p !== undefined) ? JSON.stringify(profiles) : undefined;
     }
 
-    // Each group of instances with the same values is one failure. An
+    // The instances that share a value of each member are one failure. An
     // instance without a value for some member has no combination to share.
+    // Two that share several values are reported once, with all of them.
     private *repeated(instances: string[], slots: Slot[]): Generator<string> {
         const groups = new Map<string, string[]>();
         for (const x of instances) {
-            const combination = slots.map(slot => [...slot.read(x)].sort());
-            if (combination.some(items => !items.length)) continue;
-            const key = JSON.stringify(combination);
-            groups.set(key, [...groups.get(key) ?? [], x]);
+            const combinations = slots.reduce<string[][]>((found, slot) => found.flatMap(c => [...slot.read(x)].map(v => [...c, v])), [[]]);
+            for (const key of combinations.map(c => JSON.stringify(c))) groups.set(key, [...groups.get(key) ?? [], x]);
         }
-        for (const group of groups.values()) {
-            if (group.length < 2) continue;
-            const values = slots.map(slot => `${slot.name} ${[...slot.read(group[0])].join(', ')}`);
-            yield `${enumerate(group)} have the same ${enumerate(values)}.`;
-        }
-    }
-
-    private *shared(instances: string[], slots: Slot[]): Generator<string> {
-        for (const x of instances) {
-            for (const y of new Set(slots.flatMap(slot => [...slot.read(x)]))) {
-                const ends = slots.filter(slot => slot.read(x).has(y)).map(slot => slot.name!);
-                if (ends.length > 1) yield `In ${x}, ${y} is in ${enumerate(ends)}.`;
-            }
+        const shared = [...new Map([...groups.values()].flatMap(group => group.length > 1 ? [[group.join('\n'), group]] : [])).values()];
+        for (const group of shared) {
+            if (shared.some(other => other.length > group.length && group.every(x => other.includes(x)))) continue;
+            const isSame = slots.every(slot => slot.bounds.upper === 1);
+            const values = slots.map(slot => `${slot.name} ${enumerate([...slot.read(group[0])].filter(v => group.every(x => slot.read(x).has(v))))}`);
+            yield `${enumerate(group)} ${isSame ? 'have the same' : 'share'} ${enumerate(values)}.`;
         }
     }
 

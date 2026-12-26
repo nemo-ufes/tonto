@@ -117,7 +117,7 @@ are local to each topic and imply no chronology.
 | REL-19 | [Exactly one](relational-language.md#rel-19-exactly-one) | Accepted |
 | REL-20 | [Binding over a path](relational-language.md#rel-20-binding-over-a-path) | Accepted |
 | REL-21 | [Biconditional formulas](relational-language.md#rel-21-biconditional-formulas) | Accepted |
-| REL-22 | [Unique, disjoint and acyclic](relational-language.md#rel-22-unique-disjoint-and-acyclic) | Accepted |
+| REL-22 | [Unique and acyclic](relational-language.md#rel-22-unique-and-acyclic) | Accepted |
 | REL-23 | [Defining a relation through an end](relational-language.md#rel-23-defining-a-relation-through-an-end) | Accepted |
 | REL-24 | [Spacing separates closure from union](relational-language.md#rel-24-spacing-separates-closure-from-union) | Accepted |
 | REL-25 | [A type definition has no parameter](relational-language.md#rel-25-a-type-definition-has-no-parameter) | Accepted |
@@ -153,6 +153,9 @@ are local to each topic and imply no chronology.
 | REL-55 | [A colon binds and `in` tests](relational-language.md#rel-55-a-colon-binds-and-in-tests) | Accepted |
 | REL-56 | [A check evaluates every state](relational-language.md#rel-56-a-check-evaluates-every-state) | Accepted |
 | REL-57 | [An attribute declared again is the inherited one](relational-language.md#rel-57-an-attribute-declared-again-is-the-inherited-one) | Accepted |
+| REL-58 | [The ontology says which attribute is unique](relational-language.md#rel-58-the-ontology-says-which-attribute-is-unique) | Accepted |
+| REL-59 | [Disjoint compares two sets](relational-language.md#rel-59-disjoint-compares-two-sets) | Accepted |
+| REL-60 | [A constraint is the formula of an invariant](relational-language.md#rel-60-a-constraint-is-the-formula-of-an-invariant) | Accepted |
 
 ### Instances and identity
 

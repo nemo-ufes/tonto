@@ -936,24 +936,24 @@ A multiplicity has to say what it belongs to, since a state can violate several 
 The other rules of the language have no name and no text in the model, so give
 their code between quotation marks, as in `"disjointness-violated"`.
 
-An invariant can [do without a name](relational-extension.md#210-invariants), and a constraint
-such as `unique serial` never has one. Quote it as the axioms have it. Suppose
-that each `Bicycle` has a `serial: string`, and that its context has
-`unique serial` and `invariant: serial != ""`:
+An invariant can [do without a name](relational-extension.md#210-invariants). Quote its formula
+as the axioms have it. Suppose that each `Bicycle` has a `maker: string` and a
+`serial: string`, and that its context has `invariant: unique maker, serial` and
+`invariant: serial != ""`:
 
 ```tonto
 state S3 of fleet {
-    individual bike60: MountainBike { serial = "A1" }
-    individual bike61: MountainBike { serial = "A1" }
+    individual bike60: MountainBike { maker = "Rota" serial = "A1" }
+    individual bike61: MountainBike { maker = "Rota" serial = "A1" }
 
-    expect violation of "unique serial"
+    expect violation of "unique maker, serial"
 }
 ```
 
 - Two texts are the same if they have the same words and signs. Spacing,
   comments and the kind of quotation marks do not matter. A formula that contains `"` goes
   between `'`, as in `'serial != ""'`. One that contains both needs a name.
-- A name before the text is that of the class, as in `Bicycle."unique serial"`. It
+- A name before the text is that of the class, as in `Bicycle."serial != ''"`. It
   can be left out if only one class has an axiom with this text. An axiom outside
   of any class comes first, and one of an imported ontology last.
 - A text that no such axiom has is reported as `expected-violation-unresolved`, and so

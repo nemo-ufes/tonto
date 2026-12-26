@@ -125,7 +125,7 @@ category Tagged specializes Body { tags: string [1..2] }
 kind Star specializes Identified
 kind Planet specializes Identified, Tagged
 kind Rock specializes Body`;
-const laws = 'context Body {\n    unique id\n    definition: size = #tags\n}\ncontext Identified { invariant known: id != "none" }';
+const laws = 'context Body {\n    invariant: unique id\n    definition: size = #tags\n}\ncontext Identified { invariant known: id != "none" }';
 
 async function evaluate(facts: string, queries: string[] = [], axioms = laws, ontology = sky) {
     const { diagnostics, answers } = await evaluateState({ ontology, axioms: 'axioms laws of astronomy\n' + axioms, state: `state Tonight of astronomy {\n${facts}\n}`, queries });
@@ -135,7 +135,7 @@ async function evaluate(facts: string, queries: string[] = [], axioms = laws, on
 describe('the values of an attribute that is declared again', () => {
     test('are those that the general type has, so an axiom about that applies', async () => {
         const stars = (second: string) => `individual sirius: Star { id = "A" }\nindividual vega: Star { id = "${second}" }\nindividual pebble: Rock`;
-        expect((await evaluate(stars('A'))).found).toEqual(['invariant-violated: unique id fails. sirius and vega have the same id "A".']);
+        expect((await evaluate(stars('A'))).found).toEqual(['invariant-violated: Invariant "unique id" fails. sirius and vega have the same id "A".']);
         expect(await evaluate(stars('B'), ['Body.instances.id', 'Identified.instances.id', '{ b: Body | b.id = "A" }', '#pebble.id']))
             .toEqual({ found: [], answers: ['{"A", "B"}', '{"A", "B"}', '{sirius}', '0'] });
     });

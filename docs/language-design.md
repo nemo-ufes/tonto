@@ -96,6 +96,29 @@ marked `addOnly` can express that accumulation. An event participation should
 be named in the past (`delivered`, `participatedIn`); a participation in an
 ongoing process may use the present.
 
+### Unique attributes
+
+The multiplicity at the opposite end of an association says that nothing is shared, as in
+`Person [0..1] -- has -- [*] Phone`. An attribute has no opposite end, so a modifier says it:
+
+```tonto
+kind Vehicle {
+    plate: unique string [0..1]
+    chassisNumber: const unique string
+}
+```
+
+No two vehicles have a value in common for either attribute at the same time. A vehicle without a
+plate clashes with nothing, and the plate of one can later go to another. If the attribute has several
+values, as `emails: unique string [*]` does, two instances cannot share any of them.
+
+UML's `{unique}` is something else. It says that one collection has no repetitions, which here holds of
+every collection that is not `ordered`. The modifier goes on attributes of classes. A datatype takes none, since two values
+with the same attributes are one value. That a combination of attributes or ends is unique is
+[said in an axiom](relational-extension.md#2101-constraints-on-ends-and-attributes),
+`invariant: unique provider, hospital`. See
+[REL-58](design-decisions/relational-language.md#rel-58-the-ontology-says-which-attribute-is-unique).
+
 ### Attributes declared again
 
 A more specific type can declare an attribute that it inherits again. This is
@@ -113,7 +136,7 @@ subkind Passport specializes Document {
 A document may have an expiry date, and a passport must have one. The type written
 there is the inherited one or a type that specializes it, and the multiplicity lies
 within the inherited one. Anything wider is an error, since both declarations hold
-of a passport. `const`, `addOnly` and `ordered` carry over, and a warning asks to repeat them.
+of a passport. `const`, `addOnly`, `ordered` and `unique` carry over, and a warning asks to repeat them.
 
 An end is different, since each belongs to an association with links of its own. An end
 with the name of an inherited one is another end, and hides it. The warning

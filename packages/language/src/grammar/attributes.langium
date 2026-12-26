@@ -22,6 +22,13 @@ interface Attribute {
      * `frozen` that `const` stands for; UML 2 kept only the latter.
      */
     isAddOnly: boolean
+    /**
+     * `unique`: no two instances of the type share a value. It is the maximum
+     * of one that an association writes at its opposite end, which an
+     * attribute does not have. UML's `{unique}` says something else, that one
+     * collection has no duplicates.
+     */
+    isUnique: boolean
     isDerived: boolean
 }
 
@@ -41,15 +48,15 @@ interface Attribute {
  * `const` and `addOnly` are alternatives, not a pair: `const` says nothing
  * changes and `addOnly` says nothing is taken away, so writing both says the
  * second twice. A rule used to point that out; the grammar refuses it, which
- * is the same answer given earlier. That is what fixes the order of the three
- * -- `ordered`, then `const` or `addOnly`, then `derived` -- since an
- * alternation inside an unordered group is more than Chevrotain can see
- * through.
+ * is the same answer given earlier. That is what fixes the order of the words
+ * -- `ordered`, then `const` or `addOnly`, then `unique`, then `derived` --
+ * since an alternation inside an unordered group is more than Chevrotain can
+ * see through.
  */
 Attribute returns Attribute:
     ('@' stereotypes+=AttributeStereotype)*
     name=Name ':'
-    (isOrdered?='ordered')? ((isConst?='const') | (isAddOnly?='addOnly'))? (isDerived?='derived')?
+    (isOrdered?='ordered')? ((isConst?='const') | (isAddOnly?='addOnly'))? (isUnique?='unique')? (isDerived?='derived')?
     type=[AttributeType:QualifiedName]
     cardinality=Cardinality?
 ;

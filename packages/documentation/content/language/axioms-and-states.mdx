@@ -243,8 +243,7 @@ state AprilTested of library {
 That violation is no longer an error. Any other one is, and so is a state that
 no longer breaks `alreadyHeld`.
 
-An invariant can do without a name, and `unique` and the other constraints never have
-one. Quote such an axiom as it is written, as in `expect violation of "lentOn < dueOn"`. If two
+An invariant can do without a name. Quote such an axiom as it is written, as in `expect violation of "lentOn < dueOn"`. If two
 classes have an axiom with the same text, put the class in front:
 `Loan."lentOn < dueOn"`.
 
@@ -507,6 +506,7 @@ be written `self`. In a query or a top-level invariant, it begins at a name.
 | `Borrower(Ana)`, `borrows(Ana, copy1)` | Whether Ana is a borrower, whether the pair is related. |
 | `some E`, `no E`, `one E`, `#E` | Whether a set has members, none, or exactly one, and how many it has. |
 | `x in E`, `E subsets F`, `E = F` | Membership, inclusion and equality of sets. |
+| `E disjoint F`, `some (E & F)` | Whether two sets have no member in common, or at least one. |
 | `E + F`, `E - F`, `E & F` | Union, difference and intersection. Between numbers, `+` and `-` are arithmetic, with `*` and `/`. |
 | `{ p: Person \| no p.loans }`, `E[Borrower]` | The people with no loans, and the members of `E` that are borrowers. |
 | `all l: Loan \| l.dueOn > l.lentOn` | A condition on each instance of a type. `some`, `no` and `one` work the same way. |
@@ -515,9 +515,12 @@ be written `self`. In a query or a top-level invariant, it begins at a name.
 | `parent+`, `parent*` | One or more steps along a relation, zero or more steps. |
 | `E else F` | `F` where `E` has no value. |
 
-Three short forms cover common invariants inside a `context`: `unique a, b`
-says that no two instances share both values, `disjoint a, b` that nobody is
-at both ends, and `acyclic parent` that nothing is its own ancestor.
+Two short forms cover common invariants inside a `context`. `invariant: unique a, b`
+says that no two instances share a value of `a` and also one of `b`, and
+`invariant: acyclic parent` that nothing is its own ancestor. Each is the whole formula of an
+invariant, a conjecture or an independence claim, with a name or without. If a single
+attribute tells the instances apart, the ontology says so itself, as in
+[`nationalId: unique string`](/language/datatypes-and-attributes/#attributes).
 
 Where a value is optional, an axiom has to say what holds without it. For
 example, if `dueOn` were `[0..1]`, `lentOn < dueOn` would be reported as

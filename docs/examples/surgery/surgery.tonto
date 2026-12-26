@@ -4,7 +4,7 @@ kind Person
 kind Hospital
 
 role CareProvider specializes Person {
-    licenseNumber: number [0..1]
+    licenseNumber: unique number [0..1]
 }
 role Patient specializes Person
 

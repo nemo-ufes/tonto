@@ -35,7 +35,7 @@ describe('an invariant that says nothing new', () => {
         ['a complete set', 'context Planet { invariant: GasGiant(self) or Terrestrial(self) }', ['1:18 This follows from the complete set planetTypes.']],
         ['a disjoint set', 'context HotJupiter { invariant: not Terrestrial(self) }', ['1:22 This follows from the disjoint set planetTypes.']],
         ['a specialization', 'context HotJupiter { invariant: Planet(self) }', ['1:22 This follows from what the ontology declares of its types.']],
-        ['a rule of the language', 'context Planet { acyclic inner }', ['1:18 This follows from the rule that nothing is a part of itself.']],
+        ['a rule of the language', 'context Planet { invariant: acyclic inner }', ['1:18 This follows from the rule that nothing is a part of itself.']],
         ['a definition', 'definition: HotJupiter iff mass > 3\ncontext GasGiant { invariant: mass > 3 implies HotJupiter(self) }', ['2:20 This follows from the definition of HotJupiter in line 1.']],
         ['two axioms', 'context Planet {\n    invariant a: GasGiant(self) implies one inner\n    invariant b: one inner implies mass > 3\n    invariant c: HotJupiter(self) implies mass > 3\n}',
             ['4:5 This follows from the invariant a in line 2 and the invariant b in line 3.']],
@@ -53,7 +53,7 @@ describe('an invariant that says nothing new', () => {
     test.each([
         'context Galaxy { invariant: #stars >= 3 }',
         'context System { invariant: #planets > 1 }',
-        'context Planet { acyclic neighbor }',
+        'context Planet { invariant: acyclic neighbor }',
         'context Planet { invariant: GasGiant(self) implies some inner }',
         // A conjecture says what should follow, and constrains nothing from which something could.
         'context Galaxy { conjecture: #stars >= 1 }',
@@ -92,7 +92,7 @@ describe('an invariant that says nothing new', () => {
     });
 
     test('offers a conjecture and the removal, and applies neither by itself', async () => {
-        const axioms = 'context Galaxy {\n    // Also for a small one.\n    invariant enough: #stars >= 1\n    invariant: age > 3\n    unique name\n}';
+        const axioms = 'context Galaxy {\n    // Also for a small one.\n    invariant enough: #stars >= 1\n    invariant: age > 3\n    invariant: unique name\n}';
         const [{ repairs }] = (await hintsOf(axioms)).filter(h => h.code === 'invariant-redundant');
         const applied = ({ edits: [{ range: { start, end }, newText }, ...others] }: Repair) => {
             expect(others).toEqual([]);

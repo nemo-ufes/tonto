@@ -75,10 +75,10 @@ describe('values that can never be the same (relational-extension §5.1)', () =>
         expect((await run('invariant a: all a: Agent, c: Company | Person(a) implies a != c')).diagnostics.map(d => d.code)).toEqual(['expression-type-mismatch']);
     });
 
-    test('a disjoint constraint over ends whose values differ in kind', async () => {
-        const codes = async (members: string) => (await run(`context Company { disjoint ${members} }`)).diagnostics.map(d => d.code);
-        expect(await codes('staff, branches')).toEqual(['expression-type-mismatch']);
-        expect(await codes('clients, branches')).toEqual([]);
+    test('disjoint, between ends whose values differ in kind', async () => {
+        const codes = async (formula: string) => (await run(`context Company { invariant: ${formula} }`)).diagnostics.map(d => d.code);
+        expect(await codes('staff disjoint branches')).toEqual(['expression-type-mismatch']);
+        expect(await codes('clients disjoint branches')).toEqual([]);
     });
 
     test('a query can ask what a named entity instantiates', async () => {

@@ -211,7 +211,7 @@ kind Book { mark: Mark [0..1] }
 subkind Atlas specializes Book { mark: Shelfmark }
 kind Shop { mark: Mark }`,
         'a.axioms': `axioms a of library
-context Book { unique mark }
+context Book { invariant: unique mark }
 invariant stored: all a: Atlas | a.mark.text != ""`,
         'S.state': `state S of library {
     individual world: Atlas { mark = Shelfmark { text = "A" } }
@@ -222,7 +222,7 @@ invariant stored: all a: Atlas | a.mark.text != ""`,
         const { meaning, references } = await editor(library, { library: ['a.axioms'] });
         expect(await meaning('a.axioms', 'a.§mark')).toEqual(['Atlas.mark: Shelfmark at library.tonto:5:34']);
         expect(await meaning('a.axioms', 'unique §mark')).toEqual(['Book.mark: Mark at library.tonto:4:13']);
-        const all = ['S.state:2:31', 'a.axioms:2:23', 'a.axioms:3:36', 'library.tonto:4:13', 'library.tonto:5:34'];
+        const all = ['S.state:2:31', 'a.axioms:2:34', 'a.axioms:3:36', 'library.tonto:4:13', 'library.tonto:5:34'];
         for (const [name, fragment] of [['a.axioms', 'a.§mark'], ['a.axioms', 'unique §mark'], ['S.state', '{ §mark']]) expect(await references(name, fragment)).toEqual(all);
         expect(await references('S.state', '{ §text')).toEqual(['S.state:2:50', 'a.axioms:3:41', 'library.tonto:2:17', 'library.tonto:3:39']);
     });

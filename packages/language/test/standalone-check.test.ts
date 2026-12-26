@@ -51,7 +51,7 @@ describe('checking a folder with axioms and states', () => {
             + `    individual Blue instanceOf Bicycle { serial = "${serial}" }\n    ${expected}\n}`;
         const root = folder({
             'fleet.tonto': listedFleet('rules'),
-            'rules.axioms': 'axioms rules of fleet\ncontext Bicycle { unique serial invariant numbered: serial != "" }',
+            'rules.axioms': 'axioms rules of fleet\ncontext Bicycle { invariant: unique serial invariant numbered: serial != "" }',
             'silent.state': state('Silent', 'A1', ''),
             'good.state': state('Good', 'B2', 'expect: #Bicycle.instances = 2'),
             'bad.state': state('Bad', 'A1', 'expect: #Bicycle.instances = 2'),
@@ -65,7 +65,7 @@ describe('checking a folder with axioms and states', () => {
     test('offers to expect all that a state violates, which leaves nothing to report', async () => {
         const root = folder({
             'fleet.tonto': listedFleet('rules'),
-            'rules.axioms': 'axioms rules of fleet\ncontext Bicycle { unique serial invariant: serial != "" invariant short: serial != "A1" }',
+            'rules.axioms': 'axioms rules of fleet\ncontext Bicycle { invariant: unique serial invariant: serial != "" invariant short: serial != "A1" }',
             'one.state': 'state One of fleet {\n    individual Red instanceOf Bicycle { serial = "A1" }\n}',
             'all.state': 'state All of fleet {\n    individual Red instanceOf Bicycle { serial = "" }\n    individual Blue instanceOf Bicycle { serial = "" }\n    individual Green instanceOf Bicycle { serial = "A1" }\n}'
         });

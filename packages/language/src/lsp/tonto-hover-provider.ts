@@ -320,9 +320,9 @@ export function refinement(node: Attribute): string | undefined {
 }
 
 function attributeFlags(node: Attribute): string[] {
-    // An attribute keeps all four; an end has only `const` and `addOnly`.
+    // An attribute has them all; an end has only `const` and `addOnly`.
     return [node.isOrdered && 'ordered', node.isConst && 'const', node.isAddOnly && 'addOnly',
-        node.isDerived && 'derived'].filter(Boolean) as string[];
+        node.isUnique && 'unique', node.isDerived && 'derived'].filter(Boolean) as string[];
 }
 
 function cardinalityText(node: Attribute): string {

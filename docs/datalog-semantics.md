@@ -135,8 +135,9 @@ compare it with another empty expression.
 | Comprehension | Extend the environment by the classifier's instances or enumeration literals for `x: T`, or join it with the values of `e` for `x in e`. Keep successful rows and project the bound value. |
 | `e[P]` | Join the values of `e` with the extension of the classifier `P`, or with the predicate that an auxiliary `P` names. |
 | `some`, `no`, `all`, `one` with a binding | Project successes, exclude successes, exclude counterexamples, or require a single distinct success. Universal quantification over an empty domain succeeds. |
-| `unique a, b` | Report two different receivers with values for every listed member and no difference between their values for any of them. |
-| `disjoint a, b`, `acyclic e` | Report a shared value for a receiver, or a receiver in its own closure under `e`. |
+| `e disjoint f` | Look for a value of both, and succeed when there is none. |
+| `unique a, b`, a `unique` attribute | Report two different receivers that have a value in common for every listed member. |
+| `acyclic e` | Report a receiver in its own closure under `e`. |
 | `let` | Substitute with lexical bindings preserved, or name the intermediate predicate and pass all free variables. |
 
 For example, inclusion, universal quantification and counts can share

@@ -4,13 +4,13 @@ import { createAxiomServices } from '../axioms-module.js';
 import type { Axiomatization, Query, StateDescription } from '../generated-axioms/ast.js';
 import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-messages.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { inItsContext, withoutContext, writtenConstraint } from './constraint-text.js';
+import { claimed, withoutContext } from './constraint-text.js';
 import { Converter, needsContext } from './convert.js';
 import { asDefinition, braced, isBareFormula, isTotal, misread, noTotal, translated } from './idioms.js';
 import { conditions, declaredIn, statements, suspects, type Statement } from './recovery.js';
 import { nearest, onPage, Page, rewritten } from './repairs.js';
 import { isolated, limit as readable, syntaxRepairs } from './syntax-repairs.js';
-import { attached, attempt, comparisons, connectives, constraints, emptyInput, fail, isName, operators, propositions, quantifiers, type Expression, type Input, type Location, type Observer, type Proposition, type Remedy, type Token } from './syntax.js';
+import { attached, attempt, comparisons, connectives, emptyInput, fail, isName, memberProperties, operators, propositions, quantifiers, type Expression, type Input, type Location, type Observer, type Proposition, type Remedy, type Token } from './syntax.js';
 
 export type { Token };
 
@@ -50,7 +50,7 @@ function end(text: string): { line: number; column: number } {
 }
 
 type Format = 'axioms' | 'state' | 'query';
-interface Advice { at: number; message: string }
+interface Advice { at: number; message: string; isFinal?: boolean }
 
 /** What a declaration of the ontology would begin with here, if one does. */
 function structural(tokens: IToken[], i: number): string | undefined {
@@ -126,6 +126,27 @@ function atTopLevel(tokens: IToken[], i: number): Advice | undefined {
     return undefined;
 }
 
+/** `unique` and `acyclic` say something of the members of a context themselves, so they take no path and are part of no formula. `disjoint` compares two sets. */
+function aboutMembers(tokens: IToken[], statement: number, i: number): Advice | undefined {
+    const word = (j: number) => tokens[j]?.image ?? '', brackets = open(tokens, i).length;
+    let from = Math.min(i, tokens.length - 1);
+    while (from > statement && (word(from - 1) === '.' || ![...memberProperties, 'disjoint'].includes(word(from)) || open(tokens, from).length > brackets)) from--;
+    const form = word(from);
+    if (form === 'disjoint') {
+        if (from === statement || word(from - 1) === ':') return { at: from,
+            message: brackets ? '"disjoint" stands between two sets, as in "invariant: staff disjoint patients".' : withoutContext(form) };
+        return word(i) === ',' && i > from ? { at: i, message: '"disjoint" compares two sets. Write a comparison for each pair, joined with "and".' } : undefined;
+    }
+    if (!memberProperties.includes(form) || !isName(word(from + 1)) || i <= from) return undefined;
+    if (from === statement && !brackets) return { at: from, message: withoutContext(form), isFinal: true };
+    if (from > statement && word(from - 1) !== ':' || [...connectives, ...comparisons].includes(word(i))) {
+        return { at: from, isFinal: true, message: `"${form}" is about the attributes or ends of a context themselves, so it is all that a formula says. Write an invariant of its own for it.` };
+    }
+    const path = from === statement ? from + 2 : i;
+    return word(path) !== '.' ? undefined : { at: path, isFinal: true, message: `"${form}" names attributes or ends of its context, and this is a path. ` + (form === 'unique'
+        ? 'Compare two instances instead, as in "no other: … | other != self and some (… & other.…)".' : 'Repeat the path in a formula instead, as in "not (self in ….…+)".') };
+}
+
 /** Directly inside one bracket of a document of axioms: a context, or the participants of a relation. */
 function inBlock(tokens: IToken[], bracket: number, i: number): Advice | undefined {
     const word = tokens[i]?.image, name = tokens[i - 1]?.image;
@@ -137,7 +158,6 @@ function inBlock(tokens: IToken[], bracket: number, i: number): Advice | undefin
     while (tokens[start - 1]?.image === '.') start -= 2;
     if (tokens[start - 1]?.image !== 'context' || !isName(name)) return undefined;
     const owner = tokens.slice(start, bracket).map(t => t.image).join('');
-    if (word === '(' && constraints.includes(name)) return { at: i, message: `A constraint has no parentheses. Write "${name} ${writtenConstraint(tokens.map(t => t.image), i - 1)?.members ?? '…'}".` };
     return word === '(' ? { at: i - 1, message: `Define a relation outside the context, as in "definition: ${owner}.${name}(x, y) iff …".` }
         : word === 'iff' ? { at: i - 1, message: `Define a type outside the context, as in "definition: ${name} iff …".` } : undefined;
 }
@@ -199,8 +219,9 @@ function inExpression(format: Format, tokens: IToken[], bracket: number | undefi
     }
     if (format === 'state' && [...operators, '#', '|'].includes(word)) return { at: i, message: computesNothing(word) };
     if (word === 'subsets' && tokens[i - 1]?.image === 'not') {
-        return { at: i - 1, message: 'Only "in" takes "not" before it. Write "not (a subsets b)" if some member is outside, or "no (a & b)" if all are.' };
+        return { at: i - 1, message: 'Only "in" takes "not" before it. Write "not (a subsets b)" if some member is outside, or "a disjoint b" if all are.' };
     }
+    if (word === 'disjoint' && tokens[i - 1]?.image === 'not') return { at: i - 1, message: 'Only "in" takes "not" before it. Write "some (a & b)" for two sets that share a value.' };
     const found = word === 'not' && tokens[i + 1]?.image === 'in' ? 'not in' : word;
     if (!operators.includes(word) && found !== 'not in') return undefined;
     const from = operand(tokens, i), first = tokens[from]?.image;
@@ -213,9 +234,10 @@ function inExpression(format: Format, tokens: IToken[], bracket: number | undefi
 
 /**
  * What to write instead, where the tokens that would fit do not say it. The
- * parser stops at token `i`, which may come after the mistake.
+ * parser stops at token `i`, which may come after the mistake, and begin a
+ * statement of its own. `earlier` is where the one before it begins.
  */
-function advice(format: Format, tokens: IToken[], i: number, statement = 0): Advice | undefined {
+function advice(format: Format, tokens: IToken[], i: number, statement = 0, earlier = statement): Advice | undefined {
     const word = tokens[i]?.image ?? '', previous = tokens[i - 1]?.image, brackets = open(tokens, i), bracket = brackets.at(-1);
     // The items of a state are already within its braces.
     const top = brackets.length === (format === 'state' ? 1 : 0);
@@ -239,8 +261,8 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0): Adv
     if (equation) return equation;
     const known = format !== 'axioms' ? undefined : top ? atTopLevel(tokens, i) : brackets.length === 1 ? inBlock(tokens, bracket!, i) : undefined;
     if (known) return known;
-    const constraint = format === 'axioms' && !open(tokens, statement).length ? writtenConstraint(tokens.map(t => t.image), statement) : undefined;
-    if (constraint) return { at: statement, message: withoutContext(constraint.form, constraint.owner && inItsContext(constraint)) };
+    const property = format === 'axioms' ? aboutMembers(tokens, statement, i) ?? (earlier < statement ? aboutMembers(tokens, earlier, i) : undefined) : undefined;
+    if (property) return property;
     if (word === ',' && bracket !== undefined && tokens[bracket].image === '{' && !listsValues(tokens, bracket, i)) {
         return { at: i, message: 'No comma belongs here. Several values of one attribute go in braces, as in "… = {…, …}".' };
     }
@@ -263,7 +285,7 @@ interface SyntaxError {
     /** The statements that may have caused it, the likeliest one first. */
     suspects: Statement[];
     meant?: Meant;
-    /** There is nothing to write instead. */
+    /** There is nothing to write instead that the parser could find. */
     isFinal?: boolean;
 }
 
@@ -309,7 +331,10 @@ function meantBy(format: Format, text: string, found: readonly Statement[], at: 
         const from = tokens[statement.from].offset, to = end(statement.end - 1), written = text.slice(from, to);
         const alone = isolated(text, format, tokens, [statement]), known = new Set(tokens.filter((_, i) => tokens[i - 1]?.text === 'let').map(t => t.text));
         const fits = (part: string) => parses(format, alone.slice(0, from) + part + alone.slice(to));
-        const isInContext = found.some(s => s.from < statement.from && s.end > statement.from), word = format === 'state' ? 'expect' : 'invariant';
+        const block = found.find(s => s.from < statement.from && s.end > statement.from && tokens[s.from].text === 'context'), isInContext = !!block || found.some(s => s.from < statement.from && s.end > statement.from);
+        const property = format === 'axioms' ? claimed(tokens.slice(statement.from, statement.end).map(t => t.text), block && tokens.slice(block.from + 1, tokens.findIndex((t, j) => j > block.from && t.text === '{')).map(t => t.text).join('')) : undefined;
+        if (property && fits(property.text)) return { ...property, at: from, from, to, isSafe: true, statement };
+        const word = format === 'state' ? 'expect' : 'invariant';
         const other = translated(format, written, read, name => known.has(name)), said = other && (format === 'state' ? other : { ...other, text: asDefinition(other.text, read, isInContext) });
         if (said && fits(said.text)) return { ...said, at: from + said.at, from, to, statement };
         const formula = said?.text ?? written;
@@ -374,7 +399,7 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
         return { value, error: { offset, line: line!, column: column!, message: unexpected(format, text, offset), token: upTo(offset) + 1, suspects: suspects(found, upTo(offset)).slice(-1) } };
     }
     const i = isLexical ? upTo(lexical.offset) : strange !== undefined ? reached : first.offset < text.length ? upTo(first.offset) : tokens.length;
-    const cut = found.find(({ cut }) => cut && cut.at < i && (!cut.next || i <= cut.next.to)), known = cut ? undefined : advice(format, tokens, i, found.filter(s => s.from <= i).at(-1)?.from);
+    const cut = found.find(({ cut }) => cut && cut.at < i && (!cut.next || i <= cut.next.to)), starts = found.map(s => s.from).filter(from => from <= i), known = cut ? undefined : advice(format, tokens, i, starts.at(-1), starts.at(-1) === i ? starts.at(-2) : undefined);
     // An unfinished statement is noticed only at the next one, or at the end of its block, where nothing is wrong.
     const awaited = !cut && !known && i > 0 && i < tokens.length && tokens[i - 1].startLine! < tokens[i].startLine! ? /^Expecting (.+) but found/.exec(first?.message ?? '')?.[1] : undefined;
     const lacking = awaited && (!awaited.includes(',') || tokens[i].image === '}' || found.some(s => s.from === i && s.head)) ? awaited : undefined;
@@ -383,7 +408,7 @@ function parse<T extends AstNode>(format: Format, text: string): { value: T; err
     return { value, error: { offset: at?.startOffset ?? text.length, ...at ? { line: at.startLine!, column: at.startColumn! } : end(text),
         message: isStray ? tokens[cut!.cut!.at - 1].image === at.image ? `"${at.image}" is here twice.` : `"${at.image}" has no place here. Separate several types with commas.` : isUnopened ? 'This "}" has no "{" before it.' : isOpen ? `This "${at.image}" is not closed.`
             : cut || lacking?.includes(',') ? `Something is missing after "${at.image}".` : lacking ? `Expecting ${lacking} after "${at.image}".` : known?.message ?? first.message,
-        token: isStray || isUnopened ? cut!.cut!.at : known?.at ?? i, suspects: blamed, cut: isStray ? 'stray' : isUnopened ? 'unopened' : isOpen ? 'bracket' : cut && 'operand' } };
+        token: isStray || isUnopened ? cut!.cut!.at : known?.at ?? i, suspects: blamed, cut: isStray ? 'stray' : isUnopened ? 'unopened' : isOpen ? 'bracket' : cut && 'operand', isFinal: !cut && known?.isFinal } };
 }
 
 /** Whether a text can be read as it stands. */

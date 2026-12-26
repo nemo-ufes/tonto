@@ -2,10 +2,11 @@ import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { inItsContext, withoutContext, writtenConstraint } from './constraint-text.js';
+import { bareConstraint, formulasFor, inItsContext, withoutContext } from './constraint-text.js';
 import { meaningOf } from './idioms.js';
+import { memberProperty, type MemberProperty } from './member-properties.js';
 import { chainApart, change, defaultApart, inContext, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
-import { attached, attempt, emptyInput, fail, quoted, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
+import { attached, attempt, emptyInput, fail, memberProperties, propositions, quoted, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
     type Location, type Name, type Observer, type Parameter, type Proposition, type Violation } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
 
@@ -290,19 +291,32 @@ export class Converter {
 
     private proposition(node: PropositionNode, owner?: string): void {
         const kind = node.$type.toLowerCase() as Proposition, start = this.at(node.$cstNode), at = node.name ? { ...start, written: { qualifier: [], parts: [this.name(node)] } } : start;
-        const text = this.written(node.formula);
+        const text = this.written(node.formula), { formula } = node;
+        if (ast.isApplication(formula) && ast.isNameReference(formula.callee) && memberProperties.includes(formula.callee.name)) this.applied(formula, owner);
         this.define({ at, kind, owner, unnamed: !node.name, written: { text, at: this.at(node.formula.$cstNode) }, name: node.name ?? `${node.$type} ${quoted(text) ?? `"${text}"`}`,
-            body: this.expression(node.formula) });
+            body: ast.isMemberProperty(node.formula) ? this.memberProperty(node.formula, node, owner) : this.expression(node.formula) });
     }
 
-    private constraint(node: ast.Constraint, owner: string): void {
-        const { form } = node, members = node.members.map(m => this.name(m)), at = this.at(node.$cstNode);
-        if (form === 'acyclic' && members.length > 1) fail(members[1], 'syntax-error', 'Write one "acyclic" for each end.', { remedy: onPage(at, page => {
-            const { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0];
-            return [repair('Write one for each end', [page.edit(offset, end, members.map(m => `acyclic ${m.text}`).join('\n' + indent))], true)];
-        }) });
-        if (form === 'disjoint' && members.length < 2) fail(at, 'syntax-error', `Name the ends that have nothing in common, as in "disjoint ${members[0].text}, …".`);
-        this.input.constraints.push({ at, owner, form, members });
+    /** `unique(a, b)`, which looks like the application of a relation. */
+    private applied(formula: ast.Application, owner?: string): void {
+        const bare = bareConstraint(CstUtils.flattenCst(formula.$cstNode!).filter(t => !t.hidden).map(t => t.text).toArray()), at = this.at(formula.$cstNode);
+        if (!bare || bare.owner && owner && bare.owner !== owner || bare.form === 'acyclic' && bare.members.length > 1) return;
+        const [text] = formulasFor(bare), { offset, end } = formula.$cstNode!;
+        if (!owner) {
+            const written = inItsContext(bare), { offset: start, end: last } = formula.$container!.$cstNode!, isInvariant = ast.isInvariant(formula.$container) && !formula.$container.name;
+            fail(at, 'syntax-error', withoutContext(bare.form, written), { remedy: written && isInvariant ? onPage(at, page => [repair(`Write "${written}"`, [page.edit(start, last, written)], true)]) : undefined });
+        }
+        fail(at, 'syntax-error', `"${bare.form}" takes no parentheses. Write "${text}".`, { remedy: onPage(at, page => [repair(`Write "${text}"`, [page.edit(offset, end, text)], true)]) });
+    }
+
+    private memberProperty(node: ast.MemberProperty, { $type }: PropositionNode, owner?: string): MemberProperty {
+        const form = node.form as MemberProperty['op'], members = node.members.map(m => this.name(m)), at = this.at(node.$cstNode);
+        if (!owner) fail(at, 'syntax-error', withoutContext(form));
+        if (form === 'acyclic' && members.length > 1) fail(members[1], 'syntax-error', `Write ${propositions[$type.toLowerCase() as Proposition]} for each end.`, { remedy: $type === 'Invariant' ? onPage(at, page => {
+            const { offset, end } = node.$cstNode!, line = page.text.slice(0, offset).split('\n').at(-1)!, indent = /^[ \t]*/.exec(line)![0];
+            return [repair('Write one for each end', [page.edit(offset, end, members.map(m => `acyclic ${m.text}`).join(`\n${indent}invariant: `))], true)];
+        }) : undefined });
+        return memberProperty(at, form, owner, members);
     }
 
     /** The declaration of a refused statement is still one that others may name. */
@@ -322,7 +336,6 @@ export class Converter {
 
     private contextItem(item: ast.ContextItem, owner: string): void {
         if (isProposition(item)) this.proposition(item, owner);
-        else if (ast.isConstraint(item)) this.constraint(item, owner);
         else if (ast.isAuxiliary(item)) this.helpers.block!.auxiliaries.push(this.auxiliary(item));
         else {
             const member = findNodeForProperty(item.$cstNode, 'member')!, at = this.at(member);
@@ -381,9 +394,10 @@ export class Converter {
         if (ast.isClaim(node)) {
             const { text: name, ...at } = this.dotted(node.predicate);
             // With two members or one it reads as a fact, though nothing in one is named by a path.
-            const constraint = writtenConstraint(CstUtils.flattenCst(node.$cstNode!).filter(t => !t.hidden).map(t => t.text).toArray());
-            if (constraint?.owner) {
-                const { offset, end } = node.$cstNode!, written = inItsContext(constraint);
+            const constraint = bareConstraint(CstUtils.flattenCst(node.$cstNode!).filter(t => !t.hidden).map(t => t.text).toArray());
+            const written = constraint && inItsContext(constraint);
+            if (written) {
+                const { offset, end } = node.$cstNode!;
                 fail(at, 'syntax-error', withoutContext(name, written), { remedy: onPage(at, page => [repair(`Write "${written}"`, [page.edit(offset, end, written)], true)]) });
             }
             const [left, right] = node.arguments.map(a => this.ground(a));
@@ -438,9 +452,7 @@ export class Converter {
         else if (isProposition(statement)) this.proposition(statement);
         else if (ast.isContext(statement)) this.context(statement);
         else if (ast.isAuxiliary(statement)) this.helpers.document.push(this.auxiliary(statement));
-        else if (ast.isConstraint(statement)) {
-            fail(this.at(statement.$cstNode), 'syntax-error', withoutContext(statement.form));
-        } else if (ast.isIndividual(statement)) this.individual(statement);
+        else if (ast.isIndividual(statement)) this.individual(statement);
         else this.fact(statement);
     }
 

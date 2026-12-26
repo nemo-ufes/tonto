@@ -65,7 +65,7 @@ subkind Atlas specializes Book { shelfmark: NationalIdentifier }
 disjoint complete genset items { general Item specifics Painting, Book }`;
 const cataloging = `axioms cataloging of holdings
 context Item {
-    unique identifier
+    invariant: unique identifier
     definition: size = #keywords
     definition: shelfmark = (nationalMark else localMark)
 }
@@ -146,11 +146,23 @@ kind Person {
 const hierarchy = `axioms hierarchy of company
 context Person {
     definition: superiors = boss+
-    acyclic boss
-    unique badge
-    disjoint trusted, avoided
+    invariant: acyclic boss
+    invariant: unique badge
+    invariant: trusted disjoint avoided
     invariant led: grade = junior implies some boss
 }`;
+
+/** An attribute that a more specific type declares again, with one value and with several, and one of a type that a relation determines. */
+const catalog = `ontology catalog
+category Identified of functional-complexes {
+    id: unique string [0..1]
+    codes: unique number [*]
+}
+kind Star specializes Identified {
+    id: const unique string
+}
+kind Galaxy specializes Identified
+relation Star [*] -- within -- [0..1] (galaxy) Galaxy`;
 
 const clinic = `ontology clinic
 datatype Address { street: string city: string }
@@ -208,6 +220,25 @@ invariant eldest: one p: Person | #{ q: Person | q.age > p.age } = 0
 invariant sociable: some p in Person.instances | all c in p.clubs | #(p + p.friends) = #c.members and #(p + p.friends) < 3`;
 
 export const TRANSLATED_STATES: readonly TranslatedState[] = [
+    { name: 'attributes that are unique', ontology: catalog, axioms: '', queries: ['Identified.instances', 'Sol.codes', '{ s: Star | s.id = "S1" }', 'Sol.codes disjoint Rigel.codes'], state: `state Monday of catalog {
+    individual Sol instanceOf Star { id = "S1" codes = {1, 2} galaxy = Way }
+    individual Rigel instanceOf Star { id = "S2" codes = 3 galaxy = Way }
+    individual Way instanceOf Galaxy
+    individual Andromeda instanceOf Galaxy { codes = 4 }
+}` },
+    { name: 'a value that instances of two types share', ontology: catalog, axioms: '', queries: [], state: `state Tuesday of catalog {
+    individual Sol instanceOf Star { id = "S1" }
+    individual Way instanceOf Galaxy { id = "S1" }
+}` },
+    { name: 'one of several values that two share', ontology: catalog, axioms: '', queries: [], state: `state Wednesday of catalog {
+    individual Sol instanceOf Star { id = "S1" codes = {1, 2} }
+    individual Rigel instanceOf Star { id = "S2" codes = {2, 3} }
+}` },
+    { name: 'combinations that share a value of each member', ontology: catalog, axioms: 'context Star { invariant: unique codes, galaxy }', queries: ['#Star.instances'], state: `state Thursday of catalog {
+    individual Sol instanceOf Star { id = "S1" codes = 1 galaxy = Way }
+    individual Rigel instanceOf Star { id = "S2" codes = 2 galaxy = Way }
+    individual Way instanceOf Galaxy
+}` },
     { name: 'counts among values, and what is absent on both sides', ontology: clubs, axioms: counting, queries: ['#Chess.members in Go.sizes', '#Go.members in Chess.sizes and #Go.members in Go.sizes',
         'Ana.nickname = Bo.nickname and Ana.nickname = Ana.nickname', 'Ana.nickname != Bo.nickname and Ana.age != Bo.age', '{ p: Person | p.nickname = Bo.nickname }', '{ c: Club | #c.members in c.sizes and #c.members > 1 and #c.members < 3 }'], state: `state Monday of clubs {
     individual Ana instanceOf Person { age = 30 friends = Bo }

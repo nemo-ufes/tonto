@@ -636,6 +636,10 @@ not `gufo-no-counterpart`.
 
 `ordered` and `derived` have no OWL counterpart (`gufo-no-counterpart`).
 
+`unique` is not in the ontology. An `owl:hasKey` there would identify two vehicles that had one plate at different
+times, and OWL 2 DL has no inverse-functional data property. The [shapes](#193-what-the-shapes-check) check it in a
+graph of one state, and `gufo-axiom-only-in-shapes` says so at the attribute.
+
 ### 8.3 `@begin` and `@end`
 
 A time-point attribute specializes gUFO's begin or end point property:
@@ -1356,7 +1360,7 @@ under `--json`, so tools that read one read the other.
 | `gufo-datatype-specialization-not-expressible` | information | a specialization among literal datatypes or to a built-in datatype is omitted (section 5.3) |
 | `gufo-derivation-chain-withheld` | information | a material relation's derivation is not written as a property chain, and why (section 9.2) |
 | `gufo-snapshot-bound-withheld` | information | the snapshot layer omits an upper bound on a property a chain implies (section 18) |
-| `gufo-axiom-only-in-shapes` | information | once, at each ontology's header: which definitions and how many invariants the ontology leaves to the shapes (section 19.2) |
+| `gufo-axiom-only-in-shapes` | information | once, at each ontology's header: which definitions and how many invariants the ontology leaves to the shapes (section 19.2); and at each `unique` attribute (section 8.2) |
 | `gufo-axiom-withheld` | warning | part of an axiom is in neither the ontology nor the shapes, and why (section 19) |
 | `gufo-reverse-data-end-not-expressible` | information | the inverse/source end of a data-property relation is omitted (sections 9.1, 10) |
 | `gufo-no-counterpart` | information | something gUFO and OWL cannot say: `@change`, `historical`, the distinction among event-parthood stereotypes, `isPowerType` beyond the model's own classes, `ordered`, `derived`, `redefines`, what a second declaration of an attribute documents or says for only a while (section 8.4), `disjoint`/`complete` over relations, anti-rigidity over processes, documentation on a generalization set, a relation whose source is a literal -- for an `@instantiation`, both its property and what it says of the two types (section 7) |
@@ -2058,6 +2062,7 @@ checked, validate the data together with the ontology.
 | a class is defined | an instance that a graph states and the definition does not give |
 | a relation, an attribute or an end is defined | a pair or a value that a graph states and the definition does not give |
 | an invariant | each instance of its context for which it does not hold |
+| an attribute is `unique`, or a combination is | each instance that shares a value with another, or one of each member of the combination |
 | any of these, about something that a multiplicity or a generalization set constrains | a wrong number of pairs, and a wrong number of specifics, counting what the definitions give |
 
 A constraint computes what the definitions give wherever it needs it, by

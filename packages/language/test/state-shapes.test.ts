@@ -39,6 +39,7 @@ const meanings: [RegExp, string[]][] = [
     [/none of a complete set|exactly one of|at least one of/, ['coverage-violated']],
     [/not one of the listed types/, ['categorizer-enumeration-violated']],
     [/^The invariant/, ['invariant-violated']],
+    [/ is unique, and /, ['unique-violated']],
     [/part of itself/, ['parthood-cycle']],
     [/constitutes itself/, ['constitution-cycle']],
     [/^\S+ in \S+ does not hold/, ['subsets-violated']],
@@ -97,10 +98,10 @@ test('a closure follows a relation that is defined as a path, and says so where 
 kind Person { grade: number }
 relator Supervision { @mediation [*] -- hasBoss -- [1] (const boss) Person @mediation [0..1] -- hasReport -- [1] (const report) Person }
 relation Person [*] -- reportsTo -- [0..1] (manager) Person`;
-    const path = await shapesOf(model, 'definition: reportsTo(a, b) iff some s: Supervision | s.report = a and s.boss = b\ncontext Person { acyclic manager }');
+    const path = await shapesOf(model, 'definition: reportsTo(a, b) iff some s: Supervision | s.report = a and s.boss = b\ncontext Person { invariant: acyclic manager }');
     expect(path.text).toContain('$this (^firm:Supervision.hasReport/firm:Supervision.hasBoss)+ $this .');
     expect(path.result.diagnostics.map(d => d.code)).not.toContain('gufo-axiom-withheld');
-    const compared = await shapesOf(model, 'definition: reportsTo(a, b) iff a.grade < b.grade\ncontext Person { acyclic manager }');
+    const compared = await shapesOf(model, 'definition: reportsTo(a, b) iff a.grade < b.grade\ncontext Person { invariant: acyclic manager }');
     expect(compared.result.diagnostics.filter(d => d.code === 'gufo-axiom-withheld').map(d => [d.severity, d.message])).toEqual([['warning',
-        'The shapes leave out acyclic manager, since it repeats manager, whose definition says more than which links connect two entities, and a property path cannot.']]);
+        'The shapes leave out the invariant "acyclic manager", since it repeats manager, whose definition says more than which links connect two entities, and a property path cannot.']]);
 });

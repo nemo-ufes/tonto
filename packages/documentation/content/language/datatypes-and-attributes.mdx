@@ -18,7 +18,7 @@ kind Person {
     name: string
     nicknames: ordered string [*]
     @begin birthDate: const date
-    nationalId: const string [0..1]
+    nationalId: const unique string [0..1]
 }
 ```
 
@@ -30,6 +30,7 @@ type, in this order:
 | `ordered` | The values form a sequence. |
 | `const` | The value never changes. |
 | `addOnly` | Values may be added, and none is ever removed or replaced. |
+| `unique` | No two instances of the class share a value. |
 | `derived` | The value follows from other facts of the model. |
 
 `const` and `addOnly` are alternatives: the first says nothing changes, the
@@ -37,6 +38,13 @@ second that nothing is taken away. With a fixed multiplicity there is nothing
 to add, so `const` is the meaningful flag. `addOnly` preserves membership; on
 an `ordered` attribute it does not say that new values are appended at the
 end.
+
+`unique` says that no two people have the same `nationalId`. Someone without
+one clashes with nobody. If an attribute has several values, two instances
+cannot share any of them. For a combination, such as one maker using a serial
+number only once, write an axiom:
+[`invariant: unique maker, serial`](/language/axioms-and-states/). In UML, `{unique}`
+means something else, a collection without repetitions.
 
 <Warning>
 Legacy tonto wrote modifiers in braces after the type:
@@ -64,7 +72,7 @@ passport. The second declaration can only narrow the first:
 
 - its type is the inherited one or a datatype that specializes it;
 - its multiplicity lies within the inherited one;
-- `ordered`, `const` and `addOnly` are kept.
+- `ordered`, `const`, `addOnly` and `unique` are kept.
 
 Anything wider is an error. An attribute that means something else needs
 another name. For association ends, see

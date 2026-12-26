@@ -105,7 +105,10 @@ export interface Expression {
     /** What a quantifier or a comprehension ranges over. */
     domains?: Domain[];
     parameters?: Parameter[];
-    /** The attributes that a value of a datatype gets from the arguments. Without them, its one argument is a text. */
+    /**
+     * The attributes that a value of a datatype gets from the arguments. Without them, its one argument is a text.
+     * For `unique` and `acyclic`, the members that they name.
+     */
     attributes?: Name[];
 }
 
@@ -169,19 +172,6 @@ export interface Definition {
     helpers?: Helpers;
 }
 
-/** `unique a, b`, `disjoint a, b` or `acyclic e` in a context. */
-export interface Constraint {
-    at: Location;
-    owner: string;
-    form: string;
-    members: Name[];
-    /** What the names of the imported ontology that states it begin with. */
-    prefix?: string;
-}
-
-/** A constraint as its author wrote it. */
-export const constraintText = ({ form, members }: Pick<Constraint, 'form' | 'members'>) => `${form} ${members.map(m => m.text).join(', ')}`;
-
 /** A text in the quotation marks that it does not have itself. One that has both cannot be quoted. */
 export const quoted = (text: string): string | undefined => ['"', "'"].filter(mark => !text.includes(mark)).map(mark => mark + text + mark)[0];
 
@@ -229,7 +219,6 @@ export interface Input {
     individuals: Name[];
     classifiers: Name[];
     definitions: Definition[];
-    constraints: Constraint[];
     helpers: Helpers[];
     /** The types whose contexts are opened. */
     contexts: Name[];
@@ -261,9 +250,10 @@ export interface Token extends Location {
 export const givesTypes = (tokens: ReadonlyArray<{ text: string }>, i: number): boolean => tokens[i - 1]?.text !== '.' &&
     (tokens[i]?.text === 'instanceOf' || tokens[i]?.text === ':' && (tokens[i - 1]?.text === '(' || tokens[i - 2]?.text === 'individual' && tokens[i - 3]?.text !== '.'));
 
-export const comparisons = ['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets'];
+export const comparisons = ['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets', 'disjoint'];
 export const operators = [...comparisons, '+', '-', '&', '*', '/'];
-export const constraints = ['unique', 'disjoint', 'acyclic'];
+/** What a formula can say of the members of a context themselves (member-properties.ts). */
+export const memberProperties = ['unique', 'acyclic'];
 export const connectives = ['and', 'or', 'implies', 'iff', 'not', 'else'];
 export const quantifiers = ['all', 'some', 'no', 'one'];
 /** The steps that lead from a type or an individual without a declaration. */
@@ -271,6 +261,6 @@ export const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 export const isName = (word = '') => identifier.test(word) && ![...operators, ...connectives, ...quantifiers].includes(word);
 
 export function emptyInput(): Input {
-    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], constraints: [], helpers: [], contexts: [],
+    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], helpers: [], contexts: [],
         facts: [], entries: [], supertypes: [], expectations: [], violations: [], lost: [] };
 }

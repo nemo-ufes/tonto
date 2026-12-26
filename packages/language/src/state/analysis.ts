@@ -258,7 +258,7 @@ export class Analysis {
     }
 
     private isFormula({ op }: Expression): boolean {
-        return ['and', 'or', 'not', 'implies', 'iff', 'some', 'no', 'one', 'quantifier', 'predicate', '=', '!=', '<', '>', '<=', '>=', 'in', 'subsets'].includes(op);
+        return ['and', 'or', 'not', 'implies', 'iff', 'some', 'no', 'one', 'quantifier', 'predicate', '=', '!=', '<', '>', '<=', '>=', 'in', 'subsets', 'disjoint', 'unique', 'acyclic'].includes(op);
     }
 
     // A path other than a variable keeps its type whatever is tested, though
@@ -479,6 +479,8 @@ export class Analysis {
                 return worst(this.value(subject, context), this.value(set, context));
             }
             case 'subsets': return worst(still(this.value(args[0], context), at, 'a new value need not be included'), this.value(args[1], context));
+            case 'disjoint': return worst(...args.map(arg => still(this.value(arg, context), at, 'a new value can be on both sides')));
+            case 'unique': case 'acyclic': return read(args[0]);
             case '=': case '!=': case '<': case '>': case '<=': case '>=':
                 return worst(...args.map(arg => still(this.value(arg, context), at, `"${op}" can change with a new value`)));
             default: {

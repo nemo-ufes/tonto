@@ -139,7 +139,7 @@ Employee iff some employers and
 context Person {
     invariant: some salary
     invariant: some employers.staff
-    unique nickname
+    invariant: unique nickname
 }
 Company.staff = 3`)).toEqual(expect.arrayContaining(['1 navigation-end-unresolved', '2 expression-type-mismatch', '3 syntax-error', '7 navigation-end-unresolved']));
     });

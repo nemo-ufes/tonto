@@ -58,14 +58,14 @@ context Unit { invariant ranked: some parent implies parent.rank > rank }`
 
 describe.runIf(isInstalled(vampire)).concurrent('a TPTP problem', () => {
     test.each(TRANSLATED_STATES)('of a state agrees with the evaluator: $name', async request => {
-        const expected = await evaluateState(request), { text, warnings } = await problem({ ...request, queries: request.queries.filter(q => !/ (in|and) |[<>]/.test(q)) });
+        const expected = await evaluateState(request), { text, warnings } = await problem({ ...request, queries: request.queries.filter(q => !/ (in|and|disjoint) |[<>]/.test(q)) });
         expect(warnings).toEqual([]);
         const conditions = [...text.matchAll(/^% ([a-z-]+): .*\ntff\(\w+, axiom,\s+\((\w+) <=> /gm)].map(([, code, name]) => ({ code, name }));
         const failed = new Set([...expected.diagnostics.map(d => d.code), ...request.also ?? []]), named = (codes: (code: string) => boolean) => conditions.filter(c => codes(c.code)).map(c => c.name).join(' & ');
         const goals = [named(code => !failed.has(code)), ...[...failed].map(code => `~ (${named(own => own === code)})`)];
         let k = 0;
         for (const { query, result } of expected.answers) {
-            if (/ (in|and) |[<>]/.test(query)) continue;
+            if (/ (in|and|disjoint) |[<>]/.test(query)) continue;
             const predicate = `answer_${++k}`, [, sort] = new RegExp(`type, ${predicate}: (\\S+) > `).exec(text)!;
             const names = new Map([...text.matchAll(/^tff\(\w+, type, (\w+): (\S+)\)\.(?: % (.*))?$/gm)].filter(([, , own]) => own === sort).map(([, name, , original = name]) => [original.replace(/^the type /, ''), name]));
             const values = (result.startsWith('{') ? result.slice(1, -1).split(', ').filter(Boolean) : [result]).map(value => sort === '$rat' ? fractionOf(value).join('/') : names.get(/^"|^\w+ "/.test(value) ? /"(.*)"$/.exec(value)![1] : value)!);

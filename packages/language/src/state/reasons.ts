@@ -47,7 +47,8 @@ class Reasons {
             for (const [i, arg] of args.entries()) this.value(arg, scope, present, false, kinds[i]);
             return this.tell(`${written(expr, scope)} is ${holds}`);
         }
-        if (['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets'].includes(op)) return this.compared(expr, scope, present);
+        if (op === 'unique' || op === 'acyclic') return this.formula(args[0], scope, present, holds);
+        if (['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets', 'disjoint'].includes(op)) return this.compared(expr, scope, present);
         this.value(expr, scope, present);
     }
 
@@ -95,6 +96,8 @@ class Reasons {
     private compared({ op, args }: Expression, scope: Scope, present: Facts): void {
         // Either side can say what a literal on the other one means.
         const sides = operands(args, scope, present, silent).map((side, i) => collection(args[i].at, side)), [left, right] = sides;
+        const shared = op === 'disjoint' ? [...left.items].filter(x => right.items.has(x)) : [];
+        if (shared.length) return this.tell(`${args.map(arg => written(arg, scope)).join(' and ')} share ${enumerate(listed(shared))}`);
         if (['=', 'subsets'].includes(op) && sides.some(s => s.items.size > few)) {
             // Among many values, only those that differ are worth a look.
             for (const [i, [own, other]] of [[left, right], [right, left]].entries()) {

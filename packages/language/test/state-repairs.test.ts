@@ -210,29 +210,78 @@ describe('what people write by mistake', () => {
         expect(await inShop('age = 3 + 4')).toEqual(['This equation needs the context of a type. Write "context … { definition: age = … }".']);
     });
 
-    test('a constraint loses its parentheses, and gets the context that its members name', async () => {
+    describe('what is said to be unique, acyclic or disjoint in another form', () => {
+        const model = `ontology shop
+kind Person {
+    name: string age: number [0..1]
+    [0..*] -- knows -- [0..*] (friends) Person
+    [0..*] -- hates -- [0..*] (enemies) Person
+    [0..*] -- competes -- [0..*] (rivals) Person
+}
+kind Car`;
         const fixed = async (axioms: string) => {
-            const example = { ontology: 'ontology shop\nkind Person { name: string age: number [0..1] [0..*] -- knows -- [0..*] (friends) Person }\nkind Car', axioms: `axioms rules of shop\n${axioms}` };
+            const example = { ontology: model, axioms: `axioms rules of shop\n${axioms}\nlet x = 1` };
             const { files, result, nameOf } = await check(example), [{ message, repairs = [] }] = result.diagnostics, [only, ...others] = repairs;
             expect(others).toEqual([]);
             const after = only && repaired(example, only, files, nameOf);
-            expect(after && (await check(after)).result.diagnostics).toEqual(only && []);
-            return [message, after?.axioms?.split('\n').slice(1).join('\n')];
+            // Whatever is offered leaves nothing to correct.
+            if (after) expect((await check(after)).result.diagnostics).toEqual([]);
+            return [message, after?.axioms?.split('\n').slice(1, -1).join('\n')];
         };
-        const outside = (written: string) => `A constraint names attributes or ends of one type, in the context of that type. Write "${written}".`;
-        expect(await fixed('context Person { unique (name, age) }')).toEqual(['A constraint has no parentheses. Write "unique name, age".', 'context Person { unique name, age }']);
-        expect(await fixed('context Person { acyclic(friends) }')).toEqual(['A constraint has no parentheses. Write "acyclic friends".', 'context Person { acyclic friends }']);
-        // With one member or two it reads as a fact, and with three as nothing.
-        for (const members of ['Person.name', 'Person.name, Person.age', 'Person.name, Person.age, Person.friends']) {
-            const written = `context Person { unique ${members.replaceAll('Person.', '')} }`;
-            for (const text of [`unique ${members}`, `unique (${members})`]) expect(await fixed(`${text}\nlet x = 1`)).toEqual([outside(written), `${written}\nlet x = 1`]);
-        }
-        expect(await fixed('unique Person.name, Car.name')).toEqual([outside('context … { unique … }'), undefined]);
-        for (const types of ['Person, Car', '(Person, Car)']) {
-            expect(await fixed(`disjoint ${types}`)).toEqual([outside('context … { disjoint … }') + ' Which types are disjoint is declared in the ontology.', undefined]);
-        }
-        // Nothing would be left to be disjoint from.
-        expect(await fixed('context Person { disjoint friends, friends }')).toEqual(['disjoint names friends twice.', undefined]);
+        const inContext = (item: string) => `context Person { ${item} }`;
+        const outside = (form: string, written = `context … { invariant: ${form} … }`) => `"${form}" is about attributes or ends of one type, in the context of that type. Write "${written}".`;
+
+        test.each([
+            ['unique name', 'unique name'], ['unique name, age', 'unique name, age'], ['unique (name, age)', 'unique name, age'], ['unique name age', 'unique name, age'], ['name is unique', 'unique name'],
+            ['acyclic friends', 'acyclic friends'], ['acyclic(friends)', 'acyclic friends'], ['friends is acyclic', 'acyclic friends'],
+            ['disjoint friends, enemies', 'friends disjoint enemies'], ['disjoint friends, enemies, rivals', 'friends disjoint enemies and friends disjoint rivals and enemies disjoint rivals']
+        ])('no word says what kind of axiom it is: %s', async (written, formula) => {
+            expect(await fixed(inContext(written))).toEqual([`Say what kind of axiom this is. Write "invariant: ${formula}".`, inContext(`invariant: ${formula}`)]);
+        });
+
+        test.each([
+            ['invariant: unique (name, age)', '"unique" takes no parentheses. Write "unique name, age".', 'invariant: unique name, age'],
+            ['conjecture once: unique(name)', '"unique" takes no parentheses. Write "unique name".', 'conjecture once: unique name'],
+            ['invariant: name is unique', 'Name the attribute or the end after "unique". Write "unique name".', 'invariant: unique name'],
+            ...['name and age are unique', 'name, age are unique', 'unique name and age', 'unique name age'].map(written =>
+                [`invariant: ${written}`, 'Name the attributes or ends after "unique", with a comma between them. Write "unique name, age".', 'invariant: unique name, age']),
+            ['invariant: disjoint friends, enemies', '"disjoint" stands between two sets. Write "friends disjoint enemies".', 'invariant: friends disjoint enemies'],
+            ['invariant: disjoint(friends, enemies)', '"disjoint" stands between two sets. Write "friends disjoint enemies".', 'invariant: friends disjoint enemies'],
+            ['invariant: friends not disjoint enemies', 'Only "in" takes "not" before it. Write "some (a & b)" for two sets that share a value.', 'invariant: some (friends & enemies)'],
+            ['invariant: friends overlaps enemies', 'Write "some (friends & enemies)" for "friends overlaps enemies".', 'invariant: some (friends & enemies)'],
+            ['invariant: some friends intersects enemies', 'Write "some (friends & enemies)" for "some friends intersects enemies".', 'invariant: some (friends & enemies)'],
+            ['invariant: not friends overlaps enemies', 'Write "friends disjoint enemies" for "not friends overlaps enemies".', 'invariant: friends disjoint enemies'],
+            ['invariant: friends & rivals overlaps enemies implies some age', 'Write "some (friends & rivals & enemies)" for "friends & rivals overlaps enemies".', 'invariant: some (friends & rivals & enemies) implies some age'],
+            ['invariant: friends contains self', 'Write "self in friends" for "friends contains self".', 'invariant: self in friends'],
+            ['invariant: friends disjointFrom enemies', 'Write "friends disjoint enemies" for "friends disjointFrom enemies".', 'invariant: friends disjoint enemies']
+        ])('%s', async (written, message, meant) => {
+            expect(await fixed(inContext(written))).toEqual([message, inContext(meant)]);
+        });
+
+        test.each(['name', 'name, age', 'name, age, friends'])('outside of the context that its members name: %s', async members => {
+            const paths = members.split(', ').map(m => `Person.${m}`).join(', '), written = inContext(`invariant: unique ${members}`);
+            for (const text of [`unique ${paths}`, `unique (${paths})`, `invariant: unique ${paths}`, `invariant: unique (${paths})`, `invariant: ${paths} ${members === 'name' ? 'is' : 'are'} unique`]) {
+                expect(await fixed(text), text).toEqual([outside('unique', written), written]);
+            }
+        });
+
+        test('nothing is offered where only the author knows what was meant', async () => {
+            expect(await fixed('unique Person.name, Car.name')).toEqual([outside('unique'), undefined]);
+            expect(await fixed('invariant: unique name')).toEqual([outside('unique'), undefined]);
+            for (const types of ['Person, Car', '(Person, Car)']) {
+                expect(await fixed(`disjoint ${types}`)).toEqual(['Write "disjoint" between two sets, as in "invariant: Cat.instances disjoint Dog.instances". Which types are disjoint is declared in the ontology.', undefined]);
+            }
+            expect(await fixed('invariant: Person disjoint Car')).toEqual(['Person and Car name the types themselves here, and nothing is an instance of both, since Person and Car are of different kinds.', undefined]);
+            // Nothing would be left to be disjoint from.
+            expect(await fixed(inContext('disjoint friends, friends'))).toEqual(['"disjoint" stands between two sets, as in "invariant: staff disjoint patients".', undefined]);
+            expect(await fixed(inContext('invariant: unique friends.name'))).toEqual(['"unique" names attributes or ends of its context, and this is a path. Compare two instances instead, as in "no other: … | other != self and some (… & other.…)".', undefined]);
+            for (const [form, formula] of [['unique', 'unique name and some age'], ['acyclic', 'not acyclic friends'], ['unique', 'some age implies unique name']]) {
+                // Alone, and before another statement, at which the parser stops.
+                for (const next of ['', '\n    invariant: some age']) {
+                    expect(await fixed(inContext(`invariant: ${formula}${next}`)), formula + next).toEqual([`"${form}" is about the attributes or ends of a context themselves, so it is all that a formula says. Write an invariant of its own for it.`, undefined]);
+                }
+            }
+        });
     });
 
     test('what is neither true nor false says what it is, and how to ask about it', async () => {

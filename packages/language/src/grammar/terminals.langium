@@ -67,7 +67,7 @@ HardKeyword returns string:
     'package' | 'phase' | 'phaseMixin' | 'isPowerType' | 'process' | 'processes' | 'qualities' | 'quality' |
     'quantities' | 'quantity' | 'redefines' | 'relation' | 'relator' | 'relators' | 'role' |
     'roleMixin' | 'situation' | 'situations' | 'specializes' | 'specifics' | 'subkind' |
-    'subsets' | 'type' | 'types' | 'where'
+    'subsets' | 'type' | 'types' | 'unique' | 'where'
 ;
 
 /** A name in a position the surrounding syntax delimits, so any word will do. */
@@ -96,7 +96,7 @@ EndSafeKeyword returns string:
     'package' | 'phase' | 'phaseMixin' | 'isPowerType' | 'process' | 'processes' | 'qualities' | 'quality' |
     'quantities' | 'quantity' | 'relation' | 'relator' | 'relators' | 'role' |
     'roleMixin' | 'situation' | 'situations' | 'specializes' | 'specifics' | 'subkind' |
-    'type' | 'types' | 'where'
+    'type' | 'types' | 'unique' | 'where'
 ;
 
 /**

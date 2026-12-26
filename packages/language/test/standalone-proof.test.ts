@@ -73,8 +73,8 @@ context Person {
     invariant adult: age > 17
     invariant: age < 200
     definition: total = 1 + 2
-    unique email, name
-    acyclic parents
+    invariant: unique email, name
+    invariant: acyclic parents
 }
 definition: unique(p) iff p.age = 1
 invariant last: true`;
@@ -115,7 +115,7 @@ describe.skipIf(process.platform === 'win32')('an editor', () => {
 invariant alike: #Person.instances < 2
 context Person {
     invariant: self = self
-    unique name
+    invariant: unique name
 }
 `;
         const files: Record<string, string> = { 'hiring.tonto': hiring.replace('kind Person', 'kind Person { name: string }'), 'beliefs.axioms': axioms };
@@ -128,9 +128,8 @@ context Person {
         const turned = 'Turn into a conjecture, which is tested and constrains nothing';
         expect(await spare({}, [2, 1])).toEqual({ [turned]: axioms.replace('invariant alike', 'conjecture alike'), 'Remove the invariant': axioms.replace(/invariant alike.*\n/, '') });
         expect(await spare({}, [4, 5])).toEqual({ [turned]: axioms.replace('invariant:', 'conjecture:'), 'Remove the invariant': axioms.replace(/ {4}invariant:.*\n/, '') });
-        // A constraint has no form as a conjecture.
-        expect(await spare({}, [5, 5])).toEqual({ 'Remove the constraint': axioms.replace(/ {4}unique.*\n/, '') });
-        expect(Object.keys(await spare({}, [2, 1], [4, 5], [5, 5]))).toEqual(['Turn 2 redundant invariants into conjectures', 'Remove 3 redundant invariants']);
+        expect(await spare({}, [5, 5])).toEqual({ [turned]: axioms.replace('invariant: unique', 'conjecture: unique'), 'Remove the invariant': axioms.replace(/ {4}invariant: unique.*\n/, '') });
+        expect(Object.keys(await spare({}, [2, 1], [4, 5], [5, 5]))).toEqual(['Turn 3 redundant invariants into conjectures', 'Remove 3 redundant invariants']);
         // A state can expect a violation of a conjecture, and not of something that is gone.
         const state = (...names: string[]) => ({ 'odd.state': `state Odd of hiring {\n${names.map(name => `    individual ${name} instanceOf Person { name = "${name}" }\n`).join('')}    expect violation of alike\n}\n` });
         expect(Object.keys(await spare(state('Ana', 'Bob'), [2, 1]))).toEqual([turned]);

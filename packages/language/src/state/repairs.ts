@@ -52,9 +52,18 @@ export class Page {
         return this.root.tree ? AstUtils.streamAst(this.root.tree) : [];
     }
 
-    /** Take out a statement, with its line if nothing else is there. */
-    without({ $cstNode }: AstNode): Edit {
+    /** Take out a statement, with its line if nothing else is there, and with its context if nothing else is in that. */
+    without({ $container, $cstNode }: AstNode): Edit {
         const { offset, end } = $cstNode!;
+        if (ast.isContext($container) && $container.items.length === 1) {
+            const { offset: from, end: to } = $container.$cstNode!;
+            // A comment may be worth keeping, and says what the context was for.
+            if (!/\/[/*]/.test(this.text.slice(from, offset) + this.text.slice(end, to))) {
+                const [below] = /^(?:[ \t]*(?:\r\n?|\n)){2}/.exec(this.text.slice(to)) ?? [''];
+                const isApart = below && /(^|(\r\n?|\n)[ \t]*(\r\n?|\n))$/.test(this.text.slice(0, from));
+                return isApart ? this.edit(from, to + below.length, '') : this.without($container);
+            }
+        }
         const before = /(^|[\r\n])[ \t]*$/.exec(this.text.slice(0, offset)), after = /^[ \t]*(\r\n?|\n|$)/.exec(this.text.slice(end));
         if (before && after) return this.edit(before.index + before[1].length, end + after[0].length, '');
         // One space is enough between what comes before and after it.
@@ -193,6 +202,14 @@ export const instantiated = (at: Location, isSingle: boolean): Remedy => onPage(
     return [repair(`Write "${text}"`, [page.edit(offset, end, text)], true)];
 });
 
+/** For types on one side or both of a comparison of sets, which was meant for their instances. */
+export const comparedByInstances = (at: Location, isType: readonly boolean[]): Remedy => onPage(at, page => {
+    const node = comparisonAt(page, at);
+    if (!node) return [];
+    const text = [node.left, node.right].map((side, i) => textOf(isType[i] ? inner(side) : side) + (isType[i] ? '.instances' : '')).join(` ${node.operator} `), { offset, end } = node.$cstNode!;
+    return [repair(`Write "${text}"`, [page.edit(offset, end, text)], true)];
+});
+
 /** For an attribute or an end that takes its owner as an argument, as in `total(p)` and `buyer(p, c)`. */
 export const readAsPath = (at: Location, member: string, isSingle: boolean): Remedy => onPage(at, page => {
     const node = page.find(at, ast.isApplication), [owner, value] = node?.arguments ?? [];
@@ -314,9 +331,8 @@ export const setsCompared = (at: Location): Remedy => onPage(at, page => {
     const node = comparisonAt(page, at);
     if (!node || node.negated) return [];
     const [left, right] = [node.left, node.right].map(textOf), { offset, end } = node.$cstNode!;
-    const common = `(${left} & ${right})`;
-    return [`${left} subsets ${right}`, `some ${common}`, `no ${common}`].map((text, i) =>
-        repair(`Write "${text}"`, [i ? replaced(page, node, text, true) : page.edit(offset, end, text)]));
+    return [`${left} subsets ${right}`, `some (${left} & ${right})`, `${left} disjoint ${right}`].map((text, i) =>
+        repair(`Write "${text}"`, [i === 1 ? replaced(page, node, text, true) : page.edit(offset, end, text)]));
 });
 
 /** For a type before "in", where the other side has instances. */
@@ -367,10 +383,10 @@ export const withoutTest = (at: Location, op: string): Remedy => onPage(at, page
 });
 
 /** For an inclusion that whoever has no value satisfies. */
-export const inclusion = (at: Location): Remedy => onPage(at, page => {
-    const node = comparisonAt(page, at);
-    if (!node || !isPath(inner(node.left)) || !isFormula(node)) return [];
-    const path = textOf(inner(node.left)), text = textOf(node);
+export const inclusion = (at: Location, operand = 0): Remedy => onPage(at, page => {
+    const node = comparisonAt(page, at), side = node && [node.left, node.right][operand];
+    if (!side || !isPath(inner(side)) || !isFormula(node)) return [];
+    const path = textOf(inner(side)), text = textOf(node);
     return [repair(`Write "some ${path} and …"`, [replaced(page, node, `some ${path} and ${text}`, true)]),
         repair(`Write "no ${path} or …"`, [replaced(page, node, `no ${path} or ${text}`)])];
 });
@@ -455,9 +471,8 @@ export const withoutParameter = (at: Location, { head, body }: ast.Definition, p
         ...parameter === 'self' ? [] : read.map(n => page.edit(n.offset, n.end, 'self'))], true)];
 });
 
-/** The statement of an axiom that begins at a place. */
-export const statementAt = (page: Page, at: Location): AstNode | undefined =>
-    page.find(at, (node): node is AstNode => ast.isInvariant(node) || ast.isConstraint(node));
+/** The invariant that begins at a place. */
+export const statementAt = (page: Page, at: Location): ast.Invariant | undefined => page.find(at, ast.isInvariant);
 
 /** What the types that a document names are. A qualified name can stand for the type of a package. */
 export interface Types { key(written: string): string; above(type: string): ReadonlySet<string> }

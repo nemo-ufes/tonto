@@ -62,6 +62,7 @@ export class TontoFormatter extends AbstractFormatter {
                 formatter.property('name').prepend(Formatting.oneSpace());
             }
             formatter.keyword(':').prepend(Formatting.noSpace()).append(Formatting.oneSpace());
+            formatter.keywords('ordered', 'const', 'addOnly', 'unique', 'derived').append(Formatting.oneSpace());
             formatter.keyword('{').prepend(Formatting.oneSpace()).append(Formatting.oneSpace());
             formatter.keyword('}').prepend(Formatting.oneSpace());
         } else if (isRelation(node)) {

@@ -100,11 +100,11 @@ context Person {
     invariant: let read = loans.books + borrowed | #read < 20
 }
 context Book {
-    unique isbn
+    invariant: unique isbn
     invariant: all t in types | t in BookFormat.instances implies some t.instances
 }
 context Branch {
-    acyclic parent
+    invariant: acyclic parent
     invariant: self not in parent+
 }
 invariant: all f: BookFormat | some f.instances
@@ -181,7 +181,7 @@ kind Book { isbn: const string [0..1] }
 subkind Atlas specializes Book {
     /// Every atlas has one.
     isbn: const string
-}`, 'rules.axioms': 'axioms rules of library\ncontext Book { unique isbn }\ninvariant: all a: Atlas | a.isbn != "0"' }, { library: ['rules.axioms'] });
+}`, 'rules.axioms': 'axioms rules of library\ncontext Book { invariant: unique isbn }\ninvariant: all a: Atlas | a.isbn != "0"' }, { library: ['rules.axioms'] });
         const text = await hover('rules.axioms', 'a.§isbn');
         expect(signature(text)).toBe('a.isbn: string [1]');
         expect(text).toContain('Atlas.isbn: const string [1]\n```\n\n*narrows* `Book.isbn: const string [0..1]`\n\nEvery atlas has one.');
@@ -256,7 +256,7 @@ subkind Atlas specializes Book {
         expect(await hover('Today.state', '§Borrower.inst')).toContain('*defined in* [rules.axioms:7](/rules.axioms#L7)\n```tonto-axioms\ndefinition: Borrower iff some loans\n```');
         expect(await hover('rules.axioms', '§Borrower iff')).not.toContain('defined in');
         expect(await hover('rules.axioms', '<= §limit')).toContain('```tonto-axioms\ndefinition: limit = 10 - #loans\n```');
-        expect(await hover('rules.axioms', 'b.§isbn')).toContain('*constrained in* [rules.axioms:19](/rules.axioms#L19)\n```tonto-axioms\nunique isbn\n```');
+        expect(await hover('rules.axioms', 'b.§isbn')).toContain('*constrained in* [rules.axioms:19](/rules.axioms#L19)\n```tonto-axioms\ninvariant: unique isbn\n```');
         expect(await hover('rules.axioms', '§limit = ')).not.toContain('defined in');
     });
 

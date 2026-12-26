@@ -7,7 +7,7 @@ import { kindOf } from './expressions.js';
 import { Vocabulary } from './link.js';
 import { parseInput, tokenize } from './parse.js';
 import { axiomPlace } from './selection.js';
-import { isName, navigation, type Auxiliary, type Constraint, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
+import { isName, navigation, type Auxiliary, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
 
 /** What an editor holds in place of some files, by their URIs. */
 export type Unsaved = ReadonlyMap<string, string>;
@@ -119,7 +119,6 @@ class Terms {
             individuals: input.individuals.map(n => this.renamed(n)), contexts: input.contexts.map(n => this.renamed(n)),
             // What follows from the axioms, and what they leave open, are questions about the ontology that asks them.
             definitions: input.definitions.filter(d => d.kind !== 'conjecture' && d.kind !== 'independence').map(d => this.definition(d)), helpers: input.helpers.map(h => this.helpers(h)),
-            constraints: input.constraints.map((c): Constraint => ({ ...c, owner: this.name(c.owner), prefix: this.prefix })),
             facts: input.facts.map(f => this.fact(f)), entries: input.entries.map(e => e.map(n => this.renamed(n)))
         };
     }
@@ -201,7 +200,7 @@ class Terms {
     }
 
     private term({ op, name = '', args, namespace }: Expression, bound: Bound, members: ReadonlySet<string>): Partial<Expression> {
-        if (op === 'datum') return { name: this.name(name) };
+        if (op === 'datum' || op === 'unique' || op === 'acyclic') return { name: this.name(name) };
         // With two arguments the name is that of a relation, whatever variable has it too.
         if (op === 'predicate' && args.length === 2) return bound.get(name) === 'let' ? {} : { name: this.relation(name) };
         if (op === 'predicate' || op === 'filter') return bound.has(name) ? {} : { name: this.name(name) };

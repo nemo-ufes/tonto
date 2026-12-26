@@ -947,6 +947,10 @@ export class TontoCompletionProvider extends DefaultCompletionProvider {
         if (atPackageName(context)) {
             return undefined;
         }
+        // The values of a datatype are not told apart by one of their attributes.
+        if (keyword.value === 'unique' && context.node && AstUtils.getContainerOfType(context.node, isDatatype)) {
+            return undefined;
+        }
         // On a class, only a historical role is derived from anything; a
         // relation's own `derivedFrom` is proposed where relations are.
         if (keyword.value === 'derivedFrom' && !writesARelation(linePrefix(context))

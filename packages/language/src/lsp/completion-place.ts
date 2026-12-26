@@ -2,7 +2,7 @@ import { AstUtils, GrammarAST } from 'langium';
 import { findNextFeatures } from 'langium/lsp';
 import { completionParser } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
-import { givesTypes, isName, quantifiers, type Token } from '../state/syntax.js';
+import { givesTypes, isName, memberProperties, quantifiers, type Token } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
 /** What a name can stand for at a place in a document of axioms or in a state. */
@@ -24,7 +24,7 @@ export type Role =
     | 'defined'
     /** An attribute or an end of the type whose block this is. */
     | 'member'
-    /** The same, after `unique`, `disjoint` or `acyclic`. */
+    /** The same, after `unique` or `acyclic`. */
     | 'constrained'
     /** A fact about the individual whose block this is. */
     | 'own'
@@ -48,12 +48,12 @@ export interface Place {
 }
 
 /** Words that begin a statement of their own, and a value that could begin a fact. */
-const starters = ['context', 'definition', ...conditions, 'let', 'unique', 'disjoint', 'acyclic', 'individual', 'no', 'expect'];
+const starters = ['context', 'definition', ...conditions, 'let', 'individual', 'no', 'expect'];
 const values = ['true', 'false', 'date', 'time', 'datetime'];
 /** Words that begin a formula, which no comparison takes on its right. */
 const formulas = ['not', 'all', 'some', 'no', 'one', 'let'];
 /** After one of these, a new name follows, or that of what the statement is about. */
-const introducing = ['axioms', 'state', 'context', 'individual', 'let', 'unique', 'disjoint', 'acyclic', 'definition', ...conditions, 'expect'];
+const introducing = ['axioms', 'state', 'context', 'individual', 'let', 'definition', ...conditions, 'expect'];
 
 /** Where a list or a qualified name begins that goes on at the end of some tokens, given by the token before it. */
 function introducerOf(before: readonly Token[]): number {
@@ -64,7 +64,7 @@ function introducerOf(before: readonly Token[]): number {
         const { text } = before[i];
         if ([')', ']', '}'].includes(text)) depth++;
         else if (['(', '[', '{'].includes(text) && depth-- === 0) return i;
-        else if (!depth && (['specializes', 'of', 'unique', 'disjoint'].includes(text) && before[i - 1].text !== '.' || givesTypes(before, i))) return i;
+        else if (!depth && (['specializes', 'of', ...memberProperties].includes(text) && before[i - 1].text !== '.' || givesTypes(before, i))) return i;
     }
     return i;
 }
@@ -84,7 +84,7 @@ export const bindsVariable = (tokens: readonly Token[], sign: number): boolean =
 
 /** Whether what follows is compared, and is not what an equation gives to an attribute. */
 const goesWithoutFormula = (before: readonly Token[], i: number, statement: number) =>
-    ['!=', '<', '<=', '>', '>=', 'in', 'subsets'].includes(before[i].text) || before[i].text === '=' && i > statement + 1;
+    ['!=', '<', '<=', '>', '>=', 'in', 'subsets', 'disjoint'].includes(before[i].text) || before[i].text === '=' && i > statement + 1;
 
 /** What a qualified name can be, by the token that introduces it. */
 function roleOf(before: readonly Token[], i: number, block?: string): Role {
@@ -144,8 +144,12 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     if (statement && before.length - statement.from === 1 && (introducing.includes(last!.text) || format === 'state' && Object.hasOwn(STEREOTYPES, last!.text))) {
         // The word could also be a name, about which nothing else is known.
         for (const word of words) if (word !== 'violation') words.delete(word);
-        const role = last!.text === 'context' ? 'class' : ['unique', 'disjoint', 'acyclic'].includes(last!.text) ? 'constrained' : undefined;
+        const role = last!.text === 'context' ? 'class' : undefined;
         return { words, role, introducer, begins: false };
+    }
+    // On its own the word reads as a name, which has no such meaning right after the colon of an axiom.
+    if (block && statement && memberProperties.includes(last!.text) && before.at(-2)!.text === ':' && conditions.includes(before[statement.from].text) && before.length - statement.from <= 4) {
+        return { words: new Set(), role: 'constrained', introducer, begins: false };
     }
     let role: Role | undefined;
     // An expression follows the name of an axiom too, and there it can be a formula.
@@ -160,17 +164,18 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     else if (names.has('Word.name')) role = closes ? 'attribute' : undefined;
     else if (names.has('Word.segments') || names.has('MemberWord.segments')) role = roleOf(before, introducer, block && before[block.from].text);
     if (isExpression && statement && goesWithoutFormula(before, introducer, statement.from)) for (const word of formulas) words.delete(word);
-    if (isExpression && (isDomain || ['in', 'subsets'].includes(before[introducer].text))) for (const word of values) words.delete(word);
+    if (isExpression && (isDomain || ['in', 'subsets', 'disjoint'].includes(before[introducer].text))) for (const word of values) words.delete(word);
     if (isDomain) for (const word of formulas) words.delete(word);
+    // They are about the members of a context.
+    if (isExpression && !block) for (const word of memberProperties) words.delete(word);
     const begins = !isExpression && !isSet && (closes || words.has('individual') || words.has('invariant'));
     if (begins) {
         const goesOn = [...words].filter(word => !starters.includes(word) && !values.includes(word));
         // On the same line, what is there goes on, if it can. The attributes of a value usually share a line.
         if (role !== 'attribute' && goesOn.length && last && !['{', '}'].includes(last.text) && !text.slice(last.offset, offset).includes('\n')) return { words: new Set(goesOn), introducer, begins: false };
         for (const word of values) words.delete(word);
-        // The grammar also reads a definition without its first word, and a constraint outside a context, to say what to write.
+        // The grammar also reads a definition without its first word, to say what to write.
         if (role === 'member') role = undefined;
-        if (format === 'axioms' && !block) for (const word of ['unique', 'disjoint', 'acyclic']) words.delete(word);
         if (!last) words.add(format);
     }
     // The grammar lists it last among what a context takes.

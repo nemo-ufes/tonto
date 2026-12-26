@@ -19,7 +19,7 @@ const DECLARING = new Set([
 ])
 const QUALIFYING = new Set([
   "of", "specializes", "where", "isPowerType", "instanceOf", "disjoint", "complete", "general", "categorizer",
-  "specifics", "const", "ordered", "derived", "addOnly", "subsets", "redefines", "inverseOf", "derivedFrom",
+  "specifics", "const", "ordered", "derived", "unique", "addOnly", "subsets", "redefines", "inverseOf", "derivedFrom",
   "as", "bundles", "from", "in",
 ])
 

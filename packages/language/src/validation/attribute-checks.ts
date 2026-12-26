@@ -183,6 +183,22 @@ export function checkImmutableAttributeIsConst(attribute: Attribute, accept: Val
 }
 
 /**
+ * `unique` tells the instances of a type apart, and a value is what its
+ * attributes make it. Two addresses with one zip code are two values, and
+ * whether both can be somebody's is a question about persons.
+ */
+export function checkUniqueOwnerHasInstances(attribute: Attribute, accept: ValidationAcceptor): void {
+    const owner = attribute.$container;
+    if (!attribute.isUnique || isClassDeclaration(owner)) {
+        return;
+    }
+    accept('error',
+        `"${owner.name}" classifies values, and each value with another "${attribute.name}" is another value, so there are no two instances to tell apart by it. ` +
+        `Write "unique" at the attribute of a class that has a value of "${owner.name}".`,
+        { node: attribute, property: 'isUnique', code: 'unique-on-datatype' });
+}
+
+/**
  * An event has ended, so it has an end point: `[1]`, not `[0..1]`.
  *
  * The mirror of the rule below. What separates them is whether an instance may

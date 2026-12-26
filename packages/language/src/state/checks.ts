@@ -39,7 +39,7 @@ export class Checks {
         return fits ? this.schema.inOntology(`Make ${name} a ${stereotype}`, [edits.stereotype(type, stereotype)]) : undefined;
     }
 
-    /** Leave a constraint or an invariant out, where the ontology says as much or will. */
+    /** Leave an invariant out, where the ontology says as much or will. */
     private withoutStatement(at: Location, title: string, edits: Array<Edit | undefined> = []): Remedy {
         return onPage(at, page => {
             const node = statementAt(page, at);
@@ -165,13 +165,30 @@ export class Checks {
     }
 
     private checkConstraints(): void {
-        for (const { source: { at, form, owner }, slots: [slot, ...others] } of this.schema.constraints) {
-            if (form !== 'unique' || others.length || !slot.relation || slot.owner !== owner || slot.bounds.upper > 1) continue;
-            const said = slot.inverse!.bounds.upper === 1;
-            this.notify('hint', at, 'unique-restates-multiplicity',
-                `Each ${owner} has at most one ${slot.name}, so this says that ${slot.target} has at most one ${owner}. ` +
-                (said ? `The multiplicity at the ${owner} end already does. Remove this constraint.` : `Write that as a maximum of one at the ${owner} end.`), said ? this.withoutStatement(at, 'Remove the constraint')
-                : this.withoutStatement(at, `Write a maximum of one at the ${owner} end instead`, [this.schema.edits.multiplicity(slot.inverse!, { ...slot.inverse!.bounds, upper: 1 })]));
+        for (const [{ at, kind, unnamed, owner, body }, [slot, ...others]] of this.schema.properties) {
+            if (kind !== 'invariant' || body.op !== 'unique' || others.length || slot.owner !== owner) continue;
+            if (slot.relation) {
+                const said = slot.inverse!.bounds.upper === 1;
+                this.notify('hint', at, 'unique-restates-multiplicity', `This says that each ${slot.target} has at most one ${owner}. ` +
+                    (said ? `The multiplicity at the ${owner} end already does. Remove this invariant.` : `Write that as a maximum of one at the ${owner} end.`), said ? this.withoutStatement(at, 'Remove the invariant')
+                    : this.withoutStatement(at, `Write a maximum of one at the ${owner} end instead`, [this.schema.edits.multiplicity(slot.inverse!, { ...slot.inverse!.bounds, upper: 1 })]));
+                continue;
+            }
+            // A name says that somebody wants to refer to it.
+            const { edits } = this.schema, isSaid = slot.unique;
+            if (isSaid || unnamed) this.notify('hint', at, 'unique-belongs-to-declaration', isSaid ? `${owner}.${slot.name} is declared "unique" in the ontology already. Remove this invariant.`
+                : `The ontology can say this of one attribute, as in "${slot.name}: unique ${slot.target}".`,
+                isSaid ? this.withoutStatement(at, 'Remove the invariant') : this.withoutStatement(at, `Declare ${owner}.${slot.name} "unique" instead`, [edits.unique(slot)]));
+        }
+        for (const { body, owner, at } of this.schema.invariants) {
+            if (body.op !== 'disjoint' || !owner) continue;
+            const [a, b] = body.args.map(arg => arg.op === 'atom' || arg.op === '.' && !arg.closure && arg.args[0].name === 'self'
+                ? this.schema.slots.find(s => s.name === arg.name && this.schema.lineageOf(owner).has(s.owner)) : undefined);
+            const within = a && b && (a === b || this.schema.narrows(a, b) ? [a, b] : this.schema.narrows(b, a) ? [b, a] : undefined);
+            if (!within) continue;
+            const [specific, general] = within.map(s => s.name!);
+            this.notify('warning', body.at, 'disjoint-ends-related', `${a === b ? `This compares ${specific} with itself` : `Every value of ${specific} is one of ${general}`}, so it leaves ${specific} empty. Write "no ${specific}" if that is meant.`,
+                onPage(at, page => { const formula = statementAt(page, at)?.formula.$cstNode; return [formula && repair(`Write "no ${specific}"`, [page.edit(formula.offset, formula.end, `no ${specific}`)])]; }));
         }
         for (const { owner, body, at } of this.schema.invariants) {
             const [read] = body.args;

@@ -69,7 +69,8 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
         const known = keyword(i);
         if (known) return known;
         if (format === 'axioms' && ['definition', ...conditions].includes(word(i)) && word(i + 1) === ':') return 2;
-        if (format === 'axioms' && ['let', 'unique', 'disjoint', 'acyclic'].includes(word(i)) && named(i)) return 2;
+        // Below `invariant:` they are its formula.
+        if (format === 'axioms' && ['let', 'unique', 'disjoint', 'acyclic'].includes(word(i)) && word(i - 1) !== ':' && named(i)) return 2;
         if (!isName(word(i))) return 0;
         let last = i;
         while (word(last + 1) === '.') last += 2;

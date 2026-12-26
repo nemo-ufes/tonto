@@ -452,9 +452,14 @@ existential dependence. An aspect cannot lose what it depends on.
 ## Attributes, and when an individual began
 
 An attribute is \`name: modifiers Type [n]\`, the modifiers being \`ordered\`,
-then \`const\` or \`addOnly\`, then \`derived\`, written in front of the type.
+then \`const\` or \`addOnly\`, then \`unique\`, then \`derived\`, written in front of the type.
 \`const\` and \`addOnly\` are alternatives: the first says nothing changes and
-the second says nothing is taken away, so both is the second said twice. Two stereotypes may precede the name:
+the second says nothing is taken away, so both is the second said twice.
+\`unique\` says that no two instances of the class share a value, as in
+\`chassisNumber: const unique string\`. It is what a maximum of one at the opposite end says of an
+association. Whoever has no value clashes with nobody. It is not UML's
+\`{unique}\`, which excludes repetitions within one collection. That a combination of several
+attributes or ends is unique goes in an axiom. Two stereotypes may precede the name:
 
 ### Datatypes and values
 
@@ -541,8 +546,10 @@ An axiom has one of four forms:
   class that owns it: \`definition: total = ...\`.
 - **An \`invariant\`** for every instance of its context. Its name is optional.
   Outside a context, bind each variable:
-  \`invariant: all p: Purchase | p.units > 0\`. In a context, \`unique a, b\`,
-  \`disjoint a, b\` and \`acyclic e\` abbreviate common invariants.
+  \`invariant: all p: Purchase | p.units > 0\`. In a context, \`unique a, b\` and
+  \`acyclic e\` can be the whole formula: \`invariant: unique buyer, product\` says that no
+  two purchases have a buyer and a product in common, and \`acyclic parent\` that no chain
+  of parents comes back. For one attribute, write \`unique\` where it is declared.
 
 A \`conjecture\` is written like an invariant and is no axiom. It says what you
 believe follows from the axioms, as in
@@ -589,6 +596,7 @@ without repetitions: \`purchases.product\` is everything that a customer bought.
   C(x), worksFor(x, y)         x is a C, the pair is related
   some E, no E, one E, #E      E has members, has none, has one; how many
   x in E, E subsets F          membership, inclusion; = and != compare sets
+  E disjoint F                 no member in common, so also where one is empty
   E + F, E - F, E & F          union, difference, intersection
   a + b, a - b, a * b, a / b   arithmetic, when the operands are numbers
   { x: C | ... }, E[C]         the instances of C that qualify, those of E in C

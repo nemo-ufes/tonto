@@ -1,6 +1,7 @@
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import type { Schema, Slot } from './schema.js';
-import { constraintText, type Definition, type Domain, type Expression, type Location } from './syntax.js';
+import { isMemberProperty, spelledOut, type MemberProperty } from './member-properties.js';
+import type { Definition, Domain, Expression, Location } from './syntax.js';
 import { nameOf } from './theory.js';
 
 /** Something for a state to make true, so that it shows what an axiom says. */
@@ -46,7 +47,7 @@ const isTrue = ({ op, name }: Expression) => op === 'atom' && name === TRUE;
 /** How strongly an operator binds. A quantifier takes everything after it. */
 const strengths: Readonly<Record<string, number>> = {
     quantifier: 0, let: 0, 'let iff': 0, iff: 1, implies: 2, or: 3, and: 4, not: 5, some: 6, no: 6, one: 6,
-    '=': 7, '!=': 7, '<': 7, '<=': 7, '>': 7, '>=': 7, in: 7, subsets: 7, '+': 8, '-': 8, '&': 9, '*': 10, '/': 10, '#': 11
+    '=': 7, '!=': 7, '<': 7, '<=': 7, '>': 7, '>=': 7, in: 7, subsets: 7, disjoint: 7, '+': 8, '-': 8, '&': 9, '*': 10, '/': 10, '#': 11
 };
 const [SUM, PREFIX, PATH] = [8, 11, 12];
 const strengthOf = ({ op, args }: Expression) => op === '-' && args.length === 1 ? PREFIX : strengths[op] ?? PATH;
@@ -130,7 +131,8 @@ function premiseOf(expr: Expression, isStrict: boolean): Expression | undefined 
         const [p, q] = [a, b].map(arg => premiseOf(arg, false));
         return p ? both(p, q) : q;
     }
-    if (op === 'no' && a.op === '&') return both({ at, op: 'some', args: [a.args[0]] }, { at, op: 'some', args: [a.args[1]] });
+    const shared = op === 'disjoint' ? [a, b] : op === 'no' && a.op === '&' ? a.args : undefined;
+    if (shared) return both({ at, op: 'some', args: [shared[0]] }, { at, op: 'some', args: [shared[1]] });
     return undefined;
 }
 
@@ -175,10 +177,6 @@ class Statements {
             found.push({ at, owner, kind: 'invariant', isNamed: !unnamed, wanted: this.ofInvariant(def), title: this.title(unnamed ? `line ${at.line}` : name, owner),
                 name: unnamed || !owner || name.startsWith(`${owner}.`) ? name : `${owner}.${name}` });
         }
-        for (const { source, slots } of schema.constraints) {
-            const { at, owner, form } = source, name = constraintText(source);
-            found.push({ at, owner, kind: 'invariant', isNamed: false, wanted: this.ofConstraint(owner, form, slots), title: this.title(name, owner), name });
-        }
         const definition = (def: Definition, name: string, wanted: Wanted[], gives?: Statement['gives']) =>
             found.push({ at: def.at, owner: def.owner, kind: 'definition', isNamed: false, wanted: this.tidy(wanted), title: this.title(name), name, gives });
         for (const [type, def] of schema.definitions) if (!schema.historical.has(def)) definition(def, type, this.ofType(type), { type });
@@ -193,7 +191,7 @@ class Statements {
     /** The independence claims. A state in which one is true can be that because there is nothing that it is about, so one with more in it is asked for first. */
     get independences(): Independence[] {
         return this.schema.independences.map(def => {
-            const { at, owner, body, name, unnamed, written } = def, variable = owner && this.variable(owner, body), told = (wanted: readonly Wanted[]) => wanted.filter(w => w.formula !== TRUE);
+            const { at, owner, name, unnamed, written } = def, body = this.spelled(def.body), variable = owner && this.variable(owner, body), told = (wanted: readonly Wanted[]) => wanted.filter(w => w.formula !== TRUE);
             return {
                 at, title: this.title(unnamed ? `line ${at.line}` : name, owner), whenTrue: told(this.ofInvariant(def)),
                 formula: owner ? `all ${variable}: ${owner} | ${new Writer(this.isMemberOf(owner), variable).write(body)}` : written!.text,
@@ -239,7 +237,15 @@ class Statements {
         return name => name === 'types' || name === 'instances' || names.has(name);
     }
 
+    /** A formula in which a query can write everything. It has no context whose members a property could be about. */
+    private spelled(body: Expression): Expression {
+        if (!isMemberProperty(body)) return body;
+        const isMember = this.isMemberOf(body.name), other = ['other', 'another', ...Array.from({ length: 9 }, (_, i) => `other${i + 1}`)].find(v => !isMember(v) && !this.schema.locations.has(v));
+        return spelledOut(body, other!);
+    }
+
     private ofInvariant({ owner, body }: Definition): Wanted[] {
+        if (isMemberProperty(body)) return this.ofProperty(body);
         const loose = premiseOf(body, false), strict = premiseOf(body, true), isType = (name: string) => this.schema.classes.has(name), wanted: Wanted[] = [];
         if (owner) {
             const variable = this.variable(owner, body), isMember = this.isMemberOf(owner), writer = new Writer(isMember, variable);
@@ -263,10 +269,10 @@ class Statements {
         return [...new Set(paths.map(path => `some ${writer.write(path)}`))];
     }
 
-    private ofConstraint(owner: string, form: string, slots: readonly Slot[]): Wanted[] {
-        const names = slots.map(s => s.name!), has = (...variables: string[]) => variables.flatMap(v => names.map(name => `some ${v}.${name}`)).join(' and ');
+    private ofProperty({ op, name: owner, attributes }: MemberProperty): Wanted[] {
+        const has = (...variables: string[]) => variables.flatMap(v => attributes.map(({ text }) => `some ${v}.${text}`)).join(' and ');
         return this.tidy([
-            { formula: form === 'unique' ? `some x, y: ${owner} | x != y and ${has('x', 'y')}` : `some x: ${owner} | ${has('x')}`, isNeeded: form === 'acyclic' },
+            { formula: op === 'unique' ? `some x, y: ${owner} | x != y and ${has('x', 'y')}` : `some x: ${owner} | ${has('x')}`, isNeeded: op === 'acyclic' },
             { formula: `some ${owner}.instances`, isNeeded: true }
         ]);
     }

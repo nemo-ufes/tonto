@@ -1,11 +1,14 @@
 import { tokenize } from './parse.js';
 import { slips } from './repairs.js';
 import type { Schema } from './schema.js';
-import { constraintText, quoted, type Constraint, type Definition, type Location } from './syntax.js';
+import { quoted, type Definition, type Location } from './syntax.js';
+import { ownerOf } from '../publication/workspace.js';
 
-/** An invariant, a constraint or a conjecture, as a state can refer to it. An independence claim is told apart by a list of its own. */
+/** An invariant, a conjecture or an attribute that is declared `unique`, as a state can refer to it. An independence claim is told apart by a list of its own. */
 export interface Statement {
     readonly at: Location;
+    /** What a state is told that violates it or refutes it. */
+    readonly code: 'invariant-violated' | 'conjecture-refuted' | 'unique-violated';
     readonly isConjecture: boolean;
     readonly name?: string;
     /** What it says, as its author wrote it, and where that begins. */
@@ -36,16 +39,25 @@ export class References {
     readonly all: readonly Statement[];
     private readonly keys = new Map<Statement, string>();
 
-    constructor(conditions: readonly Definition[], constraints: readonly Constraint[]) {
+    constructor(conditions: readonly Definition[], declared: readonly Statement[] = []) {
         this.all = [
-            ...conditions.flatMap(({ at, kind, owner, name, unnamed, written, prefix }): Statement[] => written ? [{ at, isConjecture: kind === 'conjecture', name: unnamed ? undefined : name,
+            ...conditions.flatMap(({ at, kind, owner, name, unnamed, written, prefix }): Statement[] => written ? [{ at, code: kind === 'conjecture' ? 'conjecture-refuted' : 'invariant-violated',
+                isConjecture: kind === 'conjecture', name: unnamed ? undefined : name,
                 text: written.text, from: written.at, place: owner ?? (unnamed ? prefix?.replace(/(\.|::)$/, '') : undefined), prefix }] : []),
-            ...constraints.map((c): Statement => ({ at: c.at, isConjecture: false, text: constraintText(c), from: c.at, place: c.owner, prefix: c.prefix }))
+            ...declared
         ];
     }
 
-    static of({ invariants, conjectures, constraints }: Schema): References {
-        return new References([...invariants, ...conjectures], constraints.map(c => c.source));
+    static of(schema: Schema): References {
+        return new References([...schema.invariants, ...schema.conjectures], References.declared(schema));
+    }
+
+    /** What the ontology says of its attributes with `unique` reads as the invariant that says the same. */
+    static declared({ uniques, vocabulary }: Pick<Schema, 'uniques' | 'vocabulary'>): Statement[] {
+        return uniques.map(({ name, owner, declarations: [declaration] }): Statement => {
+            const at = vocabulary.location(declaration);
+            return { at, code: 'unique-violated', isConjecture: false, text: `unique ${name}`, from: at, place: owner, prefix: vocabulary.prefixOf(ownerOf(declaration)!) || undefined };
+        });
     }
 
     at(place: Location): Statement | undefined { return this.all.find(s => isSame(s.at, place)); }

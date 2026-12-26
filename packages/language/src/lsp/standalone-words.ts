@@ -15,6 +15,7 @@ const operators: Record<string, string> = {
     not: 'The formula that follows is false.',
     in: 'The value on the left is among those on the right. There has to be exactly one on the left.',
     subsets: 'Every value on the left is also on the right. That is so too if there is none on the left.',
+    disjoint: 'No value is on both sides. That is so too if there is none on one of them.',
     '=': `Both sides have the same values. ${present}`,
     '!=': `The two sides do not have the same values. ${present}`,
     ...Object.fromEntries(['<', '<=', '>', '>='].map(op => [op, 'Compares two numbers, dates or times. Both have to be present.'])),
@@ -46,9 +47,8 @@ const steps: Record<string, string> = {
     subtypes: 'Every type that specializes it, directly or not. The type itself is not among them.'
 };
 
-const constraints: Record<string, string> = {
-    unique: 'No two instances of the context have the same values here, taken together. An instance that lacks one of them is not compared.',
-    disjoint: 'Nothing is at two of these ends of the same instance.',
+const properties: Record<string, string> = {
+    unique: 'No two instances of the context share a value of each of these. An instance without a value for one of them clashes with none.',
     acyclic: 'Following this end never leads back to where it began.'
 };
 
@@ -93,7 +93,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     const head = tokens[statement.from].text, isFirst = i === statement.from || ['axioms', 'state'].includes(text) && i === 0;
     if (isFirst && text === 'individual') return format === 'state' ? 'An individual of this state, with the facts about it.' : 'An individual that every state has, with the facts that always hold of it.';
     if (isFirst && format === 'state' && Object.hasOwn(STEREOTYPES, text)) return 'Declares a type that belongs to this state alone.';
-    if (isFirst && word(constraints)) return word(constraints);
+    if (word(properties) && before(tokens, i) === ':') return word(properties);
     if (givesTypes(tokens, i)) return headers.instanceOf;
     if (isFirst || ['specializes', 'violation'].includes(text)) if (word(headers)) return word(headers);
     if (text === 'let') return word(headers);
@@ -106,7 +106,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
         if ([')', '}', ']'].includes(text)) depth--;
         return !depth && ['=', 'iff'].includes(text);
     });
-    const isFormula = [...conditions, 'expect', 'let', ...Object.keys(constraints)].includes(head);
+    const isFormula = [...conditions, 'expect', 'let'].includes(head);
     // Nothing in a fact is an expression.
     if (!isFormula && (format === 'state' || (block ? tokens[block.from].text === 'individual' : tokens[sign]?.text !== 'iff'))) {
         return { '=': 'These are all the values.', in: 'This is one of the values. There can be others.', no: 'There is no value.' }[text];

@@ -438,15 +438,16 @@ Declarations, axioms and states are written in separate formats. See
 | Extension | What it holds | What it cannot hold |
 |---|---|---|
 | `.tonto` | Types, relations, attributes, generalization sets and their grounds | Conditions, equations, invariants, individuals and facts |
-| `.axioms` | Definitions, invariants, constraints, auxiliaries, and the individuals and facts that belong to every state. Also [conjectures](#2102-conjectures) and [independence claims](#2103-independence-claims), which are no axioms | Declarations of types, relations, attributes or generalization sets |
-| `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants, constraints, conjectures and independence claims |
+| `.axioms` | Definitions, invariants, auxiliaries, and the individuals and facts that belong to every state. Also [conjectures](#2102-conjectures) and [independence claims](#2103-independence-claims), which are no axioms | Declarations of types, relations, attributes or generalization sets |
+| `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants, conjectures and independence claims |
 
 For example, the ontology declares `role Worker specializes Person`, a
 document of axioms adds `definition: Worker iff …`, and a state says that Ana has an
 employment. One ontology can have several documents of axioms, and many
 states.
 
-Tonto's grammar and its keywords stay as they are. When a `.tonto` file
+Tonto's grammar and its keywords stay as they are, except for the modifier `unique`
+of an attribute (§2.10.1). When a `.tonto` file
 contains a condition, an equation or an invariant, report the error and
 say that it belongs in a document of axioms. When a document of axioms
 contains a declaration, say that it belongs in the ontology, and show the
@@ -465,18 +466,18 @@ axiomsHeader     ::= "axioms" name "of" name
 definition       ::= "definition" ":" target "iff" condition
                    | "definition" ":" target "(" name "," name ")" "iff" condition
 target           ::= head ("." member)*
-invariantDecl    ::= "invariant" name? ":" formula
-conjectureDecl   ::= "conjecture" name? ":" formula
-independenceDecl ::= "independence" name? ":" formula
+invariantDecl    ::= "invariant" name? ":" claimed
+conjectureDecl   ::= "conjecture" name? ":" claimed
+independenceDecl ::= "independence" name? ":" claimed
+claimed          ::= formula | memberProperty
+memberProperty   ::= "unique" name ("," name)* | "acyclic" name
 contextDecl      ::= "context" qualifiedName "{" contextItem* "}"
 contextItem      ::= equation | invariantDecl | conjectureDecl
-                   | independenceDecl | memberConstraint | auxiliary
+                   | independenceDecl | auxiliary
 equation         ::= "definition" ":" name "=" setExpr
-memberConstraint ::= "unique" name ("," name)* | "disjoint" name ("," name)+
-                   | "acyclic" name
 ```
 
-A `condition` is a formula with no `iff` of its own outside parentheses
+A `memberProperty` needs a context (§2.10.1). A `condition` is a formula with no `iff` of its own outside parentheses
 or a binding's body (§5.5). `individualDecl` and `fact` are those of the
 [instances extension](instances-extension.md#43-grammar).
 Section 5.5 gives the shared expression grammar.
@@ -639,7 +640,7 @@ context Loan {
   association (§2.6.1). A class has at most one member of each name, so
   the name alone tells an end from an attribute.
 - An invariant applies to every instance of `T`, including subtype
-  instances. The same holds for a [constraint on ends and attributes](#2101-constraints-on-ends-and-attributes).
+  instances. So does one that says [`unique` or `acyclic`](#2101-constraints-on-ends-and-attributes).
   Outside a context, `invariant builtByLoanDate: all l: Loan | l.bike.builtOn <= l.startedOn` says
   the same. A state names it `builtByLoanDate` there, and `Loan.builtByLoanDate` or
   `builtByLoanDate` in the context.
@@ -1252,27 +1253,28 @@ evidence for a definition or filters its result.
 
 #### 2.10.1 Constraints on ends and attributes
 
-Three constraints have a short form in a context.
-Each abbreviates an invariant on every instance of that classifier.
+Two constraints have a short form of their own. Each stands as the
+whole formula of an invariant in a context, and says something about
+every instance of that classifier. A third concerns two sets and has an
+operator, `disjoint` (§5.1).
 
 ```tonto
 context StaffAppointment {
-    unique provider, hospital
-}
-
-context SurgicalCase {
-    disjoint staff, patient
+    invariant: unique provider, hospital
 }
 
 context CareProvider {
-    acyclic supervisor
+    invariant: acyclic supervisor
+}
+
+context SurgicalCase {
+    invariant: staff disjoint patient
 }
 ```
 
 | Form | Equivalent invariant |
 |---|---|
-| `unique a, b` in the context of `T` | `some a and some b implies one x: T \| some x.a and x.a = a and some x.b and x.b = b` |
-| `disjoint a, b, c` | `no (a & b) and no (a & c) and no (b & c)` |
+| `unique a, b` in the context of `T` | `no x: T \| x != self and some (x.a & a) and some (x.b & b)` |
 | `acyclic e` | `not (self in e+)` |
 
 **Unique combinations.** The first example says that no two appointments
@@ -1280,18 +1282,12 @@ have the same provider and the same hospital. A provider can still have
 appointments at several hospitals, and a hospital many appointments.
 List one or more different ends or attributes available on the classifier.
 The constraint concerns the combination. To make each member unique by
-itself, write one constraint for each. For example, a care provider's
-license number alone suffices.
+itself, write one invariant for each.
 
-```tonto
-context CareProvider {
-    unique licenseNumber
-}
-```
-
-- Compare all the values of a member as a set. Two cases with the same
-  patient and the same staff break `unique patient, staff`. Two cases
-  that share only some of the staff do not.
+- Two instances clash if they share a value of every listed member. For a
+  member with several values, one value in common is enough. Two cases with
+  the same patient and one nurse in common break `unique patient, staff`,
+  whatever other staff each has.
 - An instance with no value for a listed member satisfies the constraint.
   Two providers without a license number do not clash. This is the
   difference from writing `one` without a guard (§6).
@@ -1299,20 +1295,48 @@ context CareProvider {
   ended does not prevent a later one with the same provider and hospital.
   Completed events remain, so for them the constraint covers every
   earlier occurrence too.
-- For one end with a maximum of one, the opposite multiplicity says the
-  same. If a patient has at most one current case, write `[0..1]` or `[1]`
-  at the case end instead of `unique patient`. Report
-  `unique-restates-multiplicity`.
+- For one end, the opposite multiplicity says the same. If a patient has
+  at most one current case, write `[0..1]` or `[1]` at the case end instead
+  of `unique patient`. Report `unique-restates-multiplicity`.
 
-**Disjoint ends.** The second example says that nobody is both on the
-staff and the patient of the same surgical case. A nurse can still be
-the patient in another case. A `disjoint genset` would say that no
-care provider is ever a patient. List two or more different ends
-available on the classifier. Report `disjoint-ends-related` if one
-listed end subsets or redefines another, directly or through others.
-The constraint would leave the narrower end empty in every instance.
+That no two cases have exactly the same staff is another condition.
+Compare the sets in a formula, as in
+`all x, y: SurgicalCase | x != y implies x.staff != y.staff`.
 
-**Acyclic relations.** The third example says that nobody is their own
+**A unique attribute.** An attribute has no opposite end that could have a
+maximum of one, so the ontology says it with a modifier.
+
+```tonto
+kind Person {
+    licenseNumber: unique number [0..1]
+}
+kind Vehicle {
+    plate: unique string [0..1]
+    chassisNumber: const unique string
+}
+```
+
+No two instances of the class have a value in common for this attribute. This is
+`unique licenseNumber` in the context of the class that declares it, and a
+modifier of the structure like `const`. It follows `ordered` and
+`const` or `addOnly`, and precedes `derived`. Report a violation as
+`unique-violated`.
+
+- Report `unique-belongs-to-declaration` for an unnamed invariant that says this
+  of one attribute in the context of the class that declares it, and offer to
+  move it. Keep it where the context is a more specific class, since it then
+  concerns fewer instances, and where the invariant has a name, which others may use.
+- The declaration of an inherited attribute in a more specific type (§2.12)
+  is the same attribute, and stays unique whether or not it repeats the word. Report
+  `unique-not-propagated` if it does not. It can add the word, and then only the instances
+  of that type have different values.
+- An attribute of a datatype takes no `unique`. Values with different attributes
+  are different values, so there are no two instances that a value could
+  tell apart. Report `unique-on-datatype`.
+- UML's `{unique}` says that one collection has no repetitions. In Tonto every
+  collection that is not `ordered` is a set, so nothing has to say that.
+
+**Acyclic relations.** The second example says that nobody is their own
 supervisor, directly or through others. The end must be repeatable
 (§4.2). Naming the opposite end states the same constraint when that
 end is repeatable too. For a cycle through several associations, define
@@ -1330,13 +1354,17 @@ parthood.
 A parthood needs no such constraint. Nothing is a part of itself, so a
 state whose parts form a cycle is wrong, whatever the axioms say (§9.5).
 
-All three forms take bare names without parentheses. `disjoint` and
-`acyclic` take ends only. Two ends of incompatible types (§5.1) have no
-value to share, so `disjoint` rejects them as `no (a & b)` does. For a member whose name is a hard keyword, or
-for a constraint on a path, write the invariant. None of the forms has a
-name. Report a violation as `invariant-violated` with the constraint and
-the instances that share a combination, the shared individuals or the
-cycle. Report each set of clashing instances once.
+**Form.** Both take bare names without parentheses. `acyclic` takes one end.
+Each is the whole formula of an invariant, a conjecture or an independence
+claim, with a name or without one, as in `conjecture oneCase: unique patient`.
+It cannot be a part of another formula, because it speaks of all the instances and
+a formula in a context of one. A member whose name is a hard keyword and a
+path both need the equivalent invariant.
+
+Without `invariant:` the form is an error, with the word as its repair.
+Report a violation as `invariant-violated` with
+the instances that share a combination or the cycle. Report each set of
+clashing instances once.
 
 **Answering an anti-pattern.** The optional anti-pattern checks look
 for constraints an author may have left unstated. They can recognize
@@ -1344,12 +1372,15 @@ the following answers by their form, without reasoning about formulas.
 
 | Report | Answer |
 |---|---|
-| `RelOver` on a relator with overlapping mediated types | A `disjoint` constraint, for the pairs of ends it lists |
-| `BinOver` on a relation that could relate an individual to itself | An `acyclic` constraint on either end |
-| `RepRel` on a relator that may be repeated for the same individuals | A `unique` constraint on that relator over mediated ends with a minimum above zero, or the equivalent invariant with `one` |
+| `RelOver` on a relator with overlapping mediated types | An invariant `a disjoint b` for each pair of ends that share no value |
+| `BinOver` on a relation that could relate an individual to itself | An invariant `acyclic e` on either end |
+| `RepRel` on a relator that may be repeated for the same individuals | An invariant `unique a, b` on that relator over mediated ends with a minimum above zero, or the equivalent one with `one` |
 
 The [surgery example](examples/surgery/README.md) runs these answers on two
-states. See [REL-22](design-decisions/relational-language.md#rel-22-unique-disjoint-and-acyclic).
+states. See [REL-22](design-decisions/relational-language.md#rel-22-unique-and-acyclic),
+[REL-58](design-decisions/relational-language.md#rel-58-the-ontology-says-which-attribute-is-unique),
+[REL-59](design-decisions/relational-language.md#rel-59-disjoint-compares-two-sets) and
+[REL-60](design-decisions/relational-language.md#rel-60-a-constraint-is-the-formula-of-an-invariant).
 
 #### 2.10.2 Conjectures
 
@@ -1502,15 +1533,11 @@ the inherited one for the instances of that type.
 
 ```tonto
 category CelestialBody of functional-complexes {
-    id: const string [0..1]
+    id: const unique string [0..1]
 }
 category IdentifiedCelestialBody specializes CelestialBody {
-    id: const string
+    id: const unique string
 }
-```
-
-```tonto
-context CelestialBody { unique id }
 ```
 
 Here `id` has the same values under both types. An identified body must have
@@ -1521,7 +1548,7 @@ therefore applies to its instances with these values, and
 - The type is the inherited one or a type that specializes it
   (`attribute-type-not-narrower`), and the multiplicity lies within the
   inherited one (`attribute-multiplicity-not-narrower`). Keep `const`,
-  `addOnly` and `ordered`, which apply whether or not they are repeated.
+  `addOnly`, `ordered` and `unique`, which apply whether or not they are repeated.
 - An instance has to satisfy every declaration that applies to it. A value of
   the general type only gives `refined-type-violated`, and a wrong number of them
   `multiplicity-violated` for the declaration whose multiplicity it breaks.
@@ -1812,8 +1839,8 @@ axiom has to be able to refer to it.
 |---|---|---|
 | `definition`, `invariant`, `conjecture`, `independence`, `context`, `let`, `individual` | Begin an axiom, a claim about the axioms or a declaration | Preserve the name after `.`, after `definition:`, and wherever a name is expected, as in `definition: invariant(x, y) iff …` (§2.5.2) |
 | `axioms`, `state` | Begin a header, before a name (§2.5.2) | Preserve the name elsewhere, including a relation defined by `definition: axioms(x, y) iff …` |
-| `unique`, `acyclic`, `disjoint` | Begin a constraint in a context, before a name (§2.10.1) | Preserve the name elsewhere, including an attribute defined by `definition: unique = …` |
-| `subsets` | Compares two sets in an expression (§5.1) | After `.` |
+| `unique`, `acyclic` | Begin the formula of an invariant or a claim, before a name (§2.10.1) | Preserve the name elsewhere, including an attribute defined by `definition: acyclic = …`. In an ontology, `unique` is a modifier like `const`, and only an end can have that name |
+| `subsets`, `disjoint` | Compare two sets in an expression (§5.1) | After `.` |
 | `iff` | Introduces a type or relation predicate, or joins two formulas (§5.5) | After `.` |
 | `self` | Begins an expression as a value | A relation in a head (§2.5.2), or a member after `.`. Reserve it for the receiver at a path head (§3.4) |
 | `some`, `no`, `one`, `all`, `in`, `and`, `or`, `not`, `implies`, `else`, `true`, `false` (§5) | Only inside expressions | After `.` |
@@ -2045,6 +2072,7 @@ one value in a particular population cannot justify a static bound.
 | `=`, `!=` | Two sets of compatible types | Set equality and inequality |
 | `in` | A single value and a set of compatible types | `x in F`: x is an element of `F`. False when `x` is absent |
 | `subsets` | Two sets of compatible types | `E subsets F`: every element of `E` is in `F` |
+| `disjoint` | Two sets of compatible types | `E disjoint F`: no element of `E` is in `F`, as in `no (E & F)` |
 | `some E`, `no E`, `one E` | Any set | `E` is non-empty, is empty, or has exactly one element |
 | `#E` | Any set | The number of distinct elements, including zero for the empty set |
 | `<`, `<=`, `>`, `>=` | Two values of the same ordered type (`number`, `date`, `time` or `datetime`), each with upper bound at most one | Ordering. False when either operand is empty |
@@ -2116,7 +2144,7 @@ is compatible with each of them, `{}` is compatible with every set, and
 `p in {p, o}` is accepted for a person `p` and an organization `o`.
 
 A `disjoint` generalization set does not make its specifics incompatible.
-`no (Adult.instances & Minor.instances)` asks whether two definitions
+`Adult.instances disjoint Minor.instances` asks whether two definitions
 keep to it.
 
 A test of membership asks the same question. Apply the rule to the
@@ -2153,6 +2181,7 @@ results below; in axioms, the checker enforces presence as in §8.4.3.
 | `a < b` / `not (a < b)` | False / True | Error (`operand-may-be-absent`) |
 | `a in F` | False | Error (`operand-may-be-absent`) |
 | `a subsets F` | True | Allowed in invariants; warns in definitions (`inclusion-holds-when-empty`) |
+| `a disjoint F`, `F disjoint a` | True | The same |
 | `closed` (Boolean context) | False | Error (`operand-may-be-absent`) |
 | `a + b` | Empty set | Error (`operand-may-be-absent`) |
 | `#a` | Singleton `0` | Allowed |
@@ -2163,14 +2192,15 @@ Queries warn with `operand-may-be-absent` where an axiom errors and
 still evaluate using the table above. See
 [REL-40](design-decisions/relational-language.md#rel-40-symmetric-presence-for-equality-strict-else-and-empty-inclusion).
 
-**Membership and inclusion.** `in` asks whether one entity or value belongs to a
-set. `subsets` compares two sets.
+**Membership, inclusion and disjointness.** `in` asks whether one entity or value belongs to a
+set. `subsets` and `disjoint` compare two sets.
 
 ```tonto
 o in e.employers
 Corolla in CarModel.instances
 staff subsets hospital.employees
 Corolla.instances subsets Car.instances
+staff disjoint patient
 ```
 
 The second formula says that Corolla is a car model, so it concerns
@@ -2196,10 +2226,21 @@ context CareProvider {
 }
 ```
 
+The last formula, in the context of a surgical case, says that nobody is both
+on the staff and the patient of that case. A nurse can still be the patient in
+another case. A `disjoint genset` of the ontology would say that no care provider
+is ever a patient. For several sets, write a comparison for each pair. For
+two sets that do share an element, write `some (a & b)`. See
+[REL-59](design-decisions/relational-language.md#rel-59-disjoint-compares-two-sets).
+
+Two ends of the same instance of which one subsets the other share every
+value of the narrower one, so `lead disjoint staff` only holds without a
+lead surgeon. Warn with `disjoint-ends-related`, and offer `no lead`.
+
 There is no `not subsets`. A reader could take it to say that the sets
-have nothing in common. Write `no (a & b)` for that, and
-`not (a subsets b)` when some element of `a` is missing from `b`. See
-[REL-34](design-decisions/relational-language.md#rel-34-not-in).
+have nothing in common. Write `a disjoint b` for that, and
+`not (a subsets b)` when some element of `a` is missing from `b`. Nor is there
+a `not disjoint`. See [REL-34](design-decisions/relational-language.md#rel-34-not-in).
 
 **Comparing absent values.** Read `<=` as a comparison of two values. When both are absent, `a = b`
 holds and `a <= b` does not. When only `a` is absent, `a != 5` and
@@ -2272,7 +2313,7 @@ The table runs from highest to lowest precedence.
 | 4 | `*`, `/` (arithmetic) | left |
 | 5 | `&` | left |
 | 6 | `+`, `-` (arithmetic, or union and difference) | left |
-| 7 | `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `subsets` | none |
+| 7 | `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `subsets`, `disjoint` | none |
 | 8 | `not`, `some E`, `no E`, `one E` | prefix |
 | 9 | `and` | left |
 | 10 | `or` | left |
@@ -2529,7 +2570,8 @@ conjunction   ::= negation ("and" negation)*
 negation      ::= "not" negation | localLet | quantified
                 | ("some" | "no" | "one") sum | comparison
 comparison    ::= sum (compOp sum)?
-compOp        ::= "=" | "!=" | "<" | "<=" | ">" | ">=" | "not"? "in" | "subsets"
+compOp        ::= "=" | "!=" | "<" | "<=" | ">" | ">=" | "not"? "in"
+                | "subsets" | "disjoint"
 sum           ::= intersection (("+" | "-") intersection)*
 intersection  ::= product ("&" product)*
 product       ::= prefix (("*" | "/") prefix)*
@@ -2822,7 +2864,7 @@ providers without one would match each other, since both sets are empty.
 The checker requires a value on both sides (§8.4.3), so write
 `some licenseNumber implies one p: CareProvider | some p.licenseNumber and
 p.licenseNumber = licenseNumber` in that case. The short form
-`unique licenseNumber` includes both guards (§2.10.1).
+`unique licenseNumber` leaves out absent values by itself (§2.10.1).
 
 Nested bindings count one variable at a time. The first formula below
 says that exactly one surgeon has exactly one case. It holds even if
@@ -4013,6 +4055,7 @@ an unguarded left side that may be empty (`min = 0`), and offer
 `some E and …` and `no E or …` (`batchSafe: false`). Do not warn where the
 definition needs the inclusion to be false, as in
 `iff not (pets subsets Dog.instances)`. Someone without pets is then left out.
+`E disjoint F` holds if either side is empty, so give the same warning for each side that may be.
 
 **What shows that a value is present.** A path from a given entity is
 present if every step has a positive minimum, or if a test establishes it.
@@ -4183,17 +4226,20 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `predicate-ambiguous` | error | A predicate reference has multiple visible candidates (§3.5) | Offer each valid qualified reference with `batchSafe: false`. |
 | `operand-may-be-multivalued` | error | An arithmetic or ordering operand, the left side of `in`, a set literal entry or a predicate argument has a static upper bound above one (§§5.1, 5.4.1, 5.6) | Identify the steps that allow several values. For predicates, explain explicit quantification. For `in`, offer `subsets` and `some (E & F)`. For a comparison, offer `all x: E \| …` and `some x: E \| …`. Mark all of them `batchSafe: false`. |
 | `operand-may-be-absent` | error, or warning in a query | An operation on single values has an operand that may be absent, or a division whose divisor may be zero (§8.4.3) | Identify the optional step and what the result would be without a value. Offer the tests `some E and …` and `some E implies …`, whose results differ without a value. In a sum, offer `else 0`. For `in`, offer `subsets`. If the attribute is declared in the same ontology, also offer `[1]`. Mark all of them `batchSafe: false`. For a divisor, say to test it with `units != 0 implies …` or to give a default, and offer no test with `some`. |
-| `inclusion-holds-when-empty` | warning | `E subsets F` inside a type or relation `iff` definition where `E` may be empty (`min = 0`) and no guard establishes it, unless the definition needs the inclusion to be false (§8.4.3) | Name the left side. Say an empty set satisfies inclusion and adds candidates to the definition. Offer `some E and …` and `no E or …`, `batchSafe: false`. |
+| `inclusion-holds-when-empty` | warning | `E subsets F` or `E disjoint F` inside a type or relation `iff` definition where `E`, or either side of `disjoint`, may be empty (`min = 0`) and no guard establishes it, unless the definition needs the comparison to be false (§8.4.3) | Name the side. Say an empty set satisfies the comparison and adds candidates to the definition. Offer `some E and …` and `no E or …`, `batchSafe: false`. |
 | `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else` and, within the same ontology, a mandatory step. Offer an optional attribute only where the equation takes the value over unchanged, since arithmetic needs its operands in any case. Mark all of them `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x: E` ranges over the values of an expression. |
 | `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, the invariant is redundant and `invariant-redundant` says so. |
 | `quantifier-includes-diagonal` | hint | `all`, `no` or `one` binds two or more variables from one domain and still tests a pair of a value with itself (§6) | Name the variables. For `all`, offer `a != b implies (F)`. For `no`, offer `a != b and (F)`. Mark either `batchSafe: false`. For `one`, offer no edit and say that `(x, x)` counts. |
 | `one-counts-ordered-pairs` | hint | `one` over one domain excludes a value paired with itself, and exchanging the names leaves the remainder unchanged (§6) | Say that the exchange is a second combination, so this does not count an unordered pair. Offer no edit. |
-| `unique-restates-multiplicity` | hint | A `unique` constraint, on the classifier that declares it, over a single end with a maximum of one (§2.10.1) | Offer a maximum of one at the opposite end in place of the constraint, `batchSafe: false`. If that end already has it, offer to remove the constraint. |
-| `constraint-member-repeated` | error | A `unique` or `disjoint` constraint names one member twice (§2.10.1) | Offer to remove the repetition where enough members remain. |
-| `disjoint-ends-related` | error | A `disjoint` constraint lists an end together with one that it subsets or redefines (§2.10.1) | The two ends and the path between them. |
-| `acyclic-end-required` | error | An `acyclic` constraint on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. Offer a minimum of zero and dropping the constraint, `batchSafe: false`. |
+| `unique-restates-multiplicity` | hint | An invariant `unique e` over a single end, on the classifier that declares it (§2.10.1) | Offer a maximum of one at the opposite end in place of the invariant, `batchSafe: false`. If that end already has it, offer to remove the invariant. |
+| `unique-belongs-to-declaration` | hint | An invariant `unique a` over a single attribute, on the class that declares it, where the invariant has no name or the declaration already says `unique` (§2.10.1) | Offer to declare the attribute `unique` in place of the invariant, `batchSafe: false`. If it is already, offer to remove the invariant. |
+| `unique-not-propagated` | warning | An attribute that is declared again in a more specific type leaves out the `unique` of the inherited declaration (§2.12) | Offer to add it. |
+| `unique-on-datatype` | error | `unique` at an attribute of a datatype (§2.10.1) | Offer to remove it. |
+| `constraint-member-repeated` | error | `unique` names one member twice (§2.10.1) | Offer to remove the repetition. |
+| `disjoint-ends-related` | warning | An invariant `a disjoint b` compares an end with itself or with one that it subsets or redefines (§5.1) | The two ends. Offer `no a` for the narrower one, `batchSafe: false`. |
+| `acyclic-end-required` | error | `acyclic` on the classifier that declares the end, where the end or its repeatable opposite has a minimum above zero (§2.10.1) | The end and its bound. Offer a minimum of zero and dropping the invariant, `batchSafe: false`. |
 | `invariant-name-duplicate` | error | Two invariants, conjectures or independence claims of one classifier share a name across its contexts, or two at the top level of one ontology do (§2.10) | Both declarations. Offer a free name, or none, `batchSafe: false`. |
 | `ordered-attribute-definition` | error | A defining equation on an `ordered` attribute (§2.4), or a set for one within a value (§5.4.2) | Explain that a set cannot determine the order. Offer removing `ordered`, `batchSafe: false`. |
 | `invalid-temporal-literal` | error | Invalid ISO 8601 value for the stated temporal type (§5.4) | Identify the type and offending literal. |
@@ -4229,8 +4275,9 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `comparative-reads-beyond-ground` | error | A comparative definition reads an end other than through the named aspects (§2.7.4) | The offending navigation and the aspects named. |
 | `comparative-not-supervenient` | error | Concrete: an undefined comparative relation separates two pairs with indiscernible aspects | The two pairs. |
 | `instance-of-redundant` | warning | An `instanceOf` entry is entailed by another entry through specialization (§3.1.1) | Name the entailing entry. Offer to remove the redundant one. |
-| `invariant-violated` | error | Concrete: a class or package invariant, or a constraint of §2.10.1, is false | The receiver or bound witnesses and relevant values. |
-| `invariant-redundant` | hint | An invariant or a constraint follows from the declarations and the other axioms, or is true whatever a state says, or nothing can satisfy its condition (§10.2) | The declarations and axioms that it follows from. Offer to turn the invariant into a conjecture and to remove it, both `batchSafe: false`. |
+| `invariant-violated` | error | Concrete: a class or package invariant is false | The receiver or bound witnesses and relevant values. For `unique` and `acyclic`, the instances that clash and the cycle (§2.10.1). |
+| `unique-violated` | error | Concrete: two instances share a value of an attribute that is declared `unique` (§2.10.1) | The attribute, the instances and the value. |
+| `invariant-redundant` | hint | An invariant follows from the declarations and the other axioms, or is true whatever a state says, or nothing can satisfy its condition (§10.2) | The declarations and axioms that it follows from. Offer to turn the invariant into a conjecture and to remove it, both `batchSafe: false`. |
 | `type-always-empty` | warning | The axioms exclude every instance of a type (§10.1) | The type, the axioms and declarations that exclude its instances, and the types that then have none either. Offer no edit. |
 | `conjecture-refuted` | warning | Concrete: a state or a history without any violation makes a conjecture false (§2.10.2) | The instances for which it is false. Offer to expect it in the state, `batchSafe: false`. |
 | `modal-analysis-unavailable` | information | A `mixin` with an `iff` clause whose form cannot establish semi-rigidity (§8.7) | Keep separate from ordinary type or relation errors. |
@@ -4712,9 +4759,10 @@ test so an absent argument makes it false without removing the enclosing
 solution. This matters under negation, where the enclosing formula may
 then hold.
 
-Check `unique` in the snapshot layer too. An `owl:hasKey` axiom in the
-accumulated ontology would let a reasoner identify two successive
-appointments of one provider at one hospital.
+Check `unique` in the snapshot layer too, for a declared attribute as well as
+for an invariant. An `owl:hasKey` axiom in the accumulated ontology would let a
+reasoner identify two successive appointments of one provider at one hospital,
+or two vehicles that had one plate at different times.
 
 **Ontology.** Emit only axioms that hold for facts accumulated over time
 and meet the existing OWL 2 DL restrictions. For an exact equivalence,
@@ -4948,7 +4996,7 @@ models separately from the proposed syntax.
 | `role Worker specializes Person iff …`, `total: number = …` or an `invariant` in a `.tonto` file | Syntax error. Say that it belongs in a document of axioms (§2.5.1) |
 | A definition of a type or a relation with `=` | Syntax error. An equation defines an attribute, or an association through a named end (§2.6.1) |
 | `parent + {self}` and `parent + { p: Person \| p != self }` | Union with a set literal and with a comprehension, respectively |
-| A closure ending an axiom, followed by a definition head with `iff`, an equation, a constraint, a `let`, a `context` block or an individual | Closure ends the axiom. The next one is separate |
+| A closure ending an axiom, followed by a definition head with `iff`, an equation, an invariant, a `let`, a `context` block or an individual | Closure ends the axiom. The next one is separate |
 | `definition: ancestorCount = #parent+` followed by `definition: childCount = #children` in `context OrganizationalUnit` | Two equations. The same for `#(parent+)` |
 | `some parent + others(u) iff F` in an invariant | One biconditional whose left side tests a union |
 | `context Order { invariant balanced: subtotal + shippingCost = total }` | One invariant over a sum |
@@ -5129,19 +5177,26 @@ models separately from the proposed syntax.
 | The same constraint in a history where one appointment ends before the other begins | Accepted |
 | `unique licenseNumber` with two providers without a number | Accepted |
 | `unique hospital, badgeNumber` with two appointments at one hospital, one of them without a badge number | Accepted |
-| `unique patient, staff` for two cases with the same patient and overlapping, unequal staff | Accepted |
-| `unique patient` on SurgicalCase, where each case has one patient | `unique-restates-multiplicity`. Offer a maximum of one at the other end, or removal of the constraint if it is there. No hint for an attribute or for several members |
-| `unique provider, provider` or `disjoint staff, staff` | `constraint-member-repeated` |
-| `definition: unique = …` in the context of a type with an attribute `unique: boolean` | An equation |
-| `disjoint staff, patient` with Ana in both ends of one case | `invariant-violated` naming Ana. Accept Ana on the staff of one case and the patient of another |
-| `disjoint a, b, c` with a value shared by `b` and `c` alone | `invariant-violated` |
-| `disjoint staff, leadSurgeon` where `leadSurgeon` subsets `staff` | `disjoint-ends-related` |
-| `disjoint staff, operatingRoom`, a person and a room | `expression-type-mismatch` |
+| `unique patient, staff` for two cases with the same patient and overlapping, unequal staff | `invariant-violated` with the shared patient and staff. Accept two with the same patient and no staff in common |
+| `invariant: unique patient` on SurgicalCase | `unique-restates-multiplicity`. Offer a maximum of one at the other end, or removal of the invariant if it is there already |
+| `licenseNumber: unique number [0..1]` with two providers that have one number | `unique-violated` once, naming both. Accept two without a number |
+| `invariant: unique licenseNumber` in the context of the class that declares the number | `unique-belongs-to-declaration`. Offer the modifier, or removal of the invariant if it is there already. Accept the invariant in the context of a more specific class |
+| `zip: unique string` in a datatype | `unique-on-datatype` |
+| `conjecture oneCase: unique patient` and a state with two cases of one patient | `conjecture-refuted` |
+| `invariant: unique patient and some staff` or `not unique patient` | Syntax error. `unique` is the whole formula |
+| `unique patient`, `disjoint staff, patient` or `acyclic supervisor` in a context, without `invariant:` | Syntax error. Offer `invariant: unique patient`, `invariant: staff disjoint patient` and `invariant: acyclic supervisor` |
+| `unique provider, provider` | `constraint-member-repeated` |
+| `staff disjoint patient` with Ana in both ends of one case | `invariant-violated` naming Ana. Accept Ana on the staff of one case and the patient of another |
+| `E disjoint F` for an empty `E`, `E = F` with elements, and two sets with one element in common | True, false, false |
+| `definition: Free iff loans.bike disjoint Reserved.instances` with optional loans | `inclusion-holds-when-empty` warning |
+| `staff disjoint leadSurgeon` where `leadSurgeon` subsets `staff` | `disjoint-ends-related`. Offer `no leadSurgeon` |
+| `staff disjoint operatingRoom`, a person and a room | `expression-type-mismatch` |
+| `Cat disjoint Dog` | `expression-type-mismatch`. The names stand for the types. Offer `Cat.instances disjoint Dog.instances` if the two can have an instance in common |
 | `acyclic supervisor` where Ana supervises Bo and Bo supervises Ana, or Ana supervises herself | `invariant-violated` with the cycle |
 | `acyclic supervisor` with `supervisor` of multiplicity `[1]` | `acyclic-end-required` |
 | `acyclic employers` | `closure-not-repeatable` |
 | `definition: acyclic = …` in the context of a type with an attribute `acyclic: boolean` | An equation |
-| `disjoint staff, patient` at the top level | Syntax error. The constraint needs a context |
+| `invariant: unique patient` at the top level | Syntax error. It needs a context |
 | `#employers` with two employments at the same organization | Singleton containing one |
 | `units / 0` | Empty set |
 | `a-b` and `a - b` | One identifier and a subtraction or difference, respectively |
@@ -5159,7 +5214,8 @@ models separately from the proposed syntax.
 | `pet in Dog.instances` with an optional `pet` | `operand-may-be-absent`. Offer `some pet and pet in Dog.instances` and `pet subsets Dog.instances`. Without a pet they are false and true |
 | `pets in Dog.instances` for `pets` of multiplicity `[*]` | `operand-may-be-multivalued`. Offer `pets subsets Dog.instances` and `some pets[Dog]`. Without pets they are true and false |
 | `x not in E` | Same result, checks and guarantees as `not (x in E)` |
-| `a not subsets b` | Syntax error. Offer `not (a subsets b)` and `no (a & b)` |
+| `a not subsets b` | Syntax error. Offer `not (a subsets b)` and `a disjoint b` |
+| `a not disjoint b` or `a overlaps b` | Syntax error. Offer `some (a & b)` |
 | `{Corolla} in CarModel.instances` | `expression-type-mismatch`. Offer `Corolla in CarModel.instances` |
 | `Corolla in Car.instances`, where Corolla specializes Car | `expression-type-mismatch`. Corolla is a classifier. Offer `Corolla.instances subsets Car.instances` |
 | `E subsets F` for an empty `E`, `E = F` and `E` with a value outside `F` | True, true, false |
@@ -5286,7 +5342,7 @@ models separately from the proposed syntax.
 | §2.9 with an independently supplied `hybrid` powertrain | `membership-contradicts-definition` on the asserted classification. Preserve both sources |
 | A subtype of `Order` in §2.4 claims a different total for the same costs | The inherited equation applies. Report `tuple-contradicts-definition` |
 | A research team's `researchers` omit one of its `members` | Satisfies `subsets`. Violates `redefines` with `redefinition-violated` for that team |
-| `id: string [0..1]` with `unique id` on a general type, and `id: string` on a more specific one, two of whose instances have the same `id` | `invariant-violated`. The conjecture that `id` identifies the specific type's instances is proved |
+| `id: unique string [0..1]` on a general type, and `id: unique string` on a more specific one, two of whose instances have the same `id` | `unique-violated`. The conjecture that `id` identifies the specific type's instances is proved |
 | `keywords: string [1..3]` in one supertype and `[2..*]` in another, on an instance of both with one keyword | `multiplicity-violated` for the second alone |
 | An equation for an attribute in the context of a type that declares it again | Refused. It belongs where the attribute is declared first |
 | Only `employs` is defined and `worksFor` names its inverse | The same pairs in opposite orders. Check claims in either direction against the definition |

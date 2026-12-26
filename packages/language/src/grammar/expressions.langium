@@ -32,12 +32,12 @@ terminal TEXT: /'[^']*'|"[^"]*"/;
  */
 PositionalWord returns string:
     'axioms' | 'state' | 'of' | 'definition' | 'invariant' | 'conjecture' | 'independence' | 'context' | 'let' | 'individual' | 'instanceOf' | 'specializes' |
-    'unique' | 'disjoint' | 'acyclic' | 'date' | 'time' | 'datetime' | 'expect' | 'violation'
+    'unique' | 'acyclic' | 'date' | 'time' | 'datetime' | 'expect' | 'violation'
 ;
 
 /** These have a meaning inside an expression, so they are names only after a dot. */
 OperatorWord returns string:
-    'iff' | 'implies' | 'or' | 'and' | 'not' | 'in' | 'subsets' | 'else' |
+    'iff' | 'implies' | 'or' | 'and' | 'not' | 'in' | 'subsets' | 'disjoint' | 'else' |
     'some' | 'no' | 'all' | 'one' | 'self' | 'true' | 'false'
 ;
 
@@ -259,7 +259,7 @@ SetTest returns SetTest:
 /** The right side takes a formula so that the checker can say what `closed = some returnedOn` should be. */
 Comparison returns Expression:
     Sum ({BinaryExpression.left=current}
-        (operator=('=' | '!=' | '<' | '<=' | '>' | '>=' | 'in' | 'subsets') | negated?='not' operator='in')
+        (operator=('=' | '!=' | '<' | '<=' | '>' | '>=' | 'in' | 'subsets' | 'disjoint') | negated?='not' operator='in')
         right=(Negation | Formula | Sum))?
 ;
 

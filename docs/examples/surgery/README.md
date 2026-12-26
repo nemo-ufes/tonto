@@ -7,13 +7,14 @@ such gaps. The [axioms](answers.axioms) answer them.
 
 | The check asks | Answer |
 |---|---|
-| `RelOver`: can one person be on the staff and the patient of a case? | `disjoint staff, patient` |
+| `RelOver`: can one person be on the staff and the patient of a case? | `staff disjoint patient` |
 | `BinOver`: can a provider report to themselves? | `acyclic supervisor`, which also excludes longer cycles |
 | `RepRel`: can a provider have two appointments at one hospital? | `unique provider, hospital` |
 | `AssocCyc`: must the staff of a case be appointed at its hospital? | The invariant `appointedHere` |
 
-`unique licenseNumber` answers no check. Nothing else says that a license
-number belongs to one provider.
+Each answer is an invariant. One answer needs none: that a license number
+belongs to one provider is said where the number is declared, in
+`licenseNumber: unique number [0..1]`.
 
 `RepRel` also asks about `SurgicalCase`. There the answer is that nothing
 is missing. The same team can operate twice on the same patient. The
@@ -36,7 +37,7 @@ CareProvider.instances = {Ana, Bo, Cy}
 ```
 
 Bo is on the staff of the knee repair and the patient of the appendectomy.
-`disjoint staff, patient` allows this, since it compares the ends of one
+`staff disjoint patient` allows this, since it compares the ends of one
 case. A `disjoint genset` of providers and patients would not. Cy has no
 license number, which `unique` ignores.
 
@@ -45,17 +46,18 @@ The end `supervisor` has no facts of its own. The equation
 
 ## What Tuesday gets wrong
 
-[Tuesday](Tuesday.state) breaks every constraint. Without the axioms it
-is accepted.
+[Tuesday](Tuesday.state) breaks every invariant, and the declaration of
+`licenseNumber`. Without the axioms only the last is reported.
 
 ```text
+Invariant "acyclic supervisor" fails. Ana → Cy → Bo → Ana is a cycle.
+Invariant "unique provider, hospital" fails. anaAtMercy and anaAtMercyAgain have the same provider Ana and hospital Mercy.
+Invariant "staff disjoint patient" fails for kneeRepair, where staff and patient share Bo.
 appointedHere fails for appendectomy, where s = Ana and StaffAppointment.instances = {anaAtMercy, anaAtMercyAgain, boAtMercy, cyAtMercy}.
-unique licenseNumber fails. Ana and Bo have the same licenseNumber 101.
-acyclic supervisor fails. Ana → Cy → Bo → Ana is a cycle.
-unique provider, hospital fails. anaAtMercy and anaAtMercyAgain have the same provider Ana and hospital Mercy.
-disjoint staff, patient fails. In kneeRepair, Bo is in staff and patient.
+CareProvider.licenseNumber is unique. Ana and Bo have the same licenseNumber 101.
 ```
 
-Each message follows the location of the constraint and the code
-`invariant-violated`. See [the constraints](../../relational-extension.md#2101-constraints-on-ends-and-attributes)
-and [why they exist](../../design-decisions/relational-language.md#rel-22-unique-disjoint-and-acyclic).
+Each message follows the location of the invariant or the attribute, and
+the code `invariant-violated` or `unique-violated`. See
+[the constraints](../../relational-extension.md#2101-constraints-on-ends-and-attributes)
+and [why they exist](../../design-decisions/relational-language.md#rel-22-unique-and-acyclic).

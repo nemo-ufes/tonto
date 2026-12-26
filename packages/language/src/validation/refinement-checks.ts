@@ -57,6 +57,10 @@ export function checkAttributeRefines(attribute: Attribute, accept: ValidationAc
             accept('warning', `${same}, and they are "ordered". Mark it "ordered" here too.`,
                 { node: attribute, property: 'name', code: 'ordered-not-propagated' });
         }
+        if (general.isUnique && !attribute.isUnique) {
+            accept('warning', `${same}, and no two instances share one of them. Mark it "unique" here too.`,
+                { node: attribute, property: 'name', code: 'unique-not-propagated' });
+        }
         for (const [index, stereotype] of attribute.stereotypes.entries()) {
             if (!(TIME_POINT_STEREOTYPES as readonly string[]).includes(stereotype) || general.stereotypes.includes(stereotype)) {
                 continue;

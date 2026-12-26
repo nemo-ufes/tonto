@@ -387,8 +387,9 @@ describe('the command-line interface', () => {
 
         test('quotes axioms and claims that its example can have', async () => {
             const quoted = [...(await tonto('guide')).out.replace(/\s+/g, ' ').matchAll(/`((?:invariant|conjecture|independence)(?: \w+)?: [^`]+)`/g)].map(match => match[1]);
-            expect(quoted.map(text => text.split(/[ :]/)[0])).toEqual(['invariant', 'conjecture', 'independence']);
-            const { checked, codes } = await evaluated([], { axioms: `${SAMPLE_AXIOMS}${quoted.join('\n')}\n` });
+            expect(quoted.map(text => text.split(/[ :]/)[0])).toEqual(['invariant', 'invariant', 'conjecture', 'independence']);
+            const placed = quoted.map(text => /: unique /.test(text) ? `context Purchase { ${text} }` : text);
+            const { checked, codes } = await evaluated([], { axioms: `${SAMPLE_AXIOMS}${placed.join('\n')}\n` });
             // The invariant says at document level what the example says in a context.
             expect([checked.map(d => d.code), codes]).toEqual([['invariant-redundant'], []]);
         });
@@ -403,7 +404,7 @@ describe('the command-line interface', () => {
             expect(await codes(SAMPLE_STATE.replace('units = 3', ''))).toContain('multiplicity-violated');
             expect(await codes(SAMPLE_STATE, `definition: ${SAMPLE_AXIOMS}Person iff some name\n`)).toContain('ultimate-sortal-with-definition');
             expect(await codes(SAMPLE_STATE, `definition: ${SAMPLE_AXIOMS}Customer iff no purchases\n`)).toContain('definition-duplicate');
-            expect(await codes(SAMPLE_STATE, `${SAMPLE_AXIOMS}individual Cy instanceOf Person\ncontext Purchase { unique buyer, product }\n`)).toEqual([]);
+            expect(await codes(SAMPLE_STATE, `${SAMPLE_AXIOMS}individual Cy instanceOf Person\ncontext Purchase { invariant: unique buyer, product }\n`)).toEqual([]);
         });
     });
 

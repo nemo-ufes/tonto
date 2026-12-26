@@ -161,7 +161,7 @@ class Card {
         if (!node || !symbol) return [];
         const documentation = this.declarations.services.documentation.DocumentationProvider.getDocumentation(node);
         if (isAttribute(node)) {
-            const flags = [node.isOrdered && 'ordered ', node.isConst && 'const ', node.isAddOnly && 'addOnly '].filter(Boolean).join('');
+            const flags = [node.isOrdered && 'ordered ', node.isConst && 'const ', node.isAddOnly && 'addOnly ', node.isUnique && 'unique '].filter(Boolean).join('');
             const [owner, type] = symbol.detail.split(': ');
             return [code(`${node.stereotypes.map(s => `@${s} `).join('')}${owner}: ${flags}${type} ${multiplicityOf(node.cardinality)}`), ...[refinement(node)].flatMap(text => text ?? []), ...documentation ? [documentation] : []];
         }

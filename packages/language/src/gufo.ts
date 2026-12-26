@@ -1647,6 +1647,12 @@ function emitAttribute(context: EmitContext, owner: Classifier, attribute: Attri
         note(context, attribute, 'no-counterpart',
             `${unsupported} has no OWL counterpart.`);
     }
+    // Two individuals can have one value at different times, and a key ("owl:hasKey") would make them one.
+    if (attribute.isUnique) {
+        context.diagnostics.push(diagnostic(context.alignment, attribute, 'information', 'axiom-only-in-shapes',
+            `The ontology does not state that ${owner.name}.${attribute.name} is unique, since two individuals can have the same value at different times. `
+            + `The shapes ${context.options.snapshot ? '' : 'of the snapshot layer '}check a state for that.`));
+    }
     emitDocumentation(context, attribute, subject, attribute.name);
     if (context.options.snapshot) {
         recordShape(context, { owner, path: subject, cardinality: attribute.cardinality,
@@ -2258,7 +2264,7 @@ function noteOnlyInShapes(context: EmitContext): void {
         const left = rules.filter(({ head, kind, at }) => kind === 'definition' && isOwn(at)
             && !context.settled.has(typeof head === 'string' ? schema.classes.get(head)! : head.relation ?? head.declarations[0]!))
             .map(({ head }) => typeof head === 'string' ? head : nameOf(schema, head));
-        const invariants = [...schema.invariants.filter(def => !schema.closes(def)), ...schema.constraints.map(({ source }) => source)].filter(({ at }) => isOwn(at)).length;
+        const invariants = schema.invariants.filter(def => !schema.closes(def)).filter(({ at }) => isOwn(at)).length;
         if (!header || !left.length && !invariants) continue;
         const heads = left.length > 8 ? [...left.slice(0, 7), `${left.length - 7} others`] : left;
         const listed = [...left.length ? [`the definition${heads.length > 1 ? 's' : ''} of ${heads.join(', ').replace(/, ([^,]*)$/, ' and $1')}`] : [],
@@ -2619,7 +2625,7 @@ function graphTerms(context: EmitContext, { schema }: Theory): GraphTerms {
 /** Warns that a part of the axioms is missing from an export, at the axiom. */
 function withhold(context: EmitContext, unit: OntologyUnit, { documents }: Theory, from: 'ontology' | 'shapes', name: string, { source, line, column }: Location, reason: string): void {
     const file = documents.get(source)?.file ?? (source === 'ontology' ? unit.root?.uri.toString() : source) ?? source;
-    const message = `The ${from} leave${from === 'ontology' ? 's' : ''} out ${name}, since ${reason}.`, code = exportCode(context.alignment, 'axiom-withheld');
+    const message = `The ${from} leave${from === 'ontology' ? 's' : ''} out ${name.replace(/^Invariant "/, 'the invariant "')}, since ${reason}.`, code = exportCode(context.alignment, 'axiom-withheld');
     if (context.diagnostics.some(entry => entry.code === code && entry.message === message)) return;
     context.diagnostics.push({ file: /^file:/.test(file) ? URI.parse(file).fsPath : file, line, column, endLine: line, endColumn: column + 1, severity: 'warning', code, message, fixes: [] });
 }
@@ -2638,7 +2644,8 @@ function problemWith(code: string, name: string, kind: Rule['kind'] = 'definitio
         case 'coverage-violated': return by('{$this} is in none of a complete set.');
         case 'categorizer-enumeration-violated': return by('{$this} is not one of the listed types.');
         case 'incompatible-classifications': return by('{$this} is also of a type that nothing of this one can be of.');
-        case 'invariant-violated': return `The invariant ${name} does not hold.`;
+        case 'unique-violated': return `${name}, and {$this} shares a value of it with another.`;
+        case 'invariant-violated': return `The invariant ${name.replace(/^Invariant /, '')} does not hold.`;
         default: return `${name[0]!.toUpperCase()}${name.slice(1)} does not hold.`;
     }
 }

@@ -2,7 +2,7 @@ import { checkCombinations } from './combinations.js';
 import type { Notify, Severity } from './notices.js';
 import { defaulted, united, type Bounds } from './intervals.js';
 import { calculate, compareNumbers } from './numbers.js';
-import { applied, askedFor, eachOf, inclusion, instancesCompared, instantiated, named, presence, setsCompared, together, typedDomain, unwrapped, withoutTest } from './repairs.js';
+import { comparedByInstances, applied, askedFor, eachOf, inclusion, instancesCompared, instantiated, named, presence, setsCompared, together, typedDomain, unwrapped, withoutTest } from './repairs.js';
 import { compareTemporal, incomparable, isTemporal, type Temporal } from './temporal.js';
 import { fail, type Auxiliary, type Domain, type Expression, type Location, type Name, type Parameter, type Remedy } from './syntax.js';
 import type { Slot } from './schema.js';
@@ -668,15 +668,16 @@ function checkPresence({ at, op, args: [tested] }: Expression, value: Values, sc
 }
 
 /**
- * An empty set is included in every set, which adds candidates to a definition
+ * An empty set is included in every set and has nothing in common with any, which adds candidates to a definition
  * (relational-extension.md, 8.4.3). Under `not` it keeps them out instead.
  */
-function checkInclusion(at: Location, { path, lack, kind }: Values, { notify, defines, excludes }: Report): void {
-    if (!notify || !defines || excludes || !lack || kind === 'empty') return;
+function checkInclusion(at: Location, { path, lack, kind }: Values, { notify, defines, excludes }: Report, operand?: number): boolean {
+    if (!notify || !defines || excludes || !lack || kind === 'empty') return false;
     const optional = spoken(path) ?? 'E';
-    notify('warning', at, 'inclusion-holds-when-empty', `${path ? optional : 'The left side, E,'} may be empty, because ${lack.reason}. ` +
-        `The inclusion holds then, which adds whatever has no value to ${defines}. ` +
-        `Write "some ${optional} and …" to require a value, or "no ${optional} or …" to say that there need not be one.`, inclusion(at));
+    notify('warning', at, 'inclusion-holds-when-empty', `${path ? optional : `The ${operand ? 'right' : 'left'} side, E,`} may be empty, because ${lack.reason}. ` +
+        `${operand === undefined ? 'The inclusion holds then' : 'Nothing is shared then'}, which adds whatever has no value to ${defines}. ` +
+        `Write "some ${optional} and …" to require a value, or "no ${optional} or …" to say that there need not be one.`, inclusion(at, operand));
+    return true;
 }
 
 /** `present` holds the paths that the enclosing formula or type guarantees. */
@@ -704,6 +705,8 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
         return op === 'and' ? a && b : op === 'or' ? a || b : op === 'implies' ? !a || b : a === b;
     }
     if (op === 'quantifier') return quantify(expr, scope, present, report);
+    // Whoever reads the members has nothing to learn from the formula that stands for them.
+    if (op === 'unique' || op === 'acyclic') return evaluate(expr.args[0], scope, present, Object.assign(only('warning', report), { unobserved: true }));
     if (op === 'comprehension') return comprehend(expr, scope, present, report);
     if (op === 'filter') return known(select(expr, scope, present, report));
     if (op === 'datum') return construct(expr, scope, present, report);
@@ -778,12 +781,20 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
         return { ...values(kind, result.items, [...left.alternatives, ...right.alternatives], left.single && right.single), bounds: defaulted(boundsOf(left), boundsOf(right)),
             lack: left.lack && right.lack };
     }
-    if (['=', '!=', 'in', 'subsets', '&', '-'].includes(op)) {
+    if (['=', '!=', 'in', 'subsets', 'disjoint', '&', '-'].includes(op)) {
         const asked = op === 'in' && left.named && right.extension;
         if (op === 'in' && isTypeItself(right) && left.kind === 'entity' && !left.alternatives.some(r => r.bases)) {
             const subject = spoken(left.path) ?? 'x', type = right.path;
             mismatch(at, `${type} names the type itself here, which has no members. Write ` +
                 `${left.single ? `"${type}(${subject})"` : `"${subject} subsets ${type}.instances"`} to ask for its instances.`, instantiated(at, left.single));
+        }
+        const ofTypes = op === 'subsets' || op === 'disjoint' ? sets.map(isTypeItself) : [];
+        if (ofTypes.some(Boolean) && sets.every((side, i) => ofTypes[i] || side.kind === 'entity' && !side.alternatives.some(r => r.bases))) {
+            const texts = sets.map((side, i) => (spoken(side.path) ?? '…') + (ofTypes[i] ? '.instances' : '')), names = sets.flatMap((side, i) => ofTypes[i] ? [side.path!] : []);
+            const instances = sets.map(side => side.alternatives.map(r => ({ types: r.bases ?? r.types }))), reason = scope.incompatibility(instances[0], instances[1]);
+            const said = `${names.join(' and ')} ${names.length > 1 ? 'name the types themselves' : 'names the type itself'} here`;
+            if (reason) mismatch(at, `${said}, and nothing is an instance of both, since ${reason}.`);
+            mismatch(at, `${said}. Write "${texts.join(` ${op} `)}" to compare instances.`, comparedByInstances(at, ofTypes));
         }
         // `Corolla in Car.instances` asks of a type what holds of its instances.
         const instances = op === 'in' && right.extension && left.path && left.alternatives.every(r => r.bases) ? left.alternatives.map(r => ({ types: r.bases! })) : undefined;
@@ -802,7 +813,7 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
         if (expr.args[0].op === 'set') mismatch(at, 'Expected a single value before "in". Compare two sets with "subsets".', unwrapped(at));
         if (!left.single) {
             fail(at, 'operand-may-be-multivalued',
-                'Expected a single value before "in". Use "subsets" for all of them, "some (… & …)" for at least one, or "no (… & …)" for none.', { remedy: setsCompared(at) });
+                'Expected a single value before "in". Use "subsets" for all of them, "some (… & …)" for at least one, or "disjoint" for none.', { remedy: setsCompared(at) });
         }
         requirePresent(at, 'The value before "in"', left, report, 0);
         return a.length === 1 && right.items.has(a[0]);
@@ -817,6 +828,10 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
         }
         if (op === 'subsets') checkInclusion(at, left, report);
         return op === 'subsets' ? included : op === '=' ? equal : !equal;
+    }
+    if (op === 'disjoint') {
+        for (const [i, side] of sets.entries()) if (checkInclusion(at, side, report, i)) break;
+        return !a.some(value => right.items.has(value));
     }
     if (['>', '<', '>=', '<='].includes(op)) {
         if (kind !== 'number' && !isTemporal(kind)) mismatch(at, 'Ordering requires numbers, dates, times or datetimes.');

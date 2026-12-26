@@ -342,7 +342,7 @@ describe('the tonto extension in VS Code', () => {
             .some(h => h.contents.some(c => c.value?.includes(text)));
         await eventually(() => shows(6, '[heavy](' + stock.toString() + '#L2)'), 15000, 'the invariant of the type');
         const edit = new vscode.WorkspaceEdit();
-        edit.insert(stock, new vscode.Position(2, 0), 'context Crate { unique weight }\n');
+        edit.insert(stock, new vscode.Position(2, 0), 'context Crate { invariant: unique weight }\n');
         await vscode.workspace.applyEdit(edit);
         await eventually(() => shows(14, 'unique weight'), 15000, 'the unsaved constraint on the attribute');
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(stock), { preview: false });
@@ -742,7 +742,7 @@ describe('the tonto extension in VS Code', () => {
     describe('names that the ontology shares with axioms and states', () => {
         const files = {
             'fleet.tonto': 'ontology fleet\nkind Bicycle { serial: string }\nkind Rider { age: number [0..1] }\nrelation Rider [*] -- rides -- [*] (bicycles) Bicycle\n',
-            'inventory.axioms': 'axioms inventory of fleet\ncontext Bicycle { unique serial }\ninvariant named: all bike in Bicycle.instances | some bike.serial\n',
+            'inventory.axioms': 'axioms inventory of fleet\ncontext Bicycle { invariant: unique serial }\ninvariant named: all bike in Bicycle.instances | some bike.serial\n',
             'Monday.state': 'state Monday of fleet {\n    individual Blue instanceOf Bicycle { serial = "A37" }\n}\n'
         };
         const uriOf = name => vscode.Uri.file(path.join(workspace, name));
@@ -756,7 +756,7 @@ describe('the tonto extension in VS Code', () => {
             await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uriOf(name)), { preview: false });
             await vscode.commands.executeCommand('workbench.action.files.revert');
         };
-        const usesOfSerial = ['Monday.state:1:41', 'inventory.axioms:1:25', 'inventory.axioms:2:59'];
+        const usesOfSerial = ['Monday.state:1:41', 'inventory.axioms:1:36', 'inventory.axioms:2:59'];
 
         before(async () => {
             for (const [name, text] of Object.entries(files)) writeFileSync(uriOf(name).fsPath, text);
@@ -812,13 +812,13 @@ describe('the tonto extension in VS Code', () => {
 
         it('formats axioms and states, and leaves a syntax error alone', async () => {
             const uri = uriOf('layout.axioms');
-            writeFileSync(uri.fsPath, 'axioms layout of fleet\ncontext Bicycle{\n  unique serial }\n');
+            writeFileSync(uri.fsPath, 'axioms layout of fleet\ncontext Bicycle{\n  invariant:unique  serial }\n');
             const doc = await vscode.workspace.openTextDocument(uri);
             const edits = await vscode.commands.executeCommand('vscode.executeFormatDocumentProvider', uri, { tabSize: 4, insertSpaces: true });
             const edit = new vscode.WorkspaceEdit();
             edit.set(uri, edits);
             await vscode.workspace.applyEdit(edit);
-            assert.equal(doc.getText(), 'axioms layout of fleet\ncontext Bicycle {\n    unique serial }\n');
+            assert.equal(doc.getText(), 'axioms layout of fleet\ncontext Bicycle {\n    invariant: unique serial }\n');
             const damage = new vscode.WorkspaceEdit();
             damage.insert(uri, new vscode.Position(0, 0), '  } ');
             await vscode.workspace.applyEdit(damage);
@@ -832,7 +832,7 @@ describe('the tonto extension in VS Code', () => {
             // An earlier test has renamed a class in the open files, and saved none of them.
             for (const name of Object.keys(files)) await reverted(name);
             const uri = uriOf('repairs.axioms');
-            writeFileSync(uri.fsPath, ['axioms repairs of fleet', 'context Bicycle { unique seriel }', 'invarient ridden: some Rider.instances',
+            writeFileSync(uri.fsPath, ['axioms repairs of fleet', 'context Bicycle { invariant numbered: unique seriel }', 'invarient ridden: some Rider.instances',
                 'invariant safe: all r: Rider | r.age > 6', 'invariant known: all b: Bicycle | b.serial != ""', ''].join('\n'));
             const doc = await vscode.workspace.openTextDocument(uri);
             await vscode.window.showTextDocument(doc, { preview: false });

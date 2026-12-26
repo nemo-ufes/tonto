@@ -12,7 +12,7 @@ interface Axiomatization {
     statements: Statement[]
 }
 
-type Statement = Definition | Invariant | Conjecture | Independence | Context | Auxiliary | Constraint | Individual | Fact;
+type Statement = Definition | Invariant | Conjecture | Independence | Context | Auxiliary | Individual | Fact;
 
 /**
  * `definition: Worker iff …` or `definition: worksFor(e, o) iff …`. A head
@@ -47,7 +47,7 @@ interface Context {
     items: ContextItem[]
 }
 
-type ContextItem = Equation | Invariant | Conjecture | Independence | Constraint | Auxiliary;
+type ContextItem = Equation | Invariant | Conjecture | Independence | Auxiliary;
 
 /** `definition: total = …`, for an attribute or an end of the context's type. */
 interface Equation {
@@ -55,8 +55,12 @@ interface Equation {
     value: Expression
 }
 
-/** `unique a, b`, `disjoint a, b` or `acyclic e`. */
-interface Constraint {
+/**
+ * `unique a, b` or `acyclic e`: the whole formula of an invariant, a conjecture
+ * or an independence claim in a context. It is about the members of its type
+ * themselves, so nothing takes it for an operand.
+ */
+interface MemberProperty extends Expression {
     form: string
     members: Member[]
 }
@@ -75,7 +79,7 @@ entry Axiomatization returns Axiomatization:
  * what to write, and so that nothing else has to go without it.
  */
 Statement returns Statement:
-    Definition | Invariant | Conjecture | Independence | Context | Auxiliary | Constraint | Individual | ValueLedFact
+    Definition | Invariant | Conjecture | Independence | Context | Auxiliary | Individual | ValueLedFact
   | DottedName (
         {Claim.predicate=current} {Definition.head=current} operator='iff' body=Expression
       | {ValueFact.slot=current} '=' ExactValue
@@ -94,15 +98,19 @@ DefinitionHead returns Claim:
 ;
 
 Invariant returns Invariant:
-    'invariant' name=MemberWord? ':' formula=Expression
+    'invariant' name=MemberWord? ':' formula=Claimed
 ;
 
 Conjecture returns Conjecture:
-    'conjecture' name=MemberWord? ':' formula=Expression
+    'conjecture' name=MemberWord? ':' formula=Claimed
 ;
 
 Independence returns Independence:
-    'independence' name=MemberWord? ':' formula=Expression
+    'independence' name=MemberWord? ':' formula=Claimed
+;
+
+Claimed returns Expression:
+    MemberProperty | Expression
 ;
 
 Context returns Context:
@@ -110,15 +118,15 @@ Context returns Context:
 ;
 
 ContextItem returns ContextItem:
-    Invariant | Conjecture | Independence | Constraint | Auxiliary | Equation
+    Invariant | Conjecture | Independence | Auxiliary | Equation
 ;
 
 Equation returns Equation:
     ('definition' ':')? member=Word '=' value=Expression
 ;
 
-Constraint returns Constraint:
-    form=('unique' | 'disjoint' | 'acyclic') members+=Member (',' members+=Member)*
+MemberProperty returns MemberProperty:
+    form=('unique' | 'acyclic') members+=Member (',' members+=Member)*
 ;
 
 Member returns Member:

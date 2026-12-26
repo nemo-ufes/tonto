@@ -2,7 +2,7 @@ import type { Axiom, Rule } from './theory.js';
 import type { Location } from './syntax.js';
 
 /** A statement that a conclusion rests on, as a message names it. Whoever knows the taxonomy needs no label for a specialization. */
-export interface Cause { at?: Location; label?: string; isDefinitionOf?: string; form?: 'definition' | 'invariant' | 'constraint' }
+export interface Cause { at?: Location; label?: string; isDefinitionOf?: string; form?: 'definition' | 'invariant' }
 
 /** Tells the statement that two causes speak of. A statement can have several consequences, each written on its own. */
 export const statementOf = ({ label, at }: Cause): string => `${label} ${at?.source} ${at?.line}`;
@@ -14,8 +14,6 @@ export const labelsOf = (causes: readonly Cause[], at: Location): string[] => [.
 export const ONE_SORTAL: Cause = { label: 'the rule that nothing has two ultimate sortals' };
 export const ONE_NATURE: Cause = { label: 'the rule that nothing has two natures' };
 
-const isConstraint = (name: string) => /^(unique|disjoint|acyclic) /.test(name);
-
 export function causeOf(part: Axiom | Rule): Cause {
     const { at } = part;
     if (!('code' in part)) {
@@ -25,8 +23,8 @@ export function causeOf(part: Axiom | Rule): Cause {
     const { code, name, end } = part;
     switch (code) {
         case 'specialization': case 'nature': case 'endpoint': return {};
-        case 'invariant-violated': return isConstraint(name) ? { at, form: 'constraint', label: `the constraint "${name}"` }
-            : { at, form: 'invariant', label: /^Invariant ["']/.test(name) ? 'the i' + name.slice(1) : `the invariant ${name}` };
+        case 'unique-violated': return { at, label: `the declaration that ${name}` };
+        case 'invariant-violated': return { at, form: 'invariant', label: /^Invariant ["']/.test(name) ? 'the i' + name.slice(1) : `the invariant ${name}` };
         case 'membership-contradicts-definition': return { at, form: 'definition', label: `the definition of ${name}`, isDefinitionOf: name };
         case 'disjointness-violated': return { at, label: `the disjoint set ${name}` };
         case 'coverage-violated': return { at, label: `the complete set ${name}` };

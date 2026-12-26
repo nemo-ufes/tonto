@@ -1,4 +1,4 @@
-import * as ast from '../generated-axioms/ast.js';
+import type * as ast from '../generated-axioms/ast.js';
 import { labelsOf, type Cause } from './causes.js';
 import type { Individual } from './individual.js';
 import { idleOf, neededBy, writtenIn, type Written } from './invariants.js';
@@ -19,10 +19,10 @@ function* placesIn({ at, args, domains = [] }: Expression): Generator<Location> 
 
 export const asConjecture = (page: Page, { $cstNode }: ast.Invariant): Edit => page.edit($cstNode!.offset, $cstNode!.offset + 'invariant'.length, 'conjecture');
 
-/** What can be done with an invariant or a constraint that says nothing new. A conjecture still says it, and each state tests it. */
-export const spared = (page: Page, node: NonNullable<ReturnType<typeof statementAt>>): Repair[] => [
-    ...ast.isInvariant(node) ? [repair('Turn into a conjecture, which is tested and constrains nothing', [asConjecture(page, node)])] : [],
-    repair(`Remove the ${ast.isInvariant(node) ? 'invariant' : 'constraint'}`, [page.without(node)])
+/** What can be done with an invariant that says nothing new. A conjecture still says it, and each state tests it. */
+export const spared = (page: Page, node: ast.Invariant): Repair[] => [
+    repair('Turn into a conjecture, which is tested and constrains nothing', [asConjecture(page, node)]),
+    repair('Remove the invariant', [page.without(node)])
 ];
 
 /**

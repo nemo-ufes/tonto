@@ -69,8 +69,7 @@ export function axiomsIn(text: string): Stated[] {
     const tokens = tokenize('', text), word = (i: number) => tokens[i]?.text, { found } = statements('axioms', tokens);
     const isAxiom = (from: number): boolean => {
         const first = word(from)!, next = word(from + 1) ?? '';
-        return first === 'definition' && next === ':' || first === 'invariant' && [next, word(from + 2)].includes(':') ||
-            ['unique', 'disjoint', 'acyclic'].includes(first) && /^[\p{L}_]/u.test(next) && next !== 'iff';
+        return first === 'definition' && next === ':' || first === 'invariant' && [next, word(from + 2)].includes(':');
     };
     return found.filter(({ from }) => isAxiom(from)).map(one => stated(tokens, one));
 }

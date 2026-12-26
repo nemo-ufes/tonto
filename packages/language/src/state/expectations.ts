@@ -13,7 +13,7 @@ const MULTIPLICITY = 'multiplicity-violated';
  * document cannot be read, or that an axiom is wrong whatever the state.
  */
 export const VIOLATIONS: ReadonlySet<string> = new Set([
-    'invariant-violated', MULTIPLICITY, 'coverage-violated', 'disjointness-violated', 'subsets-violated', 'redefinition-violated', 'refined-type-violated',
+    'invariant-violated', 'unique-violated', MULTIPLICITY, 'coverage-violated', 'disjointness-violated', 'subsets-violated', 'redefinition-violated', 'refined-type-violated',
     'exact-set-mismatch', 'membership-contradicts-definition', 'tuple-contradicts-definition', 'definition-exceeds-ground',
     'comparative-not-supervenient', 'parthood-cycle', 'constitution-cycle', 'invalid-ultimate-sortal', 'incompatible-classifications',
     'missing-common-subtype', 'categorizer-enumeration-violated', 'instance-is-its-own-base', 'instance-not-specializing-base',
@@ -21,7 +21,7 @@ export const VIOLATIONS: ReadonlySet<string> = new Set([
 ]);
 
 /** What is found of an axiom. Any number of them share the code, so a state says which one it means. */
-const OF_AXIOMS: ReadonlySet<string> = new Set(['invariant-violated', 'conjecture-refuted']);
+const OF_AXIOMS: ReadonlySet<string> = new Set(['invariant-violated', 'conjecture-refuted', 'unique-violated']);
 
 /** The rules of the language, which have no other name than their code. The ontology says which multiplicity there is where. */
 export const RULES: ReadonlySet<string> = new Set([...VIOLATIONS].filter(code => !OF_AXIOMS.has(code) && code !== MULTIPLICITY));
@@ -56,7 +56,7 @@ export class ExpectedViolations {
 
     constructor(private readonly schema: Schema, violations: readonly Violation[]) {
         this.references = References.of(schema);
-        this.independences = new References(schema.independences, []);
+        this.independences = new References(schema.independences);
         this.multiplicities = new Multiplicities(schema);
         for (const { at, name, quotation, multiplicity } of violations) attempt(schema.observer, () => {
             if (quotation) this.quotation(at, quotation, name);
@@ -158,8 +158,8 @@ export class ExpectedViolations {
 
     /** Several axioms with the same text in the same class are false together. */
     private expect(at: Location, name: string, statements: readonly Statement[]): void {
-        const [{ isConjecture }] = statements, code = isConjecture ? 'conjecture-refuted' : 'invariant-violated';
-        this.all.push({ at, name, isConjecture, covers: d => d.code === code && statements.some(({ at: { source, line, column } }) => d.source === source && d.line === line && d.column === column) });
+        const [{ isConjecture }] = statements;
+        this.all.push({ at, name, isConjecture, covers: d => statements.some(({ code, at: { source, line, column } }) => d.code === code && d.source === source && d.line === line && d.column === column) });
     }
 
     /** What a state writes to expect all of these, which has to be all that it violates: any other violation is then an error. */

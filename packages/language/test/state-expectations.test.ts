@@ -142,7 +142,7 @@ relation Guest [*] -- sleepsIn -- [0..1] (room) Room`;
 context Guest {
     invariant: age < 130
     invariant grown: age >= 18
-    unique email
+    invariant: unique email
 }
 context Room {
     invariant: beds > 0
@@ -262,9 +262,9 @@ conjecture: all g: Guest | some g.room`;
             const text = of('old', entries);
             return standaloneSymbols(publicationWorkspace(shared), { document: { source: 'file:///w/Bad.state', text: text.replace('§', '') }, offset: text.indexOf('§'), axioms: [{ source: 'file:///w/rules.axioms', text: axioms }] });
         };
-        expect(offered('§').slice(0, 8).map(s => s.label)).toEqual(['grown', '"age < 130"', 'Room."beds > 0"', `'number != ""'`, 'Suite."beds > 0"', '"#Room.instances < 3"', '"all g: Guest | some g.room"', '"unique email"']);
+        expect(offered('§').slice(0, 8).map(s => s.label)).toEqual(['grown', '"age < 130"', '"unique email"', 'Room."beds > 0"', `'number != ""'`, 'Suite."beds > 0"', '"#Room.instances < 3"', '"all g: Guest | some g.room"']);
         expect(offered('§').map(s => s.label)).not.toContain('"invariant-violated"');
-        expect(offered('§')[7]).toMatchObject({ detail: 'constraint of Guest', location: { line: 4, character: 4 } });
+        expect(offered('§')[2]).toMatchObject({ detail: 'invariant of Guest', location: { line: 4, character: 4 } });
         expect(offered('Guest.§').map(s => s.label)).toEqual(['grown', '"age < 130"', '"unique email"', 'age [1]', 'email [0..1]', 'room [0..1]']);
         // Within a quotation, an editor asks where it begins.
         expect(offered('§"ag"').map(s => s.label)).toContain('"age < 130"');

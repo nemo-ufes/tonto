@@ -14,7 +14,8 @@ import { derivationsOf, foundingOf } from '../utils/founding.js';
 import { inDocumentOrder, readsBackwards, writeMultiplicity } from '../validation/derivation-checks.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
-import { attempt, constraints, fail, isName, navigation, propositions, type Auxiliary, type Constraint, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Proposition, type Remedy } from './syntax.js';
+import { isMemberProperty, type MemberProperty } from './member-properties.js';
+import { attempt, fail, isName, memberProperties, navigation, propositions, type Auxiliary, type Datum, type Definition, type Edit, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Proposition, type Remedy } from './syntax.js';
 import { isAbsent, propertyOf } from './idioms.js';
 import { change, nearest, onPage, relocated, renamed, repair, restated, separateFacts, similar, statementAt, together, valueMeant, withoutFact, type Page, type Types } from './repairs.js';
 import { OntologyEdits } from './ontology-edits.js';
@@ -49,6 +50,8 @@ export class Slot {
     constant = false;
     addOnly = false;
     ordered = false;
+    /** No two instances of its type share a value. */
+    unique = false;
     /** The attribute itself, where this is how a more specific type declares it again. */
     readonly root: Slot = this;
 
@@ -68,8 +71,8 @@ export class Slot {
      * same, and so is the equation, but fewer are possible. Whatever is not
      * said again here is read from the attribute itself.
      */
-    refined({ owner, target, bounds, label, constant, addOnly, ordered, declarations }: Pick<Slot, 'owner' | 'target' | 'bounds' | 'label' | 'constant' | 'addOnly' | 'ordered' | 'declarations'>): Slot {
-        return Object.assign(Object.create(this.root) as Slot, { owner, target, bounds, label, constant, addOnly, ordered, declarations });
+    refined({ owner, target, bounds, label, constant, addOnly, ordered, unique, declarations }: Pick<Slot, 'owner' | 'target' | 'bounds' | 'label' | 'constant' | 'addOnly' | 'ordered' | 'unique' | 'declarations'>): Slot {
+        return Object.assign(Object.create(this.root) as Slot, { owner, target, bounds, label, constant, addOnly, ordered, unique, declarations });
     }
 
     add(subject: string, value: string): void {
@@ -153,7 +156,10 @@ export class Schema {
     /** The formulas that the state expects to hold. */
     readonly expectations: readonly Definition[];
     readonly helpers: Helpers[];
-    readonly constraints: { source: Constraint; slots: Slot[] }[] = [];
+    /** The members of which an invariant, a conjecture or an independence claim says `unique` or `acyclic`. */
+    readonly properties = new Map<Definition, Slot[]>();
+    /** The attributes that are declared `unique`, each where the most general type says so. */
+    readonly uniques: Slot[] = [];
     /** The literals of each enumeration. */
     readonly enumerations = new Map<string, readonly string[]>();
     /** The kind of value in each datatype and enumeration. */
@@ -331,9 +337,11 @@ export class Schema {
             if (slot.relation!.stereotype === 'material' && slot.relation!.derivedFrom.length) attempt(observer, () => this.materialPaths(slot));
         }
         this.resolveCovers();
-        for (const source of axioms.flatMap(d => d.constraints)) attempt(observer, () => {
-            if (this.classes.has(source.owner)) this.constraints.push({ source, slots: this.constrained(source) });
-        });
+        for (const conditions of [this.invariants, this.conjectures, this.independences]) for (const def of [...conditions]) {
+            const { body } = def;
+            // Without the members nothing is left to say, and a second message about them would not help.
+            if (isMemberProperty(body) && !attempt(observer, () => { this.properties.set(def, this.membersOf(def, body)); })) conditions.splice(conditions.indexOf(def), 1);
+        }
         for (const slot of this.relations) {
             if (slot.defined) continue;
             // A rigid definition can read the theorems of a completed
@@ -415,16 +423,18 @@ export class Schema {
         if (known) return known;
         const type = attr.$container as RelationEndTarget, owner = this.nameOf(type), target = this.nameOf(attr.type.ref!), kind = this.kindOfType(target);
         const generals = refinedBy(attr).map(general => this.attribute(general)), own = new Slot(owner, attr.name, target, kind, attr.cardinality);
-        const isKept = (flag: 'constant' | 'addOnly' | 'ordered', isOwn: boolean) => isOwn || generals.some(general => general[flag]);
+        const isKept = (flag: 'constant' | 'addOnly' | 'ordered' | 'unique', isOwn: boolean) => isOwn || generals.some(general => general[flag]);
         own.constant = isKept('constant', attr.isConst || isDatatype(type));
         own.addOnly = isKept('addOnly', attr.isAddOnly);
         own.ordered = isKept('ordered', attr.isOrdered);
+        own.unique = isKept('unique', attr.isUnique);
         own.declarations.push(attr);
         const [general] = generals, slot = general ? general.refined(own) : own;
         if (general && general.kind !== kind) fail(this.vocabulary.location(attr), 'unsupported-datatype',
             `The values of ${general.owner}.${attr.name} and of ${owner}.${attr.name} are the same, but those of ${general.target} and of ${target} are not written alike. Give both attributes a type of one kind.`);
         this.attributes.set(attr, slot);
         (general ? this.refinements : this.slots).push(slot);
+        if (slot.unique && !generals.some(g => g.unique)) this.uniques.push(slot);
         return slot;
     }
 
@@ -440,7 +450,7 @@ export class Schema {
             if (lower === inner.bounds.lower && upper === inner.bounds.upper) return inner;
             if (inner.target === outer.target && lower === outer.bounds.lower && upper === outer.bounds.upper) return outer;
             const bounds = { lower, upper }, key = `${this.slots.indexOf(slot.root)} ${a.owner} ${b.owner}`;
-            const known = this.combined.get(key) ?? inner.refined({ ...inner, bounds, label: writeMultiplicity(bounds), constant: a.constant || b.constant, addOnly: a.addOnly || b.addOnly });
+            const known = this.combined.get(key) ?? inner.refined({ ...inner, bounds, label: writeMultiplicity(bounds), constant: a.constant || b.constant, addOnly: a.addOnly || b.addOnly, unique: a.unique || b.unique });
             this.combined.set(key, known);
             return known;
         }, first);
@@ -769,42 +779,26 @@ export class Schema {
         return this.visible(at, name) ? `the declaration ${name}` : undefined;
     }
 
-    private constrained({ at, owner, form, members }: Constraint): Slot[] {
+    /** The members that a property is about, where it can be about them. */
+    private membersOf({ kind }: Definition, { at, op, name: owner, attributes: members }: MemberProperty): Slot[] {
         const slots = members.map((member, i) => {
             if (members.findIndex(m => m.text === member.text) < i) {
-                fail(member, 'constraint-member-repeated', `${form} names ${member.text} twice.`, {
-                    // Nothing can be disjoint from itself alone.
-                    remedy: form === 'disjoint' && members.length < 3 ? undefined : onPage(member, page => [repair('Remove the repetition', [this.entry(page, member)])])
-                });
+                fail(member, 'constraint-member-repeated', `${op} names ${member.text} twice.`,
+                    { remedy: onPage(member, page => [repair('Remove the repetition', [this.entry(page, member)])]) });
             }
             return this.member(member, this.lineage.get(owner)!, member.text);
         });
-        if (form === 'disjoint') {
-            for (const [i, slot] of slots.entries()) {
-                if (!slot.relation) fail(members[i], 'expression-type-mismatch', `disjoint takes ends. ${slot.owner}.${slot.name} is an attribute.`);
-                const general = slots.find(other => other !== slot && this.narrows(slot, other));
-                if (general) {
-                    fail(members[i], 'disjoint-ends-related',
-                        `Every value of ${slot.name} is one of ${general.name}, so the constraint would leave ${slot.name} empty.`);
-                }
-                for (const other of slots.slice(0, i)) {
-                    const [a, b] = [other, slot].map(s => [this.receiverOf(s.target)]);
-                    const reason = this.incompatibility(a, b);
-                    if (reason) mismatch(members[i], `${other.name} and ${slot.name} never share a value, since ${reason}. Leave one of them out.`);
-                }
-            }
-        }
-        if (form === 'acyclic') {
+        if (op === 'acyclic') {
             const [slot] = slots;
             this.requireRepeatable(members[0], slot);
             // A subtype can exclude the cycles through its instances even if
             // the end is required, since the others may still form one.
             const required = [slot, slot.inverse!].find(s => s.bounds.lower && this.repeatable(s));
-            if (required && slot.owner === owner) {
+            if (required && slot.owner === owner && kind === 'invariant') {
                 fail(members[0], 'acyclic-end-required', `${required.name ?? `The opposite end of ${slot.name}`} is ${required.label}, ` +
-                    'so without a cycle its links would never end. Allow none, or drop the constraint.', { remedy: together(
+                    'so without a cycle its links would never end. Allow none, or drop the invariant.', { remedy: together(
                     this.inOntology(`Write ${writeMultiplicity({ ...required.bounds, lower: 0 })} in the ontology`, [this.edits.multiplicity(required, { ...required.bounds, lower: 0 })]),
-                    onPage(at, page => { const node = statementAt(page, at); return [node && repair('Remove the constraint', [page.without(node)])]; })) });
+                    onPage(at, page => { const node = statementAt(page, at); return [node && repair('Remove the invariant', [page.without(node)])]; })) });
             }
         }
         return slots;
@@ -815,7 +809,8 @@ export class Schema {
         return [...general.forward.specifics].map(s => general === general.forward ? s : s.inverse!);
     }
 
-    private narrows(specific: Slot, general: Slot): boolean {
+    /** Whether whatever one end has is what the other one has too. */
+    narrows(specific: Slot, general: Slot): boolean {
         return this.specificsOf(general).some(s => s === specific || this.narrows(specific, s));
     }
 
@@ -1197,7 +1192,7 @@ export class Schema {
             const qualified = matches.map(([r, slot]) => `${slot.owner}.${r.name}`);
             fail(at, `${kind}-${matches.length ? 'ambiguous' : 'unresolved'}`, matches.length
                 ? `Several relations are named ${name}. Write ${qualified.join(' or ')}.`
-                : constraints.includes(name) ? withoutContext(name) : `No relation is named ${name}.`, { consequent: this.observer?.lost?.has(name),
+                : memberProperties.includes(name) || name === 'disjoint' ? withoutContext(name) : `No relation is named ${name}.`, { consequent: this.observer?.lost?.has(name),
                 remedy: qualified.length ? change(at, matches.flatMap(([, slot], i) => fits(slot) ? [qualified[i]] : [])) : similar(at, name, () => [...others(), ...[...this.orientations.keys()].flatMap(r => r.name && this.sees(at, r) ? [this.vocabulary.key(r)] : [])]) });
         }
         const [[relation, slot]] = matches;

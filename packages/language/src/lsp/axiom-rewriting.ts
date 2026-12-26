@@ -191,7 +191,7 @@ export class Mover {
 }
 
 /** Whether a path can begin with a name. */
-const isWord = (name: string) => ![...connectives, ...quantifiers, ...navigation, 'in', 'subsets', 'self', 'true', 'false'].includes(name);
+const isWord = (name: string) => ![...connectives, ...quantifiers, ...navigation, 'in', 'subsets', 'disjoint', 'self', 'true', 'false'].includes(name);
 
 /** Whether a variable or a local `let` has this name where a node stands. */
 function isBound(node: AstNode, name: string): boolean {

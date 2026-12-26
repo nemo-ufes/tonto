@@ -136,7 +136,7 @@ function unionOf(schema: Schema, alternatives: readonly Receiver[]): string {
 
 /** The axioms that define or constrain what the ontology declares. */
 function statedIn(schema: Schema): Stated[] {
-    const { vocabulary, definitions, locations, slots, orientations, constraints, lineage } = schema;
+    const { vocabulary, definitions, locations, slots, orientations, properties, lineage } = schema;
     // The conditions of the nearest supertype come first.
     const depth = ({ owner }: { owner?: string }) => lineage.get(owner ?? '')?.size ?? 0, conditions = [...schema.invariants, ...schema.conjectures, ...schema.independences].sort((a, b) => depth(b) - depth(a));
     const heirs = new Map(conditions.map(i => [i.owner, [] as Place[]]));
@@ -148,7 +148,7 @@ function statedIn(schema: Schema): Stated[] {
         ...slots.flatMap(s => s.equation ? [{ ...place(s.equation.at), role: 'defined' as const, targets: declared(...schema.withRefinements(s)) }] : []),
         ...schema.relations.flatMap(s => s.predicate ? [{ ...place(s.predicate.at), role: 'defined' as const,
             targets: [...declared(s, s.inverse!), ...verbs(s).map(r => place(vocabulary.location(r)))] }] : []),
-        ...constraints.map(({ source, slots }) => ({ ...place(source.at), role: 'constrained' as const, targets: declared(...slots.flatMap(s => schema.withRefinements(s))) })),
+        ...[...properties].flatMap(([{ at, kind }, found]) => kind === 'invariant' ? [{ ...place(at), role: 'constrained' as const, targets: declared(...found.flatMap(s => schema.withRefinements(s))) }] : []),
         ...conditions.flatMap(({ at, kind, owner, name, unnamed }) => owner && locations.has(owner)
             ? [{ ...place(at), role: kind as Proposition, targets: [place(locations.get(owner)!)], owner, heirs: heirs.get(owner), ...unnamed ? {} : { name } }] : [])
     ];

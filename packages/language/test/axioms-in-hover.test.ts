@@ -65,11 +65,11 @@ context Person {
     invariant few: #loans <= limit
     invariant: some name
 }
-context Book { unique isbn }
-context Branch { acyclic parent }
+context Book { invariant: unique isbn }
+context Branch { invariant: acyclic parent }
 `,
     'limits.axioms': 'axioms limits of library\ncontext Person { definition: limit = 10 }\n',
-    'draft.axioms': 'axioms draft of library\ncontext Person { unique name }\n'
+    'draft.axioms': 'axioms draft of library\ncontext Person { invariant: unique name }\n'
 };
 
 /** Everything after the card, which says what the declaration is. */
@@ -83,9 +83,9 @@ describe('the axioms in the hover of an ontology', () => {
         ['the invariants of a type', 'people.tonto', 'kind §Person', '*invariants*: ' + few],
         ['a use in another file', 'lending.tonto', '(const borrower) §Person', '*invariants*: ' + few],
         ['an attribute, from the second file', 'people.tonto', '§limit', '*defined in* [limits.axioms:2](/limits.axioms#L2)\n```tonto-axioms\ndefinition: limit = 10\n```'],
-        ['a constraint', 'lending.tonto', '§isbn', '*constrained in* [rules.axioms:9](/rules.axioms#L9)\n```tonto-axioms\nunique isbn\n```'],
+        ['a constraint', 'lending.tonto', '§isbn', '*constrained in* [rules.axioms:9](/rules.axioms#L9)\n```tonto-axioms\ninvariant: unique isbn\n```'],
         ['a relation', 'lending.tonto', '-- §hasBorrowed', defined], ['its one end', 'lending.tonto', '(§readers)', defined], ['its other end', 'lending.tonto', '(§borrowed)', defined],
-        ['a relation without a name, by its end', 'lending.tonto', '[0..1] §<>--', '*constrained in* [rules.axioms:10](/rules.axioms#L10)\n```tonto-axioms\nacyclic parent\n```']
+        ['a relation without a name, by its end', 'lending.tonto', '[0..1] §<>--', '*constrained in* [rules.axioms:10](/rules.axioms#L10)\n```tonto-axioms\ninvariant: acyclic parent\n```']
     ])('%s', async (_, name, place, expected) => {
         const text = await (await editor(files))(name, place);
         expect(axioms(text)).toBe(expected);
@@ -155,7 +155,7 @@ context Company { invariant sells: some types invariant: some types }
     });
 
     test('the many constraints on one declaration are counted', async () => {
-        const contexts = Array.from({ length: 6 }, () => 'context Book { unique isbn }').join('\n');
+        const contexts = Array.from({ length: 6 }, () => 'context Book { invariant: unique isbn }').join('\n');
         const text = axioms(await (await editor({ ...files, 'limits.axioms': contexts }))('lending.tonto', '§isbn'));
         expect(text.match(/unique isbn/g)).toHaveLength(4);
         expect(text).toContain('*also in*: [limits.axioms:4]');

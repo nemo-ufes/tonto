@@ -207,6 +207,8 @@ Each statement of an `.axioms` file begins with the word that says what it is:
     context Purchase {
         definition: total = price + (tax else 0) // how an attribute is computed
         invariant positive: price > 0            // what every state has to satisfy
+        invariant: unique buyer, soldOn          // no two purchases share both
+        invariant: gifts disjoint items          // nothing is in both
     }
 
 A variable takes its values after a colon, from a type (`all p: Purchase | ...`)
@@ -444,7 +446,8 @@ edits of every repair, as `tonto check --json` does.
   from. An attribute writes its modifiers in front of the type:
   `nicknames: ordered string [*]`, `@begin birthDate: const date`. `const` and
   `addOnly` are alternatives wherever they appear -- `const` says nothing
-  changes, `addOnly` says nothing is taken away.
+  changes, `addOnly` says nothing is taken away. `unique` says that no two
+  instances share a value, as in `passportNumber: unique string [0..1]`.
 - **Parthood without the diamond.** `@componenthood` states parthood; `--`
   states an ordinary association. Use `<>--`, and remember the diamond marks
   the *whole*: `kind Wheel { --<> [1] Car }` reads "a wheel is part of a car".

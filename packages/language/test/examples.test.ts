@@ -71,13 +71,13 @@ context Loan {
     test('is what a rule compares, and what a definition gives beside what it does not', async () => {
         expect(await wanted(`definition: Borrower iff some loans
 definition: hasRead(p, b) iff some l in p.loans | l.book = b and l.returned = true
-context Person { unique email }
+context Person { invariant: unique email }
 context Loan {
     definition: total = (fee else 0) + days * 2
-    acyclic renewed
+    invariant: acyclic renewed
 }`)).toEqual({
-            'unique email': ['some x, y: Person | x != y and some x.email and some y.email', 'some Person.instances !', 'true'],
-            'acyclic renewed': ['some x: Loan | some x.renewed !', 'some Loan.instances !', 'true'],
+            'Invariant "unique email"': ['some x, y: Person | x != y and some x.email and some y.email', 'some Person.instances !', 'true'],
+            'Invariant "acyclic renewed"': ['some x: Loan | some x.renewed !', 'some Loan.instances !', 'true'],
             Borrower: ['some Borrower.instances and some (Person.instances - Borrower.instances)', 'some Borrower.instances !', 'true'],
             'Loan.total': ['some l: Loan | some l.total and some l.fee and some l.days', 'some l: Loan | some l.total !', 'true'],
             'Person.booksRead': ['(some p: Person | some p.booksRead) and (some x: Person, y: Book | not (y in x.booksRead))', 'some p: Person | some p.booksRead !', 'true']

@@ -114,7 +114,7 @@ export function modelFacts(units: Set<OntologyUnit>, lookup: ReverseLookup): Mod
                         put(`attribute ${one.name}.${attr.name}`, {
                             type: name(attr.type), multiplicity: bounds(attr.cardinality), stereotypes: list(attr.stereotypes),
                             ordered: attr.isOrdered ? 'true' : '', const: attr.isConst ? 'true' : '',
-                            addOnly: attr.isAddOnly ? 'true' : '', derived: attr.isDerived ? 'true' : ''
+                            addOnly: attr.isAddOnly ? 'true' : '', unique: attr.isUnique ? 'true' : '', derived: attr.isDerived ? 'true' : ''
                         });
                     }
                     if (isClassDeclaration(one)) one.relations.forEach(relation);

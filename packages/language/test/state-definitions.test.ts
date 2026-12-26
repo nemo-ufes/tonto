@@ -348,14 +348,16 @@ relator SurgicalCase {
 context SurgicalCase { ${constraint} }`);
 
     test('unique over a single end with one value', async () => {
-        expect(await surgery('unique patient')).toEqual(['hints unique-restates-multiplicity']);
-        expect(await surgery('unique lead')).toEqual(['hints unique-restates-multiplicity']);
+        expect(await surgery('invariant: unique patient')).toEqual(['hints unique-restates-multiplicity']);
+        expect(await surgery('invariant: unique lead')).toEqual(['hints unique-restates-multiplicity']);
         // The other end can have the maximum already, and then nothing has to change there.
-        const advice = async (end: string) => (await evaluateState({ ontology: `${model}kind Patient { ${end} -- has -- [0..1] (file) Record }\nkind Record\ncontext Patient { unique file }`,
+        const advice = async (end: string) => (await evaluateState({ ontology: `${model}kind Patient { ${end} -- has -- [0..1] (file) Record }\nkind Record\ncontext Patient { invariant: unique file }`,
             state: 'state Empty of work {}' })).hints!.map(h => h.message);
         expect(await advice('[*]')).toEqual([expect.stringContaining('Write that as a maximum of one at the Patient end.')]);
-        expect(await advice('[0..1]')).toEqual([expect.stringContaining('already does. Remove this constraint.')]);
-        for (const other of ['unique code', 'unique staff', 'unique patient, staff']) expect(await surgery(other), other).toEqual([]);
+        expect(await advice('[0..1]')).toEqual([expect.stringContaining('already does. Remove this invariant.')]);
+        for (const other of ['invariant: unique patient, staff', 'conjecture: unique patient', 'invariant once: unique code']) expect(await surgery(other), other).toEqual([]);
+        expect(await surgery('invariant: unique staff')).toEqual(['hints unique-restates-multiplicity']);
+        expect(await surgery('invariant: unique code')).toEqual(['hints unique-belongs-to-declaration']);
     });
 
     test('one over a member of the same classifier', async () => {

@@ -70,7 +70,7 @@ export class Resolver {
     }
 
     formula(expr: Expression, place: Place): Formula {
-        const { op, args } = expr, { scope, facts } = place;
+        const { at, op, args } = expr, { scope, facts } = place;
         const expansion = this.expansion(expr, place);
         if (expansion) return this.formula(...expansion);
         if (['and', 'or', 'implies', 'iff'].includes(op)) {
@@ -83,6 +83,7 @@ export class Resolver {
         }
         if (op === 'not') return not(this.formula(args[0], place));
         if (op === 'quantifier') return this.quantified(expr, place);
+        if (op === 'unique' || op === 'acyclic') return this.formula(args[0], place);
         if (op === 'predicate') return this.applied(expr, place);
         if (op === 'some' || op === 'no' || op === 'one') {
             const value = this.set(args[0], place), exists = this.exists(args[0], place);
@@ -94,6 +95,7 @@ export class Resolver {
             return this.with(args[0], place, x => this.member(x, args[1], place, second), first);
         }
         if (op === 'subsets') return this.included(args[0], args[1], place);
+        if (op === 'disjoint') return not(this.exists({ at, op: '&', args }, place));
         if (op === '=') return this.equal(args[0], args[1], place);
         if (op === '!=') return not(this.equal(args[0], args[1], place));
         if (orders.includes(op)) return this.with(args[0], place, x => this.with(args[1], place, y => compare(op as Comparison, x, y)));

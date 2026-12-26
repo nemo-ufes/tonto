@@ -29,6 +29,7 @@ import {
     checkEndPointIsOptional,
     checkEventEndPointIsMandatory,
     checkImmutableAttributeIsConst,
+    checkUniqueOwnerHasInstances,
     checkNoDuplicateAttributeStereotype,
     checkTimePointIsConst,
     checkTimePointOwnerIsConcrete
@@ -397,6 +398,7 @@ export function registerValidationChecks(services: TontoServices): AntiPatternSe
                     checkEndPointIsOptional,
             checkEventEndPointIsMandatory,
             checkImmutableAttributeIsConst,
+            checkUniqueOwnerHasInstances,
             checkMultiplicityOnNextLine,
             checkAttributeRefines,
             (node: Attribute, accept: ValidationAcceptor): void => checkAttributeReusesEndName(reverse, node, accept)

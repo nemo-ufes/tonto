@@ -257,7 +257,7 @@ const MECHANICAL: ReadonlySet<string> = new Set([
     'quantity-part-not-essential', 'immutable-end-not-const', 'dependence-end-not-const',
     'creation-end-not-const',
     'const-not-propagated', 'time-point-not-const', 'immutable-attribute-not-const',
-    'add-only-not-propagated', 'ordered-not-propagated', 'accumulating-end-not-add-only',
+    'add-only-not-propagated', 'ordered-not-propagated', 'unique-not-propagated', 'unique-on-datatype', 'accumulating-end-not-add-only',
     // Spelling: the word written is not a word of the language, and one is.
     'unknown-relation-stereotype', 'unknown-attribute-stereotype',
     'type-name-case', 'member-name-case', 'package-name-case', 'import-for-use',
@@ -1513,6 +1513,10 @@ export class TontoCodeActionProvider implements CodeActionProvider {
                 return asArray(this.flagAttribute(document, diagnostic, 'addOnly') ?? this.markEnd(document, diagnostic, 'addOnly'));
             case 'ordered-not-propagated':
                 return asArray(this.flagAttribute(document, diagnostic, 'ordered'));
+            case 'unique-not-propagated':
+                return asArray(this.flagAttribute(document, diagnostic, 'unique'));
+            case 'unique-on-datatype':
+                return asArray(this.removeFlag(document, diagnostic, 'unique'));
             case 'attribute-type-not-narrower':
                 return asArray(this.takeTheInheritedType(document, diagnostic));
             case 'attribute-multiplicity-not-narrower':
@@ -3300,7 +3304,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
 
         if (isAttribute(owner)) {
             // The braces go too when nothing else was in them.
-            const alone = [owner.isOrdered, owner.isConst, owner.isAddOnly, owner.isDerived]
+            const alone = [owner.isOrdered, owner.isConst, owner.isAddOnly, owner.isUnique, owner.isDerived]
                 .filter(Boolean).length === 1;
             const block = alone ? this.bracedBlock(owner.$cstNode) : undefined;
             return this.rangeOrKeyword(document, block, owner.$cstNode, keyword, fix);
@@ -3340,11 +3344,12 @@ export class TontoCodeActionProvider implements CodeActionProvider {
 
     /**
      * `const` on an attribute, written where the modifiers go: in front of the
-     * type, after whatever other modifiers are already there.
+     * type, after `ordered` and before the others.
      */
     private markAttributeConst(document: LangiumDocument, diagnostic: Diagnostic): CodeAction | undefined {
         const attribute = this.nodeAt(document, diagnostic, isAttribute);
-        const type = attribute?.$cstNode && GrammarUtils.findNodeForProperty(attribute.$cstNode, 'type');
+        const type = attribute?.$cstNode && (['unique', 'derived'].flatMap(word => GrammarUtils.findNodeForKeyword(attribute.$cstNode, word) ?? [])[0]
+            ?? GrammarUtils.findNodeForProperty(attribute.$cstNode, 'type'));
         if (!attribute || !type) {
             return undefined;
         }
@@ -3359,12 +3364,12 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         ]);
     }
 
-    /** `ordered` goes before the other modifiers of an attribute, `addOnly` after it. */
-    private flagAttribute(document: LangiumDocument, diagnostic: Diagnostic, flag: 'ordered' | 'addOnly'): CodeAction | undefined {
+    /** The modifiers of an attribute come in one order, `ordered`, `addOnly`, `unique` and `derived`. */
+    private flagAttribute(document: LangiumDocument, diagnostic: Diagnostic, flag: 'ordered' | 'addOnly' | 'unique'): CodeAction | undefined {
         const attribute = this.nodeAt(document, diagnostic, isAttribute);
         const type = attribute && GrammarUtils.findNodeForProperty(attribute.$cstNode, 'type');
-        const other = flag === 'ordered' && attribute
-            ? GrammarUtils.findNodeForKeyword(attribute.$cstNode, 'const') ?? GrammarUtils.findNodeForKeyword(attribute.$cstNode, 'addOnly') : undefined;
+        const later = { ordered: ['const', 'addOnly', 'unique', 'derived'], addOnly: ['unique', 'derived'], unique: ['derived'] }[flag];
+        const [other] = attribute ? later.flatMap(word => GrammarUtils.findNodeForKeyword(attribute.$cstNode, word) ?? []) : [];
         const at = this.before(other ?? type);
         return at && this.edit(document, diagnostic, `Mark it "${flag}"`, [{ range: at, newText: `${flag} ` }]);
     }

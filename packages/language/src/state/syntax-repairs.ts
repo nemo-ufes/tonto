@@ -1,7 +1,6 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { afterTypes, conditions, statements, type Format, type Statement } from './recovery.js';
 import { arrowed, foreign, masked, quantified } from './idioms.js';
-import { inItsContext, writtenConstraint } from './constraint-text.js';
 import { contextFor, nearest, onPage, repair, type Page } from './repairs.js';
 import { comparisons, connectives, givesTypes, isName, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
@@ -21,9 +20,9 @@ interface Change { from: number; to: number; text: string }
 interface Attempt { title: string; changes: Change[]; batchSafe?: boolean }
 
 const keywords: Readonly<Record<Format, readonly string[]>> = {
-    axioms: ['axioms', 'of', 'definition', ...conditions, 'context', 'let', 'individual', 'instanceOf', 'unique', 'disjoint', 'acyclic', 'self', 'true', 'false',
-        ...connectives, ...quantifiers, 'in', 'subsets'],
-    state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', 'self', 'true', 'false', ...connectives, ...quantifiers, 'in', 'subsets']
+    axioms: ['axioms', 'of', 'definition', ...conditions, 'context', 'let', 'individual', 'instanceOf', 'unique', 'acyclic', 'self', 'true', 'false',
+        ...connectives, ...quantifiers, 'in', 'subsets', 'disjoint'],
+    state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', 'self', 'true', 'false', ...connectives, ...quantifiers, 'in', 'subsets', 'disjoint']
 };
 
 const closers = [')', ']', '}'];
@@ -113,13 +112,6 @@ function* advised(text: string, format: Format, tokens: readonly Token[], i: num
         const from = conditions.includes(word(i)) ? i : i - 1, colon = word(from + 1) === ':' ? from + 1 : from + 2;
         if (conditions.includes(word(from)) && word(colon) === ':') yield { title: 'Write "expect: …"', changes: [{ from: tokens[from].offset, to: end(colon), text: 'expect:' }] };
     }
-    if (format === 'axioms') {
-        const isInContext = word(i) === '(', from = isInContext ? i - 1 : i, constraint = writtenConstraint(tokens.map(t => t.text), from);
-        if (constraint && (isInContext || constraint.owner)) {
-            const written = isInContext ? `${constraint.form} ${constraint.members}` : inItsContext(constraint);
-            yield { title: `Write "${written}"`, batchSafe: true, changes: [{ from: tokens[from].offset, to: end(constraint.end - 1), text: written }] };
-        }
-    }
     // `definition: worksFor(x: Person, y: Company) iff …`
     if (format === 'axioms' && word(i) === ':' && isName(word(i - 1))) {
         const changes: Change[] = [];
@@ -133,10 +125,11 @@ function* advised(text: string, format: Format, tokens: readonly Token[], i: num
         }
         if (word(open) === '(' && word(last + 1) === 'iff') yield { title: 'Leave the types out', changes };
     }
-    if (word(i) === 'subsets' && word(i - 1) === 'not' || word(i + 1) === 'subsets' && word(i) === 'not') {
+    const denied = ['subsets', 'disjoint'].find(compares => word(i) === compares && word(i - 1) === 'not' || word(i + 1) === compares && word(i) === 'not');
+    if (denied) {
         const not = word(i) === 'not' ? i : i - 1, from = operand(tokens, not);
         const to = operandEnd(tokens, not + 2), left = text.slice(tokens[from].offset, end(not - 1)), right = text.slice(tokens[not + 2]?.offset ?? 0, end(to));
-        for (const written of [`not (${left} subsets ${right})`, `no (${left} & ${right})`]) {
+        for (const written of denied === 'subsets' ? [`not (${left} subsets ${right})`, `${left} disjoint ${right}`] : [`some (${left} & ${right})`]) {
             yield { title: `Write "${written}"`, changes: [{ from: tokens[from].offset, to: end(to), text: written }] };
         }
     }

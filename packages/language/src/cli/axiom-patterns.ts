@@ -150,7 +150,7 @@ relator Sale {
 }`,
  `axioms sales of market
 context Sale {
-    disjoint seller, buyer
+    invariant: seller disjoint buyer
 }`,
  `state TwoSales of market {
     individual Ana: Person
@@ -166,12 +166,12 @@ context Sale {
     individual Ana: Person
     individual Beetle: Car
     individual S1: Sale { seller = Ana buyer = Ana car = Beetle }
-    expect violation of "disjoint seller, buyer"
+    expect violation of "seller disjoint buyer"
 }`]],
 
 ['unique-in-context', CONSTRAINTS, 'A name that is unique within something',
  'A number or a name tells things apart only among those of the same whole.',
- 'Name everything that the combination takes. `unique number` alone would allow only one seat 1 in all rooms together.',
+ 'Name everything that the combination takes. `unique number` alone would allow only one seat 1 in all rooms together. What a single attribute tells apart everywhere, such as a license plate, is declared with it in the ontology: `plate: unique string`.',
  'Halpin & Morgan 2008, ch. 4 (external uniqueness constraints)',
  [`ontology theater axioms seating
 kind Room {
@@ -182,7 +182,7 @@ kind Seat {
 }`,
  `axioms seating of theater
 context Seat {
-    unique number, room
+    invariant: unique number, room
 }`,
  `state TwoRooms of theater {
     individual Main: Room
@@ -337,7 +337,7 @@ kind Course
 relation Course [*] -- requires -- [*] (prerequisites) Course`,
  `axioms curriculum of teaching
 context Course {
-    acyclic prerequisites
+    invariant: acyclic prerequisites
 }`,
  `state Mathematics of teaching {
     individual Algebra: Course
