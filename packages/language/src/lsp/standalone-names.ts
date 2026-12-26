@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { AstUtils, CstUtils, GrammarUtils, TextDocument, URI, type AstNode, type LangiumDocument } from 'langium';
 import type { LangiumServices, LangiumSharedServices } from 'langium/lsp';
 import type { Location, Position, Range, TextEdit, WorkspaceEdit } from 'vscode-languageserver';
-import { isImport } from '../generated/ast.js';
+import { isAttribute, isImport } from '../generated/ast.js';
 import { closureOf, publicationWorkspace, type OntologyUnit, type PublicationWorkspace } from '../publication/workspace.js';
 import { checkStandalone, type AxiomDocument } from '../state/evaluate.js';
 import { importedAxioms } from '../state/imports.js';
@@ -17,6 +17,7 @@ import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { standaloneSymbols } from './standalone-completion.js';
 import { ontologyNamed, standaloneHeader, standaloneOntology, structuralSymbol, type StandaloneMeaning } from './standalone.js';
 import type { TontoRenameProvider } from './tonto-rename-provider.js';
+import { declarationsOf } from '../utils/attributes.js';
 
 /** Every document of axioms and every state, as the editor holds them. */
 export interface StandaloneFiles {
@@ -177,6 +178,20 @@ export class Declarations {
         return this.nodeAt(source, { line: line - 1, character: column - 1 });
     }
 
+    /** These places with every other one that declares the same attribute. */
+    withRefinements(places: Map<string, Place>): Map<string, Place> {
+        const result = new Map(places);
+        for (const place of places.values()) {
+            const node = isStructural(place) ? this.node(place) : undefined;
+            if (!isAttribute(node)) continue;
+            for (const other of declarationsOf(node, this.shared.workspace.LangiumDocuments.all)) {
+                const at = declarationOf(AstUtils.getDocument(other), other);
+                if (!result.has(key(at))) result.set(key(at), at);
+            }
+        }
+        return result;
+    }
+
     async references({ source, line, column }: Place, includeDeclaration: boolean): Promise<Location[]> {
         const document = this.document(source);
         const found = document && await this.services.lsp.ReferencesProvider?.findReferences(document, {
@@ -208,11 +223,12 @@ export async function standaloneReferences(shared: LangiumSharedServices, reques
     const place = structural ? declarations.placeAt(uri, position) : undefined;
     if (structural && !place) return [];
     const found = await readings(shared, request), name = structural ? undefined : nameAt(found, uri, position, true);
-    const targets = together(found, place ? [place] : name?.targets ?? []);
+    const targets = declarations.withRefinements(together(found, place ? [place] : name?.targets ?? []));
     const uses = found.flatMap(r => r.names).filter(n => n.targets.some(t => targets.has(key(t))) && (includeDeclaration || !targets.has(key(n))));
     // The editor asks for the references in the structural documents itself when the search begins there.
     const others = structural ? [] : await Promise.all([...targets.values()].filter(isStructural).map(t => declarations.references(t, includeDeclaration)));
-    return [...others.flat(), ...uses.map(n => ({ uri: n.source, range: range(n, n.text.length) }))];
+    // Each declaration of one attribute has the others among its references.
+    return [...new Map(others.flat().map(at => [JSON.stringify(at), at])).values(), ...uses.map(n => ({ uri: n.source, range: range(n, n.text.length) }))];
 }
 
 /** What the name at a position means. Several places can declare it. */
@@ -283,7 +299,7 @@ export async function standaloneRename(shared: LangiumSharedServices, request: S
     if (!structural && !name) return { problem: 'Nothing that can be renamed was found here. An error in this statement can be the reason.' };
     const refused = name && refusal(name);
     if (refused) return { problem: refused };
-    const targets = together(found, place ? [place] : name!.targets), changes: Record<string, TextEdit[]> = {};
+    const targets = declarations.withRefinements(together(found, place ? [place] : name!.targets)), changes: Record<string, TextEdit[]> = {};
     const uses = found.flatMap(r => r.names).filter(n => n.targets.some(t => targets.has(key(t))));
     if (structural && !uses.length) return {};
     if (!identifier.test(newName)) return { problem: `"${newName}" is no name. A name has letters, digits and underscores, and begins with a letter or an underscore.` };

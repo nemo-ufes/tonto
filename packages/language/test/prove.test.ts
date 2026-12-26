@@ -125,6 +125,24 @@ rules.axioms:5:1  refuted  onePurchase
         expect(await runTool('tonto_prove', { paths: ['.'] }, host(root))).toMatchObject({ text: report, data: { ontologies: [{ ontology: 'shop' }] } });
     });
 
+    test('reads an attribute that a more specific type declares again as the inherited one', async () => {
+        expect(await verdicts({ 'sky.tonto': `ontology sky axioms rules
+datatype Name { text: const string }
+datatype CatalogName specializes Name { catalog: const string }
+category Body of functional-complexes { id: string [0..1]  name: Name [0..1] }
+category Identified specializes Body { id: string }
+kind Star specializes Identified { name: CatalogName }
+kind Rock specializes Body`, 'rules.axioms': `axioms rules of sky
+context Body { unique id }
+conjecture key: all x: Identified, y: Identified | x.id = y.id implies x = y
+conjecture everyStar: all s: Star | some s.id and some s.name.catalog
+conjecture everyBody: all b: Body | some b.id
+independence nameless: some r: Rock | no r.name` })).toEqual({
+            key: ['the constraint "unique id"'], everyBody: 'refuted', nameless: 'independent',
+            everyStar: expect.arrayContaining(['the multiplicity [1] of Identified.id', 'the type CatalogName of Star.name'])
+        });
+    });
+
     test('names the package file in which each declaration of a proof is', async () => {
         const root = folder({
             'shop.tonto': 'ontology shop bundles\n    people from <people.tonto>\n    sales from <sales.tonto>\naxioms rules',

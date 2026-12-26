@@ -43,6 +43,33 @@ Legacy tonto wrote modifiers in braces after the type:
 `nicknames: string [*] { ordered }`. Nothing takes braces now.
 </Warning>
 
+## Narrowing an inherited attribute
+
+A more specific type can declare an attribute that it inherits again, to say
+more about it:
+
+```tonto
+kind Document {
+    expiresOn: const date [0..1]
+}
+
+subkind Passport specializes Document {
+    expiresOn: const date
+}
+```
+
+A document may have an expiry date, and a passport must have one. This is one
+attribute, so an axiom about the `expiresOn` of a document applies to every
+passport. The second declaration can only narrow the first:
+
+- its type is the inherited one or a datatype that specializes it;
+- its multiplicity lies within the inherited one;
+- `ordered`, `const` and `addOnly` are kept.
+
+Anything wider is an error. An attribute that means something else needs
+another name. For association ends, see
+[Ends](/language/relations/#ends).
+
 ## When an individual began: @begin and @end
 
 Two attribute stereotypes mark when a concrete individual began and ceased to

@@ -175,6 +175,22 @@ describe('hover in axioms and states', () => {
         expect(title).toContain('The title on the cover.');
     });
 
+    test('an attribute that is declared again shows what it narrows, and what the axioms say of it', async () => {
+        const hover = await editor({ 'library.tonto': `ontology library axioms rules
+kind Book { isbn: const string [0..1] }
+subkind Atlas specializes Book {
+    /// Every atlas has one.
+    isbn: const string
+}`, 'rules.axioms': 'axioms rules of library\ncontext Book { unique isbn }\ninvariant: all a: Atlas | a.isbn != "0"' }, { library: ['rules.axioms'] });
+        const text = await hover('rules.axioms', 'a.§isbn');
+        expect(signature(text)).toBe('a.isbn: string [1]');
+        expect(text).toContain('Atlas.isbn: const string [1]\n```\n\n*narrows* `Book.isbn: const string [0..1]`\n\nEvery atlas has one.');
+        expect(text).toContain('unique isbn');
+        const general = await hover('rules.axioms', 'unique §isbn');
+        expect(general).toContain('Book.isbn: const string [0..1]');
+        expect(general).not.toContain('narrows');
+    });
+
     test('a test ensures a value that the multiplicity does not', async () => {
         const due = await (await editor(files, listed))('rules.axioms', 'and l.§dueOn');
         expect(signature(due)).toBe('l.dueOn: date [1]');

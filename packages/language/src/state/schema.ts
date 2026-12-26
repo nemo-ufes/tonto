@@ -5,6 +5,7 @@ import { BUILTIN_DATATYPE_NAMES } from '../workspace/builtin-datatypes.js';
 import { closureOf, ownerOf, type OntologyUnit } from '../publication/workspace.js';
 import type { Vocabulary } from './link.js';
 import { getRelationSource } from '../utils/relations.js';
+import { refinedBy } from '../utils/attributes.js';
 import { collectAncestors, directSupertypes } from '../utils/generalizations.js';
 import { isAntiRigid, isSemiRigid, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
@@ -48,6 +49,8 @@ export class Slot {
     constant = false;
     addOnly = false;
     ordered = false;
+    /** The attribute itself, where this is how a more specific type declares it again. */
+    readonly root: Slot = this;
 
     get defined(): boolean {
         return !!(this.equation || this.forward.predicate || this.forward.cover ||
@@ -58,6 +61,15 @@ export class Slot {
         readonly target: string, readonly kind: Kind, cardinality?: Cardinality, readonly relation?: Relation) {
         this.bounds = cardinality ? getBounds(cardinality)! : { lower: 1, upper: 1 };
         this.label = cardinality ? formatBounds(cardinality) : '[1]';
+    }
+
+    /**
+     * This attribute as a more specific type declares it: the values are the
+     * same, and so is the equation, but fewer are possible. Whatever is not
+     * said again here is read from the attribute itself.
+     */
+    refined({ owner, target, bounds, label, constant, addOnly, ordered, declarations }: Pick<Slot, 'owner' | 'target' | 'bounds' | 'label' | 'constant' | 'addOnly' | 'ordered' | 'declarations'>): Slot {
+        return Object.assign(Object.create(this.root) as Slot, { owner, target, bounds, label, constant, addOnly, ordered, declarations });
     }
 
     add(subject: string, value: string): void {
@@ -118,6 +130,11 @@ export class Schema {
     private readonly exclusions = new Map<string, string | undefined>();
     readonly groups: ClassGroup[] = [];
     readonly slots: Slot[] = [];
+    /** How more specific types declare attributes again. The slots have each attribute once. */
+    readonly refinements: Slot[] = [];
+    private readonly attributes = new Map<Attribute, Slot>();
+    /** What several declarations of an attribute say together, by where they are. */
+    private readonly combined = new Map<string, Slot>();
     // One forward slot per association. Each written verb selects one of
     // the two slots, including verbs used only by inverse declarations.
     readonly relations: Slot[] = [];
@@ -155,7 +172,7 @@ export class Schema {
     };
 
     constructor(readonly vocabulary: Vocabulary, state: Input, axioms: Input[], private readonly notify: Notify, readonly observer?: Observer) {
-        this.edits = new OntologyEdits(vocabulary);
+        this.edits = new OntologyEdits(vocabulary, this.refinements);
         this.helpers = axioms.flatMap(d => d.helpers);
         this.expectations = state.expectations;
         for (const { imported } of axioms) if (imported) {
@@ -200,7 +217,7 @@ export class Schema {
         for (const type of this.values.values()) if (isDatatype(type)) for (const attr of type.attributes) {
             if (attr.isDerived) this.notify('warning', vocabulary.location(attr), 'legacy-derived-flag',
                 `"derived" does not say how ${type.name}.${attr.name} is determined. Every value of ${type.name} is written with its attributes, so remove the flag.`, this.inOntology('Remove "derived"', [this.edits.withoutWord(attr, 'isDerived')]));
-            this.attribute(vocabulary.key(type), attr).constant = true;
+            this.attribute(attr);
         }
         const relations: Relation[] = [];
         for (const type of declarations.filter(isClassDeclaration)) {
@@ -210,9 +227,7 @@ export class Schema {
             for (const attr of type.attributes) {
                 if (attr.isDerived) this.notify('warning', vocabulary.location(attr), 'legacy-derived-flag',
                     `"derived" does not say how ${name}.${attr.name} is determined. Give it an equation, as in "context ${name} { definition: ${attr.name} = … }", or remove the flag.`, this.inOntology('Remove "derived"', [this.edits.withoutWord(attr, 'isDerived')]));
-                const slot = this.attribute(name, attr);
-                slot.constant = attr.isConst;
-                slot.addOnly = attr.isAddOnly;
+                this.attribute(attr);
             }
             relations.push(...type.relations);
         }
@@ -395,12 +410,69 @@ export class Schema {
         return sources.length === 1 && !this.ancestry(type).some(t => isDatatype(t) && t.attributes.length) ? sources[0] : 'data';
     }
 
-    private attribute(owner: string, attr: Attribute): Slot {
-        const target = this.nameOf(attr.type.ref!), slot = new Slot(owner, attr.name, target, this.kindOfType(target), attr.cardinality);
-        slot.ordered = attr.isOrdered;
-        slot.declarations.push(attr);
-        this.slots.push(slot);
+    private attribute(attr: Attribute): Slot {
+        const known = this.attributes.get(attr);
+        if (known) return known;
+        const type = attr.$container as RelationEndTarget, owner = this.nameOf(type), target = this.nameOf(attr.type.ref!), kind = this.kindOfType(target);
+        const generals = refinedBy(attr).map(general => this.attribute(general)), own = new Slot(owner, attr.name, target, kind, attr.cardinality);
+        const isKept = (flag: 'constant' | 'addOnly' | 'ordered', isOwn: boolean) => isOwn || generals.some(general => general[flag]);
+        own.constant = isKept('constant', attr.isConst || isDatatype(type));
+        own.addOnly = isKept('addOnly', attr.isAddOnly);
+        own.ordered = isKept('ordered', attr.isOrdered);
+        own.declarations.push(attr);
+        const [general] = generals, slot = general ? general.refined(own) : own;
+        if (general && general.kind !== kind) fail(this.vocabulary.location(attr), 'unsupported-datatype',
+            `The values of ${general.owner}.${attr.name} and of ${owner}.${attr.name} are the same, but those of ${general.target} and of ${target} are not written alike. Give both attributes a type of one kind.`);
+        this.attributes.set(attr, slot);
+        (general ? this.refinements : this.slots).push(slot);
         return slot;
+    }
+
+    /** An attribute as the declarations of it that apply to some types have it. */
+    asDeclared(slot: Slot, types: ReadonlySet<string>): Slot {
+        const all = this.refinements.filter(s => s.root === slot.root && types.has(s.owner));
+        const [first, ...others] = all.filter(s => !all.some(other => other !== s && this.lineageOf(other.owner).has(s.owner)));
+        if (!first) return slot.root;
+        // Neither of two supertypes that declare it again says all that holds.
+        return others.reduce((a, b) => {
+            const [lower, upper] = [Math.max(a.bounds.lower, b.bounds.lower), Math.min(a.bounds.upper, b.bounds.upper)];
+            const [inner, outer] = this.lineageOf(b.target).has(a.target) ? [b, a] : [a, b];
+            if (lower === inner.bounds.lower && upper === inner.bounds.upper) return inner;
+            if (inner.target === outer.target && lower === outer.bounds.lower && upper === outer.bounds.upper) return outer;
+            const bounds = { lower, upper }, key = `${this.slots.indexOf(slot.root)} ${a.owner} ${b.owner}`;
+            const known = this.combined.get(key) ?? inner.refined({ ...inner, bounds, label: writeMultiplicity(bounds), constant: a.constant || b.constant, addOnly: a.addOnly || b.addOnly });
+            this.combined.set(key, known);
+            return known;
+        }, first);
+    }
+
+    /** A declaration of a member with those that refine it, which what is said of it applies to as well. */
+    withRefinements(slot: Slot): Slot[] {
+        return [slot, ...this.refinements.filter(s => s !== slot && s.root === slot.root && this.lineageOf(s.owner).has(slot.owner))];
+    }
+
+    /** The one member among these, if they are one. The attribute itself stands for several declarations of it. */
+    common(slots: Iterable<Slot>): Slot | undefined {
+        const [first, ...others] = new Set(slots);
+        return !others.length ? first : others.every(s => s.root === first.root) ? first.root : undefined;
+    }
+
+    /** Whether a declaration of an attribute restricts how many values it has, beyond those that it refines. */
+    restricts({ declarations, bounds }: Slot): boolean {
+        return !refinedBy(declarations[0] as Attribute).some(general => {
+            const { lower, upper } = this.attributes.get(general)!.bounds;
+            return lower >= bounds.lower && upper <= bounds.upper;
+        });
+    }
+
+    /** Whether every value of its kind is one that a declaration of an attribute admits. */
+    admitsAll({ root, target }: Slot): boolean {
+        return root.kind !== 'data' || this.lineageOf(root.target).has(target);
+    }
+
+    /** The attributes of a datatype or a class, each as it is declared there. */
+    attributesOf(types: ReadonlySet<string>): Slot[] {
+        return this.slots.filter(s => !s.relation && types.has(s.owner)).map(s => this.asDeclared(s, types));
     }
 
     /** What the values of a datatype or an enumeration are, or the instances of a class. */
@@ -483,7 +555,7 @@ export class Schema {
         const kind = this.kinds.get(name)!;
         if (kind.startsWith('enum ')) mismatch(at, `The values of ${name} are literals. Write one of them, as in ${name}.${this.enumerations.get(kind.slice(5))![0]}.`);
         if (kind !== 'data') mismatch(at, `A value of ${name} is a ${kind}, and is written as one, without the name ${name}.`);
-        const attributes = this.slots.filter(s => !s.relation && this.valueTypes.get(name)!.has(s.owner)), sources = this.sourcesOf(this.values.get(name) as RelationEndTarget);
+        const attributes = this.attributesOf(this.valueTypes.get(name)!), sources = this.sourcesOf(this.values.get(name) as RelationEndTarget);
         if (sources.length) fail(at, 'unsupported-datatype', attributes.length
             ? `${name} has attributes and also specializes ${sources.map(s => s.replace('enum ', '')).join(' and ')}, so its values cannot be written. Give it an attribute for that part instead.`
             : `${name} specializes ${sources.map(s => s.replace('enum ', '')).join(' and ')}, and no value is of both. Keep one of them.`);
@@ -495,8 +567,9 @@ export class Schema {
     /** Two values with the same attributes are the same value, so they have one spelling. */
     compose(name: string, content: string | ReadonlyMap<Slot, readonly string[]>): string {
         if (typeof content === 'string') return `${name} ${JSON.stringify(content)}`;
-        const given = this.slots.filter(s => content.get(s)?.length).map(slot => {
-            const written = content.get(slot)!, values = slot.ordered ? written : [...new Set(written)].sort();
+        const own = new Map([...content].map(([slot, values]) => [slot.root, values]));
+        const given = this.slots.filter(s => own.get(s)?.length).map(slot => {
+            const written = own.get(slot)!, values = slot.ordered ? written : [...new Set(written)].sort();
             return { slot, values };
         });
         const value = `${name} {${given.map(({ slot, values }) => ` ${slot.name} = ${values.length === 1 ? values[0] : `{${values.join(', ')}}`}`).join('')} }`;
@@ -509,8 +582,8 @@ export class Schema {
         const { text, ...at } = name, types = this.valueTypes.get(this.datatype(name, !!given))!;
         const fields = (given ?? []).map(n => this.member(n, types, n.text));
         return { receiver: { types }, fields, requireAll: () => {
-            for (const field of this.slots.filter(s => !s.relation && types.has(s.owner))) {
-                if (!fields.includes(field)) this.requireBounds(at, text, field, 0, '{}');
+            for (const field of this.attributesOf(types)) {
+                if (!fields.some(f => f.root === field.root)) this.requireBounds(at, text, field, 0, '{}');
             }
         }, compose: content => {
             if (typeof content !== 'string') for (const [i, field] of fields.entries()) {
@@ -539,8 +612,9 @@ export class Schema {
             const field = this.member(attribute, types, attribute.text);
             content.set(field, values.map((v, i) => this.value(terms?.[i] ?? attribute, `${name}.${field.name}`, field, v)));
         }
-        for (const field of this.slots.filter(s => !s.relation && types.has(s.owner))) {
-            const values = content.get(field) ?? [], count = field.ordered ? values.length : new Set(values).size;
+        const given = new Map([...content].map(([slot, values]) => [slot.root, values]));
+        for (const field of this.attributesOf(types)) {
+            const values = given.get(field.root) ?? [], count = field.ordered ? values.length : new Set(values).size;
             this.requireBounds(attributes.find(a => a.name.text === field.name)?.name ?? datatype ?? at, name, field, count, `{${values.join(', ')}}`);
         }
         return this.compose(name, content);
@@ -567,7 +641,7 @@ export class Schema {
     }
 
     private example(type: string): string {
-        const [first] = this.slots.filter(s => !s.relation && this.valueTypes.get(type)!.has(s.owner));
+        const [first] = this.attributesOf(this.valueTypes.get(type)!);
         return first ? `${type} { ${first.name} = … }` : `${type} "…"`;
     }
 
@@ -772,12 +846,17 @@ export class Schema {
 
     // Where a complete generalization set redefines an end for each of its
     // specifics, every instance of the general has one of those ends, and so
-    // at least the smallest of their minimums. `Slot.cover` does not serve
-    // here: it also lists branches that cover the opposite end.
+    // at least the smallest of their minimums. The same goes for an attribute
+    // that each specific declares again. `Slot.cover` does not serve here: it
+    // also lists branches that cover the opposite end.
     least(slot: Slot): number {
-        const redefining = this.specificsOf(slot).filter(b => b.redefines === slot);
+        const redefining = (type: string): Slot[] => {
+            if (slot.relation) return this.specificsOf(slot).filter(b => b.redefines === slot && b.owner === type);
+            const own = this.asDeclared(slot, this.lineageOf(type));
+            return own.owner === slot.owner ? [] : [own];
+        };
         const covers = this.groups.filter(g => g.complete && g.general === slot.owner).map(g => Math.min(...g.specifics.map(
-            t => Math.max(0, ...redefining.filter(b => b.owner === t).map(b => this.least(b))))));
+            t => Math.max(0, ...redefining(t).map(b => this.least(b))))));
         return Math.max(slot.bounds.lower, ...covers);
     }
 
@@ -1284,11 +1363,15 @@ export class Schema {
 
     /**
      * What a member can be on an instance of some types. A subclass that
-     * declares the name again means its own end, as in the ontology itself.
+     * declares the name again means its own end, as in the ontology itself,
+     * and the attribute that it inherits with what it says of it.
      */
     named(types: ReadonlySet<string>, name: string): Slot[] {
-        const found = this.slots.filter(s => s.name === name && types.has(s.owner));
-        return found.length < 2 ? found : found.filter(s => !found.some(other => other.owner !== s.owner && this.lineageOf(other.owner).has(s.owner)));
+        const all = this.refinements.length ? [...this.slots, ...this.refinements] : this.slots;
+        const found = all.filter(s => s.name === name && types.has(s.owner));
+        if (found.length < 2) return found;
+        const nearest = found.filter(s => !found.some(other => other.owner !== s.owner && this.lineageOf(other.owner).has(s.owner)));
+        return [...new Set(nearest.map(s => s.root))].map(s => s.relation ? s : this.asDeclared(s, types));
     }
 
     member(at: Location, types: Set<string>, name: string, former?: Set<string>): Slot {

@@ -822,9 +822,10 @@ class Alloy {
             for (const slot of members) if (slot.owner === name) {
                 const { lower, upper } = slot.bounds, word = lower === 1 && upper === 1 ? 'one' : upper === 1 ? 'lone' : lower === 1 ? 'some' : undefined;
                 if (word) lines.push(`all v: ${this.type(name)} | ${word} v.${this.field(slot)}`);
+                if (!schema.admitsAll(slot)) lines.push(`${this.type(name)}.${this.field(slot)} in ${this.type(slot.target)}`);
             }
             if (!members.length || parents(name).some(p => structures.get(p)!.length)) continue;
-            const below = names.filter(n => n !== name && schema.lineageOf(n).has(name)), slots = new Set([name, ...below].flatMap(n => structures.get(n)!));
+            const below = names.filter(n => n !== name && schema.lineageOf(n).has(name)), slots = new Set([name, ...below].flatMap(n => structures.get(n)!.map(s => s.root)));
             const equal = [...below.map(n => `(v in ${this.type(n)} iff w in ${this.type(n)})`), ...[...slots].map(s => `v.${this.field(s)} = w.${this.field(s)}`)];
             lines.push(`all v, w: ${this.type(name)} | ${equal.length > 1 ? `(${equal.join(' and ')})` : equal[0]} implies ${same.length ? `(v = w or v + w in ${same.join(' + ')})` : 'v = w'}`);
         }

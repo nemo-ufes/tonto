@@ -1618,3 +1618,30 @@ axioms that its ontology lists. If a file of axioms is not listed yet, its defin
 can be reported as absent.
 
 [What a state expects](../instances-extension.md#51-what-a-state-expects) · [Evaluating a state](../instances-extension.md#5-evaluating-a-state)
+
+## REL-57 An attribute declared again is the inherited one
+
+**Accepted**
+
+**Question.** A celestial body may have an `id`, and an identified one must have it. The ontology
+says `id: const string [0..1]` in `CelestialBody` and `id: const string` in `IdentifiedCelestialBody`,
+which specializes it. Are these two attributes or one?
+
+**Decision.** One. The second declaration narrows the first for the instances of the more specific type. Its type is
+the same or a more specific one, and its multiplicity lies within the inherited one. Anything wider is an error.
+No keyword is needed. For an association end, a warning asks whether it `subsets` or `redefines`
+the inherited end of the same name.
+
+**Reason.** Before, they were two attributes. With `unique id` in the context of `CelestialBody`, two identified bodies could
+share an `id` without any violation, since they had their value under the second attribute. A state then said
+nothing about the first. No author who writes this means two identifiers.
+
+Such a declaration could have needed `redefines`, as an end does. An end belongs to an association, which has a name, links and
+another end, so two associations are the ordinary case and whether their links coincide is a real question. An attribute is no more
+than its name and its values, so there is only one answer.
+
+**Consequence.** The gUFO and plain OWL exports write one property, with a restriction on the more specific class for what it adds. Renaming
+one of the declarations renames all of them. An attribute that shares its name with an inherited one and means something
+else needs another name. An enumeration cannot narrow another in the preview, since each has literals of its own.
+
+[Specialization, inheritance and redefinition](../relational-extension.md#212-specialization-inheritance-and-redefinition)

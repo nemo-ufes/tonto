@@ -32,9 +32,14 @@ export class Multiplicities {
         return own ? `${own} ${slot.label}` : other && `${slot.label} ${other}`;
     }
 
+    /** The members, with each attribute as every type declares it that allows fewer values than it inherits. */
+    private get slots(): readonly Slot[] {
+        return [...this.schema.slots, ...this.schema.refinements.filter(s => this.schema.restricts(s))];
+    }
+
     /** What a state could violate, by what it writes for that. */
     get all(): Map<string, Slot> {
-        return new Map(this.schema.slots.flatMap(slot => {
+        return new Map(this.slots.flatMap(slot => {
             const written = isUnbounded(slot) ? undefined : this.to(slot);
             return written ? [[written, slot] as const] : [];
         }));
@@ -42,8 +47,8 @@ export class Multiplicities {
 
     /** The members and the relations with a name, in the class before it or, without one, in any. */
     called(name: string): Slot[] {
-        const { slots, orientations } = this.schema, owner = ownerOf(name), word = last(name);
-        const named = [...slots.filter(s => s.name === word), ...[...orientations].flatMap(([r, s]) => r.name === word ? [s] : [])];
+        const { orientations } = this.schema, owner = ownerOf(name), word = last(name);
+        const named = [...this.slots.filter(s => s.name === word), ...[...orientations].flatMap(([r, s]) => r.name === word ? [s] : [])];
         return [...new Set(named)].filter(s => (!owner || s.owner === owner) && !s.owner.includes('::'));
     }
 

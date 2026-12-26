@@ -2,6 +2,7 @@ import { AstUtils } from 'langium';
 import type { AstNode, ValidationAcceptor } from 'langium';
 import type { Datatype, Enumeration, Model, Package, RelationEndTarget } from '../generated/ast.js';
 import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, isOntologyBody, isPackage } from '../generated/ast.js';
+import { refinedBy } from '../utils/attributes.js';
 import { getRelationSource } from '../utils/relations.js';
 import { literalDatatypeTest, relationPlainName } from '../gufo.js';
 import { closureOf, ownerOf } from './workspace.js';
@@ -15,7 +16,8 @@ export function publicNames(
     for (const declaration of pkg.declarations) {
         if (isClassDeclaration(declaration) || isDatatype(declaration) || isEnumeration(declaration)) {
             if (declaration.name) names.push({ node: declaration, name: declaration.name });
-            for (const attribute of declaration.attributes) names.push({ node: attribute, name: `${declaration.name}.${attribute.name}` });
+            // One declared again in a more specific type has the name of the first declaration.
+            for (const attribute of declaration.attributes) if (!refinedBy(attribute).length) names.push({ node: attribute, name: `${declaration.name}.${attribute.name}` });
             if (isEnumeration(declaration)) for (const literal of declaration.literals) names.push({ node: literal, name: `${declaration.name}.${literal.name}` });
         }
         const relations = isClassDeclaration(declaration) ? declaration.relations : isExternalRelation(declaration) ? [declaration] : [];

@@ -96,6 +96,30 @@ marked `addOnly` can express that accumulation. An event participation should
 be named in the past (`delivered`, `participatedIn`); a participation in an
 ongoing process may use the present.
 
+### Attributes declared again
+
+A more specific type can declare an attribute that it inherits again. This is
+the same attribute, with the same values, and the second declaration narrows it:
+
+```tonto
+kind Document {
+    expiresOn: const date [0..1]
+}
+subkind Passport specializes Document {
+    expiresOn: const date
+}
+```
+
+A document may have an expiry date, and a passport must have one. The type written
+there is the inherited one or a type that specializes it, and the multiplicity lies
+within the inherited one. Anything wider is an error, since both declarations hold
+of a passport. `const`, `addOnly` and `ordered` carry over, and a warning asks to repeat them.
+
+An end is different, since each belongs to an association with links of its own. An end
+with the name of an inherited one is another end, and hides it. The warning
+`end-hides-inherited` offers `subsets` and `redefines` to say how the two relate.
+See [REL-57](design-decisions/relational-language.md#rel-57-an-attribute-declared-again-is-the-inherited-one).
+
 ### Approval and event ends
 
 In the [examination example](examples/settlement/README.md#withdrawal-of-approval),

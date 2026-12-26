@@ -285,6 +285,14 @@ relation Person [*] -- teaches -- [*] (courses) Course`, axioms: 'axioms staff o
 ['subsets-violated', STATES, 'A relation that specializes another holds only where the general one does. A pair that the state gives is added to the general relation. One that a definition gives is not, so the state has to give it for the general relation too, or the definition has to read that relation.',
  { ontology: 'ontology sports\nkind Player { appearances: number }\nkind Team\nrelation Team [*] -- fields -- [*] (players) Player\nrelation Team [*] -- fieldsVeteran -- [*] (veterans) Player specializes fields',
    axioms: 'axioms squads of sports\ndefinition: fieldsVeteran(t, p) iff t in Team.instances and p.appearances > 100', state: 'state Season of sports {\n    individual Reds: Team\n    individual Ana: Player { appearances = 140 }\n}' }],
+['refined-type-violated', STATES, 'A more specific type can declare an inherited attribute again with a narrower type, and its instances then have only such values. Here a value was given or computed for an instance as for one of the general type. Correct the value, or the classification of the instance.',
+ { ontology: `ontology documents
+datatype Identifier { code: const string }
+datatype NationalIdentifier specializes Identifier { country: const string }
+kind Document { series: string identifier: Identifier }
+subkind Passport specializes Document { identifier: NationalIdentifier }`,
+   axioms: 'axioms numbering of documents\ncontext Document { definition: identifier = Identifier { code = series } }',
+   state: 'state Monday of documents {\n    individual passport: Passport { series = "B12" }\n}' }],
 ['redefinition-violated', STATES, 'An end that redefines another has the same values for the instances of its class, and here the other has more. Make the two agree, or write "subsets" if the new end only selects among the values.',
  { ontology: `ontology sports
 kind Player { age: number }

@@ -626,10 +626,11 @@ class Tptp {
             const members = structures.get(name)!;
             for (const slot of members) if (slot.owner === name) {
                 const has = (v: string, w = 'V') => `${this.field(slot)}(${w}, ${v})`, { lower, upper } = slot.bounds, of = this.sort(slot.kind);
-                add(`${this.field(slot)}_multiplicity`, quantified('!', [`V: ${sort}`], implied(is(name), all([lower ? `? [X: ${of}]: ${has('X')}` : truth, upper === 1 ? `! [X: ${of}, Y: ${of}]: ((${has('X')} & ${has('Y')}) => X = Y)` : truth]))));
+                add(`${this.field(slot)}_multiplicity`, quantified('!', [`V: ${sort}`], implied(is(name), all([lower ? `? [X: ${of}]: ${has('X')}` : truth, upper === 1 ? `! [X: ${of}, Y: ${of}]: ((${has('X')} & ${has('Y')}) => X = Y)` : truth,
+                    schema.admitsAll(slot) ? truth : `! [X: ${of}]: (${has('X')} => ${is(slot.target, 'X')})`]))));
             }
             if (!members.length || parents.some(p => structures.get(p)!.length)) continue;
-            const below = names.filter(n => n !== name && schema.lineageOf(n).has(name)), slots = new Set([name, ...below].flatMap(n => structures.get(n)!));
+            const below = names.filter(n => n !== name && schema.lineageOf(n).has(name)), slots = new Set([name, ...below].flatMap(n => structures.get(n)!.map(s => s.root)));
             const equal = [...below.map(n => `${is(n)} <=> ${is(n, 'W')}`), ...[...slots].map(s => `! [X: ${this.sort(s.kind)}]: (${this.field(s)}(V, X) <=> ${this.field(s)}(W, X))`)];
             add(`${this.type(name)}_identity`, `! [V: ${sort}, W: ${sort}]: (${implied(all([is(name), is(name, 'W'), ...equal]), any(['V = W', ...alikes.length ? [all(['V', 'W'].map(v => any(alikes.map(a => `${v} = ${a}`))))] : []]))})`);
         }

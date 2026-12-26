@@ -656,6 +656,34 @@ owned by a high-order type has a counterpart that does not fit -- report
 Attribute multiplicities follow section 10, as properties of their owner.
 The earlier pipeline did not emit them.
 
+### 8.4 An attribute declared again
+
+A more specific type can declare an inherited attribute again, which narrows it and
+declares no other ([language design](language-design.md#attributes-declared-again)). So
+there is one property, named after the first declaration, and each further
+declaration adds restrictions to its own class. With `code: Code [0..1]` in `Document` and
+`code: ShortCode` in its subkind `Letter`:
+
+```turtle
+:Letter rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty :Document.code ; owl:allValuesFrom :ShortCode ] ,
+    [ a owl:Restriction ; owl:onProperty :Document.code ; owl:someValuesFrom :ShortCode ] .
+```
+
+- The narrower type is written under the conditions for a redefined end
+  (section 9.6): the class is lifetime-wide, or its membership and that of the
+  general class never lapse and the attribute is effectively immutable. A document that is
+  a `Draft` for a while may have had other codes. Otherwise a note says so, and the snapshot
+  layer has the restriction (section 18).
+- The multiplicity follows section 10 where it is narrower than the
+  inherited one. The property is `owl:FunctionalProperty` only if its first
+  declaration makes it so.
+- The property has the documentation of the first declaration. That of another one is
+  left out with `gufo-no-counterpart`.
+- Where one of the two types is a literal datatype and the other is not, the
+  second declaration is left out with
+  `gufo-property-specialization-not-expressible`.
+
 ## 9. Relations
 
 ### 9.1 One property per relation
@@ -1324,14 +1352,14 @@ under `--json`, so tools that read one read the other.
 | `gufo-alignment-dropped` | information | a gUFO super-property or superclass left out by the guard (sections 7, 8.2, 9.5) |
 | `gufo-upper-bound-not-expressible` | information | a finite upper bound withheld (section 10) |
 | `gufo-disjointness-not-expressible` | information | a pair in a `disjoint` set can hold at different times under the accumulated reading (section 6) |
-| `gufo-property-specialization-not-expressible` | warning | a specialization would mix object and data properties (section 9.6) |
+| `gufo-property-specialization-not-expressible` | warning | a specialization, or an attribute declared again, would mix object and data properties (sections 8.4, 9.6) |
 | `gufo-datatype-specialization-not-expressible` | information | a specialization among literal datatypes or to a built-in datatype is omitted (section 5.3) |
 | `gufo-derivation-chain-withheld` | information | a material relation's derivation is not written as a property chain, and why (section 9.2) |
 | `gufo-snapshot-bound-withheld` | information | the snapshot layer omits an upper bound on a property a chain implies (section 18) |
 | `gufo-axiom-only-in-shapes` | information | once, at each ontology's header: which definitions and how many invariants the ontology leaves to the shapes (section 19.2) |
 | `gufo-axiom-withheld` | warning | part of an axiom is in neither the ontology nor the shapes, and why (section 19) |
 | `gufo-reverse-data-end-not-expressible` | information | the inverse/source end of a data-property relation is omitted (sections 9.1, 10) |
-| `gufo-no-counterpart` | information | something gUFO and OWL cannot say: `@change`, `historical`, the distinction among event-parthood stereotypes, `isPowerType` beyond the model's own classes, `ordered`, `derived`, `redefines`, `disjoint`/`complete` over relations, anti-rigidity over processes, documentation on a generalization set, a relation whose source is a literal -- for an `@instantiation`, both its property and what it says of the two types (section 7) |
+| `gufo-no-counterpart` | information | something gUFO and OWL cannot say: `@change`, `historical`, the distinction among event-parthood stereotypes, `isPowerType` beyond the model's own classes, `ordered`, `derived`, `redefines`, what a second declaration of an attribute documents or says for only a while (section 8.4), `disjoint`/`complete` over relations, anti-rigidity over processes, documentation on a generalization set, a relation whose source is a literal -- for an `@instantiation`, both its property and what it says of the two types (section 7) |
 
 Information-level diagnostics are one per element and code, so a large model
 gets a list of what was not said, not a flood.
@@ -1833,7 +1861,7 @@ than a mode -- an OWL module, and SHACL shapes that check a graph against it
   | an upper bound that is not lifetime-wide (section 10) | the `max` restriction, and `owl:FunctionalProperty` -- `owl:InverseFunctionalProperty` from a source end -- where it is one |
   | disjointness in a `disjoint` set whose members can alternate over a life (section 6) | `owl:AllDisjointClasses` over the set |
   | disjointness among the instances of a partitioning type, for the same reason (section 7) | the same, for those pairs |
-  | a redefinition's narrowed type, where the owner can lapse (section 9.6) | its `owl:allValuesFrom` restriction |
+  | the narrowed type of a redefinition or of an attribute declared again, where the owner can lapse (sections 8.4, 9.6) | its `owl:allValuesFrom` restriction |
 
   An `@instantiation`'s property is bounded like any other: a person in
   exactly one `AgePhase` at a time has a `max 1` here, since phases are

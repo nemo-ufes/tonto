@@ -16,7 +16,9 @@ function isTotal(term: Term): boolean {
  * give a value.
  */
 function isSettled({ head, variables: [owner, value], condition }: Rule, schema: Schema): boolean {
-    const { bounds } = head as Slot, bound: Variable[] = [], parts: Formula[] = [];
+    const all = schema.withRefinements(head as Slot).map(slot => slot.bounds), bound: Variable[] = [], parts: Formula[] = [];
+    // Whatever declares the attribute again can ask for more.
+    const bounds = { lower: Math.max(...all.map(b => b.lower)), upper: Math.min(...all.map(b => b.upper)) };
     const open = (f: Formula): void => {
         if (f.op !== 'some') return void parts.push(f);
         bound.push(f.variable);

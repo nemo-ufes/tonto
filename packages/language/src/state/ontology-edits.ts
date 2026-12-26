@@ -11,7 +11,7 @@ interface Bounds { lower: number; upper: number }
 
 /** The changes to an ontology that a repair of its axioms can need. Its declarations say where they are written. */
 export class OntologyEdits {
-    constructor(private readonly vocabulary: Vocabulary) {}
+    constructor(private readonly vocabulary: Vocabulary, private readonly refinements: readonly Slot[]) {}
 
     private edit(node: AstNode, { range: { start, end } }: CstNode, newText: string): Edit {
         return { source: this.vocabulary.location(node).source, range: { start, end }, newText };
@@ -31,7 +31,10 @@ export class OntologyEdits {
     multiplicity(slot: Slot, bounds: Bounds): Edit | undefined {
         const { relation } = slot, [attribute] = slot.declarations, text = writeMultiplicity(bounds);
         if (!relation) {
-            if (!isAttribute(attribute)) return undefined;
+            // Whatever declares the attribute again has to stay within what it refines.
+            const isWithin = (inner: Bounds, outer: Bounds) => inner.lower >= outer.lower && inner.upper <= outer.upper;
+            if (!isAttribute(attribute) || slot !== slot.root && !isWithin(bounds, slot.root.bounds)) return undefined;
+            if (this.refinements.some(s => s.root === slot.root && s.owner !== slot.owner && !isWithin(s.bounds, bounds))) return undefined;
             const written = attribute.cardinality?.$cstNode, type = findNodeForProperty(attribute.$cstNode, 'type')!;
             if (written) return this.edit(attribute, written, text);
             const { end } = type.range;

@@ -110,7 +110,7 @@ export class Timeline {
                 return this.active(f.entity);
             }
             if (f.kind === 'slot' && this.schema.classes.has(f.entity) &&
-                this.schema.slots.some(s => !s.relation && s.constant && s.name === f.member)) return true;
+                [...this.schema.slots, ...this.schema.refinements].some(s => !s.relation && s.constant && s.name === f.member)) return true;
             fail(f.at, 'missing-temporal-scope', 'A contingent ontology assertion needs a temporal scope.');
         });
         return [...scoped, ...this.current.facts];
@@ -299,7 +299,7 @@ export class Timeline {
                 }
             }
         }
-        for (const slot of this.schema.slots) {
+        for (const slot of [...this.schema.slots, ...this.schema.refinements]) {
             if (slot.relation && slot === slot.forward && !slot.defined && ordinaryPairDefault(slot.relation)) {
                 this.checkOrdinaryPairs(slot, population, at);
             }
@@ -309,7 +309,7 @@ export class Timeline {
             for (const owner of this.schema.isDatatype(slot.owner) && slot.relation ? slot.data.keys() : population.instances(slot.owner)) {
                 if (this.pending(slot, owner)) continue;
                 const current = slot.read(owner);
-                const values = population.sequences.get(slot)?.get(owner) ?? [...current];
+                const values = population.sequences.get(slot.root)?.get(owner) ?? [...current];
                 next.set(owner, values);
                 const before = previous?.get(owner);
                 if (!before) continue;

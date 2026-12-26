@@ -152,6 +152,7 @@ are local to each topic and imply no chronology.
 | REL-54 | [A definition begins with `definition:`](relational-language.md#rel-54-a-definition-begins-with-definition) | Accepted |
 | REL-55 | [A colon binds and `in` tests](relational-language.md#rel-55-a-colon-binds-and-in-tests) | Accepted |
 | REL-56 | [A check evaluates every state](relational-language.md#rel-56-a-check-evaluates-every-state) | Accepted |
+| REL-57 | [An attribute declared again is the inherited one](relational-language.md#rel-57-an-attribute-declared-again-is-the-inherited-one) | Accepted |
 
 ### Instances and identity
 

@@ -24,6 +24,7 @@ import { findDisjointConflict, gensetsDeclaringDisjoint } from '../utils/disjoin
 import {
     collectAncestors, getDirectGeneralizations, isSameOrSpecializes
 } from '../utils/generalizations.js';
+import { attributeBounds, refinedBy } from '../utils/attributes.js';
 import { fromUnrelatedBranches, membersInScopeOf } from '../utils/inherited-members.js';
 import { getEndCardinality, getNamedEnds } from '../utils/relations.js';
 import { isParthood, wholeEndOf } from '../utils/relations.js';
@@ -256,7 +257,7 @@ const MECHANICAL: ReadonlySet<string> = new Set([
     'quantity-part-not-essential', 'immutable-end-not-const', 'dependence-end-not-const',
     'creation-end-not-const',
     'const-not-propagated', 'time-point-not-const', 'immutable-attribute-not-const',
-    'add-only-not-propagated', 'accumulating-end-not-add-only',
+    'add-only-not-propagated', 'ordered-not-propagated', 'accumulating-end-not-add-only',
     // Spelling: the word written is not a word of the language, and one is.
     'unknown-relation-stereotype', 'unknown-attribute-stereotype',
     'type-name-case', 'member-name-case', 'package-name-case', 'import-for-use',
@@ -1509,7 +1510,15 @@ export class TontoCodeActionProvider implements CodeActionProvider {
                 return asArray(this.markEnd(document, diagnostic, keyword));
             }
             case 'add-only-not-propagated':
-                return asArray(this.markEnd(document, diagnostic, 'addOnly'));
+                return asArray(this.flagAttribute(document, diagnostic, 'addOnly') ?? this.markEnd(document, diagnostic, 'addOnly'));
+            case 'ordered-not-propagated':
+                return asArray(this.flagAttribute(document, diagnostic, 'ordered'));
+            case 'attribute-type-not-narrower':
+                return asArray(this.takeTheInheritedType(document, diagnostic));
+            case 'attribute-multiplicity-not-narrower':
+                return asArray(this.fitTheInheritedMultiplicity(document, diagnostic));
+            case 'end-hides-inherited':
+                return this.relateToTheInheritedEnd(document, diagnostic);
             case 'self-inverse':
                 return asArray(this.removeClause(document, diagnostic, 'inverseOf', 'Remove "inverseOf"'));
             case 'empty-end-decorator':
@@ -1517,7 +1526,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
             case 'end-self-reference':
                 return asArray(this.removeSelfEndReference(document, diagnostic));
             case 'const-not-propagated':
-                return asArray(this.addConstToEnd(document, diagnostic));
+                return asArray(this.markAttributeConst(document, diagnostic) ?? this.addConstToEnd(document, diagnostic));
             case 'package-name-case':
                 return asArray(this.lowerCasePackageName(document, diagnostic));
             case 'type-name-case':
@@ -3350,6 +3359,53 @@ export class TontoCodeActionProvider implements CodeActionProvider {
         ]);
     }
 
+    /** `ordered` goes before the other modifiers of an attribute, `addOnly` after it. */
+    private flagAttribute(document: LangiumDocument, diagnostic: Diagnostic, flag: 'ordered' | 'addOnly'): CodeAction | undefined {
+        const attribute = this.nodeAt(document, diagnostic, isAttribute);
+        const type = attribute && GrammarUtils.findNodeForProperty(attribute.$cstNode, 'type');
+        const other = flag === 'ordered' && attribute
+            ? GrammarUtils.findNodeForKeyword(attribute.$cstNode, 'const') ?? GrammarUtils.findNodeForKeyword(attribute.$cstNode, 'addOnly') : undefined;
+        const at = this.before(other ?? type);
+        return at && this.edit(document, diagnostic, `Mark it "${flag}"`, [{ range: at, newText: `${flag} ` }]);
+    }
+
+    private takeTheInheritedType(document: LangiumDocument, diagnostic: Diagnostic): CodeAction | undefined {
+        const attribute = this.nodeAt(document, diagnostic, isAttribute);
+        const type = attribute && refinedBy(attribute)[0]?.type.ref, written = attribute?.type.$refNode;
+        const name = type && this.nameInScope(attribute, 'type', type);
+        return name && written ? this.edit(document, diagnostic, `Change to "${name}"`, [{ range: written.range, newText: name }]) : undefined;
+    }
+
+    /** What both multiplicities admit, or the inherited one if that is nothing. */
+    private fitTheInheritedMultiplicity(document: LangiumDocument, diagnostic: Diagnostic): CodeAction | undefined {
+        const attribute = this.nodeAt(document, diagnostic, isAttribute);
+        if (!attribute) {
+            return undefined;
+        }
+        const all = refinedBy(attribute).map(attributeBounds);
+        const lower = Math.max(...all.map(bounds => bounds.lower)), upper = Math.min(...all.map(bounds => bounds.upper));
+        const own = attributeBounds(attribute), least = Math.max(own.lower, lower), most = Math.min(own.upper, upper);
+        const [from, to] = least > most ? [lower, upper] : [least, most], end = to === Infinity ? '*' : to;
+        const text = from === to ? `[${from}]` : `[${from}..${end}]`, written = attribute.cardinality?.$cstNode?.range;
+        const at = written ?? this.after(attribute.type.$refNode);
+        return from > to || !at ? undefined : this.edit(document, diagnostic, `Change to ${text}`, [{ range: at, newText: written ? text : ` ${text}` }]);
+    }
+
+    /** The two readings of an end with the name of an inherited one. */
+    private relateToTheInheritedEnd(document: LangiumDocument, diagnostic: Diagnostic): CodeAction[] {
+        const end = this.nodeAt(document, diagnostic, isRelationEndMetaAttributes);
+        const { clauses = [], general } = diagnostic.data as { clauses?: Array<'subsets' | 'redefines'>; general?: string } ?? {};
+        const node = this.nodeAtLocator(general), at = this.after(end && GrammarUtils.findNodeForProperty(end.$cstNode, 'name'));
+        if (!end || !node || !at) {
+            return [];
+        }
+        return clauses.flatMap(clause => {
+            // The name alone could be that of this end.
+            const name = this.nameInScope(end, clause, node, true);
+            return name ? [this.edit(document, diagnostic, `Write "${clause} ${name}"`, [{ range: at, newText: ` ${clause} ${name}` }])] : [];
+        });
+    }
+
     /**
      * Turns a characterization of an event or a situation into the `const`
      * property it should have been.
@@ -4996,7 +5052,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
      * name the scope there has for it -- its simple name in its own package,
      * qualified from another -- or nothing if it is out of reach.
      */
-    private nameInScope(container: AstNode, property: string, target: AstNode): string | undefined {
+    private nameInScope(container: AstNode, property: string, target: AstNode, isQualified = false): string | undefined {
         const uri = AstUtils.getDocument(target).uri.toString();
         const path = this.locator.getAstNodePath(target);
         const reference = { $refText: '' } as Reference;
@@ -5005,6 +5061,7 @@ export class TontoCodeActionProvider implements CodeActionProvider {
             .filter(description => description.documentUri.toString() === uri && description.path === path)
             .map(description => description.name)
             .toArray()
+            .filter(name => !isQualified || name.includes('.'))
             .sort((a, b) => a.length - b.length)[0];
     }
 

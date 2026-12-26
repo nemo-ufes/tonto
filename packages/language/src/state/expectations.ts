@@ -13,7 +13,7 @@ const MULTIPLICITY = 'multiplicity-violated';
  * document cannot be read, or that an axiom is wrong whatever the state.
  */
 export const VIOLATIONS: ReadonlySet<string> = new Set([
-    'invariant-violated', MULTIPLICITY, 'coverage-violated', 'disjointness-violated', 'subsets-violated', 'redefinition-violated',
+    'invariant-violated', MULTIPLICITY, 'coverage-violated', 'disjointness-violated', 'subsets-violated', 'redefinition-violated', 'refined-type-violated',
     'exact-set-mismatch', 'membership-contradicts-definition', 'tuple-contradicts-definition', 'definition-exceeds-ground',
     'comparative-not-supervenient', 'parthood-cycle', 'constitution-cycle', 'invalid-ultimate-sortal', 'incompatible-classifications',
     'missing-common-subtype', 'categorizer-enumeration-violated', 'instance-is-its-own-base', 'instance-not-specializing-base',

@@ -34,6 +34,7 @@ export function causeOf(part: Axiom | Rule): Cause {
         case 'incompatible-classifications': return { at, label: `the nature of ${name}` };
         case 'subsets-violated': return { at, label: `the inclusion of ${name}` };
         case 'redefinition-violated': return { at, label: `the redefinition ${name}` };
+        case 'refined-type-violated': return { at, label: `the type ${name.slice(name.indexOf(': ') + 2)} of ${name.slice(0, name.indexOf(': '))}` };
         case 'definition-exceeds-ground': return { at, label: `the ground of ${name}` };
         case 'parthood-cycle': case 'constitution-cycle': return { label: `the rule that ${name}` };
         default: return { at, label: `what is declared of ${name}` };

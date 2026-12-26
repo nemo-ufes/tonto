@@ -124,7 +124,7 @@ export class Analysis {
     }
 
     /** The values that an equation gives to an attribute. */
-    equation(slot: Slot): Value & { reads: Read[] } | undefined {
+    equation({ root: slot }: Slot): Value & { reads: Read[] } | undefined {
         if (this.equations.has(slot)) return this.equations.get(slot);
         // An equation that reads itself is a cycle, which is reported elsewhere.
         this.equations.set(slot, undefined);
@@ -196,7 +196,7 @@ export class Analysis {
 
     /** What a definition alone says about how the values of a member change. */
     implied(slot: Slot): Reading {
-        return this.remember(slot, () => (slot.relation ? this.partners(slot) : this.equation(slot)) ?? { change: Change.Mutable });
+        return this.remember(slot.root, () => (slot.relation ? this.partners(slot) : this.equation(slot)) ?? { change: Change.Mutable });
     }
 
     // A definition in a cycle, which is reported elsewhere, gives no guarantee.
@@ -269,8 +269,8 @@ export class Analysis {
         const named = this.schema.slots.filter(s => s.name === name);
         const inherited = [...new Set(types.flatMap(r => this.schema.named(r.types, name)))];
         const narrower = named.filter(s => types.some(r => [...r.types].some(t => this.schema.lineageOf(s.owner).has(t))));
-        const [slot, ...others] = inherited.length ? inherited : narrower.length ? narrower : named;
-        if (!slot || others.length) throw new Unknown();
+        const slot = this.schema.common(inherited.length ? inherited : narrower.length ? narrower : named);
+        if (!slot) throw new Unknown();
         return slot;
     }
 

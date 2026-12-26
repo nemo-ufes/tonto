@@ -256,11 +256,17 @@ class Declarations {
         return types;
     }
 
-    /** The members of the instances of some types, inherited ones included. */
+    /** The members of the instances of some types, inherited ones included. Of those with one name, the most specific type has the one that is meant. */
     of(types: readonly string[]): Member[] {
-        const owners = new Set(types.flatMap(type => [type, ...this.ancestors(type)]));
+        const owners = new Set(types.flatMap(type => this.lineageOf(type))), found = this.members.filter(m => owners.has(m.owner));
+        return found.filter(m => !found.some(other => other.symbol.label === m.symbol.label && other.owner !== m.owner && this.lineageOf(other.owner).includes(m.owner)));
+    }
+
+    /** A class or a datatype with everything that it specializes. */
+    private lineageOf(type: string): string[] {
+        const owners = new Set([type, ...this.ancestors(type)]);
         for (const owner of owners) for (const { ref } of this.datatypes.get(owner)?.specializes ?? []) if (isDatatype(ref) && ownerOf(ref)) owners.add(this.model.key(ref));
-        return this.members.filter(m => owners.has(m.owner));
+        return [...owners];
     }
 
     private ancestors(type: string): string[] {

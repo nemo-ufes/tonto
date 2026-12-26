@@ -8,6 +8,7 @@ import type { LangiumDocument } from 'langium';
 import type { ClassDeclaration, Package, Model } from '../generated/ast.js';
 import { isClassDeclaration, isOntology, isPackage, isRelation, isRelationEndMetaAttributes } from '../generated/ast.js';
 import { ownerRenames } from './ontology-actions.js';
+import { declarationsOf } from '../utils/attributes.js';
 import { getRelationSource } from '../utils/relations.js';
 import { bundleTargets, ownerOf, publicationWorkspace } from '../publication/workspace.js';
 
@@ -59,8 +60,11 @@ export class TontoRenameProvider extends DefaultRenameProvider {
         };
 
         // The renamed node itself, and every reference to it: the last
-        // segment is its name, and whatever qualifies it stays.
-        for (const reference of this.references.findReferences(target, { includeDeclaration: true })) {
+        // segment is its name, and whatever qualifies it stays. Leaving out
+        // where a more specific type declares an attribute again would make
+        // two attributes of one.
+        const declared = declarationsOf(target, this.documents.all);
+        for (const reference of declared.flatMap(node => this.references.findReferences(node, { includeDeclaration: true }).toArray())) {
             const source = this.documents.getDocument(reference.sourceUri);
             const written = source?.textDocument.getText(reference.segment.range) ?? oldName;
             const dot = written.lastIndexOf('.');

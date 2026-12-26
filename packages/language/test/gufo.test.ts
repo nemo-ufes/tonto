@@ -1542,3 +1542,65 @@ describe('the gUFO mapping', () => {
         expect(result.turtle).not.toContain('Code.hasItem');
     });
 });
+
+describe.each(['gufo', 'plain-owl'] as const)('an attribute that a more specific type declares again, in %s', alignment => {
+    const code = (condition: string) => (alignment === 'gufo' ? 'gufo-' : 'owl-') + condition;
+    const exported = async (body: string, snapshot = false) => {
+        const { files, diagnostics } = await gufoOf('/// @namespace https://example.org/a#\nontology a\n' + body, { alignment, snapshot: snapshot && alignment === 'gufo' });
+        const about = (term: string, i = 0) => flat(files[i]!.content.split('\n\n').find(block => block.startsWith(`${term} `)) ?? '');
+        return { about, text: files[0]!.content, notes: diagnostics.filter(d => d.code !== code('no-ufo-semantics')).map(d => `${d.line} ${d.code}: ${d.message}`) };
+    };
+    const restriction = (path: string, constraint: string) => new RegExp(`owl:onProperty a:${path.replace('.', '\\.')} ; owl:${constraint}`);
+
+    test('is one property, whose restrictions on the class say what it adds', async () => {
+        const { about, text, notes } = await exported(`datatype Code { text: const string }
+datatype ShortCode specializes Code
+kind Document { code: Code  number: const string [0..1]  title: string }
+subkind Letter specializes Document { code: ShortCode  number: const string  title: string }`);
+        expect(text).not.toMatch(/a:Letter\.(code|number|title)/);
+        const letter = about('a:Letter');
+        expect(letter).toMatch(restriction('Document.code', 'allValuesFrom a:ShortCode'));
+        expect(letter).toMatch(restriction('Document.number', 'cardinality "1"'));
+        expect(letter).not.toContain('Document.title');
+        // Only the first declaration has the property as its own.
+        expect(about('a:Document.number')).toContain('owl:FunctionalProperty');
+        expect(about('a:Document.code')).toContain('rdfs:domain a:Document');
+        expect(notes.filter(note => note.startsWith('6 '))).toEqual([]);
+    });
+
+    test('is not of the narrower type for good if that lasts only as long as a role', async () => {
+        const { about, notes } = await exported(`datatype Code { text: const string }
+datatype ShortCode specializes Code
+kind Document { code: Code [0..1]  stamp: const Code [0..1] }
+phase Draft specializes Document { code: ShortCode  stamp: const ShortCode [0..1] }`, true);
+        expect(about('a:Draft')).not.toContain('owl:allValuesFrom');
+        expect(about('a:Draft')).toMatch(restriction('Document.code', 'someValuesFrom a:ShortCode'));
+        expect(notes.filter(note => note.includes('lifetime-wide') && note.includes('every'))).toEqual([
+            expect.stringContaining(`6 ${code('no-counterpart')}: That every "code" of Draft is of ShortCode is not lifetime-wide and is omitted`),
+            expect.stringContaining(`6 ${code('no-counterpart')}: That every "stamp" of Draft is of ShortCode is not lifetime-wide and is omitted`)
+        ]);
+        if (alignment === 'gufo') expect(about('a:Draft', 1)).toMatch(restriction('Document.code', 'allValuesFrom a:ShortCode'));
+    });
+
+    test('has one documentation and one form of value', async () => {
+        const { text, notes } = await exported(`datatype Price specializes number { currency: const string }
+kind Product {
+    /// What it costs.
+    price: number
+}
+subkind Import specializes Product {
+    /// What it costs abroad.
+    price: Price
+}
+subkind Local specializes Product {
+    /// What it costs here.
+    price: number
+}`);
+        expect(text).toContain('What it costs.');
+        expect(text).not.toMatch(/What it costs (abroad|here)/);
+        expect(notes.filter(note => /price/.test(note)).map(note => note.replace(/ What.*$/, ''))).toEqual(expect.arrayContaining([
+            `10 ${code('property-specialization-not-expressible')}: "Product.price" is a data property in OWL, and the values of Price are individuals there.`,
+            `14 ${code('no-counterpart')}: "Local.price" and "Product.price" are one OWL property, which has the documentation of the second only.`
+        ]));
+    });
+});

@@ -55,6 +55,8 @@ Everything the gUFO mapping says that does not mention gUFO:
 - one property per attribute and relation, `@instantiation` included
   (mapping §7 and §9.1), with domain, range, `specializes`, `inverseOf`,
   `subsets` and `redefines` (mapping §9.6);
+- one property for an attribute that more specific types declare again, with their
+  restrictions (mapping §8.4);
 - multiplicities and functional characteristics (mapping §10), relational
   conditions and historical-role definitions (mapping §10.1);
 - derivation chains (mapping §9.2), withheld where the gUFO export withholds

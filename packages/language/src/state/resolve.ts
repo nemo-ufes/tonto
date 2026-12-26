@@ -16,8 +16,8 @@ export interface Checked {
 const silent: Report = () => {};
 const orders = ['<', '<=', '>', '>='];
 
-/** A link read from the source of its association, whichever end the path goes through. */
-export function link(slot: Slot, left: Term, right: Term): Formula {
+/** A link read from the source of its association, whichever end the path goes through, or a value of an attribute, whichever type declares it. */
+export function link({ root: slot }: Slot, left: Term, right: Term): Formula {
     return slot === slot.forward ? { op: 'link', slot, left, right } : { op: 'link', slot: slot.forward, left: right, right: left };
 }
 
@@ -236,7 +236,7 @@ export class Resolver {
     private composed(x: Term, { name, attributes = [], args }: Expression, place: Place): Formula {
         const { fields } = place.scope.datatype({ ...attributes[0], text: name! }, attributes), { schema } = this;
         // A value with one more attribute, or of a more specific datatype, is another value.
-        const others = schema.slots.filter(s => !s.relation && schema.lineageOf(name!).has(s.owner) && !fields.includes(s));
+        const others = schema.attributesOf(schema.lineageOf(name!)).filter(s => !fields.some(f => f.root === s.root));
         const absent = others.map(field => { const value = this.fresh(field.name!, field.kind); return not(some(value, link(field, x, read(value)))); });
         const below = schema.datatypesBelow(name!).filter(type => type !== name).map(type => not({ op: 'instance', of: x, type }));
         return and({ op: 'instance', of: x, type: name!, composed: true }, ...absent, ...below, ...fields.map((field, i) => {

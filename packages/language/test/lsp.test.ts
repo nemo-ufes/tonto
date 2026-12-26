@@ -154,6 +154,12 @@ describe('hover', () => {
         expect(hover).toContain('derived');
     });
 
+    test('says of an attribute that is declared again what it narrows', async () => {
+        const document = await parse('package archive\nkind Document { title: ordered string [0..*] }\nsubkind Letter specializes Document { title: ordered string [1..2] }');
+        expect(await hoverAt(document, 'title: ordered string [1..2]', 1)).toContain('*narrows* `Document.title: ordered string [0..*]`');
+        expect(await hoverAt(document, 'title: ordered string [0..*]', 1)).not.toContain('narrows');
+    });
+
     test('shows every association touching a class, wherever it is written', async () => {
         const people = await parseDocument([
             'package hoverPeople in hoverdraft',
@@ -4842,6 +4848,20 @@ describe('rename, where references are qualified', () => {
             .sort((a, b) => b.start - a.start)
             .reduce((acc, e) => acc.slice(0, e.start) + e.newText + acc.slice(e.end), text);
     }
+    test('renames an attribute wherever it is declared, and no other of its name', async () => {
+        const archive = `ontology archive
+kind Document { title: string [0..1] }
+subkind Letter specializes Document { title: string }
+subkind Draft specializes Letter { title: string }
+kind Person { title: string }`;
+        const expected = archive.replaceAll('title', 'heading').replace('Person { heading', 'Person { title');
+        for (const at of ['title: string [0..1]', 'title: string }\nsubkind Draft', 'title: string }\nkind Person']) expect(await renamed(archive, at, 'heading')).toBe(expected);
+        const document = await parse(archive), references = await services.lsp.ReferencesProvider!.findReferences(document, {
+            textDocument: { uri: document.textDocument.uri }, position: document.textDocument.positionAt(document.textDocument.getText().indexOf('title')), context: { includeDeclaration: true }
+        });
+        expect(references.map(r => r.range.start.line - references[0].range.start.line)).toEqual([0, 1, 2]);
+    });
+
     const model = [
         'package p',
         'kind Person {',

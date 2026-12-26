@@ -161,9 +161,10 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
             if (receiver?.alternatives.length) {
                 // Every alternative must select the very same declaration.
                 const types = receiver.alternatives.map(r => r.types);
-                for (const slot of schema.slots) {
-                    if (!slot.name || !types.every(t => t.has(slot.owner)) || !readable(analysis.changeOf(slot).change)) continue;
-                    if (types.every(t => schema.named(t, slot.name!).every(other => other === slot))) members.push(slot);
+                for (const { name, owner, root } of schema.slots) {
+                    if (!name || !types.every(t => t.has(owner))) continue;
+                    const slot = schema.common(types.flatMap(t => schema.named(t, name)));
+                    if (slot?.root === root && readable(analysis.changeOf(slot).change)) members.push(slot);
                 }
                 const classifier = receiver.alternatives.every(r => r.bases);
                 if (receiver.kind === 'entity') steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives, receiver.path))));
@@ -466,8 +467,8 @@ class Evaluator implements Evaluated {
     // same name is the one case where the name could mean the other member.
     private implied(type: string): Set<string> {
         const lineage = this.schema.lineageOf(type) ?? new Set<string>();
-        const present = this.mandatory.get(type) ?? this.schema.slots.filter(s => s.name && lineage.has(s.owner) && this.schema.least(s) > 0 &&
-            this.schema.named(lineage, s.name).includes(s)).map(s => 'self.' + s.name);
+        const present = this.mandatory.get(type) ?? [...new Set(this.schema.slots.flatMap(s => s.name && lineage.has(s.owner) ? [s.name] : []))]
+            .filter(name => this.schema.named(lineage, name).some(s => this.schema.least(s) > 0)).map(name => 'self.' + name);
         this.mandatory.set(type, present);
         return new Set([...[...lineage].flatMap(t => [...this.condition(t)]), ...present]);
     }
@@ -571,10 +572,14 @@ class Evaluator implements Evaluated {
             if (!types.size && ![...former].length) fail(at, 'navigation-end-unresolved', `${spoken(subject.path) ?? 'This'} is a type, and neither it nor its instances have ${name}. A path goes on from a type with ` +
                 `${navigation.slice(0, -1).map(n => `"${n}"`).join(', ')} or "${navigation.at(-1)}".`, { remedy: this.schema.memberNear(at, types, name) });
         }
-        const members = new Set(subject.alternatives.map(r => this.schema.member(at, r.types, name, r.former)));
-        const [slot] = members;
-        if (members.size !== 1) fail(at, 'navigation-end-unresolved', `Expected one declaration of ${name} across receiver alternatives.`);
-        if (slot.equation) this.compute(slot.equation, slot.owner, slot);
+        const slot = this.schema.common(subject.alternatives.map(({ types, former }) => {
+            const member = this.schema.member(at, types, name, former);
+            // Whether a candidate is an instance is not settled yet, so only what it is anyway says how it has an attribute.
+            return member.root === member || member.owner !== subject.candidate ? member
+                : this.schema.asDeclared(member, new Set([...types].filter(t => t !== subject.candidate)));
+        }));
+        if (!slot) fail(at, 'navigation-end-unresolved', `Expected one declaration of ${name} across receiver alternatives.`);
+        if (slot.equation) this.compute(slot.equation, slot.root.owner, slot.root);
         if (slot.relation) this.computeRelation(slot);
         const items = receivers.flatMap(x => [...slot.read(x)]);
         const alternatives = this.alternatives(slot.target);
@@ -1069,10 +1074,9 @@ class Evaluator implements Evaluated {
         const characterizations = this.schema.relations.filter(s => s.relation!.stereotype === 'characterization');
         const profiles = aspects.map(aspect => {
             const [quality, ...others] = this.instances(aspect).filter(q => characterizations.some(s => s.read(q).has(bearer)));
-            const attributes = quality && !others.length
-                ? this.schema.slots.filter(s => !s.relation && this.population.has(quality, s.owner)) : [];
+            const attributes = quality && !others.length ? this.schema.attributesOf(this.population.types.get(quality)!) : [];
             const known = attributes.every(s => s.bounds.upper === 1 && s.read(quality).size === 1);
-            return attributes.length && known ? attributes.map(s => `${s.owner}.${s.name}=${[...s.read(quality)][0]}`).join() : undefined;
+            return attributes.length && known ? attributes.map(s => `${s.root.owner}.${s.name}=${[...s.read(quality)][0]}`).join() : undefined;
         });
         return profiles.length && profiles.every(p => p !== undefined) ? JSON.stringify(profiles) : undefined;
     }

@@ -14,6 +14,7 @@ import {
     isAttribute, isClassDeclaration, isDatatype, isEnumeration, isGeneralizationSet,
     isPackage, isRelation, isRelationEndMetaAttributes, isOntology, isOntologyBody, isBundleEntry
 } from '../generated/ast.js';
+import { qualifiedAttributeName, refinedBy } from '../utils/attributes.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { describeNatures, getEffectiveNatures } from '../utils/natures.js';
 import {
@@ -247,6 +248,10 @@ export class TontoHoverProvider extends AstNodeHoverProvider {
         if (flags.length > 0) {
             out.push('', `*${flags.join(', ')}*`);
         }
+        const refined = refinement(node);
+        if (refined) {
+            out.push('', refined);
+        }
         return out;
     }
 
@@ -305,6 +310,13 @@ export class TontoHoverProvider extends AstNodeHoverProvider {
 function attributeSignature(node: Attribute): string {
     const written = [...node.stereotypes.map(s => `@${s}`), `${node.name}:`, ...attributeFlags(node), node.type?.$refText ?? '?'];
     return written.join(' ') + cardinalityText(node).replace(/`/g, '');
+}
+
+/** What an attribute is that a more general type has already, for a hover: the same one, with what is said of it there. */
+export function refinement(node: Attribute): string | undefined {
+    const generals = refinedBy(node);
+    return generals.length
+        ? `*narrows* ${generals.map(general => `\`${qualifiedAttributeName(general)}: ${attributeSignature(general).replace(/^.*?: /, '')}\``).join(', ')}` : undefined;
 }
 
 function attributeFlags(node: Attribute): string[] {

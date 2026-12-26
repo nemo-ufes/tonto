@@ -13,7 +13,7 @@ kind Person { married: boolean home: Address born: const date favorite: Color }
 role Rider specializes Person
 kind Company
 kind Bicycle { color: Color price: number }
-subkind Tandem specializes Bicycle
+subkind Tandem specializes Bicycle { price: number }
 relation Person (rider) [0..1] -- rides -- [*] (bicycles) Bicycle
 relation Person (staff) [*] -- worksFor -- [*] (employers) Company`;
 
@@ -87,6 +87,12 @@ describe('what completion proposes', () => {
         expect(labels('context Person { unique §')).toEqual([...attributes, ...ends]);
         expect(labels('context Person { disjoint bicycles, §')).toEqual(ends);
         expect(labels('context Person { acyclic §')).toEqual(ends);
+    });
+
+    test('an attribute that is declared again is one member, as the nearest type has it', () => {
+        const prices = (body: string) => complete(body).filter(s => s.label === 'price').map(s => s.detail);
+        expect(prices('invariant: all t: Tandem | t.§')).toEqual(['Tandem.price: number']);
+        expect(prices('invariant: all b: Bicycle | b.§')).toEqual(['Bicycle.price: number']);
     });
 
     test('variables of earlier domains, in a later one', () => {

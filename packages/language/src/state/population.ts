@@ -93,10 +93,10 @@ export class Population {
                     fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
                 }
                 if (slot.ordered && f.sequence) {
-                    if (!this.sequences.has(slot)) this.sequences.set(slot, new Map());
-                    this.sequences.get(slot)!.set(f.entity, values);
+                    if (!this.sequences.has(slot.root)) this.sequences.set(slot.root, new Map());
+                    this.sequences.get(slot.root)!.set(f.entity, values);
                 }
-                this.supply(f.at, slot, f.entity, values, f.exact, f.terms && [f.terms[0], ...terms]);
+                this.supply(f.at, slot.root, f.entity, values, f.exact, f.terms && [f.terms[0], ...terms]);
                 return true;
             };
             const next = pending.filter(f => {
@@ -386,7 +386,7 @@ export class Population {
             }
         }
         const unnamed = new Set<Slot>();
-        for (const slot of this.schema.slots) {
+        for (const slot of [...this.schema.slots, ...this.schema.refinements.filter(s => this.schema.restricts(s))]) {
             // There is always one more value of a datatype, so only those in use are counted for.
             const owners = !this.schema.isDatatype(slot.owner) ? this.instances(slot.owner) : slot.relation ? slot.data.keys() : [];
             for (const entity of owners) {
@@ -414,6 +414,15 @@ export class Population {
                     issues.push({ source: at.source, line: at.line, column: at.column, code: 'multiplicity-violated', slot,
                         message: `${slot.name ? `${entity}.${slot.name} requires ${slot.label}` : `${entity} requires ${slot.label} ${slot.target}${through ? ` through ${through}` : ''}`}, found {${[...set].join(', ')}}.` });
                 }
+            }
+        }
+        for (const slot of this.schema.refinements) {
+            if (this.schema.admitsAll(slot) || this.schema.isDatatype(slot.owner)) continue;
+            for (const entity of this.instances(slot.owner)) for (const value of slot.read(entity)) {
+                if (this.schema.hasValue(slot.target, value)) continue;
+                const { source, line, column } = this.schema.locations.get(entity)!;
+                issues.push({ source, line, column, code: 'refined-type-violated',
+                    message: `${entity} is an instance of ${slot.owner}, so ${entity}.${slot.name} is a value of ${slot.target}, found ${value}.` });
             }
         }
         return issues;

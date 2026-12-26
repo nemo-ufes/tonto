@@ -680,6 +680,25 @@ those declarations, qualify the reference, for example
 \`ComplexPhysicalObject.parts\`. \`short-reference-ambiguous\` reports this
 ambiguity.
 
+An attribute that a class inherits can be declared again to narrow it. It is
+still the same attribute, with the same values:
+
+    kind Document {
+        expiresOn: const date [0..1]
+    }
+    subkind Passport specializes Document {
+        expiresOn: const date
+    }
+
+A document may have an expiry date, and a passport must have one. Write the
+inherited type or one that specializes it, a multiplicity within the
+inherited one, and the same flags. An attribute that means something else
+needs another name.
+
+An end with the name of an inherited one is another end, since it belongs to
+another association. Say how the two relate, with \`subsets\` or
+\`redefines\`, or give it another name.
+
 ### Changing qualities and optional bounds
 
 A quality whose value changes over time can remain one quality; a changing

@@ -499,6 +499,12 @@ edits of every repair, as `tonto check --json` does.
   is the one meant. Qualify (`ComplexPhysicalObject.parts`) where two branches
   of the lineage declare the name and say nothing about each other, which
   `short-reference-ambiguous` reports.
+- **An inherited attribute declared again to mean something else.** It is the
+  same attribute, with the same values, and the second declaration narrows it:
+  `expiresOn: const date [0..1]` in `Document`, `expiresOn: const date` in
+  `Passport`. A wider multiplicity or an unrelated type is an error. An end
+  with the name of an inherited one is another end, and
+  `end-hides-inherited` asks whether it `subsets` or `redefines` that one.
 - **`mode`.** Deprecated: it is an ultimate sortal covering intrinsic and
   extrinsic modes at once, and an ultimate sortal is what says how instances
   are individuated — a word covering both says it of neither. Write

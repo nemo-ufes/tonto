@@ -81,6 +81,10 @@ collective Team {
   implies that the relation specializes the other one, and
   `implied-relation-specialization` asks for that to be said, as
   `specializes hasMember` does here.
+- An end with the name of an inherited one is another end and hides it, since
+  it belongs to another association. `end-hides-inherited` asks how the two
+  relate: `subsets` if its values are among those of the inherited end,
+  `redefines` if they are the same.
 
 `const` fixes the partners. `addOnly` allows additions and forbids
 removal or replacement. An optional single link marked `addOnly` may

@@ -97,8 +97,8 @@ export class Partitions {
     /** The attributes of the entity itself that a definition reads, if it reads nothing else. */
     private own(def: Definition, domain: Set<string>, reads: Read[] | undefined = this.analysis.condition(def)?.reads): Slot[] {
         return (reads ?? undecided()).flatMap(({ slot, relational }) => {
-            if (relational || !slot || slot.relation || !domain.has(slot.owner)) return undecided();
-            return slot.equation ? this.own(slot.equation, domain, this.analysis.equation(slot)?.reads) : [slot];
+            if (relational || !slot || slot.relation || !domain.has(slot.root.owner)) return undecided();
+            return slot.equation ? this.own(slot.equation, domain, this.analysis.equation(slot)?.reads) : [this.schema.asDeclared(slot, domain)];
         });
     }
 
@@ -111,20 +111,21 @@ export class Partitions {
         const others = new Set(schema.invariants);
         // An equation can yield no value or several, where its attribute
         // takes neither. That rules out values of what it reads.
-        const doubtful = new Set(schema.slots.filter(s => s.equation && !this.isBounded(s))), bounded: Slot[] = [];
+        const here = (slot: Slot) => schema.asDeclared(slot, domain), isRead = (slot: Slot) => [...this.sources(slot)].some(s => slots.has(here(s)));
+        const doubtful = new Set(schema.slots.filter(s => s.equation && !this.isBounded(here(s)))), bounded: Slot[] = [];
         for (let grown = true; grown;) {
             grown = false;
             for (const slot of doubtful) {
-                if (![...this.sources(slot)].some(s => slots.has(s))) continue;
+                if (!isRead(slot)) continue;
                 if (!domain.has(slot.owner)) undecided();
                 for (const source of this.own(slot.equation!, domain, analysis.equation(slot)?.reads)) slots.add(source);
-                bounded.push(slot);
+                bounded.push(here(slot));
                 doubtful.delete(slot);
                 grown = true;
             }
             for (const def of others) {
                 const reads = analysis.condition(def)?.reads ?? undecided();
-                if (!reads.some(r => r.slot && [r.slot, ...this.sources(r.slot)].some(s => slots.has(s)))) continue;
+                if (!reads.some(r => r.slot && isRead(r.slot))) continue;
                 if (!def.owner || !domain.has(def.owner)) undecided();
                 for (const slot of this.own(def, domain)) slots.add(slot);
                 required.push(def);

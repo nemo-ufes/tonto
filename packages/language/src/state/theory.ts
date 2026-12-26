@@ -308,7 +308,13 @@ export class TheoryBuilder {
             const x = this.variable(def.name);
             this.axiom(checks, 'definition-exceeds-ground', def.name, def.at, [x], this.is(x, def.name), this.founded(read(x), grounds));
         }
-        for (const slot of schema.slots) {
+        for (const slot of schema.refinements) {
+            if (schema.admitsAll(slot) || schema.isDatatype(slot.owner)) continue;
+            const x = this.variable(slot.owner), value = this.resolver.fresh(slot.name!, slot.kind);
+            this.axiom(checks, 'refined-type-violated', `${nameOf(schema, slot)}: ${slot.target}`, schema.vocabulary.location(slot.declarations[0]), [x, value],
+                and(this.is(x, slot.owner), link(slot, read(x), read(value))), this.is(value, slot.target));
+        }
+        for (const slot of [...schema.slots, ...schema.refinements.filter(s => schema.restricts(s))]) {
             const { bounds, redefines, relation } = slot, x = this.variable(slot.owner), at = relation ? schema.vocabulary.location(relation) : schema.vocabulary.location(slot.declarations[0]);
             if (redefines) {
                 const y = this.variable(slot.target);

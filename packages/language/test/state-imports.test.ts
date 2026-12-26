@@ -61,8 +61,8 @@ const files = {
     'people/tonto.json': '{}',
     'shop/shop.tonto': `ontology shop axioms shop
 import people from <../people/people.tonto>
-kind Order { total: const number }
-role Customer specializes people.Person { tier: string [0..1] }
+kind Order { total: const number  tier: string [0..1] }
+role Customer specializes people.Person { tier: people.Tier [0..1] }
 subkind Adult specializes Order
 subkind Grown specializes Order
 relation Customer (customer) [0..1] -- placed -- [*] (orders) Order
@@ -144,7 +144,7 @@ describe('the axioms of an imported ontology', () => {
     test('come with multiplicities that an example can violate', async () => {
         const wrong = 'individual Bo instanceOf people.Person { age = 41 tier = {people.Tier.Gold, people.Tier.Silver} }';
         expect((await evaluate(state(wrong, 'expect violation of people.Person.tier [0..1]'))).found).toEqual([]);
-        expect((await evaluate(state(wrong, 'expect violation of tier [0..1]'))).messages).toEqual(['Several attributes or ends are named tier. Write Customer.tier [0..1] or people.Person.tier [0..1].']);
+        expect((await evaluate(state(wrong, 'expect violation of tier [0..1]'))).messages).toEqual(['Several attributes or ends are named tier. Write Order.tier [0..1] or people.Person.tier [0..1].']);
         expect((await evaluate(state(wrong, 'expect violation of "multiplicity-violated"'))).messages).toEqual([expect.stringContaining('This state violates people.Person.tier [0..1].')]);
         // What only an import imports has no name here.
         const unsized = { 'org/rules.axioms': 'axioms rules of org\nindividual Acme instanceOf Company' };

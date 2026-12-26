@@ -87,9 +87,9 @@ export class Changes {
     }
 
     private slotOf(draft: Draft, { owner, name }: Fact): Slot | undefined {
-        const types = this.typesOf(draft, owner), all = this.schema.slots.filter(slot => slot.name === name && (types.has(slot.owner) || !types.size));
+        const types = this.typesOf(draft, owner);
         // The most specific of those that have the name says what a value has to be.
-        return all.find(slot => all.every(other => this.schema.lineage.get(slot.owner)?.has(other.owner))) ?? all[0];
+        return types.size ? this.schema.named(types, name)[0] : this.schema.slots.find(slot => slot.name === name);
     }
 
     private *of(draft: Draft, from: Change['from'], other: Draft | undefined): Iterable<Change> {

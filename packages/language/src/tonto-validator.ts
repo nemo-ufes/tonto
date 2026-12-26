@@ -2,7 +2,7 @@ import type { ValidationAcceptor, ValidationCheck, ValidationChecks } from 'lang
 import { AstUtils } from 'langium';
 import type { AstNode } from 'langium';
 import type {
-    ClassDeclaration, GeneralizationSet, Package, Relation, RelationEndMetaAttributes, TontoAstType
+    Attribute, ClassDeclaration, GeneralizationSet, Package, Relation, RelationEndMetaAttributes, TontoAstType
 } from './generated/ast.js';
 import type { TontoServices } from './tonto-module.js';
 import { ownerOf, publicationWorkspace, validationOntology } from './publication/workspace.js';
@@ -104,6 +104,7 @@ import {
     checkEnumerationMembers,
     checkInstanceOfTargetIsHigherOrder
 } from './validation/member-checks.js';
+import { checkAttributeRefines, checkAttributeReusesEndName, checkEndReusesInheritedName } from './validation/refinement-checks.js';
 import {
     checkNoCircularSpecialization, checkNoDuplicateDeclarationNames, checkPackageHasName,
     checkPackageNameIsLowerCase
@@ -381,7 +382,8 @@ export function registerValidationChecks(services: TontoServices): AntiPatternSe
                     checkAddOnlyEnd,
             checkAddOnlyNotRelaxed,
             checkReadOnlyNotRelaxed,
-            checkRelationEndNameStartsLowercase
+            checkRelationEndNameStartsLowercase,
+            (node: RelationEndMetaAttributes, accept: ValidationAcceptor): void => checkEndReusesInheritedName(reverse, locate, node, accept)
         ],
         Cardinality: [checkCardinalityBounds],
         Attribute: [
@@ -395,7 +397,9 @@ export function registerValidationChecks(services: TontoServices): AntiPatternSe
                     checkEndPointIsOptional,
             checkEventEndPointIsMandatory,
             checkImmutableAttributeIsConst,
-            checkMultiplicityOnNextLine
+            checkMultiplicityOnNextLine,
+            checkAttributeRefines,
+            (node: Attribute, accept: ValidationAcceptor): void => checkAttributeReusesEndName(reverse, node, accept)
         ]
     };
     let previousOntology: ReturnType<typeof ownerOf>;

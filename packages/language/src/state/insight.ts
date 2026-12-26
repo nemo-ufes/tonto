@@ -145,10 +145,10 @@ function statedIn(schema: Schema): Stated[] {
     const declared = (...found: Slot[]) => found.flatMap(s => s.declarations).map(d => place(vocabulary.location(d)));
     return [
         ...[...definitions].map(([type, { at }]) => ({ ...place(at), role: 'defined' as const, targets: [place(locations.get(type)!)] })),
-        ...slots.flatMap(s => s.equation ? [{ ...place(s.equation.at), role: 'defined' as const, targets: declared(s) }] : []),
+        ...slots.flatMap(s => s.equation ? [{ ...place(s.equation.at), role: 'defined' as const, targets: declared(...schema.withRefinements(s)) }] : []),
         ...schema.relations.flatMap(s => s.predicate ? [{ ...place(s.predicate.at), role: 'defined' as const,
             targets: [...declared(s, s.inverse!), ...verbs(s).map(r => place(vocabulary.location(r)))] }] : []),
-        ...constraints.map(({ source, slots }) => ({ ...place(source.at), role: 'constrained' as const, targets: declared(...slots) })),
+        ...constraints.map(({ source, slots }) => ({ ...place(source.at), role: 'constrained' as const, targets: declared(...slots.flatMap(s => schema.withRefinements(s))) })),
         ...conditions.flatMap(({ at, kind, owner, name, unnamed }) => owner && locations.has(owner)
             ? [{ ...place(at), role: kind as Proposition, targets: [place(locations.get(owner)!)], owner, heirs: heirs.get(owner), ...unnamed ? {} : { name } }] : [])
     ];

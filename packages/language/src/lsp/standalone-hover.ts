@@ -15,7 +15,7 @@ import { Declarations, isStructural, key, kindOf, nameAt, namesakes, readings, s
 import { structuralSymbol, type StandaloneMeaning } from './standalone.js';
 import { explained } from './standalone-words.js';
 import { code, formatOf, languageOf, linked, statedOn, statementOf, written } from './stated-axioms.js';
-import { relationSignature, type TontoHoverProvider } from './tonto-hover-provider.js';
+import { refinement, relationSignature, type TontoHoverProvider } from './tonto-hover-provider.js';
 
 const quoted = (text: string) => '`' + text + '`';
 const shortened = (text: string, limit = 160) => text.length > limit ? text.slice(0, limit).trimEnd() + ' …' : text;
@@ -163,7 +163,7 @@ class Card {
         if (isAttribute(node)) {
             const flags = [node.isOrdered && 'ordered ', node.isConst && 'const ', node.isAddOnly && 'addOnly '].filter(Boolean).join('');
             const [owner, type] = symbol.detail.split(': ');
-            return [code(`${node.stereotypes.map(s => `@${s} `).join('')}${owner}: ${flags}${type} ${multiplicityOf(node.cardinality)}`), ...documentation ? [documentation] : []];
+            return [code(`${node.stereotypes.map(s => `@${s} `).join('')}${owner}: ${flags}${type} ${multiplicityOf(node.cardinality)}`), ...[refinement(node)].flatMap(text => text ?? []), ...documentation ? [documentation] : []];
         }
         if (isRelationEndMetaAttributes(node)) {
             const relation = node.$container, about = this.declarations.services.documentation.DocumentationProvider.getDocumentation(relation);

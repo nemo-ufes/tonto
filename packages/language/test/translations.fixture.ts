@@ -46,6 +46,31 @@ context Style { definition: fleetSize = #instances }
 Mountain.terrain = "trails"
 Road.terrain = "roads"`;
 
+const holdings = `ontology holdings
+datatype Identifier { code: const string }
+datatype NationalIdentifier specializes Identifier { country: const string [0..1] }
+category Item of functional-complexes {
+    identifier: Identifier [0..1]
+    shelfmark: Identifier
+    nationalMark: NationalIdentifier [0..1]
+    localMark: Identifier
+    keywords: string [*]
+    size: number
+}
+kind Painting specializes Item
+kind Book specializes Item { identifier: Identifier  keywords: string [1..3] }
+category Official specializes Item { keywords: string [2..*] }
+subkind Statute specializes Book, Official { identifier: NationalIdentifier }
+subkind Atlas specializes Book { shelfmark: NationalIdentifier }
+disjoint complete genset items { general Item specifics Painting, Book }`;
+const cataloging = `axioms cataloging of holdings
+context Item {
+    unique identifier
+    definition: size = #keywords
+    definition: shelfmark = (nationalMark else localMark)
+}
+context Book { invariant coded: identifier.code != "" }`;
+
 const work = `ontology work
 kind Person
 role Employee specializes Person
@@ -307,6 +332,18 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     { name: 'a value with exactly these attributes', ontology: passports, axioms: 'axioms rules of travel\ncontext Person { definition: inOslo = Address { city = "Oslo" } in addresses }', queries: ['{ p: Person | p.inOslo = true }', '#Ana.addresses'], state: `state Monday of travel {
     individual Ana instanceOf Person { addresses = {Address { city = "Oslo" street = "Karl Johans gate" }, ForeignAddress { city = "Oslo" country = "NO" }} }
     individual Bo instanceOf Person { addresses = Address { city = "Oslo" } }
+}` },
+    { name: 'attributes that more specific types declare again', ontology: holdings, axioms: cataloging,
+        queries: ['Statute.instances.keywords', 'Item.instances.identifier.code', '{ i: Item | #i.keywords = 2 }', 'constitution.size', 'nightWatch.shelfmark.code'], state: `state Monday of holdings {
+    individual constitution instanceOf Statute { identifier = NationalIdentifier { code = "A1" } keywords = {"law", "state"} localMark = Identifier { code = "L" } }
+    individual ethics instanceOf Book { identifier = Identifier { code = "A1" } keywords = "virtue" localMark = Identifier { code = "B" } }
+    individual nightWatch instanceOf Painting { localMark = Identifier { code = "C" } }
+}` },
+    { name: 'attributes that break what more specific types declare again', ontology: holdings, axioms: cataloging, queries: [], state: `state Yesterday of holdings {
+    individual constitution instanceOf Statute { identifier = NationalIdentifier { code = "A1" } keywords = "law" localMark = Identifier { code = "S" } }
+    individual waters instanceOf Atlas { identifier = NationalIdentifier { code = "A1" } keywords = "sea" localMark = Identifier { code = "W" } }
+    individual ethics instanceOf Book { keywords = {"virtue", "mean", "good", "habit"} localMark = Identifier { code = "B" } }
+    individual politics instanceOf Book { identifier = Identifier { code = "A1" } keywords = {"city", "law"} localMark = Identifier { code = "B" } }
 }` },
     { name: 'a part of itself', ontology: art, axioms: '', queries: [], state: 'state Today of art { individual W instanceOf Workshop { divisions = W } }' },
     { name: 'constitution in a circle', ontology: art, axioms: '', queries: [], state: 'state Yesterday of art { individual S instanceOf Statue individual C instanceOf Clay madeOf(S, C) builtOf(C, S) }' },

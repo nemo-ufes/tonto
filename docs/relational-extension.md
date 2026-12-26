@@ -1495,6 +1495,47 @@ remain subject to the original `members` rules. If both ends have
 definitions, compute both and check equality on research teams. Report
 `redefinition-violated` with the receiver and the differing values.
 
+**An attribute declared again.** An attribute has no links of its own, only
+values, and a more specific type has the values that it inherits. So a second
+declaration of an inherited attribute declares no other attribute. It narrows
+the inherited one for the instances of that type.
+
+```tonto
+category CelestialBody of functional-complexes {
+    id: const string [0..1]
+}
+category IdentifiedCelestialBody specializes CelestialBody {
+    id: const string
+}
+```
+
+```tonto
+context CelestialBody { unique id }
+```
+
+Here `id` has the same values under both types. An identified body must have
+one, and no two bodies share one, identified or not. An axiom of either type
+therefore applies to its instances with these values, and
+`all x, y: IdentifiedCelestialBody | x.id = y.id implies x = y` follows.
+
+- The type is the inherited one or a type that specializes it
+  (`attribute-type-not-narrower`), and the multiplicity lies within the
+  inherited one (`attribute-multiplicity-not-narrower`). Keep `const`,
+  `addOnly` and `ordered`, which apply whether or not they are repeated.
+- An instance has to satisfy every declaration that applies to it. A value of
+  the general type only gives `refined-type-violated`, and a wrong number of them
+  `multiplicity-violated` for the declaration whose multiplicity it breaks.
+- A defining equation belongs to the first declaration, as for any inherited
+  attribute (§2.5.3). In the more specific type, write an invariant.
+- Two unrelated attributes of one name stay two attributes, so a type that
+  inherits both cannot declare the name again (`attribute-refines-several`).
+
+An association end is different. Each belongs to an association with links of
+its own, so an end with the name of an inherited one is another end and hides it.
+Report `end-hides-inherited`, and offer `subsets` and `redefines`, between
+which only the author can decide. See
+[REL-57](design-decisions/relational-language.md#rel-57-an-attribute-declared-again-is-the-inherited-one).
+
 Resolve each reference once against its static receiver type (§3.4).
 The chosen declaration remains the same even when more specific
 memberships become known. During candidate evaluation this permits a
@@ -1867,7 +1908,8 @@ operand could change what a name in the other operand denotes.
 For later steps, look up the member on the receiver's static type.
 Where a subclass declares an inherited name again, as in
 `(members subsets Group.members)`, the nearest declaration is
-meant, as in the ontology itself. Report `short-reference-ambiguous`
+meant, as in the ontology itself. For an attribute, this decides which type and
+multiplicity the expression has. The values are the same (§2.12). Report `short-reference-ambiguous`
 for unrelated inherited ends with the same name. This proposal adds no
 syntax for qualifying such ends inside an expression.
 
@@ -4162,6 +4204,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `definition-flag-not-implied` | hint | A `const` or `addOnly` written on a defined end or attribute that its definition does not imply (§2.11) | The reads that are not immutable or monotone. Offer removing the flag, `batchSafe: false`. |
 | `subsets-violated` | error | A defined end or relation goes beyond the one it subsets or specializes: proven statically, or found on a population (§2.11) | The source and the targets outside the subsetted end or the general relation. |
 | `redefinition-violated` | error | Two ends related by `redefines` give different sets for a receiver in the specializing domain (§2.12) | Show the receiver and values exclusive to either end. |
+| `refined-type-violated` | error | An instance of a type that declares an attribute again has a value of the general type only (§2.12) | The instance, the value and the narrower type. |
 | `ultimate-sortal-with-definition` | error | An ultimate sortal with an `iff` clause (§8.7) | The stereotype. |
 | `relation-definition-not-allowed` | error | An explicit relation predicate or end equation on an `@instantiation` (§8.7) | Explain its built-in definition. Suggest defining the types. |
 | `relation-definition-over-datatype` | error | A relation predicate where an endpoint is a built-in or user-defined datatype (§2.3) | Identify the endpoint. Suggest an equation for its end. |
@@ -5243,6 +5286,9 @@ models separately from the proposed syntax.
 | §2.9 with an independently supplied `hybrid` powertrain | `membership-contradicts-definition` on the asserted classification. Preserve both sources |
 | A subtype of `Order` in §2.4 claims a different total for the same costs | The inherited equation applies. Report `tuple-contradicts-definition` |
 | A research team's `researchers` omit one of its `members` | Satisfies `subsets`. Violates `redefines` with `redefinition-violated` for that team |
+| `id: string [0..1]` with `unique id` on a general type, and `id: string` on a more specific one, two of whose instances have the same `id` | `invariant-violated`. The conjecture that `id` identifies the specific type's instances is proved |
+| `keywords: string [1..3]` in one supertype and `[2..*]` in another, on an instance of both with one keyword | `multiplicity-violated` for the second alone |
+| An equation for an attribute in the context of a type that declares it again | Refused. It belongs where the attribute is declared first |
 | Only `employs` is defined and `worksFor` names its inverse | The same pairs in opposite orders. Check claims in either direction against the definition |
 | Instance of an ordinary subtype fails its supertype’s `iff` predicate | `membership-contradicts-definition`. Not removed from the subtype |
 | Asserted tuple of a defined association that its definition does not produce | `tuple-contradicts-definition` |

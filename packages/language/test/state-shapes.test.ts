@@ -33,6 +33,7 @@ const meanings: [RegExp, string[]][] = [
     [/is stated to be one/, ['membership-contradicts-definition']],
     [/is stated to have/, ['tuple-contradicts-definition', 'exact-set-mismatch']],
     [/without what founds it/, ['definition-exceeds-ground']],
+    [/has a value of another type/, ['refined-type-violated']],
     [/has another number|(Less|More) than \d+ values/, ['multiplicity-violated']],
     [/more than one of a disjoint set|exactly one of|at most one of/, ['disjointness-violated']],
     [/none of a complete set|exactly one of|at least one of/, ['coverage-violated']],

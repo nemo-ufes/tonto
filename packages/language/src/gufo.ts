@@ -12,6 +12,7 @@ import type { Documentation } from './documentation/doc-comment.js';
 import { BUILTIN_DATATYPE_NAMES, BUILTIN_DATATYPES_URI } from './workspace/builtin-datatypes.js';
 import { getBounds } from './validation/cardinality-checks.js';
 import { possibleNaturesOf, classifiesOnly } from './utils/nature-reasoning.js';
+import { attributeBounds, originsOf, qualifiedAttributeName, refinedBy } from './utils/attributes.js';
 import { collectAncestors, getDirectGeneralizations, isSameOrSpecializes } from './utils/generalizations.js';
 import { cannotShareInstances, naturesExclude } from './utils/disjointness.js';
 import { namespaceProblem } from './utils/namespaces.js';
@@ -493,6 +494,8 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     const members: NamedMember[] = [];
     for (const classifier of classifiers) {
         for (const attribute of classifier.attributes) {
+            // One declared again in a more specific type is the property of the first declaration.
+            if (refinedBy(attribute).length) continue;
             members.push({ node: attribute, pkg: classifier.$container, owner: classifier, plain: attribute.name });
         }
         if (isEnumeration(classifier)) {
@@ -525,6 +528,9 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     };
     classifiers.forEach(classifier => claim(iriOfClassifier(classifier), classifier));
     memberIris.forEach((iri, node) => claim(iri, node));
+    for (const attribute of classifiers.flatMap(classifier => classifier.attributes)) {
+        if (!memberIris.has(attribute)) memberIris.set(attribute, memberIris.get(originsOf(attribute)[0]) ?? '');
+    }
     // A term may not be an ontology: in a slash namespace a class is named by
     // appending to it, and `<…/shop/>` with a class `sales` is `<…/shop/sales>`,
     // the ontology of an unannotated package `sales` beneath the same base.
@@ -1604,6 +1610,11 @@ function emitAttribute(context: EmitContext, owner: Classifier, attribute: Attri
     const iri = context.memberIris.get(attribute)!;
     const subject = context.termForIri(iri);
     const primitive = isBuiltinDatatype(target) || (isDatatype(target) && !context.datatypePlan.reified.has(target));
+    const generals = refinedBy(attribute);
+    if (generals.length) {
+        emitRefinement(context, owner, attribute, target, primitive, generals);
+        return;
+    }
     context.graph.add(subject, 'rdf:type', primitive ? 'owl:DatatypeProperty' : 'owl:ObjectProperty');
     context.graph.add(subject, 'rdfs:domain', context.termOfClassifier(owner));
     const timePoint = attribute.stereotypes.includes('begin') || attribute.stereotypes.includes('end');
@@ -1644,6 +1655,53 @@ function emitAttribute(context: EmitContext, owner: Classifier, attribute: Attri
     }
     emitRestriction(context, owner, target, subject, !primitive, attribute.cardinality,
         isEffectivelyImmutableAttribute(attribute), attribute);
+}
+
+/**
+ * An attribute declared again in a more specific type is the same property,
+ * so all that is written is what the type adds: a narrower type of value and
+ * a narrower multiplicity, as restrictions on the class.
+ */
+function emitRefinement(
+    context: EmitContext, owner: Classifier, attribute: Attribute, target: Datatype | Enumeration, primitive: boolean, generals: readonly Attribute[]
+): void {
+    const subject = context.termForIri(context.memberIris.get(attribute)!), { lower, upper } = attributeBounds(attribute);
+    const narrowsType = generals.every(general => general.type.ref !== target);
+    const restricts = !generals.some(general => attributeBounds(general).lower >= lower && attributeBounds(general).upper <= upper);
+    const [origin] = originsOf(attribute);
+    if (isPrimitiveDatatype(origin.type.ref!, context.datatypePlan) !== primitive) {
+        const names = [primitive ? 'an object' : 'a data', primitive ? 'literals' : 'individuals'];
+        note(context, attribute, 'property-specialization-not-expressible',
+            `"${qualifiedAttributeName(origin)}" is ${names[0]} property in OWL, and the values of ${target.name} are ${names[1]} there. What "${qualifiedAttributeName(attribute)}" says of it is not exported.`, 'warning');
+        return;
+    }
+    // As for a redefined end: what an instance has while it is not one of the
+    // owner, or had before a change, can be of the general type.
+    const isSound = isLifetimeWide(owner) || membershipNeverLapses(owner) && generals.every(general =>
+        membershipNeverLapses(general.$container as Classifier) && isEffectivelyImmutableAttribute(general));
+    if (narrowsType) {
+        const values = (): Blank => blank(['rdf:type', 'owl:Restriction'], ['owl:onProperty', subject], ['owl:allValuesFrom', rangeTerm(context, target)]);
+        if (isSound) {
+            context.graph.add(context.termOfClassifier(owner), 'rdfs:subClassOf', values());
+        } else {
+            note(context, attribute, 'no-counterpart',
+                `That every "${attribute.name}" of ${owner.name} is of ${target.name} is not lifetime-wide and is omitted${context.options.snapshot ? '; the snapshot layer states it' : ''}.`);
+            if (context.options.snapshot) context.snapshot.add(context.termOfClassifier(owner), 'rdfs:subClassOf', values());
+        }
+    }
+    const documentation = context.options.documentation?.(attribute);
+    if (documentation?.text || Object.keys({ ...documentation?.descriptions, ...documentation?.labels }).length) {
+        note(context, attribute, 'no-counterpart',
+            `"${qualifiedAttributeName(attribute)}" and "${qualifiedAttributeName(generals[0])}" are one OWL property, which has the documentation of the second only.`);
+    }
+    if (context.options.snapshot && (narrowsType || restricts)) {
+        recordShape(context, { owner, path: subject, cardinality: attribute.cardinality,
+            values: valuesAt(context, target, !primitive, undefined), name: attribute.name, member: attribute });
+    }
+    if (restricts || narrowsType && !isSound && lower > 0) {
+        emitRestriction(context, owner, target, subject, !primitive, attribute.cardinality,
+            isEffectivelyImmutableAttribute(attribute), attribute, true);
+    }
 }
 
 function attributeSuperproperties(
@@ -2477,7 +2535,7 @@ function computedDeclarations({ options }: EmitContext): { classes: ReadonlySet<
     const classes = new Set<Classifier>(), members = new Set<Attribute | Relation>();
     for (const { schema, rules } of options.theories?.values() ?? []) for (const { head } of rules) {
         if (typeof head === 'string') classes.add(schema.classes.get(head)!);
-        else if (!head.relation) for (const declaration of head.declarations) members.add(declaration as Attribute);
+        else if (!head.relation) for (const slot of [head, ...schema.refinements.filter(s => s.root === head)]) for (const declaration of slot.declarations) members.add(declaration as Attribute);
         else for (const [relation, slot] of schema.orientations) if (slot.forward === head) members.add(relation);
     }
     return { classes, members };
@@ -2575,6 +2633,7 @@ function problemWith(code: string, name: string, kind: Rule['kind'] = 'definitio
         case 'tuple-contradicts-definition': return by(`{$this} is stated to have {?value}, and ${reason}.`);
         case 'definition-exceeds-ground': return by('its definition gives something without what founds it.');
         case 'multiplicity-violated': return by('{$this} has another number of them.');
+        case 'refined-type-violated': return by('{$this} has a value of another type.');
         case 'disjointness-violated': return by('{$this} is in more than one of a disjoint set.');
         case 'coverage-violated': return by('{$this} is in none of a complete set.');
         case 'categorizer-enumeration-violated': return by('{$this} is not one of the listed types.');
@@ -2772,7 +2831,7 @@ function emitRelationRestrictions(context: EmitContext, relation: Relation, plan
 
 function emitRestriction(
     context: EmitContext, owner: Classifier, target: RelationEndTarget, property: Term,
-    object: boolean, cardinality: Cardinality | undefined, immutable: boolean, anchor: AstNode
+    object: boolean, cardinality: Cardinality | undefined, immutable: boolean, anchor: AstNode, isInherited = false
 ): void {
     const bounds = boundsOf(cardinality);
     const retainUpper = Number.isFinite(bounds.upper) && immutable && membershipNeverLapses(owner);
@@ -2801,8 +2860,9 @@ function emitRestriction(
     // end -- and each attribute and relation has a property of its own, so a
     // max of one on the owner is a max of one on every subject: the property
     // is functional, or inverse-functional, whether declared or not. Declared,
-    // for the readers that do not reason (section 10).
-    if (retainUpper && bounds.upper === 1) {
+    // for the readers that do not reason (section 10). An attribute that the
+    // owner declares again is the one exception: others have the property too.
+    if (retainUpper && bounds.upper === 1 && !isInherited) {
         if (typeof property === 'string') {
             context.graph.add(property, 'rdf:type', 'owl:FunctionalProperty');
         } else if (property instanceof Blank && property.pairs[0]?.[0] === 'owl:inverseOf') {
@@ -2818,7 +2878,7 @@ function emitRestriction(
                 graph: context.snapshot, owner: context.termOfClassifier(owner), property, anchor, upper: bounds.upper,
                 restriction: blank(['rdf:type', 'owl:Restriction'], ['owl:onProperty', property],
                     ...count('owl:maxQualifiedCardinality', 'owl:maxCardinality', bounds.upper)),
-                functional: bounds.upper === 1
+                functional: bounds.upper === 1 && !isInherited
             });
         }
     }
@@ -3274,7 +3334,7 @@ function membershipNeverLapses(classifier: Classifier): boolean {
 
 function isEffectivelyImmutableAttribute(attribute: Attribute): boolean {
     if (attribute.isConst || attribute.isAddOnly || attribute.stereotypes.includes('begin')
-        || attribute.stereotypes.includes('end')) return true;
+        || attribute.stereotypes.includes('end') || refinedBy(attribute).some(isEffectivelyImmutableAttribute)) return true;
     return !attribute.isDerived && ownsOnlyImmutableAttributes(attribute.$container);
 }
 

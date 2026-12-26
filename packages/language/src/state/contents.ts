@@ -125,8 +125,8 @@ export class Contents {
 
     /** The datatypes whose values have attributes or no built-in datatype above them, each with its attributes. */
     structures(): Map<string, Slot[]> {
-        const { schema } = this, found = new Map<string, Slot[]>(), names = new Set([...schema.slots.flatMap(s => [s.owner, s.target])].flatMap(t => schema.isStructured(t) ? [t, ...schema.lineageOf(t), ...schema.datatypesBelow(t)] : []));
-        for (const name of names) if (schema.isStructured(name)) found.set(name, schema.slots.filter(s => !s.relation && schema.lineageOf(name).has(s.owner)));
+        const { schema } = this, found = new Map<string, Slot[]>(), names = new Set([...schema.slots, ...schema.refinements].flatMap(s => [s.owner, s.target]).flatMap(t => schema.isStructured(t) ? [t, ...schema.lineageOf(t), ...schema.datatypesBelow(t)] : []));
+        for (const name of names) if (schema.isStructured(name)) found.set(name, schema.attributesOf(schema.lineageOf(name)));
         return found;
     }
 
@@ -158,6 +158,7 @@ export function labelOf({ code, name }: Axiom, i: number): string {
         case 'membership-contradicts-definition': return `${word}_as_written`;
         case 'definition-exceeds-ground': return `${word}_grounded`;
         case 'redefinition-violated': return `${word}_redefined`;
+        case 'refined-type-violated': return `${word.replace(/:.*$/, '')}_type`;
         case 'expectation-failed': return `expected_${i + 1}`;
         case 'conjecture-refuted': return name.startsWith('Conjecture "') ? `conjecture_${i + 1}` : word;
         case 'independence': return name.startsWith('Independence "') ? `independence_${i + 1}` : word;

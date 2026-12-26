@@ -202,6 +202,40 @@ context Person { invariant: home.city != "Oslo" or home = capital }`,
     });
 });
 
+describe('an attribute that a more specific type declares again', () => {
+    const library = {
+        'library.tonto': `ontology library
+datatype Mark { text: const string [0..1] }
+datatype Shelfmark specializes Mark { text: const string }
+kind Book { mark: Mark [0..1] }
+subkind Atlas specializes Book { mark: Shelfmark }
+kind Shop { mark: Mark }`,
+        'a.axioms': `axioms a of library
+context Book { unique mark }
+invariant stored: all a: Atlas | a.mark.text != ""`,
+        'S.state': `state S of library {
+    individual world: Atlas { mark = Shelfmark { text = "A" } }
+}`
+    };
+
+    test('is one name in every document, and means the nearest declaration', async () => {
+        const { meaning, references } = await editor(library, { library: ['a.axioms'] });
+        expect(await meaning('a.axioms', 'a.§mark')).toEqual(['Atlas.mark: Shelfmark at library.tonto:5:34']);
+        expect(await meaning('a.axioms', 'unique §mark')).toEqual(['Book.mark: Mark at library.tonto:4:13']);
+        const all = ['S.state:2:31', 'a.axioms:2:23', 'a.axioms:3:36', 'library.tonto:4:13', 'library.tonto:5:34'];
+        for (const [name, fragment] of [['a.axioms', 'a.§mark'], ['a.axioms', 'unique §mark'], ['S.state', '{ §mark']]) expect(await references(name, fragment)).toEqual(all);
+        expect(await references('S.state', '{ §text')).toEqual(['S.state:2:50', 'a.axioms:3:41', 'library.tonto:2:17', 'library.tonto:3:39']);
+    });
+
+    test('is renamed wherever it is declared, and nothing else of that name is', async () => {
+        const { rename } = await editor(library, { library: ['a.axioms'] });
+        const expected = Object.fromEntries(Object.entries(library).map(([name, text]) => [name, text.replace(/\bmark\b(?!: Mark })/g, 'code')]));
+        for (const [name, fragment] of [['a.axioms', 'a.§mark'], ['S.state', '{ §mark'], ['library.tonto', 'Book { §mark'], ['library.tonto', 'Atlas specializes Book { §mark']]) {
+            expect(await rename(name, fragment, 'code')).toEqual(expected);
+        }
+    });
+});
+
 describe('renaming in axioms and states', () => {
     test('a declaration of the ontology, from either side', async () => {
         const { rename } = await editor(files, selected);

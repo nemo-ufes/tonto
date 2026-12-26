@@ -166,6 +166,16 @@ const regressions = [
             + '@instantiation relation Money [*] -- [1] MoneyKind\n@instantiation relation Color [*] -- [*] ColorKind\n'
     },
     {
+        // One property with what each class says of it (section 9.6): a
+        // narrower datatype, for good and while a role is held, and bounds.
+        name: 'refined-attributes',
+        model: 'datatype Code { text: const string }\ndatatype ShortCode specializes Code { text: const string }\n'
+            + 'kind Document {\n    code: Code [0..1]\n    issue: const Code [0..1]\n    keywords: string [*]\n    number: const string [0..1]\n}\n'
+            + 'subkind Letter specializes Document {\n    code: ShortCode\n    keywords: string [2..5]\n    number: const string\n}\n'
+            + 'phase Draft specializes Document {\n    code: ShortCode [0..1]\n    keywords: string [1..2]\n}\nphase Published specializes Document {\n    issue: const ShortCode\n}\n'
+            + 'disjoint complete genset status {\n    general Document\n    specifics Draft, Published\n}\n'
+    },
+    {
         // Natures with nothing in common, narrowed below a class of both.
         name: 'nature-disjointness',
         model: 'kind Person\ncategory Agent of functional-complexes\nkind Organization specializes Agent\n'
