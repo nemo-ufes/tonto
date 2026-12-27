@@ -326,3 +326,10 @@ export function parseDocLines(lines: readonly DocLine[]): Documentation {
     }
     return documentation;
 }
+
+/** What the `///` lines right above a line say, in a document that has no nodes to attach them to. Lines count from one. */
+export function documentationAbove(text: string, line: number): string | undefined {
+    const lines = text.split(/\r?\n/), found: DocLine[] = [];
+    for (let i = line - 2; lines[i]?.trim().startsWith('///'); i--) found.unshift({ text: lines[i].trim().slice(3).replace(/^ /, ''), line: i });
+    return found.length ? parseDocLines(found).text : undefined;
+}

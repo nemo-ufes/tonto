@@ -35,6 +35,7 @@ import { collectFiles, collectStandaloneFiles } from './utils/collect.js';
 import { canonicalPath, canonicalRealPath, pathOf } from './utils/paths.js';
 import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
 import { standaloneSymbols } from './lsp/standalone-completion.js';
+import { stateContents, type StateContents, type StateContentsRequest } from './state-contents.js';
 import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, unprovedIn, type StandaloneFinding, type StandaloneTranslation, type Unproved } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
 import { tokenize } from './state/parse.js';
@@ -871,6 +872,19 @@ export class TontoSession {
             const { findings, answers, expected, tested, imported } = await evaluateStandaloneState(this.services.shared, state,
                 axioms.map(source => ({ source, text: readSource(source) })), queries);
             return { ...state.isOneOfSeveral && { state: state.name }, diagnostics: sorted(findings.map(reported)), answers, expected: expected.map(reported), tested, axioms: [...axioms, ...imported].map(pathOf) };
+        });
+    }
+
+    /**
+     * What is in each state of a file, or in the one that `state` names, once it is evaluated. In place of the saved
+     * text, `text` is read, and `unsaved` holds documents of axioms by their URIs.
+     */
+    async stateContents({ file, text, ...request }: { file: string; text?: string } & StateContentsRequest): Promise<StateContents[]> {
+        return this.oneAtATime(async () => {
+            await this.open();
+            await this.syncWorkspace(new Set());
+            const source = URI.file(this.spelled(canonicalPath(file))).toString();
+            return stateContents(this.services.shared, { source, text: text ?? readSource(source) }, request);
         });
     }
 

@@ -182,6 +182,13 @@ export function whereTrue(expr: Expression, scope: Scope, present: Facts): strin
     return facts.length ? `, where ${enumerate(facts.length > few + 1 ? [...facts.slice(0, few), 'more'] : facts)}` : '';
 }
 
+/** What a formula is false for, if it is about all or none of some things: whatever its variables stand for then. */
+export function exceptionsTo(expr: Expression, scope: Scope, present: Facts): string[] {
+    const { op, name, domains } = expr;
+    if (op !== 'quantifier' || name !== 'all' && name !== 'no') return [];
+    return [...new Set(cases(expr, scope, present, name === 'no').flatMap(({ scope }) => domains!.flatMap(d => d.names.flatMap(n => [...scope.atom(n, n.text).items]))))];
+}
+
 /**
  * Why a formula is false, to follow what says that it is: `, where p = p1 and
  * p.total = 0.` For one about all of some things, the others that fail come

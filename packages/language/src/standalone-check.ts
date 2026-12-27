@@ -3,7 +3,7 @@ import { DocumentState, URI, type LangiumDocument } from 'langium';
 import { ontologyNamed, standaloneOntology, target, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
 import { UnsupportedProofScope } from './proof-scope.js';
 import { publicationWorkspace } from './publication/workspace.js';
-import { resolveAxioms, type AxiomDocument, type Further, type Independent, type Refuted, type StateResult } from './state/evaluate.js';
+import { resolveAxioms, type AxiomDocument, type Further, type Independent, type Refuted, type Settling, type StateResult } from './state/evaluate.js';
 import type { Unsaved } from './state/imports.js';
 import { linkedVocabulary } from './state/link.js';
 import { enumerate } from './state/notices.js';
@@ -146,10 +146,10 @@ export interface StandaloneAnswer {
 
 /** Evaluate one state with some axioms, and answer queries about it if nothing is wrong. */
 export async function evaluateStandaloneState(shared: LangiumSharedServices, given: AxiomDocument | StateDocument, axioms: AxiomDocument[],
-    queries: readonly string[], unsaved: Unsaved = new Map(), budget?: EvaluationBudget): Promise<StandaloneAnswer> {
+    queries: readonly string[], unsaved: Unsaved = new Map(), budget?: EvaluationBudget, settling?: Settling): Promise<StandaloneAnswer> {
     const state = 'problems' in given ? given : statesOf(given)[0], texts = new Map([{ ...state, text: placed(state) }, ...axioms].map(({ source, text }) => [source, text]));
     for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
-    return answer(shared, [{ document: state, axioms, evaluate: true, queries, unsaved: [...unsaved].map(([source, text]) => ({ source, text })) }], texts, budget);
+    return answer(shared, [{ document: state, axioms, evaluate: true, queries, unsaved: [...unsaved].map(([source, text]) => ({ source, text })) }], texts, budget, settling);
 }
 
 export interface StandaloneTranslation {
@@ -218,7 +218,7 @@ export async function admitsNothing(shared: LangiumSharedServices, root: Langium
 /** A conjecture with the states in which it is false. */
 interface Refutations { conjecture: Refuted; states: readonly { called: string; isExpected: boolean }[] }
 
-async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>, budget?: EvaluationBudget): Promise<StandaloneAnswer & { counterexamples: Map<string, Refutations> }> {
+async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>, budget?: EvaluationBudget, settling?: Settling): Promise<StandaloneAnswer & { counterexamples: Map<string, Refutations> }> {
     const workspace = publicationWorkspace(shared), needed = new Set<LangiumDocument>();
     for (const { document, ontology = document.ontology ?? standaloneOntology(document.text) } of requests) {
         const unit = ontology === undefined ? undefined : ontologyNamed(workspace, ontology, document.source).unit;
@@ -231,7 +231,7 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
     const brought = new Set<string>(), counterexamples = new Map<string, Refutations>();
     let holding = 0, isIncomplete = false;
     for (const request of requests) {
-        const { incomplete, diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0, independences: open = [], refuted: wrong = [], imported = [] } = await validateStandalone(workspace, request, budget);
+        const { incomplete, diagnostics, warnings = [], information = [], hints = [], answers, expected = [], tested = 0, independences: open = [], refuted: wrong = [], imported = [] } = await validateStandalone(workspace, request, budget, settling);
         isIncomplete ||= incomplete !== undefined;
         answered.push(...answers);
         independences.push(...open);
@@ -254,7 +254,7 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
     return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, independences, refuted, counterexamples, imported: [...brought], ...isIncomplete && { isIncomplete } };
 }
 
-function endOf({ line, column }: StateDiagnostic, text = ''): { endLine: number; endColumn: number } {
+export function endOf({ line, column }: StateDiagnostic, text = ''): { endLine: number; endColumn: number } {
     const token = tokenize('', text).find(t => t.line === line && t.column === column);
     return { endLine: line, endColumn: column + (token?.text.length || 1) };
 }

@@ -1,7 +1,7 @@
 import type { LangiumSharedServices } from 'langium/lsp';
 import type { Hover } from 'vscode-languageserver';
 import { AXIOM_CASES } from '../cli/axiom-rules.js';
-import { parseDocLines } from '../documentation/doc-comment.js';
+import { documentationAbove } from '../documentation/doc-comment.js';
 import { isAttribute, isEnumLiteral, isRelationEndMetaAttributes, type Cardinality } from '../generated/ast.js';
 import type { AxiomDocument } from '../state/evaluate.js';
 import type { Inferred, Insight } from '../state/insight.js';
@@ -27,13 +27,6 @@ function pointed(tokens: readonly Token[], { line, character }: { line: number; 
     const touches = ({ line: l, column, text }: Token, end: number) => !!text && l === line + 1 && column - 1 <= character && character < column - 1 + text.length + end;
     const within = tokens.findIndex(t => touches(t, 0));
     return within >= 0 ? within : tokens.findIndex(t => touches(t, 1));
-}
-
-/** The `///` lines right above a statement. */
-function documented({ text }: AxiomDocument, { line }: Token): string | undefined {
-    const lines = text.split(/\r?\n/), found: { text: string; line: number }[] = [];
-    for (let i = line - 2; lines[i]?.trim().startsWith('///'); i--) found.unshift({ text: lines[i].trim().slice(3).replace(/^ /, ''), line: i });
-    return found.length ? parseDocLines(found).text : undefined;
 }
 
 /** The token after the declaration of an individual that begins with a token. */
@@ -197,7 +190,7 @@ class Card {
         const keyword = declares(tokens, index);
         // One that is declared as a value is not the whole statement.
         if (keyword !== undefined && keyword !== from) return [code(written(document, tokens, keyword, declarationEnd(tokens, keyword)), languageOf(at.source))];
-        const isBlock = tokens[from].text === 'individual', documentation = documented(document, tokens[from]);
+        const isBlock = tokens[from].text === 'individual', documentation = documentationAbove(document.text, tokens[from].line);
         const place = at.source === this.request.uri ? [] : [`*in* ${linked(at)}`];
         return [code(written(document, tokens, from, isBlock ? end : to).replace(/\s*\{$/, ''), languageOf(at.source)), ...documentation ? [documentation] : [], ...place];
     }

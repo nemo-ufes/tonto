@@ -3,7 +3,7 @@ import { docLinesAbove, parseDocLines } from '../documentation/doc-comment.js';
 import { isAttribute, isClassDeclaration, isDatatype, isEnumeration, isEnumLiteral, isImport, isOntology, isPackage, isRelation,
     isRelationEndMetaAttributes, type ClassDeclaration, type Datatype } from '../generated/ast.js';
 import type { PublicationWorkspace } from '../publication/workspace.js';
-import { checkStandalone, type AxiomDocument, type StateResult } from '../state/evaluate.js';
+import { checkStandalone, type AxiomDocument, type Settling, type StateResult } from '../state/evaluate.js';
 import type { Unsaved } from '../state/imports.js';
 import type { EvaluationBudget } from '../state/work.js';
 import { linkedVocabulary, type Vocabulary } from '../state/link.js';
@@ -110,7 +110,7 @@ export function standaloneOntology(text: string): string | undefined {
 
 /** The caller holds the read lock. Never add a standalone buffer to the
  * structural index, where a local declaration would affect other states. */
-export async function validateStandalone(workspace: PublicationWorkspace, given: StandaloneRequest, budget?: EvaluationBudget): Promise<StateResult> {
+export async function validateStandalone(workspace: PublicationWorkspace, given: StandaloneRequest, budget?: EvaluationBudget, settling?: Settling): Promise<StateResult> {
     const state = given.document.source.endsWith('.state'), request = state && !given.document.problems ? { ...given, document: statesOf(given.document)[0] } : given;
     const { document, evaluate, queries } = request, { problems = [], bases } = document;
     if (problems.length && !bases) return { diagnostics: [...problems], answers: [] };
@@ -119,9 +119,13 @@ export async function validateStandalone(workspace: PublicationWorkspace, given:
         const model = linkedVocabulary(workspace, root);
         const axioms = (request.axioms ?? []).filter(a => a.source !== document.source);
         if (!state) axioms.unshift(document);
-        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries, bases, unsaved: unsavedOf(request), budget });
+        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries, bases, unsaved: unsavedOf(request), budget, settling });
         const located = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? document.source
             : /^(\w+:\/\/|query \d+$)/.test(source) ? source : URI.file(source).toString();
+        if (settling?.settled) {
+            const { settled, settled: { nameOf } } = settling;
+            settled.nameOf = source => located(nameOf(source));
+        }
         for (const one of [...result.independences ?? [], ...result.refuted ?? []]) one.source = located(one.source);
         for (const d of [...result.diagnostics, ...result.warnings ?? [], ...result.information ?? [], ...result.hints ?? [], ...result.expected ?? []]) {
             d.source = located(d.source);

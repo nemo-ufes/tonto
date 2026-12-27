@@ -40,10 +40,13 @@ export interface StateDiagnostic {
     remedy?: Remedy;
     /** What has the multiplicity that is violated. The place is that of an entity, which has others too. */
     slot?: Slot;
+    /** The individuals and types that are involved in a violation, as the evaluator knows them. */
+    about?: readonly string[];
 }
 
 interface Failure {
     slot?: Slot;
+    about?: readonly string[];
     /** Another place of the same problem. */
     previous?: Location;
     consequent?: boolean;
@@ -57,9 +60,9 @@ export class StateError extends Error {
     constructor(readonly diagnostic: StateDiagnostic, readonly related: StateDiagnostic[] = []) { super(diagnostic.message); }
 }
 
-export function fail(at: Location, code: string, message: string, { previous, consequent = false, remedy, slot }: Failure = {}): never {
+export function fail(at: Location, code: string, message: string, { previous, consequent = false, remedy, slot, about }: Failure = {}): never {
     const diagnostic = ({ source, line, column }: Location): StateDiagnostic => ({ source, line, column, code, message });
-    const error = new StateError({ ...diagnostic(at), ...remedy ? { remedy } : {}, ...slot ? { slot } : {} }, previous ? [diagnostic(previous)] : []);
+    const error = new StateError({ ...diagnostic(at), ...remedy ? { remedy } : {}, ...slot ? { slot } : {}, ...about ? { about } : {} }, previous ? [diagnostic(previous)] : []);
     error.consequent = consequent;
     throw error;
 }

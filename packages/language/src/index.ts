@@ -8,6 +8,10 @@ export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/st
 export type { SpareInvariantsRequest } from './lsp/spare-invariants.js';
 export type { ProofWaits, StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
 export { axiomsIn, claimsIn, type Stated, type StatedClaim } from './standalone-check.js';
+export { stateContents } from './state-contents.js';
+export type { StateContents, StateContentsRequest, StateFinding, StateIndividual, StateLink, StatePlace, StateStatus, StateType, StateTypeReference, StateValue } from './state-contents.js';
+export type { Refuted } from './state/evaluate.js';
+export type { EvaluationBudget } from './state/work.js';
 export { renderExamples, viewOf, type ExampleView } from './example-report.js';
 export { contradictory, explainedConflict, explainedInvariant, had, impossibleIn, mistakeIn, renderProofs, savedIn, sidesOf, someOf, tally, verdictOf } from './proof-report.js';
 export type { AxiomConflict, AxiomExamples, ShownExample, Declared, ImpossibleOne, NeededInvariant, OpenClaim, Place, ProofReport, ProofStep, ProvedClaim, ProvedOntology, RedundantInvariant } from './proofs.js';

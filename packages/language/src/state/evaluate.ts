@@ -27,7 +27,7 @@ import { Individual } from './individual.js';
 import { Redundancy } from './redundancy.js';
 import { Names, type NamedPlace } from './names.js';
 import { enumerate, Notices, type Notify } from './notices.js';
-import { because, whereTrue } from './reasons.js';
+import { because, exceptionsTo, whereTrue } from './reasons.js';
 import { selected } from './states.js';
 import { Partitions } from './partitions.js';
 import { meaningOf } from './idioms.js';
@@ -91,7 +91,7 @@ export interface StateResult {
 export interface Independent { source: string; line: number; column: number; holds: boolean }
 
 /** A conjecture by its place, and what to call it. The state can say that it is meant as a counterexample. */
-export interface Refuted { source: string; line: number; column: number; name: string; isExpected?: true }
+export interface Refuted { source: string; line: number; column: number; name: string; isExpected?: true; about?: readonly string[] }
 
 /** Asking whether there is a value is a question and not a test. A conjecture should be true, so one that always is needs no other wording. */
 const asking = (notify: Notify): Notify => (severity, at, code, message) => {
@@ -125,6 +125,9 @@ interface Context {
     sites?: ReadonlyMap<string, Location>;
     helpers?: Helpers;
 }
+
+/** What is wrong, as the end of a message, and with which individuals. */
+interface Failing { found: string; about?: string[] }
 
 type Inspect = (at: Location, context: Omit<Context, 'bindings'>, subject?: Values) => void;
 
@@ -214,6 +217,8 @@ class Evaluator implements Evaluated {
     private readonly unknown = new Set<StateDiagnostic>();
     /** The names in what the state expects that nothing has, as a static check finds them. */
     readonly undeclared: StateDiagnostic[] = [];
+    /** Whether every type, relation and attribute has been computed, so that only checks are left. */
+    isConcluded = false;
 
     constructor(private readonly schema: Schema, private readonly population: Population,
         private readonly plans: Map<Definition, EndpointPlan>, private readonly refused: Map<Definition, StateError>,
@@ -943,22 +948,23 @@ class Evaluator implements Evaluated {
         // Nothing else explains why these have no plan.
         for (const [def, error] of this.refused) if (!this.failed.has(def)) attempt(this.observer, () => { throw error; });
         for (const slot of this.schema.slots) if (slot.equation) this.compute(slot.equation, slot.owner, slot);
+        this.isConcluded = !this.staticOnly;
         const issues: StateDiagnostic[] = [];
         if (!this.staticOnly) {
             issues.push(...this.population.check());
-            for (const [{ source, line, column }, message] of this.excesses()) {
-                issues.push({ source, line, column, code: 'definition-exceeds-ground', message });
+            for (const [{ source, line, column }, message, about] of this.excesses()) {
+                issues.push({ source, line, column, code: 'definition-exceeds-ground', message, about });
             }
-            for (const [entity, code, message] of this.breaches()) {
-                const { source, line, column } = this.schema.placeOf(entity);
-                issues.push({ source, line, column, code, message });
+            for (const [code, message, about] of this.breaches()) {
+                const { source, line, column } = this.schema.placeOf(about[0]);
+                issues.push({ source, line, column, code, message, about });
             }
         }
         for (const slot of this.schema.relations) {
             const compared = !this.staticOnly && slot.relation!.stereotype === 'comparative' && !slot.defined;
-            const message = compared ? this.discrepancy(slot) : undefined;
+            const found = compared ? this.discrepancy(slot) : undefined;
             const { source, line, column } = this.schema.vocabulary.location(slot.relation!);
-            if (message) issues.push({ source, line, column, code: 'comparative-not-supervenient', message });
+            if (found) issues.push({ source, line, column, code: 'comparative-not-supervenient', ...found });
         }
         for (const [type] of this.schema.definitions) for (const entity of this.instances(type)) {
             const claim = this.population.claimed(entity, type);
@@ -968,8 +974,8 @@ class Evaluator implements Evaluated {
         if (this.staticOnly) this.undeclared.push(...this.test(() => {}).filter(d => this.unknown.has(d)));
         for (const def of this.schema.invariants) attempt(this.observer, () => {
             const { at: { source, line, column }, name } = def;
-            for (const { entity, found } of this.exceptions(def)) {
-                issues.push({ source, line, column, code: 'invariant-violated', message: `${name} fails${entity ? ' for ' + entity : ''}${found}` });
+            for (const { entity, found, about } of this.exceptions(def)) {
+                issues.push({ source, line, column, code: 'invariant-violated', message: `${name} fails${entity ? ' for ' + entity : ''}${found}`, about });
             }
         });
         for (const def of this.schema.conjectures) attempt(this.observer, () => {
@@ -977,7 +983,7 @@ class Evaluator implements Evaluated {
             if (!first) return;
             // One counterexample refutes it as much as many do.
             const entities = exceptions.flatMap(({ entity }) => entity ?? []), shown = entities.length > 4 ? [...entities.slice(0, 3), `${entities.length - 3} more`] : entities;
-            this.refuted.push({ source, line, column, code: 'conjecture-refuted', message: `${name} is false${shown.length ? ' for ' + enumerate(shown) : ''}${exceptions.length > 1 ? '.' : first.found}` +
+            this.refuted.push({ source, line, column, code: 'conjecture-refuted', about: exceptions.flatMap(({ about }) => about ?? []), message: `${name} is false${shown.length ? ' for ' + enumerate(shown) : ''}${exceptions.length > 1 ? '.' : first.found}` +
                 ' This state satisfies the axioms, so the conjecture does not follow from them.', remedy: this.expecting(def) });
         });
         for (const def of this.schema.independences) attempt(this.observer, () => {
@@ -987,8 +993,8 @@ class Evaluator implements Evaluated {
         if (this.staticOnly) return issues;
         for (const slot of this.schema.uniques) {
             const { source, line, column } = this.schema.vocabulary.location(slot.declarations[0]);
-            for (const failure of this.repeated(this.instances(slot.owner), [slot])) issues.push({ source, line, column, code: 'unique-violated',
-                message: `${slot.owner}.${slot.name} is unique. ${failure}` });
+            for (const { found, about } of this.repeated(this.instances(slot.owner), [slot])) issues.push({ source, line, column, code: 'unique-violated',
+                message: `${slot.owner}.${slot.name} is unique. ${found}`, about });
         }
         return issues;
     }
@@ -1006,18 +1012,19 @@ class Evaluator implements Evaluated {
     }
 
     /** The instances for which a proposition is false, or one exception without an instance if it is about none. */
-    private *exceptions(def: Definition, report = this.axiom): Generator<{ entity?: string; found: string }> {
+    private *exceptions(def: Definition, report = this.axiom): Generator<{ entity?: string } & Failing> {
         const { owner, body, helpers } = def, slots = this.schema.properties.get(def);
         // What the instances have together is wrong with none of them alone.
         if (slots) {
             const instances = this.staticOnly ? [] : this.instances(owner!);
-            for (const failure of body.op === 'unique' ? this.repeated(instances, slots) : this.cycles(instances, slots[0])) yield { found: `. ${failure}` };
+            for (const { found, about } of body.op === 'unique' ? this.repeated(instances, slots) : this.cycles(instances, slots[0])) yield { found: `. ${found}`, about };
             return;
         }
         const domain = owner ? this.instances(owner) : [];
         for (const entity of domain.length ? domain : [undefined]) {
             const context = { self: owner ? this.self(owner, entity) : undefined, helpers }, holds = this.holds(body, context, report);
-            if (!this.staticOnly && !holds && (!owner || entity)) yield { entity, found: this.because(body, context) };
+            if (!this.staticOnly && !holds && (!owner || entity)) yield { entity, found: this.because(body, context),
+                about: entity ? [entity] : exceptionsTo(body, this.scope(context), this.present(context)) };
         }
     }
 
@@ -1064,12 +1071,12 @@ class Evaluator implements Evaluated {
 
     // An explicit definition replaces what its ground would supply, but the
     // ground still states a necessary condition (§2.7).
-    private *excesses(): Generator<[Location, string]> {
+    private *excesses(): Generator<[Location, string, string[]]> {
         for (const [def, grounds] of this.schema.founded) {
             this.readGrounds(grounds);
             const events = [...new Set(grounds.map(g => g.event))].join(' or ');
             for (const x of this.instances(def.name)) {
-                if (!this.isFounded(x, grounds)) yield [def.at, `${def.name}(${x}) has no founding ${events}.`];
+                if (!this.isFounded(x, grounds)) yield [def.at, `${def.name}(${x}) has no founding ${events}.`, [x]];
             }
         }
         for (const { predicate, relation, witnesses, data } of this.schema.relations) {
@@ -1078,7 +1085,7 @@ class Evaluator implements Evaluated {
                 const witnessed = witnesses!.some(({ ground, left, right }) =>
                     this.instances(ground).some(w => left.read(w).has(a) && right.read(w).has(b)));
                 if (!witnessed) yield [predicate?.at ?? this.schema.vocabulary.location(relation!),
-                    `${relation!.name ?? predicate?.name ?? relation!.targetMeta?.name ?? 'The relation'}(${a}, ${b}) has no ${witnesses![0].ground} that relates the two.`];
+                    `${relation!.name ?? predicate?.name ?? relation!.targetMeta?.name ?? 'The relation'}(${a}, ${b}) has no ${witnesses![0].ground} that relates the two.`, [a, b]];
             }
         }
     }
@@ -1086,7 +1093,7 @@ class Evaluator implements Evaluated {
     // Pairs whose aspects have the same values have to compare alike (§2.7.4).
     // Which attributes count for an aspect, and what an absent or repeated
     // one says, is still open, so only complete and unique values are compared.
-    private discrepancy(slot: Slot): string | undefined {
+    private discrepancy(slot: Slot): { message: string; about: string[] } | undefined {
         const aspects = slot.relation!.derivedFrom.map(g => this.schema.vocabulary.key(g.ref!));
         const read = (domain: string) => new Map(this.instances(domain).flatMap(x => {
             const profile = this.profile(x, aspects);
@@ -1099,8 +1106,8 @@ class Evaluator implements Evaluated {
             if (!other) seen.set(p + q, { a, b, holds });
             else if (other.holds !== holds) {
                 const [yes, no] = holds ? [{ a, b }, other] : [other, { a, b }], name = slot.relation!.name ?? 'The comparison';
-                return `${name}(${yes.a}, ${yes.b}) holds and ${name}(${no.a}, ${no.b}) does not, though each ${aspects.join(' and ')} has the same values. ` +
-                    `The relation is derived from ${aspects.join(' and ')}, so both have to hold or neither.`;
+                return { about: [yes.a, yes.b, no.a, no.b], message: `${name}(${yes.a}, ${yes.b}) holds and ${name}(${no.a}, ${no.b}) does not, though each ${aspects.join(' and ')} has the same values. ` +
+                    `The relation is derived from ${aspects.join(' and ')}, so both have to hold or neither.` };
             }
         }
         return undefined;
@@ -1120,7 +1127,7 @@ class Evaluator implements Evaluated {
     // The instances that share a value of each member are one failure. An
     // instance without a value for some member has no combination to share.
     // Two that share several values are reported once, with all of them.
-    private *repeated(instances: string[], slots: Slot[]): Generator<string> {
+    private *repeated(instances: string[], slots: Slot[]): Generator<Failing> {
         const groups = new Map<string, string[]>();
         for (const x of instances) {
             const combinations = slots.reduce<string[][]>((found, slot) => found.flatMap(c => [...slot.read(x)].map(v => [...c, v])), [[]]);
@@ -1131,16 +1138,16 @@ class Evaluator implements Evaluated {
             if (shared.some(other => other.length > group.length && group.every(x => other.includes(x)))) continue;
             const isSame = slots.every(slot => slot.bounds.upper === 1);
             const values = slots.map(slot => `${slot.name} ${enumerate([...slot.read(group[0])].filter(v => group.every(x => slot.read(x).has(v))))}`);
-            yield `${enumerate(group)} ${isSame ? 'have the same' : 'share'} ${enumerate(values)}.`;
+            yield { found: `${enumerate(group)} ${isSame ? 'have the same' : 'share'} ${enumerate(values)}.`, about: group };
         }
     }
 
-    private *cycles(instances: string[], slot: Slot): Generator<string> {
-        for (const cycle of cyclesThrough(instances, x => slot.read(x))) yield `${cycle.join(' → ')} is a cycle.`;
+    private *cycles(instances: string[], slot: Slot): Generator<Failing> {
+        for (const cycle of cyclesThrough(instances, x => slot.read(x))) yield { found: `${cycle.join(' → ')} is a cycle.`, about: cycle };
     }
 
-    /** What contradicts UFO whatever the ontology is about, at the individual concerned. */
-    private *breaches(): Generator<[string, string, string]> {
+    /** What contradicts UFO whatever the ontology is about, with those involved. It is reported at the first of them. */
+    private *breaches(): Generator<[string, string, string[]]> {
         const { bindings, dependences, orders } = Commitments.of(this.schema);
         const cyclic: Record<Hierarchy['code'], [string, string]> = {
             'parthood-cycle': ['parts', 'Nothing is a part of itself'],
@@ -1149,25 +1156,25 @@ class Evaluator implements Evaluated {
             'historical-dependence-cycle': ['historical dependences', 'What something depends on historically does not depend on it in turn']
         };
         for (const { code, startOf } of HIERARCHIES) for (const cycle of this.cyclesOf(startOf)) {
-            yield [cycle[0], code, `The ${cyclic[code][0]} form a cycle, ${cycle.join(' → ')}. ${cyclic[code][1]}, so one of these links is wrong.`];
+            yield [code, `The ${cyclic[code][0]} form a cycle, ${cycle.join(' → ')}. ${cyclic[code][1]}, so one of these links is wrong.`, cycle];
         }
         for (const { type, slots } of bindings) for (const x of this.instances(type)) {
             const bound = new Set(slots.flatMap(s => [...s.read(x)]));
             // A value that a multiplicity asks for as well is reported there.
             if (bound.size > 1 || slots.some(s => this.population.has(x, s.owner) && s.read(x).size < s.bounds.lower)) continue;
-            yield [x, 'relator-binds-one', `${x} binds ${bound.size ? `only ${[...bound][0]}` : 'nothing'}. A relator binds at least two individuals, so ${bound.size && slots.length > 1 ? 'one of its ends has to name another' : 'name the others'}.`];
+            yield ['relator-binds-one', `${x} binds ${bound.size ? `only ${[...bound][0]}` : 'nothing'}. A relator binds at least two individuals, so ${bound.size && slots.length > 1 ? 'one of its ends has to name another' : 'name the others'}.`, [x, ...bound]];
         }
         for (const { slot, bearers } of dependences) for (const [x, ys] of slot.data) for (const y of ys) {
-            if (bearers.some(b => b.read(x).has(y))) yield [x, 'depends-on-bearer', `${x} inheres in ${y} and depends on it externally. An extrinsic mode depends on something other than its bearer, so one of these links is wrong.`];
+            if (bearers.some(b => b.read(x).has(y))) yield ['depends-on-bearer', `${x} inheres in ${y} and depends on it externally. An extrinsic mode depends on something other than its bearer, so one of these links is wrong.`, [x, y]];
         }
         for (const { code, link, earlier, later } of orders) for (const x of this.instances(link?.owner ?? earlier.slot.owner)) for (const y of link ? link.read(x) : [x]) {
             const [first, last] = [earlier, later].map(({ slot, isLinked }) => [isLinked ? y : x, slot] as const);
             for (const a of first[1].read(first[0])) for (const b of last[1].read(last[0])) {
                 if (incomparable(a, b) || compareTemporal(a, b) <= 0) continue;
                 const found = `${first[0]}.${first[1].name} = ${a} comes after ${last[0]}.${last[1].name} = ${b}`;
-                yield [x, code, code === 'end-before-beginning' ? `${found}. Nothing ends before it begins, so one of the two is wrong.`
+                yield [code, code === 'end-before-beginning' ? `${found}. Nothing ends before it begins, so one of the two is wrong.`
                     : code === 'part-outside-event' ? `${found}, and ${y} is a part of ${x}. A part of an event lies within its time, so a value or the link is wrong.`
-                    : `${found}, and ${x} participates in ${y}. A participant exists at some time during the event, so a value or the link is wrong.`];
+                    : `${found}, and ${x} participates in ${y}. A participant exists at some time during the event, so a value or the link is wrong.`, [x, y]];
             }
         }
     }
@@ -1260,10 +1267,10 @@ export async function resolveAxioms(request: TranslationRequest, linked?: Vocabu
 
 /** Reuse the server's linked structural documents under its workspace lock. */
 export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string,
-    { evaluate = false, queries, bases, names, insight, unsaved, budget }: { evaluate?: boolean; queries?: readonly string[]; bases?: readonly string[]; unsaved?: Unsaved } & Findings = {}): Promise<StateResult> {
+    { evaluate = false, queries, bases, names, insight, unsaved, budget, settling }: { evaluate?: boolean; queries?: readonly string[]; bases?: readonly string[]; unsaved?: Unsaved } & Findings = {}): Promise<StateResult> {
     const file = model.root.root!;
     return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms, unsaved,
-        ...state === undefined ? {} : { state, bases, queries } }, !evaluate || state === undefined, model, { names, insight, budget });
+        ...state === undefined ? {} : { state, bases, queries } }, !evaluate || state === undefined, model, { names, insight, budget, settling });
 }
 
 /** The same for a history, whose types are not linked again as those of a state are. */
@@ -1272,27 +1279,43 @@ export function checkHistory(model: Vocabulary, request: Omit<HistoryRequest, 'o
 }
 
 /** What an editor asks a check to fill in beside its diagnostics. */
-interface Findings { names?: NamedPlace[]; insight?: Insight; budget?: EvaluationBudget }
+interface Findings { names?: NamedPlace[]; insight?: Insight; budget?: EvaluationBudget; settling?: Settling }
+
+/**
+ * What a state describes. An evaluation that ended early may not have computed all of it. Then the facts are read
+ * again without one, and as far as they can be read, they are all that is known.
+ */
+export interface Settled {
+    schema: Schema;
+    population: Population;
+    isConcluded(): boolean;
+    /** The document of a place, which the evaluator knows by a label. */
+    nameOf(source: string): string;
+}
+
+/** Filled in by an evaluation. Its findings then say which individuals each of them is about. */
+export interface Settling { settled?: Settled }
 
 /** An evaluation ends at its first error, so a static check then looks for all of them. */
 async function evaluateInput(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly = false, linked?: Vocabulary, findings: Findings = {},
     imports: Imports = {}): Promise<StateResult> {
+    const { settling } = findings;
     try {
         return await evaluateControlled(request, staticOnly, linked, findings, imports);
     } catch (error) {
         if (!(error instanceof EvaluationInterrupted)) throw error;
         // Whatever can be found without evaluating anything is as true as before.
-        const { found, undeclared } = findings.budget?.canceled?.() ? { found: { diagnostics: [], answers: [] } } : await evaluateOnce(request, true, imports, linked);
+        const { found, undeclared } = findings.budget?.canceled?.() ? { found: { diagnostics: [], answers: [] } } : await evaluateOnce(request, true, imports, linked, { settling });
         return { ...naming(found, undeclared), answers: [], incomplete: error.message };
     }
 }
 
 async function evaluateControlled(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, linked: Vocabulary | undefined,
-    { names, insight, budget }: Findings, imports: Imports): Promise<StateResult> {
-    const result = await evaluateOnce(request, staticOnly, imports, linked, { names, insight, budget });
+    { names, insight, budget, settling }: Findings, imports: Imports): Promise<StateResult> {
+    const result = await evaluateOnce(request, staticOnly, imports, linked, { names, insight, budget, settling });
     // A check evaluates every state. One that is meant to violate something can say so, and whatever else is violated is a mistake.
     if (staticOnly && !result.found.diagnostics.length && 'state' in request) {
-        const evaluated: Findings = { names: names && [], insight: insight && new Insight(), budget };
+        const evaluated: Findings = { names: names && [], insight: insight && new Insight(), budget, settling };
         let found: StateResult;
         try {
             ({ found } = await evaluateOnce(request, false, imports, result.model, evaluated));
@@ -1310,7 +1333,7 @@ async function evaluateControlled(request: AxiomRequest | StateRequest | History
     }
     const isUntested = result.isTest && result.found.diagnostics.length > 0;
     if (staticOnly || !(result.stopped || isUntested) || 'history' in request) return result.found;
-    const { found, undeclared } = await evaluateOnce(request, true, imports, result.model);
+    const { found, undeclared } = await evaluateOnce(request, true, imports, result.model, { settling });
     return result.stopped && found.diagnostics.length ? found : naming(result.found, undeclared);
 }
 
@@ -1438,16 +1461,16 @@ const headerOf = (at: Location, name: string) => onPage(at, page => {
     return [repair(`Change to "${name}"`, [page.edit(offset, offset + text.length, name)])];
 });
 
-async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, { names, insight, budget }: Findings = {}): Promise<Evaluation> {
+async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, { names, insight, budget, settling }: Findings = {}): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
     // The axioms of an imported ontology are checked for errors alone.
     const isImported = !!imports.checked;
     let instant: number | undefined;
     const files = new Map<string, string>(), brought = new Set<string>();
     const pages = new Map<string, Page>(), nameOf = (source: string) => files.get(source) ?? source;
-    const report = ({ remedy, slot: _, ...d }: StateDiagnostic): StateDiagnostic => {
+    const report = ({ remedy, slot: _, about, ...d }: StateDiagnostic): StateDiagnostic => {
         const repairs = remedy?.(pages).map(r => ({ ...r, edits: r.edits.map(e => ({ ...e, source: nameOf(e.source) })) }));
-        return { ...d, source: nameOf(d.source), message: instant === undefined ? sentence(d.message) : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {} };
+        return { ...d, source: nameOf(d.source), message: instant === undefined ? sentence(d.message) : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {}, ...settling && about?.length ? { about } : {} };
     };
     let violations: ExpectedViolations | undefined, variant: Variant | undefined;
     const bases = 'state' in request ? request.bases ?? [] : [], isInherited: IsInherited = bases.length && 'state' in request ? outside(request.state) : () => false;
@@ -1605,6 +1628,8 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
             work?.check();
             if (history) instant = i;
             population = new Population(schema, history?.begin(i, facts) ?? facts, history);
+            // Assigned below, unless something ends the evaluation before that.
+            if (settling && !settling.settled?.isConcluded()) settling.settled = { schema, population, nameOf, isConcluded: () => !!(evaluator as Evaluator | undefined)?.isConcluded };
             const remaining = variant?.remaining(schema, population) ?? [];
             if (remaining.length && !staticOnly) return { found: finish(remaining), model, stopped: true, ...about };
             errors.push(...remaining);
@@ -1671,7 +1696,7 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
         const found = finish([...violated, ...failed], answers, () => false);
         if (refuted.length) found.refuted = refuted.map(d => {
             const { source, line, column } = d, { name } = schema.conjectures.find(({ at }) => at.source === source && at.line === line && at.column === column)!;
-            return { source: nameOf(source), line, column, name, ...violations!.covers(d) && { isExpected: true as const } };
+            return { source: nameOf(source), line, column, name, ...violations!.covers(d) && { isExpected: true as const }, ...settling && d.about?.length ? { about: d.about } : {} };
         });
         if (evaluator.independences.length) found.independences = evaluator.independences.map(one => ({ ...one, source: nameOf(one.source) }));
         const count = formulas.length + violations!.refuted(refuted);

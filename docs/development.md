@@ -293,6 +293,17 @@ repair should not be offered if applying it leaves an error. The rule
 examples and pattern catalog are executable documentation: patterns must
 validate without errors, warnings, or hints.
 
+`stateContents` in `packages/language/src/state-contents.ts`, also a method
+of `TontoSession`, evaluates the states of a file and returns what is in
+each: its individuals, types, values and links, whether each of them is
+stated or computed, and whether the state satisfies its axioms. A tool that
+draws or lists states takes this from there, so that it needs no semantics
+of its own. Diagnostics alone do not tell whether a state passes, since a
+state can violate an axiom on purpose; its `status` does. The function works
+in the workspace of the services that it is given and leaves their lock to
+the caller, who holds it for reading. With documents that nobody has saved,
+their texts go in as `unsaved`, by their URIs.
+
 The CLI, extension, and MCP server share one language implementation.
 `packages/language/src/tools.ts` owns each agent tool's name, parameters,
 description, and result shape. When changing a tool, run

@@ -41,7 +41,7 @@ export function checkOrders(schema: Schema, memberships: Map<string, Set<string>
             if (anchored && ((first.has(current) && order !== 1) ||
                 order < (schema.acceptsLevel(current, false) ? 1 : 2))) {
                 fail(schema.locations.get(current)!, 'order-conflict',
-                    `${current} cannot have order ${order}. Check its classifications and specializations.`);
+                    `${current} cannot have order ${order}. Check its classifications and specializations.`, { about: [current] });
             }
             for (const [other, step] of links.get(current)!) {
                 const expected = order + step;
@@ -50,7 +50,7 @@ export function checkOrders(schema: Schema, memberships: Map<string, Set<string>
                     pending.push(other);
                 } else if (orders.get(other) !== expected) {
                     fail(schema.locations.get(current)!, 'order-conflict',
-                        `The classifications and specializations of ${current} and ${other} imply incompatible orders.`);
+                        `The classifications and specializations of ${current} and ${other} imply incompatible orders.`, { about: [current, other] });
                 }
             }
         }
@@ -184,17 +184,17 @@ export class Identity {
         const exempt = classifier && at.source !== 'state' && known.every(t => this.automatic.get(entity)!.has(t));
         if (!exempt && roots.length !== 1) {
             fail(at, 'invalid-ultimate-sortal', `${entity} requires one ${classifier ? 'higher-order ' : ''}ultimate sortal. Found {${roots.join(', ')}}.`,
-                { remedy: roots.length ? declassified(at, roots, this.schema.types) : classified(at, () => this.kinds(entity, known), this.schema.types) });
+                { about: [entity], remedy: roots.length ? declassified(at, roots, this.schema.types) : classified(at, () => this.kinds(entity, known), this.schema.types) });
         }
         for (const [i, a] of known.entries()) {
             for (const b of known.slice(i + 1)) {
                 if (this.excluded(a, b)) fail(at, 'incompatible-classifications', `${entity} cannot instantiate both ${a} and ${b}.`,
-                    { remedy: declassified(at, [a, b], this.schema.types) });
+                    { about: [entity], remedy: declassified(at, [a, b], this.schema.types) });
             }
         }
         for (const [a, b] of this.unresolved(known)) {
             fail(at, 'missing-common-subtype', `${entity} must instantiate a common subtype of ${a} and ${b}.`,
-                { remedy: classified(at, () => this.common(a, b).filter(t => this.possible(entity, t, known) && !this.schema.definitions.has(t)), this.schema.types) });
+                { about: [entity], remedy: classified(at, () => this.common(a, b).filter(t => this.possible(entity, t, known) && !this.schema.definitions.has(t)), this.schema.types) });
         }
     }
 }

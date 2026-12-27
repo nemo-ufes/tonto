@@ -104,7 +104,7 @@ const membersOf = (schema: Schema, population: Population, entity: string) => sc
 });
 
 /** The types that no other one of them specializes. */
-const mostSpecific = (schema: Schema, types: ReadonlySet<string>) =>
+export const mostSpecific = (schema: Schema, types: ReadonlySet<string>): string[] =>
     [...types].filter(t => ![...types].some(other => other !== t && schema.lineageOf(other)?.has(t)));
 
 function describe(schema: Schema, value: Values): Omit<Inferred, keyof Place> {
