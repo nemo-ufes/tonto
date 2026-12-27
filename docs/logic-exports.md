@@ -887,6 +887,19 @@ it is two things with different numbers. If there is no such state, a simpler on
 condition of the invariant. If nothing can meet that, the invariant says nothing, and the
 answer says so, with the axioms and declarations that prevent it.
 
+**If an association that the ontology requires has no name**, and neither end has one, no fact can state a link of it,
+and a check reports the state as `association-without-name`. An example is shown all the same. Above it is a comment
+with what it lacks and the end to name:
+
+```text
+// The ontology requires these links too, and no fact can state them until it names an end of each:
+//     semiFinal1 requires [1] Tournament. Name the end at Tournament, as in "(const tournament)
+//         Tournament".
+```
+
+Such a state is no test, so `--write` and **Save as Tests** leave it out. With the ends named, the example is complete.
+The same comment is above a counterexample to a conjecture.
+
 **If a type that an axiom is about can have no instance**, or a relation or an attribute no value, there is nothing to show. The answer is then
 which axioms exclude it together, once for all the axioms that this concerns.
 

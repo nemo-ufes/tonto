@@ -1267,10 +1267,10 @@ export async function resolveAxioms(request: TranslationRequest, linked?: Vocabu
 
 /** Reuse the server's linked structural documents under its workspace lock. */
 export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string,
-    { evaluate = false, queries, bases, names, insight, unsaved, budget, settling }: { evaluate?: boolean; queries?: readonly string[]; bases?: readonly string[]; unsaved?: Unsaved } & Findings = {}): Promise<StateResult> {
+    { evaluate = false, queries, bases, names, insight, unsaved, budget, settling, unsaid }: { evaluate?: boolean; queries?: readonly string[]; bases?: readonly string[]; unsaved?: Unsaved } & Findings = {}): Promise<StateResult> {
     const file = model.root.root!;
     return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms, unsaved,
-        ...state === undefined ? {} : { state, bases, queries } }, !evaluate || state === undefined, model, { names, insight, budget, settling });
+        ...state === undefined ? {} : { state, bases, queries } }, !evaluate || state === undefined, model, { names, insight, budget, settling, unsaid });
 }
 
 /** The same for a history, whose types are not linked again as those of a state are. */
@@ -1279,7 +1279,14 @@ export function checkHistory(model: Vocabulary, request: Omit<HistoryRequest, 'o
 }
 
 /** What an editor asks a check to fill in beside its diagnostics. */
-interface Findings { names?: NamedPlace[]; insight?: Insight; budget?: EvaluationBudget; settling?: Settling }
+interface Findings {
+    names?: NamedPlace[];
+    insight?: Insight;
+    budget?: EvaluationBudget;
+    settling?: Settling;
+    /** For whoever has a use for a state that lacks only what no fact can say. That is then listed here, and is no error. */
+    unsaid?: string[];
+}
 
 /**
  * What a state describes. An evaluation that ended early may not have computed all of it. Then the facts are read
@@ -1311,8 +1318,8 @@ async function evaluateInput(request: AxiomRequest | StateRequest | HistoryReque
 }
 
 async function evaluateControlled(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, linked: Vocabulary | undefined,
-    { names, insight, budget, settling }: Findings, imports: Imports): Promise<StateResult> {
-    const result = await evaluateOnce(request, staticOnly, imports, linked, { names, insight, budget, settling });
+    { names, insight, budget, settling, unsaid }: Findings, imports: Imports): Promise<StateResult> {
+    const result = await evaluateOnce(request, staticOnly, imports, linked, { names, insight, budget, settling, unsaid });
     // A check evaluates every state. One that is meant to violate something can say so, and whatever else is violated is a mistake.
     if (staticOnly && !result.found.diagnostics.length && 'state' in request) {
         const evaluated: Findings = { names: names && [], insight: insight && new Insight(), budget, settling };
@@ -1461,14 +1468,14 @@ const headerOf = (at: Location, name: string) => onPage(at, page => {
     return [repair(`Change to "${name}"`, [page.edit(offset, offset + text.length, name)])];
 });
 
-async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, { names, insight, budget, settling }: Findings = {}): Promise<Evaluation> {
+async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, { names, insight, budget, settling, unsaid }: Findings = {}): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
     // The axioms of an imported ontology are checked for errors alone.
     const isImported = !!imports.checked;
     let instant: number | undefined;
     const files = new Map<string, string>(), brought = new Set<string>();
     const pages = new Map<string, Page>(), nameOf = (source: string) => files.get(source) ?? source;
-    const report = ({ remedy, slot: _, about, ...d }: StateDiagnostic): StateDiagnostic => {
+    const report = ({ remedy, slot: _, unsaid: __, about, ...d }: StateDiagnostic): StateDiagnostic => {
         const repairs = remedy?.(pages).map(r => ({ ...r, edits: r.edits.map(e => ({ ...e, source: nameOf(e.source) })) }));
         return { ...d, source: nameOf(d.source), message: instant === undefined ? sentence(d.message) : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {}, ...settling && about?.length ? { about } : {} };
     };
@@ -1634,7 +1641,8 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
             if (remaining.length && !staticOnly) return { found: finish(remaining), model, stopped: true, ...about };
             errors.push(...remaining);
             evaluator = new Evaluator(schema, population, plans, refused, notices.add, staticOnly, undefined, work);
-            const issues = evaluator.check();
+            const checked = evaluator.check(), issues = unsaid ? checked.filter(d => d.unsaid === undefined) : checked;
+            unsaid?.push(...checked.flatMap(d => d.unsaid ?? []));
             history?.finish(population);
             violated.push(...errors, ...!remaining.length && !staticOnly ? variant?.remaining(schema, population) ?? [] : [], ...issues);
             // A conjecture that fails at one position of a history needs no further counterexample.

@@ -56,6 +56,10 @@ function addedIn([allowed, forbidden]: readonly [Draft, Draft]): string {
     return added.individuals.length ? formatStandalone('state', added.write())!.trimEnd().split('\n').slice(1, -1).map(line => line.slice(4)).join('\n') : '';
 }
 
+/** What a state lacks because the ontology gives no name to an association that it requires. */
+export const unsaidIn = (unsaid: readonly string[]): string =>
+    ['The ontology requires these links too, and no fact can state them until it names an end of each:', ...unsaid.map(one => `    ${one}`)].join('\n');
+
 /** The states that show what axioms say, for a person or an agent to read. */
 export function renderExamples({ ontologies }: Pick<ProofReport, 'ontologies'>, display: (file: string) => string, seconds: number): string {
     const manner = { display, seconds }, told = ({ text, state }: Told) => [text, ...state === undefined ? [] : [indent(state, '    ')]];
@@ -102,7 +106,7 @@ export interface ExampleView {
 const WIDTH = 100;
 
 /** A text as a comment. What goes on in the next line is indented. */
-const comment = (text: string): string => text.split('\n').flatMap(line => {
+export const comment = (text: string): string => text.split('\n').flatMap(line => {
     const margin = /^ */.exec(line)![0], lines: string[] = [];
     let current = margin;
     for (const word of line.trim().split(' ')) {
@@ -121,7 +125,10 @@ function statementOf({ text, owner, column }: AxiomExamples): string {
 }
 
 export function viewOf(one: AxiomExamples, conflicts: readonly AxiomConflict[], manner: Manner): ExampleView {
-    const { satisfied, broken, missing, conflict = -1 } = one, tests = [satisfied, ...broken ? [broken] : []].flatMap(({ state }) => state ?? []), pair = pairOf(one), said = statementOf(one);
+    const { satisfied, broken, missing, conflict = -1 } = one, found = [satisfied, ...broken ? [broken] : []], pair = pairOf(one);
+    // One that lacks something is an error in a check, and no test.
+    const tests = found.flatMap(({ state, unsaid }) => state !== undefined && !unsaid ? [state] : []), unsaid = [...new Set(found.flatMap(one => one.unsaid ?? []))];
+    const said = [statementOf(one), ...unsaid.length ? [unsaidIn(unsaid)] : []].join('\n');
     const forbidden = broken && forbiddenBy(one, broken, manner), format = (text: string) => formatStandalone('state', text) ?? text;
     if (!pair) {
         const all = missing === undefined ? [allowedBy(one, manner), ...forbidden ? [forbidden] : []] : [{ text: missingFrom(one, conflicts[conflict], manner).join('\n') }];

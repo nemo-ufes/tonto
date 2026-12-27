@@ -1,5 +1,6 @@
 import type { LangiumSharedServices } from 'langium/lsp';
 import { changeOf, Changes, spareIn, type Mentioned } from './contrast.js';
+import { comment, unsaidIn } from './example-report.js';
 import type { Compare, Examine, Shown } from './prove.js';
 import { evaluateStandaloneState, statementAt, type StandaloneFinding } from './standalone-check.js';
 import type { AxiomDocument } from './state/evaluate.js';
@@ -24,6 +25,9 @@ const [SEARCHING, SORTING] = [3000, 1000];
 /** Above the individuals of an example that an invariant does not concern. */
 export const REST = '// The rest is only here because the ontology or other axioms require it.';
 
+/** How to evaluate a state. If it is lenient, what no fact can say is no error, and an example says that it lacks it. */
+interface Manner { readonly isLenient: boolean }
+
 /** For how many individuals an example says what a definition gives them. */
 const FEW = 3;
 
@@ -41,12 +45,18 @@ export class Examination {
         // The prover can end between saying that there is a model and the end of the model.
         if (!output.includes('SZS output end FiniteModel')) return search.isExact ? {} : { doubt: search.doubt };
         const situation = new Situation(this.theory, search.names, output), title = claim?.example?.title ?? this.titleOf(claim), header = `state ${title} of ${this.theory.name}`;
-        const isExample = (without?: ReadonlySet<Part>) => this.shows(situation.write(header, '', without), title, claim);
-        let left: ReadonlySet<Part> = new Set(), isShown = !situation.obstacles.has('values') && await isExample();
-        if (!isShown && situation.unsaid.size) {
-            // The claim may not need what depends on an individual that no state can refer to.
-            left = situation.withNeedy(situation.unsaid, []);
-            isShown = await isExample(left);
+        let manner: Manner = { isLenient: false }, left: ReadonlySet<Part> = new Set(), isShown = false;
+        const isExample = (without?: ReadonlySet<Part>) => this.shows(situation.write(header, '', without), title, claim, manner);
+        // An ontology can require links that no fact can state. What was found has them, and it is worth seeing without them.
+        for (const isLenient of this.isSayable ? [false] : [false, true]) if (!isShown && !situation.obstacles.has('values')) {
+            manner = { isLenient };
+            left = new Set();
+            isShown = await isExample();
+            if (!isShown && situation.unsaid.size) {
+                // The claim may not need what depends on an individual that no state can refer to.
+                left = situation.withNeedy(situation.unsaid, []);
+                isShown = await isExample(left);
+            }
         }
         if (!isShown) {
             const doubt = situation.obstacles.has('values') ? 'dates' : search.doubt;
@@ -55,8 +65,14 @@ export class Examination {
         const shown = situation.shown(left);
         if (!claim || claim.possible) return { shown };
         const without = await this.least(situation, isExample, left);
-        return { shown, ...await this.presented(situation.write(header, '', without), title, claim) };
+        return { shown, ...await this.presented(situation.write(header, '', without), title, claim, manner) };
     };
+
+    /** Whether some fact can state each link that the ontology requires. */
+    private get isSayable(): boolean {
+        const { schema } = this.theory;
+        return !schema.slots.some(slot => slot.relation && slot.bounds.lower > 0 && !schema.isReachable(slot));
+    }
 
     /**
      * Whether a state that was found for a claim is still an example, now that the axioms are others or the claim
@@ -64,7 +80,8 @@ export class Examination {
      */
     readonly again = async (plain: string, claim: Claim): Promise<Shown | undefined> => {
         const title = claim.example?.title ?? this.titleOf(claim), text = plain.replace(/^state \S+ of \S+/, `state ${title} of ${this.theory.name}`);
-        return await this.shows(text, title, claim) ? this.presented(text, title, claim) : undefined;
+        for (const isLenient of this.isSayable ? [false] : [false, true]) if (await this.shows(text, title, claim, { isLenient })) return this.presented(text, title, claim, { isLenient });
+        return undefined;
     };
 
     /** What an author wrote where a statement begins. */
@@ -98,25 +115,27 @@ export class Examination {
             if (!wanted || !claim) return undefined;
             const within = (milliseconds: number) => { const until = performance.now() + milliseconds; return () => performance.now() > until || !!signal?.aborted; };
             const [title, other] = [wanted, claim].map(one => one.example!.title), [allowed, forbidden] = [holds, fails].map(({ plain }) => plain === undefined ? undefined : Draft.read(plain));
-            const trial = { allows: (draft: Draft) => exclusive(() => this.shows(draft.write(), title, wanted)), forbids: (draft: Draft) => exclusive(() => this.shows(draft.write(), other, claim)) };
+            const manner = { isLenient: !!(holds.unsaid ?? fails.unsaid) };
+            const trial = { allows: (draft: Draft) => exclusive(() => this.shows(draft.write(), title, wanted, manner)), forbids: (draft: Draft) => exclusive(() => this.shows(draft.write(), other, claim, manner)) };
             const mentioned = this.mentionedIn(statement.at), pair = holds.verdict === 'none' ? undefined : await new Changes(this.theory.schema, mentioned, trial, within(SEARCHING)).least({ allowed, forbidden });
             const wrong = pair?.forbidden ?? forbidden;
             if (!wrong) return undefined;
             const differences = pair?.allowed.differences(pair.forbidden) ?? [], changed = new Set(differences.flatMap(one => 'fact' in one ? one.fact.flatMap(fact => fact ? [fact.owner, `${fact.owner}.${fact.name}`] : []) : 'individual' in one ? one.individual.flatMap(member => member?.name ?? []) : []));
             const breaks = (draft: Draft) => exclusive(async () => (await this.evaluate(draft.write(), other)).findings.some(d => this.isAbout(claim, d))), spare = await spareIn(wrong, changed, new Set(mentioned.names), breaks, within(SORTING));
             const write = (draft: Draft, name: string) => draft.arranged(spare.individuals, (fact: Fact) => spare.facts.has(`${fact.owner}.${fact.name}`), REST).write({ header: `state ${name} of ${this.theory.name} {` });
-            const present = (draft: Draft, name: string, about: Claim) => exclusive(() => this.presented(write(draft, name), name, about));
+            const present = (draft: Draft, name: string, about: Claim) => exclusive(() => this.presented(write(draft, name), name, about, manner));
             return { ...pair && { satisfied: await present(pair.allowed, title, wanted), change: changeOf(pair) }, broken: await present(wrong, other, claim) };
         };
     }
 
     /** A state that says what it is an example of, so that every later check tests it. */
-    private async presented(plain: string, title: string, claim: Claim): Promise<Shown> {
-        const isVacuous = await this.isVacuous(claim, plain, title), introduced = this.introduced(claim, isVacuous), message = await this.messageOf(claim, plain, title);
-        const shown = (text: string): Shown => ({ state: formatStandalone('state', text) ?? text, plain, ...message, ...isVacuous && { isVacuous } });
-        for (const expected of await this.expectations(claim, plain, title)) {
+    private async presented(plain: string, title: string, claim: Claim, manner: Manner): Promise<Shown> {
+        const isVacuous = await this.isVacuous(claim, plain, title, manner), message = await this.messageOf(claim, plain, title, manner), unsaid = manner.isLenient ? (await this.evaluate(plain, title, [], manner)).unsaid : [];
+        const introduced = this.introduced(claim, isVacuous) + (unsaid.length ? `${comment(unsaidIn(unsaid))}\n` : '');
+        const shown = (text: string): Shown => ({ state: formatStandalone('state', text) ?? text, plain, ...message, ...isVacuous && { isVacuous }, ...unsaid.length && { unsaid } });
+        for (const expected of await this.expectations(claim, plain, title, manner)) {
             const marked = introduced + plain.trimEnd().replace(/\s*\}$/, `\n${expected}\n}`);
-            if (!(await this.evaluate(marked, title)).findings.some(d => d.severity === 'error' || !claim.example && this.isAbout(claim, d))) return shown(marked);
+            if (!(await this.evaluate(marked, title, [], manner)).findings.some(d => d.severity === 'error' || !claim.example && this.isAbout(claim, d))) return shown(marked);
         }
         return shown(introduced + plain);
     }
@@ -128,9 +147,9 @@ export class Examination {
     }
 
     /** Whether a state shows its side of an independence claim only because it has nothing that the claim is about. */
-    private async isVacuous({ example }: Claim, text: string, title: string): Promise<boolean> {
+    private async isVacuous({ example }: Claim, text: string, title: string, manner: Manner): Promise<boolean> {
         const premises = example?.side?.premises ?? [];
-        return premises.length > 0 && (await this.evaluate(text, title, premises)).answers.some(({ result }) => result === 'false');
+        return premises.length > 0 && (await this.evaluate(text, title, premises, manner)).answers.some(({ result }) => result === 'false');
     }
 
     /** What no expectation can say of a counterexample to a query, nor of a claim that has a state for either side. */
@@ -140,7 +159,7 @@ export class Examination {
     }
 
     /** What a state can say that it shows, the most telling first. */
-    private async expectations({ name, isQuery, example, at }: Claim, text: string, title: string): Promise<string[]> {
+    private async expectations({ name, isQuery, example, at }: Claim, text: string, title: string, manner: Manner): Promise<string[]> {
         if (!example && isQuery) return [];
         if (!example || example.isBroken) {
             const references = References.of(this.theory.schema), statement = references.at(at), written = statement && references.to(statement);
@@ -149,7 +168,7 @@ export class Examination {
         const expect = (formulas: readonly string[]) => formulas.map(formula => `expect: ${formula}`).join('\n'), { gives, side } = example;
         // One at document level can use a name that only the axioms define. The comment has to do then.
         if (side) return [expect([side.isTrue ? side.formula : `not (${side.formula})`])];
-        const ask = async (queries: readonly string[]) => (await this.evaluate(text, title, queries)).answers.map(a => a.result);
+        const ask = async (queries: readonly string[]) => (await this.evaluate(text, title, queries, manner)).answers.map(a => a.result);
         if (!gives) return [expect([name.replace(/\s+/g, ' ')])];
         const query = `${gives.type}.instances`, [instances = '{}'] = await ask([query]);
         if (!gives.member) return [expect([`${query} = ${instances}`]), expect([name])];
@@ -160,18 +179,19 @@ export class Examination {
     }
 
     /** What an evaluation says of the invariant that a state breaks. */
-    private async messageOf({ example }: Claim, text: string, title: string): Promise<{ message?: string }> {
-        return example?.isBroken ? { message: (await this.evaluate(text, title)).findings.find(d => d.severity === 'error')?.message } : {};
+    private async messageOf({ example }: Claim, text: string, title: string, manner: Manner): Promise<{ message?: string }> {
+        return example?.isBroken ? { message: (await this.evaluate(text, title, [], manner)).findings.find(d => d.severity === 'error')?.message } : {};
     }
 
-    private evaluate(text: string, title: string, queries: readonly string[] = []) {
-        return evaluateStandaloneState(this.shared, { source: this.source.replace(/[^/]*$/, `${title}.state`), text }, this.axioms, queries, this.unsaved);
+    private async evaluate(text: string, title: string, queries: readonly string[] = [], { isLenient }: Manner = { isLenient: false }) {
+        const unsaid: string[] = [], state = { source: this.source.replace(/[^/]*$/, `${title}.state`), text };
+        return { ...await evaluateStandaloneState(this.shared, state, this.axioms, queries, this.unsaved, undefined, undefined, isLenient ? unsaid : undefined), unsaid: [...new Set(unsaid)] };
     }
 
     /** Whether a state satisfies the axioms and makes a claim false. One that is to break an invariant does so and breaks nothing else. */
-    private async shows(text: string, title: string, claim?: Claim): Promise<boolean> {
+    private async shows(text: string, title: string, claim: Claim | undefined, manner: Manner): Promise<boolean> {
         const query = claim?.possible ? claim.possible.map(({ formula }) => `(${formula})`).join(' and ') : claim?.isQuery ? claim.name : undefined;
-        const { findings, answers, independences } = await this.evaluate(text, title, query ? [query] : []);
+        const { findings, answers, independences } = await this.evaluate(text, title, query ? [query] : [], manner);
         if (claim?.example?.isBroken) {
             const errors = findings.filter(d => d.severity === 'error');
             return errors.length > 0 && errors.every(d => this.isAbout(claim, d));

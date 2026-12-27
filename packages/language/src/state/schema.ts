@@ -1443,10 +1443,10 @@ export class Schema {
     }
 
     /** What to write in the ontology so that a path can lead through an unnamed end. */
-    namingOf(slot: Slot): string {
+    namingOf(slot: Slot, where = ' in the ontology'): string {
         const { relation, target } = slot, meta = slot === slot.forward ? relation!.targetMeta : relation!.sourceMeta, name = this.nameFor(slot);
         const flags = [meta?.isConst && 'const ', meta?.isAddOnly && 'addOnly '].filter(Boolean).join('');
-        return `Name the end at ${target} in the ontology${name ? `, as in "(${flags}${name}) ${target.slice(target.lastIndexOf('.') + 1)}"` : ''}.`;
+        return `Name the end at ${target}${where}${name ? `, as in "(${flags}${name}) ${target.slice(target.lastIndexOf('.') + 1)}"` : ''}.`;
     }
 
     /** Advice for a member that has the name of a type at an unnamed end. */

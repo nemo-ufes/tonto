@@ -1060,8 +1060,14 @@ const examplesCommand = (args: string[]): Promise<number> => askProver(args, {
     if (!isOn('json') && report.ontologies.length) process.stdout.write(renderExamples(report, display, seconds) + '\n');
     let isWritten = true;
     if (isOn('write')) for (const { file, examples = [], situations = [] } of report.ontologies) {
-        const states = [...examples.flatMap(({ file: beside, satisfied, broken }) => [satisfied, broken].map(shown => ({ beside, state: shown?.state }))), ...situations.map(({ state }) => ({ beside: file, state }))];
-        for (const { beside, state } of states) if (state !== undefined) isWritten = saveState(state, dirname(beside), display) && isWritten;
+        const states = [...examples.flatMap(({ file: beside, satisfied, broken }) => [satisfied, broken].map(shown => ({ ...shown, beside }))), ...situations.map(one => ({ ...one, beside: file }))];
+        for (const { beside, state, unsaid } of states) if (state !== undefined) {
+            if (!unsaid) isWritten = saveState(state, dirname(beside), display) && isWritten;
+            else {
+                process.stderr.write(`${/^state\s+(\S+)/m.exec(state)![1]} was not saved, since every check would report what it lacks\n`);
+                isWritten = false;
+            }
+        }
     }
     return isWritten && isAllShown(report) ? 0 : 1;
 });

@@ -57,7 +57,7 @@ export class Draft {
     private constructor(readonly header: string, private readonly parts: readonly Part[]) {}
 
     static read(text: string): Draft {
-        const [header, ...lines] = text.split('\n').map(line => line.trim()).filter(Boolean), parts: Part[] = [];
+        const all = text.split('\n').map(line => line.trim()).filter(Boolean), [header, ...lines] = all.slice(all.findIndex(line => !isNote(line))), parts: Part[] = [];
         lines.pop();
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i], [, name, types, opens] = /^individual (\S+?)(?::| instanceOf) (.+?)( \{)?$/.exec(line) ?? [];

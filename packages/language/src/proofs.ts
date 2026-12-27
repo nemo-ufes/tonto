@@ -46,6 +46,8 @@ export interface ProvedClaim extends Place {
     conflict?: number;
     /** A state in which it is false, as the text of a .state file. */
     state?: string;
+    /** What that state lacks because no fact can say it, with what the ontology has to name. */
+    unsaid?: readonly string[];
     /** The file of that state, if somebody saved it, or of one that contradicts a proof. */
     saved?: SavedAs;
     /** Of an independence claim: a state in which its formula is true and one in which it is false, or why there is none. */
@@ -103,6 +105,8 @@ export interface ShownExample {
     verdict: Found['verdict'];
     /** The text of a .state file, unless no state can say what was found. */
     state?: string;
+    /** What the state lacks because no fact can say it, with what the ontology has to name. A check reports each of them as an error. */
+    unsaid?: readonly string[];
     /** The file of that state, if somebody saved it, or of one that contradicts a proof that there is none. */
     saved?: SavedAs;
     /** What an evaluation of the state reports, if it breaks an invariant. */
@@ -240,7 +244,7 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
     const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
     const isOwn = ({ source }: Location) => !theory.documents.get(source)?.imported;
     const steps = (uses: readonly Cause[]): ProofStep[] => uses.map(({ label, at, form }) => ({ label: label!, ...at && placeOf(at), ...form && { isAxiom: true } }));
-    const shown = ({ verdict, state, saved, message, isVacuous, isAlwaysVacuous, uses, doubt }: Found): ShownExample => ({ verdict, ...state !== undefined && { state }, ...saved && { saved }, ...message !== undefined && { message }, ...isVacuous && { isVacuous }, ...isAlwaysVacuous && { isAlwaysVacuous }, uses: steps(uses), ...doubt && { doubt } });
+    const shown = ({ verdict, state, saved, message, isVacuous, isAlwaysVacuous, uses, doubt, unsaid }: Found): ShownExample => ({ verdict, ...state !== undefined && { state }, ...unsaid && { unsaid }, ...saved && { saved }, ...message !== undefined && { message }, ...isVacuous && { isVacuous }, ...isAlwaysVacuous && { isAlwaysVacuous }, uses: steps(uses), ...doubt && { doubt } });
     const side = (found: Found): ShownExample => ({ ...shown(found), ...found.seconds !== undefined && { seconds: found.seconds } });
     const kindOf = ({ isQuery, independence }: Claim): ClaimKind => isQuery ? 'query' : independence ? 'independence' : 'conjecture';
     const questions = isSituation ? [] : claims.filter(claim => (claim.isQuery || isOwn(claim.at)) && isAsked(claim, placeOf(claim.at))).map(claim => questionOf(theory, claim));

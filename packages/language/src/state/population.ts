@@ -452,8 +452,9 @@ export class Population {
                         unnamed.add(slot.forward);
                         const end = [slot.forward, slot.forward.inverse!].find(s => s.bounds.upper === 1) ?? slot.forward;
                         const { source, line, column } = this.schema.vocabulary.location(slot.relation);
-                        issues.push({ source, line, column, code: 'association-without-name',
-                            message: `${entity} requires ${slot.label} ${slot.target}, and no fact can relate them, since neither this association nor its ends have a name. ${this.schema.namingOf(end)}`, remedy: this.schema.nameEnd(end) });
+                        const required = `${entity} requires ${slot.label} ${slot.target}`, naming = this.schema.namingOf(end);
+                        issues.push({ source, line, column, code: 'association-without-name', unsaid: `${required}. ${this.schema.namingOf(end, '')}`,
+                            message: `${required}, and no fact can relate them, since neither this association nor its ends have a name. ${naming}`, remedy: this.schema.nameEnd(end) });
                         continue;
                     }
                     const through = slot.name ? undefined : this.schema.associationOf(slot);

@@ -245,17 +245,22 @@ export class Situation {
     /** The links of which each thing needs a number, by the multiplicities. */
     private get needs() {
         const { defined, fields } = this.contents;
-        return this.needed ??= fields.flatMap(field => defined.has(field) ? [] : [field, ...field.inverse ? [field.inverse] : []]).filter(slot => slot.bounds.lower > 0).flatMap(slot => {
+        return this.needed ??= fields.flatMap(field => defined.has(field) ? [] : [field, ...field.inverse ? [field.inverse] : []]).filter(slot => slot.bounds.lower > 0 && this.isSayable(slot)).flatMap(slot => {
             const own = new Map<string, Link[]>(), all = new Set([slot, ...slot.specifics]);
             for (const link of this.links) for (const [side, element] of [[link.slot, link.left], [link.slot.inverse, link.right]] as const) if (side && all.has(side)) own.set(element, [...own.get(element) ?? [], link]);
             return [...own].map(([element, links]) => ({ element, links, lower: slot.bounds.lower }));
         });
     }
 
+    /** Whether a fact can state a link of this. One that no state can have ties nothing together in it. */
+    private isSayable(slot: Slot): boolean {
+        return !slot.relation || this.theory.schema.isReachable(slot);
+    }
+
     /** The things in groups that have nothing to do with each other: no link leads from one to another. */
     get islands(): Thing[][] {
         const islands = new Map(this.things.map(thing => [thing.element, [thing]]));
-        for (const { left, right } of this.links) {
+        for (const { slot, left, right } of this.links) if (this.isSayable(slot)) {
             const [one, other] = [islands.get(left), islands.get(right)];
             if (!one || !other || one === other) continue;
             one.push(...other);

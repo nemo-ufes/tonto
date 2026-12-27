@@ -110,7 +110,7 @@ export function standaloneOntology(text: string): string | undefined {
 
 /** The caller holds the read lock. Never add a standalone buffer to the
  * structural index, where a local declaration would affect other states. */
-export async function validateStandalone(workspace: PublicationWorkspace, given: StandaloneRequest, budget?: EvaluationBudget, settling?: Settling): Promise<StateResult> {
+export async function validateStandalone(workspace: PublicationWorkspace, given: StandaloneRequest, budget?: EvaluationBudget, settling?: Settling, unsaid?: string[]): Promise<StateResult> {
     const state = given.document.source.endsWith('.state'), request = state && !given.document.problems ? { ...given, document: statesOf(given.document)[0] } : given;
     const { document, evaluate, queries } = request, { problems = [], bases } = document;
     if (problems.length && !bases) return { diagnostics: [...problems], answers: [] };
@@ -119,7 +119,7 @@ export async function validateStandalone(workspace: PublicationWorkspace, given:
         const model = linkedVocabulary(workspace, root);
         const axioms = (request.axioms ?? []).filter(a => a.source !== document.source);
         if (!state) axioms.unshift(document);
-        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries, bases, unsaved: unsavedOf(request), budget, settling });
+        const result = await checkStandalone(model, axioms, state ? document.text : undefined, { evaluate, queries, bases, unsaved: unsavedOf(request), budget, settling, unsaid });
         const located = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? document.source
             : /^(\w+:\/\/|query \d+$)/.test(source) ? source : URI.file(source).toString();
         if (settling?.settled) {

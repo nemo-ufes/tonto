@@ -42,6 +42,8 @@ export interface StateDiagnostic {
     slot?: Slot;
     /** The individuals and types that are involved in a violation, as the evaluator knows them. */
     about?: readonly string[];
+    /** What an individual requires that no fact can say, with what to name so that one can. */
+    unsaid?: string;
 }
 
 interface Failure {

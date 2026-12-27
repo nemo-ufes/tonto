@@ -113,6 +113,8 @@ export interface Found {
     /** What it is an example of, and its text without what it says of that. */
     readonly claim?: Claim;
     readonly plain?: string;
+    /** What the state lacks because no fact can say it, with what the ontology has to name. */
+    readonly unsaid?: readonly string[];
 }
 
 /** The examples of an axiom. No state breaks a definition. */
@@ -314,7 +316,7 @@ async function solved(solver: string, { text, singles, origins }: Pick<Problem, 
  */
 export type Examine = (output: string, search: Omit<Search, 'share'>, claim?: Claim) => Promise<Shown & { readonly shown?: ReadonlySet<string>; readonly doubt?: undefined } | { readonly doubt: Doubt }>;
 /** The state as an example, and without what it says that it is an example of. */
-export interface Shown { readonly state?: string; readonly message?: string; readonly plain?: string; readonly isVacuous?: boolean; readonly saved?: SavedAs }
+export interface Shown { readonly state?: string; readonly message?: string; readonly plain?: string; readonly isVacuous?: boolean; readonly saved?: SavedAs; readonly unsaid?: readonly string[] }
 /** Whether a state that was an example of something still is, though the axioms are others. */
 export type Reexamine = (plain: string, claim: Claim) => Promise<Shown | undefined>;
 
@@ -371,7 +373,7 @@ class Prover {
                 const found = await this.examine(output, { ...problem.searches[0], isExact: false }, claim);
                 if (found.doubt) continue;
                 found.shown?.forEach(type => this.shown.add(type));
-                return { op: 'model', state: found.state, message: found.message, plain: found.plain, isVacuous: found.isVacuous };
+                return { op: 'model', state: found.state, message: found.message, plain: found.plain, isVacuous: found.isVacuous, unsaid: found.unsaid };
             }
         }
         const silence = memory!.silenceOf(asked, this.how('ask'));
@@ -476,7 +478,7 @@ class Prover {
                 const first = await Promise.race([
                     calculating?.then(found => found ?? never) ?? never,
                     proving.then(outcome => outcome.op === 'proof' ? outcome : never),
-                    examining.then(found => found && !found.doubt ? { op: 'model' as const, state: found.state, message: found.message, plain: found.plain, isVacuous: found.isVacuous, output: found.output } : never),
+                    examining.then(found => found && !found.doubt ? { op: 'model' as const, state: found.state, message: found.message, plain: found.plain, isVacuous: found.isVacuous, unsaid: found.unsaid, output: found.output } : never),
                     Promise.all([proving, examining, calculating])
                 ]);
                 if (!Array.isArray(first)) return first.op === 'proof' && !('uses' in first) ? this.proofBy(problem, first.from) : first;
@@ -515,7 +517,7 @@ class Prover {
             if (Array.isArray(first)) return undefined;
             if ('op' in first) return this.proofBy(problem, first.from);
             first.shown?.forEach(type => this.shown.add(type));
-            return { op: 'model', state: first.state, message: first.message, plain: first.plain, isVacuous: first.isVacuous };
+            return { op: 'model', state: first.state, message: first.message, plain: first.plain, isVacuous: first.isVacuous, unsaid: first.unsaid };
         } finally {
             stop.abort();
             await Promise.allSettled([proving, searching]);
@@ -761,8 +763,8 @@ class Prover {
         for (const { claim, problem, isNeeded } of known ? [known] : all) {
             const asked = await this.written(problem), found = await this.ask(asked, claim, isNeeded ? this.seconds : Math.min(this.seconds, 3));
             if (found.op === 'model') {
-                const { state, message, plain, isVacuous, saved } = found;
-                if (state !== undefined) return { verdict: 'found', state, message, plain, claim, uses: [], ...saved && { saved }, ...isVacuous && { isVacuous }, ...isVacuous && claim.example?.side?.premises.some(premise => excluded.has(premise)) && { isAlwaysVacuous: true } };
+                const { state, message, plain, isVacuous, saved, unsaid } = found;
+                if (state !== undefined) return { verdict: 'found', state, message, plain, claim, uses: [], ...saved && { saved }, ...unsaid && { unsaid }, ...isVacuous && { isVacuous }, ...isVacuous && claim.example?.side?.premises.some(premise => excluded.has(premise)) && { isAlwaysVacuous: true } };
                 unwritten ??= { verdict: 'found', uses: [] };
             } else if (found.op === 'nothing') { if (isNeeded || !doubtful) doubtful = found; }
             else {
@@ -948,7 +950,7 @@ export async function prove({ consistency, questions, possibilities, isEverythin
             if (why) idle.set(question, why);
             const saved = found.op !== 'proof' && found.saved && { saved: found.saved };
             answers.set(question, found.op === 'proof' ? { verdict: 'proved', uses: distinct(found.uses), ...why && { isIdle: true }, milliseconds }
-                : found.op === 'model' ? { verdict: 'refuted', uses: [], ...found.state !== undefined && { state: found.state }, ...saved, milliseconds }
+                : found.op === 'model' ? { verdict: 'refuted', uses: [], ...found.state !== undefined && { state: found.state }, ...saved, ...found.unsaid && { unsaid: found.unsaid }, milliseconds }
                     : { verdict: 'undecided', uses: distinct(found.uses ?? []), doubt: found.doubt, seconds: found.seconds, ...saved, milliseconds });
         }),
         ...isEverything ? [prover.possible(possibilities).then(found => { possible = found; })] : []
