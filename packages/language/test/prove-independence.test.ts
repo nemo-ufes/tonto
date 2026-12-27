@@ -158,7 +158,7 @@ rules.axioms:5:1  independent  young
         const host: ToolHost = { antiPatterns: false, version: '0', session: () => session, sessionWith: () => session, workspaceRoot: () => root, display: file => relative(root, file),
             files(paths) { if (!paths) throw new ToolError('Give either source or paths.'); return paths.map(path => resolve(root, path)); } };
         const { text, data } = await runTool('tonto_prove', { paths: ['.'], conjectures: ['someLoan'] }, host);
-        expect(text).toMatch(/^The axioms of fleet are consistent\.\nrules\.axioms:3:1 {2}independent {2}someLoan\n[^]*\n1 independent$/);
+        expect(text).toMatch(/^Scope: standalone states\.\nThe axioms of fleet are consistent\.\nrules\.axioms:3:1 {2}independent {2}someLoan\n[^]*\n1 independent$/);
         expect(data).toMatchObject({ ontologies: [{ claims: [{ name: 'someLoan', kind: 'independence', verdict: 'independent' }] }] });
     }, 30_000);
 

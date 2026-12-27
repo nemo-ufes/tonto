@@ -16,7 +16,7 @@ import { canonicalRealPath } from '../src/utils/paths.js';
 function problem(axioms: Record<string, string>, { goal, name = 'claim', declared = 'thing > $o' }: { goal?: string; name?: string; declared?: string } = {}): Problem {
     const text = [`tff(p_decl, type, p: ${declared}). % P`, 'tff(q_decl, type, q: thing > $o).', ...Object.entries(axioms).map(([name, body]) => `% said: ${name}\ntff(${name}, axiom,\n    ${body}).`),
         ...goal ? [`tff(${name}_decl, type, ${name}: $o).`, `tff(${name}, definition,\n    (${name} <=> ${goal})).`, `tff(goal, conjecture, ${name}).`] : [], ''].join('\n');
-    return { text, names: undefined!, origins: new Map(), searches: [] };
+    return { scope: 'standalone', text, names: undefined!, origins: new Map(), singles: [], isApproximated: false, searches: [] };
 }
 
 describe('a memory of proofs', () => {
@@ -74,6 +74,14 @@ describe('a memory of proofs', () => {
         const next = new ProofMemory(file);
         expect([next.prover, next.proofOf(next.read(asked))]).toEqual(['Vampire 5', ['one', 'goal']]);
         expect(new ProofMemory(file).isEmpty).toBe(false);
+        const saved = JSON.parse(readFileSync(file, 'utf8'));
+        expect(saved).toMatchObject({ scope: 'standalone', semantics: expect.any(Number) });
+        for (const change of [{ scope: undefined }, { semantics: undefined }, { scope: 'history' }, { semantics: saved.semantics + 1 }]) {
+            writeFileSync(file, JSON.stringify({ ...saved, ...change }));
+            const incompatible = new ProofMemory(file);
+            expect(incompatible.isEmpty).toBe(true);
+            expect(incompatible.prover).toBeUndefined();
+        }
         for (const text of ['{"format": 1', '{"format": 0, "proofs": []}', '[]', '{"format": 1}']) {
             writeFileSync(file, text);
             expect(new ProofMemory(file).isEmpty, text).toBe(true);

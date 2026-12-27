@@ -59,7 +59,7 @@ function addedIn([allowed, forbidden]: readonly [Draft, Draft]): string {
 /** The states that show what axioms say, for a person or an agent to read. */
 export function renderExamples({ ontologies }: Pick<ProofReport, 'ontologies'>, display: (file: string) => string, seconds: number): string {
     const manner = { display, seconds }, told = ({ text, state }: Told) => [text, ...state === undefined ? [] : [indent(state, '    ')]];
-    return ontologies.map(found => {
+    const reports = ontologies.map(found => {
         const { ontology, consistency, conflicts, examples = [], situations = [] } = found, explained = new Set<number>();
         if (consistency === 'contradictory' || consistency === 'disputed') return contradictory(found, display);
         const about = (one: AxiomExamples): string[] => {
@@ -79,6 +79,7 @@ export function renderExamples({ ontologies }: Pick<ProofReport, 'ontologies'>, 
         ];
         return [...parts, ...parts.length && found.isWithoutZ3 ? [WITHOUT_Z3] : []].join('\n\n') || `The axioms of ${ontology} say nothing that a state could show.`;
     }).join('\n\n');
+    return ontologies.length ? `Scope: ${ontologies[0].scope} states.\n${reports}` : '';
 }
 
 /** A state in which a formula is true, or why there is none. */

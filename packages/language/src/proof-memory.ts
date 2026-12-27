@@ -1,3 +1,4 @@
+import { PROOF_SCOPE, PROOF_SEMANTICS, requireStandalone, type ProofScope } from './proof-scope.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -31,14 +32,14 @@ export interface Counterexample {
 
 interface Proof { readonly basis: readonly string[]; readonly usesNothing?: boolean }
 interface Silence { readonly seconds: number; readonly doubt?: Doubt }
-interface Saved { format: number; prover?: string; proofs: [string, Proof[]][]; models: [string, Counterexample[]][]; silences: [string, Silence][]; topics: string[] }
+interface Saved { format: number; scope: ProofScope; semantics: number; prover?: string; proofs: [string, Proof[]][]; models: [string, Counterexample[]][]; silences: [string, Silence][]; topics: string[] }
 
 /** Changes when what is saved is read in another way, or when a search gives sorts to things in another way. What a problem says is part of its key, so another translation needs no other number. */
 const FORMAT = 1;
 /** How many questions are remembered, and how many answers to each. What was of no use for the longest time goes first. */
 const QUESTIONS = 3000, ANSWERS = 12, STATES = 3;
 
-const hash = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 22);
+const hash = (text: string) => createHash('sha256').update(`${PROOF_SCOPE}:${PROOF_SEMANTICS}:`).update(text).digest('base64url').slice(0, 22);
 /** The problems of one ontology have nearly all their statements in common. */
 const hashes = new Map<string, string>(), SOME = 20000;
 function hashOnce(text: string): string {
@@ -82,7 +83,7 @@ export class ProofMemory {
         if (!file) return;
         try {
             const saved = JSON.parse(readFileSync(file, 'utf8')) as Saved;
-            if (saved.format !== FORMAT) return;
+            if (saved.format !== FORMAT || saved.scope !== PROOF_SCOPE || saved.semantics !== PROOF_SEMANTICS) return;
             this.prover = saved.prover;
             this.proofs = new Map(saved.proofs);
             this.models = new Map(saved.models);
@@ -99,7 +100,7 @@ export class ProofMemory {
     save(): void {
         if (!this.file || !this.isChanged) return;
         this.isChanged = false;
-        const saved: Saved = { format: FORMAT, prover: this.prover, proofs: [...this.proofs], models: [...this.models], silences: [...this.silences], topics: [...this.topics] }, temporary = `${this.file}.${process.pid}`;
+        const saved: Saved = { format: FORMAT, scope: PROOF_SCOPE, semantics: PROOF_SEMANTICS, prover: this.prover, proofs: [...this.proofs], models: [...this.models], silences: [...this.silences], topics: [...this.topics] }, temporary = `${this.file}.${process.pid}`;
         mkdirSync(dirname(this.file), { recursive: true });
         writeFileSync(temporary, JSON.stringify(saved));
         renameSync(temporary, this.file);
@@ -114,6 +115,7 @@ export class ProofMemory {
     }
 
     read(problem: Problem): Reading {
+        requireStandalone(problem.scope);
         const known = this.readings.get(problem);
         if (known) return known;
         const statements = statementsOf(problem.text), names = new Map<string, string>(), byName = new Map(statements.filter(s => s.role !== 'type').map(s => [s.name, s]));
@@ -123,7 +125,7 @@ export class ProofMemory {
         let key: string | undefined;
         const reading: Reading = {
             get key() { return key ??= hash([...statements.map(s => s.said), ...problem.searches.flatMap(s => [`${s.isExact} ${!!s.division}`, ...statementsOf(s.text).map(one => one.said)])].join()); },
-            goal: goal.length ? hash(goal.join()) : '', names,
+            goal: hash(goal.join()), names,
             basis: used => {
                 const found = used.map(name => byName.get(name));
                 if (!found.every(one => one)) return undefined;

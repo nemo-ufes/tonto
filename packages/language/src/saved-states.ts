@@ -1,3 +1,4 @@
+import { PROOF_SCOPE, PROOF_SEMANTICS } from './proof-scope.js';
 import { createHash } from 'node:crypto';
 import type { LangiumSharedServices } from 'langium/lsp';
 import { URI } from 'langium';
@@ -17,7 +18,7 @@ import { pathOf } from './utils/paths.js';
 /** Where somebody saved a state. */
 export interface SavedState {
     file: string;
-    /** Its name, if its file has other states, and the line on which it begins. */
+    /** Its name and the line on which it begins, even when it is alone in its file. */
     state?: string;
     line?: number;
 }
@@ -53,7 +54,7 @@ interface Shown {
     readonly answers: ReadonlyMap<string, string>;
 }
 
-const placeOf = ({ source, name, at, isOneOfSeveral }: StateDocument): SavedState => ({ file: pathOf(source), ...isOneOfSeveral && { state: name, line: at.line } });
+const placeOf = ({ source, name, at }: StateDocument): SavedState => ({ file: pathOf(source), state: name, line: at.line });
 
 const keyOf = ({ source, line, column }: Location) => `${source} ${line} ${column}`;
 
@@ -63,6 +64,7 @@ const keyOf = ({ source, line, column }: Location) => `${source} ${line} ${colum
  * That none shows something is no answer, since the next one could.
  */
 export class Evidence {
+    readonly scope = PROOF_SCOPE;
     /** Those that satisfy the axioms. The shortest first, since that is the easiest to read. */
     private readonly states: readonly (StateDocument & Shown)[];
     /** Those that satisfy all of them but one, by the place of that one. */
@@ -120,7 +122,7 @@ export function savedStatesOf(shared: LangiumSharedServices, { root, theory }: P
     const workspace = publicationWorkspace(shared), folder = rootOf(workspace.workspaceRoots.map(path => URI.file(path).toString()), root.uri.toString());
     if (folder === undefined) return [];
     return collectStandaloneFiles([pathOf(folder)]).filter(path => path.endsWith('.state')).map(path => URI.file(path)).map(uri => ({ source: uri.toString(), text: workspace.fileSystem.readFileSync(uri) }))
-        .flatMap(statesOf).filter(({ source, ontology, bases }) => bases && ontology === theory.name && ontologyNamed(workspace, theory.name, source).unit?.root === root);
+        .flatMap(statesOf).filter(({ source, ontology, isStandalone }) => isStandalone && ontology === theory.name && ontologyNamed(workspace, theory.name, source).unit?.root === root);
 }
 
 /** Evaluate the saved states of an ontology with its axioms, and see what each of them shows of some claims. */
@@ -130,9 +132,10 @@ export async function evidenceFor(shared: LangiumSharedServices, source: Source,
     known.set(shared, cache);
     const formulas = possibilities.map(one => one.formula), others = [...new Set(claims.flatMap(({ name, isQuery, independence: open }) => isQuery ? [name] : open ? [...open.whenTrue, ...open.whenFalse].map(one => one.formula) : []))];
     for (const state of states) {
+        if (!state.isStandalone) continue;
         signal?.throwIfAborted();
         const shown = await exclusive(async () => {
-            const key = createHash('sha256').update(JSON.stringify([textsOf(shared, source), state, formulas, others])).digest('base64url');
+            const key = createHash('sha256').update(JSON.stringify([PROOF_SCOPE, PROOF_SEMANTICS, textsOf(shared, source), state, formulas, others])).digest('base64url');
             const shown = cache.get(key) ?? await shownBy(shared, source, state, formulas, others, { milliseconds, canceled: () => !!signal?.aborted });
             cache.delete(key);
             if (shown) cache.set(key, shown);

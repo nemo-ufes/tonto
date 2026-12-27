@@ -1,3 +1,4 @@
+import type { ProofScope } from '../proof-scope.js';
 import { amountsFor } from './amounts.js';
 import { statementOf, type Cause } from './causes.js';
 import { completing } from './completeness.js';
@@ -14,6 +15,7 @@ import { finiteOf, realOf, tptpOf, type Names, type TptpProblem } from './tptp.j
 
 /** A problem for a theorem prover, whose goal follows from its axioms if it has a proof. Without a goal, a proof shows that they contradict each other. */
 export interface Problem {
+    readonly scope: ProofScope;
     readonly text: string;
     readonly names: Names;
     readonly origins: ReadonlyMap<string, Cause>;
@@ -107,14 +109,14 @@ export interface Sides { readonly true: readonly Sought[]; readonly false: reado
 /** With `isClaim`, a counterexample is wanted that is a state of the ontology. Whether something is possible at all is up to the ontologies that import it too. */
 function problemOf(theory: Theory, isClaim = false): Problem {
     const problem = tptpOf(theory, '');
-    return lazily({ ...problem, isApproximated: !!problem.approximated?.length }, () => searchesOf(theory, isClaim));
+    return lazily({ ...problem, scope: theory.scope, isApproximated: !!problem.approximated?.length }, () => searchesOf(theory, isClaim));
 }
 
 /** Most of the time goes into writing the searches, and a proof that is known needs none. */
-const lazily = ({ text, names, origins, singles, isApproximated }: Omit<Problem, 'searches' | 'numeric'>, write: () => Pick<Problem, 'searches' | 'numeric'>): Problem => {
+const lazily = ({ scope, text, names, origins, singles, isApproximated }: Omit<Problem, 'searches' | 'numeric'>, write: () => Pick<Problem, 'searches' | 'numeric'>): Problem => {
     let written: ReturnType<typeof write> | undefined;
     const all = () => written ??= write();
-    return { text, names, origins, singles, isApproximated, get searches() { return all().searches; }, get numeric() { return all().numeric; } };
+    return { scope, text, names, origins, singles, isApproximated, get searches() { return all().searches; }, get numeric() { return all().numeric; } };
 };
 
 function searchesOf(theory: Theory, isClaim: boolean): Pick<Problem, 'searches' | 'numeric'> {
@@ -150,8 +152,8 @@ export function leavingOut(problem: Problem, isOut: (cause: Cause) => boolean): 
         const cause = one.origins.get(name);
         return cause?.label && isOut(cause) ? '' : all;
     }) });
-    const { text, names, origins, singles, isApproximated } = problem;
-    return lazily(rest({ text, names, origins, singles, isApproximated }), () => ({ searches: problem.searches.map(rest), ...problem.numeric && { numeric: rest(problem.numeric) } }));
+    const { scope, text, names, origins, singles, isApproximated } = problem;
+    return lazily(rest({ scope, text, names, origins, singles, isApproximated }), () => ({ searches: problem.searches.map(rest), ...problem.numeric && { numeric: rest(problem.numeric) } }));
 }
 
 /** The same with only these of them. */

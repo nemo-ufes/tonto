@@ -71,9 +71,20 @@ conjecture onePurchase: all c: Customer | #c.purchases = 1`
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
+test('a request for a temporal judgment is refused before looking for a prover', async () => {
+    vi.stubEnv('VAMPIRE', '/nowhere/vampire');
+    const root = folder(shop);
+    for (const [command, tool] of [['prove', 'tonto_prove'], ['examples', 'tonto_examples'], ['alloy', 'tonto_translate']]) {
+        expect(await tonto(command, root, '--scope=history')).toMatchObject({ code: 2, out: '', err: expect.stringContaining('Unsupported scope "history"') });
+        expect(await runTool(tool, { paths: ['.'], scope: 'transition', ...command === 'alloy' && { format: command } }, host(root)))
+            .toMatchObject({ isError: true, text: expect.stringContaining('Unsupported scope "transition"') });
+    }
+});
+
 describe.runIf(isInstalled)('the prover', () => {
     test('proves what follows and refutes what does not', async () => {
-        const root = folder(shop), report = `The axioms of shop are consistent, every type can have instances, and every relation and attribute can have values.
+        const root = folder(shop), report = `Scope: standalone states.
+The axioms of shop are consistent, every type can have instances, and every relation and attribute can have values.
 rules.axioms:4:1  proved  grown
     From the invariant adult (line 3).
 rules.axioms:5:1  refuted  onePurchase
@@ -110,19 +121,19 @@ rules.axioms:5:1  refuted  onePurchase
                 code: 0, out: expect.stringMatching(/\nquery 1 {2}proved {2}some Purchase\.instances implies some Customer\.instances\n {4}From /)
             });
             expect(JSON.parse((await tonto('prove', at('shop.tonto'), '--json')).out)).toMatchObject({
-                diagnostics: [], ontologies: [{ ontology: 'shop', file: at('shop.tonto'), consistency: 'consistent', conflicts: [], claims: [
+                scope: 'standalone', diagnostics: [], ontologies: [{ scope: 'standalone', ontology: 'shop', file: at('shop.tonto'), consistency: 'consistent', conflicts: [], claims: [
                     { name: 'grown', file: at('rules.axioms'), line: 4, column: 1, verdict: 'proved', uses: [{ label: 'the invariant adult', file: at('rules.axioms'), line: 3 }] },
                     { name: 'onePurchase', verdict: 'refuted', uses: [], state: expect.stringContaining('state OnePurchaseFails of shop {') }
                 ], undecided: [] }]
             });
             // A query is about itself, and not about the ontology.
             const query = await tonto('prove', at('shop.tonto'), '--query=all c: Customer | c.age > 18');
-            expect(query).toMatchObject({ code: 1, out: expect.stringMatching(/^The axioms of shop are consistent\.\nquery 1 {2}refuted {2}all c: Customer \| c\.age > 18\n[^\n]*\n {8}\/\/ False here: all c: Customer \| c\.age > 18\n {8}state Counterexample of shop \{/) });
+            expect(query).toMatchObject({ code: 1, out: expect.stringMatching(/^Scope: standalone states\.\nThe axioms of shop are consistent\.\nquery 1 {2}refuted {2}all c: Customer \| c\.age > 18\n[^\n]*\n {8}\/\/ False here: all c: Customer \| c\.age > 18\n {8}state Counterexample of shop \{/) });
             expect(query.out).not.toContain('expect');
         } finally {
             vi.mocked(process.cwd).mockRestore();
         }
-        expect(await runTool('tonto_prove', { paths: ['.'] }, host(root))).toMatchObject({ text: report, data: { ontologies: [{ ontology: 'shop' }] } });
+        expect(await runTool('tonto_prove', { paths: ['.'] }, host(root))).toMatchObject({ text: report, data: { scope: 'standalone', ontologies: [{ scope: 'standalone', ontology: 'shop' }] } });
     });
 
     test('knows the literals and values that are instances of a class', async () => {
@@ -191,7 +202,7 @@ independence nameless: some r: Rock | no r.name` })).toEqual({
         const root = folder({ 'shop.tonto': shop['shop.tonto'], 'rules.axioms': 'axioms rules of shop\ninvariant someone: some Person.instances\ninvariant nobody: no Person.instances\nconjecture rich: some Product.instances' });
         const { code, out } = await tonto('prove', root);
         expect(code).toBe(1);
-        expect(out).toMatch(/^The axioms of shop contradict each other, so everything would follow from them\. No state satisfies the invariant someone \([^)]*rules\.axioms:2\) and the invariant nobody \([^)]*rules\.axioms:3\)\.\nIf either of the two axioms is left out, the rest is consistent\.\n$/);
+        expect(out).toMatch(/^Scope: standalone states\.\nThe axioms of shop contradict each other, so everything would follow from them\. No state satisfies the invariant someone \([^)]*rules\.axioms:2\) and the invariant nobody \([^)]*rules\.axioms:3\)\.\nIf either of the two axioms is left out, the rest is consistent\.\n$/);
     });
 
     test('says what it cannot tell, and what says nothing', async () => {
@@ -233,7 +244,8 @@ context Guest { invariant modest: age * 2 < 100 }`
         const { code, out } = await tonto('prove', root, '--time=5');
         expect(code).toBe(1);
         // With amounts the search is not exact, so either of the two can come first, with a declaration more.
-        const [heading, entry, excluded, then, count] = out.replaceAll(`${relative(process.cwd(), root)}/`, '').replaceAll(`${root}/`, '').split('\n'), [first, other] = /impossible {2}Member$/.test(entry) ? ['Member', 'Membership'] : ['Membership', 'Member'];
+        const [scope, heading, entry, excluded, then, count] = out.replaceAll(`${relative(process.cwd(), root)}/`, '').replaceAll(`${root}/`, '').split('\n'), [first, other] = /impossible {2}Member$/.test(entry) ? ['Member', 'Membership'] : ['Membership', 'Member'];
+        expect(scope).toBe('Scope: standalone states.');
         expect(heading).toBe(`The axioms of club are consistent only without an instance of ${first} or ${other}.`);
         expect(entry).toBe(`club.tonto:${{ Member: '4:6', Membership: '6:9' }[first]}  impossible  ${first}`);
         expect(excluded).toMatch(/^ {4}Excluded by the invariant young \(rules\.axioms:2\), the invariant grown \(rules\.axioms:3\), the invariant forChildren \(rules\.axioms:4\)(,| and) the multiplicity \[1\] of Person\.age \(line 2\).* together\.$/);
@@ -287,7 +299,7 @@ conjecture tail: all c: Comet | c.length > 9`
         expect(out).toMatch(/\n5 impossible types, 4 proved \(3 say nothing\)\n$/);
         // One conjecture on its own is explained too, without asking about every type.
         const alone = await tonto('prove', root, '--conjecture=oneGalaxy');
-        expect(alone.out).toMatch(/^The axioms of astronomy are consistent only without an instance of GasGiant\.\n[^\n]*impossible {2}GasGiant\n {4}Excluded by the invariant within \([^)]*\), the invariant elsewhere \([^)]*\), the invariant ownStars \([^)]*\)[^\n]*together\.\n {4}If any one of the 3 axioms is left out, there can be an instance of GasGiant\.\n/);
+        expect(alone.out).toMatch(/^Scope: standalone states\.\nThe axioms of astronomy are consistent only without an instance of GasGiant\.\n[^\n]*impossible {2}GasGiant\n {4}Excluded by the invariant within \([^)]*\), the invariant elsewhere \([^)]*\), the invariant ownStars \([^)]*\)[^\n]*together\.\n {4}If any one of the 3 axioms is left out, there can be an instance of GasGiant\.\n/);
         expect(alone.out).toMatch(/\n1 impossible type, 1 proved \(which says nothing\)\n$/);
     });
 
@@ -355,7 +367,7 @@ invariant nobody: all p: Person, c: Club | Person.admires(p, c) implies p.age < 
         });
         const { code, out } = await tonto('prove', root, '--time=5', '--invariants'), said = out.replaceAll(`${relative(process.cwd(), root)}/`, '').replaceAll(`${root}/`, '');
         expect(code).toBe(1);
-        expect(said).toMatch(/^The axioms of club are consistent only without a value of (Person\.(height|admires|friends|closeFriends)(, | or )?){4}\.\n/);
+        expect(said).toMatch(/^Scope: standalone states\.\nThe axioms of club are consistent only without a value of (Person\.(height|admires|friends|closeFriends)(, | or )?){4}\.\n/);
         expect(said).toMatch(/club\.tonto:4:5 {2}impossible {2}Person\.height\n {4}Excluded by the invariant tall \(rules\.axioms:4\)/);
         expect(said).toMatch(/club\.tonto:8:15 {2}impossible {2}Person\.admires\n {4}Excluded by the invariant nobody \(rules\.axioms:9\)/);
         // What specializes it is impossible too, and is not reported apart from it.
@@ -773,8 +785,8 @@ tff(predicate_teaches,axiom,
     test('is none where there is no conjecture', async () => {
         pretend({ model: 'echo "% SZS status Satisfiable for problem"' });
         const root = folder({ 'shop.tonto': 'ontology shop\nkind Person' });
-        expect(await tonto('prove', root)).toEqual({ code: 0, out: 'The axioms of shop are consistent, every type can have instances, and every relation and attribute can have values.\nThere is no conjecture to prove.\n', err: '' });
+        expect(await tonto('prove', root)).toEqual({ code: 0, out: 'Scope: standalone states.\nThe axioms of shop are consistent, every type can have instances, and every relation and attribute can have values.\nThere is no conjecture to prove.\n', err: '' });
         pretend({});
-        expect((await tonto('prove', root)).out).toBe('The axioms of shop are consistent.\nWhether there can be an instance of Person is undecided.\nThere is no conjecture to prove.\n');
+        expect((await tonto('prove', root)).out).toBe('Scope: standalone states.\nThe axioms of shop are consistent.\nWhether there can be an instance of Person is undecided.\nThere is no conjecture to prove.\n');
     });
 });

@@ -1,3 +1,4 @@
+import { checkProofRequest } from '../proof-scope.js';
 import { boundsOf, checkAuxiliary, classesOf, collection, evaluate, formula, guarantees, kindOf, mismatch, type Kind, rebase, render, spoken, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
 import { isClassDeclaration, type Relation } from '../generated/ast.js';
 import { importedAxioms, qualificationsOf, readImported, type ImportedAxioms, type Unsaved } from './imports.js';
@@ -59,7 +60,7 @@ export interface StateRequest {
 
 export type AxiomRequest = Omit<StateRequest, 'state' | 'queries'>;
 /** Queries of an export without a state are about whatever facts it is run with. */
-export type TranslationRequest = StateRequest | Omit<StateRequest, 'state'>;
+export type TranslationRequest = (StateRequest | Omit<StateRequest, 'state'>) & { scope?: string; history?: never };
 
 export interface HistoryRequest extends Omit<StateRequest, 'state'> {
     history: SimulationHistory;
@@ -1247,6 +1248,7 @@ export type Further = (schema: Schema) => readonly string[];
  * state if there is one. Axioms with an error have no meaning to translate.
  */
 export async function resolveAxioms(request: TranslationRequest, linked?: Vocabulary, further?: Further): Promise<{ found: StateResult; theory?: Theory }> {
+    checkProofRequest(request);
     const { found, theory } = await evaluateOnce(request, true, {}, linked);
     try {
         return { found, theory: found.diagnostics.length ? undefined : theory?.(further) };
@@ -1436,7 +1438,7 @@ const headerOf = (at: Location, name: string) => onPage(at, page => {
     return [repair(`Change to "${name}"`, [page.edit(offset, offset + text.length, name)])];
 });
 
-async function evaluateOnce(request: AxiomRequest | TranslationRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, { names, insight, budget }: Findings = {}): Promise<Evaluation> {
+async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryRequest, staticOnly: boolean, imports: Imports, linked?: Vocabulary, { names, insight, budget }: Findings = {}): Promise<Evaluation> {
     const notices = new Notices(), doubts: StateDiagnostic[] = [];
     // The axioms of an imported ontology are checked for errors alone.
     const isImported = !!imports.checked;
@@ -1639,7 +1641,8 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                             return [];
                         }
                     })]);
-                // It is said of the axioms, and not of each state or history that is checked with them.
+                // These deductions use standalone presence and endpoint typing. Keep them
+                // out of shared resolution and never use them to skip a history check.
                 let said: Pick<Theory, 'excluded' | 'redundant'> = {};
                 if (staticOnly && texts.length && !isImported && !violated.length && !('state' in request || 'history' in request)) {
                     const individual = new Individual(theory()), isOwn = (at: Location) => texts.some(([label]) => label === at.source), emptiness = new Emptiness(individual, isOwn, notices.add);

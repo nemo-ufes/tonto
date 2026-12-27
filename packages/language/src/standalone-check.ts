@@ -1,6 +1,7 @@
 import type { LangiumSharedServices } from 'langium/lsp';
 import { DocumentState, URI, type LangiumDocument } from 'langium';
 import { ontologyNamed, standaloneOntology, target, validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
+import { UnsupportedProofScope } from './proof-scope.js';
 import { publicationWorkspace } from './publication/workspace.js';
 import { resolveAxioms, type AxiomDocument, type Further, type Independent, type Refuted, type StateResult } from './state/evaluate.js';
 import type { Unsaved } from './state/imports.js';
@@ -10,7 +11,7 @@ import { tokenize } from './state/parse.js';
 import { statements, type Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
 import { calledIn, placed, statesOf, type StateDocument } from './state/states.js';
-import { StateError, type Location, type StateDiagnostic, type Token } from './state/syntax.js';
+import { StateError, type StateDiagnostic, type Token } from './state/syntax.js';
 import type { Theory } from './state/theory.js';
 import type { EvaluationBudget } from './state/work.js';
 import { translate, type TranslationName } from './translations.js';
@@ -173,6 +174,7 @@ export async function translateStandalone(shared: LangiumSharedServices, format:
         return { ...d, source, severity, ...endOf(d, texts.get(source)) };
     };
     if (state?.problems.length) return { findings: state.problems.map(located('error')) };
+    if (state?.ontology && !state.isStandalone) throw new UnsupportedProofScope('history');
     try {
         const root = 'root' in subject ? subject.root : target(workspace, { document: subject.state }).root!;
         ontology = root.uri.toString();

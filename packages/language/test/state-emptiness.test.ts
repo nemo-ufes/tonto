@@ -17,7 +17,10 @@ disjoint genset planetTypes { general Planet specifics Terrestrial, GasGiant, Ic
 const found = async (axioms: string, ontology = planets) => {
     const { diagnostics, warnings = [] } = await checkAxioms({ ontology, axioms });
     expect(diagnostics).toEqual([]);
-    return warnings.filter(w => w.code === 'type-always-empty').map(({ line, column, message }) => `${line}:${column} ${message}`);
+    return warnings.filter(w => w.code === 'type-always-empty').map(({ line, column, message }) => {
+        expect(message).toMatch(/ Scope: standalone states\.$/);
+        return `${line}:${column} ${message.replace(/ Scope: standalone states\.$/, '')}`;
+    });
 };
 
 test('whoever asks a prover is told which types were reported', async () => {

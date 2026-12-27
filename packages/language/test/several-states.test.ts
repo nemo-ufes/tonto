@@ -58,7 +58,7 @@ describe('the states of a file', () => {
         expect(cycle.map(({ bases, problems }) => [bases, problems.map(d => d.message)])).toEqual([
             [undefined, ['These states start from each other: A → B → A. One of them has to name its ontology after "of".']],
             [undefined, ['These states start from each other: B → A → B. One of them has to name its ontology after "of".']],
-            [undefined, []], [undefined, ['D starts from itself. Name another state, or its ontology after "of".']]]);
+            [undefined, ['These states start from each other: A → B → A. One of them has to name its ontology after "of".']], [undefined, ['D starts from itself. Name another state, or its ontology after "of".']]]);
     });
 
     test('are chosen by name, and one that is alone needs none', () => {
@@ -82,6 +82,15 @@ describe('a file with several states', () => {
     test('names the states that refute a conjecture', async () => {
         const { session, at } = workspace({ 'two.state': both }), diagnostics = await session.validateFiles([at('rentals.axioms'), at('two.state')]);
         expect(diagnostics.find(d => basename(d.file) === 'rentals.axioms' && d.code === 'conjecture-refuted')?.message).toContain('idle is false in First (two.state) and Second (two.state), which satisfy the axioms');
+    });
+
+    test('a state leading into a cycle cannot be reported as valid when selected alone', async () => {
+        const state = 'state A like B {}\nstate B like A {}\nstate C like A {}';
+        const { session, at } = workspace({ 'cycle.state': state });
+        const { diagnostics } = await evaluateState({ ontology: fleet, state, stateName: 'C' });
+        expect(diagnostics).toMatchObject([{ code: 'state-reference-cycle', line: 1 }]);
+        const all = await session.validateFiles([at('cycle.state')]);
+        expect(all.map(d => [d.code, d.line])).toEqual([['state-reference-cycle', 1], ['state-reference-cycle', 2]]);
     });
 
     test('is evaluated one state at a time', async () => {

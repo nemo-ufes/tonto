@@ -124,7 +124,7 @@ describe.runIf(isInstalled)('the examples', () => {
         const root = folder({ 'lending.tonto': lending, 'rules.axioms': rules }), { code, out, err } = await tonto(root, 'examples', join(root, 'lending.tonto'), '--write');
         expect(code).toBe(0);
         expect(err.trim().split('\n')).toEqual(['BorrowerExample', 'LoanTotalExample', 'FeeOnReturnHolds', 'FeeOnReturnFails'].map(name => `wrote ${name}.state`));
-        expect(out).toMatch(/^rules\.axioms:2:13 {2}Borrower\n {4}Example:\n {8}state BorrowerExample of lending \{\n/);
+        expect(out).toMatch(/^Scope: standalone states\.\nrules\.axioms:2:13 {2}Borrower\n {4}Example:\n {8}state BorrowerExample of lending \{\n/);
         expect(out).toMatch(/\n {12}expect: Borrower\.instances = \{borrower1\}\n {8}\}\n/);
         expect(out).toMatch(/\n {12}expect: loan1\.total = -?\d+\n {8}\}\n/);
         // The situation is told once, and then the change.
@@ -160,7 +160,7 @@ invariant young: all p: Person | p.age < 0 implies p.limit = 1
         expect(out).toMatch(/alive\n {4}Allowed:\n[^]*?\n {4}It forbids nothing that the invariant grown \(line 3\) does not forbid already\./);
         expect(out).toMatch(/young\n {4}No state that satisfies the axioms meets its condition\. Excluded by [^\n]*the invariant/);
         const contradictory = folder({ 'lending.tonto': lending, 'rules.axioms': 'axioms rules of lending\ninvariant a: some Person.instances\ninvariant b: no Person.instances' });
-        expect(await tonto(contradictory, 'examples', contradictory)).toMatchObject({ code: 1, out: expect.stringMatching(/^The axioms of lending contradict each other/) });
+        expect(await tonto(contradictory, 'examples', contradictory)).toMatchObject({ code: 1, out: expect.stringMatching(/^Scope: standalone states\.\nThe axioms of lending contradict each other/) });
     });
 
     test('are explained once where axioms leave a type without any instance', async () => {
@@ -172,7 +172,8 @@ context Loan {
 }
 ` }), { out } = await tonto(root, 'examples', root, '--time=30');
         // That a state breaks one of them says nothing about what is wrong.
-        expect(out).toBe(`rules.axioms:3:5  Loan.long
+        expect(out).toBe(`Scope: standalone states.
+rules.axioms:3:5  Loan.long
     There can be no instance of Loan, so there is nothing to show.
     Excluded by the invariant long (line 3), the invariant short (line 4) and the multiplicity [1] of Loan.days (lending.tonto:10) together.
     If either of the two axioms is left out, there can be an instance of Loan.
@@ -188,7 +189,7 @@ rules.axioms:5:5  Loan.paid
     test('are found for a formula, or for what a name stands for', async () => {
         const root = folder({ 'lending.tonto': lending, 'rules.axioms': rules }), found = await tonto(root, 'examples', root, '--time=30', '--where=some l: Loan | l.total > 100 and some l.fee', '--where=some l: Loan | some l.fee and l.returned = false');
         expect(found.code).toBe(1);
-        expect(found.out).toMatch(/^query 1 {2}some l: Loan \| l\.total > 100 and some l\.fee\n {4}This state makes it true:\n {8}state Example of lending \{/);
+        expect(found.out).toMatch(/^Scope: standalone states\.\nquery 1 {2}some l: Loan \| l\.total > 100 and some l\.fee\n {4}This state makes it true:\n {8}state Example of lending \{/);
         expect(found.out).toContain('expect: some l: Loan | l.total > 100 and some l.fee\n');
         expect(found.out).toMatch(/query 2 {2}[^\n]+\n {4}No state that satisfies the axioms makes it true\. Excluded by the invariant feeOnReturn \(rules\.axioms:5\)/);
         expect((await tonto(root, 'examples', root, '--axiom=Borrower', '--axiom=total')).out.match(/^\S+ {2}\S+$/gm)).toEqual(['rules.axioms:2:13  Borrower', 'rules.axioms:4:17  Loan.total']);
@@ -220,8 +221,8 @@ rules.axioms:5:5  Loan.paid
         const host: ToolHost = { antiPatterns: false, version: '0', session: () => session, sessionWith: () => session, workspaceRoot: () => root, display: file => relative(root, file),
             files(paths) { if (!paths) throw new ToolError('Give paths.'); return paths.map(path => resolve(root, path)); } };
         const { text, data } = await runTool('tonto_examples', { paths: ['lending.tonto'], names: ['feeOnReturn'] }, host);
-        expect(text).toMatch(/^rules\.axioms:5:5 {2}Loan\.feeOnReturn\n {4}Allowed:\n {8}state FeeOnReturnHolds of lending \{[^]*\n {4}Forbidden with loan1\.returned = false instead of true: /);
-        expect(data).toMatchObject({ ontologies: [{ examples: [{ name: 'Loan.feeOnReturn', kind: 'invariant', line: 5, column: 5, change: 'with loan1.returned = false instead of true', satisfied: { verdict: 'found' }, broken: { verdict: 'found', message: expect.stringMatching(/^feeOnReturn fails for loan1, where /), state: expect.stringContaining('expect violation of feeOnReturn') } }] }] });
+        expect(text).toMatch(/^Scope: standalone states\.\nrules\.axioms:5:5 {2}Loan\.feeOnReturn\n {4}Allowed:\n {8}state FeeOnReturnHolds of lending \{[^]*\n {4}Forbidden with loan1\.returned = false instead of true: /);
+        expect(data).toMatchObject({ scope: 'standalone', ontologies: [{ scope: 'standalone', examples: [{ name: 'Loan.feeOnReturn', kind: 'invariant', line: 5, column: 5, change: 'with loan1.returned = false instead of true', satisfied: { verdict: 'found' }, broken: { verdict: 'found', message: expect.stringMatching(/^feeOnReturn fails for loan1, where /), state: expect.stringContaining('expect violation of feeOnReturn') } }] }] });
         // An answer about many axioms names those that it leaves out.
         writeFileSync(join(root, 'rules.axioms'), `axioms rules of lending\n${Array.from({ length: 14 }, (_, i) => `invariant n${i}: all p: Person | p.age > ${i}\n`).join('')}`);
         const many = await runTool('tonto_examples', { paths: ['rules.axioms'] }, host);

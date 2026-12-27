@@ -1,3 +1,4 @@
+import { requireStandalone, type ProofScope } from './proof-scope.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -129,6 +130,7 @@ export interface Exemplified {
 export type Compare = (asked: Examples, satisfied: Found, broken: Found) => Promise<{ readonly satisfied?: Shown; readonly broken?: Shown; readonly change?: string } | undefined>;
 
 export interface Answers {
+    readonly scope: ProofScope;
     /**
      * Whether the axioms contradict each other, in which case everything follows from them and no claim is examined.
      * It is `disputed` if the prover says so and some state satisfies them, and then nothing that it says can be relied on.
@@ -919,8 +921,10 @@ function settled({ true: isTrue, false: isFalse }: NonNullable<Answer['sides']>,
 
 /** Decide each question as far as the prover can. */
 export async function prove({ consistency, questions, possibilities, isEverything, invariants, examples = [], situations = [] }: Plan, options: ProveOptions): Promise<Answers> {
+    requireStandalone(consistency.scope);
+    if (options.evidence) requireStandalone(options.evidence.scope);
     const { seconds, evidence, signal, memory, isRecall } = options, isConsistent = options.isConsistent || !!evidence?.isConsistent, unasked = new Map<Question, Earlier | undefined>(), sided = new Map<Question, NonNullable<Answer['sides']> & { milliseconds: number }>();
-    const contradictory = async (uses: readonly Cause[]): Promise<Answers> => ({ consistency: isConsistent ? 'disputed' : 'contradictory', conflicts: [await prover.contradictionOf(consistency, uses)], answers: new Map(), examples: [], situations: [] });
+    const contradictory = async (uses: readonly Cause[]): Promise<Answers> => ({ scope: consistency.scope, consistency: isConsistent ? 'disputed' : 'contradictory', conflicts: [await prover.contradictionOf(consistency, uses)], answers: new Map(), examples: [], situations: [] });
     const prover = new Prover(options, options.turns ?? everybody);
     const first = isConsistent ? undefined : await prover.ask(consistency);
     signal?.throwIfAborted();
@@ -1007,7 +1011,7 @@ export async function prove({ consistency, questions, possibilities, isEverythin
     // A condition that contradicts itself is in conflict with nothing.
     const conflicts = (await prover.conflictsOf(empty, unmet)).filter(({ uses, impossible }) => uses.length || impossible.length);
     signal?.throwIfAborted();
-    return { consistency: isKnown ? 'consistent' : 'undecided', conflicts, answers, examples: explained, situations: await shown, ...possible && { possible },
+    return { scope: consistency.scope, consistency: isKnown ? 'consistent' : 'undecided', conflicts, answers, examples: explained, situations: await shown, ...possible && { possible },
         ...invariants && { invariants: { undecided, redundant } },
         ...isRecall && { open: { questions: unasked, isRest: first?.op === 'nothing' && !!first.isUnasked || doubtful.some(one => one.isUnasked) || prover.unasked.size > 0 } } };
 }

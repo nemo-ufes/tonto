@@ -79,7 +79,7 @@ describe.skipIf(process.platform === 'win32')('a saved state', () => {
         expect(told(found)).toEqual(['old refuted Young', 'Conjecture "#Person.instances < 2" refuted Busy', 'twice independent Busy Young', 'free independent Young Busy']);
         expect(found).toMatchObject({ consistency: 'consistent', undecided: [], states: { used: [{ file: expect.stringMatching(/Busy\.state$/) }, { file: expect.stringMatching(/Young\.state$/) }], unused: [] } });
         // The text is there for whoever cannot open the file.
-        expect(found.claims[0]).toMatchObject({ state: young['Young.state'], saved: { isUntested: true } });
+        expect(found.claims[0]).toMatchObject({ state: young['Young.state'], saved: { state: 'Young', line: 1, isUntested: true } });
         expect(found.claims[1].saved).not.toHaveProperty('isUntested');
         // Nothing is asked of consistency, nor of what can have instances and values. In "Young" nobody borrows anything, so another state is looked for in which "free" says something.
         expect(asked()).toEqual(['free']);
@@ -89,10 +89,16 @@ describe.skipIf(process.platform === 'win32')('a saved state', () => {
 
     test('can be a variant of another one in its file, and each counts by itself', async () => {
         pretend();
-        const file = { 'People.state': `${state('Minor', 'individual Ana: Person { age = 12 }', loan('first', 'Ana'))['Minor.state']}state Adult like Minor { Ana.age = 40 }\nstate Younger like Adult { Ana.age = 20 }\n` };
+        const file = { 'People.state': `${state('Minor', 'individual Ana: Person { age = 12 }', loan('first', 'Ana'))['Minor.state']}state Adult like Minor { Ana.age = 40 }\nstate Younger like Adult { Ana.age = 20 }
+state Later after Adult { Ana.age = 21 }
+state AlsoLater like Later {}
+state Missing like Unknown {}
+state Loop like Loop {}
+` };
         const found = await proved(file, { conjectures: ['old'] }), names = (all: readonly { state?: string }[]) => all.map(one => one.state);
         // Only the last one is an adult of 30 or less.
         expect(told(found)).toEqual(['old refuted People']);
+        expect(found.scope).toBe('standalone');
         expect(found.claims[0].saved).toMatchObject({ state: 'Younger' });
         expect([names(found.states!.used), names(found.states!.unused)]).toEqual([['Adult', 'Younger'], ['Minor']]);
     });
@@ -101,7 +107,8 @@ describe.skipIf(process.platform === 'win32')('a saved state', () => {
         pretend();
         const root = folder({ ...model, ...state('Young', ana), ...busy('expect: #Cem.loans = 2'), ...state('Minor', 'individual Eda: Person { age = 12 }', loan('third', 'Eda')) });
         const out = (await tonto('prove', root, '--conjecture=old', '--conjecture=twice', '--time=1')).replaceAll(/[^\s(]*\/(?=\w+\.\w+)/g, '');
-        expect(out).toBe(`The axioms of fleet are consistent.
+        expect(out).toBe(`Scope: standalone states.
+The axioms of fleet are consistent.
 Busy.state and Young.state satisfy them. Minor.state does not satisfy them, so nothing is concluded from that state.
 rules.axioms:5:1  refuted  old
     It is false in Young.state, which satisfies the axioms. That state has no "expect", so check that it is as you mean it.
@@ -218,7 +225,7 @@ It is false in Young.state, which satisfies the axioms. That state has no "expec
         pretend(`--mode*"conjecture, nobody"*) ${proof('adult', 'used')}`);
         const files = { ...model, 'rules.axioms': `${model['rules.axioms']}conjecture nobody: no Loan.instances\n`, ...state('Young', ana) }, root = folder(files);
         const out = (await tonto('prove', root, '--time=1')).replaceAll(/[^\s(]*\/(?=\w+\.\w+)/g, '');
-        expect(out).toBe('Nothing can be concluded from the axioms of fleet. A contradiction was derived from the invariant adult (rules.axioms:3) and the invariant used (rules.axioms:4), but Young.state satisfies them. One of the two is wrong, which is a defect in Tonto or in the prover, and worth reporting.\n');
+        expect(out).toBe('Scope: standalone states.\nNothing can be concluded from the axioms of fleet. A contradiction was derived from the invariant adult (rules.axioms:3) and the invariant used (rules.axioms:4), but Young.state satisfies them. One of the two is wrong, which is a defect in Tonto or in the prover, and worth reporting.\n');
         expect(await proved({ ...files })).toMatchObject({ consistency: 'disputed', claims: [], conflicts: [{ uses: [{}, {}] }] });
     });
 });
@@ -238,13 +245,15 @@ describe.skipIf(process.platform === 'win32')('an editor', () => {
         const root = folder({ ...model, ...files }), { shared } = createTontoServices(NodeFileSystem), memory = new ProofMemory();
         await shared.workspace.WorkspaceManager.initializeWorkspace([{ name: 'model', uri: URI.file(root).toString() }]);
         await shared.workspace.DocumentBuilder.build(shared.workspace.LangiumDocuments.all.toArray(), { validation: true });
-        return { root, look: (unsaved = model['rules.axioms']) => standaloneProof(shared, { source: URI.file(join(root, 'rules.axioms')).toString(), unsaved: [{ source: URI.file(join(root, 'rules.axioms')).toString(), text: unsaved }], isRecall: true, seconds: 1 }, memory) };
+        return { root, look: (unsaved = model['rules.axioms'], scope?: string) => standaloneProof(shared, { scope, source: URI.file(join(root, 'rules.axioms')).toString(), unsaved: [{ source: URI.file(join(root, 'rules.axioms')).toString(), text: unsaved }], isRecall: true, seconds: 1 }, memory) };
     }
 
     test('knows what a saved state shows without a prover, and as it was saved last', async () => {
         vi.stubEnv('VAMPIRE', '/nowhere/vampire');
         const { root, look } = await editor(state('Young', ana)), shown = async (axioms?: string) => { const { found } = await look(axioms); return found && [...told(found), ...found.open!.claims.map(one => `${one.name} open`)]; };
         expect(await shown()).toEqual(['old refuted Young', 'Conjecture "#Person.instances < 2" open', 'twice open', 'free open']);
+        expect((await look()).found?.scope).toBe('standalone');
+        expect(await look(undefined, 'history')).toEqual({ problem: { message: expect.stringContaining('Unsupported scope "history"') } });
         expect((await look()).reasons).toEqual(['It is false in Young.state, which satisfies the axioms. That state has no "expect", so check that it is as you mean it.']);
         // What the editor has not saved of the axioms counts too.
         expect((await shown(model['rules.axioms'].replace('p.age > 30', 'p.age > 10')))![0]).toBe('old open');

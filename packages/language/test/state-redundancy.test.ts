@@ -25,7 +25,7 @@ const hintsOf = async (axioms: string, ontology = planets) => {
     return hints;
 };
 const found = async (axioms: string, ontology?: string) => (await hintsOf(axioms, ontology)).filter(h => h.code === 'invariant-redundant').map(({ line, column, message }) =>
-    `${line}:${column} ${message.replace(/ (Write it as a conjecture, which constrains nothing, or remove it|Correct it, or remove it)\.$/, '')}`);
+    `${line}:${column} ${message.replace(/ This holds for standalone states\. (Write it as a conjecture, which constrains nothing, or remove it|Correct it, or remove it)\.$/, '')}`);
 
 describe('an invariant that says nothing new', () => {
     test.each([

@@ -1,3 +1,4 @@
+import type { ProofScope } from './proof-scope.js';
 import type { LangiumDocument } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
 import type { Reported } from './api.js';
@@ -136,6 +137,8 @@ export interface AxiomExamples extends Place {
 
 /** What a prover found of the conjectures of one ontology. */
 export interface ProvedOntology {
+    /** Applies to every verdict, witness and example in this answer. */
+    scope: ProofScope;
     ontology: string;
     file: string;
     /**
@@ -173,7 +176,7 @@ export interface ProvedOntology {
 
 export interface OpenClaim extends Place { name: string; kind: ClaimKind; earlier?: Earlier }
 
-export interface ProofReport { ontologies: ProvedOntology[]; diagnostics: Reported[] }
+export interface ProofReport { scope: ProofScope; ontologies: ProvedOntology[]; diagnostics: Reported[] }
 
 /** An ontology with its axioms, as a prover is asked about it. */
 export interface Premises {
@@ -260,7 +263,7 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
     const declared = ({ kind, name }: Possibility): Declared => ({ kind, name });
     const conflictOf = (missing: Possibility | undefined) => missing ? found.conflicts.findIndex(({ impossible }) => impossible.some(({ claim, below }) => claim.name === missing.name || below.includes(missing.name))) : -1;
     return {
-        ontology: theory.name, file: pathOf(root.uri.toString()), consistency: found.consistency, ...evidence && { states: { used: [...evidence.used], unused: [...evidence.unused] } },
+        scope: found.scope, ontology: theory.name, file: pathOf(root.uri.toString()), consistency: found.consistency, ...evidence && { states: { used: [...evidence.used], unused: [...evidence.unused] } },
         conflicts: found.conflicts.map(({ uses, impossible, claim, cures }) => ({
             uses: steps(uses), impossible: impossible.map(({ claim, below }) => ({ ...declared(claim), ...placeOf(claim.at), below: [...below] })), ...claim && { conjecture: claim.name }, cures: steps(cures),
             ...impossible[0]?.claim.kind === 'type' && theory.excluded?.includes(impossible[0].claim.name) && { isReported: true as const }

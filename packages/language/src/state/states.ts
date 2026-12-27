@@ -19,6 +19,8 @@ export interface StateDocument extends AxiomDocument {
     readonly ontology?: string;
     /** The texts of the states that it starts from, of which the first names the ontology. Without them it cannot be read. */
     readonly bases?: readonly string[];
+    /** True only for a resolved chain of zero or more "like" steps from "of". */
+    readonly isStandalone: boolean;
     /** What is wrong with the names of states that it depends on. */
     readonly problems: readonly StateDiagnostic[];
     /** Whether the file has another state. */
@@ -89,8 +91,9 @@ export function statesOf({ source, text }: AxiomDocument): StateDocument[] {
             const start = chain.indexOf(next);
             if (start >= 0) {
                 const cycle = [...chain.slice(start), next].map(({ name }) => name!.text);
-                // A state that only leads to a circle has nothing to correct.
-                if (!start) problems.push(problem(part.other!, 'state-reference-cycle', cycle.length === 2 ? `${cycle[0]} starts from itself. Name another state, or its ontology after "of".`
+                // A state leading into the cycle also fails if selected alone.
+                // Point at the cycle itself so the file reports each error once.
+                problems.push(problem(next.other!, 'state-reference-cycle', cycle.length === 2 ? `${cycle[0]} starts from itself. Name another state, or its ontology after "of".`
                     : `These states start from each other: ${cycle.join(' → ')}. One of them has to name its ontology after "of".`));
                 isComplete = false;
                 break;
@@ -99,7 +102,8 @@ export function statesOf({ source, text }: AxiomDocument): StateDocument[] {
             last = next;
         }
         const root = chain.at(-1)!, bases = chain.slice(1).reverse().map(({ text }) => text);
-        return { source, text, at, name: name?.text, title: name, ontology: isComplete && root.relation === 'of' ? root.other?.text : undefined, bases: isComplete ? bases : undefined,
+        const isStandalone = isComplete && root.relation === 'of' && !!root.other && chain.every(one => one === root || one.relation === 'like');
+        return { source, text, at, isStandalone, name: name?.text, title: name, ontology: isComplete && root.relation === 'of' ? root.other?.text : undefined, bases: isComplete ? bases : undefined,
             ...base.length === 1 && { base: { at: other!, title: base[0].name! } }, others: names.filter(one => one !== name?.text), problems, isOneOfSeveral: parts.length > 1 };
     });
 }

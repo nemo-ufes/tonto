@@ -76,8 +76,9 @@ export function explainedConflict(conflict: AxiomConflict, display: (file: strin
 /** Its two sides, in the order in which they are told. */
 export const sidesOf = ({ sides }: Pick<ProvedClaim, 'sides'>): { isTrue: boolean; found: ShownExample }[] => sides ? [{ isTrue: true, found: sides.true }, { isTrue: false, found: sides.false }] : [];
 
-/** What to call a state that somebody saved: the name of its file, unless that has several. */
-export const savedIn = ({ file, state }: SavedState, display: (file: string) => string): string => state === undefined ? display(file) : `${state} (${display(file)})`;
+/** Give the state name unless the file name already says it. */
+export const savedIn = ({ file, state }: SavedState, display: (file: string) => string): string =>
+    state === undefined || file.split(/[\\/]/).at(-1) === `${state}.state` ? display(file) : `${state} (${display(file)})`;
 
 /** That a claim is true or false in a state that somebody saved. */
 const seenIn = (isTrue: boolean, saved: SavedAs, display: (file: string) => string): string =>
@@ -196,7 +197,7 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
             counts || 'There is no conjecture to prove.'
         ].filter(Boolean).join('\n');
     };
-    return ontologies.map(about).join('\n\n');
+    return ontologies.length ? `Scope: ${ontologies[0].scope} states.\n${ontologies.map(about).join('\n\n')}` : '';
 }
 
 /** Whether the axioms are known to be consistent, nothing declared is impossible, every conjecture follows and every independence claim has its two states. */
