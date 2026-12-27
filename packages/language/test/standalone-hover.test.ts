@@ -263,6 +263,22 @@ subkind Atlas specializes Book {
             '*invariants*: [few](/rules.axioms#L12), [line 13](/rules.axioms#L13)']) expect(person).toContain(part);
     });
 
+    test('a link to a past event says that it stays', async () => {
+        const hover = await editor({ 'races.tonto': `ontology races axioms rules
+kind Person
+event Race
+process Training
+kind Trophy
+@participation relation Person (const runners) [*] -- ranIn -- [*] (addOnly races) Race
+@participation relation Person (trainees) [*] -- trainsIn -- [*] (trainings) Training
+@historicalDependence relation Trophy [*] -- commemorates -- [*] (const commemorated) Person`,
+        'rules.axioms': 'invariant: all p: Person, r: Race, t: Training | ranIn(p, r) and trainsIn(p, t) implies some p.races and some r.runners and some p.trainings\ninvariant: all t: Trophy | #t.commemorated < 3' }, { races: ['rules.axioms'] });
+        const lasting = 'Holds for good once the `Race` is over, whatever becomes of the `Person`.';
+        for (const place of ['§ranIn', 'p.§races', 'r.§runners']) expect(await hover('rules.axioms', place), place).toContain(lasting);
+        for (const place of ['§trainsIn', 'p.§trainings']) expect(await hover('rules.axioms', place), place).not.toContain('Holds for good');
+        expect(await hover('rules.axioms', 't.§commemorated')).toContain('Holds for good, since it is about the past.');
+    });
+
     test('a definition and a constraint are shown with what they are about, but not at themselves', async () => {
         const hover = await editor(files, listed);
         expect(await hover('Today.state', '§Borrower.inst')).toContain('*defined in* [rules.axioms:7](/rules.axioms#L7)\n```tonto-axioms\ndefinition: Borrower iff some loans\n```');

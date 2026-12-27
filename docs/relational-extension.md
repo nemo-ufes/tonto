@@ -4376,6 +4376,7 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `mandatory-value-may-be-absent` | error | The equation of an attribute with a positive minimum reads an optional step (§8.4.3) | Identify the step and both multiplicities. Offer `else` and, within the same ontology, a mandatory step. Offer an optional attribute only where the equation takes the value over unchanged, since arithmetic needs its operands in any case. Mark all of them `batchSafe: false`. |
 | `sum-of-equal-values` | warning | A variable of `sum` ranges over the values that several things have, or over an `ordered` attribute (§5.8) | Say that equal values are added once. Offer a variable for the things, `batchSafe: false`. |
 | `presence-test-redundant` | hint | `some P`, `no P` or `P else F` where P is always present (§8.4.3) | Name the multiplicity or test that guarantees it. Offer removing the test or default, `batchSafe: false`. |
+| `membership-test-redundant` | hint | `C(x)`, or the same as a membership test, where x was introduced by C or a specialization of it (§8.7) | The variable and the type that it was introduced with. Not said if the whole invariant is reported as redundant. |
 | `binding-over-datatype` | error | A comprehension or quantifier with a binding `x: T` over a datatype (§6) | The binding. Explain that `x: E` ranges over the values of an expression. |
 | `one-restates-multiplicity` | hint | An invariant that consists of `one e` for an end or attribute declared by the same classifier (§5.1) | Offer the multiplicity `[1]` in place of the invariant, `batchSafe: false`. If the member already has it, the invariant is redundant and `invariant-redundant` says so. |
 | `quantifier-includes-diagonal` | hint | `all`, `no` or `one` binds two or more variables from one domain and still tests a pair of a value with itself (§6) | Name the variables. For `all`, offer `a != b implies (F)`. For `no`, offer `a != b and (F)`. Mark either `batchSafe: false`. For `one`, offer no edit and say that `(x, x)` counts. |
@@ -4405,6 +4406,8 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `anti-rigid-definition-immutable` | warning | An anti-rigid type’s definition reads only immutable things (§8.7) | Offer `subkind` or `category`, `batchSafe: false`. |
 | `phase-definition-not-intrinsic` | warning | A phase definition reads something relational (§8.7) | The relational reads. Offer `role` (or `roleMixin`), `batchSafe: false`. |
 | `role-definition-intrinsic` | warning | A role definition reads only intrinsic things (§8.7) | Offer `phase` (or `phaseMixin`), `batchSafe: false`. |
+| `past-event-requires-membership` | warning, hint | An invariant requires whoever has a link to a past event to be in a role (warning), or in a phase or a mixin (hint) (§8.7) | The link, the event and the type. Suggest comparing dates, or a historical role. Offer no edit. |
+| `past-event-requires-existence` | hint | The same for a type that its instances leave only when they cease to exist, unless the condition says that they exist (§8.7) | The link and the type. Say that this matters only in a history. |
 | `historical-definition-can-lapse` | error | A historical role definition can become false again (§8.7) | The non-monotone reads. |
 | `defined-specifics-overlap` | error | Static: defined specifics of a `disjoint` set can share an instance (§8.8) | The two specifics and an admissible witness. Offer removing `disjoint`, `batchSafe: false`. |
 | `disjointness-violated` | error | Concrete: an instance belongs to several specifics of a `disjoint` set (§8.8) | The generalization set, the instance and its specifics. Offer to remove one of the claims, `batchSafe: false`. |
@@ -4557,6 +4560,45 @@ cannot establish that the domain condition persists.
 These checks rely on declared facts. An attribute that happens to remain
 unchanged in a sample population supplies no static guarantee. Declare
 `const` only when that commitment holds in the domain.
+
+#### Invariants about what is past
+
+A link to a completed event stays, and so does a `@historicalDependence`. An
+invariant that requires something of whoever has such a link requires it from
+then on, and not only at the time of the event:
+
+```tonto
+invariant: all p: Person, m: Match | playedIn(p, m) implies Player(p)
+```
+
+With `role Player` this forbids anyone who has ever played to stop being a
+player. Report `past-event-requires-membership` if an invariant requires `C(x)`
+under conditions that all stay true once they are, one of them being such a link
+of x, and membership in C can lapse. Read `x in C.instances`, `C in x.types` and
+`e subsets C.instances` in the same way, and `not A or B`, `not B implies not A`
+and `no x | A and not B` as `A implies B`. This is a warning for a role or role
+mixin. For a phase or a mixin it is a hint, since a phase can be the last one.
+
+To say that someone had to be a player at the time, compare dates. Let the
+relator that founds the role bind the rigid type, keep those that have ended, and
+define the role by one that has not:
+
+```tonto
+definition: Player iff some m in memberships | no m.endedOn
+invariant: all p: Person, m in p.matches |
+    some c in p.memberships | c.startedOn <= m.playedOn and (no c.endedOn or c.endedOn >= m.playedOn)
+```
+
+If nobody ceases to be a player, the type is a historical role.
+
+Membership in any other type ends with the individual. An invariant that reaches
+individuals through a past event and requires them to be instances of such a
+type is true of every state in which they all exist, but becomes false in a
+history when one of them ceases to exist. Report
+`past-event-requires-existence`, a hint, unless the condition introduces the
+individual by its type or tests one, since then it exists. In
+`all p: Person, m: Match | playedIn(p, m) implies Person(p)` it does, and the
+conclusion is always true: `membership-test-redundant`.
 
 ### 8.8 Generalization sets over defined types
 

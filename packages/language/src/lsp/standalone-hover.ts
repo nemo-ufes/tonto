@@ -2,15 +2,17 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import type { Hover } from 'vscode-languageserver';
 import { AXIOM_CASES } from '../cli/axiom-rules.js';
 import { documentationAbove } from '../documentation/doc-comment.js';
-import { isAttribute, isEnumLiteral, isRelationEndMetaAttributes, type Cardinality } from '../generated/ast.js';
+import { isAttribute, isEnumLiteral, isRelation, isRelationEndMetaAttributes, type Cardinality, type Relation } from '../generated/ast.js';
 import type { AxiomDocument } from '../state/evaluate.js';
 import type { Inferred, Insight } from '../state/insight.js';
+import { lastingAfter } from '../state/lasting.js';
 import type { Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
 import { conditions, statements } from '../state/recovery.js';
 import { aggregates, declares, introduced, isName, quantifiers } from '../state/syntax.js';
-import { getEndCardinality } from '../utils/relations.js';
+import { getEndCardinality, getRelationSource } from '../utils/relations.js';
 import { formatBounds } from '../validation/cardinality-checks.js';
+import { settlingEventSide } from '../validation/relation-nature-checks.js';
 import { writeMultiplicity } from '../validation/derivation-checks.js';
 import { Declarations, isStructural, key, kindOf, nameAt, namesakes, readings, saved, tokenAt, type Reading, type StandaloneName } from './standalone-names.js';
 import { structuralSymbol, type StandaloneMeaning } from './standalone.js';
@@ -36,6 +38,13 @@ function declarationEnd(tokens: readonly Token[], from: number): number {
     if (tokens[i]?.text !== '{') return i;
     do depth += tokens[i].text === '{' ? 1 : tokens[i].text === '}' ? -1 : 0; while (depth && tokens[++i]);
     return i + 1;
+}
+
+/** What an axiom can take for how things are now: a link to a past event says what happened. */
+function lasting(relation: Relation): string[] {
+    if (lastingAfter(relation) && !settlingEventSide(relation)) return ['Holds for good, since it is about the past.'];
+    const side = settlingEventSide(relation), [event, other] = side === 'source' ? [getRelationSource(relation), relation.target?.ref] : [relation.target?.ref, getRelationSource(relation)];
+    return side && event && other ? [`Holds for good once the ${quoted(event.name)} is over, whatever becomes of the ${quoted(other.name)}.`] : [];
 }
 
 const multiplicityOf = (cardinality?: Cardinality) => cardinality ? formatBounds(cardinality) : '[1]';
@@ -172,12 +181,12 @@ class Card {
             const relation = node.$container, about = this.declarations.services.documentation.DocumentationProvider.getDocumentation(relation);
             const derived = relation.derivedFrom.map(r => quoted(r.$refText)).join(', ');
             const end = `${symbol.detail.replace(' → ', ': ')} ${multiplicityOf(getEndCardinality(node))}`;
-            return [code(`${end}\n${relationSignature(relation)}`), ...derived ? [`*derived from* ${derived}`] : [], ...documentation ?? about ? [documentation ?? about!] : []];
+            return [code(`${end}\n${relationSignature(relation)}`), ...derived ? [`*derived from* ${derived}`] : [], ...lasting(relation), ...documentation ?? about ? [documentation ?? about!] : []];
         }
         if (isEnumLiteral(node)) {
             return [code(symbol.detail), `*literals of* ${quoted(node.$container.name)}: ${node.$container.literals.map(l => quoted(l.name)).join(', ')}`, ...documentation ? [documentation] : []];
         }
-        return [(this.declarations.services.lsp.HoverProvider as TontoHoverProvider).card(node) ?? code(symbol.detail)];
+        return [(this.declarations.services.lsp.HoverProvider as TontoHoverProvider).card(node) ?? code(symbol.detail), ...isRelation(node) ? lasting(node) : []];
     }
 
     /** A statement of the axioms or of a state that declares something. For a variable, its binding says enough. */

@@ -70,7 +70,7 @@ export class Redundancy {
                 : `This follows from ${named || 'what the ontology declares of its types'}.`;
         this.reported.push(at);
         // That a test in it is always true is no more than a part of this.
-        if (body) this.notices.withdraw('presence-test-redundant', placesIn(body));
+        if (body) for (const code of ['presence-test-redundant', 'membership-test-redundant']) this.notices.withdraw(code, placesIn(body));
         this.notices.add('hint', at, 'invariant-redundant', `${message} This holds for standalone states. ${excluding || !reasons.length ? 'Correct it, or remove it.' : 'Write it as a conjecture, which constrains nothing, or remove it.'}`, onPage(at, page => {
             const node = statementAt(page, at);
             return node ? spared(page, node) : [];

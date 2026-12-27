@@ -39,7 +39,7 @@ export interface Read {
     types?: Set<string>[];
 }
 
-interface Value extends Reading, Interval {
+export interface Value extends Reading, Interval {
     kind: Kind;
     types: Receiver[];
     /** The entity itself, or what contributes to its character: its qualities and intrinsic modes, its parts and what constitutes it. */
@@ -48,7 +48,7 @@ interface Value extends Reading, Interval {
     named?: string;
 }
 
-interface Context {
+export interface Context {
     variables: Map<string, Value>;
     reads: Read[];
     /** The types that the enclosing tests give to variables. */
@@ -117,10 +117,15 @@ export class Analysis {
     /** What the condition of a type or an invariant reads, and whether it can lapse. Nothing if it cannot be typed. */
     condition(def: Definition): Reading & { reads: Read[] } | undefined {
         return this.attempt(() => {
-            const { body, names: [self] } = this.expanded(def), type = def.kind === 'type' ? def.name : def.owner;
-            const context = { variables: new Map(type ? [[self.name!, { ...this.entity(type), own: true }]] : []), reads: [] };
+            const { body, context } = this.opened(def);
             return { ...this.formula(body, context), reads: context.reads };
         });
+    }
+
+    /** The body of a type's definition or of an invariant, with what is known of its receiver. */
+    opened(def: Definition): { body: Expression; context: Context; self?: string } {
+        const { body, names: [self] } = this.expanded(def), type = def.kind === 'type' ? def.name : def.owner;
+        return { body, context: { variables: new Map(type ? [[self.name!, { ...this.entity(type), own: true }]] : []), reads: [] }, ...type && { self: self.name! } };
     }
 
     /** The values that an equation gives to an attribute. */
@@ -224,7 +229,8 @@ export class Analysis {
         return result;
     }
 
-    private attempt<T>(read: () => T): T | undefined {
+    /** Nothing, if this module cannot type what is read. */
+    attempt<T>(read: () => T): T | undefined {
         try {
             return read();
         } catch (error) {
@@ -293,7 +299,7 @@ export class Analysis {
         return slot;
     }
 
-    private value(expr: Expression, context: Context): Value {
+    value(expr: Expression, context: Context): Value {
         const { at, op, name, args } = expr;
         const datum = (kind: Kind, reading: Reading = fixed, interval: Interval = one): Value => ({ ...interval, ...reading, kind, types: [], own: false });
         if (op === 'atom') {
@@ -427,7 +433,7 @@ export class Analysis {
     }
 
     /** The values that a variable ranges over, and any one of them. */
-    private bind(type: string | undefined, values: Expression | undefined, at: Location, context: Context): { domain: Value; element: Value } {
+    bind(type: string | undefined, values: Expression | undefined, at: Location, context: Context): { domain: Value; element: Value } {
         let domain: Value;
         const literals = type && this.schema.literalsOf(type);
         if (literals) domain = { ...this.entity(type), lower: literals.length, upper: literals.length, known: true };
@@ -455,7 +461,7 @@ export class Analysis {
         return { change, because: { at, text: `membership in ${type} can lapse` } };
     }
 
-    private formula(expr: Expression, context: Context): Reading {
+    formula(expr: Expression, context: Context): Reading {
         const { at, op, name, args } = expr;
         const read = (e: Expression, ...facts: Iterable<string>[]) => this.formula(e, facts.length ? this.given(context, ...facts) : context);
         switch (op) {

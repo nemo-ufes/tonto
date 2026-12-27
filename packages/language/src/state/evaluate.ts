@@ -10,6 +10,7 @@ import { Timeline } from './history.js';
 import { historyDeclarations, type SimulationHistory } from './simulator.js';
 import { Analysis, Change } from './analysis.js';
 import { Checks } from './checks.js';
+import { Lasting } from './lasting.js';
 import { Commitments, HIERARCHIES, type Hierarchy } from './commitments.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
 import { ExpectedViolations, VIOLATIONS } from './expectations.js';
@@ -1623,7 +1624,7 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
         for (const w of unusedParticipants(schema)) notices.add('warning', w, w.code, w.message);
         const refused = new Map<Definition, StateError>(), plans = endpointPlans(schema, staticOnly ? refused : undefined);
         const analysis = new Analysis(schema);
-        for (const Check of [Checks, Partitions]) attempt(observer, () => { errors.push(...new Check(schema, analysis, notices.add).errors); });
+        for (const Check of [Checks, Lasting, Partitions]) attempt(observer, () => { errors.push(...new Check(schema, analysis, notices.add).errors); });
         if (errors.length && !staticOnly) return { found: finish(errors), model, stopped: true, ...about };
         const history = 'history' in request ? new Timeline(schema, name, request.history) : undefined;
         const facts = schema.classified([...axioms, state].flatMap(d => d.facts));
