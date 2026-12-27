@@ -175,8 +175,7 @@ const inState: typeof inAxioms = [
     ['individual Ana is a Customer { name = "Ana" }', 'individual Ana: Customer { name = "Ana" }'],
     ['individual Ana of Customer { name = "Ana" }', 'individual Ana: Customer { name = "Ana" }'],
     ['individual Ana instanceOf Customer { name: "Ana" }', 'individual Ana instanceOf Customer { name = "Ana" }'],
-    ['individual Ana instanceOf Customer { name: "Ana", age: 3 }', 'individual Ana instanceOf Customer { name = "Ana" age = 3 }'],
-    ['individual Ana instanceOf Customer { name = "Ana", age = 3 }', 'individual Ana instanceOf Customer { name = "Ana" age = 3 }'],
+    ['individual Ana instanceOf Customer { name: "Ana", age: 3 }', 'individual Ana instanceOf Customer { name = "Ana", age = 3 }'],
     ['individual Ana instanceOf Customer { name = "Ana"; age = 3; }', 'individual Ana instanceOf Customer { name = "Ana" age = 3 }'],
     ['individual Ana instanceOf Customer { name = "Ana" };', 'individual Ana instanceOf Customer { name = "Ana" }'],
     ['individual Ana instanceOf Customer { name "Ana" }', 'individual Ana instanceOf Customer { name = "Ana" }'],
@@ -190,8 +189,6 @@ const inState: typeof inAxioms = [
     ['Ana = new Customer()', 'individual Ana: Customer'],
     ['individual b instanceOf Book { price = 3 }\nindividual p instanceOf Purchase { total = 3 paid = true buyer = Ana items = [b] }\nindividual Ana instanceOf Customer { name = "Ana" }', 'individual b instanceOf Book { price = 3 }\nindividual p instanceOf Purchase { total = 3 paid = true buyer = Ana items = {b} }\nindividual Ana instanceOf Customer { name = "Ana" }'],
     ['individual b instanceOf Book { price = 3 }\nindividual p instanceOf Purchase { total = 3 paid = yes buyer = Ana items = b }\nindividual Ana instanceOf Customer { name = "Ana" }', 'individual b instanceOf Book { price = 3 }\nindividual p instanceOf Purchase { total = 3 paid = true buyer = Ana items = b }\nindividual Ana instanceOf Customer { name = "Ana" }'],
-    ['individual Ana, Bia instanceOf Customer', 'individual Ana instanceOf Customer\nindividual Bia instanceOf Customer'],
-    ['individual Ana, Bia: Customer', 'individual Ana: Customer\nindividual Bia: Customer'],
     ['individual Ana: a Customer', 'individual Ana: Customer'],
     ['individual Ana: Customer with name = "Ana"', 'individual Ana: Customer { name = "Ana" }'],
     ['individual Ana instanceOf Customer { name = "Ana" age = null }', 'individual Ana instanceOf Customer { name = "Ana" }'],
@@ -205,9 +202,9 @@ const inState: typeof inAxioms = [
     ['state S of sales\nAna: Customer\nb: Book', 'state S of sales {\nindividual Ana: Customer\nindividual b: Book\n}\n'],
     ['state S of sales:\n    individual Ana instanceOf Customer { name = "Ana" }', 'state S of sales {\n    individual Ana instanceOf Customer { name = "Ana" }\n}'],
     ['state S for sales {\n    individual Ana instanceOf Customer { name = "Ana" }\n}', 'state S of sales {\n    individual Ana instanceOf Customer { name = "Ana" }\n}'],
-    ['Ana: Customer { name: "Ana" }\nb: Book\np: Purchase {\n    buyer: Ana,\n    items: [b],\n    total: 5,\n    paid: true\n}', 'individual Ana: Customer { name = "Ana" }\nindividual b: Book\nindividual p: Purchase {\n    buyer = Ana\n    items = {b}\n    total = 5\n    paid = true\n}'],
+    ['Ana: Customer { name: "Ana" }\nb: Book\np: Purchase {\n    buyer: Ana,\n    items: [b],\n    total: 5,\n    paid: true\n}', 'individual Ana: Customer { name = "Ana" }\nindividual b: Book\nindividual p: Purchase {\n    buyer = Ana,\n    items = {b},\n    total = 5,\n    paid = true\n}'],
     ['Purchase p {\n    buyer = Ana;\n    items = {b};\n    total = 5;\n    paid = true;\n}\nCustomer Ana { name = "Ana"; }\nBook b', 'individual p: Purchase {\n    buyer = Ana\n    items = {b}\n    total = 5\n    paid = true\n}\nindividual Ana: Customer { name = "Ana" }\nindividual b: Book'],
-    ['state S of sales\nAna: Customer { name: "Ana" }\nb: Book\np: Purchase { buyer: Ana, items: [b], total: 5, paid: true }\nexpect p.items->size() = 1', 'state S of sales {\nindividual Ana: Customer { name = "Ana" }\nindividual b: Book\nindividual p: Purchase { buyer = Ana items = {b} total = 5 paid = true }\nexpect: #p.items = 1\n}\n'],
+    ['state S of sales\nAna: Customer { name: "Ana" }\nb: Book\np: Purchase { buyer: Ana, items: [b], total: 5, paid: true }\nexpect p.items->size() = 1', 'state S of sales {\nindividual Ana: Customer { name = "Ana" }\nindividual b: Book\nindividual p: Purchase { buyer = Ana, items = {b}, total = 5, paid = true }\nexpect: #p.items = 1\n}\n'],
     ['individual Ana instanceOf Customer { name = "Ana" }\nexpect: Customer.instances->size() = 1', 'individual Ana instanceOf Customer { name = "Ana" }\nexpect: #Customer.instances = 1']
 ];
 

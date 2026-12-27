@@ -33,7 +33,7 @@ import { and } from './state/logic.js';
 import type { Schema, Slot } from './state/schema.js';
 import { Sparql, type GraphQuery, type GraphTerms } from './state/sparql.js';
 import { contentOf, Untranslatable } from './state/symbols.js';
-import type { Location } from './state/syntax.js';
+import { isNameless, type Location } from './state/syntax.js';
 import { nameOf, type Axiom, type Rule, type Theory } from './state/theory.js';
 
 const GUFO = 'http://purl.org/nemo/gufo#';
@@ -2566,6 +2566,8 @@ function emitIndividuals(context: EmitContext, unit: OntologyUnit, theory: Theor
     for (const [name, at] of schema.locations) {
         // The ontology has the literals already, and a value is a node wherever something has it.
         if (schema.classes.has(name) || schema.typeOf(name) || !isOwn(at)) continue;
+        // One without a name is a blank node, known by what is said of it.
+        if (isNameless(name)) continue;
         const individual = terms.entity(name);
         graph.add(individual, 'rdf:type', 'owl:NamedIndividual');
         graph.add(individual, 'rdfs:label', literal(name));
@@ -2609,6 +2611,7 @@ function graphTerms(context: EmitContext, { schema }: Theory): GraphTerms {
             return paths.length ? paths : nameless(`${slot.owner}.${slot.name ?? slot.target}`);
         },
         entity: name => {
+            if (isNameless(name)) return `_:individual${[...schema.locations.keys()].filter(isNameless).indexOf(name) + 1}`;
             if (schema.classes.has(name)) return context.termOfClassifier(schema.declarationOf(name) as Classifier);
             if (schema.typeOf(name)) return context.termForIri(context.memberIris.get(schema.declarationOf(name) as AstNode)!);
             const unit = schema.unitAt(schema.placeOf(name)), prefix = schema.vocabulary.prefixOf(unit);

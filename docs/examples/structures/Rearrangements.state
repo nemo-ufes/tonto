@@ -12,42 +12,42 @@ state Rearrangements of groups {
     individual swapLast: Element { inverse = swapLast }
     individual swapEnds: Element { inverse = swapEnds }
 
-    individual c1: Composition { left = same right = same result = same }
-    individual c2: Composition { left = same right = left result = left }
-    individual c3: Composition { left = same right = right result = right }
-    individual c4: Composition { left = same right = swapFirst result = swapFirst }
-    individual c5: Composition { left = same right = swapLast result = swapLast }
-    individual c6: Composition { left = same right = swapEnds result = swapEnds }
-    individual c7: Composition { left = left right = same result = left }
-    individual c8: Composition { left = left right = left result = right }
-    individual c9: Composition { left = left right = right result = same }
-    individual c10: Composition { left = left right = swapFirst result = swapEnds }
-    individual c11: Composition { left = left right = swapLast result = swapFirst }
-    individual c12: Composition { left = left right = swapEnds result = swapLast }
-    individual c13: Composition { left = right right = same result = right }
-    individual c14: Composition { left = right right = left result = same }
-    individual c15: Composition { left = right right = right result = left }
-    individual c16: Composition { left = right right = swapFirst result = swapLast }
-    individual c17: Composition { left = right right = swapLast result = swapEnds }
-    individual c18: Composition { left = right right = swapEnds result = swapFirst }
-    individual c19: Composition { left = swapFirst right = same result = swapFirst }
-    individual c20: Composition { left = swapFirst right = left result = swapLast }
-    individual c21: Composition { left = swapFirst right = right result = swapEnds }
-    individual c22: Composition { left = swapFirst right = swapFirst result = same }
-    individual c23: Composition { left = swapFirst right = swapLast result = left }
-    individual c24: Composition { left = swapFirst right = swapEnds result = right }
-    individual c25: Composition { left = swapLast right = same result = swapLast }
-    individual c26: Composition { left = swapLast right = left result = swapEnds }
-    individual c27: Composition { left = swapLast right = right result = swapFirst }
-    individual c28: Composition { left = swapLast right = swapFirst result = right }
-    individual c29: Composition { left = swapLast right = swapLast result = same }
-    individual c30: Composition { left = swapLast right = swapEnds result = left }
-    individual c31: Composition { left = swapEnds right = same result = swapEnds }
-    individual c32: Composition { left = swapEnds right = left result = swapFirst }
-    individual c33: Composition { left = swapEnds right = right result = swapLast }
-    individual c34: Composition { left = swapEnds right = swapFirst result = left }
-    individual c35: Composition { left = swapEnds right = swapLast result = right }
-    individual c36: Composition { left = swapEnds right = swapEnds result = same }
+    individual: Composition { left = same, right = same, result = same }
+    individual: Composition { left = same, right = left, result = left }
+    individual: Composition { left = same, right = right, result = right }
+    individual: Composition { left = same, right = swapFirst, result = swapFirst }
+    individual: Composition { left = same, right = swapLast, result = swapLast }
+    individual: Composition { left = same, right = swapEnds, result = swapEnds }
+    individual: Composition { left = left, right = same, result = left }
+    individual: Composition { left = left, right = left, result = right }
+    individual: Composition { left = left, right = right, result = same }
+    individual: Composition { left = left, right = swapFirst, result = swapEnds }
+    individual: Composition { left = left, right = swapLast, result = swapFirst }
+    individual: Composition { left = left, right = swapEnds, result = swapLast }
+    individual: Composition { left = right, right = same, result = right }
+    individual: Composition { left = right, right = left, result = same }
+    individual: Composition { left = right, right = right, result = left }
+    individual: Composition { left = right, right = swapFirst, result = swapLast }
+    individual: Composition { left = right, right = swapLast, result = swapEnds }
+    individual: Composition { left = right, right = swapEnds, result = swapFirst }
+    individual: Composition { left = swapFirst, right = same, result = swapFirst }
+    individual: Composition { left = swapFirst, right = left, result = swapLast }
+    individual: Composition { left = swapFirst, right = right, result = swapEnds }
+    individual: Composition { left = swapFirst, right = swapFirst, result = same }
+    individual: Composition { left = swapFirst, right = swapLast, result = left }
+    individual: Composition { left = swapFirst, right = swapEnds, result = right }
+    individual: Composition { left = swapLast, right = same, result = swapLast }
+    individual: Composition { left = swapLast, right = left, result = swapEnds }
+    individual: Composition { left = swapLast, right = right, result = swapFirst }
+    individual: Composition { left = swapLast, right = swapFirst, result = right }
+    individual: Composition { left = swapLast, right = swapLast, result = same }
+    individual: Composition { left = swapLast, right = swapEnds, result = left }
+    individual: Composition { left = swapEnds, right = same, result = swapEnds }
+    individual: Composition { left = swapEnds, right = left, result = swapFirst }
+    individual: Composition { left = swapEnds, right = right, result = swapLast }
+    individual: Composition { left = swapEnds, right = swapFirst, result = left }
+    individual: Composition { left = swapEnds, right = swapLast, result = right }
+    individual: Composition { left = swapEnds, right = swapEnds, result = same }
 
     expect: not AbelianGroup(rearrangements)
 }

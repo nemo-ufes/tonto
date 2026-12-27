@@ -30,10 +30,7 @@ Try `--query='borrows(Bo, bike41)'`. The result is `false`. Now add
 in the same state.
 
 ```tonto
-individual L2: Loan {
-    borrower = Bo
-    bike = bike41
-}
+individual L2: Loan { borrower = Bo, bike = bike41 }
 ```
 
 ## A bicycle that nobody has borrowed
@@ -331,7 +328,7 @@ checks `.axioms` and `.state` files against the ontology in the workspace.
   date, and `electric` or `Powertrain.electric` for a literal. A datetime
   with an offset from UTC cannot be ordered against one without it.
   Write a value of a datatype with its attributes, as in
-  `Address { street = "Rua Sete" city = "Vitória" }`, or with a text if it
+  `Address { street = "Rua Sete", city = "Vitória" }`, or with a text if it
   declares none, as in `CPF "529.982.247-25"`. Relations can end in a
   datatype or an enumeration. Use `+`, `-`, `*`, `/` and unary minus on
   single numbers. Write spaces around `-` and `/` between names.

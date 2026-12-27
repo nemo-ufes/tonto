@@ -8,7 +8,7 @@ import type { Inferred, Insight } from '../state/insight.js';
 import type { Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
 import { conditions, statements } from '../state/recovery.js';
-import { aggregates, isName, quantifiers } from '../state/syntax.js';
+import { aggregates, declares, introduced, isName, quantifiers } from '../state/syntax.js';
 import { getEndCardinality } from '../utils/relations.js';
 import { formatBounds } from '../validation/cardinality-checks.js';
 import { writeMultiplicity } from '../validation/derivation-checks.js';
@@ -34,6 +34,15 @@ function documented({ text }: AxiomDocument, { line }: Token): string | undefine
     const lines = text.split(/\r?\n/), found: { text: string; line: number }[] = [];
     for (let i = line - 2; lines[i]?.trim().startsWith('///'); i--) found.unshift({ text: lines[i].trim().slice(3).replace(/^ /, ''), line: i });
     return found.length ? parseDocLines(found).text : undefined;
+}
+
+/** The token after the declaration of an individual that begins with a token. */
+function declarationEnd(tokens: readonly Token[], from: number): number {
+    let i = introduced(tokens, from)!.types! + 2, depth = 0;
+    while (tokens[i]?.text === '.') i += 2;
+    if (tokens[i]?.text !== '{') return i;
+    do depth += tokens[i].text === '{' ? 1 : tokens[i].text === '}' ? -1 : 0; while (depth && tokens[++i]);
+    return i + 1;
 }
 
 const multiplicityOf = (cardinality?: Cardinality) => cardinality ? formatBounds(cardinality) : '[1]';
@@ -185,6 +194,9 @@ class Card {
         const { tokens, statement: { from, to, end } } = found, { index } = tokenAt(document, at);
         // A `let` within a formula is part of the statement around it.
         if (this.kindAt(at) === 'let' && from !== index - 1) return [code(this.boundBy({ tokens, index }, true), languageOf(at.source))];
+        const keyword = declares(tokens, index);
+        // One that is declared as a value is not the whole statement.
+        if (keyword !== undefined && keyword !== from) return [code(written(document, tokens, keyword, declarationEnd(tokens, keyword)), languageOf(at.source))];
         const isBlock = tokens[from].text === 'individual', documentation = documented(document, tokens[from]);
         const place = at.source === this.request.uri ? [] : [`*in* ${linked(at)}`];
         return [code(written(document, tokens, from, isBlock ? end : to).replace(/\s*\{$/, ''), languageOf(at.source)), ...documentation ? [documentation] : [], ...place];

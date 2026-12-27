@@ -105,8 +105,7 @@ them.
 
 ```state group=library file=friday.state
 state Friday of library {
-    individual Ana: Person
-    individual Bo: Person
+    individual Ana, Bo: Person
 
     individual copy1: Book {
         title = "Dom Casmurro"
@@ -132,6 +131,23 @@ leave out what the axioms define. The state does not say that Ana is a
 borrower. That follows from the loan.
 
 `individual Ana instanceOf Person` says the same as `individual Ana: Person`.
+
+Many states can be shorter. An individual that nothing else refers to needs no name, and one can be declared
+where it is used. Commas separate facts on the same line.
+
+```state group=library file=sunday.state
+state Sunday of library {
+    individual: Loan {
+        borrower = individual Ana: Person
+        book = individual: Book { title = "Iracema", acquiredOn = date "2025-02-10" }
+        lentOn = date "2026-05-31"
+        dueOn = date "2026-06-14"
+    }
+}
+```
+
+Each declaration without a name introduces a new individual. A message calls it by its type and its line,
+as in `the Book on line 4`.
 
 ## Evaluate it
 
@@ -218,8 +234,7 @@ brace. After `expect:` comes a formula that has to be true.
 
 ```state group=library file=friday-tested.state
 state FridayTested of library {
-    individual Ana: Person
-    individual Bo: Person
+    individual Ana, Bo: Person
     individual copy1: Book {
         title = "Dom Casmurro"
         acquiredOn = date "2024-03-12"

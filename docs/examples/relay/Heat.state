@@ -1,10 +1,11 @@
 state Heat of race {
-    individual Ana: Person
-    individual Bo: Person
-    individual Cy: Person
-    individual l1: Leg { runner = Ana }
-    individual l2: Leg { runner = Bo }
-    individual l3: Leg { runner = Cy }
-    individual l4: Leg { runner = Ana }
-    individual r: Relay { legs = {l1, l2, l3, l4} }
+    individual Ana, Bo, Cy: Person
+    individual r: Relay {
+        legs = {
+            individual l1: Leg { runner = Ana },
+            individual l2: Leg { runner = Bo },
+            individual l3: Leg { runner = Cy },
+            individual l4: Leg { runner = Ana }
+        }
+    }
 }

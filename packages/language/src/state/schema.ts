@@ -15,7 +15,7 @@ import { inDocumentOrder, readsBackwards, writeMultiplicity } from '../validatio
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { ordinaryEndRestriction } from '../validation/relation-nature-checks.js';
 import { isMemberProperty, type MemberProperty } from './member-properties.js';
-import { attempt, fail, isName, memberProperties, navigation, propositions, type Auxiliary, type Datum, type Definition, type Edit, type Fact, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Proposition, type Remedy } from './syntax.js';
+import { attempt, fail, isName, isNameless, memberOf, memberProperties, navigation, propositions, type Auxiliary, type Datum, type Definition, type Edit, type Fact, type Ground, type Helpers, type Input, type Location, type Name, type Observer, type Proposition, type Remedy } from './syntax.js';
 import { isAbsent, propertyOf } from './idioms.js';
 import { change, nearest, onPage, relocated, renamed, repair, restated, separateFacts, similar, statementAt, together, valueMeant, withoutFact, type Page, type Types } from './repairs.js';
 import { OntologyEdits } from './ontology-edits.js';
@@ -218,7 +218,7 @@ export class Schema {
                         fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`, { previous, remedy });
                     }
                     this.locations.set(token.text, token);
-                    observer?.resolved?.(token, token.text, [token]);
+                    if (!isNameless(token.text)) observer?.resolved?.(token, token.text, [token]);
                 });
             }
         }
@@ -735,7 +735,7 @@ export class Schema {
     /** Whether a value has as many values of an attribute as the datatype asks for. */
     requireBounds(at: Location, name: string, slot: Slot, count: number, found: string): void {
         if (count >= slot.bounds.lower && count <= slot.bounds.upper) return;
-        fail(at, 'multiplicity-violated', `${name}.${slot.name} requires ${slot.label}, found ${found}.`, { slot });
+        fail(at, 'multiplicity-violated', `${memberOf(name, slot.name!)} requires ${slot.label}, found ${found}.`, { slot });
     }
 
     /** The facts, with what is said of a value as a fact about the individual that it is. */
@@ -1283,7 +1283,7 @@ export class Schema {
     entity(at: Location, name: string, { code = 'unresolved-reference', others = () => [], isType = false, remedy }: Expected = {}): Location {
         const location = this.visible(at, name);
         if (location) {
-            this.observer?.resolved?.(at, name, [location]);
+            if (!isNameless(name)) this.observer?.resolved?.(at, name, [location]);
             return location;
         }
         if (this.enumerations.has(name)) {
@@ -1300,6 +1300,7 @@ export class Schema {
         const literals = this.literals(name);
         if (name === 'self') fail(at, code, 'Only in the context or the definition of a type does "self" stand for something. Write "context … { … }" around this.');
         if (/^(true|false)$/i.test(name)) fail(at, code, `Write "${name.toLowerCase()}" for the truth value.`, { remedy: change(at, [name.toLowerCase()], true) });
+        if (name === 'individual') fail(at, code, 'Write what an individual that is declared here is an instance of, as in "individual: Person".');
         if (isAbsent(name)) fail(at, code, `There is no "${name}". Before a path, "no" says that it has no value, and "some" that it has one.`, { remedy: restated(at, n => this.declares(n)) });
         fail(at, code, `Unknown entity ${name}.` + (literals.length ? ` For the literal, write ${literals.join(' or ')}.` : ''), { consequent: this.observer?.lost?.has(name),
             remedy: literals.length ? together(change(at, literals), remedy) : together(onPage(at, page => similar(at, name, () => [...others(), ...isType ? this.classNames(at) : this.names(at, page)])(new Map([[at.source, page]]))), remedy) });

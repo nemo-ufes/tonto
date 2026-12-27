@@ -1,7 +1,7 @@
-import { GrammarUtils, type AstNode } from 'langium';
+import { AstUtils, GrammarUtils, type AstNode } from 'langium';
 import type { IToken } from 'chevrotain';
 import { createAxiomServices } from '../axioms-module.js';
-import type { Axiomatization, Query, StateDescription } from '../generated-axioms/ast.js';
+import type { Axiomatization, Individual, Query, StateDescription, StructuredValue, ValueFact } from '../generated-axioms/ast.js';
 import type { AxiomParserErrorMessageProvider } from '../parser/parser-error-messages.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { claimed, withoutContext } from './constraint-text.js';
@@ -34,14 +34,40 @@ export function comments(text: string): Token[] {
         .map((t): Token => ({ source: '', text: t.image, offset: t.startOffset, line: t.startLine!, column: t.startColumn! }));
 }
 
-/** Where the statements within a document begin and which of them have a block, or nothing if it has a syntax error. */
-export function outline(format: 'axioms' | 'state', text: string): Array<{ offset: number; end: number; hasBlock: boolean }> | undefined {
+/**
+ * Where the statements within a document begin and which of them have a block, or nothing if it has a syntax error.
+ * A list with individuals that are declared in it is laid out like a block of them.
+ */
+export function outline(format: 'axioms' | 'state', text: string): Array<{ offset: number; end: number; hasBlock: boolean; isList?: boolean }> | undefined {
     const { value, error } = parse<StateDescription | Axiomatization>(format, text);
     if (error) return undefined;
     const nested = 'items' in value ? value.items : value.statements;
-    const within = nested.flatMap((node): AstNode[] => node.$type === 'Context' ? [node, ...node.items] : node.$type === 'Individual' ? [node, ...node.facts] : [node]);
-    return within.map(({ $type, $cstNode }) => ({ offset: $cstNode!.offset, end: $cstNode!.end,
-        hasBlock: ['Context', 'Individual'].includes($type) && $cstNode!.text.endsWith('}') }));
+    const partsOf = (node: AstNode): AstNode[] => {
+        const { facts = [], values = [] } = node as Partial<Individual & ValueFact>, isList = (values as AstNode[]).some(value => value.$type === 'Individual');
+        return [node, ...(node.$type === 'Individual' ? facts : isList ? values : []).flatMap(partsOf)];
+    };
+    return nested.flatMap((node): AstNode[] => node.$type === 'Context' ? [node, ...node.items] : partsOf(node)).map(node => {
+        const { $type, $cstNode } = node, isList = $type === 'ValueFact' && (node as ValueFact).enumerated && ((node as ValueFact).values as AstNode[]).some(value => value.$type === 'Individual');
+        return { offset: $cstNode!.offset, end: $cstNode!.end, isList, hasBlock: isList || ['Context', 'Individual'].includes($type) && $cstNode!.text.endsWith('}') };
+    });
+}
+
+/** The document with commas between the facts and the attributes that share a line, and with none where a line ends. */
+export function punctuated(format: 'axioms' | 'state', text: string): string {
+    const { value, error } = parse<StateDescription | Axiomatization>(format, text), edits: { from: number; to: number; text: string }[] = [];
+    if (error) return text;
+    const bare = comments(text).reduce((all, { offset, text: note }) => all.slice(0, offset) + ' '.repeat(note.length) + all.slice(offset + note.length), text);
+    for (const node of AstUtils.streamAst(value)) {
+        const parts = node.$type === 'Individual' ? (node as Individual).facts : (node as Partial<StructuredValue>).attributes ?? [];
+        for (const [i, { $cstNode: next }] of parts.entries()) {
+            const previous = parts[i - 1]?.$cstNode;
+            if (!previous) continue;
+            const isShared = previous.range.end.line === next!.range.start.line, comma = bare.slice(previous.end, next!.offset).indexOf(',');
+            if (isShared && comma < 0) edits.push({ from: previous.end, to: previous.end, text: ',' });
+            if (!isShared && comma >= 0) edits.push({ from: previous.end + comma, to: previous.end + comma + 1, text: '' });
+        }
+    }
+    return edits.sort((a, b) => b.from - a.from).reduce((all, { from, to, text }) => all.slice(0, from) + text + all.slice(to), text);
 }
 
 function end(text: string): { line: number; column: number } {
@@ -109,7 +135,7 @@ function outsideContext(tokens: IToken[], start: number, i: number): Advice | un
     if (!computes) return undefined;
     const member = tokens[last].image, owner = tokens.slice(start, last - 1).map(t => t.image).join('');
     if (!owner) return { at: start, message: needsContext(member) };
-    return tokens.some(({ image }, j) => image === 'individual' && tokens[j + 1]?.image === owner) ? { at: i, message: computesNothing(computes) }
+    return declaredIn('axioms', tokens.map(t => ({ ...t, text: t.image }) as unknown as Token)).includes(owner) ? { at: i, message: computesNothing(computes) }
         : { at: start, message: `A fact computes nothing. For an equation about every ${owner}, write "context ${owner} { definition: ${member} = … }".` };
 }
 
@@ -265,6 +291,8 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0, earl
     if (known) return known;
     const property = format === 'axioms' ? aboutMembers(tokens, statement, i) ?? (earlier < statement ? aboutMembers(tokens, earlier, i) : undefined) : undefined;
     if (property) return property;
+    const placed = withoutType(tokens, i);
+    if (placed) return { at: i, message: placed };
     if (word === ',' && bracket !== undefined && tokens[bracket].image === '{' && !listsValues(tokens, bracket, i)) {
         return { at: i, message: 'No comma belongs here. Several values of one attribute go in braces, as in "… = {…, …}".' };
     }
@@ -272,6 +300,22 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0, earl
     if (other || format === 'query' || isFormula || !top || word === 'in' || !/^["'\d]|^(true|false)$/.test(previous ?? '')) return other;
     // A value can begin a fact, so the parser goes wrong only after it.
     return { at: i - 1, message: `Only a fact begins with a value, as in "${previous} in …". Otherwise an operator is missing before it.` };
+}
+
+/**
+ * What is missing where an individual is declared as a value, as in `borrower = individual Ana`. In a statement of
+ * its own it needs no type if a claim gives one, but in a value a comma after it begins something else.
+ */
+function withoutType(tokens: IToken[], i: number): string | undefined {
+    let from = i - 1;
+    while (tokens[from - 1]?.image === ',' || from > 1 && tokens[from - 1].image !== 'individual' && tokens[from].image === ',') from--;
+    if (tokens[from - 1]?.image !== 'individual' || !['=', '{', ',', '('].includes(tokens[from - 2]?.image ?? '')) return undefined;
+    let to = i;
+    while (tokens[to]?.image === ',' && isName(tokens[to + 1]?.image ?? '')) to += 2;
+    const names = tokens.slice(from, to).map(t => t.image).join(' ').replaceAll(' ,', ',');
+    return names.includes(',') && [':', 'instanceOf'].includes(tokens[to]?.image ?? '')
+        ? `Several individuals in one value go in braces, as in "… = {individual ${names}: ${tokens[to + 1]?.image ?? '…'}}".`
+        : `Write the type of ${tokens[from].image}, as in "individual ${tokens[from].image}: Person".`;
 }
 
 const limit = 50;
@@ -307,6 +351,8 @@ function meantBy(format: Format, text: string, found: readonly Statement[], at: 
         let whole = header.text;
         for (const { from, end: last, to } of [...statements('state', read(whole)).found].reverse()) {
             const words = read(whole);
+            // What a damaged statement contains can have become shorter before it.
+            if (last > words.length) continue;
             if (!from || last <= from || to < last && words[to - 1].text === '{' && words[from].text === 'state') continue;
             const start = words[from].offset, stop = words[last - 1].offset + words[last - 1].text.length;
             whole = whole.slice(0, start) + (translated('state', whole.slice(start, stop), read)?.text ?? whole.slice(start, stop)) + whole.slice(stop);
@@ -463,7 +509,7 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
         const remedy = reported.size < repaired ? repairsOf(format, rest, place, error) : undefined;
         if (!reported.has(offset)) attempt(observer, () => fail(place, 'syntax-error', message, { remedy }));
         reported.add(offset);
-        introduced.push(...[...(meant?.text ?? '').matchAll(/\bindividual ([^\s:]+)/g)].map(([, name]) => name));
+        introduced.push(...[...(meant?.text ?? '').matchAll(/\bindividual ([^\s:,]+(?:, [^\s:,]+)*)/g)].flatMap(([, names]) => names.split(', ')));
         if (offset >= text.length && unclosed && !closed) {
             // An unfinished document can still be read as far as it goes.
             rest += '}'.repeat(unclosed);
@@ -479,7 +525,7 @@ function recover<T extends AstNode>(format: 'axioms' | 'state', text: string, so
         }
         ({ value, error } = parse<T>(format, rest));
     }
-    return { value, lost: [...declaredIn(format, tokens.filter(t => !left.has(t))), ...introduced.filter(name => !tokens.some((t, i) => t.text === 'individual' && tokens[i + 1]?.text === name))] };
+    return { value, lost: [...declaredIn(format, tokens.filter(t => !left.has(t))), ...introduced.filter(name => !declaredIn(format, tokens).includes(name))] };
 }
 
 /** A document for the repairs of what is found in it. Its tree has no part for a statement that cannot be read. */

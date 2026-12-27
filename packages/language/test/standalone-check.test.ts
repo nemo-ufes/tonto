@@ -204,7 +204,7 @@ describe('checking a folder with axioms and states', () => {
         };
         expect(await at('axioms more of fleet\ncontext §')).toEqual(['Person (class)', 'Bicycle (class)']);
         expect(await at('axioms more of fleet\ncontext Per§')).toEqual(['Person (class)']);
-        expect(await at('state S of fleet {\n    individual Red instanceOf Bicycle { rider = §')).toEqual(['Ana (individual)', 'Red (individual)']);
+        expect(await at('state S of fleet {\n    individual Red instanceOf Bicycle { rider = §')).toEqual(['Ana (individual)', 'individual (keyword)', 'Red (individual)']);
         expect(await at('state S of fleet {\n    Ana.§')).toEqual(['bicycles (end)']);
     });
 

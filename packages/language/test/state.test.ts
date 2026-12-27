@@ -166,7 +166,7 @@ describe('the fleet in instances-extension §1', () => {
         state.replace(': MountainBike', ' instanceOf Bicycle, MountainBike'),
         state.replace('Bo: Person', 'Bo Person(Bo)'),
         unclassified.replace('individual Bo', 'BikeStyle(RoadBike) individual Bo'),
-        state.replace('borrower = Ana', '').replace('individual L1', 'Ana.loans = L1 individual L1'),
+        state.replace('borrower = Ana, ', '').replace('individual L1', 'Ana.loans = L1 individual L1'),
         state.replace('borrower = Ana', 'Ana in borrower'),
         state.replace('RoadBike.terrain', '/* individual fake */ RoadBike.terrain')
     ])('equivalent presentation %#', async changed => {
@@ -202,7 +202,7 @@ describe('the fleet in instances-extension §1', () => {
     });
 
     test.each([
-        [state.replace('bike = bike17', ''), 'multiplicity-violated'],
+        [state.replace(', bike = bike17', ''), 'multiplicity-violated'],
         [withoutLoan.replace('}', 'Borrower(Ana) }'), 'membership-contradicts-definition'],
         [withFact('borrows(Bo, bike41)'), 'tuple-contradicts-definition'],
         [withFact('Bo.bikes = {bike41}'), 'tuple-contradicts-definition'],
@@ -292,7 +292,7 @@ describe('the fleet in instances-extension §1', () => {
 
     test('a link can establish the type needed by an earlier member fact', async () => {
         const changed = state.replace('individual L1: Loan {', 'individual L1 {')
-            .replace('bike = bike17\n    }', 'bike = bike17\n    } Ana.loans = L1');
+            .replace('bike = bike17 }', 'bike = bike17 } Ana.loans = L1');
         expect(await results({ state: changed })).toEqual(expected);
     });
 

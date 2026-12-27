@@ -9,7 +9,7 @@ import { parseInput, tokenize, type Token } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
 import { References } from '../state/references.js';
 import { Schema } from '../state/schema.js';
-import { emptyInput, givesTypes, identifier, isName, StateError, type Input, type Name } from '../state/syntax.js';
+import { declares, emptyInput, givesOneType, givesTypes, identifier, introduced, isName, StateError, type Input, type Name } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
 import { NATURE_KEYWORDS, STEREOTYPES, SUGGESTED_CLASS_STEREOTYPES } from '../validation/stereotype-model.js';
@@ -202,16 +202,24 @@ class Declarations {
             const key = this.qualifications.get(name.text)!, prefix = name.text.slice(0, name.text.indexOf('.') + 1);
             this.symbols.push(placed({ ...name, text: key }, 'individual', 'individual'));
             const tokens = tokenize(name.source, imported.flatMap(i => i.documents).find(d => d.source === name.source)!.text);
-            const at = tokens.findIndex(t => t.line === name.line && t.column === name.column);
-            this.types.set(key, this.typesAt(tokens, at + 1).map(type => this.qualifications.get(prefix + type) ?? type));
+            const at = tokens.findIndex(t => t.line === name.line && t.column === name.column), keyword = declares(tokens, at)!;
+            this.types.set(key, this.typesAt(tokens, introduced(tokens, keyword)!.types ?? at + 1).map(type => this.qualifications.get(prefix + type) ?? type));
         }
         for (const { source, text } of [document, ...others]) {
             const tokens = tokenize(source, text), isOwn = source === document.source && source.endsWith('.state');
             for (const [i, { text: keyword }] of tokens.entries()) {
+                if (keyword === 'individual') {
+                    const { names, types } = introduced(tokens, i) ?? { names: [] }, given = types ? this.typesAt(tokens, types) : [];
+                    for (const name of names) {
+                        this.symbols.push(placed(tokens[name], keyword, keyword));
+                        if (given.length) this.types.set(tokens[name].text, given);
+                    }
+                    continue;
+                }
                 const at = tokens[i + 1];
                 if (!at || !identifier.test(at.text) || at.text === 'iff' || ['.', '@'].includes(tokens[i - 1]?.text)) continue;
-                if (keyword !== 'individual' && !(isOwn && Object.hasOwn(STEREOTYPES, keyword))) continue;
-                this.symbols.push(placed(at, keyword === 'individual' ? 'individual' : 'class', keyword));
+                if (!isOwn || !Object.hasOwn(STEREOTYPES, keyword)) continue;
+                this.symbols.push(placed(at, 'class', keyword));
                 const types = this.typesAt(tokens, i + 2);
                 if (types.length) this.types.set(at.text, types);
             }
@@ -247,13 +255,13 @@ class Declarations {
 
     /** The types after `:`, `instanceOf` or `context` at a token, if one is there. */
     typesAt(tokens: readonly Token[], at: number): string[] {
-        const types: string[] = [];
+        const types: string[] = [], isOne = givesOneType(tokens, at);
         if (tokens[at]?.text !== 'context' && !givesTypes(tokens, at)) return types;
         for (let i = at + 1; isName(tokens[i]?.text); i++) {
             let name = tokens[i].text;
             for (; tokens[i + 1]?.text === '.'; i += 2) name += '.' + (tokens[i + 2]?.text ?? '');
             types.push(this.qualifications.get(name) ?? name);
-            if (tokens[++i]?.text !== ',') break;
+            if (tokens[++i]?.text !== ',' || isOne) break;
         }
         return types;
     }
@@ -437,8 +445,10 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     }
     const isGiven = (s: StandaloneSymbol) => declared.isExpected(s, expected);
     const literals = ['true', 'false', 'date', 'time', 'datetime'], kindOf = (word: string) => ['true', 'false'].includes(word) ? 'boolean' : word;
+    // Only an instance of a class is declared in the place of a value, and one that a claim classifies has a type already.
+    const isPlaceable = role !== 'value' || expected.some(type => classes.has(type)) && !(before[place!.introducer]?.text === '(' && classes.has(pathBefore(before, place!.introducer).join('.')));
     // A value of another type would be refused.
-    const possible = keywords.filter(({ label }) => (!expected.length || !literals.includes(label) || expected.includes(kindOf(label))) && (label !== 'self' || !scope || scope.hasSelf))
+    const possible = keywords.filter(({ label }) => (label !== 'individual' || isPlaceable) && (!expected.length || !literals.includes(label) || expected.includes(kindOf(label))) && (label !== 'self' || !scope || scope.hasSelf))
         .map(s => expected.length && literals.includes(s.label) ? { ...s, rank: Rank.Expected } : s);
     const rankOf = (s: StandaloneSymbol) => isGiven(s) ? Rank.Expected : ['literal', 'datatype', 'enumeration'].includes(s.kind) ? Rank.Qualified : Rank.Declared;
     const isClassExpected = expected.some(type => classes.has(type));

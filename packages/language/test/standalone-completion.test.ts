@@ -157,9 +157,9 @@ describe('what completion proposes', () => {
         ['Ana.home = §', ['Address']],
         ['Ana.home = Address { §', ['street', 'city']],
         ['Ana.home = Address { street = "x" §', ['street', 'city']],
-        ['Ana.bicycles = {§', ['Red', 'Ana']],
+        ['Ana.bicycles = {§', ['Red', 'individual', 'Ana']],
         ['individual Bo instanceOf Person { favorite = §', ['Color.red', 'Color.green']],
-        ['rides(Ana, §', ['Red', 'Ana']],
+        ['rides(Ana, §', ['Red', 'individual', 'Ana']],
         ['Person(§', ['Ana', 'Red']],
         ['Red in Ana.§', ['married', 'home', 'born', 'favorite', 'bicycles', 'employers']]
     ])('only what a fact can say: %s', (body, expected) => {

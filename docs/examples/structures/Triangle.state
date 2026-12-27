@@ -1,15 +1,13 @@
 /// Three arrows in a circle.
 state Triangle of graphs {
-    individual a: Vertex
-    individual b: Vertex
-    individual c: Vertex
     individual triangle: Graph {
-        vertices = {a, b, c}
-        edges = {ab, bc, ca}
+        vertices = {individual a, b, c: Vertex}
+        edges = {
+            individual: Arrow { tail = a, head = b },
+            individual: Arrow { tail = b, head = c },
+            individual: Arrow { tail = c, head = a }
+        }
     }
-    individual ab: Arrow { tail = a head = b }
-    individual bc: Arrow { tail = b head = c }
-    individual ca: Arrow { tail = c head = a }
 
     expect: DirectedGraph(triangle) and not AcyclicGraph(triangle)
     expect: not BipartiteGraph(triangle)

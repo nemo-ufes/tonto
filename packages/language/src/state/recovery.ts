@@ -1,5 +1,5 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { givesTypes, isName, propositions, type Token } from './syntax.js';
+import { givesTypes, introduced, isName, isPlaced, propositions, type Token } from './syntax.js';
 
 export type Format = 'axioms' | 'state';
 
@@ -31,7 +31,7 @@ const beginsStatement = ({ text }: Token) => isName(text) || /^["'\d]/.test(text
 export function afterTypes(format: Format, tokens: readonly Token[], from: number, to: number): number | undefined {
     const word = (i: number) => tokens[i]?.text ?? '';
     const isType = format === 'state' && Object.hasOwn(STEREOTYPES, word(from)), introduces = (i: number) => isType ? word(i) === 'specializes' : givesTypes(tokens, i);
-    let last = isType || word(from) === 'individual' ? tokens.findIndex((_, i) => i > from + 1 && i < to && introduces(i)) : -1;
+    let last = isType || word(from) === 'individual' ? tokens.findIndex(({ text }, i) => i > from + (text === ':' ? 0 : 1) && i < to && introduces(i)) : -1;
     if (last < 0) return undefined;
     do {
         last++;
@@ -59,7 +59,8 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
     /** Two words that nothing but the start of a statement can combine. */
     const keyword = (i: number): number => {
         if (word(i - 1) === '.') return 0;
-        if (word(i) === 'individual') return named(i) ? 2 : 0;
+        // One that is declared as the value of a fact belongs to that statement.
+        if (word(i) === 'individual') return isPlaced(tokens, i) ? 0 : named(i) || word(i + 1) === ':' && introduced(tokens, i) ? 2 : 0;
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === ':') return 2;
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === 'violation' && word(i + 2) === 'of') return 3;
         if (format === 'state') return Object.hasOwn(STEREOTYPES, word(i)) && named(i) ? 2 : 0;
@@ -178,10 +179,11 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
 
 /** What a damaged statement declares, so that nobody is told that it does not exist. */
 export function declaredIn(format: Format, tokens: readonly Token[]): string[] {
-    return tokens.filter(({ text }, i) => {
+    return tokens.flatMap(({ text }, i) => {
         const before = tokens[i - 1]?.text;
-        return isName(text) && (before === 'individual' || (format === 'axioms' ? before === 'let' : Object.hasOwn(STEREOTYPES, before ?? '')));
-    }).map(t => t.text);
+        if (text === 'individual') return introduced(tokens, i)?.names.map(name => tokens[name].text) ?? [];
+        return isName(text) && (format === 'axioms' ? before === 'let' : Object.hasOwn(STEREOTYPES, before ?? '')) ? [text] : [];
+    });
 }
 
 /** The statements to leave out for an error at a token, the likeliest one first. */

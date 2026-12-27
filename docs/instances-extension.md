@@ -38,6 +38,7 @@ a history](examples/fleet/README.md#when-does-a-bicycle-style-exist).
 | How do I assert a link, a classification or an exact set? | [Facts](#4-facts) |
 | Which declarations and facts can I combine? | [Grammar](#43-grammar) |
 | What can a checker infer or reject? | [Evaluation](#5-evaluating-a-state) · [Acceptance cases](#6-acceptance-cases) |
+| How would one state follow another? | [Proposal for related states](related-states.md) |
 | What remains undecided? | [Deferred questions](#7-deferred-questions) |
 
 ## 1. A fleet and one of its states
@@ -109,10 +110,7 @@ state S1 of fleet {
     individual bike17: MountainBike
     individual bike41: RoadBike
 
-    individual L1: Loan {
-        borrower = Ana
-        bike = bike17
-    }
+    individual L1: Loan { borrower = Ana, bike = bike17 }
 }
 ```
 
@@ -204,7 +202,8 @@ Standalone states include the individuals and facts declared in the
 ontology. A [history](temporal-integration.md#4-temporal-interpretation)
 supplies stable identities, the selected instant and the temporal
 scope of contingent facts. Matching names in independent states
-provides none of that evidence.
+provides none of that evidence. A [proposal](related-states.md) lets a state
+say that it is later than another one, or a variant of it.
 
 **Events.** A named event in a standalone state
 counts as completed for checking its definitions, invariants and bounds.
@@ -226,7 +225,7 @@ subkind RoadBike (instanceOf BikeStyle) specializes Bicycle
 individual bike41: RoadBike
 ```
 
-A declaration introduces one entity. An individual can
+An individual can
 omit its classifiers or list one or more after a colon. For example,
 `individual Acme: Agent, LegalEntity` asserts both memberships.
 `individual Acme` with separate `Agent(Acme)` and `LegalEntity(Acme)`
@@ -238,6 +237,54 @@ Further memberships can be asserted about that same entity
 without declaring it again. For example, `Borrower(Ana)` concerns the
 person already named `Ana`. Reject undeclared references and duplicate
 declarations. Resolve forward references within the applicable scope.
+
+**Several individuals at once.** One declaration can introduce several
+individuals, with commas between their names. What it says is said of each.
+
+```tonto
+individual Bo, Cy: Person { age = 30 }
+```
+
+This is the same as two declarations with the same types and the same facts.
+
+**Individuals without a name.** Leave out the name of an individual that
+nothing else refers to.
+
+```tonto
+individual: Loan { borrower = Ana, bike = bike17 }
+individual: Loan { borrower = Ana, bike = bike41 }
+```
+
+Each such declaration introduces a new individual, so these are two loans, even if
+all their facts are the same. No fact and no axiom can name one of them. Call it by its type
+and its place in messages and results, as in `the Loan on line 5`. Where one line has two
+of the same type, the other is `the second Loan on line 5`, and one in a document of axioms is
+`the Loan on line 5 of rentals`. An unnamed individual needs a type.
+
+**Where it is used.** An individual can be declared as the value of a fact or as
+the participant of a relation, with or without a name.
+
+```tonto
+individual L1: Loan { borrower = Ana, bike = individual bike17: MountainBike }
+Bo.loans = {
+    individual L2: Loan { bike = bike41 },
+    individual: Loan { bike = individual: RoadBike }
+}
+```
+
+The declaration is the same as one in a statement of its own, followed by the name as the value.
+Every fact in the scope can use `bike17`, also one before it. Three limits keep such a declaration readable:
+
+- It gives one type, since a comma after it begins the next value or fact.
+  State further memberships as facts.
+- It begins on the line of the `=` before it.
+- Outside braces it introduces one individual. Inside braces it can have several names.
+
+If a declaration of several individuals contains another one without a name, each of the several has one of its own.
+`individual L1, L2: Loan { bike = individual: MountainBike }` is about two bicycles. With a name in its place it would
+have to be the same bicycle for both. Reject that, and say how to write either.
+
+A document of axioms admits the same declarations. An individual without a name there is one that every state has.
 
 Apply Tonto's structural checks to the combined model, including
 stereotypes, natures, specialization, grounding, generalization sets
@@ -263,7 +310,7 @@ reached through imports. Qualification, an alias and repeated references
 to one declaration all denote the same entity.
 
 For example, two loans with different names remain two loans even when
-they have the same borrower and bicycle. If the bicycle admits at most
+they have the same borrower and bicycle, and so do two loans without a name. If the bicycle admits at most
 one current loan, report both loans and the violated bound. Never merge
 them to satisfy the bound. Datatype values retain
 [value equality](relational-extension.md#51-values-and-sets).
@@ -655,7 +702,7 @@ axiom acquires a new name binding.
 ## 4. Facts
 
 A fact asserts something about an entity or a pair. It introduces no
-name. Use the [relational language](relational-extension.md#5-expression-language)
+name, except where it contains a declaration (§3.1). Use the [relational language](relational-extension.md#5-expression-language)
 for the terms and their meaning. The following are alternative ways
 to describe parts of §1.
 
@@ -679,7 +726,7 @@ a document of axioms. For example,
 loans to either person, so it is no fact.
 
 **Fact syntax.** Use named entities as participants and
-ground values as member values. These are references, literals, enumeration
+ground values as member values. These are references, individuals that are [declared there](#31-introducing-an-entity), literals, enumeration
 values and [values of a datatype](relational-extension.md#542-values-of-a-datatype),
 whose attributes are ground too. Where a relation ends in a datatype or an
 enumeration, its participant there is such a value, as in
@@ -717,6 +764,9 @@ individual L1: Loan
 L1.borrower = Ana
 L1.bike = bike17
 ```
+
+A comma between two member facts is optional, and changes nothing. The same holds between the
+attributes of a value. The formatter writes one between facts that share a line, and none after a fact that ends its line.
 
 **Member lookup.** Collect explicit classifications across
 the relevant contributions before resolving members. Include inherited
@@ -794,7 +844,12 @@ also contain `individualDecl` and `fact`
 ```ebnf
 stateDecl      ::= "state" name "of" name "{" stateItem* "}"
 stateItem      ::= individualDecl | localType | fact | expectation
-individualDecl ::= "individual" name (("instanceOf" | ":") typeList)? ("{" localFact* "}")?
+individualDecl ::= "individual" (names (isA typeList)? | ":" typeList) body?
+placed         ::= "individual" (name isA | ":") qualifiedName body?
+several        ::= "individual" name ("," name)+ isA qualifiedName body?
+names          ::= name ("," name)*
+isA            ::= "instanceOf" | ":"
+body           ::= "{" (localFact (","? localFact)*)? "}"
 typeList       ::= qualifiedName ("," qualifiedName)*
 localType      ::= stereotype name ("of" natureList)? ("(" ("instanceOf" | ":") typeList ")")?
                    ("specializes" typeList)?
@@ -803,9 +858,11 @@ fact           ::= predicateName "(" ground ("," ground)? ")"
 localFact      ::= member "=" exact | ground "in" member | "no" member
 slot           ::= entity "." member
 entity         ::= qualifiedName
-exact          ::= ground | setLiteral
-ground         ::= qualifiedName | literal | "-" number | value
-value          ::= qualifiedName (string | "{" (name "=" exact)* "}")
+exact          ::= ground | "{" (listed ("," listed)*)? "}"
+listed         ::= ground | several
+ground         ::= qualifiedName | literal | "-" number | value | placed
+value          ::= qualifiedName (string | "{" (attribute (","? attribute)*)? "}")
+attribute      ::= name "=" exact
 expectation    ::= "expect" ":" formula
                  | "expect" "violation" "of" violation ("," violation)*
 violation      ::= qualifiedName ("." string | multiplicity)?
@@ -821,7 +878,7 @@ nonempty `typeList` as the [relational extension](relational-extension.md#311-se
 Only individuals have a fact body.
 In `slot` the final segment names one end or attribute on the named
 receiver. In `ground` a name resolves to an entity or enumeration
-literal. Each entry of `setLiteral` must itself be ground. Thus
+literal. Each entry of a set must itself be ground. Thus
 `Ana.loans = Bo.loans` fails even though the right side has the shape
 of a qualified name. Resolve applications as classifier membership
 or a named relation and check arity. An auxiliary is never a fact.
@@ -946,8 +1003,8 @@ as the axioms have it. Suppose that each `Bicycle` has a `maker: string` and a
 
 ```tonto
 state S3 of fleet {
-    individual bike60: MountainBike { maker = "Rota" serial = "A1" }
-    individual bike61: MountainBike { maker = "Rota" serial = "A1" }
+    individual bike60: MountainBike { maker = "Rota", serial = "A1" }
+    individual bike61: MountainBike { maker = "Rota", serial = "A1" }
 
     expect violation of "unique maker, serial"
 }
@@ -1009,6 +1066,9 @@ exercise a subset of the cases. The full table gives the target behavior.
 | Evaluate the ontology alone | Neither `Borrower(Ana)` nor its negation follows |
 | Evaluate `S1` | Every result in §1 holds. The ontology remains unchanged |
 | Move the declaration of Ana from the axioms to S1 | Same results. The axioms can no longer name her |
+| Leave out the name of L1, or declare bike17 as the value of `bike` | Same results. Without a name, the loan is `the Loan on line 9` |
+| Declare `individual L1, L2: Loan { borrower = Ana, bike = individual: MountainBike }` | Two loans of two bicycles |
+| Name the bicycle in that declaration | `syntax-error`. One bicycle cannot be declared twice |
 | Declare Ana in the axioms and in S1 | `duplicate-name` with both locations |
 | Put the declaration of L1 and its member facts in different contributions | Same state, in either loading order |
 | Refer to Ana through two visible names resolving to her declaration | One person. A second declaration of the same name in that scope is an error |
@@ -1055,37 +1115,17 @@ a matching claim held by the other person.
 
 ```tonto
 state Sale of exchange {
-    individual Ana: Person
-    individual Bo: Person
-
-    individual delivery: Commitment {
-        bearer = Ana
-        counterparty = Bo
-    }
-    individual deliveryClaim: Claim {
-        bearer = Bo
-        counterparty = Ana
-    }
-    individual payment: Commitment {
-        bearer = Bo
-        counterparty = Ana
-    }
-    individual paymentClaim: Claim {
-        bearer = Ana
-        counterparty = Bo
-    }
+    individual Ana, Bo: Person
 
     individual goods: EconomicPositionPair {
-        commitment = delivery
-        claim = deliveryClaim
+        commitment = individual: Commitment { bearer = Ana, counterparty = Bo }
+        claim = individual: Claim { bearer = Bo, counterparty = Ana }
     }
     individual price: EconomicPositionPair {
-        commitment = payment
-        claim = paymentClaim
+        commitment = individual: Commitment { bearer = Bo, counterparty = Ana }
+        claim = individual: Claim { bearer = Ana, counterparty = Bo }
     }
-    individual sale: EconomicAgreement {
-        pairs = {goods, price}
-    }
+    individual sale: EconomicAgreement { pairs = {goods, price} }
 }
 ```
 
@@ -1156,8 +1196,9 @@ pairs unchanged.
   a maximal situation. Do not infer an answer from the unique name or
   completeness rules.
 - **Worlds and time.** The [temporal interpretation](temporal-integration.md#4-temporal-interpretation)
-  specifies identity, lifetimes and facts in a history. Defer temporal
-  syntax, interval representation and execution of history checks.
+  specifies identity, lifetimes and facts in a history. [Related states](related-states.md)
+  proposes a notation for one. Defer temporal
+  syntax in axioms, interval representation and execution of history checks.
   Keep the existing structural checks on `const` and `addOnly`.
 - **Reasoning over possibilities.** Defer general proofs of necessary
   coverage, possible instantiation and satisfiability. Preserve the

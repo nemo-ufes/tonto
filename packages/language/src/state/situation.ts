@@ -5,6 +5,7 @@ import type { Kind } from './expressions.js';
 import { calculate, compareNumbers, fractionOf } from './numbers.js';
 import type { Slot } from './schema.js';
 import { contentOf } from './symbols.js';
+import { isNameless } from './syntax.js';
 import { compareTemporal } from './temporal.js';
 import type { Theory } from './theory.js';
 import type { Names } from './tptp.js';
@@ -59,6 +60,8 @@ export class Situation {
     readonly things: readonly Thing[];
     readonly links: readonly Link[];
     readonly obstacles = new Set<Obstacle>();
+    /** Links to an individual of the axioms that has no name, which a state cannot write. */
+    readonly unsaid = new Set<Link>();
     private readonly model: Model;
     private readonly contents: Contents;
     /** The individuals and types that have a name already, by their elements. */
@@ -84,9 +87,9 @@ export class Situation {
     }
 
     /** The types that the situation has instances of, and the relations and attributes that it has values of. */
-    get shown(): Set<string> {
+    shown(without: ReadonlySet<Part> = new Set()): Set<string> {
         const { schema } = this.theory, members = membersOf(schema);
-        return new Set([...this.things.flatMap(({ types, label }) => [...types, label]).flatMap(type => [...schema.lineage.get(type)!]), ...this.links.flatMap(({ slot }) => [...members.get(slot.forward)?.above ?? []])]);
+        return new Set([...this.things.filter(t => !without.has(t)).flatMap(({ types, label }) => [...types, label]).flatMap(type => [...schema.lineage.get(type)!]), ...this.links.filter(l => !without.has(l)).flatMap(({ slot }) => [...members.get(slot.forward)?.above ?? []])]);
     }
 
     private holds(name: string): readonly (readonly string[])[] {
@@ -283,11 +286,28 @@ export class Situation {
             counts.set(base, n);
             names.set(element, base + n);
         }
-        const facts = new Map<string, Map<string, { values: string[]; isOne: boolean }>>(), claims: string[] = [];
+        const facts = new Map<string, Map<string, { values: string[]; isOne: boolean; isOpen?: boolean }>>(), claims: string[] = [];
+        /** What the axioms say of an individual without a name. Nothing else can say anything of it. */
+        const isGiven = (forward: Slot, owner: string, value: string) => this.theory.population.given.links.some(({ slot, subject, values }) => slot.forward === forward &&
+            (slot === forward ? subject === owner && values.includes(value) : subject === value && values.includes(owner)));
         const say = (kind: Kind, element: string) => kind === 'entity' ? names.get(element) : this.valueOf(kind, element);
         for (const link of this.links) if (!without.has(link)) {
             const { slot, left, right } = link, [owner, value] = [say(this.contents.ownerKind(slot), left), say(slot.kind, right)];
             if (owner === undefined || value === undefined) continue;
+            if (isNameless(owner) || isNameless(value)) {
+                if (!(slot === slot.forward ? isGiven(slot, owner, value) : isGiven(slot.forward, value, owner))) {
+                    this.obstacles.add('words');
+                    this.unsaid.add(link);
+                }
+                // The other end can be a list that this one is missing from.
+                for (const { end, of, rest } of [{ end: slot, of: left, rest: value }, ...slot.inverse ? [{ end: slot.inverse, of: right, rest: owner }] : []]) {
+                    const name = names.get(of);
+                    if (!end.name || !name || isNameless(name) || !isNameless(rest)) continue;
+                    const own = facts.get(of) ?? new Map<string, { values: string[]; isOne: boolean; isOpen?: boolean }>();
+                    facts.set(of, own.set(end.name, { ...own.get(end.name) ?? { values: [], isOne: end.bounds.upper === 1 }, isOpen: true }));
+                }
+                continue;
+            }
             const sides = [{ slot, of: left, value }, ...slot.inverse ? [{ slot: slot.inverse, of: right, value: owner }] : []].filter(side => side.slot.name && names.has(side.of) && !values.has(side.of));
             const side = sides.find(s => s.slot.bounds.upper === 1) ?? sides[0];
             if (!side) {
@@ -299,7 +319,7 @@ export class Situation {
             facts.set(side.of, own.set(side.slot.name!, fact));
             fact.values.push(side.value);
         }
-        const written = (element: string, prefix = '') => [...facts.get(element) ?? []].map(([name, { values, isOne }]) => `${prefix}${name} = ${isOne && values.length === 1 ? values[0] : `{${values.join(', ')}}`}`);
+        const written = (element: string, prefix = '') => [...facts.get(element) ?? []].flatMap(([name, { values, isOne, isOpen }]) => isOpen ? values.map(value => `${value} in ${prefix}${name}`) : `${prefix}${name} = ${isOne && values.length === 1 ? values[0] : `{${values.join(', ')}}`}`);
         const present = new Map(things.map(t => [t.element, t])), elementOf = new Map([...this.named].map(([element, name]) => [name, element]));
         /** Types of the ontology and of the state by their names, without those that others among them imply. */
         const together = (types: readonly string[], further: readonly string[]) => {
@@ -312,6 +332,10 @@ export class Situation {
                 // Its datatype is written with it wherever it is.
                 const own = known ?? all.filter(t => schema.isDatatype(t));
                 return all.filter(t => !schema.isDatatype(t) && !own.some(k => schema.lineageOf(k).has(t))).map(t => `${t}(${name})`);
+            }
+            if (known && isNameless(name)) {
+                if (all.some(t => !known.some(k => schema.lineage.get(k)!.has(t)))) this.obstacles.add('words');
+                return [];
             }
             if (known) return all.filter(t => !known.some(k => schema.lineage.get(k)!.has(t))).map(t => `${t}(${name})`);
             if (introduced) return [`${introduced.stereotype} ${name} (: ${all.join(', ')}) specializes ${together(introduced.above, introduced.further).join(', ')}`, ...written(element, `${name}.`)];

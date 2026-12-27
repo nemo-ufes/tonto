@@ -1,4 +1,4 @@
-import { CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
+import { AstUtils, CstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { formatBounds, getBounds } from '../validation/cardinality-checks.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
@@ -6,7 +6,7 @@ import { bareConstraint, formulasFor, inItsContext, withoutContext } from './con
 import { meaningOf } from './idioms.js';
 import { memberProperty, type MemberProperty } from './member-properties.js';
 import { chainApart, change, defaultApart, inContext, nearest, onPage, repair, restated, withoutParameter } from './repairs.js';
-import { attached, attempt, emptyInput, fail, memberProperties, propositions, quoted, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
+import { attached, attempt, emptyInput, fail, memberProperties, nameless, propositions, quoted, type Auxiliary, type Datum, type Definition, type Domain, type Expression, type Fact, type Ground, type Helpers, type Input,
     type Location, type Name, type Observer, type Parameter, type Proposition, type Violation } from './syntax.js';
 import { readTemporal, type Temporal } from './temporal.js';
 
@@ -38,6 +38,9 @@ export const needsContext = (member: string) => `This equation needs the context
 export class Converter {
     private readonly input = emptyInput();
     private helpers: Helpers = { document: [] };
+    /** The name of a document of axioms, whose lines are not those of the state. */
+    private document?: string;
+    private readonly unnamed = new Set<string>();
 
     constructor(private readonly source: string, private readonly names: ReadonlyMap<string, string> = new Map(), private readonly observer?: Observer) {
         this.input.helpers.push(this.helpers);
@@ -324,6 +327,7 @@ export class Converter {
     private attempt(node: AstNode, action: () => void): void {
         if (attempt(this.observer, action)) return;
         if (ast.isAuxiliary(node) || ast.isStateType(node)) this.input.lost.push(node.name);
+        for (const inner of AstUtils.streamAst(node)) if (ast.isIndividual(inner)) this.input.lost.push(...inner.names);
     }
 
     private context(node: ast.Context): void {
@@ -378,7 +382,13 @@ export class Converter {
             return { at, value: text };
         }
         if (ast.isGroundDatum(node)) return this.content(node.datatype, node);
+        if (ast.isIndividual(node)) return this.grounds([node])[0];
         return { at: this.at(node.$cstNode), value: this.literal(node) };
+    }
+
+    /** One that is declared in the place of a value can introduce several. */
+    private grounds(nodes: readonly ast.GroundValue[]): { at: Location; value: Ground }[] {
+        return nodes.flatMap(node => ast.isIndividual(node) ? this.individual(node).map(({ text, ...at }) => ({ at, value: text })) : [this.ground(node)]);
     }
 
     private content(type: ast.DottedName, { text, attributes }: ast.Content): { at: Location; value: Datum } {
@@ -386,7 +396,7 @@ export class Converter {
         if (text !== undefined) return { at: datatype, value: { datatype, text } };
         const names = this.attributes(attributes);
         return { at: datatype, value: { datatype, attributes: attributes.map(({ values }, i) => {
-            const found = values.map(v => this.ground(v));
+            const found = this.grounds(values);
             return { name: names[i], values: found.map(f => f.value), terms: found.map(f => f.at) };
         }) } };
     }
@@ -404,11 +414,16 @@ export class Converter {
             const [left, right] = node.arguments.map(a => this.ground(a));
             if (right) this.input.facts.push({ at, terms: [left.at, right.at], kind: 'pair', name, left: left.value, right: right.value });
             else if (typeof left.value !== 'string') this.input.facts.push({ at, terms: [left.at, at], kind: 'claim', type: name, value: left.value });
-            else if (!ast.isDottedName(node.arguments[0])) fail(left.at, 'syntax-error', `${name}(…) classifies an individual, and this is a value.`);
+            else if (!ast.isDottedName(node.arguments[0]) && !ast.isIndividual(node.arguments[0])) fail(left.at, 'syntax-error', `${name}(…) classifies an individual, and this is a value.`);
             else this.input.facts.push({ at, terms: [left.at, at], kind: 'membership', type: name, entity: left.value });
             return;
         }
         const at = this.at(node.$cstNode), slot = this.segments(node.slot);
+        if (ast.isValueFact(node) && !node.enumerated && ast.isIndividual(node.values[0])) {
+            // Below a fact that is not finished, the next declaration would pass for its value.
+            const sign = findNodeForKeyword(node.$cstNode, '=')!, value = node.values[0].$cstNode!;
+            if (value.range.start.line > sign.range.start.line) fail(this.at(sign), 'syntax-error', 'Something is missing after "=". An individual that is its value is declared on the same line.');
+        }
         // In `LetterGrade.A.points = 9` it is a literal that has the member. Whoever looks it up knows whether it is one.
         const isOfLiteral = !local && slot.length === 3;
         if (slot.length !== (local ? 1 : 2) && !isOfLiteral) {
@@ -422,18 +437,34 @@ export class Converter {
         }
         const [entity, member] = [...local ? [local] : [], ...(isOfLiteral ? [slot.slice(0, 2), slot.slice(2)] : slot.map(s => [s]))
             .map((parts): Name => ({ ...this.place(parts), text: parts.map(s => s.text).join('.') }))];
-        const values = ast.isValueFact(node) ? node.values.map(v => this.ground(v)) : ast.isMemberFact(node)
+        const values = ast.isValueFact(node) ? this.grounds(node.values) : ast.isMemberFact(node)
             ? [ast.isDottedName(node.value) && (node.structured || node.text !== undefined) ? this.content(node.value, node) : this.ground(node.value)] : [];
         const fact: Fact = { at, terms: [entity, member, ...values.map(v => v.at)], kind: 'slot', entity: entity.text, member: member.text,
             values: values.map(v => v.value), exact: !ast.isMemberFact(node) };
         this.input.facts.push(fact);
     }
 
-    private individual(node: ast.Individual): void {
-        const name = this.name(node);
-        this.input.individuals.push(name);
-        this.classify(name, node.types);
-        for (const fact of node.facts) this.attempt(fact, () => this.fact(fact, name));
+    /** What is said of several individuals is said of each, so one without a name within it is another one for each of them. */
+    private individual(node: ast.Individual): Name[] {
+        const [first, second] = node.names, shared = second === undefined ? undefined
+            : AstUtils.streamAst(node).find((inner): inner is ast.Individual => inner !== node && ast.isIndividual(inner) && inner.names.length > 0);
+        if (shared) fail(this.property(shared, 'names', 0), 'syntax-error', `${first} and ${second} would each declare ${shared.names[0]}, which can be only one individual. ` +
+            `Leave its name out for one each, or declare ${shared.names[0]} in a statement of its own.`);
+        const names = node.names.length ? node.names.map((text, i): Name => ({ ...this.property(node, 'names', i), text })) : [this.withoutName(node)];
+        for (const name of names) {
+            this.input.individuals.push(name);
+            this.classify(name, node.types);
+            for (const fact of node.facts) this.attempt(fact, () => this.fact(fact, name));
+        }
+        return names;
+    }
+
+    private withoutName(node: ast.Individual): Name {
+        const at = this.at(node.$cstNode), type = node.types[0].segments.at(-1)!;
+        let nth = 1, text: string;
+        while (this.unnamed.has(text = nameless(type, at.line, this.document, nth))) nth++;
+        this.unnamed.add(text);
+        return { ...at, text };
     }
 
     private classify(entity: Name, types: ast.DottedName[], asserted = 0): void {
@@ -448,6 +479,7 @@ export class Converter {
             this.input.header = this.at(node.$cstNode);
             this.input.ontology = node.ontology!;
         }
+        this.document = node.name ?? this.source;
         for (const statement of node.statements) this.attempt(statement, () => this.statement(statement));
         return this.input;
     }

@@ -42,10 +42,9 @@ relator Loan {
  `axioms lending of library
 definition: Borrower iff some loans`,
  `state Monday of library {
-    individual Ana: Person
-    individual Bo: Person
+    individual Ana, Bo: Person
     individual Dune: Book
-    individual L1: Loan { borrower = Ana book = Dune }
+    individual: Loan { borrower = Ana, book = Dune }
     expect: Borrower.instances = {Ana}
 }`,
  `state NoLoan of library {
@@ -97,7 +96,7 @@ definition: hasGrandparent(p, g) iff g in p.parents.parents`,
 }`,
  `state WrongGrandparent of family {
     individual Rosa: Person
-    individual Bo: Person { parents = {Rosa} grandparents = {Rosa} }
+    individual Bo: Person { parents = {Rosa}, grandparents = {Rosa} }
     expect violation of "tuple-contradicts-definition"
 }`]],
 
@@ -124,15 +123,15 @@ context Stay {
  `state Weekend of lodging {
     individual Ana: Person
     individual Attic: Room
-    individual S1: Stay { guest = Ana room = Attic nights = 2 nightlyRate = 80 }
-    individual S2: Stay { guest = Ana room = Attic nights = 3 nightlyRate = 80 discount = 20 }
+    individual S1: Stay { guest = Ana, room = Attic, nights = 2, nightlyRate = 80 }
+    individual S2: Stay { guest = Ana, room = Attic, nights = 3, nightlyRate = 80, discount = 20 }
     expect: S1.total = 160
     expect: S2.total = 220
 }`,
  `state NoNights of lodging {
     individual Ana: Person
     individual Attic: Room
-    individual S1: Stay { guest = Ana room = Attic nights = 0 nightlyRate = 80 }
+    individual: Stay { guest = Ana, room = Attic, nights = 0, nightlyRate = 80 }
     expect violation of someNights
 }`]],
 
@@ -162,14 +161,14 @@ context Transport {
     individual Books: Parcel { weight = 12.5 }
     individual Records: Parcel { weight = 12.5 }
     individual Lamp: Parcel { weight = 4 }
-    individual T1: Transport { truck = Van parcels = {Books, Records, Lamp} }
+    individual T1: Transport { truck = Van, parcels = {Books, Records, Lamp} }
     expect: T1.load = 29
 }`,
  `state TooHeavy of haulage {
     individual Van: Truck { maximumLoad = 60 }
     individual Stove: Parcel { weight = 45 }
     individual Safe: Parcel { weight = 45 }
-    individual T1: Transport { truck = Van parcels = {Stove, Safe} }
+    individual: Transport { truck = Van, parcels = {Stove, Safe} }
     expect violation of notOverloaded
 }`]],
 
@@ -190,19 +189,17 @@ context Sale {
     invariant: seller disjoint buyer
 }`,
  `state TwoSales of market {
-    individual Ana: Person
-    individual Bo: Person
-    individual Beetle: Car
-    individual Mini: Car
-    individual S1: Sale { seller = Ana buyer = Bo car = Beetle }
-    individual S2: Sale { seller = Bo buyer = Ana car = Mini }
+    individual Ana, Bo: Person
+    individual Beetle, Mini: Car
+    individual: Sale { seller = Ana, buyer = Bo, car = Beetle }
+    individual: Sale { seller = Bo, buyer = Ana, car = Mini }
     expect: Ana.sales.car = {Beetle}
     expect: Ana.purchases.car = {Mini}
 }`,
  `state SoldToHerself of market {
     individual Ana: Person
     individual Beetle: Car
-    individual S1: Sale { seller = Ana buyer = Ana car = Beetle }
+    individual: Sale { seller = Ana, buyer = Ana, car = Beetle }
     expect violation of "seller disjoint buyer"
 }`]],
 
@@ -222,18 +219,17 @@ context Seat {
     invariant: unique number, room
 }`,
  `state TwoRooms of theater {
-    individual Main: Room
-    individual Studio: Room
-    individual Main1: Seat { number = "1" room = Main }
-    individual Main2: Seat { number = "2" room = Main }
-    individual Studio1: Seat { number = "1" room = Studio }
-    individual Studio2: Seat { number = "2" room = Studio }
+    individual Main, Studio: Room
+    individual: Seat { number = "1", room = Main }
+    individual: Seat { number = "2", room = Main }
+    individual: Seat { number = "1", room = Studio }
+    individual: Seat { number = "2", room = Studio }
     expect: { s: Seat | s.number = "1" }.room = {Main, Studio}
 }`,
  `state SameNumber of theater {
     individual Main: Room
-    individual First: Seat { number = "1" room = Main }
-    individual Second: Seat { number = "1" room = Main }
+    individual First: Seat { number = "1", room = Main }
+    individual Second: Seat { number = "1", room = Main }
     expect violation of "unique number, room"
 }`]],
 
@@ -257,17 +253,16 @@ context Elevator {
     individual Tower: Building
     individual Ground: Floor { building = Tower }
     individual Top: Floor { building = Tower }
-    individual Lift: Elevator { building = Tower served = {Ground, Top} }
+    individual Lift: Elevator { building = Tower, served = {Ground, Top} }
     expect: Tower.elevators.served = Tower.floors
 }`,
  `state NextDoor of buildings {
-    individual Tower: Building
-    individual Annex: Building
+    individual Tower, Annex: Building
     individual Ground: Floor { building = Tower }
     individual Top: Floor { building = Tower }
     individual Cellar: Floor { building = Annex }
     individual Attic: Floor { building = Annex }
-    individual Lift: Elevator { building = Tower served = {Ground, Attic} }
+    individual Lift: Elevator { building = Tower, served = {Ground, Attic} }
     expect violation of ownBuilding
 }`]],
 
@@ -294,17 +289,16 @@ context Application {
     invariant explained: status = Status.rejected iff some reason
 }`,
  `state Spring of admissions {
-    individual Ana: Person
-    individual Bo: Person
+    individual Ana, Bo: Person
     individual Conservatory: School
-    individual A1: Application { applicant = Ana school = Conservatory status = Status.accepted }
-    individual A2: Application { applicant = Bo school = Conservatory status = Status.rejected reason = "late" }
+    individual: Application { applicant = Ana, school = Conservatory, status = Status.accepted }
+    individual: Application { applicant = Bo, school = Conservatory, status = Status.rejected, reason = "late" }
     expect: { a: Application | some a.reason }.applicant = {Bo}
 }`,
  `state Unexplained of admissions {
     individual Ana: Person
     individual Conservatory: School
-    individual A1: Application { applicant = Ana school = Conservatory status = Status.rejected }
+    individual: Application { applicant = Ana, school = Conservatory, status = Status.rejected }
     expect violation of explained
 }`]],
 
@@ -361,7 +355,7 @@ context Bicycle {
  `state Overloaded of cycling {
     subkind CityBike (instanceOf BicycleModel) specializes Bicycle
     CityBike.maximumLoad = 120
-    individual bike17: CityBike { load = 130 }
+    individual: CityBike { load = 130 }
     expect violation of withinLimit
 }`]],
 
@@ -405,13 +399,13 @@ context Person {
 }`,
  `state ThreeGenerations of genealogy {
     individual Rosa: Person { birthDate = date "1931-05-02" }
-    individual Ana: Person { birthDate = date "1958-11-20" parents = {Rosa} }
-    individual Bo: Person { birthDate = date "1990-03-14" parents = {Ana} }
+    individual Ana: Person { birthDate = date "1958-11-20", parents = {Rosa} }
+    individual Bo: Person { birthDate = date "1990-03-14", parents = {Ana} }
     expect: Bo.parents+ = {Ana, Rosa}
 }`,
  `state YoungerParent of genealogy {
     individual Rosa: Person { birthDate = date "1999-05-02" }
-    individual Ana: Person { birthDate = date "1958-11-20" parents = {Rosa} }
+    individual Ana: Person { birthDate = date "1958-11-20", parents = {Rosa} }
     expect violation of older
 }`]],
 
@@ -444,16 +438,16 @@ context Loan {
     individual Ana: Person
     individual City: Library
     individual Atlas: Copy
-    individual M: Membership { member = Ana library = City startedOn = date "2025-01-10" endedOn = date "2026-01-10" }
-    individual L: Loan { copy = Atlas membership = M lentOn = date "2025-10-01" returnedOn = date "2025-10-20" }
+    individual M: Membership { member = Ana, library = City, startedOn = date "2025-01-10", endedOn = date "2026-01-10" }
+    individual L: Loan { copy = Atlas, membership = M, lentOn = date "2025-10-01", returnedOn = date "2025-10-20" }
     expect: M.loans = {L}
 }`,
  `state Overdue of library {
     individual Ana: Person
     individual City: Library
     individual Atlas: Copy
-    individual M: Membership { member = Ana library = City startedOn = date "2025-01-10" endedOn = date "2026-01-10" }
-    individual L: Loan { copy = Atlas membership = M lentOn = date "2025-12-20" returnedOn = date "2026-01-15" }
+    individual M: Membership { member = Ana, library = City, startedOn = date "2025-01-10", endedOn = date "2026-01-10" }
+    individual: Loan { copy = Atlas, membership = M, lentOn = date "2025-12-20", returnedOn = date "2026-01-15" }
     expect violation of beforeEnd
 }`]],
 
@@ -481,15 +475,15 @@ context Room {
  `state June of lodging {
     individual Ana: Person
     individual Attic: Room
-    individual R1: Reservation { guest = Ana room = Attic arrival = date "2026-06-01" departure = date "2026-06-03" }
-    individual R2: Reservation { guest = Ana room = Attic arrival = date "2026-06-03" departure = date "2026-06-04" }
+    individual R1: Reservation { guest = Ana, room = Attic, arrival = date "2026-06-01", departure = date "2026-06-03" }
+    individual R2: Reservation { guest = Ana, room = Attic, arrival = date "2026-06-03", departure = date "2026-06-04" }
     expect: Attic.reservations = {R1, R2}
 }`,
  `state DoubleBooked of lodging {
     individual Ana: Person
     individual Attic: Room
-    individual R1: Reservation { guest = Ana room = Attic arrival = date "2026-06-01" departure = date "2026-06-03" }
-    individual R2: Reservation { guest = Ana room = Attic arrival = date "2026-06-02" departure = date "2026-06-04" }
+    individual: Reservation { guest = Ana, room = Attic, arrival = date "2026-06-01", departure = date "2026-06-03" }
+    individual: Reservation { guest = Ana, room = Attic, arrival = date "2026-06-02", departure = date "2026-06-04" }
     expect violation of oneAtATime
 }`]]
 ];

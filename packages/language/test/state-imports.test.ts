@@ -100,6 +100,15 @@ describe('the axioms of an imported ontology', () => {
         expect(axioms).toEqual(['shop/shop.axioms', 'org/rules.axioms', 'people/rules.axioms']);
     });
 
+    test('bring along several individuals of one declaration, and those without a name', async () => {
+        const changes = { 'people/rules.axioms': files['people/rules.axioms'] + '\nindividual Eve, Flo: Person { age = 50 }\nindividual: Person { age = 51 }' };
+        const line = changes['people/rules.axioms'].split('\n').length;
+        const { found, answers } = await evaluate(state(...customer, 'people.Eve.friends = people.Flo'), changes, ['people.Eve.age', 'people.Flo.known', 'people.Person.instances']);
+        expect(found).toEqual([]);
+        expect(answers.map(a => a.result).slice(0, 2)).toEqual(['50', '{people.Eve}']);
+        expect(answers[2].result).toContain(`the Person on line ${line} of rules`);
+    });
+
     test('report a violation where the imported ontology states the rule', async () => {
         const { found, messages } = await evaluate(state('individual Bo instanceOf people.Person { age = 200 }', 'individual Cy instanceOf people.Person { age = 70 }',
             'individual Di instanceOf people.Person { age = 71 }'));

@@ -51,7 +51,8 @@ interface GroundAttribute {
     values: GroundValue[]
 }
 
-type GroundValue = StringLiteral | BooleanLiteral | TemporalLiteral | NumberLiteral | DottedName | GroundDatum;
+/** A value can also be an individual that is declared right there, since nothing else needs it. */
+type GroundValue = StringLiteral | BooleanLiteral | TemporalLiteral | NumberLiteral | DottedName | GroundDatum | Individual;
 
 type Fact = Claim | ValueFact | MemberFact | EmptyFact;
 
@@ -65,11 +66,18 @@ SignedNumber returns NumberLiteral:
 
 GroundValue returns GroundValue:
     GroundLiteral
+  // Before a name, since `individual` can be one.
+  | PlacedIndividual
   | DottedName ({GroundDatum.datatype=current} Content)?
 ;
 
+/** Between braces, one declaration can introduce several individuals. */
+ListedValue returns GroundValue:
+    ListedIndividual | GroundValue
+;
+
 fragment Content:
-    text=TEXT | structured?='{' attributes+=GroundAttribute* '}'
+    text=TEXT | structured?='{' (attributes+=GroundAttribute (','? attributes+=GroundAttribute)*)? '}'
 ;
 
 GroundAttribute returns GroundAttribute:
@@ -78,7 +86,7 @@ GroundAttribute returns GroundAttribute:
 
 /** What follows the `=` of a fact. */
 fragment ExactValue:
-    enumerated?='{' (values+=GroundValue (',' values+=GroundValue)*)? '}' | values+=GroundValue
+    enumerated?='{' (values+=ListedValue (',' values+=ListedValue)*)? '}' | values+=GroundValue
 ;
 
 /** A fact that begins with a value or with `no`. */
@@ -96,12 +104,30 @@ OwnFact returns Fact:
     )
 ;
 
+/** Its names, and none for one that nothing else refers to. What is said of several is said of each. */
 interface Individual {
-    name: string
+    names: string[]
     types: DottedName[]
     facts: Fact[]
 }
 
 Individual returns Individual:
-    'individual' name=Word (('instanceOf' | ':') types+=DottedName (',' types+=DottedName)*)? ('{' facts+=OwnFact* '}')?
+    'individual' (
+        names+=Word (',' names+=Word)* (('instanceOf' | ':') types+=DottedName (',' types+=DottedName)*)?
+      | ':' types+=DottedName (',' types+=DottedName)*
+    ) OwnFacts?
+;
+
+/** One type only, since a comma after it begins the next value or fact. */
+PlacedIndividual returns Individual:
+    'individual' (names+=Word ('instanceOf' | ':') | ':') types+=DottedName OwnFacts?
+;
+
+ListedIndividual returns Individual:
+    'individual' names+=Word (',' names+=Word)+ ('instanceOf' | ':') types+=DottedName OwnFacts?
+;
+
+/** Commas can separate facts that share a line. */
+fragment OwnFacts:
+    '{' (facts+=OwnFact (','? facts+=OwnFact)*)? '}'
 ;

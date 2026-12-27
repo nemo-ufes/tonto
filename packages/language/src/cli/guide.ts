@@ -63,12 +63,10 @@ context Purchase {
 `;
 
 export const SAMPLE_STATE = `state Monday of sales {
-    individual Ana: Person
-    individual Bo: Person
-    individual Bread: Product
+    individual Ana, Bo: Person
     individual P1: Purchase {
         buyer = Ana
-        product = Bread
+        product = individual Bread: Product
         units = 3
         unitPrice = 2.5
     }
@@ -623,13 +621,18 @@ a comparison, and needs parentheses before anything else: \`(sum i: items | i.pr
 
 Text is \`"trails"\`, a date \`date "2026-01-31"\`, an enumeration literal
 \`Color.red\`, and a value of a datatype
-\`Address { street = "Rua Sete" city = "Vitória" }\`. Where a value is optional,
+\`Address { street = "Rua Sete", city = "Vitória" }\`. Where a value is optional,
 say what holds without it, with \`some e and\`, \`some e implies\` or \`else\`.
 
 A variable takes its values after a colon, from a type or from any other expression. Use \`in\` to
 test for a member, as in \`all p: Person | p in team.members\`. In a state, \`individual Ana: Person\`
 says the same as \`individual Ana instanceOf Person\`, and in an ontology
 \`kind Lion (: Species)\` the same as \`kind Lion (instanceOf Species)\`.
+
+In a state, leave out the name of an individual that nothing else refers to. One can also be declared where it is
+used, as \`Bread\` is above. \`individual: Person\` is a new person each time.
+One declaration can introduce several individuals, as in \`individual Ana, Bo: Person { age = 30 }\`. Separate facts on
+one line with commas.
 
 A state is complete: what neither its facts nor the definitions give is not the
 case. Give every mandatory value, and leave out what is defined.

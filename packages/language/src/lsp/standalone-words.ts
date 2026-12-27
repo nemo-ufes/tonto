@@ -1,6 +1,6 @@
 import type { Inferred } from '../state/insight.js';
 import { conditions, statements } from '../state/recovery.js';
-import { givesTypes, isName, type Token } from '../state/syntax.js';
+import { givesTypes, introduced, isName, type Token } from '../state/syntax.js';
 import { bindsVariable } from './completion-place.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
@@ -96,6 +96,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     if (inferred) return word(tests) ?? (inferred.type === 'number' ? word(arithmetic) : word(sets)) ?? word(operators);
     const { found } = statements(format, tokens.slice(0, -1)), statement = found.find(s => s.from <= i && i < s.to);
     if (!statement) return undefined;
+    if (text === 'individual' && !(i === statement.from) && introduced(tokens, i)) return 'An individual that is declared where it is a value. Only one with a name can be referred to elsewhere.';
     const head = tokens[statement.from].text, isFirst = i === statement.from || ['axioms', 'state'].includes(text) && i === 0;
     if (isFirst && text === 'individual') return format === 'state' ? 'An individual of this state, with the facts about it.' : 'An individual that every state has, with the facts that always hold of it.';
     if (isFirst && format === 'state' && Object.hasOwn(STEREOTYPES, text)) return 'Declares a type that belongs to this state alone.';

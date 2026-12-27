@@ -93,7 +93,6 @@ describe('the values of a datatype (relational-extension §5.4)', () => {
         ['{ home = Address { city = 3 } }', 'expression-type-mismatch: Expected string for Address.city, found 3.'],
         ['{ home = Address { town = "Rome" } }', 'navigation-end-unresolved: No member town on Address.'],
         ['{ home = Address { city = "Rome" city = "Oslo" } }', 'syntax-error: city already has a value here. Several values go in braces, as in "city = {…, …}".'],
-        ['{ home = Address { city = "Rome", street = "Sete" } }', 'syntax-error: Nothing separates two facts or two attributes, so leave out the comma. Several values of one go in braces, as in "… = {…, …}".'],
         ['{ home = Address "Rome" }', 'expression-type-mismatch: Address declares attributes. Give the value of each, as in Address { street = … }.'],
         ['{ cpf = CPF { } }', 'expression-type-mismatch: CPF declares no attributes. Write its values as a text, as in CPF "…".'],
         ['{ home = Adress { city = "Rome" } }', 'unresolved-reference: Unknown datatype Adress.'],

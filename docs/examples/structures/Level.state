@@ -1,13 +1,11 @@
 state Level of sequences {
-    individual L: Symbol
-    individual E: Symbol
-    individual V: Symbol
+    individual L, E, V: Symbol
 
     individual level: Sequence { positions = {p1, p2, p3, p4, p5} }
-    individual p1: Position { content = L next = p2 }
-    individual p2: Position { content = E next = p3 }
-    individual p3: Position { content = V next = p4 }
-    individual p4: Position { content = E next = p5 }
+    individual p1: Position { content = L, next = p2 }
+    individual p2: Position { content = E, next = p3 }
+    individual p3: Position { content = V, next = p4 }
+    individual p4: Position { content = E, next = p5 }
     individual p5: Position { content = L }
 
     expect: level.length = 5 and p4.index = 4

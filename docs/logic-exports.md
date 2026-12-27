@@ -114,7 +114,7 @@ violation makes the rest meaningless, so a program can list more violations
 for the same state. Where the axioms use only whole numbers, both calculate
 exactly. A decimal or a division makes Soufflé calculate in binary floating
 point, where 0.1 + 0.2 is not 0.3, and `datalog-numbers-approximated` says so. An axiom that puts
-together a new value of a datatype, such as `Bill { due = … amount = … }`, is
+together a new value of a datatype, such as `Bill { due = …, amount = … }`, is
 withheld if no fact gives that value, since a rule selects among the values that there are.
 Whatever depends on such an axiom is withheld too.
 

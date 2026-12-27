@@ -8,15 +8,15 @@ state Turns of groups {
     individual third: Element { inverse = twoThirds }
     individual twoThirds: Element { inverse = third }
 
-    individual c1: Composition { left = none right = none result = none }
-    individual c2: Composition { left = none right = third result = third }
-    individual c3: Composition { left = none right = twoThirds result = twoThirds }
-    individual c4: Composition { left = third right = none result = third }
-    individual c5: Composition { left = third right = third result = twoThirds }
-    individual c6: Composition { left = third right = twoThirds result = none }
-    individual c7: Composition { left = twoThirds right = none result = twoThirds }
-    individual c8: Composition { left = twoThirds right = third result = none }
-    individual c9: Composition { left = twoThirds right = twoThirds result = third }
+    individual: Composition { left = none, right = none, result = none }
+    individual: Composition { left = none, right = third, result = third }
+    individual: Composition { left = none, right = twoThirds, result = twoThirds }
+    individual: Composition { left = third, right = none, result = third }
+    individual: Composition { left = third, right = third, result = twoThirds }
+    individual: Composition { left = third, right = twoThirds, result = none }
+    individual: Composition { left = twoThirds, right = none, result = twoThirds }
+    individual: Composition { left = twoThirds, right = third, result = none }
+    individual: Composition { left = twoThirds, right = twoThirds, result = third }
 
     expect: AbelianGroup(turns)
 }

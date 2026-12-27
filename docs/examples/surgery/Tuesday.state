@@ -1,24 +1,23 @@
 state Tuesday of surgery {
-    individual Mercy: Hospital
-    individual StLuke: Hospital
+    individual Mercy, StLuke: Hospital
 
     individual Ana: Person { licenseNumber = 101 }
     // Somebody typed Ana's number for Bo.
     individual Bo: Person { licenseNumber = 101 }
     individual Cy: Person
 
-    individual anaAtMercy: StaffAppointment { provider = Ana hospital = Mercy }
+    individual: StaffAppointment { provider = Ana, hospital = Mercy }
     // Entered a second time.
-    individual anaAtMercyAgain: StaffAppointment { provider = Ana hospital = Mercy }
-    individual boAtMercy: StaffAppointment { provider = Bo hospital = Mercy }
-    individual cyAtMercy: StaffAppointment { provider = Cy hospital = Mercy }
+    individual: StaffAppointment { provider = Ana, hospital = Mercy }
+    individual: StaffAppointment { provider = Bo, hospital = Mercy }
+    individual: StaffAppointment { provider = Cy, hospital = Mercy }
 
-    individual anaOverseesBo: Supervision { supervisee = Bo overseer = Ana }
-    individual boOverseesCy: Supervision { supervisee = Cy overseer = Bo }
-    individual cyOverseesAna: Supervision { supervisee = Ana overseer = Cy }
+    individual: Supervision { supervisee = Bo, overseer = Ana }
+    individual: Supervision { supervisee = Cy, overseer = Bo }
+    individual: Supervision { supervisee = Ana, overseer = Cy }
 
     // Bo is on the staff of an operation on Bo.
-    individual kneeRepair: SurgicalCase { staff = {Ana, Bo} patient = Bo venue = Mercy }
+    individual kneeRepair: SurgicalCase { staff = {Ana, Bo}, patient = Bo, venue = Mercy }
     // Nobody here is appointed at StLuke.
-    individual appendectomy: SurgicalCase { staff = Ana patient = Cy venue = StLuke }
+    individual appendectomy: SurgicalCase { staff = Ana, patient = Cy, venue = StLuke }
 }

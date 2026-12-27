@@ -42,19 +42,19 @@ describe('the example of abstract structures', () => {
     });
 
     test.each([
-        ['Triangle.state', 'Triangle.state', 'ca: Arrow { tail = c head = a }', 'ca: Arrow { tail = a head = c }', ['expectation-failed']],
+        ['Triangle.state', 'Triangle.state', '{ tail = c, head = a }', '{ tail = a, head = c }', ['expectation-failed']],
         ['Level.state', 'Level.state', 'p4: Position { content = E', 'p4: Position { content = V', ['expectation-failed']],
         ['Numbers.state', 'Numbers.state', 'individual onlyOne', 'individual alsoOne: Set { members = n1 }\n    individual onlyOne', ['invariant-violated', 'invariant-violated']],
-        ['Square.state', 'Square.state', 'argument = d image = white', 'argument = d image = black', ['invariant-violated']],
-        ['Turns.state', 'Turns.state', 'left = third right = third result = twoThirds', 'left = third right = third result = third', ['invariant-violated']],
+        ['Square.state', 'Square.state', 'argument = d, image = white', 'argument = d, image = black', ['invariant-violated']],
+        ['Turns.state', 'Turns.state', 'left = third, right = third, result = twoThirds', 'left = third, right = third, result = third', ['invariant-violated']],
         ['Numbers.state', 'sets.tonto', '[0..1] (successor)', '[1] (successor)', ['multiplicity-violated']]
     ])('%s after a change to %s: %s', async (state, file, from, to, codes) => {
         expect((await changed(state, file, from, to)).found).toEqual(codes);
     });
 
     test('a vertex with two parents leaves no rooted tree', async () => {
-        const { found, messages } = await changed('Family.state', 'Family.state', 'leftLower}\n    }',
-            'leftLower, rightLow}\n    }\n    individual rightLow: graphs.Arrow { tail = right head = low }');
+        const { found, messages } = await changed('Family.state', 'Family.state', 'tail = left, head = lower }',
+            'tail = left, head = lower },\n            individual: graphs.Arrow { tail = right, head = low }');
         expect(found).toEqual(['navigation-end-unresolved', 'navigation-end-unresolved', 'expectation-failed']);
         expect(messages[0]).toContain('No member root on graphs.Graph');
     });

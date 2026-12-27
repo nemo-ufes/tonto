@@ -3,7 +3,7 @@ import { findCycle } from '../utils/relation-graph.js';
 import { canSpecializeByStereotype, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
 import { checkOrders, Identity } from './identity.js';
 import { asserted, asType, claimed, classified, completed, contextual, declared, declassified, prefixed, together } from './repairs.js';
-import { attempt, fail, isName, type Fact, type Ground, type Location, type Remedy, type StateDiagnostic } from './syntax.js';
+import { attempt, fail, isName, isNameless, memberOf, type Fact, type Ground, type Location, type Remedy, type StateDiagnostic } from './syntax.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
 
@@ -99,11 +99,11 @@ export class Population {
                 for (const claim of this.memberships) if (claim.entity === f.entity) types.add(claim.type);
                 if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return false;
                 const slot = schema.member(member ?? f.at, types, f.member);
-                const values = f.values.map((v, i) => schema.value(terms[i] ?? f.at, `${f.entity}.${slot.name}`, slot, v));
+                const values = f.values.map((v, i) => schema.value(terms[i] ?? f.at, memberOf(f.entity, slot.name!), slot, v));
                 // Nothing changes about something abstract.
                 const isKept = slot.constant || schema.classes.has(slot.owner) && classifiesOnly(schema.classes.get(slot.owner)!, 'abstract-individuals');
                 if (history && (slot.relation || (f.at.source.startsWith('axioms') && !isKept))) {
-                    fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${f.entity}.${f.member}.`);
+                    fail(f.at, 'invalid-history', `Expected an attribute value with temporal scope for ${memberOf(f.entity, f.member)}.`);
                 }
                 if (slot.ordered && f.sequence) {
                     if (!this.sequences.has(slot.root)) this.sequences.set(slot.root, new Map());
@@ -146,7 +146,7 @@ export class Population {
         if (!types.length) return { hint: '' };
         // A fact in the body of a declaration has the name from there.
         const place = schema.locations.get(entity)!, isInBody = terms?.[0].line === place.line && terms[0].column === place.column && place.source === 'state' && at.source === 'state';
-        return { hint: ` Instances of ${types.join(' or ')} have it. If ${entity} is one, say so, as in "${types[0]}(${entity})".`,
+        return { hint: ` Instances of ${types.join(' or ')} have it. ${isNameless(entity) ? `If ${entity} is one, say so where it is declared.` : `If ${entity} is one, say so, as in "${types[0]}(${entity})".`}`,
             remedy: isInBody ? classified(place, () => types, schema.types) : together(...types.map(type => claimed(at, entity, type))) };
     }
 
@@ -160,7 +160,7 @@ export class Population {
         const test = isState ? 'expect' : 'invariant';
         return {
             said: member === 'types' ? 'The types of something follow from what is said of it.' : `The instances of ${entity} follow from what is said of each of them.`,
-            hint: `${pairs.length ? ` Write "${type}(${name})"${isState ? ` or "individual ${name}: ${type}"` : ''}.` : ''} To test the whole set, write "${test}: ${entity}.${member} = …".`,
+            hint: `${pairs.length && !isNameless(name) ? ` Write "${type}(${name})"${isState ? ` or "individual ${name}: ${type}"` : ''}.` : ''} To test the whole set, write "${test}: ${entity}.${member} = …".`,
             remedy: isKnown ? prefixed(at, `${test}: `) : isPossible ? asserted(at, pairs.map(([name, type]) => `${type}(${name})`)) : undefined
         };
     }
@@ -208,6 +208,9 @@ export class Population {
         }
     }
 
+    /** Individuals of which it has been said that they have to be types. */
+    private readonly misdeclared = new Set<string>();
+
     private include(at: Location, entity: string, type: string, endpoint?: string): void {
         const outside = this.schema.outside(type, entity);
         if (outside) fail(at, 'expected-classifier', `${entity} is no instance of ${type}: ${outside}.`);
@@ -218,8 +221,12 @@ export class Population {
                 if (this.schema.classes.has(entity)) fail(at, 'invalid-ultimate-sortal',
                     `${written} classifies individuals, and ${entity} is a type.${this.schema.lineage.get(entity)!.has(written) ? '' : ` If each of its instances is an instance of ${written}, let ${entity} specialize ${written} where it is declared.`}`);
                 const { stereotype, general } = this.asSpecialization(type), attribute = this.schema.slots.find(s => s.name && !s.relation && this.schema.lineage.get(type)!.has(s.owner));
-                fail(at, 'invalid-ultimate-sortal', `The instances of ${written} are types, and ${entity} is declared as an individual. ${at.source.startsWith('axioms') ? 'In the ontology, write' : 'Write'} "${stereotype} ${entity} (: ${type}) specializes ${general ?? '…'}"` +
-                    `${attribute ? `, and what it has in a fact of its own, as in "${entity}.${attribute.name} = …"` : ''}.`, { remedy: general ? asType(at, entity, stereotype, general) : undefined });
+                fail(at, 'invalid-ultimate-sortal', `The instances of ${written} are types, and ${entity} is declared as an individual. ${at.source.startsWith('axioms') ? 'In the ontology, write' : 'Write'} "${stereotype} ${isNameless(entity) ? '…' : entity} (: ${type}) specializes ${general ?? '…'}"` +
+                    `${attribute ? `, and what it has in a fact of its own, as in "${isNameless(entity) ? '…' : entity}.${attribute.name} = …"` : ''}.`, {
+                    remedy: general ? asType(at, entity, stereotype, general) : undefined,
+                    // Its declaration says so already, and each end that it is given for would say it again.
+                    consequent: this.misdeclared.size === this.misdeclared.add(entity).size
+                });
             }
             for (const base of this.schema.bases.get(parent) ?? []) {
                 const power = this.schema.classes.get(parent)!.isPowerType;
@@ -270,7 +277,7 @@ export class Population {
         for (const [i, value] of values.entries()) {
             if (slot.relation) {
                 if (slot.kind === 'entity') this.schema.entity(terms[i + 1] ?? at, value, { remedy: this.undeclared(terms[i + 1] ?? at, value, () => [slot.target]) });
-                const endpoint = `${subject}.${slot.name ?? slot.relation.name ?? slot.target} = ${value}`;
+                const endpoint = `${memberOf(subject, slot.name ?? slot.relation.name ?? slot.target)} = ${value}`;
                 if (isEntity) this.include(at, subject, slot.owner, endpoint);
                 if (slot.kind === 'entity') this.include(at, value, slot.target, endpoint);
                 if (stereotype === 'instantiation') {
@@ -319,7 +326,7 @@ export class Population {
                 if (missing.length) differences.push(`is missing {${missing.join(', ')}}`);
                 if (unexpected.length) differences.push(`has unexpected {${unexpected.join(', ')}}`);
                 const isWritten = !missing.length && !this.schema.isDatatype(slot.target) && [...actual].every(x => isName(x));
-                fail(at, code, `${subject}.${name} ${differences.join(' and ')}.`, { remedy: isWritten ? completed(at, [...actual]) : undefined });
+                fail(at, code, `${memberOf(subject, name!)} ${differences.join(' and ')}.`, { remedy: isWritten ? completed(at, [...actual]) : undefined });
             }
         }
         const issues: StateDiagnostic[] = [];
@@ -411,7 +418,7 @@ export class Population {
                     const general = slot.redefines.read(entity);
                     if (general.size !== set.size || [...set].some(y => !general.has(y))) {
                         fail(at, 'redefinition-violated',
-                            `${entity}.${slot.name} yielded {${[...set].join(', ')}} but ${entity}.${slot.redefines.name} yielded {${[...general].join(', ')}}.`);
+                            `${memberOf(entity, slot.name!)} yielded {${[...set].join(', ')}} but ${memberOf(entity, slot.redefines.name!)} yielded {${[...general].join(', ')}}.`);
                     }
                 }
                 if ((set.size < slot.bounds.lower && !this.history?.pending(slot, entity)) || set.size > slot.bounds.upper) {
@@ -427,7 +434,7 @@ export class Population {
                     }
                     const through = slot.name ? undefined : this.schema.associationOf(slot);
                     issues.push({ source: at.source, line: at.line, column: at.column, code: 'multiplicity-violated', slot,
-                        message: `${slot.name ? `${entity}.${slot.name} requires ${slot.label}` : `${entity} requires ${slot.label} ${slot.target}${through ? ` through ${through}` : ''}`}, found {${[...set].join(', ')}}.` });
+                        message: `${slot.name ? `${memberOf(entity, slot.name)} requires ${slot.label}` : `${entity} requires ${slot.label} ${slot.target}${through ? ` through ${through}` : ''}`}, found {${[...set].join(', ')}}.` });
                 }
             }
         }
@@ -437,7 +444,7 @@ export class Population {
                 if (this.schema.hasValue(slot.target, value)) continue;
                 const { source, line, column } = this.schema.locations.get(entity)!;
                 issues.push({ source, line, column, code: 'refined-type-violated',
-                    message: `${entity} is an instance of ${slot.owner}, so ${entity}.${slot.name} is a value of ${slot.target}, found ${value}.` });
+                    message: `${entity} is an instance of ${slot.owner}, so ${memberOf(entity, slot.name!)} is a value of ${slot.target}, found ${value}.` });
             }
         }
         return issues;

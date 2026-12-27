@@ -2526,15 +2526,15 @@ attributes, and a value of `CPF`, which declares none, with a text.
 context Person {
     invariant: some home implies home.city != "Vitória"
     invariant: some cpf and cpf = CPF "529.982.247-25" implies some home
-    invariant: Address { street = "Rua Sete" city = "Vitória" } not in addresses
+    invariant: Address { street = "Rua Sete", city = "Vitória" } not in addresses
 }
 ```
 
 - Two values are the same if they have the same datatype and the same
   value of each attribute. The order in which the attributes are written
   is irrelevant.
-- Give each attribute at most once, without commas between them. Several
-  values of one attribute go in braces. Check the types and multiplicities
+- Give each attribute at most once. A comma between two of them is
+  optional. Several values of one attribute go in braces. Check the types and multiplicities
   as for the attributes of an entity. An omitted attribute has no value,
   so omitting `city` gives `multiplicity-violated`.
 - In an expression, any value expression can follow the `=`, as in
@@ -2598,7 +2598,7 @@ kind Exam {
 - A literal has the attributes and ends of the class. Facts give them, as in
   `LetterGrade.A.remark = "excellent"`, also in a document of axioms, since
   nothing about an abstract individual changes. The attributes of a value are part of it, so
-  write `PointGrade { points = 5 remark = "just" }`.
+  write `PointGrade { points = 5, remark = "just" }`.
 - A literal or a value can be an instance of another subtype of the class too, such as
   `subkind PassingGrade specializes Grade`. A fact says so, as in `PassingGrade(LetterGrade.A)` or
   `PassingGrade(PointGrade { points = 9 })`, or an end typed by the subtype.
@@ -2654,7 +2654,7 @@ setLiteral    ::= "{" (entry ("," entry)*)? "}"
 entry         ::= sum | defaulted
 literal       ::= number | string | "true" | "false" | temporal
 temporal      ::= ("date" | "time" | "datetime") string
-value         ::= qualifiedName (string | "{" attributeValue* "}")
+value         ::= qualifiedName (string | "{" (attributeValue (","? attributeValue)*)? "}")
 attributeValue ::= name "=" expression
 ```
 

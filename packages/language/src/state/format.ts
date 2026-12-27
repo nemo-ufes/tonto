@@ -1,4 +1,4 @@
-import { comments, outline, tokenize, type Token } from './parse.js';
+import { comments, outline, punctuated, tokenize, type Token } from './parse.js';
 import type { Format } from './recovery.js';
 import { connectives, givesTypes, isName, operators, quantifiers } from './syntax.js';
 
@@ -59,25 +59,27 @@ function isApart(tokens: readonly Token[], i: number, spaced: ReadonlySet<number
  * author decides where a line ends, since a formula is broken by its meaning.
  * A line that continues a statement keeps its distance from the beginning.
  */
-export function formatStandalone(format: Format, text: string): string | undefined {
-    const found = outline(format, text);
+export function formatStandalone(format: Format, original: string): string | undefined {
+    const text = punctuated(format, original), found = outline(format, text);
     if (!found) return undefined;
     const tokens = tokenize('', text).slice(0, -1), indexOf = new Map(tokens.map((t, i) => [t.offset, i]));
     const lines = text.split(/\r\n?|\n/), newline = /\r\n?|\n/.exec(text)?.[0] ?? '\n';
     /** The first tokens of statements, the braces that open a block, and those that close one with the statement they belong to. */
-    const starts = new Set([0]), blocks = new Set<number>(), closing = new Map<number, number>();
+    const starts = new Set([0]), blocks = new Set<number>(), lists = new Set<number>(), closing = new Map<number, number>();
     if (format === 'state') {
         blocks.add(tokens.findIndex(t => t.text === '{'));
         closing.set(tokens.length - 1, 0);
     }
-    for (const { offset, end, hasBlock } of found) {
+    for (const { offset, end, hasBlock, isList } of found) {
         const from = indexOf.get(offset)!;
         starts.add(from);
         if (!hasBlock) continue;
-        blocks.add(tokens.findIndex((t, i) => i > from && t.text === '{'));
+        const brace = tokens.findIndex((t, i) => i > from && t.text === '{');
+        blocks.add(brace);
+        if (isList) lists.add(brace);
         closing.set(indexOf.get(end - 1)!, from);
     }
-    const spaced = spacedBraces(tokens, blocks);
+    const spaced = spacedBraces(tokens, new Set([...blocks].filter(brace => !lists.has(brace))));
     const notes = comments(text), items = [...tokens.map((token, index) => ({ token, index })), ...notes.map(token => ({ token, index: -1 }))]
         .sort((a, b) => a.token.offset - b.token.offset);
 

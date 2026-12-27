@@ -629,7 +629,8 @@ exercises event settlement. The [wedding experiment](examples/wedding/README.md)
 uses the incoming process classification and an effected completion in
 the same transition as the final vow. The deadline remains a test.
 General temporal syntax and comparisons across separate spells in a
-role remain open.
+role remain open. A [proposal](related-states.md) would let a `.state` file
+describe such a history.
 
 ### Sources in tonto-simulator
 

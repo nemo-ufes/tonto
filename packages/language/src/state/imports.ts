@@ -7,7 +7,7 @@ import { kindOf } from './expressions.js';
 import { Vocabulary } from './link.js';
 import { parseInput, tokenize } from './parse.js';
 import { axiomPlace } from './selection.js';
-import { isName, navigation, type Auxiliary, type Datum, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
+import { introduced, isName, navigation, type Auxiliary, type Datum, type Definition, type Expression, type Fact, type Ground, type Helpers, type Input, type Name, type Parameter, type StateDiagnostic } from './syntax.js';
 
 /** What an editor holds in place of some files, by their URIs. */
 export type Unsaved = ReadonlyMap<string, string>;
@@ -49,8 +49,11 @@ export function importedAxioms({ root, publication }: Vocabulary, unsaved: Unsav
 }
 
 /** The names that follow a word where it begins a statement. */
-const declared = (text: string, word: 'individual' | 'invariant'): Name[] => tokenize('', text).filter(({ text }, i, all) =>
-    all[i - 1]?.text === word && isName(text) && !['.', '@'].includes(all[i - 2]?.text) && (word === 'individual' || all[i + 1]?.text === ':'));
+const declared = (text: string, word: 'individual' | 'invariant'): Name[] => {
+    const tokens = tokenize('', text);
+    return word === 'individual' ? tokens.flatMap((_, i) => introduced(tokens, i)?.names.map(name => tokens[name]) ?? [])
+        : tokens.filter(({ text }, i) => tokens[i - 1]?.text === word && isName(text) && !['.', '@'].includes(tokens[i - 2]?.text) && tokens[i + 1]?.text === ':');
+};
 
 /** The places that declare the individuals and the invariants of imported axioms, as the importing ontology writes them. */
 export function importedNames(vocabulary: Vocabulary, imported: readonly ImportedAxioms[], word: 'individual' | 'invariant'): Name[] {

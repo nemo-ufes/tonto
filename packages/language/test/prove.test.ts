@@ -574,6 +574,35 @@ ${more}` });
     }, 30_000);
 });
 
+describe.runIf(isInstalled)('individuals without a name', () => {
+    test('are in the proofs, and in the states that are found, which cannot write them', async () => {
+        const root = folder({ 'shop.tonto': `ontology shop axioms rules
+kind Person { age: number [0..1] }
+kind Shop
+relator Sale {
+    @mediation (sales) [*] -- [1] (const buyer) Person
+    @mediation (sold) [*] -- [1] (const seller) Shop
+    price: const number
+}`, 'rules.axioms': `axioms rules of shop
+individual Ana, Bo: Person { age = 30 }
+individual: Sale { buyer = Ana, seller = individual: Shop, price = 3 }
+context Sale { invariant positive: price > 0 }
+conjecture sold: some s: Shop | #s.sold > 0
+conjecture adults: all p: Person | (p.age else 0) > 18
+independence many: some p: Person | #p.sales > 1` });
+        const session = new TontoSession({ workspace: root }), { ontologies: [{ consistency, claims }], diagnostics } = await session.prove([root], { seconds: 10 });
+        expect(diagnostics.filter(d => d.severity === 'error').map(d => d.message)).toEqual([]);
+        expect([consistency, ...claims.map(c => [c.name, c.verdict])]).toEqual(['consistent', ['sold', 'proved'], ['adults', 'refuted'], ['many', 'independent']]);
+        // The written state adds to what every state has, and is one.
+        const { state } = claims[1] as unknown as { state: string };
+        expect(state).toMatch(/^state /);
+        expect(state).not.toContain('on line');
+        writeFileSync(join(root, 'found.state'), state);
+        const again = await session.evaluateState({ file: join(root, 'found.state') });
+        expect(again.diagnostics.filter(d => d.severity === 'error').map(d => d.message)).toEqual([]);
+    });
+});
+
 describe.skipIf(!isInstalled)('the patterns for axioms', () => {
     test('have axioms that leave every type possible, and conjectures that follow', async () => {
         const reports = await Promise.all(AXIOM_PATTERNS.filter(({ axioms }) => axioms.includes('conjecture') || axioms.includes('invariant')).map(async pattern => {

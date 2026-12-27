@@ -5,7 +5,7 @@ import { isRigid } from '../validation/stereotype-model.js';
 import type { Population } from './population.js';
 import type { Receiver } from './expressions.js';
 import type { Schema, Slot } from './schema.js';
-import { fail, type Fact, type Location } from './syntax.js';
+import { fail, memberOf, type Fact, type Location } from './syntax.js';
 import { location, readFrames, type Frame, type Pair, type SimulationHistory } from './simulator.js';
 
 // Orient each fixed relation from the entity whose origin or completion
@@ -317,7 +317,7 @@ export class Timeline {
                 const before = previous?.get(owner);
                 if (!before) continue;
                 const removed = before.filter(value => !current.has(value));
-                const name = `${owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
+                const name = memberOf(owner, slot.name ?? slot.relation?.name ?? slot.target);
                 if (slot.constant) {
                     const changed = before.length !== values.length || (slot.ordered
                         ? before.some((v, i) => v !== values[i]) : removed.length > 0);

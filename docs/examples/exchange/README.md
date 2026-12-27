@@ -1,8 +1,8 @@
 # Who are the partners to the sale?
 
 Ana owes Bo a bicycle. Bo owes Ana payment. In the
-[sale](Sale.state), the delivery commitment and Bo's claim form the
-goods pair. The payment commitment and Ana's claim form the price pair.
+[sale](Sale.state), Ana's commitment and Bo's claim form the
+goods pair. Bo's commitment and Ana's claim form the price pair.
 Both belong to one agreement.
 
 After `npm run build`, run this command from the repository root.
@@ -75,7 +75,7 @@ last to the axioms.
 |---|---|
 | Add `mediates(sale, Ana)` inside Sale | The claim agrees. Bo remains a partner. |
 | Add `sale.partners = {Ana}` | Exact equality fails. Bo is unexpected. |
-| Declare `individual Cy: Person` and replace Ana with Cy only in payment and paymentClaim | Each pair still has two partners. The agreement has three and exceeds its bound. |
+| Declare `individual Cy: Person` and replace Ana with Cy only in the price pair | Each pair still has two partners. The agreement has three and exceeds its bound. |
 | Change the target of `counterparty` to Person | The path no longer establishes partner membership. The definition cycle remains even in an empty state. |
 | Change `agreement.pairs.pairPartners` to `agreement.pairs.partners` | The agreement now reads the general relation that depends on it. The evaluator reports a cycle. |
 
@@ -84,10 +84,7 @@ alternative definition of the role.
 
 ```tonto
 individual Cy: Person
-individual extra: Commitment {
-    bearer = Cy
-    counterparty = Ana
-}
+individual: Commitment { bearer = Cy, counterparty = Ana }
 ```
 
 The evaluator reports two failures. The bearer link requires Cy to be

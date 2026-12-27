@@ -143,6 +143,8 @@ export class Analysis {
     /** What the predicate of a relation reads, and whether it can lapse for two entities. */
     predicate(slot: Slot): Reading & { reads: Read[] } | undefined {
         const { forward } = slot;
+        // One with an end defined by an equation has none.
+        if (!forward.predicate) return undefined;
         if (this.predicates.has(forward)) return this.predicates.get(forward);
         // As for an equation, one that reads itself is reported elsewhere.
         this.predicates.set(forward, undefined);

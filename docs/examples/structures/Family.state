@@ -1,18 +1,15 @@
 /// The root has two children, of which the first has two of its own.
 state Family of trees {
+    individual top, left, right, low, lower: graphs.Vertex
     individual tree: graphs.Graph {
         vertices = {top, left, right, low, lower}
-        edges = {topLeft, topRight, leftLow, leftLower}
+        edges = {
+            individual: graphs.Arrow { tail = top, head = left },
+            individual: graphs.Arrow { tail = top, head = right },
+            individual: graphs.Arrow { tail = left, head = low },
+            individual: graphs.Arrow { tail = left, head = lower }
+        }
     }
-    individual top: graphs.Vertex
-    individual left: graphs.Vertex
-    individual right: graphs.Vertex
-    individual low: graphs.Vertex
-    individual lower: graphs.Vertex
-    individual topLeft: graphs.Arrow { tail = top head = left }
-    individual topRight: graphs.Arrow { tail = top head = right }
-    individual leftLow: graphs.Arrow { tail = left head = low }
-    individual leftLower: graphs.Arrow { tail = left head = lower }
 
     expect: tree.root = top
     expect: tree.height = 2

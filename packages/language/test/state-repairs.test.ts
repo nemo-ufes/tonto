@@ -118,6 +118,14 @@ describe('what people write by mistake', () => {
     const inState: typeof inAxioms = [
         ['individual Ana instanceOf Person { age: 3 name = "A" }', 'Change to "="', 'individual Ana instanceOf Person { age = 3 name = "A" }'],
         ['individual Herbie instanceof Car', 'Change to "instanceOf"', 'individual Herbie instanceOf Car'],
+        // Several individuals, and one that is declared as a value.
+        ['individual Ana, Bo Person', 'Insert ":"', 'individual Ana, Bo: Person'],
+        ['individual Ana Bo: Person', 'Insert ","', 'individual Ana, Bo: Person'],
+        ['individual Ana, Bo: Person { age: 3, name: "A" }', 'Write "age = 3, name = "A""', 'individual Ana, Bo: Person { age = 3, name = "A" }'],
+        ['individual Ana, Bo: Person\n    Bo.license = "B"', 'Add "Adult(Bo)"', 'individual Ana, Bo: Person\n    Adult(Bo)\n    Bo.license = "B"'],
+        ['individual Herbie: Car { owners = individual Ana: Persn { age = 40 } }', 'Change to "Person"', 'individual Herbie: Car { owners = individual Ana: Person { age = 40 } }'],
+        ['individual Herbie: Car { owners = individual: Person { age = 40, name = "A", license = "B" } }', 'Change Person to Adult',
+            'individual Herbie: Car { owners = individual: Adult { age = 40, name = "A", license = "B" } }'],
         ['subkind Van specialises Car', 'Change to "specializes"', 'subkind Van specializes Car'],
         ['subkind Van Car', 'Insert "specializes"', 'subkind Van specializes Car'],
         ['individual Ana instanceOf Person cars', 'Remove "cars"', 'individual Ana instanceOf Person'],

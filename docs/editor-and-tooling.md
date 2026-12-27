@@ -93,8 +93,8 @@ Now open `Monday.state`.
 
 ```tonto
 state Monday of fleet {
-    individual Blue: Bicycle { maker = "Rota" serial = "A37" }
-    individual Red: Bicycle { maker = "Rota" serial = "A37" }
+    individual Blue: Bicycle { maker = "Rota", serial = "A37" }
+    individual Red: Bicycle { maker = "Rota", serial = "A37" }
 }
 ```
 

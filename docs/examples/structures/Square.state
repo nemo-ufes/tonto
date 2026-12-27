@@ -1,35 +1,29 @@
 /// A square, and two vertices joined by an edge. Going around the square, one alternates between the two.
 state Square of graphs {
-    individual a: Vertex
-    individual b: Vertex
-    individual c: Vertex
-    individual d: Vertex
     individual square: Graph {
-        vertices = {a, b, c, d}
-        edges = {ab, bc, cd, da}
+        vertices = {individual a, b, c, d: Vertex}
+        edges = {
+            individual: Edge { ends = {a, b} },
+            individual: Edge { ends = {b, c} },
+            individual: Edge { ends = {c, d} },
+            individual: Edge { ends = {d, a} }
+        }
     }
-    individual ab: Edge { ends = {a, b} }
-    individual bc: Edge { ends = {b, c} }
-    individual cd: Edge { ends = {c, d} }
-    individual da: Edge { ends = {d, a} }
-
-    individual black: Vertex
-    individual white: Vertex
     individual segment: Graph {
-        vertices = {black, white}
-        edges = blackWhite
+        vertices = {individual black, white: Vertex}
+        edges = individual: Edge { ends = {black, white} }
     }
-    individual blackWhite: Edge { ends = {black, white} }
 
     individual coloring: GraphMap {
         domain = square
         codomain = segment
-        pairs = {aBlack, bWhite, cBlack, dWhite}
+        pairs = {
+            individual: VertexPair { argument = a, image = black },
+            individual: VertexPair { argument = b, image = white },
+            individual: VertexPair { argument = c, image = black },
+            individual: VertexPair { argument = d, image = white }
+        }
     }
-    individual aBlack: VertexPair { argument = a image = black }
-    individual bWhite: VertexPair { argument = b image = white }
-    individual cBlack: VertexPair { argument = c image = black }
-    individual dWhite: VertexPair { argument = d image = white }
 
     expect: a.neighbors = {b, d}
     expect: SimpleGraph(square) and ConnectedGraph(square) and BipartiteGraph(square)

@@ -2,7 +2,7 @@ import { AstUtils, GrammarAST } from 'langium';
 import { findNextFeatures } from 'langium/lsp';
 import { completionParser } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
-import { aggregates, givesTypes, isName, memberProperties, quantifiers, type Token } from '../state/syntax.js';
+import { aggregates, givesOneType, givesTypes, isName, memberProperties, quantifiers, type Token } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 
 /** What a name can stand for at a place in a document of axioms or in a state. */
@@ -64,7 +64,7 @@ function introducerOf(before: readonly Token[]): number {
         const { text } = before[i];
         if ([')', ']', '}'].includes(text)) depth++;
         else if (['(', '[', '{'].includes(text) && depth-- === 0) return i;
-        else if (!depth && (['specializes', 'of', ...memberProperties].includes(text) && before[i - 1].text !== '.' || givesTypes(before, i))) return i;
+        else if (!depth && (['specializes', 'of', ...memberProperties].includes(text) && before[i - 1].text !== '.' || givesTypes(before, i) && !givesOneType(before, i))) return i;
     }
     return i;
 }
@@ -170,7 +170,7 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     if (isDomain) for (const word of [...formulas, ...aggregates]) words.delete(word);
     // They are about the members of a context.
     if (isExpression && !block) for (const word of memberProperties) words.delete(word);
-    const begins = !isExpression && !isSet && (closes || words.has('individual') || words.has('invariant'));
+    const begins = !isExpression && !isSet && role !== 'value' && (closes || words.has('individual') || words.has('invariant'));
     if (begins) {
         const goesOn = [...words].filter(word => !starters.includes(word) && !values.includes(word));
         // On the same line, what is there goes on, if it can. The attributes of a value usually share a line.

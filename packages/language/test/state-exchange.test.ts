@@ -9,7 +9,7 @@ const alternative = ontology.replace('some (positionsHeld + positionsOwedTo)', '
 const empty = 'state Empty of exchange {}';
 const cy = 'individual Cy instanceOf Person';
 const add = (more: string) => sale.trimEnd().slice(0, -1) + more + '\n}';
-const third = add(cy).replace(/individual payment[\s\S]*?individual goods/, text => text.replaceAll('Ana', 'Cy'));
+const third = add(cy).replace(/individual price[\s\S]*?individual sale/, text => text.replaceAll('Ana', 'Cy'));
 const queries = ['goods.pairPartners', 'price.pairPartners', 'sale.agreementPartners', 'sale.partners',
     'Ana.mediatedBy', 'Bo.mediatedBy', 'AgreementPartner.instances', 'mediates(sale, Ana)',
     'mediatesInPair(goods, Bo)', 'mediatesInAgreement(sale, Ana)', 'mediatesInPair(sale, Ana)'];
@@ -66,13 +66,13 @@ describe.each([['ordinary positions', ontology], ['computed mediations', alterna
     });
 
     test('the same bearer and counterparty count only once', async () => {
-        const one = sale.replace(/individual delivery[\s\S]*?individual payment/, text => text.replaceAll('Bo', 'Ana'));
+        const one = sale.replace(/individual goods[\s\S]*?individual price/, text => text.replaceAll('Bo', 'Ana'));
         const errors = await issues(model, one, 'multiplicity-violated');
         expect(errors.some(d => d.message === 'goods.pairPartners requires [2], found {Ana}.')).toBe(true);
     });
 
     test('the mirror invariant is independent of the participant count', async () => {
-        const broken = sale.replace(/individual deliveryClaim[\s\S]*?individual payment/,
+        const broken = sale.replace(/claim = [\s\S]*?individual price/,
             text => text.replace('bearer = Bo', 'bearer = Ana').replace('counterparty = Ana', 'counterparty = Bo'));
         const errors = await issues(model, broken, 'invariant-violated');
         expect(errors[0].message).toContain('mirrored fails for goods');

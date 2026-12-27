@@ -217,6 +217,9 @@ or from any other expression (`all i: purchase.items | ...`). `in` tests for a m
 `items.price` is a set, in which equal prices are one.
 `individual Ana: Person` and `(: Species)` say the same as `individual Ana instanceOf Person`
 and `(instanceOf Species)`.
+In a state, `individual Ana, Bo: Person` introduces two individuals, and `individual: Person` a new one that nothing
+else refers to. An individual can also be declared where it is used, as in `buyer = individual Ana: Person`. Commas
+separate facts on the same line.
 
 Write `ontology sales axioms pricing, eligibility` to include `pricing.axioms`
 and `eligibility.axioms` beside the ontology file. In a bundled ontology,

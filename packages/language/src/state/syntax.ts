@@ -248,9 +248,80 @@ export interface Token extends Location {
     closure?: boolean;
 }
 
+type Texts = ReadonlyArray<{ text: string }>;
+
+/** Before one of these a colon belongs to what they introduce, so a word such as `individual` between them is its name. */
+const named = ['.', '@', 'all', 'some', 'no', 'one', 'sum', 'min', 'max', 'let', 'invariant', 'conjecture', 'independence'];
+
+/** Whether a word is written where a fact has a value: after its sign, within the braces of a set or as an argument. */
+export function isPlaced(tokens: Texts, i: number): boolean {
+    let open = i - 1;
+    if (tokens[open]?.text === '=' || tokens[open]?.text === '(') return true;
+    if (tokens[open]?.text !== '{' && tokens[open]?.text !== ',') return false;
+    for (let depth = 0; open >= 0; open--) {
+        const { text } = tokens[open];
+        if (['}', ')', ']'].includes(text)) depth++;
+        else if (['{', '(', '['].includes(text) && depth-- === 0) break;
+    }
+    return tokens[open]?.text === '(' || tokens[open]?.text === '{' && tokens[open - 1]?.text === '=';
+}
+
+/** What an individual is declared with at the word `individual`: its names, by their indices, and where the word for its types is. */
+export function introduced(tokens: Texts, i: number): { names: number[]; types?: number } | undefined {
+    if (tokens[i]?.text !== 'individual' || named.includes(tokens[i - 1]?.text)) return undefined;
+    const names: number[] = [], word = (j: number) => tokens[j]?.text ?? '';
+    let next = i + 1;
+    for (; isName(word(next)) && word(next) !== 'iff'; next += 2) {
+        names.push(next);
+        if (word(next + 1) !== ',' || !isName(word(next + 2))) { next++; break; }
+    }
+    const types = word(next) === ':' || names.length && word(next) === 'instanceOf' ? next : undefined;
+    // An ontology can have something that is called "individual", which is a value then.
+    return types === undefined && (!names.length || isPlaced(tokens, i)) ? undefined : { names, types };
+}
+
+/** Where the word is that declares the name at a token as that of an individual. */
+export function declares(tokens: Texts, i: number): number | undefined {
+    let from = i;
+    while (from > 1 && tokens[from - 1].text === ',' && isName(tokens[from - 2].text)) from -= 2;
+    return introduced(tokens, from - 1)?.names.includes(i) ? from - 1 : undefined;
+}
+
 /** Whether the types of an individual, or of a type in parentheses, follow a token: `Ana: Person` and `RoadBike (: BikeStyle)`, or the same with `instanceOf`. */
-export const givesTypes = (tokens: ReadonlyArray<{ text: string }>, i: number): boolean => tokens[i - 1]?.text !== '.' &&
-    (tokens[i]?.text === 'instanceOf' || tokens[i]?.text === ':' && (tokens[i - 1]?.text === '(' || tokens[i - 2]?.text === 'individual' && tokens[i - 3]?.text !== '.'));
+export function givesTypes(tokens: Texts, i: number): boolean {
+    if (tokens[i - 1]?.text === '.') return false;
+    if (tokens[i]?.text === 'instanceOf') return true;
+    if (tokens[i]?.text !== ':') return false;
+    return tokens[i - 1]?.text === '(' || declaredBy(tokens, i) !== undefined;
+}
+
+/** The word `individual` of the declaration whose types follow a token. */
+function declaredBy(tokens: Texts, sign: number): number | undefined {
+    let from = sign - 1;
+    while (from > 0 && tokens[from].text !== 'individual' && isName(tokens[from].text) && tokens[from - 1].text === ',') from -= 2;
+    return [from, from - 1].find(at => introduced(tokens, at)?.types === sign);
+}
+
+/** Whether only one type can follow a token, since a comma after it begins the next value or fact. */
+export function givesOneType(tokens: Texts, sign: number): boolean {
+    const keyword = declaredBy(tokens, sign);
+    return keyword !== undefined && isPlaced(tokens, keyword);
+}
+
+/**
+ * What messages and answers call an individual without a name, which is also what the evaluator knows it by. No name
+ * has a space in it, and a value begins with that of its datatype.
+ */
+export const nameless = (type: string, line: number, document: string | undefined, nth: number): string =>
+    `the ${nth > 1 ? `${ordinals[nth - 2] ?? `${nth}th`} ` : ''}${type} on line ${line}${document ? ` of ${document}` : ''}`;
+const ordinals = ['second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'];
+export const isNameless = (entity: string): boolean => /^the \S.* on line \d/.test(entity);
+
+/** An attribute or an end of something: `Ana.age`, or `borrower of the Loan on line 5`. */
+export const memberOf = (entity: string, member: string): string => isNameless(entity) ? `${member} of ${entity}` : `${entity}.${member}`;
+
+/** A sentence can begin with what an individual without a name is called. */
+export const sentence = (message: string): string => message.replace(/(^|\. )the (?=\S+ (\S+ )?on line \d)/g, '$1The ');
 
 export const comparisons = ['=', '!=', '<', '<=', '>', '>=', 'in', 'subsets', 'disjoint'];
 export const operators = [...comparisons, '+', '-', '&', '*', '/'];

@@ -12,7 +12,7 @@ import type { NamedPlace, Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
 import { conditions, statements } from '../state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from '../state/selection.js';
-import { identifier, StateError, type StateDiagnostic } from '../state/syntax.js';
+import { declares, identifier, StateError, type StateDiagnostic } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { standaloneSymbols } from './standalone-completion.js';
 import { ontologyNamed, standaloneHeader, standaloneOntology, structuralSymbol, type StandaloneMeaning } from './standalone.js';
@@ -271,6 +271,7 @@ export function tokenAt({ source, text }: AxiomDocument, place: Place): { tokens
 /** What a name is that a document of axioms or a state declares. */
 export function kindOf(document: AxiomDocument, place: Place): string {
     const { tokens, index } = tokenAt(document, place), before = tokens[index - 1]?.text ?? '';
+    if (declares(tokens, index)) return 'individual';
     return ['let', 'individual', ...conditions, 'axioms', 'state'].includes(before) || Object.hasOwn(STEREOTYPES, before) ? before : 'variable';
 }
 

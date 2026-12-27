@@ -2,9 +2,9 @@ import { AstUtils, GrammarUtils, type AstNode, type CstNode } from 'langium';
 import * as ast from '../generated-axioms/ast.js';
 import { translated } from './idioms.js';
 import type { Format } from './recovery.js';
-import { connectives, isName, navigation, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
+import { connectives, isName, isNameless, navigation, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
 
-const { findNodeForKeyword, findNodeForProperty } = GrammarUtils;
+const { findNodeForKeyword, findNodeForProperty, findNodesForProperty } = GrammarUtils;
 
 type Is<N extends AstNode> = (node: unknown) => node is N;
 
@@ -518,9 +518,12 @@ export interface Types { key(written: string): string; above(type: string): Read
 
 /** An individual of a state gets another type, which can make some of those it has superfluous. */
 export const classified = (at: Location, choices: () => readonly string[], { key, above }: Types): Remedy => onPage(at, page => {
-    const node = page.find(at, ast.isIndividual, n => findNodeForProperty(n.$cstNode, 'name'));
-    if (!node || at.source !== 'state') return [];
-    const name = (type: ast.DottedName) => type.segments.join('.'), { end } = findNodeForProperty(node.$cstNode, 'name')!;
+    const found = individualAt(page, at);
+    if (!found || at.source !== 'state') return [];
+    const { node, name: { end, text: own }, isOnly } = found, name = (type: ast.DottedName) => type.segments.join('.');
+    // The others that are declared with it keep the types that they have, and only one type fits where a value is.
+    const isPlaced = !ast.isStateDescription(node.$container), isFree = isOnly && (!isPlaced || node.types.some(t => choices().some(choice => above(choice).has(key(name(t))))));
+    if (!isFree) return node.names.length ? choices().filter(isWritable).slice(0, 5).flatMap(choice => preceded(page, at, `Add "${choice}(${own})"`, `${choice}(${own})`)) : [];
     return choices().filter(isWritable).slice(0, 5).map(choice => {
         const [general, ...others] = node.types.filter(t => above(choice).has(key(name(t))));
         const edits = general ? [page.edit(general.$cstNode!.offset, general.$cstNode!.end, choice), ...others.map(t => entry(page, t))]
@@ -530,8 +533,18 @@ export const classified = (at: Location, choices: () => readonly string[], { key
     });
 });
 
-/** A name that only an ontology further away gives cannot be written. */
-const isWritable = (name: string) => !name.includes('::');
+/** A name that only an ontology further away gives cannot be written, and an individual without one has nothing to write. */
+const isWritable = (name: string) => !name.includes('::') && !isNameless(name);
+
+/** The declaration of an individual with this name at a place, and whether it declares no other one. */
+function individualAt(page: Page, at: Location): { node: ast.Individual; name: CstNode; isOnly: boolean } | undefined {
+    const offset = page.offset(at);
+    for (const node of page.nodes) if (ast.isIndividual(node)) {
+        const name = node.names.length ? findNodesForProperty(node.$cstNode, 'names').find(n => n.offset === offset) : findNodeForKeyword(node.$cstNode, 'individual');
+        if (name?.offset === offset) return { node, name, isOnly: node.names.length < 2 };
+    }
+    return undefined;
+}
 
 function entry(page: Page, { $cstNode }: AstNode): Edit {
     const { offset, end } = $cstNode!, { start } = $cstNode!.range;
@@ -540,8 +553,8 @@ function entry(page: Page, { $cstNode }: AstNode): Edit {
 
 /** An individual of a state loses one of the types that exclude each other. */
 export const declassified = (at: Location, excluding: readonly string[], { key, above }: Types): Remedy => onPage(at, page => {
-    const node = page.find(at, ast.isIndividual, n => findNodeForProperty(n.$cstNode, 'name'));
-    if (!node || at.source !== 'state') return [];
+    const { node, isOnly } = individualAt(page, at) ?? {};
+    if (!node || !isOnly || at.source !== 'state') return [];
     const types = node.types.map(t => ({ type: t, all: above(key(t.segments.join('.'))) }));
     return types.flatMap(({ type, all }) => {
         const [own, ...several] = excluding.filter(t => all.has(t));
@@ -593,7 +606,7 @@ export const prefixed = (at: Location, words: string): Remedy => onPage(at, page
 /** An individual that has to be a type. The header of a type has no body, so what it has comes after it. */
 export const asType = (at: Location, name: string, stereotype: string, general: string): Remedy => onPage(at, page => {
     const node = outermost(page, at);
-    if (at.source !== 'state' || !ast.isIndividual(node) || node.name !== name || node.types.length !== 1 || !node.facts.every(f => ast.isValueFact(f) && f.slot.segments.length === 1)) return [];
+    if (at.source !== 'state' || !ast.isIndividual(node) || node.names.join() !== name || node.types.length !== 1 || !node.facts.every(f => ast.isValueFact(f) && f.slot.segments.length === 1)) return [];
     const { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0], header = `${stereotype} ${name} (: ${node.types[0].segments.join('.')}) specializes ${general}`;
     return [repair(`Write "${header}"`, [page.edit(offset, end, [header, ...node.facts.map(f => `${name}.${f.$cstNode!.text}`)].join('\n' + indent))])];
 });
@@ -655,13 +668,15 @@ export const completed = (at: Location, values: readonly string[]): Remedy => on
  * said of it here becomes separate facts.
  */
 export const separateFacts = (at: Location): Remedy => onPage(at, page => {
-    const node = page.find(at, ast.isIndividual, n => findNodeForProperty(n.$cstNode, 'name'));
-    if (!node) return [];
-    const { name } = node, { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, offset))![0];
+    const found = individualAt(page, at);
+    if (!found) return [];
+    const { node, name: { text: name }, isOnly } = found, statement = outermost(page, at)!.$cstNode!, { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, statement.offset))![0];
     const facts = node.facts.map(fact => {
         const { offset: from, end: to } = fact.$cstNode!, slot = (fact as ast.ValueFact).slot.$cstNode!.offset;
         return page.text.slice(from, slot) + name + '.' + page.text.slice(slot, to);
     });
-    const lines = [...node.types.map(t => `${textOf(t)}(${name})`), ...facts];
-    return [repair(`Use ${name} of the axioms`, [lines.length ? page.edit(offset, end, lines.join('\n' + indent)) : page.without(node)])];
+    const lines = [...node.types.map(t => `${textOf(t)}(${name})`), ...facts], isPlaced = offset !== statement.offset;
+    const before = lines.map(line => `${line}\n${indent}`).join('');
+    return [repair(`Use ${name} of the axioms`, isOnly && !isPlaced ? [lines.length ? page.edit(offset, end, lines.join('\n' + indent)) : page.without(node)]
+        : [page.edit(statement.offset, statement.offset, before), isOnly ? page.edit(offset, end, name) : page.withoutEntry(at, name.length)])];
 });

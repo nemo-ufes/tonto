@@ -6,8 +6,5 @@ state S1 of fleet {
     individual bike17: MountainBike
     individual bike41: RoadBike
 
-    individual L1: Loan {
-        borrower = Ana
-        bike = bike17
-    }
+    individual L1: Loan { borrower = Ana, bike = bike17 }
 }

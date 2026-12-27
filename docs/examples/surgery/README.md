@@ -51,13 +51,14 @@ The end `supervisor` has no facts of its own. The equation
 
 ```text
 Invariant "acyclic supervisor" fails. Ana → Cy → Bo → Ana is a cycle.
-Invariant "unique provider, hospital" fails. anaAtMercy and anaAtMercyAgain have the same provider Ana and hospital Mercy.
+Invariant "unique provider, hospital" fails. The StaffAppointment on line 9 and the StaffAppointment on line 11 have the same provider Ana and hospital Mercy.
 Invariant "staff disjoint patient" fails for kneeRepair, where staff and patient share Bo.
-appointedHere fails for appendectomy, where s = Ana and StaffAppointment.instances = {anaAtMercy, anaAtMercyAgain, boAtMercy, cyAtMercy}.
+appointedHere fails for appendectomy, where s = Ana and StaffAppointment.instances = {the StaffAppointment on line 9, the StaffAppointment on line 11, the StaffAppointment on line 12, the StaffAppointment on line 13}.
 CareProvider.licenseNumber is unique. Ana and Bo have the same licenseNumber 101.
 ```
 
-Each message follows the location of the invariant or the attribute, and
+The states give no names to the appointments and the supervisions, so a message says where each
+of them is written. Each message follows the location of the invariant or the attribute, and
 the code `invariant-violated` or `unique-violated`. See
 [the constraints](../../relational-extension.md#2101-constraints-on-ends-and-attributes)
 and [why they exist](../../design-decisions/relational-language.md#rel-22-unique-and-acyclic).

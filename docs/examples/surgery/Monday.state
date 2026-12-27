@@ -1,19 +1,17 @@
 state Monday of surgery {
     individual Mercy: Hospital
-
     individual Ana: Person { licenseNumber = 101 }
     individual Bo: Person { licenseNumber = 102 }
-    individual Cy: Person
-    individual Dee: Person
+    individual Cy, Dee: Person
 
-    individual anaAtMercy: StaffAppointment { provider = Ana hospital = Mercy }
-    individual boAtMercy: StaffAppointment { provider = Bo hospital = Mercy }
-    individual cyAtMercy: StaffAppointment { provider = Cy hospital = Mercy }
+    individual: StaffAppointment { provider = Ana, hospital = Mercy }
+    individual: StaffAppointment { provider = Bo, hospital = Mercy }
+    individual: StaffAppointment { provider = Cy, hospital = Mercy }
 
-    individual anaOverseesBo: Supervision { supervisee = Bo overseer = Ana }
-    individual boOverseesCy: Supervision { supervisee = Cy overseer = Bo }
+    individual: Supervision { supervisee = Bo, overseer = Ana }
+    individual: Supervision { supervisee = Cy, overseer = Bo }
 
-    individual kneeRepair: SurgicalCase { staff = {Ana, Bo} patient = Dee venue = Mercy }
+    individual kneeRepair: SurgicalCase { staff = {Ana, Bo}, patient = Dee, venue = Mercy }
     // Bo is a member of the staff in one case and the patient in the other.
-    individual appendectomy: SurgicalCase { staff = {Ana, Cy} patient = Bo venue = Mercy }
+    individual appendectomy: SurgicalCase { staff = {Ana, Cy}, patient = Bo, venue = Mercy }
 }

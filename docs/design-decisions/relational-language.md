@@ -1322,7 +1322,7 @@ individuals of a state without any axiom, as for the types of an ontology.
 their values? If two people give the same street and city, do they have
 one address or two?
 
-**Decision.** Write `Address { street = "Rua Sete" city = "Vitória" }` and
+**Decision.** Write `Address { street = "Rua Sete", city = "Vitória" }` and
 `CPF "529.982.247-25"`. Values of one datatype with the same attributes
 are the same value. A datatype that specializes a built-in one has the
 literals of that one.
@@ -1794,7 +1794,7 @@ exams. If a quantity and a number are to be told apart, `datatype Weight special
 
 **Consequence.** A literal and a value below a class can have attributes and take part in relations. Facts give those of a literal, as in
 `LetterGrade.A.remark = "excellent"`, and since nothing about it changes, they can stand in the axioms. A value is what its attributes make it, so
-those of the class are written with it, as in `PointGrade { points = 5 remark = "just" }`. The prover and each export state that the
+those of the class are written with it, as in `PointGrade { points = 5, remark = "just" }`. The prover and each export state that the
 enumeration has no further instances. Datalog withholds a definition that puts together a value that no fact gives.
 
 [Values that are instances of a class](../relational-extension.md#543-values-that-are-instances-of-a-class) · [Values of an enumeration](../language-design.md#values-of-an-enumeration)
@@ -1887,3 +1887,33 @@ We left these out.
 - *Times of day and numbers.* A concert from 22:00 to 01:00 ends after it begins, and a number can be of any unit.
 
 [Evaluation order](../relational-extension.md#95-evaluation-order) · [What every export starts from](../logic-exports.md#1-what-every-export-starts-from)
+
+## REL-65 An individual can do without a name
+
+**Accepted**
+
+**Question.** Three appointments and three supervisions make up a Monday at a hospital, and no fact refers to any of them.
+Does each one still need a name, and a statement of its own?
+
+**Decision.** No. Leave the name out, as in `individual: StaffAppointment { provider = Ana, hospital = Mercy }`. An individual can also be
+declared where it is used, as in `bike = individual bike17: MountainBike`, and one declaration can introduce several, as in
+`individual Ana, Bo: Person`. A comma between two facts is optional.
+
+**Reason.** Names such as `anaAtMercy` and `anaAtMercyAgain` say in a word what the facts say already, and suggest that the
+name matters. Reading the state, one looks for where they are used.
+
+We considered these alternatives.
+
+- *Braces without the word*, as in `bike = { … }` or `bike = MountainBike { … }`. The second is how a value of a datatype is written, and such
+  a value is the same wherever it has the same attributes. Two loans with the same facts are two. The word `individual` keeps these apart.
+- *One individual for two declarations that say the same.* A state that enters an appointment twice should be reported and not repaired.
+- *A generated name*, such as `loan1`. An axiom or another fact could then use it, and would change its meaning
+  when a declaration is added above.
+- *Commas everywhere, or nowhere.* Facts on lines of their own read well without them, and facts that share a line do not. The formatter
+  follows this.
+
+**Consequence.** Messages say `the Loan on line 5`. The states that `tonto prove` writes cannot refer to an unnamed individual of the axioms, so
+they leave out what depends on naming it. The gUFO export and the plain OWL export make it a blank node. A name that a declaration of several individuals would give to one thing for
+each of them is an error, since only one individual can have it.
+
+[Introducing an entity](../instances-extension.md#31-introducing-an-entity) · [Unique names within a state](../instances-extension.md#32-unique-names-within-a-state)

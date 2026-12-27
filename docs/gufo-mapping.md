@@ -1994,6 +1994,10 @@ work:Ana a owl:NamedIndividual, work:Person ;
     rdfs:isDefinedBy <https://example.org/work> .
 ```
 
+An individual that is [declared without a name](instances-extension.md#31-introducing-an-entity) is a blank node, such as `_:individual1`,
+with its types, links and values and no label. OWL lets two blank nodes be one individual, so a graph
+does not show that two loans with the same facts are two.
+
 A structured value is a node of its datatype's class, without a name. Each
 place that has the value gets a node of its own, so a graph does not show that
 two people share one, such as a passport number with a country and digits. A literal of

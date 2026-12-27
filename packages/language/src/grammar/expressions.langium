@@ -303,7 +303,7 @@ Path returns Expression:
       | {FilteredPath.receiver=current} '[' predicate=DottedName ']' closure=CLOSURE?
       | {Application.callee=current} '(' (arguments+=Expression (',' arguments+=Expression)*)? ')'
       | {TextValue.datatype=current} text=TEXT
-      | {StructuredValue.datatype=current} '{' attributes+=AttributeValue* '}'
+      | {StructuredValue.datatype=current} '{' (attributes+=AttributeValue (','? attributes+=AttributeValue)*)? '}'
     )*
 ;
 

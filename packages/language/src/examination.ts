@@ -42,14 +42,19 @@ export class Examination {
         if (!output.includes('SZS output end FiniteModel')) return search.isExact ? {} : { doubt: search.doubt };
         const situation = new Situation(this.theory, search.names, output), title = claim?.example?.title ?? this.titleOf(claim), header = `state ${title} of ${this.theory.name}`;
         const isExample = (without?: ReadonlySet<Part>) => this.shows(situation.write(header, '', without), title, claim);
-        const isShown = !situation.obstacles.has('values') && await isExample();
+        let left: ReadonlySet<Part> = new Set(), isShown = !situation.obstacles.has('values') && await isExample();
+        if (!isShown && situation.unsaid.size) {
+            // The claim may not need what depends on an individual that no state can refer to.
+            left = situation.withNeedy(situation.unsaid, []);
+            isShown = await isExample(left);
+        }
         if (!isShown) {
             const doubt = situation.obstacles.has('values') ? 'dates' : search.doubt;
             return search.isExact && doubt === 'unconfirmed' && situation.obstacles.has('words') ? {} : { doubt };
         }
-        const shown = situation.shown;
+        const shown = situation.shown(left);
         if (!claim || claim.possible) return { shown };
-        const without = await this.least(situation, isExample);
+        const without = await this.least(situation, isExample, left);
         return { shown, ...await this.presented(situation.write(header, '', without), title, claim) };
     };
 
@@ -190,9 +195,9 @@ export class Examination {
     }
 
     /** What an example does not need. The prover gives things and links that have nothing to do with the claim. */
-    private async least(situation: Situation, isExample: (without: ReadonlySet<Part>) => Promise<boolean>): Promise<ReadonlySet<Part>> {
+    private async least(situation: Situation, isExample: (without: ReadonlySet<Part>) => Promise<boolean>, left: ReadonlySet<Part>): Promise<ReadonlySet<Part>> {
         const until = performance.now() + PATIENCE;
-        let without = new Set<Part>();
+        let without = left;
         const leaveOut = async (parts: readonly Part[]) => {
             const fewer = situation.withNeedy(without, parts), isLess = await isExample(fewer);
             if (isLess) without = fewer;

@@ -34,7 +34,7 @@ import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Asked, type Evaluated, type Theory } from './theory.js';
 import { pageOf, parseInput, parseQuery } from './parse.js';
-import { attempt, emptyInput, fail, navigation, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
+import { attempt, emptyInput, fail, navigation, sentence, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
     source: string;
@@ -1401,7 +1401,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
     const pages = new Map<string, Page>(), nameOf = (source: string) => files.get(source) ?? source;
     const report = ({ remedy, slot: _, ...d }: StateDiagnostic): StateDiagnostic => {
         const repairs = remedy?.(pages).map(r => ({ ...r, edits: r.edits.map(e => ({ ...e, source: nameOf(e.source) })) }));
-        return { ...d, source: nameOf(d.source), message: instant === undefined ? d.message : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {} };
+        return { ...d, source: nameOf(d.source), message: instant === undefined ? sentence(d.message) : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {} };
     };
     let violations: ExpectedViolations | undefined;
     const about: Pick<Evaluation, 'title' | 'isTest'> = {}, refuted: StateDiagnostic[] = [];

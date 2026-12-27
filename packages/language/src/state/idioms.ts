@@ -1,6 +1,6 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { conditions, type Format } from './recovery.js';
-import { comparisons, connectives, isName, operators, propositions, quantifiers, quoted, type Proposition, type Token } from './syntax.js';
+import { comparisons, connectives, givesTypes, isName, operators, propositions, quantifiers, quoted, type Proposition, type Token } from './syntax.js';
 
 /**
  * What people and models write from the habit of OCL, Alloy, logic or a
@@ -570,15 +570,14 @@ const introductions: Rule = (r, format) => {
         if (['with', 'having', 'where'].includes(open) && from + 1 < last) return ` { ${r.slice(from + 1, last)} }`;
         return from === last ? '' : Object.hasOwn(closing, open) && close === last - 1 ? close === from + 1 ? '' : ` {${r.text.slice(r.end(from), r.start(close))}}` : undefined;
     };
-    const gives = /^instanceof$/i.test(word) ? ' instanceOf' : ':', written = (types: string, after: string) => names.map(name => `individual ${name}${gives} ${types}${after}`).join('\n    ');
+    const gives = /^instanceof$/i.test(word) ? ' instanceOf' : ':', written = (types: string, after: string) => `individual ${names.join(', ')}${gives} ${types}${after}`;
     if (isIntroduced && isCapital(r.word(r.afterName(type) - 1))) {
         let after = r.afterName(type);
         while (r.word(after) === ',' && isCapital(r.word(r.afterName(after + 1) - 1))) after = r.afterName(after + 1);
-        const facts = block(after), isCanonical = r.word(0) === 'individual' && ['instanceOf', ':'].includes(word) && type === i + 1 && names.length === 1;
+        const facts = block(after), isCanonical = r.word(0) === 'individual' && ['instanceOf', ':'].includes(word) && type === i + 1;
         if (facts === undefined || isCanonical && (after === last || r.word(after) === '{')) return undefined;
-        const text = written(r.slice(type, after), facts), short = `individual ${names[0]}${gives} ${r.slice(type, after)}`;
-        return r.step(0, last, text, names.length > 1 ? `Introduce each individual by itself, as in "individual …${gives} …".`
-            : isCanonical ? 'What an individual has goes in braces, as in "{ name = … }".' : `Write "${short}" to introduce an individual.`);
+        const text = written(r.slice(type, after), facts), short = `individual ${names.join(', ')}${gives} ${r.slice(type, after)}`;
+        return r.step(0, last, text, isCanonical ? 'What an individual has goes in braces, as in "{ name = … }".' : `Write "${short}" to introduce an individual.`);
     }
     // `Customer Ana { … }`
     const after = r.afterName(0), facts = isCapital(r.word(after - 1)) && isName(r.word(after)) && !isMarked ? block(after + 1) : undefined;
@@ -592,12 +591,23 @@ const introductions: Rule = (r, format) => {
 /** `name: "Ana", tags: ["a", "b"]` within the facts of an individual. */
 const facts: Rule = (r, format) => {
     if (format === 'axioms' && r.word(0) !== 'individual' || ['expect', 'context', 'definition', ...conditions].includes(r.word(0))) return undefined;
+    // `individual Ana Bo: Person` and `individual Ana, Bo Person`
+    if (r.word(0) === 'individual' && isName(r.word(1))) {
+        let last = 1;
+        while (r.word(last + 1) === ',' && isName(r.word(last + 2))) last += 2;
+        const next = r.word(last + 1), after = r.word(last + 2), names = r.slice(1, last + 1);
+        if (isName(next) && ![...typed, 'of'].includes(next) && [':', ',', 'instanceOf'].includes(after)) {
+            return { from: r.end(last), to: r.end(last), text: ',', said: `Several names are separated by commas, as in "individual ${names}, ${next}: …".` };
+        }
+        if (last > 1 && isCapital(next) && ['', '{'].includes(after)) {
+            return { from: r.end(last), to: r.end(last), text: ':', said: `Write "individual ${names}: ${next}" to introduce the individuals.` };
+        }
+    }
     for (let i = 0; i < r.tokens.length; i++) {
-        const isMember = isName(r.word(i + 1)) && [':', '='].includes(r.word(i + 2));
-        if (r.word(i) === ':' && isName(r.word(i - 1)) && (i === 1 || !['.', 'individual', 'expect'].includes(r.word(i - 2))) && r.word(i + 1) !== '=' && r.word(0) !== r.word(i + 1)) {
+        if (r.word(i) === ':' && isName(r.word(i - 1)) && !givesTypes(r.tokens, i) && (i === 1 || !['.', 'expect'].includes(r.word(i - 2))) && r.word(i + 1) !== '=' && r.word(0) !== r.word(i + 1)) {
             return { from: r.end(i - 1), to: r.end(i), text: ' =', said: `Write "${r.word(i - 1)} = …" for the value of ${r.word(i - 1)}.` };
         }
-        if (r.word(i) === ',' && (isMember || i === r.tokens.length - 1)) return { from: r.end(i - 1), to: r.end(i), text: '', said: 'Nothing separates two facts or two attributes, so leave out the comma. Several values of one go in braces, as in "… = {…, …}".' };
+        if (r.word(i) === ',' && i === r.tokens.length - 1) return { from: r.end(i - 1), to: r.end(i), text: '', said: 'A comma separates two facts, and no other one follows this one.' };
         const close = r.closing(i);
         if (r.word(i) === '[' && r.word(i - 1) === '=') return r.step(i, close + 1, `{${r.slice(i + 1, close)}}`, 'Several values go in braces, as in "… = {…, …}".');
     }
@@ -666,7 +676,7 @@ const enough = 60, longest = (text: string) => 4 * text.length + 1000;
  * exist, where even a name after a dot can be a function of another language.
  */
 export function translated(format: Format | 'query', text: string, tokenize: (text: string) => Token[], known: Known = () => false, isRead = false): Translation | undefined {
-    let r = new Reader(text, tokenize), isSafe = true, steps = 0, isWhole = false, isBinding = false, first: { said: string; at: number } | undefined;
+    let r = new Reader(text, tokenize), isSafe = true, steps = 0, valued = 0, isWhole = false, isBinding = false, first: { said: string; at: number } | undefined;
     // Where each character of the current text comes from.
     const origin = Array.from({ length: text.length + 1 }, (_, i) => i);
     for (let n = 0; n < enough; n++) {
@@ -676,6 +686,7 @@ export function translated(format: Format | 'query', text: string, tokenize: (te
         const next = r.text.slice(0, from) + replacement + r.text.slice(to);
         if (next === r.text || next.length > longest(text)) break;
         steps++;
+        if (rule === facts) valued++;
         if (said && !isWhole && (structural.includes(rule!) || !first || at < first.at)) first = { said, at };
         isWhole ||= structural.includes(rule!);
         isBinding ||= rule === domains;
@@ -687,7 +698,8 @@ export function translated(format: Format | 'query', text: string, tokenize: (te
     // Signs alone are exchanged by a repair that names them, but not one that is before the place where the parser stops, as in "all i: items, cheap(i)".
     if (r.text === text || !first && !isBinding) return undefined;
     // Several steps are told as one, in the words of the author, from the first token that changes to the last.
-    const whole = (steps > 1 || !first) && !isWhole ? difference(new Reader(text, tokenize), r) : undefined, told = whole ?? first;
+    // What is wrong with the first value of an individual is then wrong with the others.
+    const whole = (steps > 1 || !first) && !isWhole && valued < steps ? difference(new Reader(text, tokenize), r) : undefined, told = whole ?? first;
     return told && { text: r.text, ...told, isSafe };
 }
 
