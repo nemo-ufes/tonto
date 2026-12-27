@@ -12,14 +12,45 @@ document proposes a notation for both. It changes nothing in the meaning of a st
 
 ## 1. The notation at a glance
 
-| Notation | Meaning |
-|---|---|
-| Several `state … { … }` in one file | Their order means nothing |
-| `state Second after First { … }` | The same world, later |
-| `state LentTwice like First { … }` | A variant of a description, for a test. Nothing connects the two worlds |
-| `without L1` | L1 no longer exists, or in a variant is not there |
-| `without Child(Ana)` | This no longer holds, or in a variant does not hold |
-| `individual r: Relay since First` | The event completes here, and was already occurring in First |
+The examples of this section are about a bicycle fleet. Each loan binds one person to one bicycle.
+
+```tonto
+ontology fleet axioms fleet
+
+kind Person
+kind Bicycle
+subkind MountainBike specializes Bicycle
+
+relator Loan {
+    @mediation (loans) [*] -- [1] (const borrower) Person
+    @mediation (loan) [0..1] -- [1] (const bike) Bicycle
+}
+
+role Borrower specializes Person
+
+@material relation Person (borrower) [0..1] -- borrows -- [*] (bikes) Bicycle
+    derivedFrom Loan
+```
+
+Its header includes the file `fleet.axioms`:
+
+```tonto
+axioms rentals of fleet
+
+individual Ana: Person
+
+definition: Borrower iff some loans
+```
+
+This is the [fleet of the other documents](examples/fleet/README.md) without its bicycle styles. Four things in it matter below:
+
+- `const borrower` and `const bike`: a loan keeps its borrower and its bicycle for as long as it exists.
+- `(loan) [0..1]`: a bicycle has at most one loan at a time.
+- `borrows` is derived from the loans, and `Borrower` is defined by them. No state has to say who
+  borrows what, or who is a borrower.
+- Ana is declared in the axioms, so every state can use her name.
+
+A state now describes the fleet at one time. The other states refer to it with the new notation.
 
 ```tonto
 state First of fleet {
@@ -49,7 +80,25 @@ state LentTwice like First {
 }
 ```
 
-Each of these is complete. `Second` says who exists in it and what holds in it,
+| State | What it shows, given the ontology |
+|---|---|
+| `First` | Ana is a borrower, because she has a loan |
+| `Second` | L1 is gone, so Ana is no longer a borrower. The bicycle is free for a new loan |
+| `HandedOver` | The same loan has another borrower, which `const borrower` forbids |
+| `LentTwice` | bike17 has two loans, and `(loan)` allows one. It therefore also has two borrowers, and `(borrower)` of `borrows` allows one |
+
+The notation has these parts. `since` appears in the [relay](#53-a-relay-whose-first-runner-dies).
+
+| Notation | Meaning |
+|---|---|
+| Several `state … { … }` in one file | Their order means nothing |
+| `state Second after First { … }` | The same world, later |
+| `state LentTwice like First { … }` | A variant of a description, for a test. Nothing connects the two worlds |
+| `without L1` | L1 no longer exists, or in a variant is not there |
+| `without Child(Ana)` | This no longer holds, or in a variant does not hold. Here `Child` would be a phase of `Person` |
+| `individual r: Relay since First` | The event completes here, and was already occurring in First |
+
+Each of these states is complete. `Second` says who exists in it and what holds in it,
 partly by reference to `First`. It is evaluated, queried and tested as any other state.
 
 ## 2. What a state takes from another
@@ -65,7 +114,7 @@ These rules are the same for `after` and `like`.
 - **`=` replaces.** `L1.borrower = Cy` gives the whole value, so Ana is no longer
   the borrower. `in` adds a value to those that are there. `no Ana.loans` takes all of them away.
 - **`without` takes back** an individual, a membership or a link. Several go in one list,
-  as in `without W, X`. What is not there cannot be taken back.
+  as for the two [weddings](#52-two-weddings-of-which-one-has-a-vow) in `without W, X`. What is not there cannot be taken back.
 - **Nothing else follows.** If Ana ceases to exist, her loan does not go with her. The
   state violates the multiplicity of `Loan.borrower` until it says `without L1` too.
 - **Expectations are not taken.** Each `expect` is about its own state.
@@ -87,7 +136,7 @@ adds to the rules above, and it brings these conditions.
 3. **What cannot change does not.** Compare each state with its predecessor.
    A `const` member keeps its value, an `addOnly` one keeps those it had, and nothing loses
    a rigid type. A step can violate this on purpose, as in `expect violation of const Loan.borrower` or
-   `expect violation of addOnly Person.graduations`. Any other violation of a rule of the language is expected by its code,
+   `expect violation of addOnly Person.graduations` in the ontology of [§5.4](#54-marys-graduation). Any other violation of a rule of the language is expected by its code,
    as in `expect violation of "rigid-classification-changed"`.
 4. **The past stays.** An event that has completed cannot be taken back with
    `without`, and its links outlast its participants. After Ana's death
@@ -129,14 +178,26 @@ one for each branch.
 
 ### 5.1 A fleet
 
-The states are those of §1, with the [ontology and axioms of the fleet](examples/fleet/README.md).
-`First` and `Second` satisfy everything. `HandedOver` violates `const`,
-reported as `const-changed`. In `LentTwice` bike17 has two loans, and therefore two
-borrowers, so there are two multiplicities to expect.
+The ontology, its axioms and the states are those of §1.
+`First` and `Second` satisfy everything. `HandedOver` is reported as `const-changed`, and `LentTwice` as
+`multiplicity-violated`, once for each of its two multiplicities.
 
 ### 5.2 Two weddings, of which one has a vow
 
-A [wedding](examples/wedding/README.md) is a process, and a vow is an event.
+A [wedding](examples/wedding/README.md) is a process, which goes on for a while and then ends. A vow is an event, and
+belongs to one wedding. The bound `[*]` lets a wedding begin without any.
+
+```tonto
+ontology wedding
+
+kind Person
+event Vow
+process Wedding {
+    @constitution (const ceremony) [1] -- [*] (addOnly vows) Vow
+}
+
+@participation relation Person (const couple) [2] -- weds -- [0..1] (ceremony) Wedding
+```
 
 ```tonto
 state Before of wedding {
@@ -163,7 +224,40 @@ part of it. A name that a history has introduced can be used in every later stat
 
 ### 5.3 A relay whose first runner dies
 
-The [relay](examples/relay/README.md) has four legs. It ends with the last one.
+A [relay](examples/relay/README.md) is an event with four legs, and each leg is part of exactly one relay.
+Whoever ran a leg ran in the relay, and stays a `RelayRunner` for life.
+
+```tonto
+ontology race axioms relay
+
+kind Person
+event Leg
+event Relay {
+    @structural (const) [1] <>-- [4] (const legs) Leg
+    runnerCount: const number
+}
+subkind FourRunnerRelay specializes Relay
+
+@participation relation Person (const runner) [1] -- ran -- [*] (addOnly legsRun) Leg
+@participation relation Person (const runners) [1..4] -- ranIn -- [*] (addOnly relaysRun) Relay
+
+historicalRole RelayRunner specializes Person derivedFrom Person.ranIn
+```
+
+```tonto
+axioms running of race
+
+definition: ranIn(p, r) iff p in r.legs.runner
+
+definition: FourRunnerRelay iff #runners = 4
+
+context Relay {
+    definition: runnerCount = #runners
+    invariant severalRunners: #runners > 1
+}
+```
+
+The relay ends with its last leg, so no state has it before `Finish`.
 
 ```tonto
 state Start of race {
@@ -187,9 +281,11 @@ state Later after Finish {
 ```
 
 Without `since First`, the state `First` would have a leg that belongs to
-no relay, and would violate a multiplicity.
+no relay. That violates the `[1]` before `<>--`, which gives each leg its relay.
 
 ### 5.4 Mary's graduation
+
+Graduating is an event with one or more graduates. `Graduate` is a historical role: whoever has graduated has it from then on.
 
 ```tonto
 ontology university
