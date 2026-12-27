@@ -255,8 +255,15 @@ describe('the tonto extension in VS Code', () => {
         await vscode.window.showTextDocument(doc);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         await eventually(() => !has(state, 'invariant-violated'), 15000, 'the reverted axiom');
-        writeFileSync(growth.fsPath, files['trees/growth.axioms'].replace('120', '80'));
-        await eventually(() => has(state, 'invariant-violated'), 15000, 'a violation of an axiom that changed on disk');
+        // On Linux, VS Code can miss a change to a file that it has just reverted, so the file is written again.
+        let next = 0;
+        await eventually(() => {
+            if (Date.now() >= next) {
+                writeFileSync(growth.fsPath, files['trees/growth.axioms'].replace('120', '80'));
+                next = Date.now() + 5000;
+            }
+            return has(state, 'invariant-violated');
+        }, 20000, 'a violation of an axiom that changed on disk');
         await vscode.commands.executeCommand('workbench.action.closeAllEditors');
         rmSync(uriOf('.').fsPath, { recursive: true });
     });
@@ -365,18 +372,18 @@ describe('the tonto extension in VS Code', () => {
         const press = async line => { const { command, arguments: given } = (await lenses()).find(l => l.line === line); await vscode.commands.executeCommand(command, ...given); };
         await eventually(async () => (await lenses()).length === 3, 15000, 'a lens on the header and on each conjecture');
         assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove']);
-        assert.match((await lenses())[0].tooltip, /^Ask the theorem prover Vampire whether the axioms contradict each other, /);
+        assert.match((await lenses())[0].tooltip, /^Scope: standalone states\. Ask the theorem prover Vampire whether the axioms contradict each other, /);
         // Neither the document nor the ontology is saved for this.
         const edit = new vscode.WorkspaceEdit();
         edit.replace(beliefs, new vscode.Range(3, 0, 4, 0), 'conjecture nobody: no Person.instances\n');
         await vscode.workspace.applyEdit(edit);
         await press(2);
         assert.deepEqual(await titles(), ['0 Prove the rest', '2 Proved', '3 Prove']);
-        assert.match((await lenses())[1].tooltip, /^No axiom is needed for it\./);
+        assert.match((await lenses())[1].tooltip, /^Scope: standalone states\. No axiom is needed for it\./);
         await press(3);
         assert.deepEqual(await titles(), ['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample']);
         const mistakes = () => vscode.languages.getDiagnostics(beliefs).filter(d => codeOf(d) === 'conjecture-refuted').map(d => [d.severity, d.range.start.line, d.message]);
-        const refuted = line => [vscode.DiagnosticSeverity.Warning, line, 'The axioms admit a state in which nobody is false, so it does not follow from them. Correct it, or add the axiom that is missing.'];
+        const refuted = line => [vscode.DiagnosticSeverity.Warning, line, 'The axioms admit a state in which nobody is false, so it does not follow from them. Correct it, or add the axiom that is missing. Scope: standalone states.'];
         assert.deepEqual(mistakes(), [refuted(3)]);
         await press(3);
         const shown = await eventually(() => vscode.window.activeTextEditor?.document.uri.scheme === 'untitled' && vscode.window.activeTextEditor.document, 5000, 'the counterexample');
@@ -424,7 +431,7 @@ describe('the tonto extension in VS Code', () => {
         await press(3);
         assert.deepEqual(await titles(3), ['Not independent: always true, show why', 'Turn into a conjecture']);
         const mistakes = () => vscode.languages.getDiagnostics(open).filter(d => d.severity === vscode.DiagnosticSeverity.Warning).map(d => [d.range.start.line, d.message]);
-        const settled = [[3, 'settled is not independent. It is true in every state. No axiom is needed for it. What the ontology declares of its types is enough. If the axioms are right, write it as a conjecture.']];
+        const settled = [[3, 'settled is not independent. It is true in every state. No axiom is needed for it. What the ontology declares of its types is enough. If the axioms are right, write it as a conjecture. Scope: standalone states.']];
         assert.deepEqual(mistakes(), settled);
         for (const [i, name, body] of [[1, 'CrowdedTrue', /\{\n( {4}individual \w+: Person\n){2} {4}expect: #Person\.instances > 1\n/], [2, 'CrowdedFalse', /\{\n {4}expect: not \(#Person\.instances > 1\)\n/]]) {
             await press(2, i);
@@ -493,7 +500,7 @@ describe('the tonto extension in VS Code', () => {
         writeFileSync(saved.fsPath, 'state OnlyAna of hiring {\n    individual Ana: Person\n    expect: not Employee(Ana)\n}\n');
         await become('$(error) Refuted by OnlyAna.state: show it');
         const { command, tooltip, arguments: given } = await lens();
-        assert.equal(tooltip, 'It is false in OnlyAna.state, which satisfies the axioms.');
+        assert.equal(tooltip, 'Scope: standalone states. It is false in OnlyAna.state, which satisfies the axioms.');
         const reported = () => vscode.languages.getDiagnostics(trials).filter(d => codeOf(d) === 'conjecture-refuted');
         const [warning, ...others] = reported();
         assert.deepEqual([others, warning.severity, warning.range.start.line, path.basename(warning.relatedInformation[0].location.uri.fsPath)], [[], vscode.DiagnosticSeverity.Warning, 2, 'OnlyAna.state']);
@@ -589,14 +596,14 @@ describe('the tonto extension in VS Code', () => {
         const [whole, why] = await eventually(async () => { const all = await header(); return all.some(l => l.title.startsWith('$(warning)')) && all; }, 15000, 'the conflict');
         assert.match(whole.title, /^\$\(warning\) The axioms are consistent only without an instance of /);
         assert.match(why.title, /^\$\(search\) Why there can be no instance of (Person|Employee)$/);
-        assert.match(why.tooltip, /^Excluded by the invariant tall \(heights\.axioms:3\) and the invariant small \(heights\.axioms:4\) together\./);
+        assert.match(why.tooltip, /^Scope: standalone states\. Excluded by the invariant tall \(heights\.axioms:3\) and the invariant small \(heights\.axioms:4\) together\./);
         const found = vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty');
         assert.deepEqual(found.map(d => d.range.start.line), [2, 3]);
         assert.match(found[0].message, /^No state can have an instance of (Person|Employee) because of this together with the invariant small\./);
         assert.deepEqual(found[0].relatedInformation.map(({ location }) => location.range.start.line), [3]);
         const [people] = await header(5);
         assert.equal(people.title, '$(warning) Says nothing: there can be no instance of Employee, show why');
-        assert.match(people.tooltip, /^It says nothing, since no state can have an instance of Employee\.\nExcluded by the invariant /);
+        assert.match(people.tooltip, /^Scope: standalone states\. It says nothing, since no state can have an instance of Employee\.\nExcluded by the invariant /);
         // The same axioms are not reported again for the conjecture alone.
         await vscode.commands.executeCommand('tonto.proveConjecture', rules, new vscode.Position(5, 0));
         assert.equal(vscode.languages.getDiagnostics(rules).filter(d => d.code === 'type-always-empty').length, 2);
@@ -630,9 +637,9 @@ describe('the tonto extension in VS Code', () => {
         const [whole, why] = await eventually(async () => { const all = await header(); return all.some(l => l.title.startsWith('$(warning)')) && all; }, 15000, 'the conflict');
         assert.equal(whole.title, '$(warning) The axioms are consistent only without a value of Person.mates');
         assert.equal(why.title, '$(search) Why there can be no value of Person.mates');
-        assert.match(why.tooltip, /^Excluded by the invariant alone \(mates\.axioms:3\)\./);
+        assert.match(why.tooltip, /^Scope: standalone states\. Excluded by the invariant alone \(mates\.axioms:3\)\./);
         const [found, ...others] = vscode.languages.getDiagnostics(rules).filter(d => d.severity === vscode.DiagnosticSeverity.Warning);
-        assert.deepEqual([found.message, found.range.start.line, others], ['No state can have a value of Person.mates because of this.', 2, []]);
+        assert.deepEqual([found.message, found.range.start.line, others], ['No state can have a value of Person.mates because of this. Scope: standalone states.', 2, []]);
         for (const file of [rules.fsPath, teams]) rmSync(file);
     });
 
@@ -648,7 +655,7 @@ describe('the tonto extension in VS Code', () => {
         assert.match((await lenses(0))[0].title, /, 2 redundant invariants$/);
         const [implied, examples] = await lenses(3);
         assert.deepEqual([implied.title, examples.title], ['$(info) Follows from other axioms: show why', '$(beaker) Show what it allows and forbids']);
-        assert.equal(implied.tooltip, 'Follows from the invariant once (line 3).');
+        assert.equal(implied.tooltip, 'Scope: standalone states. Follows from the invariant once (line 3).');
         const hints = () => vscode.languages.getDiagnostics(rules).filter(d => d.message.startsWith('This follows')).sort((a, b) => a.range.start.line - b.range.start.line);
         await eventually(async () => hints().length === 2, 5000, 'both hints');
         assert.deepEqual(hints().map(d => [d.range.start.line, d.severity]), [[2, vscode.DiagnosticSeverity.Hint], [3, vscode.DiagnosticSeverity.Hint]]);
@@ -679,7 +686,7 @@ describe('the tonto extension in VS Code', () => {
         const { document } = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(rules), { preview: false });
         const hints = () => vscode.languages.getDiagnostics(rules).filter(d => d.code === 'invariant-redundant');
         await eventually(async () => hints().length === 2, 15000, 'the hints');
-        assert.equal(hints()[0].message, 'This follows from the multiplicity [4] of Quartet.members. Write it as a conjecture, which constrains nothing, or remove it.');
+        assert.equal(hints()[0].message, 'This follows from the multiplicity [4] of Quartet.members. This holds for standalone states. Write it as a conjecture, which constrains nothing, or remove it.');
         assert.deepEqual(hints().map(d => [d.severity, d.range.start.line, d.range.end.character]), [[vscode.DiagnosticSeverity.Hint, 3, 34], [vscode.DiagnosticSeverity.Hint, 4, 34]]);
         const offered = async line => (await vscode.commands.executeCommand('vscode.executeCodeActionProvider', rules, new vscode.Range(line, 20, line, 20), 'quickfix')).filter(a => /conjecture|Remove/.test(a.title));
         const turn = 'Turn into a conjecture, which is tested and constrains nothing', both = 'Turn 2 redundant invariants into conjectures';
