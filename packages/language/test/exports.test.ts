@@ -116,7 +116,7 @@ describe('what every export writes, whatever its format', () => {
     });
 
     test('check --fix reports a failed install and leaves the model intact', async () => {
-        const file = join(project(), 'shop', 'shop.tonto');
+        const file = canonicalPath(join(project(), 'shop', 'shop.tonto'));
         const source = 'ontology shop\nkind product\n';
         writeFileSync(file, source);
         fault.queue = [['install', realpathSync(file)]];
