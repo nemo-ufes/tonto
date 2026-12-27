@@ -546,6 +546,12 @@ function individualAt(page: Page, at: Location): { node: ast.Individual; name: C
     return undefined;
 }
 
+/** The individual exists, or is something that does not cease to. */
+export const withoutFormer = (at: Location): Remedy => onPage(at, page => {
+    const { node } = individualAt(page, at) ?? {}, word = node && findNodeForKeyword(node.$cstNode, 'former'), next = node && findNodeForKeyword(node.$cstNode, 'individual');
+    return word && next ? [repair('Leave out "former"', [page.edit(word.offset, next.offset, '')])] : [];
+});
+
 function entry(page: Page, { $cstNode }: AstNode): Edit {
     const { offset, end } = $cstNode!, { start } = $cstNode!.range;
     return page.withoutEntry({ source: page.source, line: start.line + 1, column: start.character + 1 }, end - offset);

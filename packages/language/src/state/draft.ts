@@ -7,7 +7,7 @@ export interface Fact {
     readonly isSet: boolean;
 }
 
-export interface Member { readonly name: string; readonly types: readonly string[]; readonly facts: readonly Fact[] }
+export interface Member { readonly isFormer?: boolean; readonly name: string; readonly types: readonly string[]; readonly facts: readonly Fact[] }
 
 type Part =
     | { readonly op: 'individual'; readonly individual: Member }
@@ -60,14 +60,14 @@ export class Draft {
         const all = text.split('\n').map(line => line.trim()).filter(Boolean), [header, ...lines] = all.slice(all.findIndex(line => !isNote(line))), parts: Part[] = [];
         lines.pop();
         for (let i = 0; i < lines.length; i++) {
-            const line = lines[i], [, name, types, opens] = /^individual (\S+?)(?::| instanceOf) (.+?)( \{)?$/.exec(line) ?? [];
+            const line = lines[i], [, former, name, types, opens] = /^(former )?individual (\S+?)(?::| instanceOf) (.+?)( \{)?$/.exec(line) ?? [];
             if (name) {
                 const facts: Fact[] = [];
                 if (opens) while (lines[++i] !== '}') {
                     const at = lines[i].indexOf(' = ');
                     if (at > 0) facts.push(factOf(name, lines[i].slice(0, at), lines[i].slice(at + 3)));
                 }
-                parts.push({ op: 'individual', individual: { name, types: split(types), facts } });
+                parts.push({ op: 'individual', individual: { ...former && { isFormer: true }, name, types: split(types), facts } });
                 continue;
             }
             const [, owner, member, value] = !isNote(line) && !isExpectation(line) && /^([^\s="(]+)\.([^\s."(]+) = (.*)$/.exec(line) || [];
@@ -155,7 +155,7 @@ export class Draft {
         for (const name of new Set([...mine.keys(), ...others.keys()])) {
             const pair = [mine.get(name), others.get(name)] as const;
             if (!pair[0] || !pair[1]) gone.add(name);
-            if (!pair[0] || !pair[1] || !isSame(pair[0].types, pair[1].types)) found.push({ individual: pair });
+            if (!pair[0] || !pair[1] || !isSame(pair[0].types, pair[1].types) || !pair[0].isFormer !== !pair[1].isFormer) found.push({ individual: pair });
         }
         const [own, rest] = [this.without(gone), other.without(gone)], [facts, changed] = [own, rest].map(draft => new Map(draft.facts.map(fact => [keyOf(fact), fact])));
         for (const key of new Set([...facts.keys(), ...changed.keys()])) {
@@ -173,7 +173,7 @@ export class Draft {
         const lines = this.parts.flatMap(part => {
             if (part.op === 'line') return [noted(part.text, part.text)];
             if (part.op === 'fact') return [noted(`${part.fact.owner}.${sayFact(part.fact)}`, part.fact)];
-            const { individual } = part, { name, types, facts } = individual, head = `individual ${name}: ${types.join(', ')}`;
+            const { individual } = part, { name, types, facts, isFormer } = individual, head = `${isFormer ? 'former ' : ''}individual ${name}: ${types.join(', ')}`;
             return facts.length ? [noted(`${head} {`, individual), ...facts.map(fact => noted(sayFact(fact), fact)), '}'] : [noted(head, individual)];
         });
         return `${header}\n${lines.join('\n')}\n}\n`;

@@ -43,6 +43,8 @@ interface Thing {
     readonly label: string;
     /** The types among them that only the state introduces, by their elements. */
     readonly further: readonly string[];
+    /** Whether its declaration has to say that it no longer exists, since no date does. */
+    readonly isFormer?: boolean;
     /** Of a type that the state introduces: what it specializes, among the types of the ontology and among those of the state. */
     readonly introduced?: { readonly stereotype: string; readonly above: readonly string[]; readonly further: readonly string[] };
 }
@@ -118,7 +120,7 @@ export class Situation {
             const types = byElement.get(element)!, given = this.lowest(types.filter(t => !defined.has(t))), isOwn = own.has(element);
             if (!types.length && !isOwn) {
                 const was = this.formerTypeOf(element);
-                if (was) found.push({ element, types: [was], label: was, further: [] });
+                if (was) found.push({ element, types: [was], label: was, further: [], isFormer: !this.hasEnd(element) });
                 continue;
             }
             const general = isOwn ? this.lowest(above(element).flatMap(e => this.named.get(e) ?? [])) : [], stereotype = isOwn ? this.stereotypeOf(general) : undefined;
@@ -132,13 +134,22 @@ export class Situation {
         return found.sort((a, b) => depth(a) - depth(b) || order.indexOf(a.label) - order.indexOf(b.label));
     }
 
-    /** What something was that no longer exists, for a state to say with the date of its end. The model has it in no type. */
+    private isAt(slot: Slot, side: 0 | 1, element: string): boolean {
+        return this.holds(this.names.field(slot.forward)).some(pair => pair[slot === slot.forward ? side : 1 - side] === element);
+    }
+
+    /** Whether a date says already that something has ceased to exist. */
+    private hasEnd(element: string): boolean {
+        return [...Existence.of(this.theory.schema).ends].some(slot => this.isAt(slot, 0, element));
+    }
+
+    /** What something was that no longer exists, for a state to say. The model has it in no type. */
     private formerTypeOf(element: string): string | undefined {
         const { schema, kinds } = this.theory, existence = Existence.of(schema), { fields } = this.contents;
         if (this.named.has(element)) return undefined;
-        const isAt = (slot: Slot, side: 0 | 1) => this.holds(this.names.field(slot.forward)).some(pair => pair[slot === slot.forward ? side : 1 - side] === element);
+        const isAt = (slot: Slot, side: 0 | 1) => this.isAt(slot, side, element);
         // Only what ended is of no type. Whatever else is of none has nothing to do with the axioms.
-        if (![...existence.ends].some(slot => isAt(slot, 0))) return undefined;
+        if (!this.hasEnd(element) && !existence.formerEnds.some(end => isAt(end, 1))) return undefined;
         const types = [...existence.formerEnds.filter(end => isAt(end, 1)).map(end => end.target), ...fields.filter(slot => !slot.relation && existence.mayBeOfFormer(slot) && isAt(slot, 0)).map(slot => slot.owner)];
         const own = kinds.filter(kind => existence.mayCease(kind) && types.every(type => existence.canShare(kind, type)));
         // Of several, the one that is spoken of itself.
@@ -352,7 +363,7 @@ export class Situation {
             const own = further.filter(e => present.has(e));
             return [...types.filter(t => !elementOf.has(t) || !this.isImplied(elementOf.get(t)!, own)), ...own.map(e => names.get(e)!)];
         };
-        const lines = things.flatMap(({ element, types, further, introduced }) => {
+        const lines = things.flatMap(({ element, types, further, introduced, isFormer }) => {
             const name = names.get(element)!, known = this.named.has(element) ? this.contents.typesOf(name) : undefined, all = together(types, further);
             if (values.has(element)) {
                 // Its datatype is written with it wherever it is.
@@ -366,7 +377,7 @@ export class Situation {
             if (known) return all.filter(t => !known.some(k => schema.lineage.get(k)!.has(t))).map(t => `${t}(${name})`);
             if (introduced) return [`${introduced.stereotype} ${name} (: ${all.join(', ')}) specializes ${together(introduced.above, introduced.further).join(', ')}`, ...written(element, `${name}.`)];
             const own = written(element);
-            return [`individual ${name}: ${all.join(', ')}${own.length ? ` {\n${own.join('\n')}\n}` : ''}`];
+            return [`${isFormer ? 'former ' : ''}individual ${name}: ${all.join(', ')}${own.length ? ` {\n${own.join('\n')}\n}` : ''}`];
         });
         for (const [element, name] of this.named) lines.push(...written(element, `${name}.`));
         return `${header} {\n${[...lines, ...claims, last].filter(Boolean).join('\n')}\n}\n`;

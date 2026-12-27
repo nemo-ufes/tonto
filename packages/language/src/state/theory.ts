@@ -350,8 +350,9 @@ export class TheoryBuilder {
 
     /**
      * What a value for `@end` says, and what is left of something that a link
-     * to a past event still leads to. Only a state can say that something has
-     * ceased to exist, and it does so with such a value.
+     * to a past event still leads to. That needs no value for `@end`: something
+     * can have ceased to exist without anybody knowing when, and the ontology
+     * need not have an attribute for it.
      */
     private departures(): void {
         const { schema, typing, checks } = this, existence = Existence.of(schema), at = (slot: Slot) => schema.vocabulary.location(slot.relation ?? slot.declarations[0]);
@@ -379,8 +380,7 @@ export class TheoryBuilder {
             if (existence.mayBeOfFormer(slot) && slot.bounds.upper !== Infinity) state(and(given(slot, x), this.isFormer(x)), 0);
         }
         for (const [i, end] of ends.entries()) {
-            const [x, y] = [this.variable(end.owner), this.variable(end.target)];
-            this.axiom(typing, 'ended', nameOf(schema, end), at(end), [x, y], and(link(end, read(x), read(y)), this.isFormer(y)), or(...existence.endsOf(end.target).map(slot => given(slot, y))));
+            const y = this.variable(end.target);
             for (const other of ends.slice(i + 1)) if (!existence.canShare(end.target, other.target)) this.axiom(typing, 'apart', `${nameOf(schema, end)} and ${nameOf(schema, other)}`, at(end), [y], reached(end, y), not(reached(other, y)));
         }
     }

@@ -499,7 +499,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, given: Standa
     // Only an instance of a class is declared in the place of a value, and one that a claim classifies has a type already.
     const isPlaceable = role !== 'value' || expected.some(type => classes.has(type)) && !(before[place!.introducer]?.text === '(' && classes.has(pathBefore(before, place!.introducer).join('.')));
     // A value of another type would be refused.
-    const possible = keywords.filter(({ label }) => (label !== 'individual' || isPlaceable) && (!expected.length || !literals.includes(label) || expected.includes(kindOf(label))) && (label !== 'self' || !scope || scope.hasSelf))
+    const possible = keywords.filter(({ label }) => (label !== 'individual' || isPlaceable) && (label !== 'former' || role !== 'value') && (!expected.length || !literals.includes(label) || expected.includes(kindOf(label))) && (label !== 'self' || !scope || scope.hasSelf))
         .map(s => expected.length && literals.includes(s.label) ? { ...s, rank: Rank.Expected } : s);
     const rankOf = (s: StandaloneSymbol) => isGiven(s) || role === 'removed' && declared.inherited.has(s) ? Rank.Expected : ['literal', 'datatype', 'enumeration'].includes(s.kind) ? Rank.Qualified : Rank.Declared;
     const isClassExpected = expected.some(type => classes.has(type));
@@ -528,9 +528,9 @@ export function standaloneSymbols(workspace: PublicationWorkspace, given: Standa
 }
 
 const everyWord = {
-    axioms: ['axioms', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
+    axioms: ['axioms', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'let', 'former', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
         'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets', 'sum', 'min', 'max'],
-    state: ['state', 'of', 'like', 'without', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES]
+    state: ['state', 'of', 'like', 'without', 'former', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES]
 };
 
 /** On a new line, what begins another statement is likelier than what goes on with the last one. */

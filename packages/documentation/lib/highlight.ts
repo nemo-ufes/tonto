@@ -26,7 +26,7 @@ const QUALIFYING = new Set([
 // Words of axioms and states alone. In a model each of them can be a name.
 const STANDALONE = new Set([
   "axioms", "state", "context", "individual", "definition", "invariant", "conjecture", "independence", "let", "iff", "unique", "acyclic", "some", "no", "all", "one", "not", "and",
-  "or", "implies", "else", "self", "expect", "violation", "like", "without",
+  "or", "implies", "else", "self", "expect", "violation", "like", "without", "former",
 ])
 // They are names unless a variable follows, as in `sum i: items | i.price`.
 const AGGREGATE = /^(sum|min|max)\s+[A-Za-z_]\w*\s*(:|,|in\b)/

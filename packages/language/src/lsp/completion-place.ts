@@ -52,7 +52,7 @@ export interface Place {
 }
 
 /** Words that begin a statement of their own, and a value that could begin a fact. */
-const starters = ['context', 'definition', ...conditions, 'let', 'individual', 'no', 'without', 'expect'];
+const starters = ['context', 'definition', ...conditions, 'let', 'individual', 'former', 'no', 'without', 'expect'];
 const values = ['true', 'false', 'date', 'time', 'datetime'];
 /** Words that begin a formula, which no comparison takes on its right. */
 const formulas = ['not', 'all', 'some', 'no', 'one', 'let'];
@@ -125,7 +125,7 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     // Only another state can follow a state that has ended.
     if (format === 'state' && last!.text === '}' && !unclosed) return { words: new Set([format]), introducer, begins: true };
     const block = unclosed > (format === 'state' ? 1 : 0)
-        ? found.filter(s => s.head === 2 && ['context', 'individual'].includes(before[s.from].text) && before[s.to - 1].text === '{').at(-1) : undefined;
+        ? found.filter(s => (s.head === 2 && ['context', 'individual'].includes(before[s.from].text) || s.head === 3 && before[s.from].text === 'former') && before[s.to - 1].text === '{').at(-1) : undefined;
     const isHeader = !statement?.from && last?.line !== undefined && before[0].text === format;
     const written = (from: number, end: number) => text.slice(before[from].offset, end);
     const read = [
@@ -173,7 +173,7 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     else if (names.has('Word.members')) role = 'constrained';
     else if (names.has('Word.member')) role = 'member';
     else if (names.has('Word.name')) role = closes ? 'attribute' : undefined;
-    else if (names.has('Word.segments') || names.has('MemberWord.segments')) role = roleOf(before, introducer, block && before[block.from].text);
+    else if (names.has('Word.segments') || names.has('MemberWord.segments')) role = roleOf(before, introducer, block && (before[block.from].text === 'former' ? 'individual' : before[block.from].text));
     if (isExpression && statement && goesWithoutFormula(before, introducer, statement.from)) for (const word of formulas) words.delete(word);
     if (isExpression && (isDomain || ['in', 'subsets', 'disjoint'].includes(before[introducer].text))) for (const word of values) words.delete(word);
     // What a variable goes through is a set, and a sum is one number.

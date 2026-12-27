@@ -68,12 +68,16 @@ GroundValue returns GroundValue:
     GroundLiteral
   // Before a name, since `individual` can be one.
   | PlacedIndividual
-  | DottedName ({GroundDatum.datatype=current} Content)?
+  | NamedValue
 ;
 
 /** Between braces, one declaration can introduce several individuals. */
 ListedValue returns GroundValue:
-    ListedIndividual | GroundValue
+    GroundLiteral | ListedIndividual | NamedValue
+;
+
+NamedValue returns GroundValue:
+    DottedName ({GroundDatum.datatype=current} Content)?
 ;
 
 fragment Content:
@@ -106,13 +110,15 @@ OwnFact returns Fact:
 
 /** Its names, and none for one that nothing else refers to. What is said of several is said of each. */
 interface Individual {
+    /** What it was has ceased to exist. */
+    isFormer: boolean
     names: string[]
     types: DottedName[]
     facts: Fact[]
 }
 
 Individual returns Individual:
-    'individual' (
+    isFormer?='former'? 'individual' (
         names+=Word (',' names+=Word)* (('instanceOf' | ':') types+=DottedName (',' types+=DottedName)*)?
       | ':' types+=DottedName (',' types+=DottedName)*
     ) OwnFacts?
@@ -120,11 +126,11 @@ Individual returns Individual:
 
 /** One type only, since a comma after it begins the next value or fact. */
 PlacedIndividual returns Individual:
-    'individual' (names+=Word ('instanceOf' | ':') | ':') types+=DottedName OwnFacts?
+    isFormer?='former'? 'individual' (names+=Word ('instanceOf' | ':') | ':') types+=DottedName OwnFacts?
 ;
 
 ListedIndividual returns Individual:
-    'individual' names+=Word (',' names+=Word)+ ('instanceOf' | ':') types+=DottedName OwnFacts?
+    isFormer?='former'? 'individual' (names+=Word (',' names+=Word)* ('instanceOf' | ':') | ':') types+=DottedName OwnFacts?
 ;
 
 /** Commas can separate facts that share a line. */

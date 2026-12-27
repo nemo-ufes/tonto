@@ -414,7 +414,7 @@ event Race { heldOn: const date }
 `@end` gives the time at which something ceased to exist. An endurant
 that has a value for it therefore no longer exists. The value causes
 nothing: what has ceased to exist without a known date, or by `without` in
-a history, is subject to the same rules. An event is not affected. It has
+a history or [without a date](#what-has-ceased-to-exist) in a state, is subject to the same rules. An event is not affected. It has
 ended, and it remains. So does a [completed process](#completed-processes).
 
 Suppose that Rosa ran in a race and has since died, that Ana returned the copy
@@ -459,11 +459,16 @@ starts from [another one](related-states.md), a link that the other one gives la
 compared: nobody dies before they are born, or before a race in which they
 run.
 
-**In a proof,** a link to a past event can lead to someone who no longer exists if
-the type at its end, or one that shares instances with it, has an `@end` attribute. Without
-one, no standalone state can say that anyone has died, and
-`all p in race.runners | Person(p)` is proved. With it, the claim is refuted by a
-state in which a runner has died.
+**Without a date,** `former individual Rosa: Person { … }` says that Rosa was a person and no longer exists. The same rules
+apply. No attribute with `@end` is needed: that an ontology has none for when people die does not mean that they live forever. An event,
+a situation, a type or something abstract does not cease to exist, and a process [is completed](#completed-processes), so
+none of them can be `former` (`former-persists`). In a state that starts from another one, `former individual Ana: Person`
+ends someone that the other one has.
+
+**In a proof,** a link to a past event can therefore lead to an endurant of any type that no longer exists. The claim
+`all p in race.runners | Person(p)` is refuted by a state in which a runner has died. So is
+`some p: Person | ranIn(p, race)`, although `[1..*]` requires a runner of each race. In an axiom,
+`p.weight` needs a test for `p in race.runners`, whatever the ontology says of deaths.
 
 **A planned end** is an ordinary attribute, such as `dueOn` or `validUntil`. What it
 says holds of something that exists.

@@ -63,8 +63,8 @@ describe.runIf(installed)('standalone verdicts and history observations in eithe
     test('current endpoint typing', async () => {
         const { session, at } = workspace({ 'relay.tonto': relay, 'relay.axioms': running });
         await interleave(checkRelay, async () => {
-            const report = await session.prove([at('relay.tonto')], { scope: 'standalone', queries: [runners] });
-            expect(report).toMatchObject({ scope: 'standalone', diagnostics: [], ontologies: [{ scope: 'standalone', claims: [{ verdict: 'proved' }] }] });
+            const report = await session.prove([at('relay.tonto')], { scope: 'standalone', queries: [runners, 'all r: Relay | some r.legs'] });
+            expect(report).toMatchObject({ scope: 'standalone', diagnostics: [], ontologies: [{ scope: 'standalone', claims: [{ verdict: 'refuted' }, { verdict: 'proved' }] }] });
         });
     });
 

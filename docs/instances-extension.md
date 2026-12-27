@@ -288,6 +288,10 @@ If a declaration of several individuals contains another one without a name, eac
 `individual L1, L2: Loan { bike = individual: MountainBike }` is about two bicycles. With a name in its place it would
 have to be the same bicycle for both. Reject that, and say how to write either.
 
+**What no longer exists.** `former individual Rosa: Person` declares someone who was a person and has died, as
+`former individual: Loan` does a loan that is over. Such an individual is an instance of nothing, and links to past
+events still lead to it ([What has ceased to exist](temporal-integration.md#what-has-ceased-to-exist)).
+
 A document of axioms admits the same declarations. Each standalone state includes its anonymous individuals.
 
 Apply Tonto's structural checks to the combined model, including

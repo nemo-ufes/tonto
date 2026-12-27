@@ -22,7 +22,7 @@ export function causeOf(part: Axiom | Rule): Cause {
     }
     const { code, name, end } = part;
     switch (code) {
-        case 'specialization': case 'nature': case 'endpoint': case 'owner': case 'ended': case 'apart': case 'values': return {};
+        case 'specialization': case 'nature': case 'endpoint': case 'owner': case 'apart': case 'values': return {};
         case 'end': return { at, label: `the rule that whatever has a value for ${name} no longer exists` };
         case 'fact-after-end': return { at, label: `the rule that a completed process has no ${name}` };
         case 'literals': return { at, label: `the literals of ${name}` };

@@ -406,12 +406,12 @@ class Datalog {
             if (code === 'specialization' && domain.op === 'instance' && condition.op === 'instance') add(`${this.supplied(condition.type)}(x)`, `${this.supplied(domain.type)}(x)`);
             if (code === 'subsets-violated') result.push(this.written(this.atom(condition).pieces, [this.atom(domain)]));
         }
-        const existence = Existence.of(this.schema), { ends } = existence, over = ends.size ? this.helper('over', 'no_longer_exists', 'x: symbol', name => [...ends].map(slot => {
+        const existence = Existence.of(this.schema), { ends } = existence, declared = [...this.schema.departed.keys()].filter(x => this.theory.population.former.has(x)), over = ends.size || declared.length ? this.helper('over', 'no_longer_exists', 'x: symbol', name => [...declared.map(x => `${name}(${this.quoted(x)}).`), ...[...ends].map(slot => {
             const staying = existence.persistingNatures(slot.owner).flatMap(nature => kindsOf(this.theory, nature)).map(k => `, !${this.supplied(k)}(x)`);
             return `${name}(x) :- ${this.supplied(slot)}(x, _)${staying.join('')}.`;
-        })) : '';
+        })]) : '';
         for (const slot of this.schema.relations) {
-            const pairs = this.supplied(slot), unlessOver = (end: Slot) => existence.mayLeadToFormer(end) ? `, !${over}(x)` : '';
+            const pairs = this.supplied(slot), unlessOver = (end: Slot) => over && existence.mayLeadToFormer(end) ? `, !${over}(x)` : '';
             if (this.schema.classes.has(slot.owner)) add(`${this.supplied(slot.owner)}(x)`, `${pairs}(x, _)${unlessOver(slot.inverse!)}`);
             if (this.schema.classes.has(slot.target)) add(`${this.supplied(slot.target)}(x)`, `${pairs}(_, x)${unlessOver(slot)}`);
             if (slot.relation!.stereotype !== 'instantiation') continue;

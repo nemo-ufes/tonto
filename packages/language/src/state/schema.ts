@@ -167,6 +167,8 @@ export class Schema {
     readonly properties = new Map<Definition, Slot[]>();
     /** The attributes that are declared `unique`, each where the most general type says so. */
     readonly uniques: Slot[] = [];
+    /** The individuals that are declared as having ceased to exist. */
+    readonly departed = new Map<string, Location>();
     /** The literals of each enumeration, except for those that are individuals of a class. */
     readonly enumerations = new Map<string, readonly string[]>();
     /**
@@ -212,6 +214,7 @@ export class Schema {
             if (!local.has(name)) this.locations.set(name, vocabulary.location(type));
         }
         for (const input of named) {
+            for (const token of input.departed) this.departed.set(token.text, token);
             for (const token of [...input.classifiers, ...input.individuals]) {
                 attempt(observer, () => {
                     if (this.locations.has(token.text)) {

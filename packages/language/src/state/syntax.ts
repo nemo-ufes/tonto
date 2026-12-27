@@ -234,6 +234,8 @@ export interface Input {
     /** What Tonto's own parser reads of a state: the headers of its types, at their places. */
     structure: string;
     individuals: Name[];
+    /** Those of the individuals that have ceased to exist, as their declaration says. */
+    departed: Name[];
     classifiers: Name[];
     definitions: Definition[];
     helpers: Helpers[];
@@ -268,9 +270,12 @@ type Texts = ReadonlyArray<{ text: string }>;
 /** Before one of these a colon belongs to what they introduce, so a word such as `individual` between them is its name. */
 const named = ['.', '@', 'all', 'some', 'no', 'one', 'sum', 'min', 'max', 'let', 'invariant', 'conjecture', 'independence'];
 
+/** Whether the individual that a word declares is said to have ceased to exist: `former individual Rosa: Person`. */
+export const isFormerAt = (tokens: Texts, i: number): boolean => tokens[i]?.text === 'individual' && tokens[i - 1]?.text === 'former' && tokens[i - 2]?.text !== '.';
+
 /** Whether a word is written where a fact has a value: after its sign, within the braces of a set or as an argument. */
 export function isPlaced(tokens: Texts, i: number): boolean {
-    let open = i - 1;
+    let open = i - (isFormerAt(tokens, i) ? 2 : 1);
     if (tokens[open]?.text === '=' || tokens[open]?.text === '(') return true;
     if (tokens[open]?.text !== '{' && tokens[open]?.text !== ',') return false;
     for (let depth = 0; open >= 0; open--) {
@@ -351,6 +356,6 @@ export const navigation = ['types', 'instances', 'supertypes', 'subtypes'];
 export const isName = (word = '') => identifier.test(word) && ![...operators, ...connectives, ...quantifiers].includes(word);
 
 export function emptyInput(): Input {
-    return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], helpers: [], contexts: [],
+    return { ontology: '', structure: '', individuals: [], departed: [], classifiers: [], definitions: [], helpers: [], contexts: [],
         facts: [], removals: [], entries: [], supertypes: [], expectations: [], violations: [], lost: [] };
 }

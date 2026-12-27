@@ -119,7 +119,7 @@ class Terms {
         const input = parseInput('axioms', text, source, qualificationsOf(this.own, this.imported));
         return {
             ...input, imported: { source, unit: this.unit.id, namespaces: this.own.namespaces },
-            individuals: input.individuals.map(n => this.renamed(n)), contexts: input.contexts.map(n => this.renamed(n)),
+            individuals: input.individuals.map(n => this.renamed(n)), departed: input.departed.map(n => this.renamed(n)), contexts: input.contexts.map(n => this.renamed(n)),
             // What follows from the axioms, and what they leave open, are questions about the ontology that asks them.
             definitions: input.definitions.filter(d => d.kind !== 'conjecture' && d.kind !== 'independence').map(d => this.definition(d)), helpers: input.helpers.map(h => this.helpers(h)),
             facts: input.facts.map(f => this.fact(f)), entries: input.entries.map(e => e.map(n => this.renamed(n)))

@@ -4410,7 +4410,8 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `past-event-requires-existence` | hint | The same for a type that its instances leave only when they cease to exist, unless the condition says that they exist (§8.7) | The link and the type. Say that it is false once one of them has died. |
 | `end-of-existing` | warning | An axiom or a query reads an `@end` attribute of an endurant that has to exist, so there is never a value ([What has ceased to exist](temporal-integration.md#what-has-ceased-to-exist)) | The attribute and the expression. Suggest an ordinary attribute for a planned end, and events for what has to be remembered. |
 | `end-computed` | error | An equation for an `@end` attribute of an endurant or a process (the same section, and [Completed processes](temporal-integration.md#completed-processes)) | The attribute. Suggest an ordinary one for a planned end. |
-| `fact-after-end` | error | Concrete: an individual has a value for its `@end` attribute, and a fact says of it what holds only while it exists or, for a process, while it goes on (the same sections) | The date and the fact. Offer leaving the fact out, `batchSafe: false`. |
+| `fact-after-end` | error | Concrete: an individual is declared as `former` or has a value for its `@end` attribute, and a fact says of it what holds only while it exists or, for a process, while it goes on (the same sections) | The date and the fact. Offer leaving the fact out, `batchSafe: false`. |
+| `former-persists` | error | Concrete: `former` before the declaration of an event, a process, a situation, a type or something abstract (the same sections) | The kind of thing, and for a process the attribute with `@end`. Offer leaving the word out. |
 | `historical-definition-can-lapse` | error | A historical role definition can become false again (§8.7) | The non-monotone reads. |
 | `defined-specifics-overlap` | error | Static: defined specifics of a `disjoint` set can share an instance (§8.8) | The two specifics and an admissible witness. Offer removing `disjoint`, `batchSafe: false`. |
 | `disjointness-violated` | error | Concrete: an instance belongs to several specifics of a `disjoint` set (§8.8) | The generalization set, the instance and its specifics. Offer to remove one of the claims, `batchSafe: false`. |
@@ -5611,6 +5612,7 @@ models separately from the proposed syntax.
 | A concert played by somebody born on its last day | Accepted. Born the day after, `participant-outside-event` |
 | A concert played by somebody who died before it began | `participant-outside-event` |
 | A concert whose singer has since died | Accepted. The singer is in `concert.singers` and not in `Person.instances` |
+| A claim that whoever sang in a concert exists, where the ontology has no attribute for deaths | Refuted, by a state with a `former individual` |
 | A returned loan, `returnedOn` marked `@end`, that a fact still puts in `copy.loans` | `fact-after-end` |
 | A concert from `time "22:00"` to `time "01:00"` | Accepted. A time of day comes round again |
 | `subkind … iff some employments` | `rigid-definition-reads-mutable` |

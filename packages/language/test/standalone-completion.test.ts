@@ -80,7 +80,7 @@ describe('what completion proposes', () => {
     });
 
     test.each([
-        ['§', ['definition', 'invariant', 'conjecture', 'independence', 'context', 'let', 'individual', 'no']],
+        ['§', ['definition', 'invariant', 'conjecture', 'independence', 'context', 'let', 'former', 'individual', 'no']],
         ['individual Bo §', ['instanceOf']],
         ['context Person { invariant: some home §', ['and', 'or', 'implies', 'iff', 'else']],
         ['invariant: all p: Person | p.home §', ['in', 'subsets', 'disjoint', 'not', 'and', 'or', 'implies', 'iff', 'else']],

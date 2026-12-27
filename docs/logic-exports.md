@@ -996,9 +996,9 @@ tonto evaluate "$d/relay.tonto" "$d/history.json" --at=7 --query="$q"
 tonto prove "$d/relay.tonto" --query="$q"
 ```
 
-The preview returns true, false and proved, respectively. At 7 the four
-runners include Ana, while only three people remain. The proof requires
-standalone endpoint typing.
+The preview returns true, false and refuted, respectively. At 7 the four
+runners include Ana, while only three people remain. A standalone state can
+say the same with `former individual Ana: Person`, and `tonto prove` answers with one.
 
 **Presence of a named individual.** Add the following invariant to the
 [small fleet](related-states.md#1-the-notation-at-a-glance), whose axioms

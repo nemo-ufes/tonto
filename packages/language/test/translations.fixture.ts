@@ -523,7 +523,8 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual A instanceOf Admiration { admirer = Cy admired = Ana }
     individual S instanceOf Skill { owner = Ana }
     individual N instanceOf Nuance { inTrait = S }
-    individual P instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = {Ana, Bo} }
+    individual P instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = {Ana, Bo, Dee} }
+    former individual Dee instanceOf Person { birthDate = date "1942-03-01" }
     individual Q instanceOf Performance { startedOn = date "1980-01-02" endedOn = date "1980-01-02" whole = P cast = {Ana} precedents = R }
     individual R instanceOf Performance { startedOn = date "1950-03-01" endedOn = date "1950-03-01" cast = {Ana} }
     individual V instanceOf Run { title = "Hamlet" closedOn = date "1980-01-02" nights = {P, Q} }

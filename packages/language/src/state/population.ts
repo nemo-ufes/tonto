@@ -3,7 +3,7 @@ import { findCycle } from '../utils/relation-graph.js';
 import { canSpecializeByStereotype, isRigid, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
 import { Existence } from './existence.js';
 import { checkOrders, Identity } from './identity.js';
-import { asserted, asType, claimed, classified, completed, contextual, declared, declassified, prefixed, together, withoutFact } from './repairs.js';
+import { withoutFormer, asserted, asType, claimed, classified, completed, contextual, declared, declassified, prefixed, together, withoutFact } from './repairs.js';
 import { attempt, fail, isName, isNameless, memberOf, type Fact, type Ground, type Location, type Remedy, type StateDiagnostic } from './syntax.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
@@ -30,7 +30,7 @@ export class Population {
     readonly sequences = new Map<Slot, Map<string, readonly string[]>>();
     /** What the facts say, before anything is concluded from it: for a translation, which draws its own conclusions. */
     readonly given: { memberships: { at: Location; entity: string; type: string; automatic: boolean; inferred?: true }[]; links: { at: Location; slot: Slot; subject: string; values: readonly string[]; exact: boolean }[] } = { memberships: [], links: [] };
-    /** What each endurant was that no longer exists, since a fact gives the time when it ended. It is an instance of nothing. */
+    /** What each endurant was that no longer exists, as its declaration or a value for `@end` says. It is an instance of nothing. */
     readonly former = new Map<string, Set<string>>();
     /** The processes that a fact gives the time of completion of. Only what is past holds of them. */
     readonly completed = new Set<string>();
@@ -164,7 +164,7 @@ export class Population {
     }
 
     /**
-     * Take out of its types whatever has a value for `@end`, and its links
+     * Take out of its types whatever is declared as former or has a value for `@end`, and its links
      * except those about the past. What a fact says of it besides cannot hold.
      * A completed process stays in its types, and has no part in what goes on.
      * A state that starts from another one can end something, and then what the
@@ -172,7 +172,16 @@ export class Population {
      */
     depart(isInherited: (at: Location) => boolean = () => false): void {
         if (this.history) return;
-        const { schema, given } = this, existence = Existence.of(schema), ended = new Map<string, { slot: Slot; at: Location }>();
+        const { schema, given } = this, existence = Existence.of(schema), ended = new Map<string, { slot?: Slot; at: Location }>();
+        for (const [entity, at] of schema.departed) {
+            const types = this.types.get(entity) ?? [], nature = existence.persistingNature(types);
+            if (!nature) ended.set(entity, { at });
+            else if (!isInherited(at)) attempt(schema.observer, () => {
+                const [end] = [...types].flatMap(type => existence.completionsOf(type)), what = `${/^[aeiou]/.test(nature) ? 'an' : 'a'} ${nature.replace(/s$/, '').replace('-', ' ')}`;
+                fail(at, 'former-persists', nature === 'processes' ? `${entity} is a process, and one that is over is complete and still there. ${end ? `Leave out "former" and give a value for ${end.name}.` : 'Leave out "former". To say when it was completed, give it an attribute with "@end" in the ontology.'}`
+                    : `${entity} is ${what}, which does not cease to exist. Leave out "former".`, { about: [entity], remedy: withoutFormer(at) });
+            });
+        }
         // A state can repeat what the axioms say.
         for (const { at, slot, subject, values } of given.links) if (!slot.relation && values.length && !slot.equation && (at.source !== 'state' || !ended.has(subject))) {
             const types = this.types.get(subject) ?? [];
@@ -186,10 +195,10 @@ export class Population {
         /** Whether something is no longer said of an individual by this member. */
         const isOver = (entity: string, slot: Slot) => ended.has(entity) && (this.completed.has(entity) ? existence.lapses(slot) : !existence.outlasts(slot));
         const refused = (entity: string, at: Location, said: string, advice: string) => {
-            const { slot, at: end } = ended.get(entity)!;
+            const { slot, at: end } = ended.get(entity)!, reason = slot ? `${memberOf(entity, slot.name!)} says when ${entity} ${this.completed.has(entity) ? 'was completed' : 'ceased to exist'}` : `${entity} is declared as former and no longer exists`;
             // An axiom holds for every state, so it is this state that contradicts it.
             const place = at.source === 'state' ? at : end, where = at.source === 'state' ? '' : ' The axioms say so for every state.';
-            if (!isInherited(at)) attempt(schema.observer, () => fail(place, 'fact-after-end', `${memberOf(entity, slot.name!)} says when ${entity} ${this.completed.has(entity) ? 'was completed' : 'ceased to exist'}, ${said}${where} ${advice}`, { about: [entity], remedy: withoutFact(at, false) }));
+            if (!isInherited(at)) attempt(schema.observer, () => fail(place, 'fact-after-end', `${reason}, ${said}${where} ${advice}`, { about: [entity], remedy: withoutFact(at, false) }));
         };
         for (const entity of ended.keys()) if (!this.completed.has(entity)) {
             this.former.set(entity, this.types.get(entity)!);

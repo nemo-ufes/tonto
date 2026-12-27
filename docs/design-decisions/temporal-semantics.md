@@ -449,7 +449,11 @@ test for what exists now. Nearly every invariant would need that test.
 died. It can no longer list ended loans as a record of the past. Model the events for
 that, or use a history. A mandatory attribute can be absent for someone reached
 through a past event, unless it is `const`. A planned end is an ordinary attribute.
-How a state says that someone has died without a date remains open.
+
+An ontology without an `@end` attribute for people does not say that they live forever. So a proof
+reckons with the death of anyone whom a past event leads to, and a state can say that someone no longer exists without a date:
+`former individual Rosa: Person`. The word goes before the declaration and not before the type, since a former
+player is usually somebody who is alive and no longer plays.
 
 [What has ceased to exist](../temporal-integration.md#what-has-ceased-to-exist) · [Settled participation](../temporal-integration.md#settled-participation) · [Invariants about what is past](../relational-extension.md#invariants-about-what-is-past)
 

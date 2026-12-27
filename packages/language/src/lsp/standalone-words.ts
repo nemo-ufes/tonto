@@ -62,6 +62,7 @@ const headers: Record<string, string> = {
     state: 'One situation to try the axioms on. What neither its facts nor the definitions give is not the case.',
     like: 'This state starts from the individuals, types and facts of the one named here, and changes what is written below. What follows from them is concluded again, and what that state expects is not taken over. Neither state comes before the other.',
     without: 'Leaves out an individual, a type or a fact of the state after `like`. An individual or a type goes with every fact about it. What only follows from other facts goes with those.',
+    former: 'An individual that has ceased to exist. It is an instance of nothing, and only what is past still holds of it, such as its links to events and its const attributes. Say what it was with a rigid type, as a kind is.',
     context: 'What follows in braces is about each instance of this type, `self`, whose members need no `self.` before them.',
     definition: 'What instantiates a type, which pairs a relation has, or within a context what an attribute or an end has. Nothing else adds to it.',
     invariant: 'A condition that has to hold in every state, and within a context for every instance of its type.',
@@ -98,15 +99,17 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     if (inferred) return word(tests) ?? (inferred.type === 'number' ? word(arithmetic) : word(sets)) ?? word(operators);
     const { found } = statements(format, tokens.slice(0, -1)), statement = found.find(s => s.from <= i && i < s.to);
     if (!statement) return undefined;
-    if (text === 'individual' && !(i === statement.from) && introduced(tokens, i)) return 'An individual that is declared where it is a value. Only one with a name can be referred to elsewhere.';
+    const isDeclaration = i === statement.from + (tokens[statement.from].text === 'former' ? 1 : 0);
+    if (text === 'former' && tokens[i + 1]?.text === 'individual') return headers.former;
+    if (text === 'individual' && !isDeclaration && introduced(tokens, i)) return 'An individual that is declared where it is a value. Only one with a name can be referred to elsewhere.';
     const head = tokens[statement.from].text, isFirst = i === statement.from || ['axioms', 'state'].includes(text) && i === 0;
-    if (isFirst && text === 'individual') return format === 'state' ? 'An individual of this state, with the facts about it.' : 'An individual that every state has, with the facts that always hold of it.';
+    if (isDeclaration && text === 'individual') return format === 'state' ? 'An individual of this state, with the facts about it.' : 'An individual that every state has, with the facts that always hold of it.';
     if (isFirst && format === 'state' && Object.hasOwn(STEREOTYPES, text)) return 'Declares a type that belongs to this state alone.';
     if (word(properties) && before(tokens, i) === ':') return word(properties);
     if (givesTypes(tokens, i)) return headers.instanceOf;
     if (isFirst || ['specializes', 'violation'].includes(text) || text === 'like' && i === statement.from + 2) if (word(headers)) return word(headers);
     if (text === 'let') return word(headers);
-    const block = found.filter(b => b.from < statement.from && statement.from < b.end && ['context', 'individual'].includes(tokens[b.from].text)).at(-1);
+    const block = found.filter(b => b.from < statement.from && statement.from < b.end && ['context', 'individual', 'former'].includes(tokens[b.from].text)).at(-1);
     let depth = 0;
     // The sign of the statement itself comes before any other one outside brackets.
     const sign = tokens.findIndex(({ text }, j) => {
@@ -117,7 +120,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     });
     const isFormula = [...conditions, 'expect', 'let'].includes(head);
     // Nothing in a fact is an expression.
-    if (!isFormula && (format === 'state' || (block ? tokens[block.from].text === 'individual' : tokens[sign]?.text !== 'iff'))) {
+    if (!isFormula && (format === 'state' || (block ? tokens[block.from].text !== 'context' : tokens[sign]?.text !== 'iff'))) {
         if (head === 'without' && text === 'in') return 'What is before it is left out of the values after it. The others stay.';
         return { '=': 'These are all the values.', in: 'This is one of the values. There can be others.', no: 'There is no value.' }[text];
     }

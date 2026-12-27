@@ -71,6 +71,12 @@ export class Existence {
         return this.schema.classes.has(type) && this.persistingNatures(type).includes('processes') ? [...this.completions].filter(({ owner }) => this.canShare(owner, type)) : [];
     }
 
+    /** Whether whatever has these types stays in a state once it is in it, and what kind of thing it is then. */
+    persistingNature(types: Iterable<string>): OntologicalNature | undefined {
+        const known = [...types].filter(type => this.schema.classes.has(type));
+        return PERSISTING.find(nature => known.some(type => classifiesOnly(this.schema.classes.get(type)!, nature)));
+    }
+
     /** Whether all instances of a type are processes. */
     isProcess(type: string): boolean {
         return this.schema.classes.has(type) && classifiesOnly(this.schema.classes.get(type)!, 'processes');
@@ -107,9 +113,12 @@ export class Existence {
         return this.ends.has(root) && ![...types].some(type => this.schema.classes.has(type) && this.persists(type));
     }
 
-    /** Whether a state can say that an instance of a type has ceased to exist. */
+    /**
+     * Whether an instance of a type can have ceased to exist. It can if it need not be something that stays. That the ontology
+     * has no attribute for when it ended does not mean that it never ends.
+     */
     mayCease(type: string): boolean {
-        return this.endsOf(type).length > 0;
+        return this.schema.classes.has(type) && !this.persists(type);
     }
 
     /** Whether something can be reached through this end that no longer exists. */

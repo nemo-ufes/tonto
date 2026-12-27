@@ -195,6 +195,7 @@ class Step {
         for (const { text } of [...own.individuals, ...own.classifiers]) if (isNew({ text } as Name)) withdrawn.delete(text);
         const headers = headersOf(own), next: Input = { ...own, ontology: input.ontology, withdrawn,
             individuals: [...input.individuals.filter(isLeft), ...own.individuals.filter(isNew)],
+            departed: [...input.departed.filter(isLeft), ...own.departed],
             classifiers: [...input.classifiers.filter(isLeft), ...own.classifiers.filter(isNew)],
             supertypes: own.supertypes, structure: overlaid(this.structure(), blanked(own.structure, [...headers].flatMap(([name, header]) => declared.has(name) ? [header] : []))) };
         const kept = await this.settled(next, this.kept());
@@ -242,6 +243,8 @@ class Step {
             const { text } = token, first = [...input.individuals, ...input.classifiers].find(n => n.text === text), at = this.gone.get(text);
             if (!first) return;
             if (!at) declared.add(text);
+            // Someone can have ceased to exist since, which needs no date and so no fact.
+            if (!at && own.departed.includes(token) && !input.departed.some(n => n.text === text)) return;
             if (at) fail(token, 'withdrawal-conflict', `${text} is left out on line ${at.line} and declared again here. To change what is said of ${text}, keep ${text} and write facts such as "${text}.… = …".`);
             fail(token, 'duplicate-name', `${name} has ${text} already, declared on line ${first.line}, and this state starts from it. Write what is new about ${text} as separate facts.`, { remedy: separateFacts(token, `Use ${text} of ${name}`) });
         });

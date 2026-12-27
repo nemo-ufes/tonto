@@ -1,5 +1,5 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { givesTypes, introduced, isName, isPlaced, propositions, type Token } from './syntax.js';
+import { givesTypes, introduced, isFormerAt, isName, isPlaced, propositions, type Token } from './syntax.js';
 
 export type Format = 'axioms' | 'state';
 
@@ -99,6 +99,12 @@ function statementsOf(format: Format, tokens: readonly Token[]): { found: Statem
         if (format === 'state' && word(i) === 'without') return isName(word(i + 1)) && word(i + 1) !== 'in' || word(i + 1) === 'self' || /^["'\d-]/.test(word(i + 1)) || ['true', 'false'].includes(word(i + 1)) ? 1 : 0;
         // Nothing is declared where a state leaves something out.
         if (format === 'state' && word(i) === 'individual' && word(i - 1) === 'without') return 0;
+        // The word before it begins the statement.
+        if (isFormerAt(tokens, i)) return 0;
+        if (word(i) === 'former') return word(i + 1) === 'individual' && keywordOf(i + 1) ? 3 : 0;
+        return keywordOf(i);
+    };
+    const keywordOf = (i: number): number => {
         if (word(i) === 'individual') return isPlaced(tokens, i) ? 0 : named(i) || word(i + 1) === ':' && introduced(tokens, i) ? 2 : 0;
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === ':') return 2;
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === 'violation' && word(i + 2) === 'of') return 3;

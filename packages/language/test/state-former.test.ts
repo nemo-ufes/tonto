@@ -95,6 +95,79 @@ describe('what a state says has ceased to exist', () => {
     });
 });
 
+// The ontology has no attribute for when a person dies, which does not mean that nobody does.
+describe('what has ceased to exist without a date', () => {
+    const races = `ontology races axioms rules
+kind Person {
+    weight: number
+    name: const string
+}
+subkind Runner specializes Person
+role Champion specializes Person
+event Race
+@participation relation Person (const runners) [1..*] -- ranIn -- [*] (addOnly races) Race
+process Season {
+    @end closedOn: const date [0..1]
+    @constitution (const season) [0..1] -- [*] (addOnly) Race
+}
+process Training`;
+    const all = async (facts: string, axioms = '') => (await evaluateState({ ontology: races, axioms: `axioms rules of races\n${axioms}`, state: `state Monday of races {\n${facts}\n}` })).diagnostics;
+    const past = 'individual Ana: Person { name = "Ana", weight = 50 }\nformer individual Rosa: Person { name = "Rosa" }\nindividual R: Race { runners = {Ana, Rosa, former individual: Runner { name = "Zed" }} }';
+
+    test.each(['Person.instances = {Ana}', 'not Person(Rosa)', '#R.runners = 3', 'no Runner.instances', 'R.runners.weight = {50}', 'R.runners.name = {"Ana", "Rosa", "Zed"}', '#{ p: Person | ranIn(p, R) } = 1'])('has it that %s', async formula => {
+        expect((await all(`${past}\nexpect: ${formula}`)).map(d => d.message)).toEqual([]);
+    });
+
+    test('was of a rigid type, and has nothing that would have to hold now', async () => {
+        const found = await all('former individual Rosa: Champion { name = "Rosa", weight = 3 }');
+        expect(found.map(d => d.code)).toEqual(['fact-after-end', 'fact-after-end']);
+        expect(found[0].message).toBe('Rosa is declared as former and no longer exists, and Champion(Rosa) holds only while Rosa exists. Say what it was with a rigid type, as a kind is.');
+        expect((await all('former individual Rosa: Person')).map(d => d.code)).toEqual(['multiplicity-violated']);
+    });
+
+    test('is no event and no process', async () => {
+        const found = await all('individual Ana: Person { name = "Ana", weight = 50 }\nformer individual R: Race { runners = Ana }\nformer individual S: Season\nformer individual T: Training');
+        expect(found.map(d => [d.code, d.message])).toEqual([
+            ['former-persists', 'R is an event, which does not cease to exist. Leave out "former".'],
+            ['former-persists', 'S is a process, and one that is over is complete and still there. Leave out "former" and give a value for closedOn.'],
+            ['former-persists', 'T is a process, and one that is over is complete and still there. Leave out "former". To say when it was completed, give it an attribute with "@end" in the ontology.']]);
+        expect(found[0].repairs!.map(r => r.title)).toEqual(['Leave out "former"']);
+    });
+
+    test('can still exist in the state that another one starts from', async () => {
+        const { session, at } = workspace({ 'races.tonto': races, 'rules.axioms': 'axioms rules of races', 'two.state':
+            `state Before of races {\n${past}\n}\nstate After like Before {\n    former individual Ana: Person\n    expect: no Person.instances\n    expect: #R.runners = 3\n    expect: no R.runners.weight\n}` });
+        const [before, after] = await session.stateContents({ file: at('two.state') });
+        expect([before.findings, after.findings]).toEqual([[], []]);
+        expect(after.individuals.find(i => i.name === 'Ana')!.hasCeased).toBe(true);
+    });
+
+    test('has no attribute that can change, which an axiom has to allow for', async () => {
+        const codes = async (statement: string) => {
+            const { found } = await resolveAxioms({ ontology: races, axioms: `axioms rules of races\n${statement}` });
+            return [...found.diagnostics, ...found.warnings ?? []].map(d => d.code);
+        };
+        expect(await codes('invariant: all p in Race.instances.runners | p.weight > 40')).toEqual(['operand-may-be-absent']);
+        expect(await codes('invariant: all p in Race.instances.runners | Person(p) implies p.weight > 40')).toEqual([]);
+        expect(await codes('invariant: all p in Race.instances.runners | p.name != "x"')).toEqual([]);
+    });
+
+    test('is a word that can still be a name', async () => {
+        expect((await evaluateState({ ontology: 'ontology clubs\nkind Person\nkind Club { [*] -- [*] (former) Person }', axioms: 'axioms rules of clubs\ncontext Club { invariant: #former < 3 }',
+            state: 'state Monday of clubs {\n    individual former: Person\n    individual C: Club { former = {former} }\n    former individual Rosa: Person\n    expect: C.former = {former}\n}' })).diagnostics).toEqual([]);
+    });
+
+    test.runIf(spawnSync(process.env.VAMPIRE ?? 'vampire', ['--version']).status === 0)('is something that a prover reckons with', { timeout: 60_000 }, async () => {
+        const { folder, session } = workspace({ 'races.tonto': races, 'rules.axioms': `axioms rules of races
+conjecture stillThere: all r: Race, p: r.runners | Person(p)
+conjecture named: all r: Race, p: r.runners | some p.name
+conjecture oneIsLeft: all r: Race | some p: Person | ranIn(p, r)\n` });
+        const { ontologies } = await session.prove([folder], { seconds: 10 }), { claims } = ontologies.find(o => o.ontology === 'races')!;
+        expect(claims.map(c => [c.name, c.verdict])).toEqual([['stillThere', 'refuted'], ['named', 'proved'], ['oneIsLeft', 'refuted']]);
+        expect(claims[0].state).toContain('former individual');
+    });
+});
+
 describe('an axiom about what has ceased to exist', () => {
     const found = async (statement: string) => {
         const { found } = await resolveAxioms({ ontology: library, axioms: `axioms rules of library\n${statement}` });
@@ -165,6 +238,6 @@ describe.runIf(spawnSync(process.env.VAMPIRE ?? 'vampire', ['--version']).status
         expect(Object.fromEntries(ontology.claims.filter(c => c.name in claims).map(c => [c.name, c.verdict]))).toEqual(Object.fromEntries(Object.entries(claims).map(([name, [, verdict]]) => [name, verdict])));
         // An attribute that marks the end can have a value, of what no longer exists.
         expect([ontology.conflicts, ontology.undecided]).toEqual([[], []]);
-        expect(ontology.claims.find(c => c.name === 'stillThere')!.state).toMatch(/deathDate = date/);
+        expect(ontology.claims.find(c => c.name === 'stillThere')!.state).toMatch(/former individual \w+: Person \{\n +(races|birthDate) = /);
     });
 });

@@ -746,9 +746,9 @@ class Tptp {
             for (const axiom of typing) {
                 const { code, domain } = axiom, head = domain.op === 'instance' ? domain.type : [...walk(domain)].find(f => f.op === 'link')?.slot;
                 // A definition says that much of what it defines.
-                if (head === undefined || defined.has(head) && code !== 'ended' && code !== 'apart') continue;
+                if (head === undefined || defined.has(head) && code !== 'apart') continue;
                 const name = typeof head === 'string' ? this.type(head) : this.field(head);
-                add(`${name}_${{ specialization: 'specializes', nature: 'nature', endpoint: 'ends', owner: 'owner', end: 'over', ended: 'former', apart: 'apart', literals: 'literals', values: 'values' }[code] ?? 'subsets'}`, this.axiomText(axiom), causeOf(axiom));
+                add(`${name}_${{ specialization: 'specializes', nature: 'nature', endpoint: 'ends', owner: 'owner', end: 'over', apart: 'apart', literals: 'literals', values: 'values' }[code] ?? 'subsets'}`, this.axiomText(axiom), causeOf(axiom));
                 if (code === 'endpoint') this.owners.set(name, this.latest);
             }
             if (kinds.length > 1 && this.isFinite) {

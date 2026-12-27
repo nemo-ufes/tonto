@@ -219,7 +219,9 @@ or from any other expression (`all i: purchase.items | ...`). `in` tests for a m
 and `(instanceOf Species)`.
 In a state, `individual Ana, Bo: Person` introduces two individuals, and `individual: Person` a new one that nothing
 else refers to. An individual can also be declared where it is used, as in `buyer = individual Ana: Person`. Commas
-separate facts on the same line.
+separate facts on the same line. `former individual Rosa: Person` was a person and no longer exists: she is in no
+`Person.instances`, and still in `race.runners`. That needs no `@end` attribute, so do not assume in an axiom that
+whoever took part in a past event still exists. `#{ p: Person | ranIn(p, race) }` counts the living, and `#race.runners` everybody.
 
 Write `ontology sales axioms pricing, eligibility` to include `pricing.axioms`
 and `eligibility.axioms` beside the ontology file. In a bundled ontology,

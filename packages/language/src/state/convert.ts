@@ -453,6 +453,7 @@ export class Converter {
         const names = node.names.length ? node.names.map((text, i): Name => ({ ...this.property(node, 'names', i), text })) : [this.withoutName(node)];
         for (const name of names) {
             this.input.individuals.push(name);
+            if (node.isFormer) this.input.departed.push(name);
             this.classify(name, node.types);
             for (const fact of node.facts) this.attempt(fact, () => this.fact(fact, name));
         }

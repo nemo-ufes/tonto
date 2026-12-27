@@ -108,7 +108,7 @@ class Alloy {
         this.hasTypes = contents.hasTypes;
         this.individuals = contents.individuals;
         this.foreign = new Set(this.naturesOfOthers());
-        this.hasFormer = Existence.of(schema).ends.size > 0 && (!theory.isState || theory.population.former.size > 0);
+        this.hasFormer = (Existence.of(schema).ends.size > 0 || Existence.of(schema).formerEnds.length > 0) && (!theory.isState || theory.population.former.size > 0);
         if (theory.isState) this.results = this.quantities.results(this.things.length + schema.slots.length, this.things.length * 2 + this.defined.size);
         this.scale = theory.isState ? 1n : this.quantities.constants().reduce((scale, text) => {
             const { scale: own } = this.fraction(text);
@@ -980,7 +980,6 @@ class Alloy {
         }
         const reached = (end: Slot) => { const { forward } = end; return end === forward ? `${this.signature(this.ownerOf(forward))}.${this.field(forward)}` : having(forward); };
         for (const [i, end] of existence.formerEnds.entries()) {
-            lines.push(`${reached(end)} & ${former} in ${existence.endsOf(end.target).map(having).join(' + ')}`);
             for (const other of existence.formerEnds.slice(i + 1)) if (!existence.canShare(end.target, other.target)) lines.push(`no ${reached(end)} & ${reached(other)} & ${former}`);
         }
         return lines;

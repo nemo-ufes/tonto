@@ -661,7 +661,8 @@ bearer. With \`@begin\` and \`@end\` of type \`date\` or \`datetime\`, nothing e
 begins, the parts of an event lie within its time, and a participant exists at
 some time during the event.
 
-An endurant with a value for its \`@end\` attribute no longer exists. A person with a \`deathDate\` is not
+A person or a loan need not exist for good, whether or not the ontology says when it ends. Write \`former individual Rosa: Person\` in a
+state for someone who has died, or give a value for an attribute with \`@end\`, which says the same with a date. A person with a \`deathDate\` is not
 in \`Person.instances\`, no \`p: Person\` stands for them, and a returned loan is not in \`copy.loans\`. What is past
 stays: they are still in \`race.runners\`, and their \`const\` attributes can be read there, as in
 \`race.runners.deathDate\`. So a test such as \`no loan.returnedOn\` says nothing. A planned end is an attribute
