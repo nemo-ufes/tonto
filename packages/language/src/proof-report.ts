@@ -7,13 +7,16 @@ import { enumerate } from './state/notices.js';
 /** Why nothing is known of a claim, or with `isSide` of whether its formula can be true, or false. */
 const why = (doubt: Doubt, seconds: number, isSide = false): string => ({
     time: `No answer in ${seconds} second${seconds === 1 ? '' : 's'}. More time may settle it.`,
-    calculation: `No proof in ${seconds} second${seconds === 1 ? '' : 's'}. The axioms calculate, and no ${isSide ? 'such state' : 'counterexample'} was found with the few numbers that were tried.`,
+    calculation: `No proof in ${seconds} second${seconds === 1 ? '' : 's'}. The axioms calculate, and no ${isSide ? 'such state' : 'counterexample'} was found among those that were tried.`,
     infinite: isSide ? 'Nothing was found to exclude it, and no finite state that shows it.' : 'It has no proof, and no finite counterexample was found.',
     kinds: `The only ${isSide ? 'situation' : 'counterexample'} that was found needs an individual of a kind, or of a common subtype, that the ontology does not declare. An ontology that imports it could declare one.`,
     dates: `A ${isSide ? 'situation' : 'counterexample'} was found, but it needs more days or times than there are between those that the axioms name.`,
     unconfirmed: isSide ? 'A situation was found, but no state that an evaluation confirms.' : 'A counterexample was found, but its evaluation did not confirm it.',
-    disagreement: `Vampire has a proof that ${isSide ? 'it cannot' : 'it holds'}, and a saved state shows the opposite.`
+    disagreement: `There is a proof that ${isSide ? 'it cannot' : 'it holds'}, and a saved state shows the opposite.`
 })[doubt];
+
+/** What would help where a claim is undecided because the axioms calculate. */
+export const WITHOUT_Z3 = 'Z3 decides many questions about axioms that calculate, and was not found. Install it beside Vampire, as with "brew install z3" or from https://github.com/Z3Prover/z3.';
 
 /** Some names in a sentence, of which there can be hundreds. */
 export const someOf = (all: readonly string[], by: 'or' | 'and' = 'or'): string => enumerate(all.length > 6 ? [...all.slice(0, 5), `${all.length - 5} others`] : all, by);
@@ -55,12 +58,12 @@ export const excluded = ({ uses }: Pick<AxiomConflict, 'uses'>, display: (file: 
     uses.length ? `Excluded by ${enumerate(uses.map(use => step(use, display, own)))}${uses.length > 1 ? ' together' : ''}.` : 'What the ontology declares of its types is enough to exclude it.';
 
 /** What to say where a proof and a state cannot both be right. */
-const DEFECT = 'One of the two is wrong, which is a defect in Tonto or in Vampire, and worth reporting.';
+const DEFECT = 'One of the two is wrong, which is a defect in Tonto or in the prover, and worth reporting.';
 
-/** That no state satisfies the axioms, or that Vampire says so and some state does. */
+/** That no state satisfies the axioms, or that there is a proof of this and some state does. */
 export function contradictory(found: ProvedOntology, display: (file: string) => string): string {
     const { ontology, consistency, conflicts: [conflict], states } = found, uses = enumerate(conflict.uses.map(use => step(use, display)));
-    if (consistency === 'disputed') return `Nothing can be concluded from the axioms of ${ontology}. Vampire derives a contradiction from ${uses || 'the ontology'}, but ${states?.used.length ? `${display(states.used[0])} satisfies them` : 'an evaluation finds that they are satisfied where there is nothing but the individuals that they name'}. ${DEFECT}`;
+    if (consistency === 'disputed') return `Nothing can be concluded from the axioms of ${ontology}. A contradiction was derived from ${uses || 'the ontology'}, but ${states?.used.length ? `${display(states.used[0])} satisfies them` : 'an evaluation finds that they are satisfied where there is nothing but the individuals that they name'}. ${DEFECT}`;
     return [`The axioms of ${ontology} contradict each other, so everything would follow from them. No state satisfies ${uses}.`, remedy(conflict, 'the rest is consistent')].filter(Boolean).join('\n');
 }
 
@@ -79,7 +82,7 @@ const seenIn = (isTrue: boolean, { file, isUntested }: SavedAs, display: (file: 
 
 /** That it is true or false there, although there is a proof that it never is. */
 const disputed = (isTrue: boolean, { uses, saved }: Pick<ShownExample, 'uses' | 'saved'>, display: (file: string) => string, own: string): string =>
-    `Vampire has a proof that it is always ${!isTrue}${uses.length ? `, from ${enumerate(uses.map(use => step(use, display, own)))}` : ''}, but it is ${isTrue} in ${display(saved!.file)}, which satisfies the axioms. ${DEFECT}`;
+    `There is a proof that it is always ${!isTrue}${uses.length ? `, from ${enumerate(uses.map(use => step(use, display, own)))}` : ''}, but it is ${isTrue} in ${display(saved!.file)}, which satisfies the axioms. ${DEFECT}`;
 
 /** What the verdict on one claim rests on, without the states that show it. With `isShort`, a conflict is explained elsewhere. */
 export function explained(claim: ProvedClaim, conflicts: readonly AxiomConflict[], display: (file: string) => string, seconds: number, isShort = false): string {
@@ -186,6 +189,7 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
             redundant && !redundant.length && !undecidedInvariants.length && !empty.length ? 'No invariant follows from the others.' : '',
             spared(redundant ?? []),
             undecidedInvariants.length ? `Whether ${someOf(undecidedInvariants)} ${undecidedInvariants.length > 1 ? 'follow' : 'follows'} from the others is undecided.` : '',
+            found.isWithoutZ3 ? WITHOUT_Z3 : '',
             counts || 'There is no conjecture to prove.'
         ].filter(Boolean).join('\n');
     };

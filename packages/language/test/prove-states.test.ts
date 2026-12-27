@@ -197,8 +197,8 @@ rules.axioms:7:1  independent  twice
         expect(asked()).toEqual(before);
         expect(found.claims[0]).toMatchObject({ verdict: 'undecided', doubt: 'disagreement', uses: [{ label: 'the invariant adult' }], saved: { file: join(root, 'Young.state') } });
         expect(found.claims[0]).not.toHaveProperty('state');
-        expect(reasons).toEqual(['Vampire has a proof that it is always true, from the invariant adult (line 3), but it is false in Young.state, which satisfies the axioms. One of the two is wrong, which is a defect in Tonto or in Vampire, and worth reporting.',
-            `Vampire has a proof that it is always false, from the invariant used (line 4), but it is true in Busy.state, which satisfies the axioms. One of the two is wrong, which is a defect in Tonto or in Vampire, and worth reporting.
+        expect(reasons).toEqual(['There is a proof that it is always true, from the invariant adult (line 3), but it is false in Young.state, which satisfies the axioms. One of the two is wrong, which is a defect in Tonto or in the prover, and worth reporting.',
+            `There is a proof that it is always false, from the invariant used (line 4), but it is true in Busy.state, which satisfies the axioms. One of the two is wrong, which is a defect in Tonto or in the prover, and worth reporting.
 It is false in Young.state, which satisfies the axioms. That state has no "expect", so check that it is as you mean it.`]);
         rmSync(join(root, 'Young.state'));
         expect((await ask()).claims[0]).toMatchObject({ verdict: 'proved' });
@@ -208,7 +208,7 @@ It is false in Young.state, which satisfies the axioms. That state has no "expec
         pretend(`--mode*"conjecture, nobody"*) ${proof('adult', 'used')}`);
         const files = { ...model, 'rules.axioms': `${model['rules.axioms']}conjecture nobody: no Loan.instances\n`, ...state('Young', ana) }, root = folder(files);
         const out = (await tonto('prove', root, '--time=1')).replaceAll(/[^\s(]*\/(?=\w+\.\w+)/g, '');
-        expect(out).toBe('Nothing can be concluded from the axioms of fleet. Vampire derives a contradiction from the invariant adult (rules.axioms:3) and the invariant used (rules.axioms:4), but Young.state satisfies them. One of the two is wrong, which is a defect in Tonto or in Vampire, and worth reporting.\n');
+        expect(out).toBe('Nothing can be concluded from the axioms of fleet. A contradiction was derived from the invariant adult (rules.axioms:3) and the invariant used (rules.axioms:4), but Young.state satisfies them. One of the two is wrong, which is a defect in Tonto or in the prover, and worth reporting.\n');
         expect(await proved({ ...files })).toMatchObject({ consistency: 'disputed', claims: [], conflicts: [{ uses: [{}, {}] }] });
     });
 });

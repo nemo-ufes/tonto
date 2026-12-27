@@ -1,3 +1,5 @@
+import { STATEMENT, treeOf, type Quantified, type Term, type Tree } from './tff.js';
+
 /**
  * What tells the kinds of things apart in a problem that has one sort for all of them.
  * Predicates, functions and constants are called as in its text, and kinds by their number.
@@ -24,109 +26,12 @@ export interface Division {
 /** The same problem with a sort for each kind, and how to read a model of it as one of the problem that it was. */
 export interface Sorted { readonly text: string; read(output: string): string }
 
-interface Term { readonly name: string; readonly args: readonly Term[] }
-type Tree = boolean
-    | { readonly op: '~'; readonly arg: Tree }
-    | { readonly op: '&' | '|'; readonly args: readonly Tree[] }
-    | { readonly op: '=>' | '<=>' | '='; readonly args: readonly [Tree, Tree] | readonly [Term, Term] }
-    | Quantified
-    | { readonly op: 'atom'; readonly term: Term };
-interface Quantified { readonly op: '!' | '?'; readonly variables: readonly (readonly [string, string])[]; readonly body: Tree }
 type Equation = { readonly op: '='; readonly args: readonly [Term, Term] };
 type Arrow = { readonly op: '=>' | '<=>'; readonly args: readonly [Tree, Tree] };
 interface Statement { readonly name: string; readonly role: string; readonly body: string }
 /** The kinds of the variables that are decided. */
 type Kinds = ReadonlyMap<string, number>;
 type Combination = readonly number[];
-
-const STATEMENT = /^tff\((\w+), (\w+),\s*([^]*?)\)\.(?: *%.*)?$/gm, TOKEN = /\s*(\$?\w+|<=>|=>|!=|[()[\],:&|~=!?])/y;
-
-/** Trees are not changed, so problems with the same statements share them. */
-const trees = new Map<string, Tree>(), SOME = 5_000;
-
-function treeOf(text: string): Tree {
-    const known = trees.get(text);
-    if (known !== undefined) return known;
-    if (trees.size > SOME) trees.clear();
-    const tree = new Reader(text).read();
-    trees.set(text, tree);
-    return tree;
-}
-
-/** Reads what `tptp.ts` writes. */
-class Reader {
-    private readonly tokens: string[] = [];
-    private at = 0;
-
-    constructor(text: string) {
-        TOKEN.lastIndex = 0;
-        for (let found = TOKEN.exec(text); found; found = TOKEN.exec(text)) this.tokens.push(found[1]);
-    }
-
-    read(): Tree {
-        const tree = this.formula();
-        if (this.at < this.tokens.length) throw new Error(`Unexpected ${this.tokens[this.at]}`);
-        return tree;
-    }
-
-    private is(token: string): boolean {
-        if (this.tokens[this.at] !== token) return false;
-        this.at++;
-        return true;
-    }
-
-    private expect(token: string): void {
-        if (!this.is(token)) throw new Error(`Expected ${token} and not ${this.tokens[this.at]}`);
-    }
-
-    private formula(): Tree {
-        const first = this.unit(), op = this.tokens[this.at];
-        if (op === '&' || op === '|') {
-            const args = [first];
-            while (this.is(op)) args.push(this.unit());
-            return { op, args };
-        }
-        if (op !== '=>' && op !== '<=>') return first;
-        this.at++;
-        return { op, args: [first, this.unit()] };
-    }
-
-    private unit(): Tree {
-        const op = this.tokens[this.at];
-        if (this.is('~')) return { op: '~', arg: this.unit() };
-        if (this.is('(')) {
-            const inner = this.formula();
-            this.expect(')');
-            return inner;
-        }
-        if (op === '!' || op === '?') {
-            this.at++;
-            this.expect('[');
-            const variables: [string, string][] = [];
-            do {
-                const name = this.tokens[this.at++];
-                this.expect(':');
-                variables.push([name, this.tokens[this.at++]]);
-            } while (this.is(','));
-            this.expect(']');
-            this.expect(':');
-            return { op, variables, body: this.unit() };
-        }
-        const left = this.term();
-        if (this.is('=')) return { op: '=', args: [left, this.term()] };
-        if (this.is('!=')) return { op: '~', arg: { op: '=', args: [left, this.term()] } };
-        return left.name === '$true' || (left.name === '$false' ? false : { op: 'atom', term: left });
-    }
-
-    private term(): Term {
-        const name = this.tokens[this.at++], args: Term[] = [];
-        if (this.is('(')) {
-            do args.push(this.term()); while (this.is(','));
-            this.expect(')');
-        }
-        return { name, args };
-    }
-}
 
 /** Of all that is written as an operand, only an equation begins with a word and has an equals sign. */
 const denied = (said: string | boolean): string | boolean => typeof said === 'boolean' ? !said : !/^[$\w]/.test(said) || !said.includes('=') ? `~ ${said}` : said.includes(' != ') ? said.replace(' != ', ' = ') : said.replace(' = ', ' != ');

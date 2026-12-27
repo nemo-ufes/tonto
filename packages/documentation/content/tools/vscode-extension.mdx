@@ -66,7 +66,8 @@ no header lists is a draft and is left out.
 With [Vampire](https://vprover.github.io/) installed, **Prove** above a
 conjecture asks whether it follows from the axioms. **Proving with Vampire…** stands there while
 it runs, or **Waiting for Vampire…** while other questions use all the processors that it may have. **Stop**
-ends only the question that it stands beside. The answer then takes their place:
+ends only the question that it stands beside. If the axioms calculate, [Z3](https://github.com/Z3Prover/z3) helps Vampire if it is installed.
+The answer then takes their place:
 
 - **Proved** shows the axioms and declarations that the proof uses.
 - **Refuted** opens a state in which the conjecture is false. Save it to keep
@@ -92,7 +93,7 @@ instance, and relations and attributes that can have no value. **Why there can b
 **Problems** has a warning at each. The hint `invariant-redundant` marks an invariant that follows from a
 declaration or from other axioms as you type, if that is simple to find. With Vampire, every other one gets **Follows from
 other axioms: show why**, and a quick fix that turns it into a conjecture or removes it. The output channel **tonto Proofs** has the whole answer and the
-version of Vampire. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture).
+versions of the provers. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture).
 
 **Show what it allows and forbids** above an invariant opens a state that the axioms allow, on the right, beside the
 same state with the smallest change that the invariant forbids, on the left. The change is marked, as in any comparison

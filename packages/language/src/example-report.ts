@@ -1,5 +1,5 @@
 import type { AxiomConflict, AxiomExamples, ProofReport, ShownExample } from './proofs.js';
-import { contradictory, excluded, explainedConflict, had, indent, step } from './proof-report.js';
+import { contradictory, excluded, explainedConflict, had, indent, step, WITHOUT_Z3 } from './proof-report.js';
 import type { Doubt } from './prove.js';
 import { Draft, type Fact, type Member } from './state/draft.js';
 import { formatStandalone } from './state/format.js';
@@ -8,12 +8,12 @@ import { enumerate } from './state/notices.js';
 /** Why an example that was looked for is not there. */
 const whyNone = (doubt: Doubt, seconds: number): string => ({
     time: `None was found in ${seconds} second${seconds === 1 ? '' : 's'}. More time may settle it.`,
-    calculation: `None was found in ${seconds} second${seconds === 1 ? '' : 's'}. The axioms calculate, and only a few numbers were tried.`,
+    calculation: `None was found in ${seconds} second${seconds === 1 ? '' : 's'}. The axioms calculate, and only some numbers were tried.`,
     infinite: 'No finite one was found, and no proof that there is none.',
     kinds: 'The only one that was found needs an individual of a kind, or of a common subtype, that the ontology does not declare. An ontology that imports it could declare one.',
     dates: 'One was found, but it needs more days or times than there are between those that the axioms name.',
     unconfirmed: 'One was found, but its evaluation did not confirm it.',
-    disagreement: 'Vampire has a proof that there is none, and a saved state shows the opposite.'
+    disagreement: 'There is a proof that there is none, and a saved state shows the opposite.'
 })[doubt];
 
 /** How files are named, and how long each state was looked for. */
@@ -77,7 +77,7 @@ export function renderExamples({ ontologies }: Pick<ProofReport, 'ontologies'>, 
             ...examples.map(one => [`${display(one.file)}:${one.line}:${one.column}  ${one.name}`, ...about(one).map(text => indent(text, '    '))].join('\n')),
             ...situations.map((one, i) => [`query ${i + 1}  ${one.formula}`, ...told(situation(one, manner)).map(text => indent(text, '    '))].join('\n'))
         ];
-        return parts.join('\n\n') || `The axioms of ${ontology} say nothing that a state could show.`;
+        return [...parts, ...parts.length && found.isWithoutZ3 ? [WITHOUT_Z3] : []].join('\n\n') || `The axioms of ${ontology} say nothing that a state could show.`;
     }).join('\n\n');
 }
 

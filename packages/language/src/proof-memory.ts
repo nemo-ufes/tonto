@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Doubt } from './prove.js';
 import { topicOf, type Claim, type Problem } from './state/questions.js';
+import { STATEMENT } from './state/tff.js';
 
 /** A problem by what its statements say. Where they are written, and what the author calls an axiom, are no part of it. */
 export interface Reading {
@@ -46,9 +47,6 @@ function hashOnce(text: string): string {
     hashes.set(text, known);
     return known;
 }
-/** The statements of a problem, each on lines of its own. */
-const STATEMENT = /^tff\((\w+), (\w+),\s*([^]*?)\)\.(?: *%.*)?$/gm;
-
 interface Statement { name: string; role: string; body: string; said: string }
 
 /** The goal is one word, which a definition explains. An author can call a conjecture something else without saying something else. */

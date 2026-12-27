@@ -14,6 +14,8 @@ interface Model {
     readonly elements: ReadonlyMap<string, readonly string[]>;
     readonly rows: ReadonlyMap<string, readonly (readonly string[])[]>;
     readonly constants: ReadonlyMap<string, string>;
+    /** What the numbers among the elements are, where the model says so. */
+    readonly numbers: ReadonlyMap<string, string>;
 }
 
 function read(output: string): Model {
@@ -21,7 +23,8 @@ function read(output: string): Model {
     for (const [, name, sort] of text.matchAll(/^tff\(declare_\w+,type,(fmb_\w+):(\w+)\)\./gm)) elements.set(sort, [...elements.get(sort) ?? [], name]);
     // A predicate that does not hold has a tilde before it, and a function has a value behind it.
     for (const [, name, args] of text.matchAll(/^\s+(?:& )?([a-z]\w*)\(([^()]*)\)$/gm)) rows.set(name, [...rows.get(name) ?? [], args.split(',')]);
-    return { elements, rows, constants: new Map([...text.matchAll(/^tff\(\w+,axiom,(\w+) = (fmb_\w+)\)\./gm)].map(([, name, element]) => [name, element])) };
+    return { elements, rows, constants: new Map([...text.matchAll(/^tff\(\w+,axiom,(\w+) = (fmb_\w+)\)\./gm)].map(([, name, element]) => [name, element])),
+        numbers: new Map([...text.matchAll(/^tff\(\w+,axiom,(fmb_\w+) = (-?\d+\/\d+)\)\./gm)].map(([, element, value]) => [element, value])) };
 }
 
 /** Why a model gives no state. */
@@ -179,6 +182,7 @@ export class Situation {
             const element = this.model.constants.get(constant);
             return element ? [[element, kind === 'number' ? calculate('+', text, '0')! : text] as const] : [];
         }));
+        if (kind === 'number' && this.model.numbers.size) return new Map([...this.model.numbers].map(([element, value]) => [element, calculate('+', value, '0')!]));
         const elements = this.model.elements.get(this.names.sort(kind)) ?? [], order = this.names.orders.get(kind), before = new Map(elements.map(e => [e, 0]));
         if (kind === 'string') {
             const taken = new Set(known.values()), letters = Array.from({ length: elements.length + taken.size }, (_, i) => JSON.stringify(i < 26 ? String.fromCharCode(65 + i) : `A${i - 25}`)).filter(text => !taken.has(text));

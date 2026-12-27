@@ -160,6 +160,8 @@ export interface ProvedOntology {
     examples?: AxiomExamples[];
     /** For each formula that was given, a state in which it is true. */
     situations?: (ShownExample & { formula: string })[];
+    /** Whether something is undecided because the axioms calculate, and Z3, which often helps then, is not installed. */
+    isWithoutZ3?: true;
     /** What nothing is known of, if the answer is from memory only. */
     open?: {
         /** The conjectures and the independence claims without a verdict, with the one that they had when the axioms were others. */
@@ -230,7 +232,7 @@ export interface Inquiry {
  * evaluation of a situation that the prover describes.
  */
 export async function proofsOf({ root, theory, claims, statements, isConsistent, examination, evidence: evidenceOf, hasStates, settle }: Premises, { isAsked, isEverything, invariants, examples, isSituation }: Inquiry,
-    { exclusive, ...options }: Pick<ProveOptions, 'program' | 'seconds' | 'signal' | 'memory' | 'isRecall' | 'turns' | 'waits'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
+    { exclusive, ...options }: Pick<ProveOptions, 'program' | 'solver' | 'seconds' | 'signal' | 'memory' | 'isRecall' | 'turns' | 'waits'> & { exclusive<T>(work: () => Promise<T>): Promise<T> }): Promise<ProvedOntology> {
     const placeOf = ({ source, line, column }: Location): Place => ({ file: pathOf(source === 'ontology' ? root.uri.toString() : theory.documents.get(source)?.file ?? source), line, column });
     const byPlace = ({ at: a }: Statement, { at: b }: Statement) => a.source.localeCompare(b.source, 'en', { numeric: true }) || a.line - b.line || a.column - b.column;
     const isOwn = ({ source }: Location) => !theory.documents.get(source)?.imported;
@@ -254,6 +256,7 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         const settled = await exclusive(() => settle(question.at, forced));
         if (settled) instead.set(question, settled);
     }
+    const doubts = [...[...found.answers.values()].flatMap(({ doubt, sides }) => [doubt, sides?.true.doubt, sides?.false.doubt]), ...(found.possible?.undecided ?? []).map(one => one.doubt), ...found.examples.flatMap(one => [one.satisfied.doubt, one.broken?.doubt]), ...found.situations.map(one => one.found.doubt)];
     const declared = ({ kind, name }: Possibility): Declared => ({ kind, name });
     const conflictOf = (missing: Possibility | undefined) => missing ? found.conflicts.findIndex(({ impossible }) => impossible.some(({ claim, below }) => claim.name === missing.name || below.includes(missing.name))) : -1;
     return {
@@ -282,6 +285,7 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
             name, kind, ...placeOf(at), text: examination.textOf(at), ...owner !== undefined && { owner }, satisfied: shown(satisfied), ...broken && { broken: shown(broken) }, ...change !== undefined && { change }, ...missing && { missing: declared(missing), conflict: conflictOf(missing) }
         })) },
         ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) },
+        ...!options.solver && doubts.includes('calculation') && { isWithoutZ3: true },
         ...found.open && { open: { claims: [...found.open.questions].map(([question, earlier]) => ({ name: question.name, kind: kindOf(question), ...placeOf(question.at), ...earlier && { earlier } })), isRest: found.open.isRest } }
     };
 }

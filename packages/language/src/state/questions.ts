@@ -9,16 +9,25 @@ import type { Division } from './sorted.js';
 import type { Definition, Location } from './syntax.js';
 import type { Axiom, Theory } from './theory.js';
 import { withoutTotals } from './totals.js';
-import { finiteOf, tptpOf, type Names, type TptpProblem } from './tptp.js';
+import type { Single } from './smt.js';
+import { finiteOf, realOf, tptpOf, type Names, type TptpProblem } from './tptp.js';
 
 /** A problem for a theorem prover, whose goal follows from its axioms if it has a proof. Without a goal, a proof shows that they contradict each other. */
 export interface Problem {
     readonly text: string;
     readonly names: Names;
     readonly origins: ReadonlyMap<string, Cause>;
+    readonly singles: readonly Single[];
+    /** Whether it describes paths or sums by what follows from them, so that there can be no proof of something that holds. */
+    readonly isApproximated: boolean;
     /** In the order in which they are worth trying. */
     readonly searches: readonly Search[];
+    /** Where the axioms calculate: the search for a situation with whatever numbers it takes, for a solver that calculates too. */
+    readonly numeric?: Numeric;
 }
+
+/** A search for a finite situation that has all numbers. None that it finds is known to be one of the ontology before an evaluation. */
+export interface Numeric extends Pick<Search, 'text' | 'names' | 'origins' | 'isExact' | 'doubt'> { readonly singles: readonly Single[] }
 
 /** The same for a search for a finite situation in which the axioms hold and the goal does not. */
 export interface Search {
@@ -97,16 +106,18 @@ export interface Sides { readonly true: readonly Sought[]; readonly false: reado
 
 /** With `isClaim`, a counterexample is wanted that is a state of the ontology. Whether something is possible at all is up to the ontologies that import it too. */
 function problemOf(theory: Theory, isClaim = false): Problem {
-    return lazily(tptpOf(theory, ''), () => searchesOf(theory, isClaim));
+    const problem = tptpOf(theory, '');
+    return lazily({ ...problem, isApproximated: !!problem.approximated?.length }, () => searchesOf(theory, isClaim));
 }
 
 /** Most of the time goes into writing the searches, and a proof that is known needs none. */
-const lazily = ({ text, names, origins }: Omit<Problem, 'searches'>, write: () => readonly Search[]): Problem => {
-    let searches: readonly Search[] | undefined;
-    return { text, names, origins, get searches() { return searches ??= write(); } };
+const lazily = ({ text, names, origins, singles, isApproximated }: Omit<Problem, 'searches' | 'numeric'>, write: () => Pick<Problem, 'searches' | 'numeric'>): Problem => {
+    let written: ReturnType<typeof write> | undefined;
+    const all = () => written ??= write();
+    return { text, names, origins, singles, isApproximated, get searches() { return all().searches; }, get numeric() { return all().numeric; } };
 };
 
-function searchesOf(theory: Theory, isClaim: boolean): readonly Search[] {
+function searchesOf(theory: Theory, isClaim: boolean): Pick<Problem, 'searches' | 'numeric'> {
     const reduced = withoutTotals(theory), open = finiteOf(reduced, ''), searches: Search[] = [];
     const add = (problem: TptpProblem | undefined, isExact: boolean, doubt: Search['doubt'], share: number, isDivided = true) => {
         if (!problem) return;
@@ -114,16 +125,20 @@ function searchesOf(theory: Theory, isClaim: boolean): readonly Search[] {
         searches.push({ text, names, origins, isExact, doubt, share, ...isDivided && division && { division } });
     };
     // Where everything has a kind that is known here, each kind can have a sort of its own, and a situation is found much sooner.
-    const whole = (numbers?: readonly string[]) => finiteOf({ ...reduced, checks: [...reduced.checks, ...completing(reduced)] }, '', numbers);
+    const complete = { ...reduced, checks: [...reduced.checks, ...completing(reduced)] }, whole = (numbers?: readonly string[]) => finiteOf(complete, '', numbers);
+    let numeric: Numeric | undefined;
     // If the axioms calculate, a search knows a few numbers only.
-    if (!open) for (const [i, numbers] of amountsFor(reduced).entries()) add(whole(numbers), false, 'calculation', i ? 1 : 1 / 4);
-    else {
+    if (!open) {
+        for (const [i, numbers] of amountsFor(reduced).entries()) add(whole(numbers), false, 'calculation', i ? 1 : 1 / 4);
+        const real = realOf(complete);
+        if (real) numeric = { text: real.text, names: real.names, origins: real.origins, singles: real.singles, isExact: false, doubt: 'calculation' };
+    } else {
         if (isClaim) add(whole(), true, 'unconfirmed', 3 / 4);
         else if (open.division) add(whole(), true, 'kinds', 1 / 2);
         // This one admits what has a kind that no ontology declares yet, or two types without one below both.
         add(open, !isClaim, 'kinds', 1, false);
     }
-    return searches;
+    return { searches, ...numeric && { numeric } };
 }
 
 /**
@@ -135,8 +150,8 @@ export function leavingOut(problem: Problem, isOut: (cause: Cause) => boolean): 
         const cause = one.origins.get(name);
         return cause?.label && isOut(cause) ? '' : all;
     }) });
-    const { text, names, origins } = problem;
-    return lazily(rest({ text, names, origins }), () => problem.searches.map(rest));
+    const { text, names, origins, singles, isApproximated } = problem;
+    return lazily(rest({ text, names, origins, singles, isApproximated }), () => ({ searches: problem.searches.map(rest), ...problem.numeric && { numeric: rest(problem.numeric) } }));
 }
 
 /** The same with only these of them. */
@@ -236,7 +251,10 @@ export function possibilitiesOf(theory: Theory, consistency: Problem): Possibili
             })
         ],
         // The same problem for each question, with a line more. An ontology can have hundreds of types.
-        together: names => lazily({ ...consistency, text: more(consistency.text, consistency.names, names) }, () => consistency.searches.map(search => ({ ...search, text: more(search.text, search.names, names) })))
+        together: names => lazily({ ...consistency, text: more(consistency.text, consistency.names, names) }, () => {
+            const asked = <T extends Pick<Search, 'text' | 'names'>>(search: T): T => ({ ...search, text: more(search.text, search.names, names) });
+            return { searches: consistency.searches.map(asked), ...consistency.numeric && { numeric: asked(consistency.numeric) } };
+        })
     };
 }
 

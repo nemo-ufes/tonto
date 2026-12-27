@@ -335,7 +335,8 @@ Vampire is a separate program, which `brew install vampire` installs. The
 command looks for `vampire` on the path. The environment variable `VAMPIRE`
 can name another file. The exit status is 0 if the axioms are consistent, nothing that the
 ontology declares is impossible and everything asked about is proved, 1 if not, and 2 if the question
-could not be asked, as without Vampire. `--time` gives the seconds for each question, 10 if absent, and
+could not be asked, as without Vampire. If the axioms calculate, a second program, Z3, [helps if it is
+installed](#56-axioms-that-calculate). `--time` gives the seconds for each question, 10 if absent, and
 `--json` the whole answer.
 
 **In the editor**, **Prove** above a conjecture asks about that one, and **Prove
@@ -349,11 +350,12 @@ unless a saved state [says that it is meant to refute it](relational-extension.m
 stays, and Vampire is asked only about the rest. If axioms exclude something, **Why there can
 be no …** beside the verdict lists them, and each has a warning in **Problems** that links to the
 others. **Prove all** also finds the [invariants that say nothing new](#52-invariants-that-say-nothing-new). The output channel **tonto Proofs** has the whole answer, with the version of
-Vampire that gave it. While Vampire runs, **Proving with Vampire…** stands above the conjecture. If it
+Vampire that gave it, and of Z3 if that is installed. While they run, **Proving with Vampire…** stands above the conjecture. If Vampire
 is not installed, a message says so. Nothing else answers in its place.
 
 Several clicks run at the same time. Each question takes two processes, one that looks for a proof and one that looks for a
-state. All questions of the editor together have at most half of the processors, and no more than eight processes. A
+state. All questions of the editor together have at most half of the processors, and no more than eight processes. Z3 has
+up to two more for a question, for a second at most. A
 click that finds them all in use shows **Waiting for Vampire…**, and its time begins only when its turn comes. It does
 not have to wait for all the questions of a **Prove all**, but only for the next one that is done. **Stop** ends what it stands
 beside: one conjecture or example, or above the header everything that **Prove all** asks. What was answered until then is kept.
@@ -429,16 +431,16 @@ then tried with these only, so larger situations are found, and sooner. A catego
 What an axiom says of its instances is said of each kind that they can have. A long problem in which this would
 repeat too much keeps the one sort, and so does an ontology that has types of types.
 
-If the axioms calculate, as in `total = price * copies`, the search has a list of numbers to
+If the axioms calculate, as in `total = price * copies`, the search of Vampire has a list of numbers to
 try: those in the axioms, their neighbors, and a few others that the calculations lead
-to. It leaves out a total that nothing else mentions, since the evaluation adds it.
+to. It leaves out a total that nothing else mentions, since the evaluation adds it. [Z3](#56-axioms-that-calculate) needs no such list.
 
 **Undecided** is everything else, with the reason:
 
 | Reason | What it means |
 |---|---|
 | No answer in the time given | More time may settle it. |
-| The axioms calculate | None of the numbers that were tried gives a counterexample. Others might. |
+| The axioms calculate | None of the numbers that were tried gives a counterexample. Others might. [Z3](#56-axioms-that-calculate) often settles it. |
 | No finite counterexample | Only a situation with infinitely many things could be one. |
 | A kind that the ontology does not declare | The conjecture is false only of an individual that is of no [ultimate sortal](instances-extension.md#37-identity-and-joint-classification) of this ontology, or of two types without a common subtype. No state of the ontology has one. An ontology that imports it could declare what is missing. |
 | Days and times | The counterexample has more days, or more times, than there are between two that the axioms name. |
@@ -493,7 +495,7 @@ are reported in the same way.
 **The last line tells what would resolve it.** For each axiom of the conflict, Vampire looks for a
 state that satisfies all the others and has an instance of the type, or a value of the relation or attribute. The line names the axioms for which there is
 one. Which of them is wrong is up to the author. The line is missing if none is enough, since
-something else then excludes it too, and if the axioms calculate.
+something else then excludes it too, and if the axioms calculate and Z3 is not installed.
 
 With `--json`, each ontology has its `conflicts`, and a conjecture that says nothing has the index of
 the one that is the reason.
@@ -543,7 +545,7 @@ an error, as in a state with `expect violation of` an invariant that would be go
 **What is not listed.** An invariant about something impossible follows from the
 [conflict](#51-which-axioms-are-in-conflict), which is what has to be corrected. An invariant such as
 `Style.instances = {Firm, Agency}` is not listed either, since the gUFO export and the plain OWL export read from it that nothing
-else is a `Style`. All invariants together have the time of one conjecture. If the axioms calculate, that may not be enough, and
+else is a `Style`. All invariants together have the time of one conjecture. If the axioms calculate, that may not be enough without [Z3](#56-axioms-that-calculate), and
 the answer says `Whether … follows from the others is undecided.` Such an invariant may or may not be needed. A saved
 state that breaks it and nothing else [shows that it is](#55-what-saved-states-settle).
 
@@ -721,6 +723,80 @@ waits until you ask.
 With `--json`, `states` lists the files that were `used`, and those that were `unused` because of an error. `saved` beside a verdict or a side has the `file`,
 `isUntested` if that state expects nothing, and `isExpected` if it says that it is meant to refute the conjecture.
 
+### 5.6 Axioms that calculate
+
+Vampire is strong where axioms speak of things, types, relations and paths. It is weaker with numbers.
+[Z3](https://github.com/Z3Prover/z3) knows arithmetic, products of unknown numbers included. `brew install z3` installs
+it. No setting is needed: if it is there, `tonto prove`, `tonto examples`, the editor and
+the agents' tools use it beside Vampire wherever the axioms calculate. Without it everything works, but more is undecided.
+
+```tonto
+ontology billing axioms rules
+
+kind Customer { creditLimit: number }
+
+kind Invoice {
+    net: number
+    taxRate: number
+    tax: number
+    total: number
+}
+
+relation Invoice [*] -- issuedTo -- [1] (customer) Customer
+```
+
+```tonto
+axioms rules of billing
+
+context Invoice {
+    definition: tax = net * taxRate
+    definition: total = net + tax
+    invariant charged: net > 0
+    invariant rates: taxRate >= 0 and taxRate <= 1
+    invariant covered: total <= customer.creditLimit
+}
+
+conjecture atMostDouble: all i: Invoice | i.total <= 2 * i.net
+conjecture someTax: all i: Invoice | i.tax > 0
+```
+
+With Z3, the answer takes about a second:
+
+```text
+rules.axioms:11:1  proved  atMostDouble
+    From the definition of Invoice.tax (line 4), the definition of Invoice.total (line 5), the invariant charged (line 6), the invariant rates (line 7) and the multiplicity [1] of Invoice.net (billing.tonto:6).
+rules.axioms:12:1  refuted  someTax
+    The axioms admit a state in which it is false:
+        state SomeTaxFails of billing {
+            individual customer1: Customer {
+                creditLimit = 1
+            }
+            individual invoice1: Invoice {
+                customer = customer1
+                net = 1
+                taxRate = 0
+            }
+            expect violation of someTax
+        }
+```
+
+Without Z3, `atMostDouble` is undecided after ten seconds, and the answer says what to install.
+
+**What Z3 is asked.** It gets the same axioms, for a proof and for a state. The first answer counts, whichever
+program gives it. Z3 begins a fifth of a second earlier and stops after a second, since it hardly finds anything later.
+
+**What becomes of its answers.** A state that it finds is evaluated like any other, and refutes a conjecture only if the
+evaluation agrees. Whole numbers are tried first, then hundredths, then all others. For a proof, it is asked again without some of the statements, until
+those are left that matter.
+
+**What stays undecided.** Some counterexamples need a number that no state can write. The conjecture
+`all s: Square | s.side * s.side != 2` is false only of a side of √2, so it is neither proved nor refuted. Z3 also
+gives up on some products of unknown numbers. What the axioms say of [sums](#4-tptp) and of paths of any length is only part of
+what there is to say, as for Vampire. That Z3 finds no proof there does not mean that something is false.
+
+The path has to lead to `z3`, or the environment variable `Z3` can name its file. To do without it, set the variable to
+something that is no program, as in `Z3=none tonto prove shop.tonto`.
+
 ## 6. Showing an axiom by examples
 
 ```sh
@@ -808,7 +884,8 @@ each of them, an export has to find the violations and answers that
 `evaluateState` finds. The comparison runs the engine, so it is skipped where
 that is not installed. For Alloy, set `ALLOY_JAR` to the JAR of its
 distribution, or install the application in the usual place on macOS. For TPTP,
-`VAMPIRE` and `EPROVER` name the provers if they are not on the `PATH`.
+`VAMPIRE` and `EPROVER` name the provers if they are not on the `PATH`. The tests hide Z3, since more would be
+decided with it. Only `test/prove-z3.test.ts` uses it, if it is installed.
 
 `test/prove-worlds.test.ts` compares `tonto prove` with an enumeration. It writes
 random axioms and conjectures, and works out by itself in which worlds of one or two things

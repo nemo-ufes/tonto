@@ -568,6 +568,7 @@ needed, and not to impose anything. That no state refutes it proves nothing.
 is installed. The answer for each conjecture is \`proved\`, with the axioms that the
 proof uses, \`refuted\`, with a state in which it is false, or \`undecided\`. If the axioms
 contradict each other, it says so instead, since anything follows from those.
+If the axioms calculate, it asks Z3 too, if that is installed, which decides much more there.
 It evaluates the saved states first. One that satisfies the axioms refutes a conjecture that is
 false in it, and shows that what it has is possible, so the prover is asked only the rest.
 

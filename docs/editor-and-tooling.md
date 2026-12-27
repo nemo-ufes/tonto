@@ -214,7 +214,7 @@ adds `expect violation of` with the conjecture. The conjecture gets a warning to
 states, unless one of them expects this. In the editor, it also gets one if only Vampire refuted it. No check proves a conjecture. The
 summary of `tonto check` and the answer of `tonto_validate` say how many there are
 that no prover has checked. [`tonto prove`](logic-exports.md#5-proving-a-conjecture)
-and `tonto_prove` ask one, if Vampire is installed, and so does **Prove** above each
+and `tonto_prove` ask one, if Vampire is installed, with [Z3](logic-exports.md#56-axioms-that-calculate) where the axioms calculate, and so does **Prove** above each
 conjecture in the editor. What a [saved state](logic-exports.md#55-what-saved-states-settle) shows is not
 asked: the editor says **Refuted by Parallel.state: show it** as soon as that file is saved.
 

@@ -5,8 +5,10 @@ import { delimiter, join } from 'node:path';
 import type { ProofMemory, Reading } from './proof-memory.js';
 import { causeOf, statementOf, type Cause } from './state/causes.js';
 import type { Statement } from './state/examples.js';
-import { keeping, leavingOut, type Claim, type Examples, type Invariant, type Possibilities, type Possibility, type Problem, type Question, type Search, type Sought } from './state/questions.js';
+import { keeping, leavingOut, type Claim, type Examples, type Invariant, type Numeric, type Possibilities, type Possibility, type Problem, type Question, type Search, type Sought } from './state/questions.js';
+import { PARTS, proofBy, situationBy, type Asked, type Solved } from './state/smt.js';
 import { sortedBy } from './state/sorted.js';
+import { STATEMENT } from './state/tff.js';
 import type { Evidence, SavedAs } from './saved-states.js';
 import { Line, Turns } from './turns.js';
 
@@ -163,8 +165,8 @@ export class ProveError extends Error {
 /** Where Homebrew and a manual installation put it. An editor that was not started from a shell does not have these on its path. */
 const usual = process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'];
 
-/** The executable of Vampire: the one that the environment names, or else the first on the path. */
-export function findVampire(environment: NodeJS.ProcessEnv = process.env): string {
+/** A program by its name: the one that the environment gives, or else the first on the path. */
+function find(name: string, environment: NodeJS.ProcessEnv): string | undefined {
     const isProgram = (file: string) => {
         try {
             accessSync(file, constants.X_OK);
@@ -173,23 +175,48 @@ export function findVampire(environment: NodeJS.ProcessEnv = process.env): strin
             return false;
         }
     };
-    const { VAMPIRE: given, PATH = '' } = environment;
+    const { [name.toUpperCase()]: given, PATH = '' } = environment;
     if (given) {
         if (isProgram(given)) return given;
-        throw new ProveError(`The environment variable VAMPIRE names ${given}, which is no program.`, true);
+        throw new ProveError(`The environment variable ${name.toUpperCase()} names ${given}, which is no program.`, true);
     }
-    const found = [...PATH.split(delimiter).filter(Boolean), ...usual].map(folder => join(folder, process.platform === 'win32' ? 'vampire.exe' : 'vampire')).find(isProgram);
+    return [...PATH.split(delimiter).filter(Boolean), ...usual].map(folder => join(folder, process.platform === 'win32' ? `${name}.exe` : name)).find(isProgram);
+}
+
+/** The executable of Vampire. */
+export function findVampire(environment: NodeJS.ProcessEnv = process.env): string {
+    const found = find('vampire', environment);
     if (!found) throw new ProveError('A proof needs the theorem prover Vampire, which was not found. Install it, as with "brew install vampire" or from https://vprover.github.io, or name its program in the environment variable VAMPIRE.', true);
     return found;
 }
 
-/** What a prover calls itself, as "Vampire 5.1.2", or nothing if it does not say. */
-export const nameOf = (program: string): Promise<string | undefined> => new Promise(resolve => {
-    execFile(program, ['--version'], { timeout: 3000 }, (_, said) => resolve(/\bVampire \d[\w.]*/.exec(said)?.[0])).stdin?.end();
+/** The executable of Z3, which helps where the axioms calculate. Nobody has to have it, and the variable Z3 can name something that is no program so that it is not used. */
+export function findZ3(environment: NodeJS.ProcessEnv = process.env): string | undefined {
+    try {
+        return find('z3', environment);
+    } catch {
+        return undefined;
+    }
+}
+
+const called = (program: string, name: RegExp): Promise<string | undefined> => new Promise(resolve => {
+    execFile(program, ['--version'], { timeout: 3000 }, (_, said) => resolve(name.exec(said)?.[0])).stdin?.end();
 });
+
+/** What the provers call themselves, as "Vampire 5.1.2 and Z3 4.15.4", or nothing if the first does not say. */
+export async function nameOf(program: string, solver?: string): Promise<string | undefined> {
+    const [prover, other] = await Promise.all([called(program, /\bVampire \d[\w.]*/), solver ? called(solver, /\bZ3 version \d[\w.]*/) : undefined]);
+    return prover && other ? `${prover} and ${other.replace('version ', '')}` : prover;
+}
 
 /** What one run says: the statements of a proof, that there is a model, or neither. */
 type Outcome = { op: 'proof'; from: readonly string[] } | { op: 'model'; output: string } | { op: 'nothing' };
+
+/** Some milliseconds, or less if whoever waits is stopped. */
+const pause = (milliseconds: number, signal: AbortSignal): Promise<undefined> => new Promise(resolve => {
+    const end = () => { clearTimeout(timer); signal.removeEventListener('abort', end); resolve(undefined); }, timer = setTimeout(end, milliseconds);
+    signal.addEventListener('abort', end, { once: true });
+});
 
 const running = new Set<ChildProcess>(), stopAll = () => running.forEach(stop);
 
@@ -207,12 +234,12 @@ function stop(child: ChildProcess): void {
     }
 }
 
-/** Run the prover on a text that it reads from its input. It stops by itself when its time is up, and `signal` stops it before. */
-function run(program: string, options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<Outcome> {
+/** What a program says about a text that it reads from its input. It should stop by itself when its time is up, and `signal` stops it before. */
+function told(program: string, options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<string> {
     return new Promise((resolve, reject) => {
-        if (signal.aborted) { resolve({ op: 'nothing' }); return; }
+        if (signal.aborted) { resolve(''); return; }
         // A group of its own, so that all of it can be stopped.
-        const child = spawn(program, [...options, '-t', `${Math.ceil(seconds * 10)}d`], { stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' }), output: Buffer[] = [];
+        const child = spawn(program, options, { stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' }), output: Buffer[] = [];
         if (!process.listeners('exit').includes(stopAll)) process.on('exit', stopAll);
         running.add(child);
         const halt = () => stop(child), late = setTimeout(halt, (seconds + 1) * 1000);
@@ -225,19 +252,57 @@ function run(program: string, options: readonly string[], text: string, seconds:
         child.stdin.end(text);
         child.on('error', error => {
             ended();
-            reject(new ProveError(`Vampire could not be started: ${error.message}`));
+            reject(error);
         });
         child.on('close', () => {
             ended();
-            const said = Buffer.concat(output).toString('utf8'), status = /SZS status (\w+)/.exec(said)?.[1];
-            if (status === 'Theorem' || status === 'Unsatisfiable' || status === 'ContradictoryAxioms') {
-                resolve({ op: 'proof', from: [...said.matchAll(/\bfile\('[^']*',\s*'?(\w+)'?\)/g)].map(match => match[1]) });
-            } else if (status === 'CounterSatisfiable' || status === 'Satisfiable') resolve({ op: 'model', output: said });
-            else if (!signal.aborted && !status && /parse error|Parser exception|User error/i.test(said)) {
-                reject(new ProveError(`Vampire could not read the problem. It says: ${/.*(?:parse error|User error).*/i.exec(said)?.[0].replace(/^%\s*/, '') ?? 'Parser exception'}`));
-            } else resolve({ op: 'nothing' });
+            resolve(Buffer.concat(output).toString('utf8'));
         });
     });
+}
+
+/** Run the prover on a problem. */
+async function run(program: string, options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<Outcome> {
+    const said = await told(program, [...options, '-t', `${Math.ceil(seconds * 10)}d`], text, seconds, signal).catch((error: Error) => { throw new ProveError(`Vampire could not be started: ${error.message}`); });
+    const status = /SZS status (\w+)/.exec(said)?.[1];
+    if (status === 'Theorem' || status === 'Unsatisfiable' || status === 'ContradictoryAxioms') return { op: 'proof', from: [...said.matchAll(/\bfile\('[^']*',\s*'?(\w+)'?\)/g)].map(match => match[1]) };
+    if (status === 'CounterSatisfiable' || status === 'Satisfiable') return { op: 'model', output: said };
+    if (!signal.aborted && !status && /parse error|Parser exception|User error/i.test(said)) {
+        throw new ProveError(`Vampire could not read the problem. It says: ${/.*(?:parse error|User error).*/i.exec(said)?.[0].replace(/^%\s*/, '') ?? 'Parser exception'}`);
+    }
+    return { op: 'nothing' };
+}
+
+/** Run Z3 on a problem. It is only there to help, so whatever goes wrong with it leaves the question to the prover. */
+async function solve(solver: string, asked: Asked, seconds: number, signal: AbortSignal): Promise<Solved> {
+    const said = await told(solver, ['-in', '-smt2', '-memory:2048'], asked.write(seconds * 1000), seconds, signal).catch(() => '');
+    return signal.aborted ? { op: 'nothing' } : asked.read(said);
+}
+
+/**
+ * Whether Z3 has a proof where the axioms calculate, and what that needs. It is asked in two ways, each of which
+ * decides something that the other does not. Then some of the statements are left out and it is asked again, which is quick
+ * where the whole was, so that an author reads of nothing that does not matter.
+ */
+async function solved(solver: string, { text, singles, origins }: Pick<Problem, 'text' | 'singles' | 'origins'>, seconds: number, signal: AbortSignal): Promise<Outcome> {
+    const until = performance.now() + seconds * 1000, left = () => Math.max(0.01, (until - performance.now()) / 1000), ask = (own: string, isNamed: boolean, most: number) => solve(solver, proofBy(own, singles, isNamed), most, signal);
+    const start = performance.now(), first = await ask(text, false, left() / 2), took = (performance.now() - start) / 1000;
+    if (first.op === 'model') return { op: 'model', output: '' };
+    const named = await ask(text, true, left());
+    if (first.op !== 'proof' && named.op !== 'proof') return named.op === 'model' ? { op: 'model', output: '' } : { op: 'nothing' };
+    const known = named.op === 'proof' && named.from ? new Set(named.from) : undefined, statements = [...text.matchAll(STATEMENT)].flatMap(([, name, role]) => role === 'type' ? [] : [name]);
+    const only = (names: ReadonlySet<string>) => text.replace(STATEMENT, (all, name: string, role: string) => role === 'type' || names.has(name) ? all : '');
+    let kept = known ?? new Set(statements);
+    // First what an author can choose and what is asked, and then what follows from the ontology in any case, on which a proof that is remembered should not depend either.
+    const isChosen = (name: string) => !!origins.get(name)?.label || name === 'goal' || /^some_\d+$/.test(name), end = performance.now() + SHORTENING * 1000;
+    // With fewer statements it is no slower, as a rule, and one that is not found soon is seldom found at all.
+    const most = first.op === 'proof' ? Math.max(0.05, took * 2) : 0.2;
+    for (const open of [[...kept].filter(isChosen), [...kept].filter(name => !isChosen(name))]) for (let size = open.length + 1 >> 1; size; size = size > 1 ? size + 1 >> 1 : 0) for (let i = 0; i < open.length;) {
+        if (performance.now() > end || signal.aborted) return { op: 'proof', from: [...kept] };
+        const some = open.slice(i, i + size), fewer = new Set([...kept].filter(name => !some.includes(name)));
+        if ((await ask(only(fewer), false, most)).op === 'proof') { kept = fewer; open.splice(i, size); } else i += size;
+    }
+    return { op: 'proof', from: [...kept] };
 }
 
 /**
@@ -245,7 +310,7 @@ function run(program: string, options: readonly string[], text: string, seconds:
  * which the claim is false, or why it settles nothing. A situation that has no
  * state still counts if the search for it was exact. `shown` are the types that a state has instances of.
  */
-export type Examine = (output: string, search: Search, claim?: Claim) => Promise<Shown & { readonly shown?: ReadonlySet<string>; readonly doubt?: undefined } | { readonly doubt: Doubt }>;
+export type Examine = (output: string, search: Omit<Search, 'share'>, claim?: Claim) => Promise<Shown & { readonly shown?: ReadonlySet<string>; readonly doubt?: undefined } | { readonly doubt: Doubt }>;
 /** The state as an example, and without what it says that it is an example of. */
 export interface Shown { readonly state?: string; readonly message?: string; readonly plain?: string; readonly isVacuous?: boolean; readonly saved?: SavedAs }
 /** Whether a state that was an example of something still is, though the axioms are others. */
@@ -307,9 +372,12 @@ class Prover {
                 return { op: 'model', state: found.state, message: found.message, plain: found.plain, isVacuous: found.isVacuous };
             }
         }
-        const silence = memory!.silenceOf(asked, 'ask');
+        const silence = memory!.silenceOf(asked, this.how('ask'));
         return silence && (this.isRecall || silence.seconds >= most * ENOUGH) ? { op: 'nothing', doubt: silence.doubt!, seconds: silence.seconds } : undefined;
     }
+
+    /** A question that had no answer without Z3 is asked again with it. */
+    private how(way: string): string { return this.options.solver ? `${way} z3` : way; }
 
     private turn: Promise<unknown> = Promise.resolve();
 
@@ -372,7 +440,7 @@ class Prover {
             if (this.signal?.aborted) return found;
             if (found.op === 'proof') this.memory!.keepProof(asked, found.from);
             else if (found.op === 'model') this.memory!.keepCounterexample(asked, { plain: found.plain, ...found.plain === undefined && (!claim || claim.possible) && { output: found.output } });
-            else if (found.seconds) this.memory!.keepSilence(asked, 'ask', found);
+            else if (found.seconds) this.memory!.keepSilence(asked, this.how('ask'), found);
             return found;
         }).finally(() => pending.delete(asked.key));
         // Whoever waits for it looks for itself if it fails.
@@ -385,7 +453,9 @@ class Prover {
             const seconds = Math.min(most, (end - line.now()) / 1000), until = performance.now() + seconds * 1000;
             if (seconds < 0.1) return { op: 'nothing', doubt: 'time', seconds: 0 };
             const { text, searches } = problem, stop = new AbortController(), signal = this.ended(stop);
-            const { program } = this.options, proving = run(program, PROOF, text, seconds, signal);
+            const calculating = this.calculated(problem, claim, seconds, signal), early = calculating && await Promise.race([calculating, pause(AHEAD, signal)]);
+            if (early) return early;
+            const { program } = this.options, proving = run(program, PROOF, text, (until - performance.now()) / 1000, signal);
             const examining = (async (): Promise<Shown & { doubt?: Doubt; output?: string } | undefined> => {
                 let last: Shown & { doubt?: Doubt } | undefined;
                 for (const search of searches) {
@@ -402,19 +472,52 @@ class Prover {
             try {
                 const never = new Promise<never>(() => {});
                 const first = await Promise.race([
+                    calculating?.then(found => found ?? never) ?? never,
                     proving.then(outcome => outcome.op === 'proof' ? outcome : never),
                     examining.then(found => found && !found.doubt ? { op: 'model' as const, state: found.state, message: found.message, plain: found.plain, isVacuous: found.isVacuous, output: found.output } : never),
-                    Promise.all([proving, examining])
+                    Promise.all([proving, examining, calculating])
                 ]);
-                if (!Array.isArray(first)) return first.op === 'model' ? first : this.proofBy(problem, first.from);
+                if (!Array.isArray(first)) return first.op === 'proof' && !('uses' in first) ? this.proofBy(problem, first.from) : first;
                 const [proof, found] = first;
                 return { op: 'nothing', doubt: found?.doubt ?? (searches[0].doubt === 'calculation' ? 'calculation' : proof.op === 'model' ? 'infinite' : 'time'), seconds };
             } finally {
                 stop.abort();
                 // Neither is left behind, whichever ended the wait.
-                await Promise.allSettled([proving, examining]);
+                await Promise.allSettled([proving, examining, calculating]);
             }
         });
+    }
+
+    /**
+     * What Z3 finds in a short time where the axioms calculate: a proof, or a situation that an evaluation confirms.
+     * It looks for both at once.
+     */
+    private calculated(problem: Problem, claim: Claim | undefined, seconds: number, signal: AbortSignal): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> | undefined {
+        const { solver } = this.options, { numeric } = problem;
+        return solver && numeric ? this.calculatedBy(solver, problem, numeric, claim, seconds, signal) : undefined;
+    }
+
+    private async calculatedBy(solver: string, problem: Problem, numeric: Numeric, claim: Claim | undefined, seconds: number, signal: AbortSignal): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> {
+        const most = Math.min(seconds, QUICK), stop = new AbortController(), own = AbortSignal.any([signal, stop.signal]), until = performance.now() + most * 1000;
+        const proving = solved(solver, problem, most / 2, own), searching = (async () => {
+            for (const [i, parts] of PARTS.entries()) {
+                const found = await solve(solver, situationBy(numeric.text, numeric.singles, parts), Math.max(0.01, (until - performance.now()) / 1000 / (PARTS.length - i)), own);
+                if (found.op !== 'model' || found.output === undefined) continue;
+                const shown = await this.examine(found.output, numeric, claim);
+                if (!shown.doubt) return shown;
+            }
+            return undefined;
+        })();
+        try {
+            const never = new Promise<never>(() => {}), first = await Promise.race([proving.then(found => found.op === 'proof' ? found : never), searching.then(found => found ?? never), Promise.all([proving, searching])]);
+            if (Array.isArray(first)) return undefined;
+            if ('op' in first) return this.proofBy(problem, first.from);
+            first.shown?.forEach(type => this.shown.add(type));
+            return { op: 'model', state: first.state, message: first.message, plain: first.plain, isVacuous: first.isVacuous };
+        } finally {
+            stop.abort();
+            await Promise.allSettled([proving, searching]);
+        }
     }
 
     /** What a goal follows from, if it has a proof. Why it has none is of no interest. */
@@ -429,19 +532,35 @@ class Prover {
      * is of a few numbers only, still leaves a proof little time.
      */
     private async settles(problem: Problem, most: number, end = Infinity, isHasty = false): Promise<readonly Cause[] | 'model' | undefined> {
-        const asked = this.memory?.read(problem), how = isHasty ? 'hasty' : 'settled', proof = asked && this.memory!.proofOf(asked);
+        const asked = this.memory?.read(problem), how = this.how(isHasty ? 'hasty' : 'settled'), proof = asked && this.memory!.proofOf(asked);
         if (proof) return this.proofBy(problem, proof).uses;
         const { text, searches } = problem, [search] = searches;
         if (asked) {
             const { memory } = this, silence = memory!.silenceOf(asked, how);
-            if (search.isExact && memory!.counterexamplesOf(asked).some(one => one.key === asked.key)) return 'model';
+            if ((search.isExact || problem.numeric) && memory!.counterexamplesOf(asked).some(one => one.key === asked.key)) return 'model';
             if (silence && (this.isRecall || silence.seconds >= most * ENOUGH)) return undefined;
         }
         if (this.isRecall) return undefined;
         return this.line.take(async () => {
             const { program } = this.options, seconds = Math.min(most, (end - this.line.now()) / 1000);
             if (seconds < 0.1) return undefined;
-            const stop = new AbortController(), signal = this.ended(stop), proving = run(program, PROOF, text, seconds, signal);
+            const stop = new AbortController(), signal = this.ended(stop), { solver } = this.options;
+            const calculating = solver && problem.numeric ? solved(solver, problem, Math.min(seconds, QUICK) / 2, signal) : undefined;
+            const keep = (first: Outcome): readonly Cause[] | 'model' | undefined => {
+                const isFalse = first.op === 'model';
+                if (asked && !this.signal?.aborted) {
+                    if (first.op === 'proof') this.memory!.keepProof(asked, first.from);
+                    else if (isFalse) this.memory!.keepCounterexample(asked, { isBare: true });
+                    else this.memory!.keepSilence(asked, how, { seconds });
+                }
+                return first.op === 'proof' ? this.proofBy(problem, first.from).uses : isFalse ? 'model' : undefined;
+            };
+            const told = (found: Outcome, isExact: boolean): Outcome => found.op === 'model' && !isExact ? { op: 'nothing' } : found;
+            // What there is no proof of can still hold, if the problem says less of paths or sums than there is to say.
+            const calculated = (found: Outcome) => told(found, !problem.isApproximated);
+            const early = calculating && await Promise.race([calculating, pause(AHEAD, signal)]);
+            if (early && calculated(early).op !== 'nothing') return keep(early);
+            const proving = run(program, PROOF, text, seconds, signal), never = new Promise<never>(() => {});
             const searching = (async (): Promise<Outcome> => {
                 if (!search.isExact) return isHasty ? look(program, search, seconds, signal) : proving;
                 const until = performance.now() + seconds * 1000, exact = searches.filter(one => one.isExact);
@@ -451,20 +570,21 @@ class Prover {
                 }
                 return proving;
             })();
-            const first = await Promise.race([proving, searching.then(async outcome => {
+            const asking = Promise.race([proving, searching.then(async outcome => {
                 if (outcome.op !== 'model') return proving;
-                if (!search.isExact) await new Promise(resolve => setTimeout(resolve, LITTLE));
+                if (!search.isExact) await pause(LITTLE, signal);
                 return outcome;
-            })]);
-            stop.abort();
-            await Promise.allSettled([proving, searching]);
-            const isFalse = first.op === 'model' && search.isExact;
-            if (asked && !this.signal?.aborted) {
-                if (first.op === 'proof') this.memory!.keepProof(asked, first.from);
-                else if (isFalse) this.memory!.keepCounterexample(asked, { isBare: true });
-                else this.memory!.keepSilence(asked, how, { seconds });
+            })]).then(async found => {
+                const own = told(found, search.isExact);
+                return own.op === 'nothing' && calculating ? calculated(await calculating) : own;
+            });
+            try {
+                // What settles nothing should not end the wait for the prover.
+                return keep(await Promise.race([asking, calculating?.then(calculated).then(found => found.op === 'nothing' ? never : found) ?? never]));
+            } finally {
+                stop.abort();
+                await Promise.allSettled([proving, searching, calculating]);
             }
-            return first.op === 'proof' ? this.proofBy(problem, first.from).uses : isFalse ? 'model' : undefined;
         });
     }
 
@@ -564,7 +684,7 @@ class Prover {
                 if (known) return this.proofBy(open, known).uses;
                 if (open.searches[0].isExact) {
                     const found = await this.settles(open, most, end);
-                    if (this.isRecall && !found && !this.memory!.silenceOf(this.memory!.read(open), 'settled')) this.unasked.add(one.claim);
+                    if (this.isRecall && !found && !this.memory!.silenceOf(this.memory!.read(open), this.how('settled'))) this.unasked.add(one.claim);
                     return found;
                 }
                 const found = await this.ask(confirmed, claim, most, end);
@@ -726,6 +846,15 @@ interface Implied { readonly one: Invariant; readonly uses: readonly Cause[]; re
 /** The part of the time in which a question had no answer that is enough not to ask it again. Several that share a time have less than all of it. */
 const ENOUGH = 0.5;
 
+/** The seconds that Z3 has to look for a situation, and half of that for a proof. It answers most at once, and hardly any later. */
+const QUICK = 1;
+
+/** The milliseconds that it has before the prover begins, which then need not begin for most questions. */
+const AHEAD = 200;
+
+/** The seconds to find out what a proof of Z3 needs. */
+const SHORTENING = 2;
+
 /** The milliseconds that a proof still gets where it is unlikely that there is one. */
 const LITTLE = 300;
 
@@ -752,6 +881,8 @@ export interface Plan {
 
 export interface ProveOptions {
     readonly program: string;
+    /** Z3, if there is one. It is asked first where the axioms calculate. */
+    readonly solver?: string;
     /** For each claim, and for the question whether the axioms are consistent. */
     readonly seconds: number;
     /** Whether some state is known to satisfy the axioms. */

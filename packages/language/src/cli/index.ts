@@ -784,7 +784,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              true and one in which it is false, or the axioms
                              settle it. A saved state that satisfies the axioms
                              settles what it shows, and Vampire is asked the
-                             rest. Reports types that
+                             rest, with Z3 beside it if that is installed and
+                             the axioms calculate. Reports types that
                              the axioms leave without any possible instance,
                              and relations and attributes without a value.
                              A .axioms file stands for its own claims.

@@ -360,6 +360,9 @@ Your saved states are evaluated before Vampire is asked. One that satisfies the 
 shows: that a conjecture is false, that a type can have instances, or that the axioms do not contradict each other. Here,
 `saturday.state` refutes `oneLoanEach`, so Vampire need not look for a counterexample. One with an error shows nothing.
 
+If your axioms calculate, as in `total = net + tax`, install [Z3](https://github.com/Z3Prover/z3) too, for example with
+`brew install z3`. `tonto prove` then asks both, and leaves much less undecided. Nothing has to be set.
+
 Without `saturday.state`, the answer has a state that Vampire found. Save it as a `.state` file to keep it:
 
 ```text

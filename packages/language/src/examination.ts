@@ -8,7 +8,7 @@ import { formatStandalone } from './state/format.js';
 import { Draft, type Fact } from './state/draft.js';
 import type { Kind } from './state/expressions.js';
 import { tokenize } from './state/parse.js';
-import type { Claim, Search } from './state/questions.js';
+import type { Claim } from './state/questions.js';
 import { References } from './state/references.js';
 import { Situation, type Part } from './state/situation.js';
 import type { Location } from './state/syntax.js';
@@ -37,7 +37,7 @@ export class Examination {
         private readonly axioms: AxiomDocument[], private readonly unsaved?: Unsaved) {}
 
     /** The caller holds the lock of the workspace. */
-    readonly of: Examine = async (output: string, search: Search, claim?: Claim) => {
+    readonly of: Examine = async (output, search, claim?: Claim) => {
         // The prover can end between saying that there is a model and the end of the model.
         if (!output.includes('SZS output end FiniteModel')) return search.isExact ? {} : { doubt: search.doubt };
         const situation = new Situation(this.theory, search.names, output), title = claim?.example?.title ?? this.titleOf(claim), header = `state ${title} of ${this.theory.name}`;

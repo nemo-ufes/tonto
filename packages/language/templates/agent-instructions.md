@@ -110,7 +110,7 @@ If an axiom that you add settles one, ask the user which of the two is right bef
 replace the claim.
 
 If Vampire is not installed, tell the user what it is for, and install it only if they
-agree. `tonto alloy <ontology-file>` prints the axioms for the Alloy Analyzer, which
+agree. The same goes for Z3, which decides more where axioms calculate. The answer says when it would help. `tonto alloy <ontology-file>` prints the axioms for the Alloy Analyzer, which
 looks for situations too. Read what it says was not translated before you rely on a
 result. Ask the user before you add an exported file to the workspace.
 

@@ -250,7 +250,8 @@ This asks the theorem prover Vampire, a separate program (`brew install
 vampire`). It first establishes that the axioms do not contradict each other,
 since anything follows from those that do. Then each conjecture is `proved`,
 with the axioms that the proof uses, `refuted`, with a state in which it is
-false, or `undecided`, with the reason. An undecided one is neither: say so, and
+false, or `undecided`, with the reason. If the axioms calculate, Z3 (`brew install z3`) decides much that Vampire
+does not. It is used if it is installed, and the answer says when it is missed. An undecided one is neither: say so, and
 do not take it for proved (docs/logic-exports.md, section 5). The saved states are evaluated first. One that
 satisfies the axioms settles what it shows, as that a type is possible or a conjecture false, and the answer
 names its file; Vampire is asked the rest. A state that refutes a
