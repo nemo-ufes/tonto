@@ -160,6 +160,8 @@ export class Schema {
     readonly independences: Definition[] = [];
     /** The formulas that the state expects to hold. */
     readonly expectations: readonly Definition[];
+    /** What a state has left out of the one that it starts from. */
+    private readonly withdrawn: Input['withdrawn'];
     readonly helpers: Helpers[];
     /** The members of which an invariant, a conjecture or an independence claim says `unique` or `acyclic`. */
     readonly properties = new Map<Definition, Slot[]>();
@@ -196,6 +198,7 @@ export class Schema {
         this.edits = new OntologyEdits(vocabulary, this.refinements);
         this.helpers = axioms.flatMap(d => d.helpers);
         this.expectations = state.expectations;
+        this.withdrawn = state.withdrawn;
         for (const { imported } of axioms) if (imported) {
             const unit = [...closureOf(vocabulary.root)].find(u => u.id === imported.unit)!;
             this.origins.set(imported.source, { unit, reach: closureOf(unit), namespaces: imported.namespaces });
@@ -214,7 +217,7 @@ export class Schema {
                     if (this.locations.has(token.text)) {
                         const previous = this.locations.get(token.text)!;
                         // The axioms declare it for every state.
-                        const remedy = token.source === 'state' && previous.source.startsWith('axioms') ? separateFacts(token) : undefined;
+                        const remedy = token.source === 'state' && previous.source.startsWith('axioms') ? separateFacts(token, `Use ${token.text} of the axioms`) : undefined;
                         fail(token, 'duplicate-name', `Duplicate declaration of ${token.text}.`, { previous, remedy });
                     }
                     this.locations.set(token.text, token);
@@ -1286,6 +1289,8 @@ export class Schema {
             if (!isNameless(name)) this.observer?.resolved?.(at, name, [location]);
             return location;
         }
+        const left = at.source.startsWith('axioms') ? undefined : this.withdrawn?.get(name);
+        if (left) fail(at, code, `${name} is left out on line ${left.line}, so this state does not have it.`);
         if (this.enumerations.has(name)) {
             const literals = this.enumerations.get(name)!.map(l => `${name}.${l}`);
             mismatch(at, `${name} is an enumeration and no value. Name one of its literals, as in ${literals[0]}.`, change(at, literals.slice(0, 5)));

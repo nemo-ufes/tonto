@@ -7,6 +7,7 @@ import { validateStandalone } from '../lsp/standalone.js';
 import { checkHistory, evaluateState, type StateResult } from '../state/evaluate.js';
 import { linkedVocabulary } from '../state/link.js';
 import type { SimulationHistory } from '../state/simulator.js';
+import { statesOf } from '../state/states.js';
 import type { StateDiagnostic } from '../state/syntax.js';
 import { AXIOM_CASES, type AxiomExample } from './axiom-rules.js';
 
@@ -521,8 +522,12 @@ export async function checkAxiomExample({ shared }: ReturnType<typeof createTont
     const isImported = listed !== undefined && Object.values(others ?? {}).some(text => new RegExp(`^ontology ${listed}\\b`, 'm').test(text));
     const axioms = isImported ? [] : named('.axioms'), unsaved = isImported ? [...named('.axioms'), ...named('.json')] : [];
     let result: StateResult;
-    if (state !== undefined && !others) result = await evaluateState({ ontology, axioms, state });
-    else {
+    if (state !== undefined && !others) {
+        const states = statesOf({ source: 'state', text: state }), results: StateResult[] = [];
+        for (const { name } of states) results.push(await evaluateState({ ontology, axioms, state, stateName: name }));
+        const all = (kind: 'diagnostics' | 'warnings' | 'information' | 'hints') => results.flatMap(one => one[kind] ?? []);
+        result = { ...results[0], diagnostics: all('diagnostics'), warnings: all('warnings'), information: all('information'), hints: all('hints') };
+    } else {
         const built = named('.tonto').map(({ source, text }) => shared.workspace.LangiumDocumentFactory.fromString(text, URI.parse(source)));
         for (const document of built) shared.workspace.LangiumDocuments.addDocument(document);
         publicationWorkspace(shared).configure([], { publication: false });

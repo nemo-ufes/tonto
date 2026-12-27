@@ -91,6 +91,11 @@ without a name, `expect violation of "age < 130"`. A multiplicity goes with its
 end, as in `expect violation of Loan.book [1]`. Whatever else a state violates
 is an error, while you type and in every `tonto check`.
 
+A file can hold several states. **Evaluate State** evaluates the one at the
+cursor. A state with `like` in its header starts from another one of the file,
+and `without` leaves something out of what that one says:
+`state NotLent like Friday { without L1 }`.
+
 With the cursor on an invariant, a conjecture or an independence claim, *Write this at document level* and *Write this in the
 context of "X"* turn `context Loan { invariant dueLater: lentOn < dueOn }` into
 `invariant dueLater: all l: Loan | l.lentOn < l.dueOn`, and back.

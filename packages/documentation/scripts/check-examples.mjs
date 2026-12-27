@@ -28,9 +28,10 @@
  *
  *   ```json group=shop file=tonto.json
  *                               a file of the workspace, written as it is
- *   ```text group=shop evaluates=monday.state
+ *   ```text group=shop evaluates=monday.state state=Later
  *                               each line is "<query> = <result>", or an error
- *                               or a warning as `tonto evaluate` prints it
+ *                               or a warning as `tonto evaluate` prints it.
+ *                               Without "state=" it is about the first state
  *
  * A block with no `ontology` or `package` header is read as the body of a
  * one-file ontology, so a page can show three lines without the ceremony.
@@ -44,7 +45,7 @@ import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TontoSession } from 'tonto-language';
+import { statesOf, TontoSession } from 'tonto-language';
 
 const content = join(dirname(fileURLToPath(import.meta.url)), '..', 'content');
 
@@ -77,12 +78,20 @@ function blocks(text) {
     return found;
 }
 
-/** What is wrong with a state of a page, or with what the page says of it. */
-async function evaluation(session, folder, { meta }, results) {
-    const state = meta.file ?? FILES.state;
-    const shown = results.filter(one => one.meta.evaluates === state).flatMap(one => one.source.split('\n').filter(Boolean));
+/** What is wrong with the states of a file of a page, or with what the page says of them. */
+async function evaluation(session, folder, { meta, source }, results) {
+    const file = meta.file ?? FILES.state, states = statesOf({ source: file, text: source });
+    for (const { name } of states) {
+        // A file with several states says which one it shows, as in `evaluates=monday.state state=Later`.
+        const shown = results.filter(one => one.meta.evaluates === file && (one.meta.state ?? states[0].name) === name).flatMap(one => one.source.split('\n').filter(Boolean));
+        const problem = await evaluated(session, folder, { file: join(folder, file), state: name }, meta, shown);
+        if (problem) return states.length > 1 ? `${name} ${problem}` : problem;
+    }
+}
+
+async function evaluated(session, folder, state, meta, shown) {
     const isFinding = line => /^\S+:\d+:\d+ (warning )?\[/.test(line), [findings, answers] = [shown.filter(isFinding), shown.filter(line => !isFinding(line))];
-    const { diagnostics, answers: given } = await session.evaluateState({ file: join(folder, state), queries: answers.map(line => line.slice(0, line.lastIndexOf(' = '))) });
+    const { diagnostics, answers: given } = await session.evaluateState({ ...state, queries: answers.map(line => line.slice(0, line.lastIndexOf(' = '))) });
     const said = (severity, word) => diagnostics.filter(one => one.severity === severity)
         .map(one => `${isAbsolute(one.file) ? relative(folder, one.file) : one.file}:${one.line}:${one.column} ${word}[${one.code}] ${one.message}`);
     const found = said('error', ''), all = [...found, ...said('warning', 'warning ')];

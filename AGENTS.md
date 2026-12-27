@@ -238,6 +238,22 @@ patterns no-overlap`). Say so in them, and every later check tests the axioms ag
     expect violation of "unique email"          // an axiom without a name, as it is written
     expect violation of Purchase.items [1..*]   // a multiplicity, with the end that has it
 
+A file can hold several states, each with a name of its own. With `like` in place of `of`, a
+state is a variant of another one in the same file. It starts from what that one says and changes
+only what it writes, which makes it the shortest test of an axiom. Neither of the two is the later one:
+
+    state NothingSold like Monday {
+        without P1                              // with all that is said of it
+        expect: no Customer.instances           // definitions are computed again
+    }
+    state SoldToBo like Monday {
+        P1.buyer = Bo                           // replaces the buyer; "in" adds a value
+    }
+
+`without` also leaves out a single fact, as in `without P1 in Ana.purchases`. What only follows from
+other facts cannot be left out, so leave those out. What the other state expects is not taken over.
+`tonto evaluate sales.tonto monday.state --state=SoldToBo` evaluates one of several.
+
 What you only believe to follow from the axioms goes in as a `conjecture`,
 written like an `invariant`. It constrains nothing. Each check looks for a
 state that satisfies the axioms and makes it false, and reports

@@ -174,6 +174,14 @@ function written(expr: Expression, scope: Scope): string {
     }
 }
 
+/** The same for a formula that is true, for whoever wants it to be false. */
+export function whereTrue(expr: Expression, scope: Scope, present: Facts): string {
+    const reasons = new Reasons();
+    reasons.formula(expr, scope, present, true);
+    const { facts } = reasons;
+    return facts.length ? `, where ${enumerate(facts.length > few + 1 ? [...facts.slice(0, few), 'more'] : facts)}` : '';
+}
+
 /**
  * Why a formula is false, to follow what says that it is: `, where p = p1 and
  * p.total = 0.` For one about all of some things, the others that fail come

@@ -9,6 +9,8 @@ import { STEREOTYPES } from '../validation/stereotype-model.js';
 export type Role =
     /** The ontology of the header. */
     | 'ontology'
+    /** The other state that one starts from. */
+    | 'state'
     | 'class'
     /** What a variable ranges over: a class, an enumeration, or whatever has values. */
     | 'range'
@@ -20,6 +22,8 @@ export type Role =
     | 'violation'
     /** What begins a fact. */
     | 'statement'
+    /** What a variant leaves out of the state that it starts from. */
+    | 'removed'
     /** What a definition is of, outside a context. */
     | 'defined'
     /** An attribute or an end of the type whose block this is. */
@@ -48,7 +52,7 @@ export interface Place {
 }
 
 /** Words that begin a statement of their own, and a value that could begin a fact. */
-const starters = ['context', 'definition', ...conditions, 'let', 'individual', 'no', 'expect'];
+const starters = ['context', 'definition', ...conditions, 'let', 'individual', 'no', 'without', 'expect'];
 const values = ['true', 'false', 'date', 'time', 'datetime'];
 /** Words that begin a formula, which no comparison takes on its right. */
 const formulas = ['not', 'all', 'some', 'no', 'one', 'let'];
@@ -64,7 +68,7 @@ function introducerOf(before: readonly Token[]): number {
         const { text } = before[i];
         if ([')', ']', '}'].includes(text)) depth++;
         else if (['(', '[', '{'].includes(text) && depth-- === 0) return i;
-        else if (!depth && (['specializes', 'of', ...memberProperties].includes(text) && before[i - 1].text !== '.' || givesTypes(before, i) && !givesOneType(before, i))) return i;
+        else if (!depth && (['specializes', 'of', 'without', ...memberProperties].includes(text) && before[i - 1].text !== '.' || givesTypes(before, i) && !givesOneType(before, i))) return i;
     }
     return i;
 }
@@ -93,6 +97,7 @@ function roleOf(before: readonly Token[], i: number, block?: string): Role {
         case 'context': case 'instanceOf': case 'specializes': return isWord ? 'class' : 'statement';
         case 'of': return isWord && previous === 'violation' ? 'violation' : 'statement';
         case 'in': case 'no': return isWord ? 'slot' : 'statement';
+        case 'without': return isWord ? 'removed' : 'statement';
         case '[': return 'filter';
         // `expect violation of [2..5] Person.playsIn`, where a bracket after a name ends the entry.
         case ']': return ['of', ','].includes(before[before.slice(0, i).map(t => t.text).lastIndexOf('[') - 1]?.text) ? 'violation' : 'statement';
@@ -117,6 +122,8 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     const introducer = introducerOf(before), last = before.at(-1);
     if (!last && format === 'state') return { words: new Set([format]), introducer, begins: true };
     const { found, unclosed } = statements(format, before), statement = found.at(-1);
+    // Only another state can follow a state that has ended.
+    if (format === 'state' && last!.text === '}' && !unclosed) return { words: new Set([format]), introducer, begins: true };
     const block = unclosed > (format === 'state' ? 1 : 0)
         ? found.filter(s => s.head === 2 && ['context', 'individual'].includes(before[s.from].text) && before[s.to - 1].text === '{').at(-1) : undefined;
     const isHeader = !statement?.from && last?.line !== undefined && before[0].text === format;
@@ -148,6 +155,8 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
         const role = last!.text === 'context' ? 'class' : undefined;
         return { words, role, introducer, begins: false };
     }
+    // So could this one, in a fact about whatever has that name.
+    if (statement && before.length - statement.from === 1 && last!.text === 'without') words.delete('in');
     // On its own the word reads as a name, which has no such meaning right after the colon of an axiom.
     if (block && statement && memberProperties.includes(last!.text) && before.at(-2)!.text === ':' && conditions.includes(before[statement.from].text) && before.length - statement.from <= 4) {
         return { words: new Set(), role: 'constrained', introducer, begins: false };
@@ -159,6 +168,7 @@ export function placeAt(format: Format, text: string, before: readonly Token[], 
     else if (isExpression || names.has('MemberWord.member')) role = 'expression';
     else if (names.has('Violation')) role = 'violation';
     else if (names.has('MemberWord.ontology')) role = 'ontology';
+    else if (names.has('MemberWord.base')) role = 'state';
     else if (names.has('Word.natures')) role = 'nature';
     else if (names.has('Word.members')) role = 'constrained';
     else if (names.has('Word.member')) role = 'member';

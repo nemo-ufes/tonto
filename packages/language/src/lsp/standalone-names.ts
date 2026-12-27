@@ -12,6 +12,7 @@ import type { NamedPlace, Place } from '../state/names.js';
 import { tokenize, type Token } from '../state/parse.js';
 import { conditions, statements } from '../state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from '../state/selection.js';
+import { stateAt, statesOf, type StateDocument } from '../state/states.js';
 import { declares, identifier, StateError, type StateDiagnostic } from '../state/syntax.js';
 import { STEREOTYPES } from '../validation/stereotype-model.js';
 import { standaloneSymbols } from './standalone-completion.js';
@@ -37,7 +38,7 @@ export interface StandaloneRename {
 }
 
 /** Documents that are checked together. The names of a state are also those of its axioms, which are read once. */
-interface Group { ontology: string; axioms: AxiomDocument[]; state?: AxiomDocument }
+interface Group { ontology: string; axioms: AxiomDocument[]; state?: StateDocument }
 export interface Reading extends Group { model: Vocabulary; names: NamedPlace[]; diagnostics: StateDiagnostic[]; imported: string[]; insight?: Insight; incomplete?: string }
 
 // A structural rebuild replaces ontology units. Weak keys release the old ASTs,
@@ -54,11 +55,19 @@ function groups({ documents, selections }: StandaloneFiles): Group[] {
     const listed = (selection?: AxiomSelection) => documents.filter(d => selection?.files.includes(d.source));
     const together = selections.selected.map(selection => ({ ontology: selection.ontology, axioms: listed(selection) }));
     const alone = documents.flatMap((document): Group[] => {
-        const ontology = standaloneOntology(document.text), selection = selectionFor(selections, document.source, ontology);
-        return !ontology || selection && !isState(document.source) ? []
-            : isState(document.source) ? [{ ontology, axioms: listed(selection), state: document }] : [{ ontology, axioms: [document] }];
+        if (isState(document.source)) return statesOf(document).flatMap(state => state.ontology ? [{ ontology: state.ontology, axioms: listed(selectionFor(selections, document.source, state.ontology)), state }] : []);
+        const ontology = standaloneOntology(document.text);
+        return !ontology || selectionFor(selections, document.source, ontology) ? [] : [{ ontology, axioms: [document] }];
     });
     return [...together.filter(g => g.axioms.length), ...alone];
+}
+
+/** Whether a group is what one reads to know what a position of a document means. Of a file of states, that is the state around it. */
+function isAbout(group: Group, { uri, position: { line, character }, documents }: StandaloneName): boolean {
+    const { state } = group, document = documents.find(d => d.source === uri);
+    if (!state?.isOneOfSeveral || state.source !== uri || !document) return own(group).some(d => d.source === uri);
+    const { at } = stateAt(statesOf(document), { line: line + 1, column: character + 1 });
+    return at.line === state.at.line && at.column === state.at.column;
 }
 
 const own = ({ axioms, state }: Group) => state ? [state] : axioms;
@@ -93,14 +102,15 @@ async function read(model: Vocabulary, group: Group, all: readonly AxiomDocument
 async function readFresh(model: Vocabulary, group: Group, all: readonly AxiomDocument[], insight?: Insight): Promise<Reading> {
     const root = model.root.root!, names: NamedPlace[] = [];
     const { diagnostics, imported = [], incomplete } = await checkStandalone(model, group.axioms, group.state?.text,
-        { names, insight, unsaved: new Map(all.map(d => [d.source, d.text])), budget: { milliseconds: 100 } });
+        { names, insight, bases: group.state?.bases, unsaved: new Map(all.map(d => [d.source, d.text])), budget: { milliseconds: 100 } });
     const uri = (source: string) => source === 'ontology' ? root.uri.toString() : source === 'state' ? group.state!.source
         : /^\w+:\/\//.test(source) ? source : URI.file(source).toString();
     const located = <T extends Place>(place: T): T => ({ ...place, source: uri(place.source) });
     const documents = own(group), sources = new Set(documents.map(d => d.source));
     const headers = documents.flatMap(({ source, text }) => {
-        const tokens = tokenize(source, text), header = standaloneHeader(tokens);
-        return header ? [{ ...tokens[1], targets: [tokens[1]] }, { ...header, targets: [declarationOf(root, model.root.declaration!)] }] : [];
+        const tokens = tokenize(source, text), header = standaloneHeader(tokens), base = group.state?.base;
+        return base ? [{ ...tokens[1], targets: [tokens[1]] }, { ...base.at, targets: [base.title] }]
+            : header ? [{ ...tokens[1], targets: [tokens[1]] }, { ...header, targets: [declarationOf(root, model.root.declaration!)] }] : [];
     });
     if (insight) {
         insight.inferred = insight.inferred.map(located);
@@ -130,11 +140,11 @@ export async function readingOf(shared: LangiumSharedServices, { name, root, dec
     return model && read(model, { ontology: name, axioms }, [...axioms, ...[...unsaved].map(([source, text]) => ({ source, text }))], new Insight());
 }
 
-/** The readings of every document, or of those that are read together with one. */
-export async function readings(shared: LangiumSharedServices, files: StandaloneFiles, uri?: string, isDeep = false): Promise<Reading[]> {
+/** The readings of every document, or of those that are read together with what is at a position of one. */
+export async function readings(shared: LangiumSharedServices, files: StandaloneFiles, at?: StandaloneName, isDeep = false): Promise<Reading[]> {
     const workspace = publicationWorkspace(shared), models = new Map<string, Vocabulary | undefined>(), result: Reading[] = [];
     for (const group of groups(files)) {
-        if (uri && !own(group).some(d => d.source === uri)) continue;
+        if (at && !isAbout(group, at)) continue;
         const { unit } = ontologyNamed(workspace, group.ontology, own(group)[0].source);
         if (!unit) continue;
         const root = unit.root!.uri.toString();
@@ -233,7 +243,7 @@ export async function standaloneReferences(shared: LangiumSharedServices, reques
 
 /** What the name at a position means. Several places can declare it. */
 export async function standaloneMeaning(shared: LangiumSharedServices, request: StandaloneName): Promise<StandaloneMeaning[]> {
-    const found = await readings(shared, request, request.uri), name = nameAt(found, request.uri, request.position);
+    const found = await readings(shared, request, request), name = nameAt(found, request.uri, request.position);
     const declarations = new Declarations(shared);
     if (!name) return namesakes(shared, request);
     return name.targets.flatMap(target => {
@@ -256,7 +266,7 @@ export function saved(source: string): AxiomDocument | undefined {
 
 /** Whatever has this name, for a statement or an ontology with an error. */
 export function namesakes(shared: LangiumSharedServices, request: StandaloneName): StandaloneMeaning[] {
-    const group = groups(request).find(g => own(g).some(d => d.source === request.uri)), document = request.documents.find(d => d.source === request.uri);
+    const group = groups(request).find(g => isAbout(g, request)), document = request.documents.find(d => d.source === request.uri);
     const { line, character } = request.position;
     const word = document && tokenize('', document.text).find(t => t.line === line + 1 && t.column - 1 <= character && character <= t.column - 1 + t.text.length);
     if (!group || !word || !identifier.test(word.text)) return [];
@@ -277,7 +287,7 @@ export function kindOf(document: AxiomDocument, place: Place): string {
 
 /** The name that would be renamed, or why it cannot be. */
 export async function standaloneRenameRange(shared: LangiumSharedServices, request: StandaloneName): Promise<{ range: Range; placeholder: string } | { problem: string }> {
-    const found = await readings(shared, request, request.uri), name = nameAt(found, request.uri, request.position, true);
+    const found = await readings(shared, request, request), name = nameAt(found, request.uri, request.position, true);
     if (!name) return { problem: 'Nothing that can be renamed was found here. An error in this statement can be the reason.' };
     const problem = refusal(name);
     return problem ? { problem } : { range: range(name, name.text.length), placeholder: name.text };
@@ -332,7 +342,7 @@ function unreadable(found: Reading[], documents: AxiomDocument[], text: string, 
         const known = new Set(reading.names.map(key));
         return own(reading).flatMap(d => {
             const tokens = tokenize(d.source, d.text).slice(0, -1);
-            const scope = !isBound ? undefined : d !== document ? { from: 0, to: 0 }
+            const scope = !isBound ? undefined : d.source !== document.source ? { from: 0, to: 0 }
                 : statements(isState(d.source) ? 'state' : 'axioms', tokens).found.find(s => s.from <= tokenAt(d, local).index && tokenAt(d, local).index < s.to);
             return tokens.filter((t, i) => t.text === text && !known.has(key(t)) && (!scope || scope.from <= i && i < scope.to));
         });
@@ -341,9 +351,12 @@ function unreadable(found: Reading[], documents: AxiomDocument[], text: string, 
 }
 
 /** Whether a document could name something. */
-function covers({ model, axioms, state, imported }: Reading, { source }: Place): boolean {
+function covers({ model, axioms, state, imported }: Reading, place: Place): boolean {
+    const { source } = place;
     const structure = [...closureOf(model.root)].flatMap(u => [...u.root ? [u.root] : [], ...u.packages.map(p => AstUtils.getDocument(p))]);
-    return axioms.some(a => a.source === source) || imported.includes(source) || state?.source === source || structure.some(d => d.uri.toString() === source);
+    return axioms.some(a => a.source === source) || imported.includes(source) || structure.some(d => d.uri.toString() === source) ||
+        // What one state declares, only those that start from it can name.
+        !!state && state.source === source && [state.text, ...state.bases ?? []].some(text => tokenAt({ source, text }, place).index >= 0);
 }
 
 /** The first thing that some edits would change besides the name. */
@@ -355,6 +368,11 @@ async function changed(found: Reading[], documents: AxiomDocument[], changes: Re
     };
     const apply = (source: string, text: string) => TextDocument.applyEdits(TextDocument.create(source, '', 0, text), changes[source] ?? []);
     const renamed = (document: AxiomDocument): AxiomDocument => ({ ...document, text: apply(document.source, document.text) });
+    /** A name can go by the edits of other states, which are not in the text of this one. */
+    const stateAfter = (state: StateDocument): StateDocument => {
+        const document = documents.find(d => d.source === state.source)!, index = statesOf(document).findIndex(({ at }) => at.line === state.at.line && at.column === state.at.column);
+        return statesOf(renamed(document))[index];
+    };
     const models = new Map<Vocabulary, Vocabulary>();
     const relinked = async (model: Vocabulary): Promise<Vocabulary> => {
         const units = [...closureOf(model.root)].flatMap(u => [...u.root ? [u.root] : [], ...u.packages.map(p => AstUtils.getDocument(p))]);
@@ -371,9 +389,11 @@ async function changed(found: Reading[], documents: AxiomDocument[], changes: Re
             return `The name ${newName} causes an error in the ontology. ${error.message}`;
         }
         const model = models.get(reading.model)!;
-        const edited = documents.filter(d => changes[d.source] && ([...reading.axioms, reading.state].includes(d) || reading.imported.includes(d.source)));
+        const edited = documents.filter(d => changes[d.source] && ([...reading.axioms, reading.state].some(own => own?.source === d.source) || reading.imported.includes(d.source)));
         if (model === reading.model && !edited.length) continue;
-        const after = await read(model, { ontology: reading.ontology, axioms: reading.axioms.map(renamed), state: reading.state && renamed(reading.state) }, documents.map(renamed));
+        const state = reading.state && stateAfter(reading.state), problem = state?.problems.find(({ code }) => !reading.state!.problems.some(d => d.code === code));
+        if (problem) return `With the name ${newName}, there is an error in ${shown(problem)}. ${problem.message}`;
+        const after = await read(model, { ontology: reading.ontology, axioms: reading.axioms.map(renamed), state }, documents.map(renamed));
         const known = new Set(reading.diagnostics.map(d => d.code + ' ' + key(moved(d))));
         const error = after.diagnostics.find(d => !known.has(d.code + ' ' + key(d)));
         if (error) return `With the name ${newName}, there is an error in ${shown(error)}. ${error.message}`;

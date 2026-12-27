@@ -15,6 +15,7 @@ import { renderExamples } from './example-report.js';
 import { renderProofs } from './proof-report.js';
 import { ProveError } from './prove.js';
 import { isTranslation, TRANSLATIONS } from './translations.js';
+import { StateSelectionError } from './state/states.js';
 
 /**
  * The tools agents call, defined once.
@@ -280,6 +281,7 @@ export const TOOLS: readonly ToolDefinition[] = [
             properties: {
                 source: { type: 'string', description: 'The state as text.' },
                 path: { type: 'string', description: 'A saved .state file, relative to the workspace, instead of source.' },
+                state: { type: 'string', description: 'Which state, by name, if there are several.' },
                 axioms: { type: 'array', items: { type: 'string' }, description: 'Saved .axioms files, instead of the listed ones.' },
                 queries: { type: 'array', items: { type: 'string' }, description: 'Expressions, e.g. Customer.instances or #Ana.orders > 1.' }
             }
@@ -299,11 +301,12 @@ export const TOOLS: readonly ToolDefinition[] = [
             const files = given?.length ? host.files(given) : given, other = files?.find(one => !one.endsWith('.axioms'));
             if (other !== undefined) throw new ToolError(`Give .axioms files as axioms, not ${host.display(other)}.`);
             const session = host.session(file === undefined ? undefined : [file]);
-            const { diagnostics, answers, expected, tested, axioms } = await session.evaluateState({ ...source === undefined ? { file: file! } : { source }, axioms: files, queries });
+            const { state, diagnostics, answers, expected, tested, axioms } = await selecting(() => session.evaluateState({ ...source === undefined ? { file: file! } : { source }, state: string(input, 'state'), axioms: files, queries }));
             const collisions = await session.heldSavedCollisions();
             const errors = diagnostics.filter(one => one.severity === 'error').length;
-            const verdict = errors ? `${errors} error${errors === 1 ? '' : 's'}${queries.length ? ', so no query is answered' : ''}.`
-                : (expected.length ? 'The state is invalid, as it expects to be. ' : 'The state is valid. ')
+            const named = state === undefined ? 'The state' : `The state ${state}`;
+            const verdict = errors ? `${state === undefined ? '' : `${named} has `}${errors} error${errors === 1 ? '' : 's'}${queries.length ? ', so no query is answered' : ''}.`
+                : (expected.length ? `${named} is invalid, as it expects to be. ` : `${named} is valid. `)
                     + (tested ? tested === 1 ? 'Its expectation holds. ' : `Its ${tested} expectations hold. ` : '')
                     + 'It was evaluated ' + (axioms.length ? `with ${axioms.map(one => host.display(one)).join(', ')}.`
                     : `without axioms${files ? '' : ', since its ontology lists none'}.`);
@@ -311,7 +314,7 @@ export const TOOLS: readonly ToolDefinition[] = [
                 text: [verdict, answers.map(({ query, result }) => `${query} = ${result}`).join('\n'),
                     expected.length ? `Expected:\n${renderDiagnostics(expected, host)}` : '',
                     diagnostics.length ? renderDiagnostics(diagnostics, host) : '', heldCollisionWarning(collisions, host)].filter(Boolean).join('\n\n'),
-                data: { valid: !errors && !expected.length, asExpected: !errors, expected, answers, axioms: axioms.map(one => host.display(one)), diagnostics, heldSavedCollisions: collisions }
+                data: { ...state !== undefined && { state }, valid: !errors && !expected.length, asExpected: !errors, expected, answers, axioms: axioms.map(one => host.display(one)), diagnostics, heldSavedCollisions: collisions }
             };
         }
     },
@@ -846,6 +849,16 @@ async function askProver(input: Record<string, unknown>, host: ToolHost, failure
     return { text: say(report, file => host.display(file), seconds), data: { ...report } };
 }
 
+/** A file can have several states, of which the caller has to name one. */
+async function selecting<T>(ask: () => Promise<T>): Promise<T> {
+    try {
+        return await ask();
+    } catch (error) {
+        if (!(error instanceof StateSelectionError)) throw error;
+        throw new ToolError(`${error.message} Name one as state.`);
+    }
+}
+
 /** The exports to languages of logic, which differ for a caller only in the language. */
 function translateTool(): ToolDefinition {
     const formats = Object.entries(TRANSLATIONS), names = formats.map(([format]) => format).join(', ');
@@ -854,7 +867,7 @@ function translateTool(): ToolDefinition {
         title: 'Export to a language of logic',
         progress: 'Translating the ontology and its axioms…',
         description: host => `Use to run an ontology and its axioms in another tool: ${formats.map(([, { purpose }]) => purpose).join('; ')}. `
-            + 'Returns one file per ontology, with the axioms that its header lists, or per .state file, with its facts. '
+            + 'Returns one file per ontology, with the axioms that its header lists, or per state of a .state file, with its facts. '
             + 'Whatever has no translation is reported. '
             + 'To evaluate a state, tonto_evaluate needs no other tool.'
             + (host.filesByDefault ? ` With neither source nor paths, ${host.filesByDefault}.` : ''),

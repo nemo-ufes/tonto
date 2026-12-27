@@ -1,5 +1,6 @@
 import { comments, outline, punctuated, tokenize, type Token } from './parse.js';
 import type { Format } from './recovery.js';
+import { stretches } from './states.js';
 import { connectives, givesTypes, isName, operators, quantifiers } from './syntax.js';
 
 const step = 4;
@@ -60,10 +61,15 @@ function isApart(tokens: readonly Token[], i: number, spaced: ReadonlySet<number
  * A line that continues a statement keeps its distance from the beginning.
  */
 export function formatStandalone(format: Format, original: string): string | undefined {
+    const newline = /\r\n?|\n/.exec(original)?.[0] ?? '\n', parts = format === 'state' ? stretches(original).map(part => laidOut(format, part, newline)) : [laidOut(format, original, newline)];
+    // Each part ends its last line, so an empty line sets the next state apart.
+    return parts.some(part => part === undefined) ? undefined : parts.join(newline);
+}
+
+function laidOut(format: Format, original: string, newline: string): string | undefined {
     const text = punctuated(format, original), found = outline(format, text);
     if (!found) return undefined;
-    const tokens = tokenize('', text).slice(0, -1), indexOf = new Map(tokens.map((t, i) => [t.offset, i]));
-    const lines = text.split(/\r\n?|\n/), newline = /\r\n?|\n/.exec(text)?.[0] ?? '\n';
+    const tokens = tokenize('', text).slice(0, -1), indexOf = new Map(tokens.map((t, i) => [t.offset, i])), lines = text.split(/\r\n?|\n/);
     /** The first tokens of statements, the braces that open a block, and those that close one with the statement they belong to. */
     const starts = new Set([0]), blocks = new Set<number>(), lists = new Set<number>(), closing = new Map<number, number>();
     if (format === 'state') {

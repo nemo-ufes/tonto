@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { TontoSession } from '../src/api.js';
 import { explainText, run } from '../src/cli/index.js';
-import { SAMPLE, SAMPLE_AXIOMS, SAMPLE_STATE } from '../src/cli/guide.js';
+import { SAMPLE, SAMPLE_AXIOMS, SAMPLE_STATE, SAMPLE_VARIANTS } from '../src/cli/guide.js';
 import { inOntologyInPlace } from './in-ontology.js';
 import { canonicalPath } from '../src/utils/paths.js';
 
@@ -408,6 +408,15 @@ describe('the command-line interface', () => {
             const { checked, codes } = await evaluated([], { axioms: `${SAMPLE_AXIOMS}${placed.join('\n')}\n` });
             // The invariant says at document level what the example says in a context.
             expect([checked.map(d => d.code), codes]).toEqual([['invariant-redundant'], []]);
+        });
+
+        test('has variants of its state that give what they say', async () => {
+            const { section } = await quotedIn('## Axioms and states (preview)'), quoted = [...section.replace(/\s+/g, ' ').matchAll(/`(without \w[^`]*)`/g)].map(match => match[1]);
+            expect(quoted).toEqual(['without P1, Bo', 'without P1 in Ana.purchases']);
+            const folder = project(SAMPLE.replace('ontology sales', 'ontology sales axioms rules'));
+            writeFileSync(join(folder, 'rules.axioms'), SAMPLE_AXIOMS);
+            writeFileSync(join(folder, 'monday.state'), `${SAMPLE_STATE}\n${SAMPLE_VARIANTS}\nstate One like Monday { ${quoted[0]} }\nstate Two like Monday { ${quoted[1]} Bo in P1.buyer }`);
+            expect(await new TontoSession({ workspace: folder }).validateFiles([folder])).toEqual([]);
         });
 
         test('says what a state has to give', async () => {

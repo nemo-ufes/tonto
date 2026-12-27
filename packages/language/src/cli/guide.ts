@@ -75,6 +75,18 @@ export const SAMPLE_STATE = `state Monday of sales {
 }
 `;
 
+/** Further states of the same file, which start from that one. */
+export const SAMPLE_VARIANTS = `state LargerPurchase like Monday {
+    P1.units = 4
+    expect: P1.total = 10
+}
+
+state NothingSold like Monday {
+    without P1
+    expect: no Customer.instances
+}
+`;
+
 const indented = (sample: string) => sample.trimEnd().split('\n').map(line => line && `    ${line}`).join('\n');
 
 export function guide(): string {
@@ -671,6 +683,20 @@ or before the name of the opposite end if its own has none, \`[1..*] Loan.borrow
 rule of the language goes by its code, \`"disjointness-violated"\`. That
 violation is then no error, and any other still is. After the name of a
 conjecture, it says that this valid state refutes it.
+
+A file can hold several states, each with a name of its own, and every check evaluates them all. To
+evaluate one, add \`--state=Monday\`. With \`like\` in place of \`of\`, a state is a variant of another one in
+the same file:
+
+${indented(SAMPLE_VARIANTS)}
+
+A variant starts from the individuals, types and facts of the other state, and neither of the two is the
+later one. Declare new individuals in it, and use those of the other state without declaring them again. \`=\` and \`no\` replace every
+value that the other state gives to that attribute or end, and \`in\` adds one. \`without\` leaves out an
+individual with all that is said of it, as in \`without P1, Bo\`, or a single fact, in the words in which one
+would give it, as in \`without P1 in Ana.purchases\`. What is defined is computed again. What only follows from
+other facts cannot be left out, so leave those out. What the other state expects is not taken over. To test
+an axiom, write one state that satisfies it and a variant that changes just enough to break it.
 
 \`tonto datalog sales.tonto\` writes an ontology with its axioms as a program for
 the Datalog engine Soufflé, and \`tonto datalog monday.state\` one with the facts

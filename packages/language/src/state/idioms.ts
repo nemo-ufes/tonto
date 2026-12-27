@@ -655,15 +655,38 @@ const expectations: Rule = (r, format) => {
     return ['assert', 'check'].includes(r.word(0)) && r.tokens.length > 2 && r.word(1) !== '.' ? r.step(0, from, 'expect:', 'Write "expect: …" for a formula that holds in this state.') : undefined;
 };
 
+const leaving = ['remove', 'delete', 'omit', 'drop', 'minus', 'except', 'excluding'];
+
+/** What a state leaves out of the one that it starts from. */
+const removals: Rule = (r, format) => {
+    if (format !== 'state') return undefined;
+    if (leaving.includes(r.word(0)) && isName(r.word(1)) && r.word(1) !== 'in') return r.step(0, 1, 'without', 'Write "without …" for what the other state has and this one does not.');
+    if (r.word(0) !== 'without') return undefined;
+    if (r.word(1) === 'individual' && isName(r.word(2))) return r.step(1, [':', 'instanceOf'].includes(r.word(3)) ? r.find(3, r.tokens.length, [',']) : 3, r.word(2), `What is left out is declared in the other state. Write its name alone, as in "without ${r.word(2)}".`);
+    const last = r.tokens.length, sign = r.find(1, last, ['=', 'in']), comma = r.find(1, last, [',']);
+    if (r.word(1) === 'no' && comma === last) return { ...r.step(0, 2, 'no', 'To leave out all values that the other state gives, write "no …" without the word "without".'), isGuess: true };
+    if (r.word(sign) === '=' && comma === last && sign + 1 < last && r.word(sign + 1) !== '{') {
+        return r.step(1, last, `${r.slice(sign + 1, last)} in ${r.slice(1, sign)}`, 'Name the value first, as in "without L1 in Ana.loans". For another value, write the new fact alone, as in "Ana.loans = {L2}".');
+    }
+    // Each value goes with its member, since a name alone would be that of an individual.
+    if (/^["'\d]/.test(r.word(1)) && r.word(2) === ',' && r.word(sign) === 'in' && r.find(sign, last, [',']) === last) {
+        const values = r.slice(1, sign), path = r.slice(sign + 1, last);
+        if (r.tokens.slice(1, sign).every(({ text }, i) => i % 2 ? text === ',' : /^["'\d]/.test(text))) {
+            return r.step(1, last, r.tokens.slice(1, sign).filter((_, i) => i % 2 === 0).map(t => `${t.text} in ${path}`).join(', '), `Write each value with its member, as in "without ${r.word(1)} in ${path}, …", and not "without ${values} in ${path}".`);
+        }
+    }
+    return undefined;
+};
+
 const expressions = [calls, functions, totals, infixes, tests, exclusive, conditional, domains];
 const rules: Readonly<Record<Format | 'query', readonly Rule[]>> = {
     axioms: [symbols, words, heads, definitions, introductions, facts, ...expressions],
-    state: [symbols, expectations, introductions, facts, words, ...expressions],
+    state: [symbols, expectations, removals, introductions, facts, words, ...expressions],
     query: [symbols, words, ...expressions]
 };
 
 /** These say how a whole statement begins, which matters more than what else is in it. */
-const structural: readonly Rule[] = [heads, definitions, introductions];
+const structural: readonly Rule[] = [heads, definitions, introductions, removals];
 
 /** No statement needs as many steps. The limit keeps two rules from undoing each other forever, and one that repeats a part of the text from doubling it each time. */
 const enough = 60, longest = (text: string) => 4 * text.length + 1000;
@@ -729,20 +752,33 @@ export function isBareFormula(text: string, tokenize: (text: string) => Token[])
     const r = new Reader(text, tokenize), [first] = [r.word(0)];
     if ([...quantifiers, 'not', 'self', '#', '('].includes(first)) return true;
     const sign = r.find(0, r.tokens.length, [...comparisons, ...connectives]);
-    return isName(first) && !['individual', 'context', 'let', 'unique', 'acyclic', 'expect', 'definition', ...conditions].includes(first) && sign < r.tokens.length &&
+    return isName(first) && !['individual', 'context', 'let', 'unique', 'acyclic', 'expect', 'without', 'definition', ...conditions].includes(first) && sign < r.tokens.length &&
         !['=', 'in', 'iff'].includes(r.word(sign)) && [...operators, ...connectives].includes(r.word(sign));
 }
 
-/** `state Monday of sales` without braces around its facts, or with another word for `of`. */
+/** What other languages say between the names of two of their descriptions. */
+const extending = ['like', 'after', 'extends', 'extending', 'from', 'as', 'specializes'];
+
+/** `state Monday of sales` without braces around its facts, or with another word for `of` or for `like`. */
 export function braced(text: string, tokenize: (text: string) => Token[]): Translation | undefined {
     const r = new Reader(text, tokenize);
-    if (r.word(0) !== 'state' || !isName(r.word(1)) || !isName(r.word(3))) return undefined;
-    const isOf = r.word(2) === 'of', isOpen = r.word(4) === '{', rest = r.word(4) === ':' ? 5 : 4;
-    if (isOf && isOpen || !isOf && !['for', 'about', 'in'].includes(r.word(2))) return undefined;
-    const header = `state ${r.word(1)} of ${r.word(3)} {`;
+    // The other state says which ontology they are about.
+    const at = r.word(2) === 'of' && extending.includes(r.word(4)) && isName(r.word(5)) ? 4 : 2, isVariant = extending.includes(r.word(at)), relation = isVariant ? 'like' : 'of';
+    if (r.word(0) !== 'state' || !isName(r.word(1)) || !isName(r.word(at + 1))) return undefined;
+    const more = r.word(at + 2), open = r.find(at + 2, r.tokens.length, ['{']);
+    const isListed = r.word(at) === 'like' && [',', 'and', 'of', 'like'].includes(more), isStray = ['of', 'like'].includes(r.word(at)) && open === at + 3;
+    if (open < r.tokens.length && (isListed || isStray)) {
+        return { text: `${r.text.slice(0, r.start(0))}state ${r.word(1)} ${r.word(at)} ${r.word(at + 1)} {${r.text.slice(r.end(open))}`, at: r.start(at + 2), isSafe: more === 'of',
+            said: !isListed ? `Nothing stands between "${r.word(at + 1)}" and the "{" of the state.` : more === 'of' ? `The ontology is that of ${r.word(at + 1)}, so only ${r.word(at + 1)} is named here.`
+                : 'A state starts from one other state. That one can start from a further one.' };
+    }
+    const isOf = at === 2 && r.word(2) === relation, isOpen = r.word(at + 2) === '{', rest = at + (r.word(at + 2) === ':' ? 3 : 2);
+    if (isOf && isOpen || !isOf && !isVariant && !['for', 'about', 'in'].includes(r.word(2))) return undefined;
+    const header = `state ${r.word(1)} ${relation} ${r.word(at + 1)} {`;
     // Only the first of the two can be missing.
     const depth = r.tokens.reduce((depth, { text }) => depth + (text === '{' ? 1 : text === '}' ? -1 : 0), 0), inside = r.text.slice(r.end(rest - 1));
-    const body = isOpen ? r.text.slice(r.end(4)) : depth < 0 ? inside : `${inside.trimEnd()}\n}\n`;
-    return { text: r.text.slice(0, r.start(0)) + header + body, at: r.start(isOf ? 4 : 2), isSafe: true,
-        said: isOf ? `What a state holds goes in braces, as in "${header} … }".` : `Write "state ${r.word(1)} of ${r.word(3)}" to say whose state this is.` };
+    const body = isOpen ? r.text.slice(r.end(at + 2)) : depth < 0 ? inside : `${inside.trimEnd()}\n}\n`;
+    return { text: r.text.slice(0, r.start(0)) + header + body, at: r.start(isOf ? 4 : 2), isSafe: r.word(at) !== 'after',
+        said: isOf ? `What a state holds goes in braces, as in "${header} … }".` : r.word(at) === 'after' ? 'A state cannot follow another one yet. With "like" it starts from the facts of the other, and neither of the two is the later one.'
+            : isVariant ? `Write "${header} … }" to start from what ${r.word(at + 1)} says. The ontology is that of ${r.word(at + 1)}.` : `Write "state ${r.word(1)} of ${r.word(3)}" to say whose state this is.` };
 }

@@ -17,6 +17,9 @@ interface Claim {
 
 interface Support { at: Location; type: string; endpoint?: string }
 
+/** What a fact about a relation or a member links. */
+interface Linked { slot: Slot; subject: string; values: string[] }
+
 // Ordinary facts supply evidence in both directions. A claim about a
 // definition constrains the result but cannot provide its own witness.
 export class Population {
@@ -63,13 +66,11 @@ export class Population {
                     // An individual that was meant as a type is told so where it is declared.
                     const isMisdeclared = unclassified.has(fact.type) && !schema.classes.has(fact.type);
                     if (isMisdeclared) fail(fact.at, 'expected-classifier', `${fact.type} is an individual, and only a type has instances.`, { consequent: true });
-                    this.classify(fact.at, fact.entity, fact.type, undefined, fact.terms);
+                    this.classify(fact.at, fact.entity, fact.type, fact.endpoint, fact.terms);
                 }
                 if (fact.kind === 'pair') {
-                    const slot = schema.association(fact.at, fact.name);
-                    const [left, right] = [[slot.inverse!, fact.left], [slot, fact.right]].map(([side, value], i) =>
-                        schema.value(fact.terms?.[i] ?? fact.at, `the ${i ? 'second' : 'first'} argument of ${fact.name}`, side as Slot, value as Ground));
-                    this.supply(fact.at, slot, left, [right], false, fact.terms);
+                    const { slot, subject, values } = this.paired(fact);
+                    this.supply(fact.at, slot, subject, values, false, fact.terms);
                 }
             });
             if (!known && fact.kind === 'membership') unclassified.add(fact.entity);
@@ -93,13 +94,9 @@ export class Population {
                     fail(entity, 'syntax-error', `A fact names one entity and one of its members, as in "${f.entity} = …".`);
                 }
                 schema.entity(entity ?? f.at, f.entity, { remedy: this.undeclared(entity ?? f.at, f.entity, () => schema.slots.flatMap(s => s.name === f.member ? [s.owner] : [])) });
-                // An asserted or required classification can resolve a
-                // member, but still has to pass its own definition check.
-                const types = new Set(this.types.get(f.entity)!);
-                for (const claim of this.memberships) if (claim.entity === f.entity) types.add(claim.type);
+                const types = this.assumed(f.entity);
                 if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return false;
-                const slot = schema.member(member ?? f.at, types, f.member);
-                const values = f.values.map((v, i) => schema.value(terms[i] ?? f.at, memberOf(f.entity, slot.name!), slot, v));
+                const { slot, values } = this.valued(f, types);
                 // Nothing changes about something abstract.
                 const isKept = slot.constant || schema.classes.has(slot.owner) && classifiesOnly(schema.classes.get(slot.owner)!, 'abstract-individuals');
                 if (history && (slot.relation || (f.at.source.startsWith('axioms') && !isKept))) {
@@ -127,6 +124,33 @@ export class Population {
             pending = next;
             this.inferClassifications();
         }
+    }
+
+    paired({ at, terms, name, left, right }: Fact & { kind: 'pair' }): Linked {
+        const { schema } = this, slot = schema.association(at, name);
+        const [subject, value] = [[slot.inverse!, left], [slot, right]].map(([side, value], i) =>
+            schema.value(terms?.[i] ?? at, `the ${i ? 'second' : 'first'} argument of ${name}`, side as Slot, value as Ground));
+        return { slot, subject, values: [value] };
+    }
+
+    /**
+     * An asserted or required classification can resolve a member, but still
+     * has to pass its own definition check.
+     */
+    assumed(entity: string): Set<string> {
+        const types = new Set(this.types.get(entity)!);
+        for (const claim of this.memberships) if (claim.entity === entity) types.add(claim.type);
+        return types;
+    }
+
+    valued({ at, terms: [, member, ...terms] = [], entity, member: name, values }: Fact & { kind: 'slot' }, types: Set<string>): Linked {
+        const { schema } = this, slot = schema.member(member ?? at, types, name);
+        return { slot, subject: entity, values: values.map((v, i) => schema.value(terms[i] ?? at, memberOf(entity, slot.name!), slot, v)) };
+    }
+
+    /** What makes something an instance of an ordinary type. */
+    evidence(entity: string, type: string): readonly Support[] {
+        return this.support.get(entity)?.get(type) ?? [];
     }
 
     /** Who has the member that something lacks, and what to write if that was meant. */

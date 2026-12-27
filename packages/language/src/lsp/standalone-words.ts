@@ -60,6 +60,8 @@ const properties: Record<string, string> = {
 const headers: Record<string, string> = {
     axioms: 'Axioms of the ontology that is named after `of`. They apply where the header of the ontology lists this file.',
     state: 'One situation to try the axioms on. What neither its facts nor the definitions give is not the case.',
+    like: 'This state starts from the individuals, types and facts of the one named here, and changes what is written below. What follows from them is concluded again, and what that state expects is not taken over. Neither state comes before the other.',
+    without: 'Leaves out an individual, a type or a fact of the state after `like`. An individual or a type goes with every fact about it. What only follows from other facts goes with those.',
     context: 'What follows in braces is about each instance of this type, `self`, whose members need no `self.` before them.',
     definition: 'What instantiates a type, which pairs a relation has, or within a context what an attribute or an end has. Nothing else adds to it.',
     invariant: 'A condition that has to hold in every state, and within a context for every instance of its type.',
@@ -102,7 +104,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     if (isFirst && format === 'state' && Object.hasOwn(STEREOTYPES, text)) return 'Declares a type that belongs to this state alone.';
     if (word(properties) && before(tokens, i) === ':') return word(properties);
     if (givesTypes(tokens, i)) return headers.instanceOf;
-    if (isFirst || ['specializes', 'violation'].includes(text)) if (word(headers)) return word(headers);
+    if (isFirst || ['specializes', 'violation'].includes(text) || text === 'like' && i === statement.from + 2) if (word(headers)) return word(headers);
     if (text === 'let') return word(headers);
     const block = found.filter(b => b.from < statement.from && statement.from < b.end && ['context', 'individual'].includes(tokens[b.from].text)).at(-1);
     let depth = 0;
@@ -116,6 +118,7 @@ export function explained(tokens: readonly Token[], i: number, format: 'axioms' 
     const isFormula = [...conditions, 'expect', 'let'].includes(head);
     // Nothing in a fact is an expression.
     if (!isFormula && (format === 'state' || (block ? tokens[block.from].text === 'individual' : tokens[sign]?.text !== 'iff'))) {
+        if (head === 'without' && text === 'in') return 'What is before it is left out of the values after it. The others stay.';
         return { '=': 'These are all the values.', in: 'This is one of the values. There can be others.', no: 'There is no value.' }[text];
     }
     if (text === ':' && bindsVariable(tokens, i)) return 'The variable before it stands in turn for each instance of the type after it, or for each of the values.';

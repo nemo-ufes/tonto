@@ -203,17 +203,27 @@ export interface Datum {
 
 /** Its terms are an entity and a type, the ends of a pair, or an entity, its member and the values. */
 export type Fact = { at: Location; terms?: Location[] } & (
-    | { kind: 'membership'; entity: string; type: string }
+    /** A variant can have it only for the sake of another fact, which says so in a message. */
+    | { kind: 'membership'; entity: string; type: string; endpoint?: string }
     /** The same of a value, as in `PassingGrade(PointGrade { points = 9 })`. Only the ontology says which value that is. */
     | { kind: 'claim'; value: Datum; type: string }
     | { kind: 'pair'; name: string; left: Ground; right: Ground }
     | { kind: 'slot'; entity: string; member: string; values: Ground[]; exact: boolean; sequence?: boolean }
 );
 
+/** What a state leaves out of the one that it starts from: an individual or a type, or what a fact says there. */
+export type Removal = { at: Location; kind: 'entity'; entity: string } | Fact;
+
+
 export interface Input {
     ontology: string;
     /** The name of a state. */
     title?: Location;
+    /** The state that this one starts from. */
+    base?: Name;
+    removals: Removal[];
+    /** The individuals and types that it has left out, which nothing in it can name. */
+    withdrawn?: ReadonlyMap<string, Location>;
     /** The header of a standalone axiom document, which may be left out. */
     header?: Location;
     /** What Tonto's own parser reads of a state: the headers of its types, at their places. */
@@ -337,5 +347,5 @@ export const isName = (word = '') => identifier.test(word) && ![...operators, ..
 
 export function emptyInput(): Input {
     return { ontology: '', structure: '', individuals: [], classifiers: [], definitions: [], helpers: [], contexts: [],
-        facts: [], entries: [], supertypes: [], expectations: [], violations: [], lost: [] };
+        facts: [], removals: [], entries: [], supertypes: [], expectations: [], violations: [], lost: [] };
 }

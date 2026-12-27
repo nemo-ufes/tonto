@@ -291,6 +291,63 @@ while you type. What a state violates is an error, unless the state expects it. 
 the violation is the point of the state, the quick fix adds
 `expect violation of` with everything that the state violates.
 
+## Vary a state
+
+A file can hold several states, each with a name of its own. One of them can start from another. It has
+`like` in its header in place of `of`, and says only what is different:
+
+```state group=library file=loans.state
+state OneLoan of library {
+    individual Ana, Bo: Person
+    individual copy1: Book { title = "Dom Casmurro", acquiredOn = date "2024-03-12" }
+    individual L1: Loan {
+        borrower = Ana
+        book = copy1
+        lentOn = date "2026-05-29"
+        dueOn = date "2026-06-12"
+    }
+    expect: Borrower.instances = {Ana}
+}
+
+state LentToBo like OneLoan {
+    L1.borrower = Bo
+    expect: Borrower.instances = {Bo}
+}
+
+state NothingLent like OneLoan {
+    without L1
+    expect: no Borrower.instances
+}
+
+state LentTooEarly like OneLoan {
+    L1.lentOn = date "2024-03-01"
+    expect violation of alreadyHeld
+}
+```
+
+A variant starts from the individuals, types and facts of the other state. That one can come before it or after
+it in the file, and can be a variant itself. What the axioms define is computed again, so nobody
+has to take Ana out of the borrowers when Bo has the loan. The expectations of the other state stay there.
+
+| In the variant | What it does |
+| --- | --- |
+| `L1.borrower = Bo` | Replaces every value that the other state gives here, from either end of the link. |
+| `no Ana.loans` | Leaves out all of them. |
+| `L2 in Ana.loans` | Adds one and keeps the others. |
+| `individual Cy: Person` | Adds an individual. |
+| `without L1` | Leaves out an individual, with its values and its links. |
+| `without L1 in Ana.loans` | Leaves out one link or value. The loan and Ana stay. |
+
+`without` takes a list, as in `without L1, Bo`, and leaves out only what the other state says itself. To make Ana no
+borrower, leave out her loan, since that is what makes her one.
+
+A variant is **not a later state**. `LentToBo` does not say that the loan changed hands. It describes another
+situation, in which Bo borrowed the book from the beginning. So it can change what is `const`.
+
+`tonto check` evaluates every state of the file. To evaluate one, name it, as in
+`tonto evaluate library.tonto loans.state --state=LentToBo`. In VS Code, **Evaluate State** takes the one at
+the cursor.
+
 ## State what you believe follows
 
 Is one loan for each borrower a rule of this library, or does it follow from what

@@ -1,22 +1,29 @@
 import { createHash } from 'node:crypto';
 import type { LangiumSharedServices } from 'langium/lsp';
 import { URI } from 'langium';
-import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
+import { ontologyNamed } from './lsp/standalone.js';
 import { publicationWorkspace } from './publication/workspace.js';
 import type { Source } from './settled-claim.js';
 import { evaluateStandaloneState, type StandaloneAnswer } from './standalone-check.js';
-import type { AxiomDocument } from './state/evaluate.js';
 import { importedAxioms } from './state/imports.js';
 import { linkedVocabulary } from './state/link.js';
 import type { Claim, Possibility } from './state/questions.js';
 import { rootOf } from './state/selection.js';
+import { readable, statesOf, type StateDocument } from './state/states.js';
 import type { Location } from './state/syntax.js';
 import { collectStandaloneFiles } from './utils/collect.js';
 import { pathOf } from './utils/paths.js';
 
-/** A state that somebody saved, as an answer names it. */
-export interface SavedAs {
+/** Where somebody saved a state. */
+export interface SavedState {
     file: string;
+    /** Its name, if its file has other states, and the line on which it begins. */
+    state?: string;
+    line?: number;
+}
+
+/** A state that somebody saved, as an answer names it. */
+export interface SavedAs extends SavedState {
     /** Whether it says nothing of what to expect, so that only its author can tell if it is what was meant. */
     isUntested?: true;
     /** Whether it says that it is meant to refute the conjecture. */
@@ -46,6 +53,8 @@ interface Shown {
     readonly answers: ReadonlyMap<string, string>;
 }
 
+const placeOf = ({ source, name, at, isOneOfSeveral }: StateDocument): SavedState => ({ file: pathOf(source), ...isOneOfSeveral && { state: name, line: at.line } });
+
 const keyOf = ({ source, line, column }: Location) => `${source} ${line} ${column}`;
 
 /**
@@ -55,18 +64,18 @@ const keyOf = ({ source, line, column }: Location) => `${source} ${line} ${colum
  */
 export class Evidence {
     /** Those that satisfy the axioms. The shortest first, since that is the easiest to read. */
-    private readonly states: readonly (AxiomDocument & Shown)[];
+    private readonly states: readonly (StateDocument & Shown)[];
     /** Those that satisfy all of them but one, by the place of that one. */
-    private readonly broken: ReadonlyMap<string, string>;
-    /** The files of those that satisfy the axioms, and of those that should and do not. */
-    readonly used: readonly string[];
-    readonly unused: readonly string[];
+    private readonly broken: ReadonlyMap<string, SavedState>;
+    /** Those that satisfy the axioms, and those that should and do not. */
+    readonly used: readonly SavedState[];
+    readonly unused: readonly SavedState[];
 
-    constructor(all: readonly (AxiomDocument & Shown)[], private readonly fileOf: (source: string) => string) {
-        const files = (which: Shown['satisfies']) => all.filter(one => one.satisfies === which).map(one => pathOf(one.source));
-        const sorted = [...all].sort((a, b) => a.text.length - b.text.length);
+    constructor(all: readonly (StateDocument & Shown)[], private readonly fileOf: (source: string) => string) {
+        const files = (which: Shown['satisfies']) => all.filter(one => one.satisfies === which).map(placeOf), length = (one: StateDocument) => readable(one).trim().length;
+        const sorted = [...all].sort((a, b) => length(a) - length(b));
         this.states = sorted.filter(one => one.satisfies === 'all');
-        this.broken = new Map(sorted.reverse().flatMap(({ breaks, source }) => breaks === undefined ? [] : [[breaks, pathOf(source)]]));
+        this.broken = new Map(sorted.reverse().flatMap(one => one.breaks === undefined ? [] : [[one.breaks, placeOf(one)]]));
         [this.used, this.unused] = [files('all'), files('not all')];
     }
 
@@ -74,7 +83,7 @@ export class Evidence {
     get isConsistent(): boolean { return this.states.length > 0; }
 
     /** A state that breaks an invariant and nothing else. If the invariant followed from the rest, there could be none. */
-    breaking({ at }: Pick<Claim, 'at'>): string | undefined { return this.broken.get(this.placeOf(at)); }
+    breaking({ at }: Pick<Claim, 'at'>): SavedState | undefined { return this.broken.get(this.placeOf(at)); }
 
     private placeOf(at: Location): string { return keyOf({ ...at, source: this.fileOf(at.source) }); }
 
@@ -91,7 +100,7 @@ export class Evidence {
         // The one that is meant as a counterexample says best what its author had in mind.
         const isExpected = ({ refuted }: Shown) => !side && !isQuery && !!refuted.get(place);
         const all = this.states.filter(shows), found = all.find(isExpected) ?? all.find(one => !isVacuous(one)) ?? all.at(0);
-        return found && { saved: { file: pathOf(found.source), ...found.isUntested && { isUntested: true }, ...isExpected(found) && { isExpected: true } }, text: found.text, ...isVacuous(found) && { isVacuous: true } };
+        return found && { saved: { ...placeOf(found), ...found.isUntested && { isUntested: true }, ...isExpected(found) && { isExpected: true } }, text: readable(found), ...isVacuous(found) && { isVacuous: true } };
     }
 }
 
@@ -106,18 +115,18 @@ export interface Reading {
     signal?: AbortSignal;
 }
 
-/** The files of the states that are of this ontology. The caller holds the lock of the workspace. */
-export function savedStatesOf(shared: LangiumSharedServices, { root, theory }: Pick<Source, 'root' | 'theory'>): AxiomDocument[] {
+/** The states that are of this ontology. The caller holds the lock of the workspace. */
+export function savedStatesOf(shared: LangiumSharedServices, { root, theory }: Pick<Source, 'root' | 'theory'>): StateDocument[] {
     const workspace = publicationWorkspace(shared), folder = rootOf(workspace.workspaceRoots.map(path => URI.file(path).toString()), root.uri.toString());
     if (folder === undefined) return [];
     return collectStandaloneFiles([pathOf(folder)]).filter(path => path.endsWith('.state')).map(path => URI.file(path)).map(uri => ({ source: uri.toString(), text: workspace.fileSystem.readFileSync(uri) }))
-        .filter(({ source, text }) => standaloneOntology(text) === theory.name && ontologyNamed(workspace, theory.name, source).unit?.root === root);
+        .flatMap(statesOf).filter(({ source, ontology, bases }) => bases && ontology === theory.name && ontologyNamed(workspace, theory.name, source).unit?.root === root);
 }
 
 /** Evaluate the saved states of an ontology with its axioms, and see what each of them shows of some claims. */
-export async function evidenceFor(shared: LangiumSharedServices, source: Source, states: readonly AxiomDocument[], claims: readonly Claim[], possibilities: readonly Possibility[],
+export async function evidenceFor(shared: LangiumSharedServices, source: Source, states: readonly StateDocument[], claims: readonly Claim[], possibilities: readonly Possibility[],
     { exclusive, milliseconds, signal }: Reading): Promise<Evidence> {
-    const found: (AxiomDocument & Shown)[] = [], cache = known.get(shared) ?? new Map<string, Shown>();
+    const found: (StateDocument & Shown)[] = [], cache = known.get(shared) ?? new Map<string, Shown>();
     known.set(shared, cache);
     const formulas = possibilities.map(one => one.formula), others = [...new Set(claims.flatMap(({ name, isQuery, independence: open }) => isQuery ? [name] : open ? [...open.whenTrue, ...open.whenFalse].map(one => one.formula) : []))];
     for (const state of states) {
@@ -142,7 +151,7 @@ function textsOf(shared: LangiumSharedServices, { root, axioms, unsaved }: Sourc
 }
 
 /** What a state shows, or nothing if its evaluation took too long. */
-async function shownBy(shared: LangiumSharedServices, { axioms, unsaved }: Source, state: AxiomDocument, formulas: readonly string[], others: readonly string[],
+async function shownBy(shared: LangiumSharedServices, { axioms, unsaved }: Source, state: StateDocument, formulas: readonly string[], others: readonly string[],
     budget: Parameters<typeof evaluateStandaloneState>[5]): Promise<Shown | undefined> {
     const evaluate = (queries: readonly string[]) => evaluateStandaloneState(shared, state, [...axioms], queries, unsaved, budget), answers = new Map<string, string>();
     const errors = ({ findings }: StandaloneAnswer) => findings.filter(d => d.severity === 'error'), keep = (queries: readonly string[], found: StandaloneAnswer) => {

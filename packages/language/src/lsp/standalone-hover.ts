@@ -232,7 +232,7 @@ export async function standaloneHover(shared: LangiumSharedServices, request: St
     if (!document) return undefined;
     const tokens = tokenize(document.source, document.text), index = pointed(tokens, request.position);
     if (index < 0) return undefined;
-    const [reading] = await readings(shared, request, request.uri, true), { line, column, text } = tokens[index];
+    const [reading] = await readings(shared, request, request, true), { line, column, text } = tokens[index];
     const found = new Card(new Declarations(shared), request, document, tokens, index, reading).sections();
     return found.length ? { contents: { kind: 'markdown', value: found.join('\n\n') },
         range: { start: { line: line - 1, character: column - 1 }, end: { line: line - 1, character: column - 1 + text.length } } } : undefined;

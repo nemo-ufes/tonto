@@ -40,7 +40,7 @@ import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
 import { validAxiomName } from './publication/workspace.js';
 import { problemsFor, readSelections, rootOf, selectionFor, type AxiomSelections } from './state/selection.js';
-import type { AxiomDocument } from './state/evaluate.js';
+import { selected, stateAt, statesOf, type StateDocument } from './state/states.js';
 import type { StateDiagnostic } from './state/syntax.js';
 import type { Statement } from './state/examples.js';
 import type { Claim } from './state/questions.js';
@@ -109,6 +109,8 @@ export interface TranslatedModel {
 
 /** What a state says under the axioms of its ontology. */
 export interface EvaluatedState {
+    /** Its name, if the file has others. */
+    state?: string;
     diagnostics: Reported[];
     /** One for each query, in order. None if the state has an error. */
     answers: Array<{ query: string; result: string }>;
@@ -808,7 +810,7 @@ export class TontoSession {
             findings.push(...checked.findings.filter(d => d.code === 'imported-axioms-invalid'));
         }
         const problems = selections.problems.filter(p => targets.has(p.source) || sources.some(source =>
-            selectionFor(selections, source, standaloneOntology(texts.get(source)!))?.at.source === p.source));
+            ontologiesOf(source, texts.get(source)!).some(ontology => selectionFor(selections, source, ontology)?.at.source === p.source)));
         return {
             diagnostics: [...findings, ...problems.map(asError)].map(d => reportedAs(d, nameOf)),
             checked: [...texts].map(([source, text]) => ({ file: pathOf(source), sha256: fingerprint(text) })),
@@ -824,17 +826,17 @@ export class TontoSession {
         await this.open();
         await this.syncWorkspace(new Set());
         const selections = this.selections();
-        const [, title, , ontology] = tokenize('', text).map(t => t.text), { root, scratch } = this.placeOf(ontology, `${name}.${format}`, selections);
+        const title = tokenize('', text)[1]?.text, ontology = standaloneOntology(text), { root, scratch } = this.placeOf(ontology, `${name}.${format}`, selections);
         const listed = format === 'state' ? [] : selections.selected.filter(s => s.root === root && s.ontology === ontology)
             .flatMap(s => s.files).filter(file => tokenize('', readSource(file))[1]?.text === title);
         return { source: listed.length === 1 ? listed[0] : scratch, root, ontology, selections };
     }
 
     private async readStandaloneText(text: string, name: string, format: Format): Promise<Reported[]> {
-        const { source, root, ontology, selections } = await this.draftOf(text, name, format);
+        const { source, root, selections } = await this.draftOf(text, name, format);
         const { findings } = await checkStandaloneDocuments(this.services.shared, [source], selections, one => one === source ? text : readSource(one));
         // With a listed file missing, the text was checked with fewer axioms than its ontology has.
-        const problems = problemsFor(selections, root, ontology).map(asError);
+        const problems = ontologiesOf(source, text).flatMap(ontology => problemsFor(selections, root, ontology)).map(asError);
         return sorted([...findings, ...problems].map(d => reportedAs(d, one => one === source ? name : pathOf(one))));
     }
 
@@ -848,23 +850,23 @@ export class TontoSession {
     /**
      * Evaluates one state, saved or held as text, and answers queries about it.
      * It is evaluated with the axioms that its ontology declares,
-     * unless others are given.
+     * unless others are given. Of several states in one file, `state` names the one that is meant.
      */
-    async evaluateState({ queries = [], ...given }: ({ file: string } | { source: string }) & { axioms?: readonly string[]; queries?: readonly string[] }): Promise<EvaluatedState> {
+    async evaluateState({ queries = [], state: name, ...given }: ({ file: string } | { source: string }) & { state?: string; axioms?: readonly string[]; queries?: readonly string[] }): Promise<EvaluatedState> {
         return this.oneAtATime(async () => {
             await this.open();
             await this.syncWorkspace(new Set());
             const selections = this.selections(), uri = (path: string) => URI.file(this.spelled(canonicalPath(path))).toString();
             const file = 'file' in given ? uri(given.file) : undefined, text = 'source' in given ? given.source : readSource(file!);
-            const ontology = standaloneOntology(text), source = file ?? this.placeOf(ontology, 'draft.state', selections).scratch;
+            const { ontology } = selected({ source: '', text }, name), source = file ?? this.placeOf(ontology, 'draft.state', selections).scratch, state = selected({ source, text }, name);
             const axioms = given.axioms?.map(uri) ?? selectionFor(selections, source, ontology)?.files ?? [];
             const reported = (d: StandaloneFinding) => reportedAs(d, one => one === source && !file ? 'draft' : one.startsWith('query ') ? one : pathOf(one));
             // With a listed file missing, a state that breaks its axioms would pass for valid.
             const problems = given.axioms ? [] : problemsFor(selections, rootOf(selections.roots, source), ontology);
             if (problems.length) return { diagnostics: problems.map(asError).map(reported), answers: [], expected: [], tested: 0, axioms: [] };
-            const { findings, answers, expected, tested, imported } = await evaluateStandaloneState(this.services.shared, { source, text },
+            const { findings, answers, expected, tested, imported } = await evaluateStandaloneState(this.services.shared, state,
                 axioms.map(source => ({ source, text: readSource(source) })), queries);
-            return { diagnostics: sorted(findings.map(reported)), answers, expected: expected.map(reported), tested, axioms: [...axioms, ...imported].map(pathOf) };
+            return { ...state.isOneOfSeveral && { state: state.name }, diagnostics: sorted(findings.map(reported)), answers, expected: expected.map(reported), tested, axioms: [...axioms, ...imported].map(pathOf) };
         });
     }
 
@@ -874,7 +876,7 @@ export class TontoSession {
      * export has its facts as well, and answers the queries when it is run.
      */
     async translate(format: TranslationName, given: { files: readonly string[] } | { source: string },
-        { axioms, queries = [] }: { axioms?: readonly string[]; queries?: readonly string[] } = {}): Promise<TranslatedModel> {
+        { axioms, queries = [], state }: { axioms?: readonly string[]; queries?: readonly string[]; state?: string } = {}): Promise<TranslatedModel> {
         if ('source' in given && standaloneFormat(given.source) !== 'state') {
             return this.oneAtATime(async () => {
                 const { document, leave } = await this.enter(given.source, 'draft');
@@ -892,13 +894,16 @@ export class TontoSession {
             const paths = 'files' in given ? given.files : [], states = paths.filter(path => path.endsWith('.state'));
             const wanted = new Set('files' in given && !states.length ? this.collect([...paths]) : []);
             await this.syncWorkspace(wanted);
-            const subject = (source: string, text: string): Subject => ({ state: { source, text }, name: basename(pathOf(source), '.state'), ontology: standaloneOntology(text) });
+            const subjects = (source: string, text: string) => (state === undefined ? statesOf({ source, text }) : [selected({ source, text }, state)]).map((one): Subject => {
+                const file = basename(pathOf(source), '.state');
+                return { state: one, name: one.isOneOfSeveral && one.name ? `${file}.${one.name}` : file, ontology: one.ontology };
+            });
             if ('source' in given) {
                 const { scratch } = this.placeOf(standaloneOntology(given.source), 'draft.state', this.selections());
-                return this.translated(format, [subject(scratch, given.source)], axioms, queries, scratch);
+                return this.translated(format, subjects(scratch, given.source), axioms, queries, scratch);
             }
             const sources = states.map(path => URI.file(this.spelled(canonicalPath(path))).toString());
-            return this.translated(format, states.length ? sources.map(source => subject(source, readSource(source))) : this.ontologyFiles(this.documents(wanted)), axioms, queries);
+            return this.translated(format, states.length ? sources.flatMap(source => subjects(source, readSource(source))) : this.ontologyFiles(this.documents(wanted)), axioms, queries);
         });
     }
 
@@ -1734,7 +1739,8 @@ export class TontoSession {
 
     private async standaloneCompletions(text: string, line: number, character: number, name: string, format: Format): Promise<Proposal[]> {
         const { source, selections } = await this.draftOf(text, name, format);
-        const axioms = selectionFor(selections, source, standaloneOntology(text))?.files.filter(file => file !== source) ?? [];
+        const state = format === 'state' ? stateAt(statesOf({ source, text }), { line: line + 1, column: character + 1 }) : undefined;
+        const axioms = selectionFor(selections, source, state ? state.ontology : standaloneOntology(text))?.files.filter(file => file !== source) ?? [];
         // What fits is asked for where the word begins that is being written.
         const cursor = asWritten(text).textDocument.offsetAt({ line, character }), [written] = /[\p{L}\p{N}_-]*$/u.exec(text.slice(0, cursor))!;
         const symbols = standaloneSymbols(publicationWorkspace(this.services.shared), { document: { source, text },
@@ -2015,7 +2021,10 @@ export class TontoSession {
 }
 
 /** What an export is of, with the name of its file. */
-type Subject = ({ root: LangiumDocument } | { state: AxiomDocument }) & { name: string; ontology: string | undefined };
+type Subject = ({ root: LangiumDocument } | { state: StateDocument }) & { name: string; ontology: string | undefined };
+
+/** The ontologies that a document of axioms or the states of a file are about. */
+const ontologiesOf = (source: string, text: string): (string | undefined)[] => source.endsWith('.state') ? [...new Set(statesOf({ source, text }).map(state => state.ontology))] : [standaloneOntology(text)];
 
 const hasImportedAxioms = (unit: OntologyUnit) => [...closureOf(unit)].some(other => other !== unit && other.declaration?.axioms.length);
 const sorted = (reported: Reported[]) => reported.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);

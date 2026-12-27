@@ -1,5 +1,5 @@
 import { STEREOTYPES } from '../validation/stereotype-model.js';
-import { afterTypes, conditions, statements, type Format, type Statement } from './recovery.js';
+import { afterTypes, conditions, relations, statements, type Format, type Statement } from './recovery.js';
 import { arrowed, foreign, masked, quantified } from './idioms.js';
 import { contextFor, nearest, onPage, repair, type Page } from './repairs.js';
 import { comparisons, connectives, givesTypes, isName, quantifiers, type Edit, type Location, type Remedy, type Repair, type Token } from './syntax.js';
@@ -22,7 +22,7 @@ interface Attempt { title: string; changes: Change[]; batchSafe?: boolean }
 const keywords: Readonly<Record<Format, readonly string[]>> = {
     axioms: ['axioms', 'of', 'definition', ...conditions, 'context', 'let', 'individual', 'instanceOf', 'unique', 'acyclic', 'self', 'true', 'false',
         ...connectives, ...quantifiers, 'in', 'subsets', 'disjoint'],
-    state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', 'self', 'true', 'false', ...connectives, ...quantifiers, 'in', 'subsets', 'disjoint']
+    state: ['state', 'of', 'like', 'without', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', 'self', 'true', 'false', ...connectives, ...quantifiers, 'in', 'subsets', 'disjoint']
 };
 
 const closers = [')', ']', '}'];
@@ -207,10 +207,10 @@ function isFree(tokens: readonly Token[], from: number, at: number, word: string
     if (word !== ':' && !closers.includes(word) && at === from + 1 && ['definition', ...conditions, 'context'].includes(tokens[from].text)) return false;
     // A header goes on with "of".
     if (!from && word !== 'of' && word !== '{' && ['axioms', 'state'].includes(tokens[0].text) && at < 4) return false;
-    if (word === 'of') return !from || tokens[at - 1].text === 'violation';
+    if (word === 'of') return from ? tokens[at - 1].text === 'violation' : at === 2 && !relations.includes(tokens[at]?.text);
     if (word === 'instanceOf') return tokens[at - 2]?.text === 'individual' && tokens[at - 1].text !== word || tokens[at - 1].text === '(';
     if (word === 'specializes') return Object.hasOwn(STEREOTYPES, tokens[from].text) && !tokens.slice(from, at).some(t => t.text === word);
-    if (word === '{') return ['context', 'individual', 'state'].includes(tokens[from].text) && tokens.slice(from + 1, at).every((t, i) => isName(t.text) || ['.', ',', 'of'].includes(t.text) || givesTypes(tokens, from + 1 + i));
+    if (word === '{') return ['context', 'individual', 'state'].includes(tokens[from].text) && tokens.slice(from + 1, at).every((t, i) => isName(t.text) || ['.', ',', 'of', 'like'].includes(t.text) || givesTypes(tokens, from + 1 + i));
     if (!['iff', '='].includes(word)) return true;
     // No statement has two of its own.
     if (word === 'iff' && [...tokens.slice(at)].some((t, i, all) => t.text === 'iff' && t.line === all[0].line)) return false;

@@ -30,6 +30,18 @@ const quoted = /"[^"]*"|'[^']*'/y;
 /** After one of these words a name is no datatype, and ends the statement before a string. */
 const beforeName = ['in', 'no', 'of', 'individual', 'instanceOf', 'specializes', 'context', 'axioms', 'state'];
 
+/** Whether what follows a comma is another thing that a state leaves out, and so begins with a value and no fact. */
+function isLeftOut(tokens: ReadonlyArray<{ image: string }>, comma: number): boolean {
+    for (let i = comma, depth = 0; i >= 0; i--) {
+        const { image } = tokens[i];
+        if ([')', '}'].includes(image)) depth++;
+        else if (['(', '{'].includes(image) && !depth--) return false;
+        else if (!depth && image === '=') return false;
+        else if (!depth && image === 'without' && tokens[i - 1]?.image !== '.') return true;
+    }
+    return false;
+}
+
 /**
  * Tells the text of a value, as in `cpf = CPF "529.982.247-25"`, from a string
  * that begins the next fact, as in `friend = Bo "Annie" in nicknames`. The
@@ -45,7 +57,8 @@ const text: CustomPatternMatcherFunc = (source, offset, tokens) => {
     while (tokens[first - 1]?.image === '.') first -= 2;
     const before = tokens[first - 1]?.image ?? '';
     if (beforeName.includes(before) || Object.hasOwn(STEREOTYPES, before) || before === ':' && tokens[first - 3]?.image === 'individual') return null;
-    const beginsFact = ['=', ','].includes(before) && /^\s*in\b/.test(source.slice(offset + string.length));
+    const isMember = /^\s*in\b/.test(source.slice(offset + string.length));
+    const beginsFact = isMember && (before === '=' || before === ',' && !isLeftOut(tokens, first - 1) || name.image === 'without' && before !== '(');
     return beginsFact ? null : [string] as unknown as RegExpExecArray;
 };
 

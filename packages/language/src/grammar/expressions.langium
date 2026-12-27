@@ -38,7 +38,7 @@ terminal AGGREGATE: 'sum' | 'min' | 'max';
  */
 PositionalWord returns string:
     'axioms' | 'state' | 'of' | 'definition' | 'invariant' | 'conjecture' | 'independence' | 'context' | 'let' | 'individual' | 'instanceOf' | 'specializes' |
-    'unique' | 'acyclic' | 'date' | 'time' | 'datetime' | 'expect' | 'violation'
+    'unique' | 'acyclic' | 'date' | 'time' | 'datetime' | 'expect' | 'violation' | 'like' | 'without'
 ;
 
 /** These have a meaning inside an expression, so they are names only after a dot. */

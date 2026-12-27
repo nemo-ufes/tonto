@@ -199,6 +199,13 @@ an error, unless the state expects it. For a state that is meant to violate the 
 adds `expect violation of` with everything that it violates. The violation of an
 axiom is reported at the name of the state, since many states can break the same invariant.
 
+A file can hold [several states](related-states.md). Each is checked on its own, and an error in one leaves the
+others alone. **Tonto: Evaluate State** evaluates the one at the cursor, and `tonto evaluate` the one
+that `--state=<name>` names. A state such as `state Restocked like Monday { … }` starts from what
+Monday says. Completion offers the individuals and types of Monday there, also after `without`, which leaves
+something out. Go to Definition leads from them to Monday, and Rename changes both states. What is
+wrong with Monday itself is reported only there.
+
 An invariant, a conjecture or an independence claim can be written in a `context` or
 [at the level of the document](relational-extension.md#253-contexts). With the cursor on it, *Write this at document
 level* and *Write this in the context of "X"* turn one form into the other. The

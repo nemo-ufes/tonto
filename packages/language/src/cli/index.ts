@@ -8,6 +8,7 @@ import type { GufoDiagnostic, GufoResult } from '../gufo.js';
 import { URI } from 'langium';
 import { formatStandalone } from '../state/format.js';
 import { parseInput } from '../state/parse.js';
+import { selected, StateSelectionError, statesOf, type StateDocument } from '../state/states.js';
 import { StateError } from '../state/syntax.js';
 import type { StateResult } from '../state/evaluate.js';
 import { ProveError } from '../prove.js';
@@ -279,7 +280,7 @@ export async function format(paths: string[]): Promise<number> {
         }
         try {
             // Only a syntax error leaves the layout undecided, and reading the document again says where it is.
-            parseInput(kind, source, paths[0]);
+            for (const { text } of kind === 'state' ? statesOf({ source: paths[0], text: source }) : [{ text: source }]) parseInput(kind, text, paths[0]);
         } catch (error) {
             if (!(error instanceof StateError)) throw error;
             const { line, column } = error.diagnostic;
@@ -704,6 +705,7 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              (repeatable); without one, those that the ontology
                              declares. Those of its imports
                              are read either way
+    --state=<name>           the state that is meant, if the file has several
     --query=<expression>     evaluate a query (repeatable)
     --json                   machine-readable answers and diagnostics
 
@@ -766,6 +768,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
     --out-dir=<dir>          write each program into <dir>
     --axioms=<file.axioms>   use these axioms instead of the listed ones
                              (repeatable)
+    --state=<name>           only this state of a .state file with several, each
+                             of which has a program of its own otherwise
     --query=<expression>     output the answer to a query as well (repeatable)
     --workspace=<dir>        load this directory as the workspace
     --json                   the programs or output paths, and diagnostics
@@ -872,12 +876,13 @@ async function evaluateCommand(args: string[]): Promise<number> {
     const files = args.filter(x => !x.startsWith('-'));
     const axioms = args.filter(x => x.startsWith('--axioms=')).map(x => x.slice(9));
     const queries = args.filter(x => x.startsWith('--query=')).map(x => x.slice(8));
-    const at = args.filter(x => x.startsWith('--at=')).map(x => x.slice(5));
+    const at = args.filter(x => x.startsWith('--at=')).map(x => x.slice(5)), names = args.filter(x => x.startsWith('--state=')).map(x => x.slice(8));
     const json = args.includes('--json');
-    if (files.length !== 2 || axioms.includes('') || queries.includes('') ||
-        at.length > 1 || at.some(x => !/^\d+$/.test(x)) ||
-        args.length !== files.length + axioms.length + queries.length + at.length + Number(json)) {
-        process.stderr.write('Usage: tonto evaluate <ontology.tonto> <file.state | history.json --at=N> [--axioms=<file.axioms> ...] [--query=<expression> ...] [--json]\n');
+    // A position is one of a history, whose states have no names.
+    if (files.length !== 2 || axioms.includes('') || queries.includes('') || names.includes('') ||
+        at.length + names.length > 1 || at.some(x => !/^\d+$/.test(x)) ||
+        args.length !== files.length + axioms.length + queries.length + at.length + names.length + Number(json)) {
+        process.stderr.write('Usage: tonto evaluate <ontology.tonto> <file.state [--state=<name>] | history.json --at=N> [--axioms=<file.axioms> ...] [--query=<expression> ...] [--json]\n');
         return 2;
     }
     if (!files[0].endsWith('.tonto')) {
@@ -903,15 +908,24 @@ async function evaluateCommand(args: string[]): Promise<number> {
             return 2;
         }
     }
+    let state: StateDocument | undefined;
+    try {
+        if (!at.length) state = selected({ source: 'state', text: input }, names[0]);
+    } catch (error) {
+        if (!(error instanceof StateSelectionError)) throw error;
+        process.stderr.write(`tonto: ${error.message} Name one with --state=<name>.\n`);
+        return 2;
+    }
     const found: StateResult = at.length
         ? await evaluateHistory({ ...request, history, position: Number(at[0]) })
-        : await evaluateState({ ...request, state: input });
+        : await evaluateState({ ...request, state: input, stateName: names[0] });
+    const name = state?.isOneOfSeveral ? state.name : undefined;
     // The axioms that an import brings along are found by the evaluation itself, which names files by their URIs.
     const located = (key: 'diagnostics' | 'expected' | 'warnings' | 'information' | 'hints') =>
         found[key] && { [key]: found[key].map(d => ({ ...d, source: near(d.source) })) };
     const result: StateResult = { ...found, ...located('diagnostics'), ...located('expected'), ...located('warnings'), ...located('information'), ...located('hints'),
         ...found.imported && { imported: found.imported.map(near) } };
-    if (json) process.stdout.write(JSON.stringify(result, undefined, 2) + '\n');
+    if (json) process.stdout.write(JSON.stringify({ ...name && { state: name }, ...result }, undefined, 2) + '\n');
     else {
         const { warnings = [], information = [], hints = [], expected = [], tested } = result;
         for (const d of [...hints, ...information, ...warnings, ...expected, ...result.diagnostics]) {
@@ -922,7 +936,7 @@ async function evaluateCommand(args: string[]): Promise<number> {
         for (const answer of result.answers) process.stdout.write(`${answer.query} = ${answer.result}\n`);
         if (!queries.length && !result.diagnostics.length) {
             const holds = tested ? tested === 1 ? ' Its expectation holds.' : ` Its ${tested} expectations hold.` : '';
-            process.stdout.write((expected.length ? 'State invalid, as expected.' : 'State valid.') + holds + '\n');
+            process.stdout.write(`State ${name ? `${name} ` : ''}${expected.length ? 'invalid, as expected.' : 'valid.'}${holds}\n`);
         }
     }
     return result.diagnostics.length ? 1 : 0;
@@ -933,20 +947,28 @@ async function translateCommand(format: TranslationName, args: string[]): Promis
     const { name, extension } = TRANSLATIONS[format];
     const valued = (flag: string) => args.filter(x => x.startsWith(flag + '=')).map(x => x.slice(flag.length + 1));
     const paths = args.filter(x => !x.startsWith('-') || x === '-');
-    const axioms = valued('--axioms'), queries = valued('--query'), out = valued('--out'), outDir = valued('--out-dir'), workspace = valued('--workspace');
+    const axioms = valued('--axioms'), queries = valued('--query'), out = valued('--out'), outDir = valued('--out-dir'), workspace = valued('--workspace'), names = valued('--state');
     const json = args.includes('--json'), write = args.includes('--write');
-    const known = paths.length + axioms.length + queries.length + out.length + outDir.length + workspace.length + Number(json) + Number(write);
+    const known = paths.length + axioms.length + queries.length + out.length + outDir.length + workspace.length + names.length + Number(json) + Number(write);
     const isStdin = paths.includes('-');
-    if (args.length !== known || [axioms, queries, out, outDir, workspace].some(all => all.includes('')) || workspace.length > 1 || out.length + outDir.length + Number(write) > 1 ||
+    if (args.length !== known || [axioms, queries, out, outDir, workspace, names].some(all => all.includes('')) || workspace.length > 1 || out.length + outDir.length + Number(write) > 1 ||
+        names.length > 1 || names.length && (paths.length !== 1 || !isStdin && !paths[0].endsWith('.state')) ||
         isStdin && (paths.length > 1 || write) || paths.some(path => path.endsWith('.axioms'))) {
-        process.stderr.write(`Usage: tonto ${format} [<ontology.tonto> ... | <file.state> ... | -] [--axioms=<file.axioms> ...] [--query=<expression> ...] ` +
+        process.stderr.write(`Usage: tonto ${format} [<ontology.tonto> ... | <file.state> ... | <file.state> --state=<name> | -] [--axioms=<file.axioms> ...] [--query=<expression> ...] ` +
             '[--write | --out=<file> | --out-dir=<dir>] [--workspace=<dir>] [--json]\n');
         return 2;
     }
     const targets = paths.length ? paths : ['.'];
     const session = new TontoSession({ workspace: workspace.length ? resolve(workspace[0]) : isStdin ? undefined : [...new Set(targets.map(target => workspaceRootOf(target)))] });
-    const { files, diagnostics } = await session.translate(format, isStdin ? { source: await readStdin() } : { files: targets },
-        { axioms: axioms.length ? axioms : undefined, queries });
+    let translated: Awaited<ReturnType<TontoSession['translate']>>;
+    try {
+        translated = await session.translate(format, isStdin ? { source: await readStdin() } : { files: targets }, { axioms: axioms.length ? axioms : undefined, queries, state: names[0] });
+    } catch (error) {
+        if (!(error instanceof StateSelectionError)) throw error;
+        process.stderr.write(`tonto: ${error.message}\n`);
+        return 2;
+    }
+    const { files, diagnostics } = translated;
     const isFailed = diagnostics.some(d => d.severity === 'error'), root = process.cwd();
     const located = diagnostics.map(d => ({ ...d, file: isAbsolute(d.file) && !relative(root, d.file).startsWith('..') ? relative(root, d.file) : d.file }));
     if (!isFailed && !files.length) {

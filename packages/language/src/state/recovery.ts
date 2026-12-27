@@ -40,13 +40,49 @@ export function afterTypes(format: Format, tokens: readonly Token[], from: numbe
     return last;
 }
 
+/** What a state can say after its name: whose state it is, or which other one it starts from. */
+export const relations: readonly string[] = ['of', 'like', 'after'];
+
 /**
- * Tells the statements of a document apart without parsing it, for a document
- * that does not parse. It relies on the words that begin a statement, and
+ * The tokens at which the states of a file begin. A whole header can stand nowhere else, so it also ends a state that lacks
+ * its closing brace. After a state that has one, a header that is not finished yet or misspells its first word is enough.
+ */
+export function stateHeaders(tokens: readonly Token[]): number[] {
+    const word = (i: number) => tokens[i]?.text ?? '', found: number[] = [];
+    let depth = 0;
+    for (let i = 0; i < tokens.length; i++) {
+        const isWhole = isName(word(i + 1)) && relations.includes(word(i + 2)) && isName(word(i + 3)) && word(i + 4) === '{';
+        const isAfter = !i || !depth && word(i - 1) === '}';
+        if (word(i) === 'state' ? isAfter || isWhole && word(i - 1) !== '.' && found.at(-1) !== i - 1 : isAfter && isWhole && isName(word(i))) {
+            found.push(i);
+            depth = 0;
+        }
+        if (word(i) === '{') depth++;
+        if (word(i) === '}') depth = Math.max(0, depth - 1);
+    }
+    return found;
+}
+
+/** Tells the statements of a document apart without parsing it. Those of a file with several states are found for each state alone. */
+export function statements(format: Format, tokens: readonly Token[]): { found: Statement[]; unclosed: number } {
+    const later = format === 'state' ? stateHeaders(tokens).filter(from => from > 0) : [];
+    if (!later.length) return statementsOf(format, tokens);
+    const parts = [0, ...later].map((from, i) => ({ from, ...statementsOf(format, tokens.slice(from, later[i])) }));
+    for (const { from, found } of parts) for (const one of found) {
+        one.from += from;
+        one.to += from;
+        one.end += from;
+        if (one.cut) one.cut.at += from;
+    }
+    return { found: parts.flatMap(part => part.found), unclosed: parts.at(-1)!.unclosed };
+}
+
+/**
+ * This is for a document that does not parse. It relies on the words that begin a statement, and
  * otherwise on the layout: a statement begins on a line of its own that is
  * indented no further than the one before it.
  */
-export function statements(format: Format, tokens: readonly Token[]): { found: Statement[]; unclosed: number } {
+function statementsOf(format: Format, tokens: readonly Token[]): { found: Statement[]; unclosed: number } {
     const word = (i: number) => tokens[i]?.text ?? '';
     const opensLine = (i: number) => !tokens[i - 1] || tokens[i - 1].line < tokens[i].line;
     const named = (i: number) => isName(word(i + 1)) && tokens[i].line === tokens[i + 1].line;
@@ -60,6 +96,9 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
     const keyword = (i: number): number => {
         if (word(i - 1) === '.') return 0;
         // One that is declared as the value of a fact belongs to that statement.
+        if (format === 'state' && word(i) === 'without') return isName(word(i + 1)) && word(i + 1) !== 'in' || word(i + 1) === 'self' || /^["'\d-]/.test(word(i + 1)) || ['true', 'false'].includes(word(i + 1)) ? 1 : 0;
+        // Nothing is declared where a state leaves something out.
+        if (format === 'state' && word(i) === 'individual' && word(i - 1) === 'without') return 0;
         if (word(i) === 'individual') return isPlaced(tokens, i) ? 0 : named(i) || word(i + 1) === ':' && introduced(tokens, i) ? 2 : 0;
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === ':') return 2;
         if (format === 'state' && word(i) === 'expect' && word(i + 1) === 'violation' && word(i + 2) === 'of') return 3;
@@ -108,7 +147,7 @@ export function statements(format: Format, tokens: readonly Token[]): { found: S
         if (last < to && ['instanceOf', 'specializes'].includes(word(last - 1)) && [':', word(last - 1)].includes(word(last - 2))) return last - 1;
         return last < to && isName(word(last)) && tokens[last].line === tokens[last - 1].line && !keyword(last) && word(last) !== 'expect' && !['.', '=', '(', 'in'].includes(word(last + 1)) ? last : undefined;
     };
-    const isHeader = ['axioms', 'state'].includes(word(0)) && isName(word(1)) && word(2) === 'of';
+    const isHeader = ['axioms', 'state'].includes(word(0)) && isName(word(1)) && (format === 'state' ? relations.includes(word(2)) : word(2) === 'of');
     // The items of a state are within its braces, where nothing else is a block of their level.
     const outermost = format === 'state' ? 1 : 0;
     let excess = tokens.reduce((excess, { text }) => excess + (text === '}' ? 1 : text === '{' ? -1 : 0), 0);

@@ -4,15 +4,26 @@ import "./grammar/facts";
 
 /**
  * One population of an ontology (docs/instances-extension.md, section 1),
- * with the types that it introduces.
+ * with the types that it introduces. A variant starts from what another state
+ * of the same file says, and so from the ontology of that one
+ * (docs/related-states.md, section 2).
  */
 interface StateDescription {
     name: string
-    ontology: string
+    ontology?: string
+    base?: string
     items: StateItem[]
 }
 
-type StateItem = StateType | Individual | Fact | Expectation | ExpectedViolation;
+type StateItem = StateType | Individual | Fact | Removal | Expectation | ExpectedViolation;
+
+/** `without L1, L2 in Ana.loans, Child(Ana)` */
+interface Removal {
+    removed: Removed[]
+}
+
+/** What the other state says, in the same words. A name alone is that of an individual or a type. */
+type Removed = DottedName | MemberFact | Claim;
 
 /** `expect: Customer.instances = {Ana}`, which a fact cannot begin like. The colon tells it from the claim `expect(Ana)`. */
 interface Expectation {
@@ -57,16 +68,32 @@ interface StateType {
 }
 
 entry StateDescription returns StateDescription:
-    'state' name=MemberWord 'of' ontology=MemberWord '{' items+=StateItem* '}'
+    'state' name=MemberWord ('of' ontology=MemberWord | 'like' base=MemberWord) '{' items+=StateItem* '}'
 ;
 
 StateItem returns StateItem:
-    Expectation | ExpectedViolation | StateType | Individual | ValueLedFact
+    Expectation | ExpectedViolation | Removal | StateType | Individual | ValueLedFact
   | DottedName (
         {ValueFact.slot=current} '=' ExactValue
       | {MemberFact.value=current} Content? 'in' slot=DottedName
       | {Claim.predicate=current} '(' arguments+=GroundValue (',' arguments+=GroundValue)? ')'
     )
+;
+
+Removal returns Removal:
+    'without' removed+=Removed (',' removed+=Removed)*
+;
+
+RemovedLiteral returns MemberFact:
+    GroundLiteral {MemberFact.value=current} 'in' slot=DottedName
+;
+
+Removed returns Removed:
+    RemovedLiteral
+  | DottedName (
+        {MemberFact.value=current} Content? 'in' slot=DottedName
+      | {Claim.predicate=current} '(' arguments+=GroundValue (',' arguments+=GroundValue)? ')'
+    )?
 ;
 
 Expectation returns Expectation:

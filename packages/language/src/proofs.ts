@@ -3,7 +3,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import type { Reported } from './api.js';
 import { Examination } from './examination.js';
 import { prove, type Consistency, type Doubt, type Earlier, type Found, type ProveOptions, type Verdict } from './prove.js';
-import { evidenceFor, savedStatesOf, type Evidence, type Reading, type SavedAs } from './saved-states.js';
+import { evidenceFor, savedStatesOf, type Evidence, type Reading, type SavedAs, type SavedState } from './saved-states.js';
 import { settledClaim, type Settled } from './settled-claim.js';
 import { admitsNothing, theoryOf, type StandaloneFinding } from './standalone-check.js';
 import type { Cause } from './state/causes.js';
@@ -95,7 +95,7 @@ export interface RedundantInvariant extends Place {
 }
 
 /** An invariant without which a state would be possible that somebody saved. */
-export interface NeededInvariant extends Place { name: string; state: string }
+export interface NeededInvariant extends Place { name: string; state: SavedState }
 
 /** What a search for an example comes to: a state, what excludes one, or why it is undecided. */
 export interface ShownExample {
@@ -144,7 +144,7 @@ export interface ProvedOntology {
      */
     consistency: Consistency;
     /** The saved states that satisfy the axioms, which the answer builds on, and those that do not although they expect no violation. */
-    states?: { used: string[]; unused: string[] };
+    states?: { used: SavedState[]; unused: SavedState[] };
     /** What excludes what. Axioms that contradict each other, or are said to, are one conflict, which leaves nothing possible. */
     conflicts: AxiomConflict[];
     claims: ProvedClaim[];

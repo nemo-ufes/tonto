@@ -9,6 +9,7 @@ import { enumerate } from './state/notices.js';
 import { tokenize } from './state/parse.js';
 import { statements, type Format } from './state/recovery.js';
 import { selectionFor, type AxiomSelection, type AxiomSelections } from './state/selection.js';
+import { calledIn, placed, statesOf, type StateDocument } from './state/states.js';
 import { StateError, type Location, type StateDiagnostic, type Token } from './state/syntax.js';
 import type { Theory } from './state/theory.js';
 import type { EvaluationBudget } from './state/work.js';
@@ -97,10 +98,13 @@ export async function checkStandaloneDocuments(shared: LangiumSharedServices, so
         return { source, text: texts.get(source)! };
     };
     for (const source of sources) {
-        const document = load(source), selection = selectionFor(selections, source, standaloneOntology(document.text));
-        const axioms = selection?.files.map(load) ?? [];
-        if (source.endsWith('.state')) requests.push({ document, axioms });
-        else if (!selection) requests.push({ document });
+        const document = load(source), listed = (ontology?: string) => selectionFor(selections, source, ontology);
+        if (source.endsWith('.state')) {
+            requests.push(...statesOf(document).map(state => ({ document: state, axioms: listed(state.ontology)?.files.map(load) ?? [] })));
+            continue;
+        }
+        const selection = listed(standaloneOntology(document.text)), axioms = selection?.files.map(load) ?? [];
+        if (!selection) requests.push({ document });
         else if (!seen.has(selection)) {
             seen.add(selection);
             requests.push({ document: axioms[0], ontology: selection.ontology, axioms });
@@ -109,7 +113,7 @@ export async function checkStandaloneDocuments(shared: LangiumSharedServices, so
     const { findings, counterexamples } = await answer(shared, requests, texts), asked = new Set(requests.flatMap(({ document, axioms = [] }) => document.source.endsWith('.state') ? [] : [document, ...axioms]).map(d => d.source));
     const own = [...counterexamples.values()].filter(({ conjecture, states }) => asked.has(conjecture.source) && !states.some(state => state.isExpected));
     return { findings: [...findings, ...own.map(({ conjecture: { source, line, column, name }, states }): StandaloneFinding => {
-        const d = { source, line, column, code: 'conjecture-refuted', message: refutation(name, states.map(state => nameOf(state.source))) };
+        const d = { source, line, column, code: 'conjecture-refuted', message: refutation(name, states.map(state => state.called)) };
         return { ...d, severity: 'warning', ...endOf(d, texts.get(source)) };
     })], texts };
 }
@@ -140,9 +144,9 @@ export interface StandaloneAnswer {
 }
 
 /** Evaluate one state with some axioms, and answer queries about it if nothing is wrong. */
-export async function evaluateStandaloneState(shared: LangiumSharedServices, state: AxiomDocument, axioms: AxiomDocument[],
+export async function evaluateStandaloneState(shared: LangiumSharedServices, given: AxiomDocument | StateDocument, axioms: AxiomDocument[],
     queries: readonly string[], unsaved: Unsaved = new Map(), budget?: EvaluationBudget): Promise<StandaloneAnswer> {
-    const texts = new Map([state, ...axioms].map(({ source, text }) => [source, text]));
+    const state = 'problems' in given ? given : statesOf(given)[0], texts = new Map([{ ...state, text: placed(state) }, ...axioms].map(({ source, text }) => [source, text]));
     for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
     return answer(shared, [{ document: state, axioms, evaluate: true, queries, unsaved: [...unsaved].map(([source, text]) => ({ source, text })) }], texts, budget);
 }
@@ -158,24 +162,25 @@ export interface StandaloneTranslation {
  * Translate one ontology with its axioms, or one state of it. The caller
  * names the ontology file, or the state whose header names the ontology.
  */
-export async function translateStandalone(shared: LangiumSharedServices, format: TranslationName, subject: { root: LangiumDocument } | { state: AxiomDocument },
+export async function translateStandalone(shared: LangiumSharedServices, format: TranslationName, subject: { root: LangiumDocument } | { state: StateDocument },
     axioms: readonly AxiomDocument[], queries: readonly string[], file: string): Promise<StandaloneTranslation> {
     const workspace = publicationWorkspace(shared), state = 'state' in subject ? subject.state : undefined;
-    const texts = new Map([...state ? [state] : [], ...axioms].map(({ source, text }) => [source, text]));
+    const texts = new Map([...state ? [{ ...state, text: placed(state) }] : [], ...axioms].map(({ source, text }) => [source, text]));
     for (const [i, query] of queries.entries()) texts.set(`query ${i + 1}`, query);
     let ontology = '';
     const located = (severity: StandaloneFinding['severity']) => (d: StateDiagnostic): StandaloneFinding => {
         const source = d.source === 'ontology' ? ontology : d.source === 'state' ? state!.source : d.source;
         return { ...d, source, severity, ...endOf(d, texts.get(source)) };
     };
+    if (state?.problems.length) return { findings: state.problems.map(located('error')) };
     try {
         const root = 'root' in subject ? subject.root : target(workspace, { document: subject.state }).root!;
         ontology = root.uri.toString();
         await shared.workspace.DocumentBuilder.build(workspace.selected([root]).documents, { validation: true });
         const text = root.textDocument.getText(), request = { ontology: text, ontologyPath: root.uri.fsPath, axioms };
-        const { found, theory } = await resolveAxioms(state ? { ...request, state: state.text, queries } : { ...request, queries }, linkedVocabulary(workspace, root));
+        const { found, theory } = await resolveAxioms(state ? { ...request, state: state.text, bases: state.bases, queries } : { ...request, queries }, linkedVocabulary(workspace, root));
         if (!theory) return { findings: found.diagnostics.map(located('error')) };
-        const listed = [ontology, ...axioms.map(a => a.source), ...state ? [state.source] : []].map(nameOf);
+        const listed = [...[ontology, ...axioms.map(a => a.source)].map(nameOf), ...state ? [calledIn(state, nameOf(state.source))] : []];
         const { text: translated, warnings, information } = translate(theory, format, file, listed.join(', '));
         return { findings: [...warnings.map(located('warning')), ...information.map(located('information'))], text: translated, ontology: theory.name };
     } catch (error) {
@@ -209,11 +214,11 @@ export async function admitsNothing(shared: LangiumSharedServices, root: Langium
 }
 
 /** A conjecture with the states in which it is false. */
-interface Refutations { conjecture: Refuted; states: readonly { source: string; isExpected: boolean }[] }
+interface Refutations { conjecture: Refuted; states: readonly { called: string; isExpected: boolean }[] }
 
 async function answer(shared: LangiumSharedServices, requests: readonly StandaloneRequest[], texts: ReadonlyMap<string, string>, budget?: EvaluationBudget): Promise<StandaloneAnswer & { counterexamples: Map<string, Refutations> }> {
     const workspace = publicationWorkspace(shared), needed = new Set<LangiumDocument>();
-    for (const { document, ontology = standaloneOntology(document.text) } of requests) {
+    for (const { document, ontology = document.ontology ?? standaloneOntology(document.text) } of requests) {
         const unit = ontology === undefined ? undefined : ontologyNamed(workspace, ontology, document.source).unit;
         if (unit) for (const one of workspace.selected([unit.root!]).documents) needed.add(one);
     }
@@ -231,13 +236,17 @@ async function answer(shared: LangiumSharedServices, requests: readonly Standalo
         refuted.push(...wrong);
         for (const conjecture of wrong) {
             const key = JSON.stringify([conjecture.source, conjecture.line, conjecture.column]), { states } = counterexamples.get(key) ?? { states: [] };
-            counterexamples.set(key, { conjecture, states: [...states, { source: request.document.source, isExpected: !!conjecture.isExpected }] });
+            counterexamples.set(key, { conjecture, states: [...states, { called: calledIn(request.document, nameOf(request.document.source)), isExpected: !!conjecture.isExpected }] });
         }
         for (const source of imported) brought.add(source);
         violated.push(...expected.map((d): StandaloneFinding => ({ ...d, severity: 'information', ...endOf(d, texts.get(d.source)) })));
         holding += tested;
         for (const [severity, all] of [['error', diagnostics], ['warning', warnings], ['information', information], ['hint', hints]] as const) {
-            for (const d of all) found.set(JSON.stringify([d.source, d.line, d.column, d.code, d.message]), { ...d, severity, ...endOf(d, texts.get(d.source)) });
+            for (const d of all) {
+                const key = JSON.stringify([d.source, d.line, d.column, d.code, d.message]);
+                // What is wrong with a state is found again in each one that starts from it, where nothing can repair it.
+                if (!found.get(key)?.repairs) found.set(key, { ...d, severity, ...endOf(d, texts.get(d.source)) });
+            }
         }
     }
     return { findings: [...found.values()], answers: answered, expected: violated, tested: holding, independences, refuted, counterexamples, imported: [...brought], ...isIncomplete && { isIncomplete } };

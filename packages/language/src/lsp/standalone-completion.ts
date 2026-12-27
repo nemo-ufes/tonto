@@ -9,6 +9,7 @@ import { parseInput, tokenize, type Token } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
 import { References } from '../state/references.js';
 import { Schema } from '../state/schema.js';
+import { stateAt, statesOf } from '../state/states.js';
 import { declares, emptyInput, givesOneType, givesTypes, identifier, introduced, isName, StateError, type Input, type Name } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
 import { getEndOwner, getEndType, getNamedEnds, getRelationSource } from '../utils/relations.js';
@@ -27,9 +28,9 @@ const ranked = (rank: number, found: StandaloneSymbol[]) => found.map(s => ({ ..
 
 /** The declarations that a name can stand for. An attribute or an end depends on whose it is. */
 const fitting: Record<Role, SymbolKind[]> = {
-    ontology: [], nature: [], violation: [], member: [], constrained: [], attribute: [],
+    ontology: [], state: [], nature: [], violation: [], member: [], constrained: [], attribute: [],
     class: ['class'], filter: ['class'], range: ['class', 'enumeration'], parameter: ['class', 'enumeration', 'datatype'],
-    statement: ['class', 'relation', 'individual'], defined: ['class', 'relation'], own: ['individual'], slot: ['individual'], value: ['individual', 'literal', 'datatype'],
+    statement: ['class', 'relation', 'individual'], removed: ['class', 'relation', 'individual', 'literal', 'datatype'], defined: ['class', 'relation'], own: ['individual'], slot: ['individual'], value: ['individual', 'literal', 'datatype'],
     expression: ['class', 'relation', 'individual', 'literal', 'datatype', 'enumeration']
 };
 
@@ -52,21 +53,32 @@ function relevantTo(source: string, text: string, offset: number): string {
     return left + text.slice(done);
 }
 
+/** The individuals and the types that a state leaves out as a whole. */
+function leftOut(text: string): ReadonlySet<string> {
+    const tokens = tokenize('', text).slice(0, -1), { found } = statements('state', tokens);
+    return new Set(found.filter(s => tokens[s.from].text === 'without').flatMap(({ from, to }) => tokens.slice(from + 1, to)
+        .filter((t, i, all) => isName(t.text) && (!i || all[i - 1].text === ',') && [undefined, ','].includes(all[i + 1]?.text)).map(t => t.text)));
+}
+
 /** What an expression can refer to at a place in a version of a document, whose tokens before that place are given. */
 type ScopeAt = (text: string, before: readonly Token[], offset: number) => ExpressionScope | undefined;
 
 /** Prefer the whole formula. In particular, a guard on the right of
  * an implication can narrow a variable in the antecedent. While typing,
  * complete just the missing name and whatever is still open. */
-function scopesOf(model: Vocabulary, source: string, others: AxiomDocument[], imported: ImportedAxioms[]): ScopeAt {
+function scopesOf(model: Vocabulary, { source, text, bases = [] }: StandaloneRequest['document'], others: AxiomDocument[], imported: ImportedAxioms[]): ScopeAt {
     const isState = source.endsWith('.state'), qualifications = qualificationsOf(model, imported);
     // Only this label gives the state its own names.
     const read = (source: string, text: string) => source.endsWith('.state') ? tolerant('state', text, 'state', qualifications) : tolerant('axioms', text, source, qualifications);
     let named: Input[] | undefined;
+    const chain = [...bases, text], inherited = () => bases.flatMap((base, i) => {
+        const input = read(source, base), gone = chain.slice(i + 1).map(leftOut);
+        return input ? [{ ...input, individuals: input.individuals.filter(({ text }) => !gone.some(names => names.has(text))) }] : [];
+    });
     return (text, before, offset) => {
         // Facts have no expressions, and a state can have many of them.
         if (isState && !/\bexpect\s*:/.test(text.slice(0, offset))) return undefined;
-        named ??= [...others.flatMap(o => read(o.source, relevantTo(o.source, o.text, -1)) ?? []), ...inTermsOf(model, imported, others)];
+        named ??= [...others.flatMap(o => read(o.source, relevantTo(o.source, o.text, -1)) ?? []), ...inTermsOf(model, imported, others), ...inherited()];
         const relevant = relevantTo(source, text, offset), prefix = relevant.slice(0, offset);
         const cursor = tokenize(source, prefix).at(-1)!, probe = prefix + '_cursor';
         for (const input of new Set([relevant, probe + relevant.slice(offset), probe + closing(before)])) {
@@ -163,6 +175,10 @@ interface Member { owner: string; target: string; symbol: StandaloneSymbol }
 /** What an ontology, its axioms and a state declare, by what it is. */
 class Declarations {
     readonly symbols: StandaloneSymbol[] = [];
+    /** What a state has from the one that it starts from. */
+    readonly inherited = new Set<StandaloneSymbol>();
+    /** What a document declares itself, which it cannot leave out. */
+    readonly own: ReadonlySet<StandaloneSymbol>;
     readonly members: Member[] = [];
     readonly classes = new Map<string, ClassDeclaration>();
     readonly datatypes = new Map<string, Datatype>();
@@ -172,7 +188,7 @@ class Declarations {
     private readonly relations = new Map<string, (string | undefined)[]>();
     readonly qualifications: ReadonlyMap<string, string>;
 
-    constructor(private readonly model: Vocabulary, imported: ImportedAxioms[], document: AxiomDocument, others: AxiomDocument[]) {
+    constructor(private readonly model: Vocabulary, imported: ImportedAxioms[], { source: own, text, bases = [] }: StandaloneRequest['document'], others: AxiomDocument[], isWhole: boolean) {
         this.qualifications = qualificationsOf(model, imported);
         for (const pkg of model.packages) for (const d of pkg.declarations) {
             if (isExternalRelation(d)) {
@@ -205,25 +221,44 @@ class Declarations {
             const at = tokens.findIndex(t => t.line === name.line && t.column === name.column), keyword = declares(tokens, at)!;
             this.types.set(key, this.typesAt(tokens, introduced(tokens, keyword)!.types ?? at + 1).map(type => this.qualifications.get(prefix + type) ?? type));
         }
-        for (const { source, text } of [document, ...others]) {
-            const tokens = tokenize(source, text), isOwn = source === document.source && source.endsWith('.state');
-            for (const [i, { text: keyword }] of tokens.entries()) {
-                if (keyword === 'individual') {
-                    const { names, types } = introduced(tokens, i) ?? { names: [] }, given = types ? this.typesAt(tokens, types) : [];
-                    for (const name of names) {
-                        this.symbols.push(placed(tokens[name], keyword, keyword));
-                        if (given.length) this.types.set(tokens[name].text, given);
-                    }
-                    continue;
-                }
-                const at = tokens[i + 1];
-                if (!at || !identifier.test(at.text) || at.text === 'iff' || ['.', '@'].includes(tokens[i - 1]?.text)) continue;
-                if (!isOwn || !Object.hasOwn(STEREOTYPES, keyword)) continue;
-                this.symbols.push(placed(at, 'class', keyword));
-                const types = this.typesAt(tokens, i + 2);
-                if (types.length) this.types.set(at.text, types);
-            }
+        for (const { source, text } of others) this.declare(source, text);
+        for (const base of bases) {
+            this.leaveOut(base);
+            for (const symbol of this.declare(own, base)) this.inherited.add(symbol);
         }
+        if (isWhole) this.leaveOut(text);
+        this.own = new Set(this.declare(own, text));
+    }
+
+    private leaveOut(text: string): void {
+        const names = leftOut(text);
+        for (const symbol of [...this.inherited]) if (names.has(symbol.label)) {
+            this.inherited.delete(symbol);
+            this.symbols.splice(this.symbols.indexOf(symbol), 1);
+            this.types.delete(symbol.label);
+        }
+    }
+
+    /** The individuals of a document, and the types that a state introduces. */
+    private declare(source: string, text: string): StandaloneSymbol[] {
+        const tokens = tokenize(source, text), first = this.symbols.length;
+        for (const [i, { text: keyword }] of tokens.entries()) {
+            if (keyword === 'individual') {
+                const { names, types } = introduced(tokens, i) ?? { names: [] }, given = types ? this.typesAt(tokens, types) : [];
+                for (const name of names) {
+                    this.symbols.push(placed(tokens[name], keyword, keyword));
+                    if (given.length) this.types.set(tokens[name].text, given);
+                }
+                continue;
+            }
+            const at = tokens[i + 1];
+            if (!at || !identifier.test(at.text) || at.text === 'iff' || ['.', '@'].includes(tokens[i - 1]?.text)) continue;
+            if (!source.endsWith('.state') || !Object.hasOwn(STEREOTYPES, keyword)) continue;
+            this.symbols.push(placed(at, 'class', keyword));
+            const types = this.typesAt(tokens, i + 2);
+            if (types.length) this.types.set(at.text, types);
+        }
+        return this.symbols.slice(first);
     }
 
     private relation(rel: Relation): void {
@@ -342,10 +377,24 @@ class Declarations {
     }
 }
 
+function positionAt(text: string, offset: number): { line: number; column: number } {
+    const lines = text.slice(0, offset).split(/\r\n?|\n/);
+    return { line: lines.length, column: lines.at(-1)!.length + 1 };
+}
+
+/** The states of a file that another one of them can start from, without coming back to itself. */
+function statesToStartFrom(document: AxiomDocument, name: string | undefined): StandaloneSymbol[] {
+    const states = statesOf(document), excluded = new Set([name]);
+    // One that starts from an excluded state is excluded too, in whatever order they are written.
+    states.forEach(() => { for (const { name, base } of states) if (base && excluded.has(base.title.text)) excluded.add(name); });
+    return states.flatMap(({ title, ontology }) => title && !excluded.has(title.text) ? [{ ...placed(title, 'state', 'state'), detail: `state ${title.text}${ontology ? ` of ${ontology}` : ''}` }] : []);
+}
+
 /** What fits at a place of a document of axioms or of a state. With `isAnywhere`, everything that is visible there. */
-export function standaloneSymbols(workspace: PublicationWorkspace, request: StandaloneRequest & { offset: number }, isAnywhere = false): StandaloneSymbol[] {
-    const { document, offset } = request, { source, text } = document;
-    const format = source.endsWith('.state') ? 'state' : 'axioms';
+export function standaloneSymbols(workspace: PublicationWorkspace, given: StandaloneRequest & { offset: number }, isAnywhere = false): StandaloneSymbol[] {
+    const { offset, document: { source } } = given, format = source.endsWith('.state') ? 'state' : 'axioms';
+    const request = format === 'state' && !given.document.problems ? { ...given, document: stateAt(statesOf(given.document), positionAt(given.document.text, offset)) } : given;
+    const { document } = request, { text, bases } = document;
     const others = (request.axioms ?? []).filter(a => a.source !== source);
     const tokens = tokenize(source, text), before = tokens.filter(t => t.offset < offset && t.text);
     const place = isAnywhere ? undefined : placeAt(format, text, before, offset), role = place?.role, isRead = role === 'expression' || role === 'range';
@@ -353,7 +402,9 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     if (role === 'ontology') {
         return workspace.units.filter(u => u.declaration && u.root?.uri.scheme === 'file').map(u => named(u.declaration!, 'ontology', u.name, 'ontology ' + u.name));
     }
-    const keywords = place ? wordsAt(place) : ranked(Rank.Word, words(everyWord[format], 'Tonto keyword'));
+    if (role === 'state') return statesToStartFrom(given.document, document.name);
+    const isPossible = ({ label }: StandaloneSymbol) => label === 'like' ? !!document.others?.length : label !== 'without' || bases?.length !== 0;
+    const keywords = (place ? wordsAt(place) : ranked(Rank.Word, words(everyWord[format], 'Tonto keyword'))).filter(isPossible);
     if (place?.begins && format === 'state' && role === 'statement') keywords.push(...ranked(Rank.Word, words(SUGGESTED_CLASS_STEREOTYPES, 'Tonto stereotype')));
     if (role === 'nature') return words(NATURE_KEYWORDS, 'Nature');
     if (place && !role) return sorted(keywords);
@@ -365,7 +416,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
         try {
             model = linkedVocabulary(workspace, root.root!);
             imported = importedAxioms(model, unsavedOf(request));
-            scopeAt = scopesOf(model, source, others, imported);
+            scopeAt = scopesOf(model, document, others, imported);
             if (!role || isRead) scope = scopeAt(text, before, offset);
         } catch (error) {
             if (!(error instanceof StateError)) throw error;
@@ -386,7 +437,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
             : sorted([...violationsOf(others, inTermsOf(model, imported, others), schema, qualificationsOf(model, imported), isAfterDot), ...multiplicities]);
         return isAfterDot ? qualified(found) : found;
     }
-    const declared = new Declarations(model, imported, document, others), { symbols, members, classes, datatypes, qualifications } = declared;
+    const declared = new Declarations(model, imported, document, others, role !== 'removed'), { symbols, members, classes, datatypes, qualifications } = declared;
     const namespaces = ranked(Rank.Qualified, words(model.namespaces, 'Qualifier', 'qualifier'));
     if (scope && isAfterDot) {
         const { members: slots, steps } = scope;
@@ -406,7 +457,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     }
     const context = blocks.at(-1) ?? (candidate ? [candidate] : undefined);
     const filtered = role === 'filter' ? declared.reached(pathBefore(before, place!.introducer), context) : [], isListed = role === 'range' || place && before[place.introducer]?.text === 'context';
-    const kinds = role && fitting[role], fits = symbols.filter(s => !kinds || (kinds.includes(s.kind) ? !isListed || s.kind !== 'class' || declared.isListable(s.label) : declared.admits(s, role, filtered)));
+    const kinds = role && fitting[role], fits = symbols.filter(s => !kinds || !(role === 'removed' && declared.own.has(s)) && (kinds.includes(s.kind) ? !isListed || s.kind !== 'class' || declared.isListable(s.label) : declared.admits(s, role, filtered)));
     if (isAfterDot) {
         const full = qualified(fits);
         for (const [key, name] of qualifications) {
@@ -450,7 +501,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
     // A value of another type would be refused.
     const possible = keywords.filter(({ label }) => (label !== 'individual' || isPlaceable) && (!expected.length || !literals.includes(label) || expected.includes(kindOf(label))) && (label !== 'self' || !scope || scope.hasSelf))
         .map(s => expected.length && literals.includes(s.label) ? { ...s, rank: Rank.Expected } : s);
-    const rankOf = (s: StandaloneSymbol) => isGiven(s) ? Rank.Expected : ['literal', 'datatype', 'enumeration'].includes(s.kind) ? Rank.Qualified : Rank.Declared;
+    const rankOf = (s: StandaloneSymbol) => isGiven(s) || role === 'removed' && declared.inherited.has(s) ? Rank.Expected : ['literal', 'datatype', 'enumeration'].includes(s.kind) ? Rank.Qualified : Rank.Declared;
     const isClassExpected = expected.some(type => classes.has(type));
     const names = fits.filter(s => role !== 'value' || !expected.length || isGiven(s) || s.kind === 'individual' && isClassExpected).map(s => ({ ...s, rank: rankOf(s) }));
     if (scope) {
@@ -479,7 +530,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, request: Stan
 const everyWord = {
     axioms: ['axioms', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'let', 'individual', 'instanceOf', 'iff', 'some', 'no', 'all', 'one', 'self', 'in', 'and', 'or', 'not',
         'implies', 'else', 'unique', 'acyclic', 'disjoint', 'subsets', 'sum', 'min', 'max'],
-    state: ['state', 'of', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES]
+    state: ['state', 'of', 'like', 'without', 'individual', 'instanceOf', 'specializes', 'expect', 'violation', ...SUGGESTED_CLASS_STEREOTYPES]
 };
 
 /** On a new line, what begins another statement is likelier than what goes on with the last one. */

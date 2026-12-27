@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, mistakeIn, renderExamples, renderProofs, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
+import { axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, mistakeIn, renderExamples, renderProofs, savedIn, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
 import type { AxiomConflict, ExampleView, OpenClaim, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -292,7 +292,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         }
         const claims = new Map(ontologies.flatMap(ontology => ontology.claims.map(claim => [`${claim.file} ${claim.line} ${claim.column}`, { claim, message: mistakeIn(claim, ontology.conflicts, baseName, SECONDS) }] as const)));
         for (const { claim, message } of claims.values()) if (message) {
-            const { file, saved } = claim, uses = saved ? [{ label: 'It is false in this state.', location: new vscode.Location(uriOf(saved.file), positionOf({})) }] : written(claim.uses);
+            const { file, saved } = claim, uses = saved ? [{ label: 'It is false in this state.', location: new vscode.Location(uriOf(saved.file), positionOf(saved)) }] : written(claim.uses);
             const d = add(new vscode.Location(uriOf(file), positionOf(claim)), uses, message, true);
             if (claim.kind === 'conjecture') d.code = REFUTED;
         }
@@ -318,7 +318,9 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         // What was clicked can be about an answer that has changed since, with fewer conflicts.
         const uses = (conflict === undefined ? invariant ?? claim : ontology.conflicts[conflict])?.uses ?? [], places = written(uses).map(use => use.location);
         const shown = side === undefined ? claim?.verdict === 'refuted' ? claim : undefined : claim && sidesOf(claim).find(one => one.isTrue === side)?.found;
-        if (shown?.saved) return void await vscode.window.showTextDocument(uriOf(shown.saved.file), { viewColumn: vscode.ViewColumn.Beside, preview: false });
+        // In a file with several states, the one that is meant can be far from the beginning.
+        if (shown?.saved) return void await vscode.window.showTextDocument(uriOf(shown.saved.file), { viewColumn: vscode.ViewColumn.Beside, preview: false,
+            ...shown.saved.line && { selection: new vscode.Range(positionOf(shown.saved), positionOf(shown.saved)) } });
         if (shown?.state !== undefined) return openState(shown.state, uri);
         if (claim?.verdict === 'undecided') {
             const more = `Try for ${LONGER} Seconds`;
@@ -355,7 +357,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             return vacuous ? `$(warning) Independent, but ${vacuous.isTrue} only where nothing satisfies its condition` : '$(check) Independent';
         }
         if (claim.kind === 'independence' && claim.verdict === 'refuted') return `$(error) Not independent: always ${claim.forced}, ${claim.isIdle ? `since ${impossibility(claim)}${why}` : 'show why'}`;
-        if (claim.verdict === 'refuted' && claim.saved) return `$(error) Refuted by ${baseName(claim.saved.file)}: show it`;
+        if (claim.verdict === 'refuted' && claim.saved) return `$(error) Refuted by ${savedIn(claim.saved, baseName)}: show it`;
         if (claim.verdict === 'refuted') return `$(error) Refuted${claim.state === undefined ? '' : ': show counterexample'}`;
         if (isDisputed(claim)) return '$(error) A proof and a saved state disagree: show why';
         if (claim.verdict === 'undecided') return '$(question) Undecided: show why';

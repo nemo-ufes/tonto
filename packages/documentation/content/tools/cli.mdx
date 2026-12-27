@@ -36,6 +36,7 @@ cat draft.tonto | tonto check - --json --workspace=.
 | Command | What it does |
 | --- | --- |
 | `tonto evaluate <ontology.tonto> <file.state>` | Whether the state satisfies its ontology and the axioms that its header lists. Exit status 1 on any error. See [Axioms and states](/language/axioms-and-states/). |
+| `--state=<name>` | Evaluate this state, if the file has several. |
 | `--query=<expression>` | Print what the expression gives in that state. Repeat it for more queries. |
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
 | `--at=<position>` | With a JSON history of the simulator in place of the state: check its states up to this position, counted from zero. |
@@ -73,6 +74,7 @@ cat draft.tonto | tonto check - --json --workspace=.
 | `tonto alloy <paths...>` | The same as a model for the [Alloy Analyzer](https://alloytools.org/), which looks for situations that the axioms admit. |
 | `tonto tptp <paths...>` | The same as a problem for a theorem prover such as [Vampire](https://vprover.github.io/). `--query` with a formula asks whether it holds in every state. |
 | `--write` | Write `<name>.dl`, `<name>.als` or `<name>.p` beside the ontology file or the state. `--out=<file>` and `--out-dir=<dir>` write elsewhere. |
+| `--state=<name>` | Export only this state of a `.state` file. Without it, each state gets a file of its own, such as `loans.Friday.dl`. |
 | `--query=<expression>` | Answer this in the exported file too. Repeat it for more queries. |
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
 

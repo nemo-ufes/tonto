@@ -77,7 +77,7 @@ describe.skipIf(process.platform === 'win32')('a saved state', () => {
     test('that satisfies the axioms settles what it shows, and only the rest is asked', async () => {
         const { asked } = pretend(), young = state('Young', ana), found = await proved({ ...young, ...busy('expect: #Cem.loans = 2') });
         expect(told(found)).toEqual(['old refuted Young', 'Conjecture "#Person.instances < 2" refuted Busy', 'twice independent Busy Young', 'free independent Young Busy']);
-        expect(found).toMatchObject({ consistency: 'consistent', undecided: [], states: { used: [expect.stringMatching(/Busy\.state$/), expect.stringMatching(/Young\.state$/)], unused: [] } });
+        expect(found).toMatchObject({ consistency: 'consistent', undecided: [], states: { used: [{ file: expect.stringMatching(/Busy\.state$/) }, { file: expect.stringMatching(/Young\.state$/) }], unused: [] } });
         // The text is there for whoever cannot open the file.
         expect(found.claims[0]).toMatchObject({ state: young['Young.state'], saved: { isUntested: true } });
         expect(found.claims[1].saved).not.toHaveProperty('isUntested');
@@ -85,6 +85,16 @@ describe.skipIf(process.platform === 'win32')('a saved state', () => {
         expect(asked()).toEqual(['free']);
         expect(found.claims[3].sides!.true).toMatchObject({ isVacuous: true });
         expect(found.claims[2].sides!.false).not.toHaveProperty('isVacuous');
+    });
+
+    test('can be a variant of another one in its file, and each counts by itself', async () => {
+        pretend();
+        const file = { 'People.state': `${state('Minor', 'individual Ana: Person { age = 12 }', loan('first', 'Ana'))['Minor.state']}state Adult like Minor { Ana.age = 40 }\nstate Younger like Adult { Ana.age = 20 }\n` };
+        const found = await proved(file, { conjectures: ['old'] }), names = (all: readonly { state?: string }[]) => all.map(one => one.state);
+        // Only the last one is an adult of 30 or less.
+        expect(told(found)).toEqual(['old refuted People']);
+        expect(found.claims[0].saved).toMatchObject({ state: 'Younger' });
+        expect([names(found.states!.used), names(found.states!.unused)]).toEqual([['Adult', 'Younger'], ['Minor']]);
     });
 
     test('is named in the answer, with what does not count', async () => {
@@ -104,7 +114,7 @@ rules.axioms:7:1  independent  twice
 
     test('shows nothing if it breaks an axiom or does not have what it expects', async () => {
         pretend();
-        const one = async (saved: Record<string, string>, axioms = model['rules.axioms']) => { const found = await proved({ ...saved, 'rules.axioms': axioms }, { conjectures: ['old'] }); return [...told(found), found.consistency, ...found.states!.unused.map(file => basename(file))]; };
+        const one = async (saved: Record<string, string>, axioms = model['rules.axioms']) => { const found = await proved({ ...saved, 'rules.axioms': axioms }, { conjectures: ['old'] }); return [...told(found), found.consistency, ...found.states!.unused.map(({ file }) => basename(file))]; };
         const refuted = ['old refuted Young', 'consistent'], minor = ['individual Eda: Person { age = 12 }', loan('third', 'Eda')];
         expect(await one(state('Young', ana))).toEqual(refuted);
         expect(await one(state('Young', ana, 'expect: #Person.instances = 1'))).toEqual(refuted);
@@ -158,7 +168,7 @@ rules.axioms:7:1  independent  twice
 
     test('that breaks one invariant and nothing else shows that it does not follow from the others', async () => {
         const { asked } = pretend(), minor = ['individual Eda: Person { age = 12 }', loan('third', 'Eda')], nobody = state('Nobody', 'expect violation of used');
-        const shown = async (...saved: Record<string, string>[]) => { const found = await proved(Object.assign({ ...busy() }, ...saved), { conjectures: ['old'], invariants: true }); return [...found.needed!.map(one => `${one.name} ${basename(one.state, '.state')} ${one.line}`), ...found.undecidedInvariants!.map(name => `${name}?`)]; };
+        const shown = async (...saved: Record<string, string>[]) => { const found = await proved(Object.assign({ ...busy() }, ...saved), { conjectures: ['old'], invariants: true }); return [...found.needed!.map(one => `${one.name} ${basename(one.state.file, '.state')} ${one.line}`), ...found.undecidedInvariants!.map(name => `${name}?`)]; };
         expect(await shown(nobody, state('Minor', ...minor, 'expect violation of adult'))).toEqual(['adult Minor 3', 'used Nobody 4']);
         // Vampire is asked of the conjecture alone.
         expect(asked()).toEqual(['old']);
@@ -217,7 +227,7 @@ test('a state that takes too long shows nothing until somebody waited for it', a
     const root = folder({ ...model, ...state('Young', ana) }), { shared } = createTontoServices(NodeFileSystem), uri = (name: string) => URI.file(join(root, name));
     await shared.workspace.WorkspaceManager.initializeWorkspace([{ name: 'model', uri: URI.file(root).toString() }]);
     const { premises } = await premisesOf(shared, shared.workspace.LangiumDocuments.getDocument(uri('fleet.tonto'))!, 'fleet', [{ source: uri('rules.axioms').toString(), text: model['rules.axioms'] }]);
-    const used = async (milliseconds?: number) => (await premises!.evidence([], { exclusive: work => work(), milliseconds })).used.map(file => basename(file));
+    const used = async (milliseconds?: number) => (await premises!.evidence([], { exclusive: work => work(), milliseconds })).used.map(({ file }) => basename(file));
     expect(await used(-1)).toEqual([]);
     expect(await used()).toEqual(['Young.state']);
     expect(await used(-1)).toEqual(['Young.state']);

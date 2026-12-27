@@ -26,14 +26,16 @@ import { Individual } from './individual.js';
 import { Redundancy } from './redundancy.js';
 import { Names, type NamedPlace } from './names.js';
 import { enumerate, Notices, type Notify } from './notices.js';
-import { because } from './reasons.js';
+import { because, whereTrue } from './reasons.js';
+import { selected } from './states.js';
 import { Partitions } from './partitions.js';
 import { meaningOf } from './idioms.js';
 import { change, expected, insert, onPage, readAsPath, repair, restated, similar, together, type Page } from './repairs.js';
 import { Schema, type Founding, type Slot } from './schema.js';
 import type { Place } from './resolve.js';
 import { TheoryBuilder, type Asked, type Evaluated, type Theory } from './theory.js';
-import { pageOf, parseInput, parseQuery } from './parse.js';
+import { pageOf, parseInput, parseQuery, tokenize } from './parse.js';
+import { variantOf, type Variant } from './variants.js';
 import { attempt, emptyInput, fail, navigation, sentence, StateError, type Auxiliary, type Definition, type Expression, type Helpers, type Input, type Location, type Observer, type Remedy, type StateDiagnostic } from './syntax.js';
 
 export interface AxiomDocument {
@@ -46,6 +48,8 @@ export interface StateRequest {
     /** The `.tonto` file for resolving bundles, imports and workspace mappings. */
     ontologyPath?: string;
     state: string;
+    /** The texts of the states of the same file that this one starts from, of which the first names the ontology. */
+    bases?: readonly string[];
     /** A single anonymous document, or separately scoped documents with diagnostic labels. */
     axioms?: string | readonly AxiomDocument[];
     queries?: readonly string[];
@@ -994,6 +998,12 @@ class Evaluator implements Evaluated {
         return written ? expected(written) : undefined;
     }
 
+    /** What makes something an instance of a defined type, as the end of a sentence. */
+    grounds(type: string, entity: string): string {
+        const def = this.schema.definitions.get(type)!, context = { helpers: def.helpers, self: this.self(type, entity, entity, true) };
+        return this.schema.historical.has(def) ? '' : whereTrue(def.body, this.scope(context), this.present(context));
+    }
+
     /** The instances for which a proposition is false, or one exception without an instance if it is about none. */
     private *exceptions(def: Definition, report = this.axiom): Generator<{ entity?: string; found: string }> {
         const { owner, body, helpers } = def, slots = this.schema.properties.get(def);
@@ -1210,9 +1220,13 @@ function unusedParticipants(schema: Schema): StateDiagnostic[] {
     });
 }
 
-/** Evaluate one complete standalone state in a fresh, isolated workspace. */
-export function evaluateState(request: StateRequest): Promise<StateResult> {
-    return evaluateInput(request);
+/** Evaluate one complete standalone state in a fresh, isolated workspace. If a text describes several, `stateName` says which one. */
+export async function evaluateState({ stateName, ...request }: StateRequest & { stateName?: string }): Promise<StateResult> {
+    if (request.bases) return evaluateInput(request);
+    const { text, bases, problems } = selected({ source: 'state', text: request.state }, stateName);
+    if (!bases) return { diagnostics: [...problems], answers: [] };
+    const found = await evaluateInput({ ...request, state: text, bases });
+    return problems.length ? { ...found, diagnostics: [...problems, ...found.diagnostics] } : found;
 }
 
 /** Check a simulator play-out through the selected zero-based position. */
@@ -1244,10 +1258,10 @@ export async function resolveAxioms(request: TranslationRequest, linked?: Vocabu
 
 /** Reuse the server's linked structural documents under its workspace lock. */
 export function checkStandalone(model: Vocabulary, axioms: readonly AxiomDocument[], state?: string,
-    { evaluate = false, queries, names, insight, unsaved, budget }: { evaluate?: boolean; queries?: readonly string[]; unsaved?: Unsaved } & Findings = {}): Promise<StateResult> {
+    { evaluate = false, queries, bases, names, insight, unsaved, budget }: { evaluate?: boolean; queries?: readonly string[]; bases?: readonly string[]; unsaved?: Unsaved } & Findings = {}): Promise<StateResult> {
     const file = model.root.root!;
     return evaluateInput({ ontology: file.textDocument.getText(), ontologyPath: file.uri.fsPath, axioms, unsaved,
-        ...state === undefined ? {} : { state, queries } }, !evaluate || state === undefined, model, { names, insight, budget });
+        ...state === undefined ? {} : { state, bases, queries } }, !evaluate || state === undefined, model, { names, insight, budget });
 }
 
 /** The same for a history, whose types are not linked again as those of a state are. */
@@ -1290,7 +1304,7 @@ async function evaluateControlled(request: AxiomRequest | StateRequest | History
             names.push(...evaluated.names!.filter(n => !known.has(key(n))));
         }
         insight?.add(evaluated.insight!);
-        return evaluatedState(result.found, result.title!, naming(found, result.undeclared));
+        return evaluatedState(result.found, result.title!, result.isInherited, naming(found, result.undeclared));
     }
     const isUntested = result.isTest && result.found.diagnostics.length > 0;
     if (staticOnly || !(result.stopped || isUntested) || 'history' in request) return result.found;
@@ -1306,21 +1320,28 @@ function naming(found: StateResult, undeclared: readonly StateDiagnostic[] = [])
 
 const isRefutation = ({ code }: StateDiagnostic) => code === 'conjecture-refuted';
 
-/** Many states can violate one invariant or refute one conjecture, so what is found elsewhere is reported at the state. */
-const within = (d: StateDiagnostic, { source, line, column }: Location): StateDiagnostic => d.source === source ? d : { ...d, source, line, column };
+type IsInherited = (at: Location) => boolean;
+
+/**
+ * Many states can violate one invariant or refute one conjecture, so what is found elsewhere is reported at the state.
+ * What is wrong with a variant is no mistake of the state that it starts from.
+ */
+const within = (d: StateDiagnostic, { source, line, column }: Location, isInherited: IsInherited): StateDiagnostic => d.source === source && !isInherited(d) ? d : { ...d, source, line, column };
 
 /** What a check says of a state that it has evaluated. Which side of an independence claim the state is on is nothing to report. */
-function evaluatedState(read: StateResult, title: Location, { independences: _, ...found }: StateResult): StateResult {
+function evaluatedState(read: StateResult, title: Location, isInherited: IsInherited, { independences: _, ...found }: StateResult): StateResult {
     const together = (kind: 'warnings' | 'information' | 'hints') => {
-        const all = [...read[kind] ?? [], ...(found[kind] ?? []).map(d => isRefutation(d) ? within(d, title) : d)];
+        const all = [...read[kind] ?? [], ...(found[kind] ?? []).map(d => isRefutation(d) ? within(d, title, isInherited) : d)];
         return all.length ? { [kind]: [...new Map(all.map(d => [JSON.stringify(d), d])).values()] } : {};
     };
     return { ...found, ...together('warnings'), ...together('information'), ...together('hints'), diagnostics: found.diagnostics.map(d =>
-        VIOLATIONS.has(d.code) ? within(d, title) : d) };
+        VIOLATIONS.has(d.code) || isInherited(d) ? within(d, title, isInherited) : d) };
 }
 
 interface Evaluation {
     found: StateResult;
+    /** Whether a place is that of a state from which the one evaluated starts. */
+    isInherited: IsInherited;
     model?: Vocabulary;
     stopped?: boolean;
     /** Of a state, where a check reports what the axioms say of it. */
@@ -1343,7 +1364,19 @@ function inOrder(diagnostics: StateDiagnostic[], leading: ReadonlyMap<StateDiagn
 }
 
 /** The axioms that the imports of an ontology bring along, once each group of them has been checked on its own. */
-interface Imports { checked?: ImportedAxioms[]; own?: readonly AxiomDocument[] }
+interface Imports {
+    checked?: ImportedAxioms[];
+    own?: readonly AxiomDocument[];
+    /** The ontology with the types that some states introduce, by their headers. A check and an evaluation read the same ones. */
+    extended?: Map<string, Promise<Vocabulary>>;
+}
+
+/** The part of a file that describes one state. Everything else in its text is blank. */
+function outside(text: string): IsInherited {
+    const tokens = tokenize('state', text).slice(0, -1), [first] = tokens, last = tokens.at(-1);
+    const isBefore = (a: Location, b: Location) => a.line < b.line || a.line === b.line && a.column < b.column;
+    return at => at.source === 'state' && !!first && (isBefore(at, first) || isBefore(last!, at));
+}
 
 /** Resolve the root once for file-backed evaluations. Explicit documents, even an empty list, override it. */
 function declaredAxioms(model: Vocabulary, unsaved: Unsaved = new Map()): AxiomDocument[] {
@@ -1380,6 +1413,17 @@ async function checkImported(vocabulary: Vocabulary, at: Location, own: readonly
     return imported;
 }
 
+/** What follows from the facts of a state that another one starts from, as far as it can be told of one that violates something. */
+function concluded(schema: Schema, population: Population): (type: string, entity: string) => string {
+    const refused = new Map<Definition, StateError>(), evaluator = new Evaluator(schema, population, endpointPlans(schema, refused), refused, () => {});
+    try {
+        evaluator.check();
+    } catch (error) {
+        if (!(error instanceof StateError)) throw error;
+    }
+    return (type, entity) => evaluator.grounds(type, entity);
+}
+
 /** For a supertype that a state misspells, which Tonto's own linker looks for. */
 const supertypeNear = (at: Location, vocabulary: Vocabulary, { classifiers }: Input) => onPage(at, page => {
     const classes = vocabulary.packages.flatMap(pkg => pkg.declarations.flatMap(d => isClassDeclaration(d) ? [vocabulary.key(d)] : []));
@@ -1403,10 +1447,20 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         const repairs = remedy?.(pages).map(r => ({ ...r, edits: r.edits.map(e => ({ ...e, source: nameOf(e.source) })) }));
         return { ...d, source: nameOf(d.source), message: instant === undefined ? sentence(d.message) : `At position ${instant}: ${d.message}`, ...repairs?.length ? { repairs } : {} };
     };
-    let violations: ExpectedViolations | undefined;
-    const about: Pick<Evaluation, 'title' | 'isTest'> = {}, refuted: StateDiagnostic[] = [];
+    let violations: ExpectedViolations | undefined, variant: Variant | undefined;
+    const bases = 'state' in request ? request.bases ?? [] : [], isInherited: IsInherited = bases.length && 'state' in request ? outside(request.state) : () => false;
+    /** What is wrong with a state that this one starts from, where it is written. */
+    const elsewhere = new Set<StateDiagnostic>();
+    const about: Pick<Evaluation, 'title' | 'isTest' | 'isInherited'> = { isInherited }, refuted: StateDiagnostic[] = [];
     /** If an evaluation ends early, `isLeft` tells whether something else would be wrong with a state that expects what it violates. */
-    const finish = (found: StateDiagnostic[], answers: StateResult['answers'] = [], isLeft = () => formulas.length + violations!.absent(found).length > 0): StateResult => {
+    const finish = (all: StateDiagnostic[], answers: StateResult['answers'] = [], isLeft = () => formulas.length + violations!.absent(all).length > 0): StateResult => {
+        // This state is not corrected by a change of the one that it starts from.
+        const found = all.map(d => {
+            if (!isInherited(d)) return d;
+            const own = { ...d, remedy: undefined, ...staticOnly && about.title && !elsewhere.has(d) && { line: about.title.line, column: about.title.column } };
+            leading.set(own, own);
+            return own;
+        });
         const isExpected = (d: StateDiagnostic) => !!violations?.covers(d), diagnostics = found.filter(d => !isExpected(d)), known = found.filter(isExpected);
         // It can be the point of a state to violate this.
         const listing = !staticOnly && 'state' in request ? violations?.listing(diagnostics) : undefined, marked = listing?.length && !isLeft() ? expected(...listing) : undefined;
@@ -1415,7 +1469,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         if (known.length) result.expected = known.map(report);
         instant = undefined;
         // What can be said of imported axioms is said where they are checked on their own.
-        const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s, diagnostics).filter(d => !brought.has(d.source)).map(report));
+        const [warnings, information, hints] = (['warning', 'information', 'hint'] as const).map(s => notices.of(s, diagnostics).filter(d => !brought.has(d.source) && !isInherited(d)).map(report));
         const unexpected = refuted.filter(d => !isExpected(d)).map(report);
         if (warnings.length + unexpected.length + doubts.length) result.warnings = [...warnings, ...unexpected, ...doubts];
         if (information.length) result.information = information;
@@ -1429,7 +1483,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
     let index: Names | undefined, model = linked;
     const tolerate = ({ diagnostic, related }: StateError) => {
         const text = (d: StateDiagnostic) => [d.source, d.line, d.column, d.code, d.message].join(' ');
-        for (const d of [diagnostic, ...related]) {
+        for (const d of [diagnostic, ...related.filter(d => !isInherited(d))]) {
             if (errors.some(e => text(e) === text(d))) continue;
             errors.push(d);
             leading.set(d, diagnostic);
@@ -1439,7 +1493,7 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
     const quoted: Observer['quoted'] = names && ((...found) => index!.quote(...found));
     const observer: Observer | undefined = staticOnly ? { lost, tolerate, resolved, quoted, insight } : (names || insight) && { resolved, quoted, insight };
     const collect = (schema: Schema, population: Population) => {
-        names?.push(...index!.all.map(found => ({ ...found, source: nameOf(found.source), targets: found.targets.map(t => ({ ...t, source: nameOf(t.source) })) })));
+        names?.push(...index!.all.filter(found => !isInherited(found)).map(found => ({ ...found, source: nameOf(found.source), targets: found.targets.map(t => ({ ...t, source: nameOf(t.source) })) })));
         insight?.complete(schema, nameOf, staticOnly ? undefined : population);
     };
     try {
@@ -1470,17 +1524,57 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             return label;
         }));
         if ('state' in request) pages.set('state', pageOf('state', request.state, 'state'));
-        const state = 'state' in request ? parseInput('state', request.state, 'state', qualifications, observer)
+        const unnamed = new Set<string>(), others: Input[] = [], ofOther = (error: unknown): never => {
+            if (error instanceof StateError) elsewhere.add(error.diagnostic);
+            throw error;
+        };
+        let state: Input;
+        try {
+            for (const text of bases) others.push(parseInput('state', text, 'state', qualifications, undefined, unnamed));
+        } catch (error) {
+            // What is wrong with this one is worth knowing as well.
+            if (staticOnly && 'state' in request) parseInput('state', request.state, 'state', qualifications, observer);
+            ofOther(error);
+        }
+        state = 'state' in request ? parseInput('state', request.state, 'state', qualifications, observer, unnamed)
             : 'history' in request ? historyDeclarations(vocabulary, request.history, request.position) : emptyInput();
+        about.title = state.title;
         // A state whose header cannot be read names no ontology either.
-        if ('state' in request && state.ontology !== name && !errors.some(e => e.source === 'state')) {
-            const at = { source: 'state', line: 1, column: 1 };
-            fail(at, 'wrong-ontology', `Expected a state of ${name}.`, { remedy: headerOf(at, name) });
+        if ('state' in request && (others[0] ?? state).ontology !== name && !errors.some(e => e.source === 'state')) {
+            const { source, line, column } = tokenize('state', bases[0] ?? request.state)[0], at = { source, line, column };
+            try {
+                fail(at, 'wrong-ontology', `Expected a state of ${name}.`, { remedy: others.length ? undefined : headerOf(at, name) });
+            } catch (error) {
+                if (others.length) ofOther(error);
+                throw error;
+            }
         }
         for (const input of [...axioms, state]) for (const declared of input.lost) lost.add(declared);
+        const texts = documents.map(({ text }, i) => [`axioms ${i + 1}`, text] as const), extended = imports.extended ??= new Map(), original = vocabulary;
+        index = names && new Names('state' in request ? [...texts, ['state', request.state]] : texts, vocabulary.qualifiers);
+        const linked = (state: Input): Promise<Vocabulary> => {
+            if (!state.classifiers.length) return Promise.resolve(original);
+            if (!extended.has(state.structure)) extended.set(state.structure, link(ontology, path, { base: original, state }));
+            return extended.get(state.structure)!;
+        };
+        if (!others.length) for (const removal of state.removals) attempt(observer, () => fail(removal.at, 'without-no-base',
+            'This state starts from no other one, so there is nothing to leave out. Write "state … like … { … }" for a variant of another state of this file.'));
+        // Without its header it does not say what it changes.
+        const { base } = state;
+        if (others.length && base) {
+            try {
+                state = (variant = await variantOf(others, state, { axioms, linked, concluded }, observer, { lost, resolved: resolved && ((at, ...found) => { if (at.source === 'state' && !isInherited(at)) resolved(at, ...found); }) })).input;
+            } catch (error) {
+                if (!(error instanceof StateError) || !isInherited(error.diagnostic)) throw error;
+                const { code, line, message } = error.diagnostic;
+                // Its author may expect it, and then nothing is reported there.
+                if (VIOLATIONS.has(code)) fail(base, 'state-reference-unresolved', `What ${base.text} describes cannot be determined, so no state can start from it. On line ${line}: ${message}`);
+                ofOther(error);
+            }
+        }
         if (state.classifiers.length) {
             try {
-                vocabulary = await link(ontology, path, { base: vocabulary, state });
+                vocabulary = await linked(state);
             } catch (error) {
                 if (!(error instanceof StateError)) throw error;
                 for (const d of [error.diagnostic, ...error.related]) if (d.code === 'linking-error') d.remedy = supertypeNear(d, vocabulary, state);
@@ -1489,9 +1583,6 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
                 for (const { text } of state.classifiers.splice(0)) lost.add(text);
             }
         }
-        const texts = documents.map(({ text }, i) => [`axioms ${i + 1}`, text] as const);
-        index = names && new Names('state' in request ? [...texts, ['state', request.state]] : texts, vocabulary.qualifiers);
-        about.title = state.title;
         about.isTest = state.expectations.length + state.violations.length > 0;
         const schema = new Schema(vocabulary, state, axioms, notices.add, observer);
         violations = new ExpectedViolations(schema, state.violations);
@@ -1512,10 +1603,13 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
             work?.check();
             if (history) instant = i;
             population = new Population(schema, history?.begin(i, facts) ?? facts, history);
+            const remaining = variant?.remaining(schema, population) ?? [];
+            if (remaining.length && !staticOnly) return { found: finish(remaining), model, stopped: true, ...about };
+            errors.push(...remaining);
             evaluator = new Evaluator(schema, population, plans, refused, notices.add, staticOnly, undefined, work);
             const issues = evaluator.check();
             history?.finish(population);
-            violated.push(...errors, ...issues);
+            violated.push(...errors, ...!remaining.length && !staticOnly ? variant?.remaining(schema, population) ?? [] : [], ...issues);
             // A conjecture that fails at one position of a history needs no further counterexample.
             for (const d of evaluator.refuted) {
                 const key = [d.source, d.line, d.column].join(' ');
@@ -1578,7 +1672,8 @@ async function evaluateOnce(request: AxiomRequest | TranslationRequest | History
         });
         if (evaluator.independences.length) found.independences = evaluator.independences.map(one => ({ ...one, source: nameOf(one.source) }));
         const count = formulas.length + violations!.refuted(refuted);
-        return { found: count && !failed.length ? { ...found, tested: count } : found };
+        // Everything has been evaluated, so there is no more to find by reading it again.
+        return { found: count && !failed.length ? { ...found, tested: count } : found, isInherited };
     } catch (error) {
         if (!(error instanceof StateError)) throw error;
         tolerate(error);

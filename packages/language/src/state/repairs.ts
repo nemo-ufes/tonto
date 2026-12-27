@@ -664,10 +664,10 @@ export const completed = (at: Location, values: readonly string[]): Remedy => on
 });
 
 /**
- * An individual that the axioms already declare is not declared again. What is
+ * An individual that the axioms or another state declare is not declared again. What is
  * said of it here becomes separate facts.
  */
-export const separateFacts = (at: Location): Remedy => onPage(at, page => {
+export const separateFacts = (at: Location, title: string): Remedy => onPage(at, page => {
     const found = individualAt(page, at);
     if (!found) return [];
     const { node, name: { text: name }, isOnly } = found, statement = outermost(page, at)!.$cstNode!, { offset, end } = node.$cstNode!, indent = /[ \t]*$/.exec(page.text.slice(0, statement.offset))![0];
@@ -677,6 +677,6 @@ export const separateFacts = (at: Location): Remedy => onPage(at, page => {
     });
     const lines = [...node.types.map(t => `${textOf(t)}(${name})`), ...facts], isPlaced = offset !== statement.offset;
     const before = lines.map(line => `${line}\n${indent}`).join('');
-    return [repair(`Use ${name} of the axioms`, isOnly && !isPlaced ? [lines.length ? page.edit(offset, end, lines.join('\n' + indent)) : page.without(node)]
+    return [repair(title, isOnly && !isPlaced ? [lines.length ? page.edit(offset, end, lines.join('\n' + indent)) : page.without(node)]
         : [page.edit(statement.offset, statement.offset, before), isOnly ? page.edit(offset, end, name) : page.withoutEntry(at, name.length)])];
 });

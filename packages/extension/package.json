@@ -352,6 +352,10 @@
                             "type": "string",
                             "description": "A saved .state file, relative to the workspace, instead of source."
                         },
+                        "state": {
+                            "type": "string",
+                            "description": "Which state, by name, if there are several."
+                        },
                         "axioms": {
                             "type": "array",
                             "items": {
@@ -894,7 +898,7 @@
                 "toolReferenceName": "tontoTranslate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Export to a language of logic",
-                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state. Returns one file per ontology, with the axioms that its header lists, or per .state file, with its facts. Whatever has no translation is reported. To evaluate a state, tonto_evaluate needs no other tool. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state. Returns one file per ontology, with the axioms that its header lists, or per state of a .state file, with its facts. Whatever has no translation is reported. To evaluate a state, tonto_evaluate needs no other tool. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

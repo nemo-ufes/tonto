@@ -40,9 +40,9 @@ export class Converter {
     private helpers: Helpers = { document: [] };
     /** The name of a document of axioms, whose lines are not those of the state. */
     private document?: string;
-    private readonly unnamed = new Set<string>();
 
-    constructor(private readonly source: string, private readonly names: ReadonlyMap<string, string> = new Map(), private readonly observer?: Observer) {
+    /** States that start from each other have the lines of one file, and so share the names of those without one. */
+    constructor(private readonly source: string, private readonly names: ReadonlyMap<string, string> = new Map(), private readonly observer?: Observer, private readonly unnamed = new Set<string>()) {
         this.input.helpers.push(this.helpers);
     }
 
@@ -494,8 +494,9 @@ export class Converter {
     }
 
     state(node: ast.StateDescription): Input {
-        this.input.ontology = node.ontology;
+        this.input.ontology = node.ontology ?? '';
         this.input.title = this.property(node, 'name');
+        if (node.base) this.input.base = { ...this.property(node, 'base'), text: node.base };
         const text = node.$cstNode!.root.fullText;
         const kept = text.replace(/[^\r\n]/g, ' ').split('');
         for (const item of node.items) {
@@ -504,11 +505,37 @@ export class Converter {
                 else if (ast.isIndividual(item)) this.individual(item);
                 else if (ast.isExpectation(item)) this.expectation(item);
                 else if (ast.isExpectedViolation(item)) this.input.violations.push(...item.violations.map(v => this.violation(v)));
+                else if (ast.isRemoval(item)) for (const one of item.removed) this.attempt(one, () => this.removal(one));
                 else this.fact(item);
             });
         }
         this.input.structure = kept.join('');
         return this.input;
+    }
+
+    /** It says what a fact says, though not as one of this state. */
+    private removal(node: ast.Removed): void {
+        const placed = AstUtils.streamAst(node).find(ast.isIndividual);
+        if (placed) fail(this.at(placed.$cstNode), 'syntax-error', 'What is left out is there already, so nothing is declared here. Write its name alone.', { remedy: placed.names.length !== 1 ? undefined
+            : onPage(this.at(placed.$cstNode), page => [repair(`Write ${placed.names[0]}`, [page.edit(placed.$cstNode!.offset, placed.$cstNode!.end, placed.names[0])], true)]) });
+        if (!ast.isDottedName(node)) {
+            const { facts } = this.input;
+            this.input.facts = [];
+            try {
+                this.fact(node);
+                this.input.removals.push(...this.input.facts);
+            } finally {
+                this.input.facts = facts;
+            }
+            return;
+        }
+        const segments = this.segments(node), { text, ...at } = this.dotted(node);
+        if (segments.length > 1) {
+            const only = (node.$container as ast.Removal).removed.length === 1, { offset } = node.$container!.$cstNode!;
+            fail(at, 'syntax-error', `Name the value to leave out, as in "without … in ${text}". To leave out all that the other state gives, write "no ${text}".`,
+                { remedy: only ? onPage(at, page => [repair(`Write "no ${text}"`, [page.edit(offset, node.$cstNode!.end, `no ${text}`)])]) : undefined });
+        }
+        this.input.removals.push({ at, kind: 'entity', entity: text });
     }
 
     private expectation({ $cstNode, formula }: ast.Expectation): void {
@@ -534,7 +561,7 @@ export class Converter {
             if (word && nearest(item.stereotype, [word]).length) {
                 fail(at, 'syntax-error', `Write "${word}" here, and not "${item.stereotype}".`, { remedy: change(at, [word], true) });
             }
-            const remedy = change(at, nearest(item.stereotype, Object.keys(STEREOTYPES)));
+            const remedy = change(at, nearest(item.stereotype, ['without', ...Object.keys(STEREOTYPES)]));
             fail(at, 'syntax-error', `"${item.stereotype}" is no stereotype. Declare a type as in "subkind ${item.name} specializes …", ` +
                 `or an individual as in "individual ${item.name}: …".`, { remedy });
         }

@@ -233,6 +233,14 @@ function inExpectation(tokens: IToken[], i: number): Advice | undefined {
         ? { at: i, message: 'Write "expect violation of …", with the names of invariants or conjectures. One without a name goes between quotation marks, as it is written.' } : undefined;
 }
 
+/** After `without`, which takes what a fact says and gives no value. */
+function inRemoval(tokens: IToken[], statement: number, i: number): Advice | undefined {
+    const [first, second, third] = tokens.slice(statement).map(t => t.image);
+    if (first !== 'without') return undefined;
+    if (second === 'individual' && isName(third)) return { at: statement + 1, message: `What is left out is declared in the other state. Write its name alone, as in "without ${third}".` };
+    return tokens[i]?.image === '=' ? { at: i, message: 'Name each value first, as in "without L1 in Ana.loans". For other values, write the new fact alone, as in "Ana.loans = {L2}".' } : undefined;
+}
+
 /** Within an expression of any of the formats, or a value of a fact. */
 function inExpression(format: Format, tokens: IToken[], bracket: number | undefined, i: number): Advice | undefined {
     const word = tokens[i]?.image ?? '';
@@ -275,6 +283,8 @@ function advice(format: Format, tokens: IToken[], i: number, statement = 0, earl
         return { at: word === 'iff' ? i : i - 1, message: conditions.includes(previous!) ? expected(previous!) : factsOnly };
     }
     if (format === 'state' && i === 2 && tokens[0].image === 'state') return { at: i, message: `Write "state ${previous} of … { … }", with the name of the ontology.` };
+    const left = format === 'state' ? inRemoval(tokens, statement, i) : undefined;
+    if (left) return left;
     if (word === 'then' && tokens.slice(statement, i).some(t => t.image === 'if')) {
         return { at: i, message: 'A value has no "if". Write "(discount else 0)" for a default, or an invariant for each case, as in "paid implies total = 1".' };
     }
@@ -534,8 +544,8 @@ export function pageOf(source: string, text: string, format: 'axioms' | 'state')
 }
 
 /** Without an observer, the first error ends the reading. */
-export function parseInput(source: 'state' | 'axioms', text: string, label: string = source, names?: ReadonlyMap<string, string>, observer?: Observer): Input {
-    const converter = new Converter(label, names, observer);
+export function parseInput(source: 'state' | 'axioms', text: string, label: string = source, names?: ReadonlyMap<string, string>, observer?: Observer, unnamed?: Set<string>): Input {
+    const converter = new Converter(label, names, observer, unnamed);
     if (!observer?.tolerate) {
         return source === 'state' ? converter.state(parseStrictly<StateDescription>(source, text, label))
             : converter.axioms(parseStrictly<Axiomatization>(source, text, label));

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { Hover, LanguageClient, Location, MarkupContent, Range } from 'vscode-languageclient/node';
-import { claimLines, formatStandalone, rootOf, selectionFor, standaloneOntology, withSelection } from 'tonto-language';
-import type { AxiomSelections, Repair, SpareInvariantsRequest, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateResult } from 'tonto-language';
+import { calledIn, claimLines, formatStandalone, rootOf, selectionFor, standaloneOntology, stateAt, statesOf, withSelection } from 'tonto-language';
+import type { AxiomSelections, Repair, SpareInvariantsRequest, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateDocument, StateResult } from 'tonto-language';
 
 const selector = [{ scheme: 'file', language: 'tonto-axioms' }, { scheme: 'file', language: 'tonto-state' }];
 const standalone = (doc: vscode.TextDocument) => vscode.languages.match(selector, doc) > 0;
@@ -19,10 +19,19 @@ async function textOf(uri: vscode.Uri): Promise<string> {
     return open?.getText() ?? new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
 }
 
-/** A document that is not listed is checked on its own, even when its header names the ontology of listed axioms. */
-async function withAxioms(doc: vscode.TextDocument, selections: AxiomSelections): Promise<StandaloneRequest> {
-    const document = { source: doc.uri.toString(), text: doc.getText() };
-    const selection = selectionFor(selections, document.source, standaloneOntology(document.text));
+/** The states of a file, or nothing for a document of axioms. */
+const statesIn = (doc: vscode.TextDocument): StateDocument[] => doc.languageId === 'tonto-state' ? statesOf({ source: doc.uri.toString(), text: doc.getText() }) : [];
+
+/** The state around a position, or the one above. */
+const stateIn = (doc: vscode.TextDocument, { line, character }: vscode.Position): StateDocument | undefined => {
+    const states = statesIn(doc);
+    return states.length ? stateAt(states, { line: line + 1, column: character + 1 }) : undefined;
+};
+
+/** A document that is not listed is checked on its own, even when its header names the ontology of listed axioms. Of a file with several states, one is read at a time. */
+async function withAxioms(doc: vscode.TextDocument, selections: AxiomSelections, state?: StateDocument): Promise<StandaloneRequest> {
+    const document = state ?? { source: doc.uri.toString(), text: doc.getText() };
+    const selection = selectionFor(selections, document.source, state ? state.ontology : standaloneOntology(document.text));
     const axioms = selection && await Promise.all(selection.files.map(async source => ({ source, text: await textOf(vscode.Uri.parse(source)) })));
     // The server finds the axioms that the imports of the ontology bring along, and reads what is saved of them.
     const unsaved = vscode.workspace.textDocuments.filter(d => d.isDirty && d !== doc && d.uri.scheme === 'file' && d.languageId === 'tonto-axioms')
@@ -32,9 +41,10 @@ async function withAxioms(doc: vscode.TextDocument, selections: AxiomSelections)
 }
 
 /** What a document is read with, to say what its names mean. */
-async function filesOf(client: LanguageClient, doc: vscode.TextDocument): Promise<StandaloneFiles> {
-    const selections = await selectionsOf(client), { document, axioms = [], unsaved = [] } = await withAxioms(doc, selections);
-    return { documents: [...new Map([...unsaved, ...axioms, document].map(d => [d.source, d])).values()], selections };
+async function filesOf(client: LanguageClient, doc: vscode.TextDocument, position: vscode.Position): Promise<StandaloneFiles> {
+    const selections = await selectionsOf(client), { axioms = [], unsaved = [] } = await withAxioms(doc, selections, stateIn(doc, position));
+    // The names of one state can be declared in another, so the server is given the whole file.
+    return { documents: [...new Map([...unsaved, ...axioms, { source: doc.uri.toString(), text: doc.getText() }].map(d => [d.source, d])).values()], selections };
 }
 
 /** Every document of the workspace that can use a name. */
@@ -127,6 +137,9 @@ function diagnostic(message: string, code: string, line = 1, column = 1, severit
     return d;
 }
 
+/** The state that somebody asked to have evaluated. */
+interface Evaluated { doc: vscode.TextDocument; state: StateDocument }
+
 /** A finding of the last check, with the repairs that it offers. */
 type Creation = AxiomSelections['problems'][number]['create'];
 interface Repairable { diagnostic: vscode.Diagnostic; repairs: Repair[]; create?: Creation }
@@ -206,7 +219,7 @@ function fixAll(uri: string, found: Repairable[]): vscode.CodeAction[] {
 
 /** The sign in front of a proposal. */
 const proposalKinds: Record<StandaloneSymbol['kind'], vscode.CompletionItemKind> = {
-    keyword: vscode.CompletionItemKind.Keyword, qualifier: vscode.CompletionItemKind.Module, ontology: vscode.CompletionItemKind.Module,
+    keyword: vscode.CompletionItemKind.Keyword, qualifier: vscode.CompletionItemKind.Module, ontology: vscode.CompletionItemKind.Module, state: vscode.CompletionItemKind.File,
     class: vscode.CompletionItemKind.Class, datatype: vscode.CompletionItemKind.Struct, enumeration: vscode.CompletionItemKind.Enum,
     literal: vscode.CompletionItemKind.EnumMember, relation: vscode.CompletionItemKind.Interface, attribute: vscode.CompletionItemKind.Field,
     end: vscode.CompletionItemKind.Reference, individual: vscode.CompletionItemKind.Constant, variable: vscode.CompletionItemKind.Variable,
@@ -228,7 +241,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
     let active: vscode.CancellationTokenSource | undefined;
     const waiting = new Set<() => void>();
 
-    async function refresh(evaluate?: vscode.TextDocument): Promise<boolean> {
+    async function refresh(evaluate?: Evaluated): Promise<boolean> {
         clearTimeout(timer);
         const version = ++revision;
         active?.cancel();
@@ -256,15 +269,16 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         return repairable.revision === revision ? repairable.found.get(uri) ?? [] : [];
     }
 
-    async function check(version: number, token: vscode.CancellationToken, evaluate?: vscode.TextDocument): Promise<boolean> {
+    async function check(version: number, token: vscode.CancellationToken, evaluate?: Evaluated): Promise<boolean> {
         const next = new Map<string, StateResult>();
         const rows = new Map<string, vscode.Diagnostic[]>(), offered = new Map<string, Repairable[]>();
         const add = (source: string, d: vscode.Diagnostic, repairs?: Repair[], create?: Creation) => {
-            const group = rows.get(source) ?? [];
+            const group = rows.get(source) ?? [], known = offered.get(source) ?? [];
             rows.set(source, group);
-            if (group.some(other => d.range.isEqual(other.range) && other.code === d.code && other.message === d.message)) return;
-            group.push(d);
-            if (repairs || create) offered.set(source, [...offered.get(source) ?? [], { diagnostic: d, repairs: repairs ?? [], create }]);
+            const same = group.find(other => d.range.isEqual(other.range) && other.code === d.code && other.message === d.message);
+            if (!same) group.push(d);
+            // What is wrong with a state is found again in each one that starts from it, where nothing can repair it.
+            if ((repairs || create) && !known.some(other => other.diagnostic === same)) offered.set(source, [...known, { diagnostic: same ?? d, repairs: repairs ?? [], create }]);
         };
         let valid = false, violated = false, refuting = false, selections: AxiomSelections;
         try {
@@ -276,15 +290,20 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         if (version !== revision) return false;
         const open = vscode.workspace.textDocuments.filter(standalone);
         // With a listed file missing, a state that breaks its axioms would pass for valid.
-        const header = evaluate && selectionFor(selections, evaluate.uri.toString(), standaloneOntology(evaluate.getText()))?.at.source;
+        const header = evaluate && selectionFor(selections, evaluate.state.source, evaluate.state.ontology)?.at.source;
         const isPartial = selections.problems.some(d => d.source === header);
         for (const d of selections.problems) {
             const doc = vscode.workspace.textDocuments.find(open => open.uri.toString() === d.source);
             add(d.source, diagnostic(d.message, d.code, d.line, d.column, vscode.DiagnosticSeverity.Error, doc), d.repairs, d.create);
         }
-        for (const doc of open) {
+        const parts = open.flatMap((doc): { doc: vscode.TextDocument; state?: StateDocument }[] => {
+            const states = statesIn(doc);
+            return states.length ? states.map(state => ({ doc, state })) : [{ doc }];
+        });
+        for (const { doc, state } of parts) {
+            const isEvaluated = !!evaluate && doc === evaluate.doc && state?.at.line === evaluate.state.at.line && state.at.column === evaluate.state.at.column;
             try {
-                const request = await withAxioms(doc, selections);
+                const request = await withAxioms(doc, selections, state);
                 if (version !== revision) return false;
                 // Listed axiom files are one check, regardless of which is open.
                 if (request.ontology && request.axioms?.length) request.document = request.axioms[0];
@@ -293,13 +312,13 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
                 // must keep the evaluation visible until an input changes.
                 // An explicit run replaces the previous state's results.
                 const previous = evaluate ? undefined : checked.get(snapshot);
-                const result = next.get(snapshot) ?? previous ?? await client.sendRequest<StateResult>('tonto/standalone', { ...request, evaluate: doc === evaluate }, token);
+                const result = next.get(snapshot) ?? previous ?? await client.sendRequest<StateResult>('tonto/standalone', { ...request, evaluate: isEvaluated }, token);
                 if (version !== revision) return false;
                 next.set(snapshot, result);
                 if (result.incomplete) add(doc.uri.toString(), diagnostic(
-                    result.incomplete + (doc === evaluate ? ' No verdict was reached about this state.' : ' Run Evaluate State to allow more time.'),
-                    'evaluation-incomplete', 1, 1, vscode.DiagnosticSeverity.Warning, doc));
-                if (doc === evaluate) {
+                    result.incomplete + (isEvaluated ? ' No verdict was reached about this state.' : ' Run Evaluate State to allow more time.'),
+                    'evaluation-incomplete', state?.at.line, state?.at.column, vscode.DiagnosticSeverity.Warning, doc));
+                if (isEvaluated) {
                     valid = !result.diagnostics.length && !result.incomplete && !isPartial;
                     violated = !!result.expected?.length;
                     refuting = !!result.warnings?.some(d => d.code === 'conjecture-refuted');
@@ -319,7 +338,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         problems.clear();
         for (const [source, diagnostics] of rows) problems.set(vscode.Uri.parse(source), diagnostics);
         if (evaluate) {
-            if (valid) void vscode.window.showInformationMessage(relative(evaluate.uri) + (violated ? ' violates what it expects to violate, and nothing else.'
+            if (valid) void vscode.window.showInformationMessage(calledIn(evaluate.state, relative(evaluate.doc.uri)) + (violated ? ' violates what it expects to violate, and nothing else.'
                 : ' satisfies the listed axioms and structural constraints.') + (refuting ? ' It refutes a conjecture.' : ''));
             if (!valid || refuting) void vscode.commands.executeCommand('workbench.actions.view.problems');
         }
@@ -340,11 +359,12 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
     const changed = (doc: vscode.TextDocument) => { if (standalone(doc) || isSettings(doc)) schedule(); };
     const symbols = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken, range = doc.getWordRangeAtPosition(pos)) => {
         const offset = doc.offsetAt(range?.start ?? pos);
-        const request = await withAxioms(doc, await selectionsOf(client));
-        return client.sendRequest<StandaloneSymbol[]>('tonto/standaloneSymbols', { ...request, offset }, token);
+        const request = await withAxioms(doc, await selectionsOf(client), stateIn(doc, range?.start ?? pos));
+        // The server is given the whole file, since a state can name another one.
+        return client.sendRequest<StandaloneSymbol[]>('tonto/standaloneSymbols', { ...request, document: { source: doc.uri.toString(), text: doc.getText() }, offset }, token);
     };
     const meaning = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) =>
-        client.sendRequest<StandaloneSymbol[]>('tonto/standaloneMeaning', nameAt(await filesOf(client, doc), doc, pos), token);
+        client.sendRequest<StandaloneSymbol[]>('tonto/standaloneMeaning', nameAt(await filesOf(client, doc, pos), doc, pos), token);
     context.subscriptions.push(problems, watcher, watcher.onDidCreate(replaced), watcher.onDidDelete(replaced), watcher.onDidChange(replaced),
         client.onNotification('tonto/structureChanged', () => { checked.clear(); schedule(); }),
         vscode.workspace.onDidOpenTextDocument(changed), vscode.workspace.onDidCloseTextDocument(changed),
@@ -356,9 +376,8 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         { dispose() { revision++; active?.cancel(); clearTimeout(timer); for (const go of waiting) go(); } },
         vscode.commands.registerCommand('tonto.selectAxioms', () => selectAxioms(client)),
         vscode.commands.registerCommand('tonto.evaluateState', () => {
-            const doc = vscode.window.activeTextEditor?.document;
-            if (doc?.languageId === 'tonto-state') return refresh(doc);
-            return false;
+            const editor = vscode.window.activeTextEditor, state = editor && stateIn(editor.document, editor.selection.active);
+            return !!state && refresh({ doc: editor.document, state });
         }),
         vscode.languages.registerCompletionItemProvider(selector, {
             async provideCompletionItems(doc, pos, token, { triggerCharacter }) {
@@ -389,7 +408,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite, FIX_ALL] }),
         vscode.languages.registerHoverProvider(selector, {
             async provideHover(doc, pos, token) {
-                const found = await client.sendRequest<Hover | null>('tonto/standaloneHover', nameAt(await filesOf(client, doc), doc, pos), token);
+                const found = await client.sendRequest<Hover | null>('tonto/standaloneHover', nameAt(await filesOf(client, doc, pos), doc, pos), token);
                 return found ? new vscode.Hover(new vscode.MarkdownString((found.contents as MarkupContent).value), client.protocol2CodeConverter.asRange(found.range)) : undefined;
             }
         }),
@@ -412,7 +431,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         vscode.languages.registerRenameProvider(selector, {
             async prepareRename(doc, pos, token) {
                 const found = await client.sendRequest<{ range: Range; placeholder: string } | { problem: string }>('tonto/standaloneRenameRange',
-                    nameAt(await filesOf(client, doc), doc, pos), token);
+                    nameAt(await filesOf(client, doc, pos), doc, pos), token);
                 if ('problem' in found) throw new Error(found.problem);
                 return { range: client.protocol2CodeConverter.asRange(found.range), placeholder: found.placeholder };
             },
