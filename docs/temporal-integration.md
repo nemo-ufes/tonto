@@ -386,6 +386,100 @@ including through a declared inverse. New dependents can accrue to the
 same dependee. A correction of the original evidence revises the history.
 See [TIME-10](design-decisions/temporal-semantics.md#time-10-which-links-settle).
 
+### What has ceased to exist
+
+**Status:** provisional ([TIME-17](design-decisions/temporal-semantics.md#time-17-a-value-for-end-says-that-something-no-longer-exists)).
+The preview does not apply these rules yet. It still counts a person with a
+`deathDate` among `Person.instances` and a returned loan among `copy.loans`.
+
+```tonto
+kind Person {
+    weight: number
+    @begin birthDate: const date
+    @end deathDate: const date [0..1]
+}
+kind Copy
+relator Loan {
+    @end returnedOn: const date [0..1]
+    @mediation (loans) [0..1] -- [1] (const copy) Copy
+    @mediation (loans) [*] -- [1] (const borrower) Person
+}
+event Race { heldOn: const date }
+@participation relation Person (const runners) [1..*] -- ranIn -- [*] (addOnly races) Race
+```
+
+`@end` gives the time at which something ceased to exist. An endurant or a
+process that has a value for it therefore no longer exists. The value causes
+nothing: what has ceased to exist without a known date, or by `without` in
+a history, is subject to the same rules. An event is not affected. It has
+ended, and it remains.
+
+Suppose that Rosa ran in a race and has since died, that Ana returned the copy
+of loan L1, and that Bo now has it on loan L2.
+
+| Formula | Value | Why |
+|---|---|---|
+| `Person(Rosa)`, `Rosa in Person.instances` | false | What does not exist is an instance of nothing. |
+| `all p: Person \| …` | leaves Rosa out | A typed variable stands for what exists. |
+| `Rosa in race.runners`, `race in Rosa.races` | true | The race has settled this link. |
+| `race.runners.deathDate` | includes her date | A `const` attribute keeps its value. |
+| `race.runners.weight` | has no value for her | She has no weight now. |
+| `copy.loans` | `{L2}` | Both sides of a loan's links have to exist. |
+| `#copy.loans` | 1 | The bound `[0..1]` counts the same links. |
+
+**Links.** A link holds while both individuals exist, unless it is one of those
+that an [event or situation settles](#settled-participation) or a historical
+dependence. If L1 kept its copy, `copy.loans` would contain L1 as well, since a
+relation has one extension in both directions. The bound would then have to
+skip what `#copy.loans` counts, against
+[TIME-04](design-decisions/temporal-semantics.md#time-04-multiplicities-count-the-navigable-relation).
+
+**Attributes.** What a `const` attribute says of an individual concerns no
+other one and cannot change any more. It can be read wherever something leads to the
+individual. Other attributes have no value, and neither has one that is computed
+from them. An attribute with `[1]` can therefore be absent for an individual
+reached through a settled link. `all p in race.runners | p.weight > 40` needs a
+test, as in `Person(p) implies p.weight > 40`.
+
+**Existing individuals have no value for `@end`.** So `no l.returnedOn` is always
+true for `l: Loan`, and `some l.returnedOn` always false. Report such a test. The
+value can only be reached through a settled link. An equation cannot
+give it, since whether the individual exists would then depend on what is
+computed for it. Going from no value to one is no change of a `const` attribute,
+since the individual ceases to exist with it.
+
+**In a state,** `individual Rosa: Person { deathDate = … }` says that Rosa was a
+person. The type has to be rigid. Give her `const` attributes and her links to
+events, and nothing that would have to hold now. A fact such as
+`L1 in copy.loans` contradicts a value for `L1.returnedOn`. The dates are still
+compared: nobody dies before they are born, or before a race in which they
+run.
+
+**A planned end** is an ordinary attribute, such as `dueOn` or `validUntil`. What it
+says holds of something that exists.
+
+**What has to be remembered** is said with events. Their links stay, so an
+invariant can ask who was a player at the time of a match:
+
+```tonto
+event Signing { signedOn: const date }
+event Departure {
+    leftOn: const date
+    @historicalDependence (addOnly departure) [0..1] -- [1] (const signing) Signing
+}
+@participation relation Person (const person) [1] -- signedOnIn -- [*] (addOnly signings) Signing
+```
+
+```tonto
+definition: Player iff some s in signings | no s.departure
+invariant playedAsPlayer: all p: Person, m in p.matches |
+    some s in p.signings | s.signedOn <= m.playedOn and
+        (no s.departure or s.departure.leftOn >= m.playedOn)
+```
+
+**Situations** are left as they are: one that has ceased to obtain stays in the
+state ([TIME-01](design-decisions/temporal-semantics.md#time-01-identity-persists-across-changes-of-domain-membership)).
+
 ### Ordinary associations between intrinsically immutable individuals
 
 Was theorem T presented at conference C? Once C completes, the answer

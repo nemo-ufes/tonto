@@ -4579,16 +4579,19 @@ of x, and membership in C can lapse. Read `x in C.instances`, `C in x.types` and
 and `no x | A and not B` as `A implies B`. This is a warning for a role or role
 mixin. For a phase or a mixin it is a hint, since a phase can be the last one.
 
-To say that someone had to be a player at the time, compare dates. Let the
-relator that founds the role bind the rigid type, keep those that have ended, and
-define the role by one that has not:
+To say that someone had to be a player at the time, compare dates of events, since
+these stay. With a `Signing` and a `Departure` that ends it, a player is whoever
+has signed and not left:
 
 ```tonto
-definition: Player iff some m in memberships | no m.endedOn
+definition: Player iff some s in signings | no s.departure
 invariant: all p: Person, m in p.matches |
-    some c in p.memberships | c.startedOn <= m.playedOn and (no c.endedOn or c.endedOn >= m.playedOn)
+    some s in p.signings | s.signedOn <= m.playedOn and
+        (no s.departure or s.departure.leftOn >= m.playedOn)
 ```
 
+A membership that has ended cannot say it, since it
+[no longer exists](temporal-integration.md#what-has-ceased-to-exist).
 If nobody ceases to be a player, the type is a historical role.
 
 Membership in any other type ends with the individual. An invariant that reaches

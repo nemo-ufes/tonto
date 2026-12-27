@@ -817,6 +817,9 @@ separate work.
   which obligations, if any, carry over from the earlier spell?
 - **States of other files.** `after` and `like` could name them if a workspace had one name for each state.
 - **Situations.** One can cease to obtain and still be part of the history. Is `without` the word for that?
+- **Ceased to exist at an unknown time.** A value for `@end` says that an individual
+  [has ceased to exist](temporal-integration.md#what-has-ceased-to-exist), and in an `after` state so
+  does `without`. How does a standalone state say it of a runner whose date of death is unknown?
 - **Dates and durations.** A state could give the interval or instant at which it holds,
   so that ages and deadlines can be checked against it.
 - **Syntax for change constraints.** How should a `transition` declaration

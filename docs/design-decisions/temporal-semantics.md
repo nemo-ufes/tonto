@@ -416,3 +416,39 @@ without making a proposed stereotype admissible. Whether to offer
 another way to name this classification remains open.
 
 [Structural rule](../language-design.md#extrinsic-classifications-of-abstract-individuals) · [Featured theorem](../examples/classification/README.md#what-makes-a-theorem-featured)
+
+## TIME-17 A value for `@end` says that something no longer exists
+
+**Provisional** · Applies [TIME-01](#time-01-identity-persists-across-changes-of-domain-membership) and [TIME-04](#time-04-multiplicities-count-the-navigable-relation) to standalone states. Under review, and not implemented.
+
+**Question.** A loan has a return date, and the date is marked `@end`. Is it still
+one of the copy's loans? Three answers were considered.
+
+- It exists like any other, and an author tests for the date.
+- It is settled as an event is: it keeps its links, and bounds do not count it.
+- It no longer exists.
+
+**Decision.** It no longer exists. That holds of endurants and processes. It is an
+instance of nothing, no typed variable stands for it, and its links lapse except
+those that an event or a situation settles and historical dependences. Its `const`
+attributes can still be read where such a link leads to it. Report a test of
+an `@end` attribute of something that has to exist.
+
+**Reason.** `@end` is defined as the time at which something ceased to exist, and
+`Person(x)` implies that x exists. The first answer contradicts one of them, and a
+history already contradicts it: going from no date to a date would change a
+`const` attribute of something that exists. With the second answer,
+`#copy.loans` counts a returned loan and the bound on `loans` does not. An event
+can stay because being a race means having occurred. Being a person means
+existing.
+
+Letting types range over whatever has existed is consistent too, with a further
+test for what exists now. Nearly every invariant would need that test.
+
+**Consequence.** A standalone state can describe a race whose runner has since
+died. It can no longer list ended loans as a record of the past. Model the events for
+that, or use a history. A mandatory attribute can be absent for someone reached
+through a past event, unless it is `const`. A planned end is an ordinary attribute.
+How a state says that someone has died without a date remains open.
+
+[What has ceased to exist](../temporal-integration.md#what-has-ceased-to-exist) · [Settled participation](../temporal-integration.md#settled-participation) · [Invariants about what is past](../relational-extension.md#invariants-about-what-is-past)
