@@ -440,8 +440,8 @@ Declarations, axioms and states are written in separate formats. See
 | Extension | What it holds | What it cannot hold |
 |---|---|---|
 | `.tonto` | Types, relations, attributes, generalization sets and their grounds | Conditions, equations, invariants, individuals and facts |
-| `.axioms` | Definitions, invariants, auxiliaries, and the individuals and facts that belong to every state. Also [conjectures](#2102-conjectures) and [independence claims](#2103-independence-claims), which are no axioms | Declarations of types, relations, attributes or generalization sets |
-| `.state` | One population, with its individuals, facts and [the types it may introduce](instances-extension.md#34-when-a-state-may-introduce-a-type) | Definitions, invariants, conjectures and independence claims |
+| `.axioms` | Definitions, invariants, auxiliaries, and ontology-wide names and facts subject to [§2.5.2](#252-documents-of-axioms). Also [conjectures](#2102-conjectures) and [independence claims](#2103-independence-claims), which are no axioms | Declarations of types, relations, attributes or generalization sets |
+| `.state` | A population with its individuals, facts and [local types](instances-extension.md#34-when-a-state-may-introduce-a-type), or several under the [related states proposal](related-states.md) | Definitions, invariants, conjectures and independence claims |
 
 For example, the ontology declares `role Worker specializes Person`, a
 document of axioms adds `definition: Worker iff …`, and a state says that Ana has an
@@ -593,9 +593,8 @@ error in them, or in their list, once in each document or state that depends
 on them (`imported-axioms-invalid`). For web imports, `tonto fetch` retrieves the declared companions and checking uses the offline cache. See
 [REL-49](design-decisions/relational-language.md#rel-49-an-import-brings-the-axioms-along).
 
-**Permanent individuals and facts.** Some individuals belong to the
-subject matter itself, whatever the state. A document of axioms can name
-them and state facts about them.
+**Names and facts of the ontology.** A document of axioms can name
+individuals and state facts about them.
 
 ```tonto
 axioms rentals of fleet
@@ -604,18 +603,25 @@ individual Ana: Person
 MountainBike.terrain = "trails"
 ```
 
-Ana exists in every state of `fleet`, and mountain bikes are for trails in
-every one. All documents of axioms for the ontology, and all its states,
-can use the name `Ana`. `individual Ana: Person` says the same (§3.1.1).
-A second declaration of it is an error
-(`duplicate-name`), in another document or in a state. An axiom
+Every standalone state of `fleet` includes Ana as a person and gives
+MountainBike the terrain "trails". All documents of axioms for the
+ontology, and all its states, can use the name `Ana`.
+Declaring Ana again in another document or in a state gives `duplicate-name`. An axiom
 cannot name an individual that only a state declares.
 
-A fact holds together with those of each state. It is
+An ontology fact holds together with those of each standalone state. It is
 [evidence or a claim](instances-extension.md#42-evidence-and-exactness)
 under the same rules. For example, a state that gives `MountainBike`
 another terrain contradicts this one (`exact-set-mismatch`). A document of
 axioms leaves everything else open. This one says nothing about other people.
+
+In a history the name remains available after Ana dies. Rigid classification
+applies while she exists. A contingent fact needs an explicit scope. State
+a general requirement as an invariant, conditional on presence where
+appropriate. Supply initial populations and later observations in
+`.state` files. See [the readings and examples](temporal-integration.md#domain-and-scope-of-facts).
+Imports preserve the same scope. The [proposed rules for two states](temporal-integration.md#first-extension-for-change-constraints)
+are separate from the grammar below.
 
 #### 2.5.3 Contexts
 
@@ -1014,9 +1020,10 @@ BornInBrazil includes Mary then.
 
 If even one founding reference fails to resolve, withhold the whole
 elaboration. Omitting its disjunct could exclude legitimate members.
-The [gUFO mapping of relational conditions](gufo-mapping.md#101-relational-conditions) already gives the equivalence
-`Graduate ≡ Person ⊓ ∃graduatedIn.Graduation`. Section 9.7 distinguishes
-this equivalence from a one-way property chain.
+The current [gUFO mapping](gufo-mapping.md#101-relational-conditions)
+gives `Graduate ≡ Person ⊓ ∃graduatedIn.Graduation`. For a history, apply
+the overlap test of §9.7 before exporting this equivalence. A participant
+who dies before completion may never acquire the role.
 
 **With an explicit definition**, the predicate can select among those
 who have a founding event. For example, not every graduate has honors.
@@ -1406,7 +1413,8 @@ generalization set. It is not part of the ontology in the gUFO export. See
 [VER-11](design-decisions/verification.md#ver-11-conjectures-belong-to-verification)
 and [VER-13](design-decisions/verification.md#ver-13-conjectures-are-written-beside-the-axioms).
 
-**What refutes it.** A state that satisfies every axiom and makes the formula
+**What refutes it.** Within the [scope of the claim](logic-exports.md#scope-of-a-proof),
+a state that satisfies every axiom and makes the formula
 false is a counterexample, reported as `conjecture-refuted`, at the state and once at the
 conjecture. The state remains valid. In the example, one person with two loans refutes
 `oneBikeEach`. If such a person is possible, the conjecture was wrong. If not, an
@@ -3489,6 +3497,35 @@ Check all possible alternatives when navigating a union. For example,
 `employments + contracts` may contain two different kinds of relators.
 `some` accepts the union even though only an employment has an `employer`.
 
+**A navigable type and a current classification.** Track separately which
+declaration supplies the members of a value and which classifications the
+expression guarantees at the selected state. An ordinary current link
+requires current endpoint membership. A settled participation requires
+qualification during the event. Preserve that distinction through inverse
+ends, paths, filters, unions, local bindings and auxiliary expansion.
+
+In [the relay](#78-who-ran-in-a-relay), `r.runners` supplies identities
+on which `relaysRun` is a legal navigation. The path
+`r.runners.relaysRun` can still traverse Ana's settled links after her
+death. A variable bound by `p: r.runners` can denote Ana, whereas one
+bound by `p: Person` then cannot. The test `Person(p)` is meaningful in
+the former binding. In particular, this invariant can fail.
+
+```tonto
+context Relay {
+    invariant allRunnersAlive: all p: runners | Person(p)
+}
+```
+
+Do not simplify that test to true or discard the invariant as redundant
+in a history. The bound on `r.runners` counts the entire settled set.
+An ordinary required attribute of a current person gives no lower bound
+for an absent runner's current values. Carry only bounds whose owner
+and applicability are established. An explicit current membership
+test can supply that evidence. Apply the same rule to endpoint inference,
+contradictions, impossible types, redundancy, generated examples and
+translations. A conclusion requiring standalone assumptions must say so.
+
 **Two steps through `instances`.** In the [CarModel example](language-design.md#a-higher-order-type-without-a-base),
 the first step reaches models. The second reaches cars. For a variable
 `t: CarModel`, the declaration of CarModel establishes that t is a
@@ -4815,8 +4852,13 @@ candidate and definition rules. Evaluate event invariants, attribute
 equations and bounds from then onward. Start comparisons of `const`
 values at completion. A standalone state checks its events as completed.
 
-Neither a temporal expression language nor a general temporal or modal
-verifier is part of the initial implementation (§13).
+Use the [timing of definitions](temporal-integration.md#event-definitions-and-invariants)
+during dependency evaluation. Retain computed settled pairs and their
+evidence across states. Recompute the historical roles they ground over
+the current candidate domain. Evaluate ordinary invariants and conjectures
+at each applicable state with those same extensions. A failed transition
+is distinct from a failed invariant at either end. General temporal and
+modal verification remain outside the initial implementation (§13).
 
 ### 9.7 What the gUFO export writes
 
@@ -4947,6 +4989,15 @@ consequence. A state supplies one particular interpretation. A
 [conjecture](#2102-conjectures) proposes such a consequence. An
 [independence claim](#2103-independence-claims) says that neither a formula nor its
 negation is one, so it takes two interpretations.
+
+Fix the [scope of the question](logic-exports.md#scope-of-a-proof) before
+drawing these conclusions. Evaluation uses one interpretation of the
+operators with the evidence available at the selected state. A theorem
+about all standalone interpretations may rely on an endpoint restriction
+that a position in a history does not satisfy. For a conjecture about all
+reachable states, supply an admissible history reaching the counterexample.
+For independence use the same assumptions for both witnesses. For a
+transition, check both populations, shared identities and the step rules.
 
 For example, take §1 with Ana known to be a person with a contract.
 With only the invariant, an interpretation in which she is outside
@@ -5765,7 +5816,7 @@ sections apply until these questions are resolved.
 | Explicit possibilities (deferred) | How should [`possibility`](ontological-commitments.md#deferred-extension) fit future history and transition axioms? [VER-10](design-decisions/verification.md#ver-10-top-level-possibility-commitments) limits the proposed form to closed formulas at the top level. |
 | Inferring change constraints | Which further proofs of `const` or `addOnly` can a checker recognize for filtered paths and changing candidate domains (§§2.11, 8.7)? Consider [withdrawal of approval](cambridge-properties.md). |
 | Documents of axioms | Should a document of axioms be able to import others? It can name its ontology in a header, and the ontology header can include it. |
-| Individuals in a `.tonto` file (deferred) | Should an ontology also be able to name individuals (§2.5.1)? Permanent individuals and facts belong in a document of axioms for now. |
+| Individuals in a `.tonto` file (deferred) | Should an ontology also be able to name individuals (§2.5.1)? Ontology-wide names and facts belong in a document of axioms for now. |
 | Orderlessness (deferred to structural design) | Specify the declaration, order inference and compatibility in mixed ordered and orderless hierarchies. An undetermined order never grants orderlessness. |
 | Comparative supervenience | Which attributes constitute the value of an aspect? Should authors designate them? How should absence, collections and several aspects of the same type affect indiscernibility? How should explicit definitions be checked for dependence on values alone (§2.7.4)? |
 | Intended anti-pattern situations | How should an author record that a situation reported by an anti-pattern check is intended (§2.10.1)? |
@@ -5774,4 +5825,4 @@ sections apply until these questions are resolved.
 | Temporal arithmetic | How should durations, calendar units and elapsed time interact with temporal values? |
 | Repeated roles | If a person leaves a role and later resumes it, does a `const` end reset or retain its earlier values? Keep it fixed within each [continuous spell](temporal-integration.md#multiplicity-and-a-deadline). |
 | Recursion | Would explicit fixed-point operators be useful beyond single-step closure? What semantics and restrictions would they require? |
-| Temporal and modal verification | Implement the [history semantics](temporal-integration.md#4-temporal-interpretation) separately from state evaluation. Check the [scope of reverse bounds](solver-studies.md#the-bound-at-the-other-end) and [rigid partitioners](design-decisions/multi-level-modeling.md#mlt-15-rigid-partitioners). Defer general satisfiability, necessary coverage and reasoning over alternative histories. |
+| Temporal and modal verification | Extend the shared evaluator with [two-state constraints](temporal-integration.md#first-extension-for-change-constraints) after checking histories against the existing language. Check the [scope of reverse bounds](solver-studies.md#the-bound-at-the-other-end) and [rigid partitioners](design-decisions/multi-level-modeling.md#mlt-15-rigid-partitioners). Defer general satisfiability, necessary coverage and reasoning over alternative histories. |

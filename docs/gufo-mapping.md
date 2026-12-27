@@ -166,8 +166,11 @@ anti-rigid types and mutable relations can be written this way at all is:
 > An individual instantiates a class, or stands in a relation, if it does so
 > **at some time** during its existence.
 
-The earlier exporter also used this reading. Stating it here settles what may
-be written:
+For a settled link the accumulated graph says the relationship was
+established. Each endpoint must have qualified at the time required
+by that relation. A completed event and its participant need never
+have belonged to their respective current extensions simultaneously.
+This qualification matters for the proposed history semantics.
 
 | Model says | Sound under the reading? | So the exporter writes |
 |---|---|---|
@@ -178,10 +181,10 @@ be written:
 | A `complete` set | Yes -- at every time in some specific, so at some time | `owl:equivalentClass` with the union |
 | Whoever took part in part of an event took part in the event | Yes -- an event's parts and participants never change | class-level restrictions on `gufo:participatedIn`, never the chain (section 10.2) |
 | A role is founded by one of the relations that found it | Yes -- an instance is founded whenever it is one, so at some time | `owl:someValuesFrom`, or the union over its founding relations (section 10.1) |
-| A historical role is whatever its derivation says happened | Yes, both ways -- whoever took part in, or was created or terminated in, such an event is one from then on, and every one was; the event and the link are never retracted | `owl:equivalentClass`, a definition (section 10.1) |
+| A historical role is whatever its derivation says happened | The current mapping gives both directions. For histories, check that the holder qualifies at completion (§10.1) | `owl:equivalentClass`, a definition (section 10.1) |
 | A material relation holds wherever its relator binds both ends | Yes -- a relator's mediations, and a mode's inherence and dependence, are fixed for as long as it exists, so what it ever binds it binds at one time | an `owl:propertyChainAxiom` where OWL 2 DL allows it (section 9.2) |
 | What a redefining end's owner reaches through the redefined end | Only if every such link is held while the owner is one: the owner is lifetime-wide, or neither owner's membership lapses and the redefined end is effectively immutable (section 9.6) | an `owl:allValuesFrom` restriction only then |
-| `rdfs:domain`/`rdfs:range` of an exported property | Yes -- a link held at some time is held by an instance of the ends at that time | both, always |
+| `rdfs:domain`/`rdfs:range` of an exported property | Yes for accumulated typing. Each endpoint qualified at its relevant time | both, always |
 
 gUFO's own answer for change in time is reification -- its
 `TemporaryRelationshipSituation`, `TemporaryInstantiationSituation` and the
@@ -1184,16 +1187,21 @@ it from the stereotype too:
 
   The intersection is with the role's direct supertypes, and the filler is
   the event type named, which may be narrower than the relation's own --
-  `derivedFrom BirthInBrazil` over a creation written into `Birth`. This is
-  the one equivalence over a relation that is safe in a graph that only
-  grows: a role defined by its relator would go on classifying a former
-  student as a student, since the ended enrollment stays in the graph, while a
-  historical role's members grow exactly as the events it is derived from do.
-  `gufo-no-counterpart` says so on the role. With the snapshot layer, the
-  founding shape of section 18.1 checks the derived relations too.
+  `derivedFrom BirthInBrazil` over a creation written into `Birth`. The
+  equivalence above describes what the current mapping writes.
+  **For related states**, require evidence that the candidate domain and
+  the settled ground coincide at acquisition. In the [relay](related-states.md#53-a-relay-whose-first-runner-dies),
+  Ana was a person and ran a leg, yet died before the relay completed.
+  The accumulated graph can contain both facts even though Ana never
+  held `RelayRunner`. Unless the ontology guarantees the required overlap,
+  retain the sound implication from role to ground, withhold the converse
+  and report the omission. One observed overlap cannot justify an ontology-wide
+  equivalence. In the current export, `gufo-no-counterpart` concerns
+  the role's lack of a gUFO counterpart. The founding shape of section
+  18.1 checks the derived relations in a standalone snapshot too.
 - **Why it is sound.** An instance is founded whenever it is one, so at
-  some time (section 3). A historical role never lapses, and an event's
-  participants never change. `someValuesFrom` and `unionOf` ask nothing of
+  some time (section 3). Once acquired, a historical role persists during
+  its bearer's life, and a completed event's participants stay fixed. `someValuesFrom` and `unionOf` ask nothing of
   the property's simplicity, so the condition fits OWL 2 DL whatever else is
   written about it. A disjunct that could not be written would make the rest
   too strong, so then nothing is written.
@@ -1890,12 +1898,20 @@ With the worked example of section 13, the module says that no person has
 two names, no engine and no wheel is in two cars, no car has more than four
 wheels, and nobody is young and old at once -- each at any one instant.
 
-**What a snapshot graph is.** The world at one instant: an endurant's
-current classification, links and values; not a relator that has ended, nor
-an endurant that has been terminated. Some things are never retracted and so
-stay: the events that happened, historical roles, and links that are `const`.
-This is what a projection of an event log computes (gUFOevents' `07-snapshot`
-query), so a projection is a snapshot graph and the layer is its schema.
+**What a snapshot graph is.** It describes a population at one time.
+Include current classifications, links and values, and completed events.
+A `const` borrower constrains a loan while it exists. A historical role
+lasts while its bearer exists. A settled participation can outlast both
+the role and the participant's presence.
+
+**Limit for related states.** The current shapes check standalone graphs.
+A historical position may need separate evidence of endpoint qualification
+and completion. A retained graduation link can imply `Person` through an
+OWL domain axiom even after Mary dies. Keep such accumulated inferences
+out of the current population. Neither adding Mary back nor dropping
+her participation is a valid repair. Until the evidence and its mapping
+are available, report affected temporal checks as unsupported. See
+[the RDF experiment](temporal-integration.md#a-participant-who-has-died-in-the-rdf-snapshot-layer).
 
 ### 18.1 Shapes
 
@@ -1984,9 +2000,13 @@ individual Ana: Person
 
 ### 19.1 Individuals
 
-An individual that the axioms declare is in every state, so what they say of
-it holds at some time. It is an `owl:NamedIndividual` in the ontology's
-namespace, with its name as label, its types, and its links and values:
+The current mapping uses the facts supplied to every standalone state.
+For a history, distinguish the name from presence. Publish a classification
+or link in the accumulated graph only if its [scope](temporal-integration.md#domain-and-scope-of-facts)
+establishes that it holds at some time. A conditional fact alone does
+not establish its condition. Report unsupported facts. A named individual
+is an `owl:NamedIndividual` in the ontology's namespace. The standalone
+example gives Ana a name and a type.
 
 ```turtle
 work:Ana a owl:NamedIndividual, work:Person ;
@@ -2057,7 +2077,7 @@ definition's equivalence, and is a subclass of what the clause gives.
 
 ### 19.3 What the shapes check
 
-With `--snapshot`, the shapes check a state against every axiom, with one
+With `--snapshot`, the shapes check a standalone state against the axioms, with one
 SPARQL constraint for each thing that can be wrong. They are in a shape of
 their own for each class, such as `work-shapes:Person_axioms`. What is about
 no class in particular, such as an invariant outside a context, is in

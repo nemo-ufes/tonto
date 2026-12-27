@@ -32,6 +32,10 @@ find states that show what each axiom says. An export is for
 running the axioms on data that lives elsewhere, for searching for states or
 proofs, and for comparing the evaluator with an independent engine.
 
+Sections 1–7 describe the current tools. Here “every state” means every
+standalone state in the translated theory. [Section 8](#8-proposal-for-related-states)
+collects the proposed changes for histories.
+
 ## 1. What every export starts from
 
 The axioms are checked first, as `tonto check` does, and an error stops the
@@ -53,7 +57,7 @@ redefinition, and the grounds of derived relations and historical roles. They al
 no cycles in parthood, constitution, inherence and historical dependence, relators
 that bind two individuals, extrinsic modes that depend on something other than
 their bearer, and the order of beginnings and ends. Each is included only where the
-declarations leave room for breaking it. A fact among the axioms holds in every state and gives all the
+declarations leave room for breaking it. A fact among the axioms holds in every standalone state and gives all the
 values that there are, so `no zero.previous` is a condition too.
 
 A [conjecture](relational-extension.md#2102-conjectures) is resolved like an
@@ -73,6 +77,8 @@ These conditions are reported, under the name of the format.
 | `datalog-numbers-approximated` | information | The numbers of the language can differ from those of the axioms, which are exact. |
 | `tptp-closures-approximated` | information | Paths of any length, as in `parent+`, are described in part. |
 | `tptp-sums-approximated` | information | Sums of any number of things, as in `sum i: items \| i.price`, are described in part. |
+
+See [§8](#8-proposal-for-related-states) for the proposed scope of proofs and exports over histories.
 
 ## 2. Datalog
 
@@ -410,7 +416,7 @@ impossible relation is named with it. A relation without any name is left out, s
 All types, relations and attributes together have the time of one conjecture, and the types come first. What is not
 settled by then is named as undecided. With `--conjecture` or `--query`, only those are examined.
 
-**Proved** means that the conjecture holds in every state, whatever its size. The
+**Proved** means that the conjecture holds in every state in the scope of the proof, whatever its size. The
 answer names the axioms and declarations that the proof uses. Another proof may use
 others. A conjecture such as `all p: Person | p.age > 3 and p.age < 2
 implies …` also holds, since nobody satisfies its condition. The answer then is that
@@ -579,6 +585,8 @@ was found is kept with the other data that VS Code has of the workspace, so it i
 
 `tonto prove` in a terminal asks everything anew each time, except what your [saved states](#55-what-saved-states-settle) show.
 
+See [standalone cache requirements](#preparing-the-standalone-prover) and [later reuse across histories](#reusing-results-across-changes).
+
 ### 5.4 Independence claims
 
 An [independence claim](relational-extension.md#2103-independence-claims) says that the axioms leave a formula
@@ -722,6 +730,8 @@ waits until you ask.
 
 With `--json`, `states` lists the files that were `used`, and those that were `unused` because of an error. `saved` beside a verdict or a side has the `file`,
 `isUntested` if that state expects nothing, and `isExpected` if it says that it is meant to refute the conjecture.
+
+See [standalone witness eligibility](#preparing-the-standalone-prover) and [later rules for historical evidence](#which-witnesses-count).
 
 ### 5.6 Axioms that calculate
 
@@ -876,6 +886,8 @@ with what is forbidden on the left, what is allowed on the right, and only the c
 files, and leave out what a test expects. **Save as Tests** at the top of that editor writes the states
 beside the axioms, as `--write` does.
 
+For histories, see [generating examples of changes](#generating-examples-of-changes).
+
 ## 7. Tests
 
 `test/translations.fixture.ts` holds states that together use every form of
@@ -891,3 +903,212 @@ decided with it. Only `test/prove-z3.test.ts` uses it, if it is installed.
 random axioms and conjectures, and works out by itself in which worlds of one or two things
 they hold. A conjecture that is false in one of those has to be refuted, with a state that
 the evaluation confirms.
+
+See also the [regression cases for related states](#regression-cases-for-related-states).
+
+## 8. Proposal for related states
+
+### Scope of a proof
+
+Identify the interpretations covered by each question, translation and
+answer. Use the same [state semantics](temporal-integration.md#what-an-axiom-says-in-a-history)
+as the evaluator. Evidence, including the scope of ground facts, is part
+of the input. A proof for a restricted population of states answers only
+that restricted question.
+
+### Preparing the standalone prover
+
+This is the only prover work [between steps 2 and 3](related-states.md#8-in-which-order-to-build-it).
+Keep the current single-population theory, translations and solver queries.
+There is only one supported proof scope at this stage, **standalone**.
+
+1. **Make assumptions explicit.** Keep the rules that require current
+   endpoint membership and include individuals declared in the axioms
+   in the construction of the standalone theory. Keep shared name and
+   type resolution independent of those assumptions. Any simplification,
+   inferred bound, emptiness or redundancy result relying on them is
+   valid only in that scope.
+2. **Check evidence at the boundary.** Pass the prover independently
+   evaluated standalone populations with their file and state names.
+   A resolved `like` variant qualifies under the usual [witness rules](#55-what-saved-states-settle).
+   A result obtained by evaluating a position in a history does not.
+   Select evidence per state, so a mixed file can still contribute
+   standalone examples. Never drop the history from a result and treat
+   the remaining population as standalone.
+3. **Keep verdicts in scope.** Carry the scope through proofs, counterexamples,
+   independence, consistency, possibility, redundancy, generated examples
+   and exports. State it in human and machine-readable results. A caller
+   asking for a temporal judgment must learn that it is unsupported.
+   A standalone answer cannot settle that question.
+4. **Separate saved results.** Include the scope and a version of its
+   assumptions in the cache key. Discard entries with unknown scope or
+   incompatible semantics. Apply [§5.3](#53-what-stays-known-after-a-change)
+   within that scope. Use the same checks in the editor and agent tools.
+
+The caller can enforce this boundary before invoking the solver. No time
+parameter, second population, history replay in the prover or new axiom
+syntax is required. The two cases below specify when this work is complete.
+
+### Regression cases for related states
+
+**Endpoint typing.** In the existing [relay history](examples/relay/README.md#the-fourth-runner),
+Ana dies after the finish. Ask exactly the same question of both tools.
+
+```sh
+d=docs/examples/relay
+q='all r: Relay | all p: r.runners | Person(p)'
+tonto evaluate "$d/relay.tonto" "$d/history.json" --at=6 --query="$q"
+tonto evaluate "$d/relay.tonto" "$d/history.json" --at=7 --query="$q"
+tonto prove "$d/relay.tonto" --query="$q"
+```
+
+The preview returns true, false and proved, respectively. At 7 the four
+runners include Ana, while only three people remain. The proof requires
+standalone endpoint typing.
+
+**Presence of a named individual.** Add the following invariant to the
+[small fleet](related-states.md#1-the-notation-at-a-glance), whose axioms
+already declare `individual Ana: Person`.
+
+```tonto
+invariant anaPresent: Person(Ana)
+```
+
+Today `tonto prove fleet.tonto --invariants` reports `anaPresent` as
+redundant because the facts about Ana imply it in every standalone state.
+For a history, test whether it follows from the *other* axioms. Start
+with `First` and add the following state in the proposed notation.
+
+```tonto
+state AfterAna after First {
+    without L1, Ana
+    expect: not Person(Ana)
+}
+```
+
+Without `anaPresent` this branch is admissible. Ending L1 avoids leaving
+a loan without a borrower. With the invariant restored, `AfterAna` violates
+it. Before `after` is implemented, use the same two populations in the
+simulator's history format.
+
+| Case | Required before step 3 | Later, for a question about histories |
+|---|---|---|
+| Relay | Keep the proof labelled standalone. Evaluating position 7 still tests `Person(p)` and returns false. | Accept the admissible history as a refutation at 7. Also test [death before completion](related-states.md#53-a-relay-whose-first-runner-dies). |
+| Ana | Report redundancy only for standalone states. The evaluator still checks `anaPresent` after Ana dies and reports the violation. | Replay the branch without the invariant to show that it does not follow from the other axioms. |
+
+For both cases, run evaluation before and after caching the standalone
+verdict. The answers must be independent of order. A history observation
+cannot overturn the standalone verdict, and that verdict cannot suppress
+a history diagnostic. A saved standalone counterexample must still work
+under [§5.5](#55-what-saved-states-settle).
+
+### Temporal proof and search
+
+This work is separate from preparing the standalone prover and from
+checking supplied histories. It begins when the prover itself must reason
+about a transition or about the histories an ontology admits. The rest
+of §8 describes that extension.
+
+| Question | What the theory must represent | What can refute a universal claim |
+|---|---|---|
+| State | One population under the stated assumptions. Distinguish a standalone description from a position with evidence of the past. | An admissible population with that evidence |
+| Transition | Two populations sharing identities, the constraints at each and the allowed changes between them | An admissible pair violating the proposed condition |
+| History | Opening conditions, admissible steps and obligations over the branch | An admissible history with the offending position or step identified |
+
+For the proposed history semantics, ordinary conjectures apply at every
+applicable position in every admissible history. A standalone proof alone
+cannot discharge that obligation. A solver may prove it using a weaker
+theory if **every** admissible position satisfies the weaker theory.
+A model of that theory still needs independent validation before it can
+refute the conjecture. If the translation cannot cover the requested
+scope, report the unsupported obligation and leave it undecided.
+
+**Endpoint typing.** For an ordinary current relation constrain the
+endpoints in the selected state. For a settled participation constrain
+the participant at the relevant time during the event. Preserve the
+[completion rule](relational-extension.md#10-satisfiability-and-entailment)
+for defined pairs. A sort identifying the kind of an individual cannot
+establish its presence. Apply these distinctions before simplifying
+formulas or inferring domains, counts, emptiness or redundancy. They apply
+to proofs and to the search for examples alike.
+
+**Two states.** Share one domain of identities. Give each varying predicate
+a copy for each observation, including membership, links and attribute
+values. For example, `Loan₀(l)` and `Loan₁(l)` concern the same l. Where
+both hold, `const Loan.borrower` requires
+`borrower₀(l,p) ⇔ borrower₁(l,p)` for every p. Use implication from
+earlier to later for `addOnly`. Include rigid classifications, entry and
+departure, and the [receiver domain](temporal-integration.md#first-extension-for-change-constraints)
+of each explicit transition constraint. Carry any required earlier evidence
+or outstanding obligations. Two populations alone cannot rule out a
+return after an earlier gap in existence.
+
+**Induction.** To prove a state property P for histories of arbitrary
+length, let I describe admissible openings and T cover every allowed
+step. Include the evidence needed for subsequent steps in the state
+of the proof. Discharge both obligations without assuming P as an axiom.
+
+```text
+I(s)           ⇒ P(s)
+P(s) ∧ T(s,u)  ⇒ P(u)
+```
+
+Check consistency in the requested scope. Retain the assumptions used
+for each obligation. A failing induction step may start from an
+unreachable state. Report the failed step separately. Only a replayable
+admissible history reaching a failure refutes the history claim.
+For bounded searches report the bounds on populations and on steps.
+Exhausting those bounds gives no unbounded proof.
+
+#### Exporting related states
+
+| Target | Requirements when taking a history as input |
+|---|---|
+| Datalog | Index varying facts and computed relations by position on a branch. Keep the evidence for settled pairs. |
+| Alloy | Bound the length as well as the populations. Check opening conditions and adjacent steps, and discharge pending obligations on each complete branch. |
+| TPTP and the proof obligations sent to Vampire or Z3 | Identify the state theory, the pair of states or the induction obligation being translated. Include only assumptions sound for it. |
+| gUFO and plain OWL | Separate accumulated facts from current membership. Preserve the [limits of the snapshot mapping](gufo-mapping.md#18-the-snapshot-layer). |
+| SHACL | Check a historical position only with sufficient endpoint and completion evidence. Report checks the graph cannot support. |
+
+An export of a selected position must identify its branch when relevant.
+When a target cannot express a rule, report the omission and any dependent
+checks. Never present a standalone translation as a check of the history.
+
+#### Which witnesses count
+
+Apply the [table in §5.5](#55-what-saved-states-settle) only
+after checking eligibility for the question. Replay generated and saved
+examples with the same evaluator. For a standalone question check the
+population independently under standalone assumptions. For a transition
+keep both states and the evidence that qualifies the step. For reachability
+or a claim about histories, keep the admissible branch, including any later
+evidence on which the selected position depends. Cite the file, state and
+branch. Never join evidence from alternative futures.
+
+Require the same scope for consistency, possibility, both sides of
+independence and invariant redundancy. To witness non-redundancy, replay
+under the assumptions with the tested invariant removed and show exactly
+where it fails. A test expecting a violation cannot establish consistency
+of the full theory. If a proof and a validated witness disagree in the
+same scope, report both and withhold a verdict.
+
+#### Reusing results across changes
+
+Apply the [reuse rules of §5.3](#53-what-stays-known-after-a-change)
+only within the same
+[proof scope](#scope-of-a-proof). Include the version of the semantics,
+the interpretation of facts and endpoints, initial and transition
+assumptions, and any search bounds in the question. Changing those can
+invalidate a result without changing a line of the conjecture. Recheck
+historical witnesses along their branch, including later completions that
+can change an earlier judgment. Do this in the CLI, editor and agent tools
+wherever they reuse results.
+
+#### Generating examples of changes
+
+Generate enough evidence to demonstrate the rule. A change to a constant
+borrower needs two states with the same loan. An example of a runner who has died needs the earlier
+participation and later absence. Preserve the history when minimizing
+and saving these examples. Replay both the allowed case and the
+deliberate violation. A pair of independent variants cannot show a
+forbidden change.

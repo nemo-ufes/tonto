@@ -561,7 +561,8 @@ settles that this invariant does not follow from the others. Name the file. Ask 
 Give a saved state no more trust than a situation that the prover found. One that has any error is no evidence, and
 one that breaks an axiom is none of anything else, even if it says which. Name those that should satisfy the axioms and do not.
 
-If a proof and a state disagree, report both and take no side.
+If a proof and a state disagree in the [same scope](#ver-22-a-proof-and-its-witnesses-share-a-scope),
+report both and take no side.
 
 Do not judge whether a state is true of its subject. If one that is evidence expects nothing, say so.
 
@@ -615,3 +616,29 @@ says that there are no others.
 finds none that breaks an axiom, since the text says the same of every state that it admits.
 
 [How `tonto prove` looks for a state](../logic-exports.md#5-proving-a-conjecture)
+
+## VER-22 A proof and its witnesses share a scope
+
+**Accepted** · Extends [VER-20](#ver-20-a-saved-state-is-evidence-for-the-prover).
+
+**Question.** How can the prover establish that every runner is a current
+person when the evaluator finds a runner who has died?
+
+**Decision.** Use one semantics for formulas. Identify the assumptions
+under which the question is asked. Check witnesses and reuse results
+only under compatible assumptions. Implement this first for the
+[standalone prover](../logic-exports.md#preparing-the-standalone-prover).
+Representing initial conditions and permitted steps in the solver belongs
+to the separate [temporal extension](../logic-exports.md#temporal-proof-and-search).
+
+**Reason.** In the [relay experiment](../logic-exports.md#regression-cases-for-related-states), the
+standalone theory requires every runner to be in the supplied population
+of persons. The history supplies evidence of earlier qualification.
+Applying the standalone conclusion to the history would rule out the
+death of a runner.
+
+**Consequence.** A history can refute a general claim even when the
+standalone restriction proves it. A pair that violates an induction step
+can start in an unreachable state. Preserve the evidence that distinguishes
+these judgments in proofs, counterexamples and caches. See
+[scope of a proof](../logic-exports.md#scope-of-a-proof).

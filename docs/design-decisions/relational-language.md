@@ -1230,9 +1230,11 @@ of this?
 - A `.tonto` file declares the types, relations and attributes, and how
   they are structured.
 - An `.axioms` document holds definitions, invariants, constraints and
-  auxiliaries, together with the individuals and facts that belong to
-  every state.
-- A `.state` document holds one population.
+  auxiliaries, together with the individuals and facts supplied to
+  every standalone state. [TIME-02](temporal-semantics.md#time-02-a-declaration-does-not-prescribe-a-lifetime)
+  gives their scope in histories.
+- A `.state` document holds a population. [Related states](../related-states.md)
+  proposes several populations in the same format.
 
 **Reason.** Tonto keeps the grammar and the keywords it has. A tool that
 draws or exports an ontology can read every `.tonto` file without knowing

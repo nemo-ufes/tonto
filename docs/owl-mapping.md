@@ -69,6 +69,12 @@ Everything the gUFO mapping says that does not mention gUFO:
   §19), except that a closed list of specifics only shows in the shapes, since
   `gufo:partitions` is all that the ontology would say of it.
 
+For [related states](related-states.md), the same limits apply to
+[historical role equivalences](gufo-mapping.md#101-relational-conditions)
+and [snapshot evidence](gufo-mapping.md#18-the-snapshot-layer). An OWL
+domain or range inference over accumulated links cannot certify current
+membership. Preserve separate evidence or report the unsupported check.
+
 ## 3. What is left out
 
 | Mapping | The gUFO export writes | The plain OWL export writes | Lost |

@@ -18,7 +18,8 @@ list of pairs read as current facts cannot answer all three questions.
 
 The [temporal interpretation](#4-temporal-interpretation) gives the
 decisions for Tonto. Sections 1–3 use observations from the simulator
-to motivate them. Section 5 explores notation. The experimental evaluator
+to motivate them. Section 5 proposes a first extension for constraints
+on two states. Its syntax is illustrative. The experimental evaluator
 checks standalone states and [selected positions in a simulator
 history](examples/relay/README.md). Temporal operators, a narrative
 language and a general history verifier are deferred.
@@ -204,6 +205,43 @@ minimum of one rejects the final vow case.
 
 ## 4. Temporal interpretation
 
+### What an axiom says in a history
+
+Use the ordinary expression language at a selected state. In the simulator
+a position selects an instant. In [related states](related-states.md#time-and-participation)
+a state can also hold throughout an interval. Its facts and the results of
+ordinary formulas must hold throughout that interval. The account can leave
+gaps between states. Checking the supplied states establishes nothing about
+an unobserved intermediate population.
+
+| Statement | At a selected state | Across a history |
+|---|---|---|
+| Definition | Determine the extension or value under the timing rules below | Preserve results that have settled |
+| Invariant | Require the formula for every applicable receiver, or once for a top-level formula | Check at every applicable state |
+| Conjecture | Test the formula without assuming it | One failure on an admissible history refutes a claim about all such histories |
+| Independence | A valid observation can witness one truth value | Require both truth values within the scope of the question |
+
+Two positions of one admissible history can witness independence of a
+state formula. They need not be on different branches. A formula about
+a whole history instead needs a history for each answer. Neither a
+conjecture nor an independence claim restricts the admissible histories.
+
+Keep four questions separate.
+
+1. Does the population satisfy its state constraints, given the relevant
+   evidence of earlier facts?
+2. Is the step from its predecessor permitted?
+3. Does the supplied branch satisfy its opening conditions, every state
+   and step, and all obligations due by its end?
+4. Can this population occur in *some* admissible history starting from
+   the prescribed initial conditions?
+
+For example, either borrower of L1 in [the fleet](related-states.md#1-the-notation-at-a-glance)
+can occur in a valid standalone state. Changing the borrower of that same
+loan violates the step rule. A valid history reaching a population answers
+the fourth question positively. One failed attempt to reach it does not
+settle the question. See [proof scope](logic-exports.md#scope-of-a-proof).
+
 ### Domain and scope of facts
 
 **Keep identity independent of spelling and presence.** Two declarations
@@ -255,6 +293,28 @@ appearance in the account supplies no birth date. If a contingent
 assertion has no temporal scope, require one before interpreting it
 in a history. Never silently make it an initial fact or an invariant.
 
+Use the existing formats to distinguish the following commitments.
+
+| Commitment | How to express it |
+|---|---|
+| A name and a rigid classification during existence | Declare `individual Ana: Person` in the axioms |
+| Presence in the opening population | Include the individual in the opening state |
+| Presence in every state | Require `invariant: Person(Ana)` for the named person. See the [prover regression case](logic-exports.md#regression-cases-for-related-states). |
+| A general condition during existence | For a named loan, require `invariant: Loan(L1) implies L1.borrower = Ana` |
+| A particular borrower at the outset | Give the loan and borrower in the opening `.state` description |
+| A fact at a later observation | Give it in that state, subject to the usual inheritance and change rules |
+
+An opening state written with `of` includes the individuals supplied by its
+standalone interpretation. A host supplying a history with a different
+opening population must give that population explicitly. In neither case
+does an ontology name force presence at every later position.
+
+A conditional invariant allows the loan to be absent. While it exists,
+the invariant requires that borrower even if the member otherwise allows
+change. An initial assignment alone makes no such commitment. Keep this
+distinction for imported facts too. No new spelling for a dated assertion
+in an axiom document is required for related states.
+
 ### Settled participation
 
 [Run the family and glass examples](examples/settlement/README.md)
@@ -277,6 +337,12 @@ below `graduates` names the inverse end on graduation G1.
 | `G1 in Mary.graduations` | False | True | True |
 | `Mary in G1.graduates` | False | True | True |
 | `Graduate(Mary)` | False | True | False |
+
+The set of participants is fixed at completion. Omitting the link to Mary
+in a later population leaves it in the relation. Repeating the same link
+has no further effect. If Rosa was present but did not graduate in G1,
+a later `Rosa in G1.graduates` gives `late-settled-link`. The same rule
+applies to `G1 in Rosa.graduations`. See the [worked case](related-states.md#54-marys-graduation).
 
 Assume G1 is Mary's only graduation. The final row restricts candidates
 to current persons. Mary still counts for G1's bound after death.
@@ -351,6 +417,20 @@ retain their own rules. See [TIME-15](design-decisions/temporal-semantics.md#tim
 
 ### Event definitions and invariants
 
+The declaration and its grounds determine when to evaluate a definition.
+The author need not annotate it with a timing rule.
+
+| What is defined | When to evaluate it | Example |
+|---|---|---|
+| An ordinary current classification, link or value | Recompute in every state on its applicable domain | `Borrower iff some loans` |
+| A link settled by an event | Determine the pair at completion using evidence of qualification, then retain it | `ranIn(p, r) iff p in r.legs.runner` |
+| A current classification with historical grounds | Recompute for current candidates using the accumulated evidence | `Graduate iff some graduations` on persons |
+
+For a completed event, distinguish a settled participation from an equation
+about the event. Recheck equations and invariants where they apply. A
+`const` annotation requires the result to stay equal. Freezing the first
+computed answer without rechecking the equation could hide a violation.
+
 Consider a [relay](relational-extension.md#78-who-ran-in-a-relay)
 with four distinct runners. Its first leg has finished. That leg
 belongs to `Leg.instances`. The relay is still absent from
@@ -401,9 +481,15 @@ until the relay settles. Use the values then as the starting point
 for `const` comparisons on that end. The pending attribution supplies
 no navigable pair.
 At settlement require the actual link and check the full count.
-An unrelated running relay cannot excuse a missing whole. With no
-such attribution in a complete history, the leg's bound applies at
-its own completion. An unfinished account must identify pending checks.
+An unrelated running relay cannot excuse a missing whole. The leg's
+completion is the origin of the obligation. In [related states](related-states.md#checking-each-branch)
+the attribution can be supplied retrospectively, so keep the check pending
+until the relevant settlement or the end of the branch. If no qualifying
+attribution was supplied, the branch fails at closure. Name the leg's
+completion in the diagnostic and match the expectation at the branch end.
+A standalone state has no later evidence to wait for. The simulator
+preview currently reports a missing attribution at the leg itself.
+An unfinished account must identify pending checks.
 A [definition](relational-extension.md#87-ontological-well-formedness-of-definitions)
 can say which legs a relay has. No evidence then names the relay in advance,
 so defer the check while any event that could be the whole is occurring.
@@ -550,7 +636,9 @@ Assume four different people run one leg each.
 | Mary dies after her birth B | `wasBornIn(Mary, B)` remains true. B counts one person. `Person(Mary)` is false. |
 | The dependee dies before the dependent is born | Earlier qualification suffices for historical dependence. The link survives the dependent's death too. |
 | First leg complete, relay r still occurring | The leg has a runner. Its whole is pending. No `ranIn(p, r)` pair or navigable whole yet. `FourRunnerRelay(r)` is false and the invariant `severalRunners` has no receiver. |
-| Completed leg with no whole or pending attribution in a complete history | Report the missing whole even if another relay is running. |
+| Completed leg without a qualifying whole at branch end | Report the missing whole at closure, citing the leg's completion, even if another relay is running. |
+| One branch supplies the relay and another ends without it | Only the latter fails at closure. Both can proceed past the first leg. |
+| [ChangedRunner](related-states.md#expecting-a-violation) ends after the first leg | Check the runner change and the missing whole at the end of this branch. Neither failure belongs to the shared predecessor. |
 | Completed leg whose relay is computed, with a relay still occurring | The check is pending. Once no relay is occurring, report a missing whole. |
 | Query the same instant after the relay finishes | Both `Relay(r)` and `FourRunnerRelay(r)` remain false there. The `severalRunners` invariant has no receiver there. |
 | Relay completes with four legs | All four whole links settle. `severalRunners` holds. `FourRunnerRelay(r)` is true and `runnerCount` starts at four. With only three legs, report the bound violation at completion. |
@@ -588,7 +676,66 @@ identity must remain a singleton across a change of instant. A
 navigation that finds no value can still yield the empty set. This is
 worth testing in the evaluator before adding any temporal syntax.
 
+### First extension for change constraints
+
+The first proposed operator moves evaluation to the predecessor. Reserve
+it initially for a separate `transition` constraint in `.axioms`. Ordinary
+definitions and invariants keep their existing syntax. The following
+example illustrates the intended meaning. The grammar is still open.
+
+```tonto
+context Account {
+    transition creditLimitNeverDecreases:
+        creditLimit >= before.creditLimit
+}
+```
+
+Check the formula once per applicable receiver on each `after` step.
+There is no step into an opening state or across a `like` reference.
+In this example the unqualified limit belongs to the successor.
+`before.creditLimit` reads the same account's limit in the predecessor.
+A change of evaluation state moves the lookup, preserving outer bindings
+including `self`. Quantifiers introduced inside a predecessor expression
+range over the predecessor's extensions. A missing value follows the
+ordinary rules for absence and cardinality. No value is copied across the
+boundary to make a comparison possible.
+
+For a context type T, let A and B be its extensions before and after the
+step. Use these domains for the proposed forms.
+
+| Receivers | Domain | Example obligation |
+|---|---|---|
+| Continuing (default) | Intersection of A and B | The credit limit cannot decrease |
+| Introduced | Members of B outside A | The opening balance is zero |
+| Departing | Members of A outside B | The last observed balance was zero |
+
+An account leaving a role may still exist. Apply these tests to membership
+in T. Introduction and departure alone establish neither birth nor death.
+A top-level transition constraint would apply once per pair. Violations
+belong to the step and should identify its two states and any receiver.
+
+**Which changes are observed?** `after` relates consecutive observations
+on a branch. It does not count domain actions. Suppose the allowed increase
+in balance between observations is 100. The observations 100, 200, 300
+pass both checks. The shorter account 100, 300 fails. Nondecrease passes
+in either account, but an unobserved dip could still have occurred. To
+constrain each deposit, model deposits and constrain their amounts, or
+require evidence of every deposit. A departing account's last observed
+balance similarly need not be its balance at the moment of closure.
+
+Keep general navigation through time, deadlines and quantification over
+histories for a later extension. The examples with `next` and `at` above
+explore the binding rules for that work.
+
 ## 6. A path to integration
+
+The steps below concern evaluation of **supplied** histories. Follow the
+[build order for related states](related-states.md#8-in-which-order-to-build-it)
+for the language and tools. Before exposing `after`, isolate the
+[standalone prover's assumptions and evidence](logic-exports.md#preparing-the-standalone-prover).
+The evaluator can check a supplied transition without translating it
+into a proof obligation. [Temporal proof and search](logic-exports.md#temporal-proof-and-search)
+can follow separately.
 
 1. **Share the structural model first.** Extend the
    [host interface](relational-extension.md#14-the-host-model) with public

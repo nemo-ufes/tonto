@@ -11,9 +11,9 @@ The same facts can contribute to an open ontology or present a complete
 state for evaluation. This document specifies the difference.
 
 Neither goes into a `.tonto` file, which holds declarations of types and
-relations. Individuals and facts that belong to every state go in a
+relations. Individuals and facts supplied by the ontology go in a
 [document of axioms](relational-extension.md#251-three-formats) (`.axioms`),
-and those of one state in a `.state` file. Below, **the ontology** means
+and observations in a `.state` file. Below, **the ontology** means
 its declarations together with its documents of axioms.
 
 Try the [fleet](examples/fleet/README.md), [transport](examples/transport/README.md),
@@ -38,7 +38,7 @@ a history](examples/fleet/README.md#when-does-a-bicycle-style-exist).
 | How do I assert a link, a classification or an exact set? | [Facts](#4-facts) |
 | Which declarations and facts can I combine? | [Grammar](#43-grammar) |
 | What can a checker infer or reject? | [Evaluation](#5-evaluating-a-state) · [Acceptance cases](#6-acceptance-cases) |
-| How would one state follow another? | [Proposal for related states](related-states.md) |
+| How can one state start from another? | [Related states](related-states.md) |
 | What remains undecided? | [Deferred questions](#7-deferred-questions) |
 
 ## 1. A fleet and one of its states
@@ -77,7 +77,7 @@ role Borrower specializes Person
 ```
 
 Its axioms define the role and the size of a fleet. They also name Ana and
-state the terrain of mountain bikes, which hold in every state.
+give the terrain of mountain bikes. Every standalone state includes both facts.
 
 ```tonto
 axioms rentals of fleet
@@ -200,10 +200,14 @@ The dates of the handovers alone cannot justify that state.
 
 Standalone states include the individuals and facts declared in the
 ontology. A [history](temporal-integration.md#4-temporal-interpretation)
-supplies stable identities, the selected instant and the temporal
-scope of contingent facts. Matching names in independent states
-provides none of that evidence. A [proposal](related-states.md) lets a state
-say that it is later than another one, or a variant of it.
+supplies stable identities, a selected state and the temporal
+scope of contingent facts. An ontology name alone gives no guarantee
+of continued presence. Put the opening population in a state and use
+[invariants for general requirements](temporal-integration.md#domain-and-scope-of-facts).
+A state may hold for an instant or an interval. Matching names in independent
+states supply no evidence of shared identity. Neither does a state that is written as
+a [variant](related-states.md#4-like-a-variant-for-a-test) of another one in its file. A notation for
+a [later state](related-states.md#3-after-the-same-world-later) is proposed.
 
 **Events.** A named event in a standalone state
 counts as completed for checking its definitions, invariants and bounds.
@@ -284,7 +288,7 @@ If a declaration of several individuals contains another one without a name, eac
 `individual L1, L2: Loan { bike = individual: MountainBike }` is about two bicycles. With a name in its place it would
 have to be the same bicycle for both. Reject that, and say how to write either.
 
-A document of axioms admits the same declarations. An individual without a name there is one that every state has.
+A document of axioms admits the same declarations. Each standalone state includes its anonymous individuals.
 
 Apply Tonto's structural checks to the combined model, including
 stereotypes, natures, specialization, grounding, generalization sets
@@ -840,8 +844,11 @@ for names, literals, predicate names and set literals. The following
 productions restrict their use to ground facts. A document of axioms may
 also contain `individualDecl` and `fact`
 ([relational extension, §2.5.2](relational-extension.md#252-documents-of-axioms)).
+A `.state` file contains one or more states, each with a name of its own. One that starts from another
+has the header and the removals of [related states, §6](related-states.md#6-grammar).
 
 ```ebnf
+states         ::= stateDecl+
 stateDecl      ::= "state" name "of" name "{" stateItem* "}"
 stateItem      ::= individualDecl | localType | fact | expectation
 individualDecl ::= "individual" (names (isA typeList)? | ":" typeList) body?

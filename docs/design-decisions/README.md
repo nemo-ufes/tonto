@@ -246,3 +246,4 @@ are local to each topic and imply no chronology.
 | VER-19 | [An independence claim needs a state for either side](verification.md#ver-19-an-independence-claim-needs-a-state-for-either-side) | Accepted |
 | VER-20 | [A saved state is evidence for the prover](verification.md#ver-20-a-saved-state-is-evidence-for-the-prover) | Accepted |
 | VER-21 | [A search for a state has a sort for each kind](verification.md#ver-21-a-search-for-a-state-has-a-sort-for-each-kind) | Accepted |
+| VER-22 | [A proof and its witnesses share a scope](verification.md#ver-22-a-proof-and-its-witnesses-share-a-scope) | Accepted |
