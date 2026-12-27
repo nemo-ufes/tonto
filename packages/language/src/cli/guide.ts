@@ -661,12 +661,18 @@ bearer. With \`@begin\` and \`@end\` of type \`date\` or \`datetime\`, nothing e
 begins, the parts of an event lie within its time, and a participant exists at
 some time during the event.
 
-An endurant or a process with a value for its \`@end\` attribute no longer exists. A person with a \`deathDate\` is not
+An endurant with a value for its \`@end\` attribute no longer exists. A person with a \`deathDate\` is not
 in \`Person.instances\`, no \`p: Person\` stands for them, and a returned loan is not in \`copy.loans\`. What is past
 stays: they are still in \`race.runners\`, and their \`const\` attributes can be read there, as in
 \`race.runners.deathDate\`. So a test such as \`no loan.returnedOn\` says nothing. A planned end is an attribute
 without \`@end\`, such as \`dueOn\`. Say with events what has to be remembered, as who was a player at the time of a match:
 a signing and a departure, each with its date.
+
+A process with a value for its \`@end\` attribute is complete. It stays an instance of its types, so its phases can be
+defined by it: \`definition: Complete iff some finishedAt\`. It keeps what is past: the events that constitute it, what it
+depends on historically and its \`const\` attributes. Nobody takes part in it any more, and the attributes that can change have no
+value, so multiplicities count and require only what goes on. Who took part is said by its events, as in
+\`baking.kneadings.kneaders\`.
 
 Write \`ontology sales axioms rules\` to check \`rules.axioms\` beside the ontology
 file with every state. List several by name, as in \`axioms pricing, eligibility\`.

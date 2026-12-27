@@ -57,6 +57,9 @@ presence (D11). These are the cases for a fixed history.
 | Situation | From when it first obtains onward | Settled even while it obtains. It can cease to obtain and remain in the state. |
 | Abstract individual | At every instant | Timeless |
 
+A standalone state differs for processes. A
+[completed process](#completed-processes) stays in it.
+
 In Tonto, only a **completed** event belongs to its type extensions.
 The simulator can supply earlier evidence of occurrence (§4).
 
@@ -372,8 +375,8 @@ the other endpoint, including the relevant side of a transition.
 The first leg can finish before the relay. Who ran that leg is then
 fixed. The relay names its legs only when the relay finishes.
 Resolve an inverse to the same pair and use the same settling event.
-Participation in a running process still holds only while the
-participant takes part. An ordinary association to an event gains no
+Participation in a process holds only while the
+participant takes part, and ends with the process at the latest. An ordinary association to an event gains no
 retention simply because one endpoint is an event. The situation that
 triggers a process is fixed when the process begins.
 
@@ -389,7 +392,7 @@ See [TIME-10](design-decisions/temporal-semantics.md#time-10-which-links-settle)
 ### What has ceased to exist
 
 **Status:** accepted ([TIME-17](design-decisions/temporal-semantics.md#time-17-a-value-for-end-says-that-something-no-longer-exists)).
-Standalone states, the provers and the exports of axioms apply these rules. The history of a
+Standalone states, the provers and the exports of axioms apply these rules to endurants. The history of a
 simulation says itself what exists, and dates in it are not consulted.
 
 ```tonto
@@ -408,11 +411,11 @@ event Race { heldOn: const date }
 @participation relation Person (const runners) [1..*] -- ranIn -- [*] (addOnly races) Race
 ```
 
-`@end` gives the time at which something ceased to exist. An endurant or a
-process that has a value for it therefore no longer exists. The value causes
+`@end` gives the time at which something ceased to exist. An endurant
+that has a value for it therefore no longer exists. The value causes
 nothing: what has ceased to exist without a known date, or by `without` in
 a history, is subject to the same rules. An event is not affected. It has
-ended, and it remains.
+ended, and it remains. So does a [completed process](#completed-processes).
 
 Suppose that Rosa ran in a race and has since died, that Ana returned the copy
 of loan L1, and that Bo now has it on loan L2.
@@ -486,6 +489,64 @@ invariant playedAsPlayer: all p: Person, m in p.matches |
 
 **Situations** are left as they are: one that has ceased to obtain stays in the
 state ([TIME-01](design-decisions/temporal-semantics.md#time-01-identity-persists-across-changes-of-domain-membership)).
+
+### Completed processes
+
+**Status:** accepted ([TIME-18](design-decisions/temporal-semantics.md#time-18-a-completed-process-keeps-what-is-past)).
+The same tools apply it as the section above. A simulation still removes a process when it is completed.
+
+```tonto
+kind Person
+kind Oven
+process Baking {
+    speed: number
+    recipe: const string
+    @end finishedAt: const date [0..1]
+    @constitution (const baking) [1] -- [1..*] (addOnly kneadings) Kneading
+}
+event Kneading
+phase Ongoing specializes Baking
+phase Complete specializes Baking
+disjoint complete genset stages where Ongoing, Complete specializes Baking
+@participation relation Person (performers) [1..*] -- performs -- [0..1] (baking) Baking
+@participation relation Person (const kneaders) [1..*] -- kneaded -- [*] (addOnly) Kneading
+@historicalDependence relation Baking (addOnly bakings) [*] -- tookPlaceIn -- [1] (const oven) Oven
+```
+
+A process with a value for `@end` is complete. It does not become an event, and it does not
+leave the state. It stays an instance of its types, so its phases can be defined by its end:
+
+```axioms
+definition: Ongoing iff no finishedAt
+definition: Complete iff some finishedAt
+```
+
+| What is said of a process | Once it is complete |
+|---|---|
+| `@constitution`, and the situation that triggered it | stays |
+| `@historicalDependence`, in both directions | stays |
+| `const` attributes, including the one with `@end` | stay |
+| `@participation`, `@manifestation`, `@change` | hold no more |
+| `@characterization`: its qualities and modes | hold no more |
+| Attributes that can change | have no value |
+
+**Participation in a process is about the present.** Ana performs the baking, as long as she takes part
+and it goes on. Who took part is said by the events that constitute it, `baking.kneadings.kneaders`.
+Those links are settled. This gives participation in a process one meaning, and it is the
+same for what is manifested in the process, for what changes in it and for the qualities that it has.
+
+**Bounds count what an end contains.** `[0..1]` at `baking` limits the bakings that Ana performs
+at the same time, and `#ana.baking` counts the same ones. A lower bound of a process on something that lapses
+applies while it goes on: a complete baking needs an oven, a recipe and a kneading, but
+no performer and no speed. What is defined by an axiom lapses likewise.
+
+**In an axiom,** `b.speed > 1` needs a test for `b: Baking`, since a complete one has no speed: `some b.speed implies …`, or
+`no b.finishedAt implies …`. None is needed for `b: Ongoing`, nor for what is reached through a
+participation, as in `ana.baking.speed`.
+
+**In a state,** a fact that a complete process still has a performer or a speed is an error (`fact-after-end`).
+In a state that starts from another one, those that the other one gives lapse without a word. As for an
+endurant, an equation cannot give the end (`end-computed`).
 
 ### Ordinary associations between intrinsically immutable individuals
 
@@ -570,7 +631,7 @@ while the owner is in its extension, subject to the following timing.
 | Owner | Applicability |
 |---|---|
 | Endurant | Throughout its existence |
-| Process | Throughout execution, including its first instant |
+| Process | Throughout execution, including its first instant. Of a [completed process](#completed-processes), only the bounds on what it keeps |
 | Event | From completion onward |
 | Situation | From first obtaining onward, including its settled constitution after it ceases to obtain |
 | Abstract individual | At every instant, using the applicable relations at that instant |

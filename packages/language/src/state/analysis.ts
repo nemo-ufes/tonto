@@ -197,7 +197,8 @@ export class Analysis {
 
     /** Whether the values of a member can change. A flag settles it, whatever the definition says. */
     changeOf(slot: Slot): Reading {
-        if (slot.constant) return fixed;
+        // The time of completion comes with it, and stays from then on.
+        if (slot.constant) return Existence.of(this.schema).completions.has(slot.root) ? { change: Change.Growing } : fixed;
         const implied = slot.defined ? this.implied(slot) : this.presumed(slot);
         return slot.addOnly && implied.change === Change.Mutable ? { change: Change.Growing } : implied;
     }
@@ -401,7 +402,7 @@ export class Analysis {
             ...worst(source, { change: change.change, because: { at, text: `${label} can ${change.change === Change.Growing ? 'grow' : 'change'}` } }),
             // The city of an address belongs to whatever has the address.
             kind: slot.kind, own: contributes || source.own && !this.isEntity(slot), types: [this.schema.receiverOf(slot.target)], known: source.known,
-            ...stepped(source, { lower: source.outlived && !existence.outlasts(slot) ? 0 : this.schema.least(slot), upper: slot.bounds.upper }, closure),
+            ...stepped(source, { lower: source.outlived && !existence.outlasts(slot) || existence.mayHaveLapsed(slot) ? 0 : this.schema.least(slot), upper: slot.bounds.upper }, closure),
             outlived: existence.mayLeadToFormer(slot)
         };
     }
@@ -561,7 +562,7 @@ export class Analysis {
             const label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
             reading = worst(reading, { change, because: { at: this.schema.placeOf(slot.owner), text: `${label} can ${change === Change.Growing ? 'grow' : 'change'}` } });
             // A minimum applies to the instances of the type that declares it.
-            ({ lower, upper } = stepped({ lower, upper }, { lower: types.has(slot.owner) ? this.schema.least(slot) : 0, upper: slot.bounds.upper }, closure));
+            ({ lower, upper } = stepped({ lower, upper }, { lower: types.has(slot.owner) && !Existence.of(this.schema).mayHaveLapsed(slot) ? this.schema.least(slot) : 0, upper: slot.bounds.upper }, closure));
             types = this.schema.lineageOf(slot.target);
         }
         return { ...reading, lower: tests.length ? 0 : lower, upper, known: true };

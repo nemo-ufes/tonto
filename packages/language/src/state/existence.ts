@@ -19,24 +19,34 @@ export function settlement(slot: Slot, schema: Schema): Slot | undefined {
     if (side) return side === 'source' ? slot : slot.inverse;
 }
 
-/** Whose instances stay in a state once they are in it. What has ended or no longer obtains is still there. */
-const PERSISTING: readonly OntologicalNature[] = ['events', 'situations', 'types', 'abstract-individuals'];
+/** Whose instances stay in a state once they are in it. What has ended, is complete or no longer obtains is still there. */
+const PERSISTING: readonly OntologicalNature[] = ['events', 'processes', 'situations', 'types', 'abstract-individuals'];
 
 /**
- * What the ontology says of ceasing to exist. An endurant or a process with a
- * value for an attribute marked `@end` no longer exists, so it is an instance
- * of nothing and only what is settled about it can still be read
- * (temporal-integration.md, "What has ceased to exist").
+ * How something can be involved in a process, each of which says what goes on:
+ * who takes part, what is manifested or changed, and which quality it has.
+ */
+export const ONGOING: ReadonlySet<string | undefined> = new Set(['participation', 'manifestation', 'change', 'characterization']);
+
+/**
+ * What the ontology says of coming to an end. An endurant with a value for an
+ * attribute marked `@end` no longer exists, so it is an instance of nothing and
+ * only what is settled about it can still be read. A process with one is
+ * complete. It stays an instance of its types, with only what is past
+ * (temporal-integration.md, "What has ceased to exist" and "Completed processes").
  */
 export class Existence {
     private static readonly known = new WeakMap<Schema, Existence>();
-    /** The attributes that say when an endurant or a process ceased to exist. */
+    /** The attributes that say when an endurant ceased to exist. */
     readonly ends: ReadonlySet<Slot>;
+    /** Those that say when a process was completed. */
+    readonly completions: ReadonlySet<Slot>;
     private reaching?: readonly Slot[];
 
     private constructor(private readonly schema: Schema) {
-        this.ends = new Set(schema.slots.filter(({ relation, declarations, owner }) => !relation && schema.classes.has(owner) && !this.persists(owner) &&
-            declarations.some(d => (d as Attribute).stereotypes.includes('end'))));
+        const marked = schema.slots.filter(({ relation, declarations, owner }) => !relation && schema.classes.has(owner) && declarations.some(d => (d as Attribute).stereotypes.includes('end')));
+        this.ends = new Set(marked.filter(({ owner }) => !this.persists(owner)));
+        this.completions = new Set(marked.filter(({ owner }) => this.persistingNatures(owner).includes('processes')));
     }
 
     static of(schema: Schema): Existence {
@@ -54,6 +64,34 @@ export class Existence {
     /** The attributes that can say of an instance of a type when it ceased to exist. */
     endsOf(type: string): Slot[] {
         return this.schema.classes.has(type) && !this.persists(type) ? [...this.ends].filter(({ owner }) => this.canShare(owner, type)) : [];
+    }
+
+    /** The attributes that can say of an instance of a type when it was completed. */
+    completionsOf(type: string): Slot[] {
+        return this.schema.classes.has(type) && this.persistingNatures(type).includes('processes') ? [...this.completions].filter(({ owner }) => this.canShare(owner, type)) : [];
+    }
+
+    /** Whether all instances of a type are processes. */
+    isProcess(type: string): boolean {
+        return this.schema.classes.has(type) && classifiesOnly(this.schema.classes.get(type)!, 'processes');
+    }
+
+    /** Whether the values say when an instance of these types was completed. */
+    isCompletion({ root }: Slot, types: Iterable<string>): boolean {
+        return this.completions.has(root) && [...types].some(type => this.isProcess(type));
+    }
+
+    /**
+     * Whether what a member says of a process holds only while that goes on.
+     * What is computed of it is computed from what is left.
+     */
+    lapses(slot: Slot): boolean {
+        return slot.relation ? ONGOING.has(slot.relation.stereotype) : !slot.constant && !slot.root.equation;
+    }
+
+    /** Whether an instance of the owner can be a completed process, of which this member says nothing any more. */
+    mayHaveLapsed(slot: Slot): boolean {
+        return this.lapses(slot) && this.completionsOf(slot.owner).length > 0;
     }
 
     canShare(a: string, b: string): boolean {

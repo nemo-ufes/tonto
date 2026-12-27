@@ -221,6 +221,7 @@ are local to each topic and imply no chronology.
 | TIME-15 | [Ordinary associations between intrinsically immutable individuals](temporal-semantics.md#time-15-ordinary-associations-between-intrinsically-immutable-individuals) | Accepted |
 | TIME-16 | [Abstract individuals do not play roles](temporal-semantics.md#time-16-abstract-individuals-do-not-play-roles) | Accepted |
 | TIME-17 | [A value for `@end` says that something no longer exists](temporal-semantics.md#time-17-a-value-for-end-says-that-something-no-longer-exists) | Accepted |
+| TIME-18 | [A completed process keeps what is past](temporal-semantics.md#time-18-a-completed-process-keeps-what-is-past) | Accepted |
 
 ### Verification
 

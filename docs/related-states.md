@@ -217,8 +217,9 @@ adds to the rules above, and it brings these conditions.
 4. **The past stays.** An event that has completed cannot be taken back with
    `without`, and its links outlast its participants. After Ana's death
    she is still one of the runners of the relay
-   ([settled participation](temporal-integration.md#settled-participation)). A process ends with `without`,
-   as in the wedding below. It never becomes an event.
+   ([settled participation](temporal-integration.md#settled-participation)). A process is completed by a value for
+   its `@end` attribute, and then [stays with what is past](temporal-integration.md#completed-processes).
+   Without such an attribute it ends with `without`, as in the wedding below. It never becomes an event.
 5. **A possible history.** Each step requires its predecessor to have passed
    the checks due so far. A pending check permits a step. A test may
    deliberately end in a violation.

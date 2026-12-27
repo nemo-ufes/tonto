@@ -545,12 +545,15 @@ edits of every repair, as `tonto check --json` does.
   on anything that may still be going on -- an endurant, a process, or a
   situation -- and `[1]` on an event, which has ended. Neither is ever
   required -- a class that says nothing about its lifetime is well formed.
-- **A date with `@end` that is only planned, or kept as a record.** To axioms and states, an endurant or a
-  process with a value for its `@end` attribute no longer exists: someone with
+- **A date with `@end` that is only planned, or kept as a record.** To axioms and states, an endurant
+  with a value for its `@end` attribute no longer exists: someone with
   a `deathDate` is in no `Person.instances`, and a returned loan is not among a copy's
   loans. So `no l.returnedOn` says nothing, and `end-of-existing` reports it.
   Write `dueOn` or `validUntil` without `@end`. Say with events what has to be remembered,
-  as a signing and a departure do, since links to those stay.
+  as a signing and a departure do, since links to those stay. A process with
+  such a value is complete and still an instance of its types, so
+  `definition: Complete iff some finishedAt` defines a phase. Nobody takes part in it any
+  more, its changeable attributes have no value, and its events say who took part.
 - **A quality of an event.** Aspects are reified for what has a life to bear
   them -- endurants, and processes. An event is over and a situation obtains
   or does not, so what would be a `quality` or an `intrinsicMode` of one is

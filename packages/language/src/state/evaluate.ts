@@ -1,5 +1,5 @@
 import { checkProofRequest } from '../proof-scope.js';
-import { boundsOf, checkAuxiliary, classesOf, collection, evaluate, formula, guarantees, kindOf, mismatch, type Kind, rebase, render, spoken, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, type Values } from './expressions.js';
+import { boundsOf, checkAuxiliary, classesOf, collection, evaluate, formula, guarantees, kindOf, mismatch, type Kind, rebase, render, spoken, strict, suits, values, type Deferred, type Helper, type Lack, type Receiver, type Report, type Result, type Scope, valueless, type Values } from './expressions.js';
 import { isClassDeclaration, type Relation } from '../generated/ast.js';
 import { importedAxioms, qualificationsOf, readImported, type ImportedAxioms, type Unsaved } from './imports.js';
 import { axiomPlace, readSelections } from './selection.js';
@@ -365,6 +365,12 @@ class Evaluator implements Evaluated {
         this.enter(slot, slot.predicate?.at ?? this.schema.locations.get(slot.owner)!,
             slot.predicate?.name ?? slot.relation!.name ?? slot.name ?? slot.target);
         attempt(this.observer, () => this.computeLinks(slot));
+        const { completed } = this.population;
+        // Nobody takes part in a process that is over, whatever says who does.
+        if (completed.size && slot.defined && Existence.of(this.schema).lapses(slot)) for (const end of [slot, slot.inverse!]) for (const x of completed) {
+            for (const y of end.read(x)) end.inverse!.data.get(y)?.delete(x);
+            end.data.delete(x);
+        }
         this.active.delete(slot);
         this.built.add(slot);
     }
@@ -511,11 +517,31 @@ class Evaluator implements Evaluated {
         if (subject.outlived && !existence.outlasts(slot)) return {
             reason: `${subject.outlived} can lead to something that no longer exists, which has no ${slot.owner}.${name}`,
             advice: `Test for that first, as in "${slot.owner.slice(slot.owner.lastIndexOf('.') + 1)}(x) implies …"${slot.relation || slot.root.equation ? '' : `, or make ${name} "const" in the ontology if it cannot change`}.` };
-        const tested = subject.alternatives.every(r => [...r.types].some(t => t !== subject.candidate && this.condition(t).has('self.' + name)));
-        if (tested) return subject.lack;
+        const isEnsured = (...paths: string[]) => subject.alternatives.every(r => [...r.types].some(t => t !== subject.candidate && paths.some(p => this.condition(t).has(p))));
+        if (isEnsured('self.' + name)) return subject.lack;
+        if (this.mayHaveLapsed(subject, slot)) {
+            const type = slot.owner.slice(slot.owner.lastIndexOf('.') + 1), [end] = this.completionsOf(subject), of = spoken(subject.path);
+            return { reason: `a ${type} that is complete has no ${name}`,
+                advice: `Test for it${of && !subject.named ? `, as in "some ${of === 'self' ? '' : `${of}.`}${name} implies …", or for whether it goes on, as in "no ${of === 'self' ? '' : `${of}.`}${end.name} implies …"` : ''}.`,
+                unless: this.completionsOf(subject).map(e => valueless(`${subject.path}.${e.name}`)) };
+        }
         if (!this.schema.least(slot)) return { reason: `${slot.owner}.${name} is ${slot.label}`, remedy: this.schema.mandatory(slot) };
         return slot.owner === subject.candidate
             ? { reason: `a candidate for ${slot.owner} need not have ${name} yet` } : subject.lack;
+    }
+
+    private completionsOf({ alternatives }: Values): Slot[] {
+        const existence = Existence.of(this.schema);
+        return [...new Set(alternatives.flatMap(r => [...existence.completions].filter(end => [...r.types].every(t => existence.completionsOf(t).includes(end)))))];
+    }
+
+    /** Whether these can include a completed process, of which a member says nothing any more. A type can be defined by not being complete. */
+    private mayHaveLapsed(subject: Values, slot: Slot): boolean {
+        const existence = Existence.of(this.schema);
+        // Whoever takes part in something leads to it only while it goes on.
+        if (!existence.mayHaveLapsed(slot) || subject.member?.relation && existence.lapses(subject.member)) return false;
+        const ends = this.completionsOf(subject);
+        return ends.length > 0 && !subject.alternatives.every(r => [...r.types].some(t => t !== subject.candidate && ends.some(e => this.condition(t).has(valueless(`self.${e.name}`)))));
     }
 
     // A type can qualify for a higher-order role through its ordinary
@@ -619,7 +645,8 @@ class Evaluator implements Evaluated {
         const items = receivers.flatMap(x => [...slot.read(x)]);
         const alternatives = this.alternatives(slot.target);
         return { ...values(slot.kind, items, alternatives, subject.single && slot.bounds.upper === 1), lack: this.lackOf(subject, slot, name),
-            outlived: existence.mayLeadToFormer(slot) ? `${slot.owner}.${name}` : undefined, member: slot, bounds: stepped(boundsOf(subject), this.multiplicity(slot)),
+            outlived: existence.mayLeadToFormer(slot) ? `${slot.owner}.${name}` : undefined, member: slot,
+            bounds: stepped(boundsOf(subject), this.mayHaveLapsed(subject, slot) ? { ...this.multiplicity(slot), lower: 0 } : this.multiplicity(slot)),
             given: slot.bounds.lower ? `${slot.owner}.${name} is ${slot.label}` : this.schema.least(slot) ? 'every specific of a complete set has one' : 'the definition of its type tests for one' };
     }
 

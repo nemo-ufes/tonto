@@ -70,11 +70,15 @@ phase ConcludedDelivery specializes CourseDelivery
 
 disjoint complete genset deliveryStatus where OngoingDelivery, ConcludedDelivery specializes CourseDelivery
 
-/// The offering a course delivery carries out.
-/// @pt-br A turma que uma ministração realiza.
-@manifestation relation CourseOffering (const) [1] -- isCarriedOutIn -- [0..1] (addOnly) CourseDelivery
+/// The offering a course delivery carries out. It remains so after the last
+/// lecture has been given.
+/// @pt-br A turma que uma ministração realiza. Continua a ser a mesma depois da
+/// última aula.
+@historicalDependence relation CourseDelivery (addOnly) [0..1] -- carriesOut -- [1] (const offering) CourseOffering
 
-@participation relation Person (addOnly) [1..*] -- teachesIn -- [0..*] (addOnly) CourseDelivery
+/// Who teaches in a course delivery at present.
+/// @pt-br Quem leciona atualmente em uma ministração de turma.
+@participation relation Person [1..*] -- teachesIn -- [0..*] CourseDelivery
 
 /// A class meeting of a course delivery, in a room, on one day.
 /// @label:pt-br Aula

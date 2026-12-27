@@ -30,8 +30,10 @@ export class Population {
     readonly sequences = new Map<Slot, Map<string, readonly string[]>>();
     /** What the facts say, before anything is concluded from it: for a translation, which draws its own conclusions. */
     readonly given: { memberships: { at: Location; entity: string; type: string; automatic: boolean; inferred?: true }[]; links: { at: Location; slot: Slot; subject: string; values: readonly string[]; exact: boolean }[] } = { memberships: [], links: [] };
-    /** What each endurant and process was that no longer exists, since a fact gives the time when it ended. It is an instance of nothing. */
+    /** What each endurant was that no longer exists, since a fact gives the time when it ended. It is an instance of nothing. */
     readonly former = new Map<string, Set<string>>();
+    /** The processes that a fact gives the time of completion of. Only what is past holds of them. */
+    readonly completed = new Set<string>();
     private memberships: { at: Location; entity: string; type: string; endpoint?: string }[] = [];
     private claims: Claim[] = [];
     // What makes an entity an instance of an ordinary type. A link at an end
@@ -164,6 +166,7 @@ export class Population {
     /**
      * Take out of its types whatever has a value for `@end`, and its links
      * except those about the past. What a fact says of it besides cannot hold.
+     * A completed process stays in its types, and has no part in what goes on.
      * A state that starts from another one can end something, and then what the
      * other one said of it lapses without a word.
      */
@@ -171,42 +174,57 @@ export class Population {
         if (this.history) return;
         const { schema, given } = this, existence = Existence.of(schema), ended = new Map<string, { slot: Slot; at: Location }>();
         // A state can repeat what the axioms say.
-        for (const { at, slot, subject, values } of given.links) if (!slot.relation && values.length && !slot.equation && existence.isEnd(slot, this.types.get(subject) ?? []) && (at.source !== 'state' || !ended.has(subject))) ended.set(subject, { slot, at });
+        for (const { at, slot, subject, values } of given.links) if (!slot.relation && values.length && !slot.equation && (at.source !== 'state' || !ended.has(subject))) {
+            const types = this.types.get(subject) ?? [];
+            if (existence.isEnd(slot, types)) ended.set(subject, { slot, at });
+            else if (existence.isCompletion(slot, types)) {
+                ended.set(subject, { slot, at });
+                this.completed.add(subject);
+            }
+        }
         if (!ended.size) return;
+        /** Whether something is no longer said of an individual by this member. */
+        const isOver = (entity: string, slot: Slot) => ended.has(entity) && (this.completed.has(entity) ? existence.lapses(slot) : !existence.outlasts(slot));
         const refused = (entity: string, at: Location, said: string, advice: string) => {
             const { slot, at: end } = ended.get(entity)!;
             // An axiom holds for every state, so it is this state that contradicts it.
             const place = at.source === 'state' ? at : end, where = at.source === 'state' ? '' : ' The axioms say so for every state.';
-            if (!isInherited(at)) attempt(schema.observer, () => fail(place, 'fact-after-end', `${memberOf(entity, slot.name!)} says when ${entity} ceased to exist, ${said}${where} ${advice}`, { about: [entity], remedy: withoutFact(at, false) }));
+            if (!isInherited(at)) attempt(schema.observer, () => fail(place, 'fact-after-end', `${memberOf(entity, slot.name!)} says when ${entity} ${this.completed.has(entity) ? 'was completed' : 'ceased to exist'}, ${said}${where} ${advice}`, { about: [entity], remedy: withoutFact(at, false) }));
         };
-        for (const [entity] of ended) {
+        for (const entity of ended.keys()) if (!this.completed.has(entity)) {
             this.former.set(entity, this.types.get(entity)!);
             this.types.set(entity, new Set());
             this.support.delete(entity);
         }
         const isKept = (entity: string, type: string) => isRigid(schema.classes.get(type)!.stereotype) && !schema.definitions.has(type);
         given.memberships = given.memberships.filter(({ at, entity, type, automatic, inferred }) => {
-            if (!ended.has(entity)) return true;
+            if (!ended.has(entity) || this.completed.has(entity)) return true;
             const isSaidOfAll = at.source !== 'state' && ended.get(entity)!.at.source === 'state';
             if (!automatic && !inferred && (isSaidOfAll || !isKept(entity, type))) refused(entity, at, `and ${type}(${entity}) holds only while ${entity} exists.`,
                 isSaidOfAll ? `Declare ${entity} in the states and not in the axioms if there are states without ${entity}.` : 'Say what it was with a rigid type, as a kind is.');
             return false;
         });
-        given.links = given.links.filter(link => {
-            const { at, slot, subject, values } = link, [entity] = [subject, ...slot.kind === 'entity' ? values : []].filter(x => ended.has(x));
-            if (entity === undefined || existence.outlasts(slot)) return true;
-            const text = `${memberOf(subject, slot.name ?? slot.relation?.name ?? slot.target)} = ${values.join(', ')}`;
-            if (slot.relation) refused(entity, at, `so ${text} no longer holds.`, 'Leave one of the two out. What has to be remembered is said with events, whose links stay.');
+        given.links = given.links.flatMap(link => {
+            const { at, slot, subject, values } = link, over = [subject, ...slot.kind === 'entity' ? values : []].filter(x => isOver(x, slot)), [entity] = over;
+            if (entity === undefined) return [link];
+            const text = `${memberOf(subject, slot.name ?? slot.relation?.name ?? slot.target)} = ${values.join(', ')}`, isComplete = this.completed.has(entity);
+            if (slot.relation) refused(entity, at, `so ${text} no longer holds.`, isComplete ? 'Leave one of the two out. Who took part is said with the events that constitute the process, whose links stay.'
+                : 'Leave one of the two out. What has to be remembered is said with events, whose links stay.');
             else refused(entity, at, slot.equation ? `and ${slot.owner}.${slot.name} is computed only for what exists.` : `and ${slot.owner}.${slot.name} can change, so ${entity} has no value for it any more.`,
                 slot.equation ? 'Leave it out.' : `Leave it out, or make ${slot.name} "const" in the ontology.`);
-            return false;
+            // Another value of the same fact is not concerned.
+            const left = values.filter(x => !over.includes(x));
+            return over.includes(subject) || !left.length ? [] : [{ ...link, values: left }];
         });
-        for (const slot of new Set([...schema.slots, ...schema.relations.flatMap(s => [s, s.inverse!])])) if (!existence.outlasts(slot)) for (const [entity] of ended) {
+        for (const slot of new Set([...schema.slots, ...schema.relations.flatMap(s => [s, s.inverse!])])) for (const entity of ended.keys()) if (isOver(entity, slot)) {
             for (const value of slot.relation ? slot.data.get(entity) ?? [] : []) slot.inverse!.data.get(value)?.delete(entity);
             slot.data.delete(entity);
         }
-        this.memberships = this.memberships.filter(({ entity }) => !ended.has(entity));
-        this.claims = this.claims.filter(({ slot, subject, expected }) => existence.outlasts(slot) || ![subject, ...expected].some(x => ended.has(x)));
+        this.memberships = this.memberships.filter(({ entity }) => !this.former.has(entity));
+        this.claims = this.claims.flatMap(claim => {
+            const { slot, subject, expected } = claim, left = [...expected].filter(x => !isOver(x, slot));
+            return isOver(subject, slot) || expected.size && !left.length ? [] : [{ ...claim, expected: new Set(left) }];
+        });
     }
 
     /** What makes something an instance of an ordinary type. */
@@ -508,7 +526,7 @@ export class Population {
                             `${memberOf(entity, slot.name!)} yielded {${[...set].join(', ')}} but ${memberOf(entity, slot.redefines.name!)} yielded {${[...general].join(', ')}}.`, { about: [entity] });
                     }
                 }
-                if ((set.size < slot.bounds.lower && !this.history?.pending(slot, entity)) || set.size > slot.bounds.upper) {
+                if ((set.size < slot.bounds.lower && !this.history?.pending(slot, entity) && !(this.completed.has(entity) && Existence.of(this.schema).lapses(slot))) || set.size > slot.bounds.upper) {
                     // A history gives its links by declaration. A state can only name them.
                     if (!this.history && slot.relation && !this.schema.isReachable(slot)) {
                         if (unnamed.has(slot.forward)) continue;

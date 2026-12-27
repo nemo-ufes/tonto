@@ -34,11 +34,12 @@ const meanings: [RegExp, string[]][] = [
     [/is stated to have/, ['tuple-contradicts-definition', 'exact-set-mismatch']],
     [/without what founds it/, ['definition-exceeds-ground']],
     [/has a value of another type/, ['refined-type-violated']],
-    [/has another number|(Less|More) than \d+ values/, ['multiplicity-violated']],
+    [/has another number|(Less|More) than \d+ values|^Until it is completed/, ['multiplicity-violated']],
     [/more than one of a disjoint set|exactly one of|at most one of/, ['disjointness-violated']],
     [/none of a complete set|exactly one of|at least one of/, ['coverage-violated']],
     [/not one of the listed types/, ['categorizer-enumeration-violated']],
     [/^The invariant/, ['invariant-violated']],
+    [/of a process that is complete/, ['fact-after-end']],
     [/ is unique, and /, ['unique-violated']],
     [/part of itself/, ['parthood-cycle']],
     [/constitutes itself/, ['constitution-cycle']],
@@ -71,6 +72,28 @@ describe.runIf(pyshacl).concurrent('the shapes find what the evaluator finds', (
         for (const { code } of expected.diagnostics) if (!elsewhere.has(code) && !request.lostInGraph?.includes(code)) expect([...found], report).toContain(code);
         if (!expected.diagnostics.length && !request.also) expect(messages).toEqual([]);
     }, 60_000);
+});
+
+test.runIf(pyshacl)('a completed process needs nothing that goes on, and has nothing that does', { timeout: 60_000 }, async () => {
+    const { ontology } = TRANSLATED_STATES.find(state => state.ontology.startsWith('ontology stage'))!, at = mkdtempSync(join(folder, 'run-'));
+    const { text } = await shapesOf(ontology, ''), data = await exported({ ontology, axioms: '' });
+    writeFileSync(join(at, 'shapes.ttl'), text);
+    const messages = async (facts: string): Promise<string[]> => {
+        const file = join(at, 'data.ttl');
+        writeFileSync(file, `${data.files[0].content}
+stage:P a stage:Performance ; stage:Performance.startedOn "1980-01-01"^^xsd:date ; stage:Performance.endedOn "1980-01-01"^^xsd:date .
+stage:Ana a stage:Person ; stage:Person.birthDate "1950-03-01"^^xsd:date ; stage:Person.playedIn stage:P .
+stage:V a stage:Run ; stage:Run.title "Hamlet" ; stage:Run.isConstitutedByPerformance stage:P .
+${facts}`);
+        const report = await new Promise<string>(resolve => void execFile(command, ['-s', join(at, 'shapes.ttl'), '-i', 'rdfs', file], (_error, stdout, stderr) => resolve(stdout + stderr)));
+        expect(report).toMatch(/^Conforms: (True|False)$/m);
+        return [...report.matchAll(/^\tMessage: (.*)$/gm)].map(([, message]) => message).sort();
+    };
+    const [closed, ongoing] = ['stage:V stage:Run.closedOn "1980-01-02"^^xsd:date .', 'stage:V stage:Run.seats 90 . stage:Ana stage:Person.playsIn stage:V .'];
+    expect(await messages(closed)).toEqual([]);
+    expect(await messages(ongoing)).toEqual([]);
+    expect(await messages('')).toEqual(['Until it is completed, a Run has at least 1 "players".', 'Until it is completed, a Run has at least 1 "seats".']);
+    expect(await messages(`${closed}\n${ongoing}`)).toEqual(['players', 'seats'].map(name => `Run.${name}: something is stated of a process that is complete, and it holds only while that goes on.`));
 });
 
 test('what a definition determines is computed in each query, and a claim is only checked', async () => {

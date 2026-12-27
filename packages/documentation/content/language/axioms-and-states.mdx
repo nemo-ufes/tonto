@@ -228,8 +228,8 @@ nothing says in general that a book was acquired before it is lent.
 
 ### What no longer exists
 
-A value for an attribute marked `@end` says that a person has died, that a loan is over
-or that a process has come to an end. What no longer exists is an instance of nothing:
+A value for an attribute marked `@end` says that a person has died or that a loan is over.
+What no longer exists is an instance of nothing:
 
 - A person with a `deathDate` is not in `Person.instances`, and `all p: Person | …` leaves them out.
 - A loan with a `returnedOn` is not in `book.loans`, so a book lent for the second time still has one loan.
@@ -243,6 +243,9 @@ In a state, write the date with what the individual was and with its links to ev
 `individual Rosa: Person { deathDate = date "2001-01-01" }`. A fact that would have to hold now,
 such as a role, is an error, `fact-after-end`. To say who was a member at the time of an event, model the events: an
 enrollment and a departure, each with its date.
+
+A process with a value for its `@end` attribute is complete, and it is still there: see
+[Processes](/language/events-and-time/#processes).
 
 ## Say what you expect
 

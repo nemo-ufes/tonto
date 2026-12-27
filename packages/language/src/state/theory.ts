@@ -130,6 +130,7 @@ export class TheoryBuilder {
         this.sets();
         this.associations();
         this.departures();
+        this.completions();
         this.commitments();
         this.uniqueness();
         this.conditions(this.checks, schema.invariants, 'invariant-violated');
@@ -217,7 +218,7 @@ export class TheoryBuilder {
     private defineRelation(slot: Slot): void {
         const [x, y] = this.ends(slot), at = slot.predicate?.at ?? this.schema.vocabulary.location(slot.relation!);
         const rule = (kind: Rule['kind'], condition: Formula, domain = and(this.at(slot.inverse!, x), this.at(slot, y))) =>
-            this.rules.push({ kind, head: slot, variables: [x, y], domain, condition, at });
+            this.rules.push({ kind, head: slot, variables: [x, y], domain: Existence.of(this.schema).lapses(slot) ? and(domain, this.goesOn(x, slot.owner), this.goesOn(y, slot.target)) : domain, condition, at });
         if (slot.predicate) {
             const def = slot.predicate;
             if (def.end) {
@@ -319,6 +320,27 @@ export class TheoryBuilder {
         return and(...[...classes.keys()].filter(name => lineage.get(name)!.size === 1 && this.schema.acceptsLevel(name, false)).map(name => not(this.is(x, name))));
     }
 
+    /** Whether something is no completed process, if an instance of the type can be one. */
+    private goesOn(x: Variable, type: string): Formula {
+        const existence = Existence.of(this.schema), ends = this.isState && !this.population.completed.size ? [] : existence.completionsOf(type);
+        if (!ends.length) return TRUE;
+        const isComplete = or(...ends.map(end => { const value = this.resolver.fresh(end.name!, end.kind); return some(value, link(end, read(x), read(value))); }));
+        return existence.isProcess(type) ? not(isComplete) : or(not(this.natured(x, ['processes'])), not(isComplete));
+    }
+
+    /** What holds of a process only while it goes on. Everything else that is said of it stays. */
+    private completions(): void {
+        const { schema, checks } = this, existence = Existence.of(schema);
+        for (const slot of [...schema.slots.filter(s => !s.relation), ...schema.relations]) {
+            if (!schema.classes.has(slot.owner) || !existence.lapses(slot) || slot.relation && slot.defined) continue;
+            const [x, y] = slot.relation ? this.ends(slot) : [this.variable(slot.owner), this.resolver.fresh(slot.name!, slot.kind)];
+            // It is a rule about the process, so it has the name of the end that the process has.
+            const own = slot.relation && !existence.completionsOf(slot.owner).length ? slot.inverse! : slot;
+            this.axiom(checks, 'fact-after-end', nameOf(schema, own), schema.vocabulary.location(slot.relation ?? slot.declarations[0]), [x, y], link(slot, read(x), read(y)),
+                and(this.goesOn(x, slot.owner), slot.kind === 'entity' && slot.relation ? this.goesOn(y, slot.target) : TRUE));
+        }
+    }
+
     /** How many values something has. */
     private counted(slot: Slot, x: Variable, lower = slot.bounds.lower): Formula {
         const value = this.resolver.fresh(slot.name ?? slot.target.slice(slot.target.lastIndexOf('.') + 1).toLowerCase(), slot.kind), has = link(slot, read(x), read(value)), { upper } = slot.bounds;
@@ -399,7 +421,9 @@ export class TheoryBuilder {
             const isCounted = !isValue && (schema.classes.has(slot.owner) || !!relation);
             if (!isCounted && !relation) continue;
             const condition = this.counted(slot, x, !isCounted && bounds.lower === 1 ? 0 : bounds.lower), other = this.variable(slot.target);
-            const isUsed = some(other, link(slot, read(x), read(other))), counted = and(this.is(x, slot.owner), ...below.map(t => not(this.is(x, t))));
+            const isUsed = some(other, link(slot, read(x), read(other))), counted = and(this.is(x, slot.owner), ...below.map(t => not(this.is(x, t))),
+                // A minimum asks nothing of a completed process if what it counts is over with it, and there is no value to be too many.
+                bounds.lower && Existence.of(schema).lapses(slot) ? this.goesOn(x, slot.owner) : TRUE);
             const domain = !isCounted ? isUsed : below.length ? or(counted, isUsed) : counted;
             this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], domain, condition, slot.name ? undefined : slot.target);
         }

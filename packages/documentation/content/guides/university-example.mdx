@@ -164,8 +164,10 @@ join during the term, and none leaves its history.
 
 Teaching the offering is a `process`, `CourseDelivery`, constituted by the
 lectures given so far -- an `addOnly` end, since a process accumulates its
-events -- with the phases `OngoingDelivery` and `ConcludedDelivery`. The
-offering is related by `@manifestation` to the delivery that carries it out.
+events -- with the phases `OngoingDelivery` and `ConcludedDelivery`. A
+delivery with a `finishedOn` is complete and keeps its lectures, but nobody teaches
+in it any more. Which offering it carries out is a `@historicalDependence`,
+since that stays when it is over.
 
 An exam is decomposed by participation: each `ExamSitting` is one student's
 portion of it, and its `@participation` has maximum `1` at the participant

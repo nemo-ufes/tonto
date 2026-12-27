@@ -74,7 +74,14 @@ event Performance {
     @structural (const whole) [0..1] <>-- [*] (const acts) Performance
     @historicalDependence (addOnly followers) [*] -- followed -- [*] (const precedents) Performance
 }
-@participation relation Person (const cast) [1..*] -- playedIn -- [*] (addOnly performances) Performance`;
+@participation relation Person (const cast) [1..*] -- playedIn -- [*] (addOnly performances) Performance
+process Run {
+    seats: number
+    title: const string
+    @end closedOn: const date [0..1]
+    @constitution (const run) [0..1] -- [1..*] (addOnly nights) Performance
+}
+@participation relation Person (players) [1..*] -- playsIn -- [0..1] (current) Run`;
 const lives = `
     individual Ana instanceOf Person { birthDate = date "1950-03-01" }
     individual Bo instanceOf Person { birthDate = date "1940-03-01" deathDate = date "1999-12-31" }
@@ -511,7 +518,7 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual Logic instanceOf Course { scale = {A, PointGrade { points = 3 }} }
     individual Botany instanceOf Course { scale = {A, PointGrade { points = 3 }} }
 }` },
-    { name: 'what holds of the individuals of every ontology', ontology: stage, axioms: '', queries: ['Performance.instances.acts', 'Nuance.instances.inTrait', 'Person.instances', 'Performance.instances.cast', 'Performance.instances.cast[Person]', 'Performance.instances.cast.deathDate', '{ p in Performance.instances.cast | not Person(p) }'], state: `state Good of stage {${lives}
+    { name: 'what holds of the individuals of every ontology', ontology: stage, axioms: '', queries: ['Performance.instances.acts', 'Nuance.instances.inTrait', 'Person.instances', 'Performance.instances.cast', 'Performance.instances.cast[Person]', 'Performance.instances.cast.deathDate', '{ p in Performance.instances.cast | not Person(p) }', 'Run.instances', 'Run.instances.players', 'Run.instances.nights', 'Run.instances.title', 'Run.instances.seats', '{ r: Run | no r.players }'], state: `state Good of stage {${lives}
     individual E instanceOf Engagement { actor = Ana producer = Cy }
     individual A instanceOf Admiration { admirer = Cy admired = Ana }
     individual S instanceOf Skill { owner = Ana }
@@ -519,6 +526,8 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual P instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = {Ana, Bo} }
     individual Q instanceOf Performance { startedOn = date "1980-01-02" endedOn = date "1980-01-02" whole = P cast = {Ana} precedents = R }
     individual R instanceOf Performance { startedOn = date "1950-03-01" endedOn = date "1950-03-01" cast = {Ana} }
+    individual V instanceOf Run { title = "Hamlet" closedOn = date "1980-01-02" nights = {P, Q} }
+    individual W instanceOf Run { title = "Macbeth" seats = 90 nights = R players = {Ana, Cy} }
 }` },
     { name: 'a relator of one, a mode that depends on its bearer, and two circles', ontology: stage, axioms: '', queries: [], state: `state Bad of stage {${lives}
     individual E instanceOf Engagement { actor = Ana producer = Ana }

@@ -18,16 +18,18 @@ export class Checks {
     readonly errors: StateDiagnostic[] = [];
 
     constructor(private readonly schema: Schema, private readonly analysis: Analysis, private readonly notify: Notify) {
+        const { ends, completions } = Existence.of(schema), marked = new Set([...ends, ...completions]);
         for (const [name, def] of schema.definitions) if (def.body.op !== 'historical') this.checkType(name, def);
         for (const slot of schema.slots) {
             if (!slot.defined || slot.relation?.stereotype === 'instantiation') continue;
             this.checkFlag(slot);
             // An end is not computed at all, so how many values an equation gives does not matter.
-            if (!Existence.of(schema).ends.has(slot)) this.checkMultiplicity(slot);
+            if (!marked.has(slot)) this.checkMultiplicity(slot);
         }
         for (const slot of schema.relations) if (slot.relation!.stereotype === 'comparative') this.checkComparison(slot);
-        for (const slot of Existence.of(schema).ends) if (slot.equation) this.error(slot.equation.at, 'end-computed',
-            `${slot.owner}.${slot.name} says when an instance of ${slot.owner} ceased to exist, and only what exists has computed values. A state gives this one. A planned end is an attribute without "@end", and can be computed.`);
+        for (const slot of marked) if (slot.equation) this.error(slot.equation.at, 'end-computed', !ends.has(slot)
+            ? `${slot.owner}.${slot.name} says when an instance of ${slot.owner} was completed, and that decides what else holds of it. So a state gives it. A planned end is an attribute without "@end", and can be computed.`
+            : `${slot.owner}.${slot.name} says when an instance of ${slot.owner} ceased to exist, and only what exists has computed values. A state gives this one. A planned end is an attribute without "@end", and can be computed.`);
         this.checkConstraints();
     }
 

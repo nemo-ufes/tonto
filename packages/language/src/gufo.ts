@@ -5,7 +5,7 @@ import type {
     GeneralizationSet, Model, Package, Relation, RelationEndMetaAttributes, RelationEndTarget
 } from './generated/ast.js';
 import {
-    isClassDeclaration, isDatatype, isEnumeration, isExternalRelation,
+    isAttribute, isClassDeclaration, isDatatype, isEnumeration, isExternalRelation,
     isGeneralizationSet, isOntologyBody, isPackage, isRelation
 } from './generated/ast.js';
 import type { Documentation } from './documentation/doc-comment.js';
@@ -27,6 +27,7 @@ import { packageLabel } from './validation/package-checks.js';
 import type { OntologyUnit } from './publication/workspace.js';
 import { isRigid, isUltimateSortal } from './validation/stereotype-model.js';
 import { isSituationParthood, ordinaryEndRestriction, settlingEventSide } from './validation/relation-nature-checks.js';
+import { ONGOING } from './state/existence.js';
 import type { Kind } from './state/expressions.js';
 import { descriptionsOf, pathsBetween, type Description } from './state/accumulated.js';
 import { and } from './state/logic.js';
@@ -2381,6 +2382,17 @@ function recordShape(context: EmitContext, record: {
         min: bounds.lower, max: bounds.upper, values: record.values, name: record.name, member: record.member });
 }
 
+/** The attributes that say when an instance of the owner was completed, if the member says of a process only what goes on. */
+function completionsAt(context: EmitContext, owner: Classifier, member: Attribute | RelationEnd): string[] {
+    const lapses = 'relation' in member ? ONGOING.has(member.relation.stereotype) : !isEffectivelyImmutableAttribute(member);
+    if (!lapses || !isClassDeclaration(owner)) return [];
+    const mayBeProcess = (type: ClassDeclaration): boolean => possibleNaturesOf(type)?.has('processes') ?? true;
+    if (!mayBeProcess(owner)) return [];
+    // An attribute that is declared again has the same IRI.
+    return [...new Set([...context.memberIris].flatMap(([node, iri]) => isAttribute(node) && node.stereotypes.includes('end')
+        && isClassDeclaration(node.$container) && mayBeProcess(node.$container) && !cannotShareInstances(owner, node.$container) ? [iri] : []))];
+}
+
 function localNameOf(iri: string): string {
     return iri.slice(Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')) + 1);
 }
@@ -2486,7 +2498,19 @@ function emitShapes(context: EmitContext): void {
             } else if (computed.members.has(member)) continue;
             if (record.min === 0 && !Number.isFinite(record.max) && !record.values) continue;
             const pairs: Array<[string, Term]> = [['sh:path', shapePath(record.path)], ['sh:name', literal(record.name)]];
-            if (record.min > 0) pairs.push(['sh:minCount', String(record.min)]);
+            const completions = record.min > 0 ? completionsAt(context, record.owner, member) : [];
+            if (completions.length > 0) {
+                // A completed process keeps only what is past, so it lacks nothing that goes on.
+                const required = (path: Term, min: number): Blank => blank(['sh:property', blank(['sh:path', path], ['sh:minCount', String(min)])]);
+                const end = 'relation' in member ? (member.side === 'source' ? member.relation.sourceMeta : member.relation.targetMeta)?.name : undefined;
+                const name = end ?? record.name, shape = shapeName(record.graph, `${record.owner.name}_${name}_until_completed`);
+                record.graph.add(shape, 'rdf:type', 'sh:NodeShape');
+                record.graph.add(shape, 'sh:targetClass', context.termOfClassifier(record.owner));
+                record.graph.add(shape, 'sh:or', collection([
+                    ...completions.map(end => required(shapePath(context.termForIri(end)), 1)), required(shapePath(record.path), record.min)]));
+                record.graph.add(shape, 'sh:message', literal(`Until it is completed, a ${record.owner.name} has at least ${record.min} "${name}".`));
+                if (!Number.isFinite(record.max) && !record.values) continue;
+            } else if (record.min > 0) pairs.push(['sh:minCount', String(record.min)]);
             if (Number.isFinite(record.max)) pairs.push(['sh:maxCount', String(record.max)]);
             if (record.values) pairs.push(...record.values.pairs.map(([key, value]) => [key, value] as [string, Term]));
             record.graph.add(nodeShape(record.graph, record.owner), 'sh:property', blank(...pairs));
@@ -2652,6 +2676,7 @@ function problemWith(code: string, name: string, kind: Rule['kind'] = 'definitio
         case 'relator-binds-one': return '{$this} binds fewer than two individuals. A relator binds at least two.';
         case 'depends-on-bearer': return by('{$this} depends externally on what it inheres in.');
         case 'end-before-beginning': case 'part-outside-event': case 'participant-outside-event': return `${name}, and {$this} breaks this.`;
+        case 'fact-after-end': return by('something is stated of a process that is complete, and it holds only while that goes on.');
         case 'unique-violated': return `${name}, and {$this} shares a value of it with another.`;
         case 'invariant-violated': return `The invariant ${name.replace(/^Invariant /, '')} does not hold.`;
         default: return `${name[0]!.toUpperCase()}${name.slice(1)} does not hold.`;

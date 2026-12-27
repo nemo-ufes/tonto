@@ -121,7 +121,7 @@ Express a deadline separately from a running minimum.
 
 **Reason.** The example violates a running minimum but meets a deadline.
 Checking only the final state misses a wedding completed without a
-vow, since the process has left the state. Counting any vow in the
+vow, since a history then no longer has the process. Counting any vow in the
 completing step would let another wedding's vow discharge this one.
 
 **Consequence.** A model requiring a vow only by completion must allow
@@ -428,7 +428,7 @@ one of the copy's loans? Three answers were considered.
 - It is settled as an event is: it keeps its links, and bounds do not count it.
 - It no longer exists.
 
-**Decision.** It no longer exists. That holds of endurants and processes. It is an
+**Decision.** It no longer exists. That holds of endurants. [TIME-18](#time-18-a-completed-process-keeps-what-is-past) is about processes. It is an
 instance of nothing, no typed variable stands for it, and its links lapse except
 those that an event or a situation settles and historical dependences. Its `const`
 attributes can still be read where such a link leads to it, unless they are computed. Report a test of
@@ -452,3 +452,32 @@ through a past event, unless it is `const`. A planned end is an ordinary attribu
 How a state says that someone has died without a date remains open.
 
 [What has ceased to exist](../temporal-integration.md#what-has-ceased-to-exist) · [Settled participation](../temporal-integration.md#settled-participation) · [Invariants about what is past](../relational-extension.md#invariants-about-what-is-past)
+
+## TIME-18 A completed process keeps what is past
+
+**Accepted** · Applies [TIME-04](#time-04-multiplicities-count-the-navigable-relation) and [TIME-10](#time-10-which-links-settle) to standalone states.
+
+**Question.** A baking has the phases `Ongoing` and `Complete`, and its `@end` attribute has a value. If it
+no longer existed, as an endurant would ([TIME-17](#time-17-a-value-for-end-says-that-something-no-longer-exists)), nothing could be in
+the phase `Complete`. Is it still there, and who takes part in it?
+
+**Decision.** It stays an instance of its types, and does not become an event. It keeps
+what is past: the events that constitute it, the situation that triggered it, its historical dependences and its
+`const` attributes. `@participation`, `@manifestation`, `@change` and `@characterization` of a process hold only
+while it goes on, and so do the values of attributes that can change. Its own lower bounds on these
+apply until then.
+
+**Reason.** A process is constituted by events, and these remain. So there is something
+that is complete, as there is no person who is dead. Two other answers were considered. If a complete
+process kept its participants without being counted in bounds, `#ana.baking` would count what the
+bound `[0..1]` does not. If only some of these relations lapsed, participation in a process would
+have two meanings, one for the present and one for the past. The events that constitute
+a process already say who took part.
+
+**Consequence.** Phases of a process can be defined by its end. An axiom about all bakings has to test for
+a value that can change, unless it is about ongoing ones. `(addOnly)` at the end of a participation
+in a process claims too much, since these links end with it. That an offering of a course is carried
+out by its delivery is a historical dependence of the delivery, not a manifestation, if it should last.
+A simulation still removes a process upon completion.
+
+[Completed processes](../temporal-integration.md#completed-processes) · [What has ceased to exist](../temporal-integration.md#what-has-ceased-to-exist)

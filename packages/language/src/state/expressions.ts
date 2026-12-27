@@ -35,6 +35,8 @@ export interface Lack {
     advice?: string;
     /** The path to test instead, where the value is taken from what this leads to. */
     from?: string;
+    /** What a test can guarantee instead of the value itself, as that a process is not complete. */
+    unless?: readonly string[];
 }
 
 export interface Values {
@@ -204,6 +206,9 @@ function requirePresent(at: Location, operand: string, value: Values, report: Re
 
 /** What a formula guarantees about presence when it is true and when it is false. */
 export interface Guarantees { whenTrue: Set<string>; whenFalse: Set<string> }
+
+/** That a path has no value is kept beside the paths too. */
+export const valueless = (path: string) => `${path}:absent`;
 
 /** A classification of a variable is kept beside the paths, as `?v: Truck`. */
 const classified = (path: string, type: string) => `${path}: ${type}`;
@@ -394,7 +399,8 @@ export function guarantees(expr: Expression, names: Scope): Guarantees {
                 if (!/[|:]/.test(path)) for (const p of prefixes(path)) present.add(p);
             }
         }
-        return op !== 'no' ? { whenTrue: present, whenFalse: new Set() } : { whenTrue: new Set(), whenFalse: present };
+        const path = pathOf(args[0], names), none = new Set(path ? [valueless(path)] : []);
+        return op !== 'no' ? { whenTrue: present, whenFalse: op === 'some' ? none : new Set() } : { whenTrue: none, whenFalse: present };
     }
     if (op === 'not') {
         const { whenTrue, whenFalse } = guarantees(args[0], names);
@@ -482,7 +488,7 @@ export function* assignments(domains: Domain[], scope: Scope, facts: Facts, repo
 /** Why there may be nothing for a variable to stand for, with the path that a test for it needs. */
 function absence({ lack, path }: Values, type: string | undefined, facts: Facts): Lack | undefined {
     const own = type ? `${type}.instances` : path;
-    return !lack || own && facts.has(own) ? undefined : { ...lack, from: spoken(own) };
+    return !lack || own && facts.has(own) || lack.unless?.some(fact => facts.has(fact)) ? undefined : { ...lack, from: spoken(own) };
 }
 
 /** These comparisons cannot reveal a missing value or another finding in a later binding. */
@@ -772,7 +778,7 @@ export function evaluate(expr: Expression, scope: Scope, present: Facts, report:
 
 function compute(expr: Expression, scope: Scope, present: Facts, report: Report, expected?: Kind): Result {
     const { at, op, name } = expr;
-    const known = (value: Values): Values => value.lack && value.path && present.has(value.path)
+    const known = (value: Values): Values => value.lack && (value.path && present.has(value.path) || value.lack.unless?.some(fact => present.has(fact)))
         ? { ...value, lack: undefined, given: 'a test or a type already ensures it' } : value;
     if (op === 'and' || op === 'or' || op === 'implies' || op === 'iff') {
         // Each operand matters only where the other leaves the result open.

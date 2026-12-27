@@ -389,7 +389,7 @@ disjoint complete genset activeThings where ActivePerson, ActiveOrganization spe
 
 ['process-and-its-events', 'Events and situations', 'A process, and the events that constitute it',
  'Something that is going on: it has properties now, and they change as it goes.',
- 'A process is not a kind of event. It is constituted by events -- "at each time, a process is constituted by a certain series of events" -- and that constitution varies as it goes on, which is what its changing consists in, the way a statue is constituted by different matter at different times. So it takes phases, and bears qualities; but it is not an endurant, so no relator mediates it and no material relation reaches it. Its parts are other processes, never the events constituting it: parthood and constitution are kept apart. What constitutes it accumulates -- `(addOnly)` is axiom A7, the earlier constitution a prefix of the later. Participation says who performs it; do not restate that as historical dependence.',
+ 'A process is not a kind of event. It is constituted by events -- "at each time, a process is constituted by a certain series of events" -- and that constitution varies as it goes on, which is what its changing consists in, the way a statue is constituted by different matter at different times. So it takes phases, and bears qualities; but it is not an endurant, so no relator mediates it and no material relation reaches it. Its parts are other processes, never the events constituting it: parthood and constitution are kept apart. What constitutes it accumulates -- `(addOnly)` is axiom A7, the earlier constitution a prefix of the later. Participation says who performs it now; do not restate that as historical dependence. A baking with a finishedAt is complete: it is still a Baking, in its last phase, with its kneadings, and nobody performs it any more. Who did is said by the kneadings.',
  'Guarino & Guizzardi, "Processes as variable embodiments", Synthese 203:104 (2024), \u00a73 and \u00a75.3',
  `kind Person
 process Baking {
@@ -401,7 +401,8 @@ event Kneading
 phase Ongoing specializes Baking
 phase Complete specializes Baking
 disjoint complete genset stages where Ongoing, Complete specializes Baking
-@participation relation Person (addOnly) [1..*] -- performs -- [0..*] (addOnly) Baking`],
+@participation relation Person [1..*] -- performs -- [0..*] Baking
+@participation relation Person (const kneaders) [1..*] -- kneaded -- [0..*] (addOnly) Kneading`],
 
 ['historical-dependence', 'Events and situations', 'Historical dependence',
  'Something that could not exist unless something else had.',
@@ -413,7 +414,7 @@ event Kneading
 process Baking {
     @constitution (const) [1] -- [1..*] (addOnly) Kneading
 }
-@participation relation Baker (addOnly) [1..*] -- performs -- [0..*] (addOnly) Baking
+@participation relation Baker [1..*] -- performs -- [0..*] Baking
 @historicalDependence relation Baking (addOnly) [0..*] -- tookPlaceIn -- [1] (const) Oven`],
 
 ['quality-value-space', 'Aspects', 'A quality and the space its values come from',

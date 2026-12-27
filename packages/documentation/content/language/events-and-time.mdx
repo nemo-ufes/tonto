@@ -108,15 +108,23 @@ kind Person
 process Baking {
     @begin startedAt: const date
     @end finishedAt: const date [0..1]
-    @constitution (const) [1] -- [1..*] (addOnly) Kneading
+    @constitution (const) [1] -- [1..*] (addOnly kneadings) Kneading
 }
 event Kneading
 phase Ongoing specializes Baking
 phase Complete specializes Baking
 disjoint complete genset stages where Ongoing, Complete specializes Baking
 
-@participation relation Person (addOnly) [1..*] -- performs -- [0..*] (addOnly) Baking
+@participation relation Person (performers) [1..*] -- performs -- [0..1] (baking) Baking
+@participation relation Person (const kneaders) [1..*] -- kneaded -- [0..*] (addOnly) Kneading
 ```
+
+A baking with a value for `finishedAt` is complete. It is still a `Baking`, so
+[axioms](/language/axioms-and-states/) can define its phases by its end:
+`definition: Complete iff some finishedAt`. What is past stays: its kneadings, and attributes that
+are `const`. What only goes on does not. Nobody performs a complete baking, so
+`[0..1]` limits the bakings that a person performs at the same time. Who
+took part is said by the events, `baking.kneadings.kneaders`.
 
 ## Situations
 
