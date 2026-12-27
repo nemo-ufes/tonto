@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { EmptyFileSystem, TextDocument, URI } from 'langium';
 import type { MarkupContent } from 'vscode-languageserver';
 import { describe, expect, test } from 'vitest';
@@ -343,7 +344,7 @@ subkind Atlas specializes Book {
         expect(await hover('rules.axioms', 'p.§nothing')).toBe('');
     });
 
-    const examples = new URL('../../../docs/examples/', import.meta.url).pathname;
+    const examples = fileURLToPath(new URL('../../../docs/examples/', import.meta.url));
     test.each(['exchange', 'fleet', 'relay', 'surgery'])('nothing internal shows in the example %s', async example => {
         const folder = join(examples, example), names = readdirSync(folder).filter(n => /\.(tonto|axioms|state)$/.test(n));
         const texts = Object.fromEntries(names.map(n => [n, readFileSync(join(folder, n), 'utf8')]));

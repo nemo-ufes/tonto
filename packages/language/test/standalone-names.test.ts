@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { EmptyFileSystem, TextDocument, URI } from 'langium';
 import { describe, expect, test } from 'vitest';
 import { createTontoServices } from '../src/index.js';
@@ -91,7 +92,7 @@ const files = { 'hiring.tonto': hiring, 'rules.axioms': rules, 'Today.state': to
 const selected = { hiring: ['rules.axioms'] };
 
 describe('the names in axioms and states', () => {
-    const examples = new URL('../../../docs/examples/', import.meta.url).pathname;
+    const examples = fileURLToPath(new URL('../../../docs/examples/', import.meta.url));
     const words = new Set([...connectives, ...operators, ...quantifiers, ...aggregates, 'self', 'true', 'false', 'of', 'context', 'definition', 'invariant', 'conjecture', 'independence', 'expect', 'violation', 'let', 'individual',
         'instanceOf', 'specializes', 'date', 'time', 'datetime', 'unique', 'disjoint', 'acyclic']);
     // Each document says what ontology it belongs to, and a folder can have several.

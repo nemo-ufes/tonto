@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { URI } from 'langium';
 import { NodeFileSystem } from 'langium/node';
 import type { MarkupContent } from 'vscode-languageserver';
@@ -188,7 +188,7 @@ describe('the conjectures of an ontology', () => {
     test('are its own, and do not come along with an import', async () => {
         const diagnostics = await new TontoSession({ workspace: [folder] }).validateFiles([join(folder, 'Monday.state'), join(folder, 'Sunday.state')]);
         const found = diagnostics.filter(d => d.code === 'conjecture-refuted');
-        expect(found.map(d => [d.file.split('/').at(-1), d.message.split(' is')[0], d.line])).toEqual([['Monday.state', 'oneBikeEach', 1], ['Sunday.state', 'shops', 1]]);
+        expect(found.map(d => [basename(d.file), d.message.split(' is')[0], d.line])).toEqual([['Monday.state', 'oneBikeEach', 1], ['Sunday.state', 'shops', 1]]);
         expect(found[0].fixes?.map(f => f.title)).toEqual(['Write "expect violation of Person.oneBikeEach"']);
     });
 

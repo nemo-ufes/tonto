@@ -7,6 +7,7 @@ import { run } from '../src/cli/index.js';
 import { isTranslation, TRANSLATION_CONDITIONS, TRANSLATIONS, translate } from '../src/translations.js';
 import { resolveAxioms } from '../src/state/evaluate.js';
 import { runTool, type ToolHost } from '../src/tools.js';
+import { canonicalPath } from '../src/utils/paths.js';
 import { TRANSLATED_STATES } from './translations.fixture.js';
 
 const formats = Object.keys(TRANSLATIONS).filter(isTranslation);
@@ -18,7 +19,7 @@ const shop = {
 };
 
 function folder(files: Record<string, string>): string {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-translations-')));
+    const root = canonicalPath(realpathSync(mkdtempSync(join(tmpdir(), 'tonto-translations-'))));
     for (const [name, text] of Object.entries(files)) {
         mkdirSync(dirname(join(root, name)), { recursive: true });
         writeFileSync(join(root, name), text);

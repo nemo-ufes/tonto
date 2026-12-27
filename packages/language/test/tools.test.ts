@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { TontoSession } from '../src/api.js';
 import { TOOLS, ToolError, VSCODE_CAPABILITIES, runTool, vscodeToolContributions } from '../src/tools.js';
 import type { ToolHost } from '../src/tools.js';
+import { canonicalPath } from '../src/utils/paths.js';
 
 /** A host as the MCP server is one: files named relative to a workspace, none by default. */
 function hostFor(workspace?: string): ToolHost {
@@ -266,7 +267,7 @@ describe('the tools agents call, defined once for every host', () => {
     });
 
     test('an export that is written returns no second copy of its text', async () => {
-        const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-tool-export-')));
+        const workspace = canonicalPath(realpathSync(mkdtempSync(join(tmpdir(), 'tonto-tool-export-'))));
         writeFileSync(join(workspace, 'shop.tonto'), '/// @namespace https://example.org/shop#\nontology shop\nkind Person');
         for (const [tool, file] of [['tonto_gufo', 'shop.ttl'], ['tonto_owl', 'shop.owl.ttl']]) {
             const shown = await runTool(tool, { paths: ['shop.tonto'] }, hostFor(workspace));

@@ -33,7 +33,8 @@ async function editor(files: Record<string, string>, proves = '=> person(E))') {
     };
 }
 
-test('an answer names the files that it rests on, so that no other edit puts it in doubt', async () => {
+// Windows cannot run the script that stands in for the prover.
+test.skipIf(process.platform === 'win32')('an answer names the files that it rests on, so that no other edit puts it in doubt', async () => {
     const { ask } = await editor({
         'people.tonto': 'ontology people axioms names\nkind Person { age: number }\n',
         'names.axioms': 'axioms names of people\ncontext Person { invariant born: age >= 0 }\n',

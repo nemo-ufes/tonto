@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { formatStandalone } from '../src/state/format.js';
 import type { Format } from '../src/state/recovery.js';
 
-const examples = new URL('../../../docs/examples/', import.meta.url).pathname;
+const examples = fileURLToPath(new URL('../../../docs/examples/', import.meta.url));
 const documents = readdirSync(examples, { recursive: true, encoding: 'utf8' }).filter(name => /\.(axioms|state)$/.test(name));
 const formatOf = (name: string) => name.split('.').at(-1) as Format;
 
