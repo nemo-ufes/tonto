@@ -1,3 +1,4 @@
+import { checkProofRequest, UnsupportedProofScope } from '../proof-scope.js';
 import { URI, type LangiumDocument } from 'langium';
 import type { LangiumSharedServices } from 'langium/lsp';
 import { viewOf, type ExampleView } from '../example-report.js';
@@ -14,6 +15,7 @@ import { pathOf } from '../utils/paths.js';
 import { target } from './standalone.js';
 
 export interface StandaloneProofRequest {
+    scope?: string;
     /** A document of axioms, whose own conjectures and independence claims are asked about, or a file of an ontology. */
     source: string;
     /** What an editor has not saved of any document of axioms. */
@@ -52,11 +54,13 @@ export interface StandaloneProof {
  * Asks a prover about the texts as an editor holds them, except for what it is remembered to have said.
  * The lock of the workspace is free while the prover runs.
  */
-export async function standaloneProof(shared: LangiumSharedServices, { source, unsaved, at, examples, isRecall, seconds }: StandaloneProofRequest, memory: ProofMemory, signal?: AbortSignal,
+export async function standaloneProof(shared: LangiumSharedServices, request: StandaloneProofRequest, memory: ProofMemory, signal?: AbortSignal,
     how: Pick<ProveOptions, 'turns' | 'waits'> = {}): Promise<StandaloneProof> {
     const exclusive = <T>(work: () => Promise<T>) => shared.workspace.WorkspaceLock.read(work), problem = (d: StateDiagnostic): StandaloneProof =>
         ({ problem: { message: d.message, at: { file: pathOf(d.source), line: d.line, column: d.column } } });
     try {
+        checkProofRequest(request);
+        const { source, unsaved, at, examples, isRecall, seconds } = request;
         const program = isRecall ? '' : findVampire(), solver = findZ3(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text])), examples));
         if ('code' in read) return problem(read);
         // What a saved state shows is known without a prover.
@@ -72,6 +76,7 @@ export async function standaloneProof(shared: LangiumSharedServices, { source, u
         const [example] = found.examples ?? [];
         return { found, prover, basis, reads, ...example && { view: viewOf(example, found.conflicts, { display, seconds }) }, reasons: found.claims.map(claim => explained(claim, found.conflicts, display, seconds) + (found.isWithoutZ3 && [claim.doubt, claim.sides?.true.doubt, claim.sides?.false.doubt].includes('calculation') ? `\n${WITHOUT_Z3}` : '')) };
     } catch (error) {
+        if (error instanceof UnsupportedProofScope) return { problem: { message: error.message } };
         if (error instanceof StateError) return problem(error.diagnostic);
         if (error instanceof ProveError) return { problem: { message: error.message, isProverMissing: error.isMissing } };
         throw error;

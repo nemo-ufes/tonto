@@ -97,7 +97,7 @@ describe.each(formats)('the %s export', format => {
         expect(readFileSync(join(root, `shop.${extension}`), 'utf8')).toBe(printed.out);
         expect((await tonto(format, model, `--out-dir=${join(root, 'made')}`)).code).toBe(0);
         expect(readdirSync(join(root, 'made'))).toEqual([`shop.${extension}`]);
-        expect(JSON.parse((await tonto(format, model, '--json')).out)).toMatchObject({ files: [{ ontology: 'shop', content: printed.out }] });
+        expect(JSON.parse((await tonto(format, model, '--scope=standalone', '--json')).out)).toMatchObject({ scope: 'standalone', files: [{ ontology: 'shop', content: printed.out }] });
         for (const args of [['--fast'], [model, '--write', '--out=x'], [join(root, 'rules.axioms')], ['-', '--write'], ['--query=']]) {
             expect(await tonto(format, ...args)).toMatchObject({ code: 2, err: expect.stringContaining(`Usage: tonto ${format}`) });
         }
@@ -109,12 +109,18 @@ describe.each(formats)('the %s export', format => {
     test('is a tool of agents', async () => {
         const root = folder(shop), host = hostFor(root);
         const shown = await runTool('tonto_translate', { format, paths: ['shop.tonto'] }, host);
+        expect(shown.text).toContain('Scope: standalone states.');
         expect(shown.text).toContain(`shop.${extension}\n\`\`\`${format}\n`);
-        expect(shown.data).toMatchObject({ files: [{ file: `shop.${extension}`, content: expect.stringContaining('fair') }], written: [] });
+        expect(shown.data).toMatchObject({ scope: 'standalone', files: [{ file: `shop.${extension}`, content: expect.stringContaining('fair') }], written: [] });
+        const source = shop['monday.state'] + 'state Tuesday after Monday {}\nstate Alternative like Monday {}';
+        const one = await runTool('tonto_translate', { format, source, state: 'Alternative' }, host);
+        expect(one.data).toMatchObject({ scope: 'standalone', files: [{ content: expect.stringContaining('Alternative') }] });
+        expect(await runTool('tonto_translate', { format, source, state: 'Tuesday' }, host))
+            .toMatchObject({ isError: true, text: expect.stringContaining('Unsupported scope "history"') });
         const written = await runTool('tonto_translate', { format, paths: ['monday.state'], write: true }, host);
-        expect(written.text).toMatch(new RegExp(`^Wrote monday\\.${extension}\\.`));
+        expect(written.text).toMatch(new RegExp(`^Scope: standalone states\\. Wrote monday\\.${extension}\\.`));
         // Whoever has the file needs no second copy of its text.
-        expect(JSON.parse(JSON.stringify(written.data))).toMatchObject({ files: [{ file: `monday.${extension}` }], written: [{ path: join(root, `monday.${extension}`) }] });
+        expect(JSON.parse(JSON.stringify(written.data))).toMatchObject({ scope: 'standalone', files: [{ file: `monday.${extension}` }], written: [{ path: join(root, `monday.${extension}`) }] });
         expect(JSON.stringify(written.data)).not.toContain('"content"');
         expect(await runTool('tonto_translate', { format, source: 'state Monday of shop { P1.buyer = Ana }' }, host)).toMatchObject({ isError: true, text: expect.stringMatching(/^Nothing was exported\./) });
         expect(await runTool('tonto_translate', { format, source: shop['shop.tonto'], write: true }, host)).toMatchObject({ isError: true });

@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, mistakeIn, renderExamples, renderProofs, savedIn, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
+import { PROOF_SCOPE, axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, mistakeIn, renderExamples, renderProofs, savedIn, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
 import type { AxiomConflict, ExampleView, OpenClaim, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -147,7 +147,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         if (reads && before === doubts) looked.set(uri.toString(), new Set(reads.map(file => uriOf(file).fsPath)));
         // A proof from axioms that are no longer there would answer nobody. What was found on the way is remembered.
         for (const run of runs) if (run.basis && run.basis !== basis && run.uri.toString() === uri.toString()) run.stop.cancel();
-        if (!found) { answers.delete(uri.toString()); unknown.add(uri.toString()); return basis; }
+        if (found?.scope !== PROOF_SCOPE) { answers.delete(uri.toString()); unknown.add(uri.toString()); return basis; }
         unknown.delete(uri.toString());
         const { claims, axioms } = statementsIn(text ?? ''), statements = new Map<string, Finding>(), own = uri.fsPath;
         const add = (place: { file: string; line: number; column: number }, all: Written[], finding: Finding) => {
@@ -162,7 +162,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     }
 
     const requestOf = (uri: vscode.Uri, seconds: number): StandaloneProofRequest => ({
-        source: uri.toString(), seconds,
+        source: uri.toString(), seconds, scope: PROOF_SCOPE,
         unsaved: vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.isDirty && d.uri.scheme === 'file').map(d => ({ source: d.uri.toString(), text: d.getText() }))
     });
 
@@ -204,7 +204,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const { found, view, prover = 'Vampire', problem } = await client.sendRequest<StandaloneProof>('tonto/standaloneProof', request, token);
         if (token.isCancellationRequested) return undefined;
         if (problem) { void explain(problem); return undefined; }
-        return { ontology: found!, view, prover };
+        if (found?.scope !== PROOF_SCOPE) { void explain({ message: 'The answer has no supported proof scope.' }); return undefined; }
+        return { ontology: found, view, prover };
     }
 
     /** The whole answer, with who gave it. */
@@ -267,7 +268,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const add = ({ uri, range: { start } }: vscode.Location, uses: readonly { label: string; location: vscode.Location }[], message: string, isWhole: boolean, severity = vscode.DiagnosticSeverity.Warning) => {
             const document = vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString());
             const range = document && (isWhole ? new vscode.Range(start, document.lineAt(start).range.end) : document.getWordRangeAtPosition(start));
-            const d = new vscode.Diagnostic(range ?? new vscode.Range(start, start.translate(0, 1)), message, severity);
+            const d = new vscode.Diagnostic(range ?? new vscode.Range(start, start.translate(0, 1)), `${message} Scope: standalone states.`, severity);
             d.source = 'tonto';
             d.relatedInformation = uses.map(({ label, location }) => new vscode.DiagnosticRelatedInformation(location, label));
             rows.set(uri.toString(), [...rows.get(uri.toString()) ?? [], d]);
@@ -324,10 +325,10 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         if (shown?.state !== undefined) return openState(shown.state, uri);
         if (claim?.verdict === 'undecided') {
             const more = `Try for ${LONGER} Seconds`;
-            if (await vscode.window.showInformationMessage(`${claim.name} is undecided. ${reason}`, ...isDisputed(claim) || (claim.seconds ?? 0) >= LONGER ? [] : [more]) === more) await prove(uri, about, LONGER);
+            if (await vscode.window.showInformationMessage(`In standalone states, ${claim.name} is undecided. ${reason}`, ...isDisputed(claim) || (claim.seconds ?? 0) >= LONGER ? [] : [more]) === more) await prove(uri, about, LONGER);
         } else if (places.length) await vscode.commands.executeCommand('editor.action.peekLocations', uri, at ?? new vscode.Position(0, 0), places, 'peek');
-        else if (invariant) void vscode.window.showInformationMessage(`${invariant.name}: ${reason}`);
-        else if (claim) void vscode.window.showInformationMessage([`${claim.name} is ${verdictOf(claim)}.`, reason].filter(Boolean).join(' '));
+        else if (invariant) void vscode.window.showInformationMessage(`${invariant.name} (standalone states): ${reason}`);
+        else if (claim) void vscode.window.showInformationMessage([`${claim.name} is ${verdictOf(claim)} for standalone states.`, reason].filter(Boolean).join(' '));
         else {
             tell(prover, renderProofs({ ontologies: [ontology] }, displayPath, SECONDS));
             output.show(true);
@@ -429,7 +430,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     function lensesOf(document: vscode.TextDocument): vscode.CodeLens[] {
         const { uri } = document, text = document.getText(), { claims, axioms } = statementsIn(text), known = answers.get(uri.toString()), ontology = known?.ontology;
         const first = /\S/.exec(text.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, comment => comment.replace(/\S/g, ' '))), top = document.positionAt(first?.index ?? 0);
-        const lens = (at: vscode.Position, title: string, tooltip?: string, command = '', ...given: unknown[]) => new vscode.CodeLens(new vscode.Range(at, at), { title, tooltip, command, arguments: given });
+        const lens = (at: vscode.Position, title: string, tooltip?: string, command = '', ...given: unknown[]) => new vscode.CodeLens(new vscode.Range(at, at), { title, tooltip: `Scope: standalone states.${tooltip ? ` ${tooltip}` : ''}`, command, arguments: given });
         const runsOf = (about: Written | undefined, isExample: boolean) => [...runs].filter(run => run.uri.toString() === uri.toString() && !!run.examples === isExample && (run.about && keyOf(run.about)) === (about && keyOf(about))), all = runsOf(undefined, false);
         const working = (at: vscode.Position, those: readonly Run[], title: string) => those.every(run => run.isWaiting) ? lens(at, '$(clock) Waiting for Vampire…', 'Other questions have all the processors that Vampire may use. This one begins when one of them is done.') : lens(at, `$(loading~spin) ${title}`);
         const own = (at: vscode.Position, those: readonly Run[], title: string) => [working(at, those, title), lens(at, 'Stop', undefined, 'tonto.stopProving', ...those.map(run => run.id))];
@@ -479,7 +480,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const ontology = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Asking Vampire about ${path.basename(document.uri.fsPath)}…` }, (_, token) => prove(document.uri, undefined, SECONDS, token));
         if (!ontology) return;
         const isWrong = isOutOfReach(ontology) || ontology.conflicts.length || ontology.claims.some(c => c.verdict === 'refuted');
-        const details = 'Show Details', message = `${ontology.ontology}: ${summary(ontology).replace(/^The/, 'the')}.`;
+        const details = 'Show Details', message = `${ontology.ontology} (standalone states): ${summary(ontology).replace(/^The/, 'the')}.`;
         if (await (isWrong ? vscode.window.showWarningMessage(message, details) : vscode.window.showInformationMessage(message, details)) === details) output.show(true);
     }
 

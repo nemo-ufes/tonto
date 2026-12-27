@@ -26,7 +26,8 @@ export { TontoSession, workspaceRootOf, applyEdits, withSelection, ontologyNameP
 export { writeBeside, writeInto } from './exports.js';
 export type { ExportedFile, WrittenFile } from './exports.js';
 export type { ModelChange } from './model-diff.js';
-export type { Difference, Reported, SavedValidation, SessionOptions, TranslatedModel, WorkspaceOntology } from './api.js';
+export { PROOF_SCOPE, UnsupportedProofScope, type ProofScope } from './proof-scope.js';
+export type { Difference, ExampleRequest, ProveRequest, Reported, SavedValidation, SessionOptions, TranslatedModel, WorkspaceOntology } from './api.js';
 export { fetchSummary } from './publication/workspace.js';
 export type { FetchResult } from './publication/workspace.js';
 export * from './utils/relations.js';

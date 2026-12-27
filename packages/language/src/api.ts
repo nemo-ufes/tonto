@@ -1,3 +1,4 @@
+import { PROOF_SCOPE, checkProofRequest, type ProofScope } from './proof-scope.js';
 import { createHash } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -76,6 +77,8 @@ const SEVERITY = ['', 'error', 'warning', 'information', 'hint'] as const;
 const validationChannel = channel('tonto.validateFiles');
 
 export interface ProveRequest {
+    /** Defaults to standalone. Other scopes are unsupported. */
+    scope?: string;
     /** Used in place of the axioms that the ontologies declare. */
     axioms?: readonly string[];
     /** Formulas to prove as well. */
@@ -88,7 +91,7 @@ export interface ProveRequest {
     seconds?: number;
 }
 
-export interface ExampleRequest extends Pick<ProveRequest, 'axioms' | 'seconds'> {
+export interface ExampleRequest extends Pick<ProveRequest, 'axioms' | 'seconds' | 'scope'> {
     /** Only the axioms with these names: an invariant, or the type, attribute or relation that a definition is of. Without any, all of them, or none if there are formulas. */
     names?: readonly string[];
     /** Formulas, for each of which a state is wanted in which it is true. */
@@ -103,6 +106,7 @@ export interface SavedValidation extends Unproved {
 
 /** The files of an export to a language of logic: one for each ontology, or for each state that was asked for. */
 export interface TranslatedModel {
+    scope: ProofScope;
     files: ExportedFile[];
     diagnostics: Reported[];
 }
@@ -876,7 +880,9 @@ export class TontoSession {
      * export has its facts as well, and answers the queries when it is run.
      */
     async translate(format: TranslationName, given: { files: readonly string[] } | { source: string },
-        { axioms, queries = [], state }: { axioms?: readonly string[]; queries?: readonly string[]; state?: string } = {}): Promise<TranslatedModel> {
+        request: { axioms?: readonly string[]; queries?: readonly string[]; state?: string; scope?: string } = {}): Promise<TranslatedModel> {
+        checkProofRequest(request, 'files' in given ? given.files : []);
+        const { axioms, queries = [], state } = request;
         if ('source' in given && standaloneFormat(given.source) !== 'state') {
             return this.oneAtATime(async () => {
                 const { document, leave } = await this.enter(given.source, 'draft');
@@ -913,24 +919,27 @@ export class TontoSession {
      * conjectures, with the axioms that are listed beside it.
      */
     async prove(paths: readonly string[], request: ProveRequest = {}): Promise<ProofReport> {
-        return this.asked(request, () => this.questions(paths, request));
+        return this.asked(paths, request, () => this.questions(paths, request));
     }
 
     /**
      * Looks for states that show what the axioms of some ontologies say: for
      * each axiom one that satisfies all of them, and one that breaks only it.
      */
-    async examples(paths: readonly string[], { axioms, seconds, names, where = [] }: ExampleRequest = {}): Promise<ProofReport> {
-        return this.asked({ seconds }, () => this.questions(paths, { axioms, queries: where, examples: { names: names ?? (where.length ? [] : undefined) } }));
+    async examples(paths: readonly string[], request: ExampleRequest = {}): Promise<ProofReport> {
+        const { axioms, names, where = [] } = request;
+        return this.asked(paths, request, () => this.questions(paths, { axioms, queries: where, examples: { names: names ?? (where.length ? [] : undefined) } }));
     }
 
-    private async asked({ seconds = 10 }: ProveRequest, questions: () => ReturnType<TontoSession['questions']>): Promise<ProofReport> {
+    private async asked(paths: readonly string[], request: ProveRequest, questions: () => ReturnType<TontoSession['questions']>): Promise<ProofReport> {
+        checkProofRequest(request, paths);
+        const { seconds = 10 } = request;
         const program = findVampire(), solver = findZ3(), { posed, diagnostics } = await this.oneAtATime(questions);
-        if (diagnostics.length) return { ontologies: [], diagnostics: sorted(diagnostics) };
+        if (diagnostics.length) return { scope: PROOF_SCOPE, ontologies: [], diagnostics: sorted(diagnostics) };
         const ontologies: ProvedOntology[] = [];
         // A prover needs nothing but the text of its problems, so other requests go on meanwhile.
         for (const { premises, inquiry } of posed) ontologies.push(await proofsOf(premises, inquiry, { program, solver, seconds, memory: this.proofs, exclusive: work => this.oneAtATime(work) }));
-        return { ontologies, diagnostics: [] };
+        return { scope: PROOF_SCOPE, ontologies, diagnostics: [] };
     }
 
     /** What to ask about each ontology, or the errors that make its axioms unreadable. */
@@ -1011,7 +1020,7 @@ export class TontoSession {
             // Unsaved text has no file beside which its export could go.
             if (result.text !== undefined) files.push({ ontology: ontology!, file, content: result.text, source: source === draft ? undefined : pathOf(source) });
         }
-        return { files, diagnostics: sorted(diagnostics) };
+        return { scope: PROOF_SCOPE, files, diagnostics: sorted(diagnostics) };
     }
 
     /** Split a saved one-file ontology into its ontology file and package file. */

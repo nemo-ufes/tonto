@@ -731,7 +731,7 @@ explore the binding rules for that work.
 
 The steps below concern evaluation of **supplied** histories. Follow the
 [build order for related states](related-states.md#8-in-which-order-to-build-it)
-for the language and tools. Before exposing `after`, isolate the
+for the language and tools. The preview already isolates the
 [standalone prover's assumptions and evidence](logic-exports.md#preparing-the-standalone-prover).
 The evaluator can check a supplied transition without translating it
 into a proof obligation. [Temporal proof and search](logic-exports.md#temporal-proof-and-search)

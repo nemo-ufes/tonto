@@ -87,6 +87,6 @@ export class Emptiness {
             if (!messages.has(key)) messages.set(key, { at, text: [] });
             messages.get(key)!.text.push(`${enumerate(types)} can have no instances. ${own} excludes them${labels.length ? `, together with ${enumerate(labels)}` : ''}.`, ...this.following(types));
         }
-        for (const { at, text } of messages.values()) this.notify('warning', at, 'type-always-empty', text.join(' '));
+        for (const { at, text } of messages.values()) this.notify('warning', at, 'type-always-empty', `${text.join(' ')} Scope: standalone states.`);
     }
 }

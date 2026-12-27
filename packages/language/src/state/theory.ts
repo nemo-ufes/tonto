@@ -1,3 +1,4 @@
+import { PROOF_SCOPE, UnsupportedProofScope, type ProofScope } from '../proof-scope.js';
 import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { naturesExclude } from '../utils/disjointness.js';
 import { possibleNaturesOf } from '../utils/nature-reasoning.js';
@@ -47,11 +48,12 @@ export interface Query { readonly text: string; readonly variable: Variable; rea
 
 /** The resolved axioms of an ontology, for a translation into another language of logic. */
 export interface Theory {
+    readonly scope: ProofScope;
     /** The name of the ontology. */
     readonly name: string;
     readonly schema: Schema;
     readonly population: Population;
-    /** Whether its facts are those of one state, in which nothing else is the case. Those of an ontology hold in every state. */
+    /** Whether its facts are those of one state, in which nothing else is the case. Those of an ontology hold in every standalone state. */
     readonly isState: boolean;
     readonly rules: readonly Rule[];
     /** What an evaluator takes care of as it completes a state, and a prover has to be told. */
@@ -111,6 +113,7 @@ export class TheoryBuilder {
     private readonly checks: Axiom[] = [];
 
     constructor(private readonly schema: Schema, private readonly population: Population, private readonly evaluated: Evaluated, private readonly plans: ReadonlyMap<Definition, EndpointPlan>) {
+        if (population.history) throw new UnsupportedProofScope('history');
         this.resolver = new Resolver(schema, evaluated);
     }
 
@@ -131,7 +134,7 @@ export class TheoryBuilder {
         this.conditions(independences, schema.independences, 'independence');
         const expectations = schema.expectations.map(({ at, name, body, helpers }): Axiom =>
             ({ code: 'expectation-failed', name, at, variables: [], domain: TRUE, condition: this.resolver.formula(body, this.evaluated.place({ helpers })) }));
-        return { name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations, conjectures, independences,
+        return { scope: PROOF_SCOPE, name: schema.vocabulary.root.name, schema, population: this.population, isState, rules: this.rules, typing: this.typing, checks: this.checks, expectations, conjectures, independences,
             kinds: [...schema.classes].filter(([, c]) => isUltimateSortal(c.stereotype)).map(([name]) => name), documents,
             queries: queries.flatMap(query => {
                 try {
@@ -300,6 +303,8 @@ export class TheoryBuilder {
         const { schema, checks, typing } = this;
         for (const slot of schema.relations) {
             const [x, y] = this.ends(slot), pair = link(slot, read(x), read(y)), at = schema.vocabulary.location(slot.relation!), name = nameOf(schema, slot);
+            // A settled link in a history can outlive its participant. This
+            // implication belongs to the standalone theory alone.
             this.axiom(typing, 'endpoint', name, at, [x, y], pair, and(this.is(x, slot.owner), this.is(y, slot.target)));
             for (const specific of slot.specifics) {
                 // An ordinary link is also one of each ordinary relation above it, where a computed one has to be found there.

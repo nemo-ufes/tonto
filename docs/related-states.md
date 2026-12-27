@@ -776,9 +776,10 @@ on standalone typing or presence from simplifying a history check.
 The [prover preparation](logic-exports.md#preparing-the-standalone-prover)
 specifies the work and its acceptance tests.
 
-This stage is complete when the standalone relay proof and Ana redundancy
-result can coexist with the contrary observations in the simulator preview.
-The prover needs no representation of time to pass those tests.
+The preview implements this stage. The standalone relay proof and Ana
+redundancy result coexist with the contrary observations in the simulator
+preview, including after the prover reuses a cached answer. A request for
+a history proof is rejected. The prover still has no representation of time.
 
 ### Checking supplied histories
 

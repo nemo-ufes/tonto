@@ -11,6 +11,7 @@ import { parseInput } from '../state/parse.js';
 import { selected, StateSelectionError, statesOf, type StateDocument } from '../state/states.js';
 import { StateError } from '../state/syntax.js';
 import type { StateResult } from '../state/evaluate.js';
+import { UnsupportedProofScope } from '../proof-scope.js';
 import { ProveError } from '../prove.js';
 import { isAllShown, renderExamples } from '../example-report.js';
 import { isAllProved, renderProofs } from '../proof-report.js';
@@ -759,6 +760,7 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              reference to gUFO: <name>.owl.ttl beside each
                              ontology file with --write; takes the options
                              of tonto gufo but --direct-specializations
+  Proofs, examples and logic exports use --scope=standalone (the only supported scope).
   tonto datalog [paths...]   export the ontologies of these files, together with
                              the axioms that their headers list, as a
                              Datalog program for Soufflé. For a .state file, the
@@ -947,24 +949,24 @@ async function translateCommand(format: TranslationName, args: string[]): Promis
     const { name, extension } = TRANSLATIONS[format];
     const valued = (flag: string) => args.filter(x => x.startsWith(flag + '=')).map(x => x.slice(flag.length + 1));
     const paths = args.filter(x => !x.startsWith('-') || x === '-');
-    const axioms = valued('--axioms'), queries = valued('--query'), out = valued('--out'), outDir = valued('--out-dir'), workspace = valued('--workspace'), names = valued('--state');
+    const axioms = valued('--axioms'), queries = valued('--query'), out = valued('--out'), outDir = valued('--out-dir'), workspace = valued('--workspace'), names = valued('--state'), scopes = valued('--scope');
     const json = args.includes('--json'), write = args.includes('--write');
-    const known = paths.length + axioms.length + queries.length + out.length + outDir.length + workspace.length + names.length + Number(json) + Number(write);
+    const known = paths.length + axioms.length + queries.length + out.length + outDir.length + workspace.length + names.length + scopes.length + Number(json) + Number(write);
     const isStdin = paths.includes('-');
-    if (args.length !== known || [axioms, queries, out, outDir, workspace, names].some(all => all.includes('')) || workspace.length > 1 || out.length + outDir.length + Number(write) > 1 ||
-        names.length > 1 || names.length && (paths.length !== 1 || !isStdin && !paths[0].endsWith('.state')) ||
+    if (args.length !== known || [axioms, queries, out, outDir, workspace, names, scopes].some(all => all.includes('')) || workspace.length > 1 || out.length + outDir.length + Number(write) > 1 ||
+        scopes.length > 1 || names.length > 1 || names.length && (paths.length !== 1 || !isStdin && !paths[0].endsWith('.state')) ||
         isStdin && (paths.length > 1 || write) || paths.some(path => path.endsWith('.axioms'))) {
         process.stderr.write(`Usage: tonto ${format} [<ontology.tonto> ... | <file.state> ... | <file.state> --state=<name> | -] [--axioms=<file.axioms> ...] [--query=<expression> ...] ` +
-            '[--write | --out=<file> | --out-dir=<dir>] [--workspace=<dir>] [--json]\n');
+            '[--scope=standalone] [--write | --out=<file> | --out-dir=<dir>] [--workspace=<dir>] [--json]\n');
         return 2;
     }
     const targets = paths.length ? paths : ['.'];
     const session = new TontoSession({ workspace: workspace.length ? resolve(workspace[0]) : isStdin ? undefined : [...new Set(targets.map(target => workspaceRootOf(target)))] });
     let translated: Awaited<ReturnType<TontoSession['translate']>>;
     try {
-        translated = await session.translate(format, isStdin ? { source: await readStdin() } : { files: targets }, { axioms: axioms.length ? axioms : undefined, queries, state: names[0] });
+        translated = await session.translate(format, isStdin ? { source: await readStdin() } : { files: targets }, { axioms: axioms.length ? axioms : undefined, queries, state: names[0], scope: scopes[0] });
     } catch (error) {
-        if (!(error instanceof StateSelectionError)) throw error;
+        if (!(error instanceof StateSelectionError || error instanceof UnsupportedProofScope)) throw error;
         process.stderr.write(`tonto: ${error.message}\n`);
         return 2;
     }
@@ -994,9 +996,10 @@ async function translateCommand(format: TranslationName, args: string[]): Promis
         process.stderr.write(`tonto: could not write the .${extension} file. ${error instanceof Error ? error.message : String(error)}\n`);
         return 2;
     }
-    if (json) process.stdout.write(JSON.stringify({ ...isPrinted ? { files } : { outputs }, diagnostics: located }, undefined, 2) + '\n');
+    if (json) process.stdout.write(JSON.stringify({ scope: translated.scope, ...isPrinted ? { files } : { outputs }, diagnostics: located }, undefined, 2) + '\n');
     else {
         if (isPrinted && !isFailed) process.stdout.write(files[0].content);
+        if (outputs.length) process.stderr.write(`Scope: ${translated.scope} states.\n`);
         for (const { path } of outputs) process.stderr.write(`wrote ${relative(root, path) || path}\n`);
         for (const d of located) process.stderr.write(`${d.file}:${d.line}:${d.column} ${d.severity} [${d.code}] ${d.message}\n`);
     }
@@ -1009,9 +1012,9 @@ async function askProver(args: string[], { usage, lists, switches }: { usage: st
     ask: (session: TontoSession, paths: string[], given: (list: string) => string[] | undefined, isOn: (flag: string) => boolean, seconds: number) => Promise<ProofReport>,
     say: (report: ProofReport, display: (file: string) => string, isOn: (flag: string) => boolean, seconds: number) => number): Promise<number> {
     const valued = (flag: string) => args.filter(x => x.startsWith(`--${flag}=`)).map(x => x.slice(flag.length + 3)), isOn = (flag: string) => args.includes(`--${flag}`);
-    const paths = args.filter(x => !x.startsWith('-')), given = new Map([...lists, 'axioms', 'time', 'workspace'].map(flag => [flag, valued(flag)])), workspace = given.get('workspace')!, time = given.get('time')!;
+    const paths = args.filter(x => !x.startsWith('-')), given = new Map([...lists, 'axioms', 'time', 'workspace', 'scope'].map(flag => [flag, valued(flag)])), workspace = given.get('workspace')!, time = given.get('time')!;
     const known = [...given.values()].reduce((sum, all) => sum + all.length, 0) + [...switches, 'json'].filter(isOn).length, seconds = Number(time[0] ?? 10);
-    if (args.length !== paths.length + known || time.length > 1 || workspace.length > 1 || [...given.values()].some(all => all.includes('')) || !Number.isInteger(seconds) || seconds < 1 ||
+    if (args.length !== paths.length + known || given.get('scope')!.length > 1 || time.length > 1 || workspace.length > 1 || [...given.values()].some(all => all.includes('')) || !Number.isInteger(seconds) || seconds < 1 ||
         paths.some(path => path.endsWith('.state')) || given.get('axioms')!.length && paths.some(path => path.endsWith('.axioms'))) {
         process.stderr.write(`Usage: ${usage}\n`);
         return 2;
@@ -1026,7 +1029,7 @@ async function askProver(args: string[], { usage, lists, switches }: { usage: st
     try {
         report = await ask(session, targets, list => given.get(list)!.length ? given.get(list) : undefined, isOn, seconds);
     } catch (error) {
-        if (!(error instanceof ProveError)) throw error;
+        if (!(error instanceof ProveError || error instanceof UnsupportedProofScope)) throw error;
         process.stderr.write(`tonto: ${error.message}\n`);
         return 2;
     } finally {
@@ -1041,18 +1044,18 @@ async function askProver(args: string[], { usage, lists, switches }: { usage: st
 }
 
 const proveCommand = (args: string[]): Promise<number> => askProver(args, {
-    usage: 'tonto prove [<ontology.tonto> | <file.axioms> ...] [--conjecture=<name> ...] [--query=<formula> ...] [--axioms=<file.axioms> ...] [--invariants] [--time=<seconds>] [--workspace=<dir>] [--json]',
+    usage: 'tonto prove [<ontology.tonto> | <file.axioms> ...] [--conjecture=<name> ...] [--query=<formula> ...] [--axioms=<file.axioms> ...] [--invariants] [--scope=standalone] [--time=<seconds>] [--workspace=<dir>] [--json]',
     lists: ['conjecture', 'query'], switches: ['invariants']
-}, (session, paths, given, isOn, seconds) => session.prove(paths, { axioms: given('axioms'), queries: given('query'), conjectures: given('conjecture'), invariants: isOn('invariants'), seconds }),
+}, (session, paths, given, isOn, seconds) => session.prove(paths, { scope: given('scope')?.[0], axioms: given('axioms'), queries: given('query'), conjectures: given('conjecture'), invariants: isOn('invariants'), seconds }),
 (report, display, isOn, seconds) => {
     if (!isOn('json') && report.ontologies.length) process.stdout.write(renderProofs(report, display, seconds) + '\n');
     return isAllProved(report) ? 0 : 1;
 });
 
 const examplesCommand = (args: string[]): Promise<number> => askProver(args, {
-    usage: 'tonto examples [<ontology.tonto> | <file.axioms> ...] [--axiom=<name> ...] [--where=<formula> ...] [--axioms=<file.axioms> ...] [--write] [--time=<seconds>] [--workspace=<dir>] [--json]',
+    usage: 'tonto examples [<ontology.tonto> | <file.axioms> ...] [--axiom=<name> ...] [--where=<formula> ...] [--axioms=<file.axioms> ...] [--write] [--scope=standalone] [--time=<seconds>] [--workspace=<dir>] [--json]',
     lists: ['axiom', 'where'], switches: ['write']
-}, (session, paths, given, _, seconds) => session.examples(paths, { axioms: given('axioms'), names: given('axiom'), where: given('where'), seconds }),
+}, (session, paths, given, _, seconds) => session.examples(paths, { scope: given('scope')?.[0], axioms: given('axioms'), names: given('axiom'), where: given('where'), seconds }),
 (report, display, isOn, seconds) => {
     if (!isOn('json') && report.ontologies.length) process.stdout.write(renderExamples(report, display, seconds) + '\n');
     let isWritten = true;

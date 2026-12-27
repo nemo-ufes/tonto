@@ -816,7 +816,7 @@
                 "toolReferenceName": "tontoExamples",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Show axioms by examples",
-                "modelDescription": "Use after writing or changing axioms, to see if they say what was meant. For each invariant, finds a state that the axioms allow and the smallest change it forbids, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Needs the theorem prover Vampire. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to illustrate axioms with standalone states. For each invariant, finds an allowed state and the smallest change it forbids, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Needs the theorem prover Vampire. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -826,6 +826,10 @@
                                 "type": "string"
                             },
                             "description": "Saved .tonto files, or .axioms files for their own axioms."
+                        },
+                        "scope": {
+                            "type": "string",
+                            "description": "Only \"standalone\" (default)."
                         },
                         "names": {
                             "type": "array",
@@ -855,7 +859,7 @@
                 "toolReferenceName": "tontoProve",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Prove conjectures",
-                "modelDescription": "Use to find out whether a conjecture, or a formula given as a query, holds in every state that the axioms admit. Each is proved, with the axioms used, refuted, with a state in which it is false, or undecided. An independence claim gets a state for either side, or the axioms that settle it. Also reports axioms that contradict each other or make something impossible. Saved states that satisfy the axioms count as evidence. Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to test conjectures or queries in every admissible standalone state. Each is proved with its premises, refuted by a state, or undecided. An independence claim gets a state for either side, or the axioms that settle it. Also reports axioms that contradict each other or make something impossible. Valid saved states count as evidence. Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -865,6 +869,10 @@
                                 "type": "string"
                             },
                             "description": "Saved .tonto files, or .axioms files for their own claims, relative to the workspace."
+                        },
+                        "scope": {
+                            "type": "string",
+                            "description": "Only \"standalone\" (default)."
                         },
                         "conjectures": {
                             "type": "array",
@@ -898,13 +906,21 @@
                 "toolReferenceName": "tontoTranslate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Export to a language of logic",
-                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state. Returns one file per ontology, with the axioms that its header lists, or per state of a .state file, with its facts. Whatever has no translation is reported. To evaluate a state, tonto_evaluate needs no other tool. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state. Returns one file per ontology with its listed axioms, or per standalone state with its facts. Whatever has no translation is reported. Use tonto_evaluate to check a state. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "format": {
                             "type": "string",
                             "description": "One of datalog, alloy, tptp."
+                        },
+                        "scope": {
+                            "type": "string",
+                            "description": "Only \"standalone\" (default)."
+                        },
+                        "state": {
+                            "type": "string",
+                            "description": "Export just this state by name."
                         },
                         "source": {
                             "type": "string",
@@ -915,7 +931,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "Saved .tonto or .state files, relative to the workspace, instead of source."
+                            "description": "Workspace .tonto or .state paths instead of source."
                         },
                         "axioms": {
                             "type": "array",
@@ -929,7 +945,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "Expressions that the file answers too, e.g. Customer.instances."
+                            "description": "Extra queries, e.g. Customer.instances."
                         },
                         "write": {
                             "type": "boolean",

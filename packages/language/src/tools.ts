@@ -1,3 +1,4 @@
+import { UnsupportedProofScope } from './proof-scope.js';
 import type { Reported, TontoSession } from './api.js';
 import type { ProofReport } from './proofs.js';
 import { explainText } from './cli/index.js';
@@ -106,6 +107,7 @@ export interface ToolDefinition {
 }
 
 const SOURCE: ToolParameter = { type: 'string', description: 'The model as text.' };
+const SCOPE: ToolParameter = { type: 'string', description: 'Only "standalone" (default).' };
 const ANY_SOURCE: ToolParameter = { type: 'string', description: 'The model, axioms or state as text.' };
 const PATHS: ToolParameter = { type: 'array', items: { type: 'string' }, description: 'Files or directories, relative to the workspace, instead of source.' };
 const PUBLICATION: ToolParameter = { type: 'boolean', description: 'Check the unmapped publication closure, offline.' };
@@ -774,17 +776,18 @@ function proveTool(): ToolDefinition {
         name: 'tonto_prove',
         title: 'Prove conjectures',
         progress: 'Asking the theorem prover…',
-        description: host => 'Use to find out whether a conjecture, or a formula given as a query, holds in every state that the axioms admit. '
-            + 'Each is proved, with the axioms used, refuted, with a state in which it is false, or undecided. '
+        description: host => 'Use to test conjectures or queries in every admissible standalone state. '
+            + 'Each is proved with its premises, refuted by a state, or undecided. '
             + 'An independence claim gets a state for either side, or the axioms that settle it. '
             + 'Also reports axioms that contradict each other or make something impossible. '
-            + 'Saved states that satisfy the axioms count as evidence. '
+            + 'Valid saved states count as evidence. '
             + 'Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {
             type: 'object',
             properties: {
                 paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto files, or .axioms files for their own claims, relative to the workspace.' },
+                scope: SCOPE,
                 conjectures: { type: 'array', items: { type: 'string' }, description: 'Only the conjectures or independence claims with these names.' },
                 queries: { type: 'array', items: { type: 'string' }, description: 'Formulas to prove instead, e.g. all p: Purchase | Customer(p.buyer).' },
                 invariants: { type: 'boolean', description: 'Also list each invariant that follows from the others.' },
@@ -792,7 +795,7 @@ function proveTool(): ToolDefinition {
             }
         },
         run: (input, host) => askProver(input, host, 'Nothing was proved.',
-            (session, files, seconds) => session.prove(files, { conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), invariants: flag(input, 'invariants'), seconds }), renderProofs)
+            (session, files, seconds) => session.prove(files, { scope: string(input, 'scope'), conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), invariants: flag(input, 'invariants'), seconds }), renderProofs)
     };
 }
 
@@ -804,7 +807,7 @@ function examplesTool(): ToolDefinition {
         name: 'tonto_examples',
         title: 'Show axioms by examples',
         progress: 'Looking for states that show what the axioms say…',
-        description: host => 'Use after writing or changing axioms, to see if they say what was meant. For each invariant, finds a state that the axioms allow and the smallest change it forbids, '
+        description: host => 'Use to illustrate axioms with standalone states. For each invariant, finds an allowed state and the smallest change it forbids, '
             + 'and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. '
             + 'With where, finds a state in which a formula is true. Needs the theorem prover Vampire.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
@@ -812,6 +815,7 @@ function examplesTool(): ToolDefinition {
             type: 'object',
             properties: {
                 paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto files, or .axioms files for their own axioms.' },
+                scope: SCOPE,
                 names: { type: 'array', items: { type: 'string' }, description: 'Only these invariants, or what definitions are of.' },
                 where: { type: 'array', items: { type: 'string' }, description: 'Formulas instead, e.g. some p: Purchase | p.total = 0.' },
                 seconds: { type: 'integer', minimum: 1, description: `How long to look for each, up to ${LONGEST}.` }
@@ -819,7 +823,7 @@ function examplesTool(): ToolDefinition {
         },
         run: (input, host) => {
             const names = strings(input, 'names');
-            return askProver(input, host, 'Nothing was looked for.', (session, files, seconds) => session.examples(files, { names: names?.length ? names : undefined, where: strings(input, 'where'), seconds }),
+            return askProver(input, host, 'Nothing was looked for.', (session, files, seconds) => session.examples(files, { scope: string(input, 'scope'), names: names?.length ? names : undefined, where: strings(input, 'where'), seconds }),
                 ({ ontologies }, display, seconds) => {
                     const left = names?.length ? [] : ontologies.flatMap(({ examples = [] }) => examples.slice(SHOWN)).map(e => e.name);
                     const text = renderExamples({ ontologies: left.length ? ontologies.map(o => ({ ...o, examples: o.examples?.slice(0, SHOWN) })) : ontologies }, display, seconds);
@@ -841,7 +845,7 @@ async function askProver(input: Record<string, unknown>, host: ToolHost, failure
     try {
         report = await ask(host.session(files), files, seconds);
     } catch (error) {
-        if (error instanceof ProveError) throw new ToolError(error.message);
+        if (error instanceof ProveError || error instanceof UnsupportedProofScope) throw new ToolError(error.message);
         throw error;
     }
     if (report.diagnostics.length) return { isError: true, text: `${failure}\n\n${renderDiagnostics(report.diagnostics, host)}`, data: { ...report } };
@@ -854,6 +858,7 @@ async function selecting<T>(ask: () => Promise<T>): Promise<T> {
     try {
         return await ask();
     } catch (error) {
+        if (error instanceof UnsupportedProofScope) throw new ToolError(error.message);
         if (!(error instanceof StateSelectionError)) throw error;
         throw new ToolError(`${error.message} Name one as state.`);
     }
@@ -867,18 +872,20 @@ function translateTool(): ToolDefinition {
         title: 'Export to a language of logic',
         progress: 'Translating the ontology and its axioms…',
         description: host => `Use to run an ontology and its axioms in another tool: ${formats.map(([, { purpose }]) => purpose).join('; ')}. `
-            + 'Returns one file per ontology, with the axioms that its header lists, or per state of a .state file, with its facts. '
+            + 'Returns one file per ontology with its listed axioms, or per standalone state with its facts. '
             + 'Whatever has no translation is reported. '
-            + 'To evaluate a state, tonto_evaluate needs no other tool.'
+            + 'Use tonto_evaluate to check a state.'
             + (host.filesByDefault ? ` With neither source nor paths, ${host.filesByDefault}.` : ''),
         input: {
             type: 'object',
             properties: {
                 format: { type: 'string', description: `One of ${names}.` },
+                scope: SCOPE,
+                state: { type: 'string', description: 'Export just this state by name.' },
                 source: { type: 'string', description: 'The model or the state as text.' },
-                paths: { type: 'array', items: { type: 'string' }, description: 'Saved .tonto or .state files, relative to the workspace, instead of source.' },
+                paths: { type: 'array', items: { type: 'string' }, description: 'Workspace .tonto or .state paths instead of source.' },
                 axioms: { type: 'array', items: { type: 'string' }, description: 'Saved .axioms files, instead of the listed ones.' },
-                queries: { type: 'array', items: { type: 'string' }, description: 'Expressions that the file answers too, e.g. Customer.instances.' },
+                queries: { type: 'array', items: { type: 'string' }, description: 'Extra queries, e.g. Customer.instances.' },
                 write: { type: 'boolean', description: 'Write beside each ontology file or state. Needs paths.' },
                 outDir: { type: 'string', description: 'A workspace directory to write into instead. Needs paths.' }
             },
@@ -893,7 +900,12 @@ function translateTool(): ToolDefinition {
             const given = strings(input, 'axioms'), axioms = given?.length ? host.files(given) : undefined;
             const other = axioms?.find(one => !one.endsWith('.axioms')) ?? files?.find(one => one.endsWith('.axioms'));
             if (other !== undefined) throw new ToolError(`An export is of .tonto or .state files, and .axioms files go in axioms. ${host.display(other)} is in the wrong list.`);
-            const result = await host.session(files).translate(format, source !== undefined ? { source } : { files: files! }, { axioms, queries: strings(input, 'queries') });
+            const state = string(input, 'state');
+            if (state !== undefined && (source === undefined ? files?.length !== 1 || !files[0].endsWith('.state') : standaloneFormat(source) !== 'state')) {
+                throw new ToolError('Selecting a state by name requires one .state file or its text.');
+            }
+            const result = await selecting(() => host.session(files).translate(format, source !== undefined ? { source } : { files: files! },
+                { scope: string(input, 'scope'), state, axioms, queries: strings(input, 'queries') }));
             const { name, comment } = TRANSLATIONS[format], isFailed = result.diagnostics.some(d => d.severity === 'error');
             let written: WrittenFile[] = [];
             if (isWriting && !isFailed) {
@@ -905,9 +917,9 @@ function translateTool(): ToolDefinition {
                 }
             }
             const notices = result.diagnostics.length ? renderDiagnostics(result.diagnostics, host) : 'Everything was translated.';
-            const texts = isFailed ? 'Nothing was exported.' : written.length ? `Wrote ${written.map(file => host.display(file.path)).join(', ')}.`
+            const texts = isFailed ? 'Nothing was exported.' : written.length ? `Scope: ${result.scope} states. Wrote ${written.map(file => host.display(file.path)).join(', ')}.`
                 : result.files.map(file => `${comment} ${file.file}\n${fenced(file.content, format)}`).join('\n\n');
-            return { ...isFailed ? { isError: true } : {}, text: [texts, notices].join('\n\n'), data: { ...exported(result.files, written), diagnostics: result.diagnostics } };
+            return { ...isFailed ? { isError: true } : {}, text: [texts, notices].join('\n\n'), data: { scope: result.scope, ...exported(result.files, written), diagnostics: result.diagnostics } };
         }
     };
 }

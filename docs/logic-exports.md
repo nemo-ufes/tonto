@@ -22,7 +22,9 @@ tonto tptp shop.tonto --query='all p: Purchase | Customer(p.buyer)'
 `--axioms=<file.axioms>` replaces the listed axioms, and `--out` and
 `--out-dir` write elsewhere. Without any of these options the file goes to
 stdout. The editor has the same exports as commands, on an ontology or on a
-state, and agents have `tonto_translate`. All of them follow the
+state, and agents have `tonto_translate`. A file with several standalone
+states gives one export per state. Select one with `--state=<name>` or
+the tool's `state` parameter. All of them follow the
 [rules for every export](ontology-publication.md#11-exports-and-publication).
 
 To check a state, `tonto evaluate` needs no other tool. To find out whether the
@@ -33,8 +35,17 @@ running the axioms on data that lives elsewhere, for searching for states or
 proofs, and for comparing the evaluator with an independent engine.
 
 Sections 1–7 describe the current tools. Here “every state” means every
-standalone state in the translated theory. [Section 8](#8-proposal-for-related-states)
-collects the proposed changes for histories.
+standalone state in the translated theory. `prove`, `examples`, `datalog`,
+`alloy` and `tptp` accept `--scope=standalone` and default to it. The API
+and agent tools take the same value as `scope`. Other scopes are rejected
+before consulting a prover or its cache. To check a supplied history, use
+`tonto evaluate` with `--at`.
+
+Reports and generated logic files say `Scope: standalone states.` The JSON
+report carries `"scope": "standalone"`, as does each ontology's proof
+result, including its examples. The scope applies to every conclusion in
+that result. [Section 8](#8-proposal-for-related-states) explains the
+boundary and the proposed extensions for histories.
 
 ## 1. What every export starts from
 
@@ -563,7 +574,10 @@ and `isReported` if `tonto check` says so too,
 
 A proof takes time, so no question is asked twice. The editor and the MCP server remember what Vampire
 answered, by what each question says. Comments, the layout, the place of a statement and
-the names of conjectures and invariants are no part of it.
+the names of conjectures and invariants are no part of it. The scope and
+the version of its assumptions are part of every key. A saved cache with
+either missing or incompatible is ignored, even if the file format is
+unchanged.
 
 | What was found | Stays known as long as |
 |---|---|
@@ -669,8 +683,12 @@ confirms it. If one is lost, **Was independent: ask again** takes the place of t
 
 ### 5.5 What saved states settle
 
-A state that you wrote can show what Vampire would have to find. So `tonto prove` first evaluates every saved state of
-the ontology, and asks Vampire only what is still open. A state that satisfies the axioms settles this:
+A state that you wrote can show what Vampire would have to find. So
+`tonto prove` evaluates each saved standalone state of the ontology and
+asks Vampire only what is still open. A state declared with `of` and each
+resolved `like` variant are evaluated separately. A failure in one does
+not disqualify another. A chain that depends on a history never supplies
+standalone evidence. A state that satisfies the axioms settles the following.
 
 | In the state | What follows |
 |---|---|
@@ -689,7 +707,9 @@ few does not follow from the others, since Three.state breaks nothing else.
 
 [`tonto examples --write`](#6-showing-an-axiom-by-examples) saves such a state for each invariant.
 
-The answer names the file. In the [example of groups](examples/structures/README.md), one state has a group in which
+The answer identifies the state and its file. In prose, `Three.state`
+suffices for a state named `Three`. Otherwise the name appears alongside
+the file, as in `Three (Tests.state)`. In the [example of groups](examples/structures/README.md), one state has a group in which
 the order of the operands makes no difference, and another has one in which it does:
 
 ```text
@@ -919,9 +939,9 @@ that restricted question.
 
 ### Preparing the standalone prover
 
-This is the only prover work [between steps 2 and 3](related-states.md#8-in-which-order-to-build-it).
-Keep the current single-population theory, translations and solver queries.
-There is only one supported proof scope at this stage, **standalone**.
+The preview implements the work [between steps 2 and 3](related-states.md#8-in-which-order-to-build-it).
+It retains the single-population theory, translations and solver queries.
+The following rules keep the only supported scope, **standalone**, explicit.
 
 1. **Make assumptions explicit.** Keep the rules that require current
    endpoint membership and include individuals declared in the axioms
@@ -948,7 +968,7 @@ There is only one supported proof scope at this stage, **standalone**.
 
 The caller can enforce this boundary before invoking the solver. No time
 parameter, second population, history replay in the prover or new axiom
-syntax is required. The two cases below specify when this work is complete.
+syntax is required. The two cases below are exercised in [`test/proof-scope.test.ts`](../packages/language/test/proof-scope.test.ts).
 
 ### Regression cases for related states
 
