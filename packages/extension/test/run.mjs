@@ -7,7 +7,7 @@
  * On Linux without a display, run it under `xvfb-run -a`. With TONTO_TEST_GREP,
  * only the tests run whose names match it.
  */
-import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,10 @@ const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'tonto-vscode-')));
 // A role nothing mediates: a warning the language server reports and the
 // agent tools repeat, in a model that is otherwise clean.
 writeFileSync(join(workspace, 'hiring.tonto'), 'ontology hiring\n\nkind Person\nrole Employee specializes Person\n');
+
+// On Linux, VS Code watches a folder that appears, but not one that is already in it by then. A test that waits
+// for a change to a file in a nested folder would depend on which of the two was faster.
+mkdirSync(join(workspace, 'parks', 'trees'), { recursive: true });
 
 const userData = mkdtempSync(join(tmpdir(), 'tonto-ud-'));
 // Stands for the theorem prover, which few computers have. What a real one says is tested in the language package.

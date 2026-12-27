@@ -255,15 +255,8 @@ describe('the tonto extension in VS Code', () => {
         await vscode.window.showTextDocument(doc);
         await vscode.commands.executeCommand('workbench.action.files.revert');
         await eventually(() => !has(state, 'invariant-violated'), 15000, 'the reverted axiom');
-        // On Linux, VS Code can miss a change to a file that it has just reverted, so the file is written again.
-        let next = 0;
-        await eventually(() => {
-            if (Date.now() >= next) {
-                writeFileSync(growth.fsPath, files['trees/growth.axioms'].replace('120', '80'));
-                next = Date.now() + 5000;
-            }
-            return has(state, 'invariant-violated');
-        }, 20000, 'a violation of an axiom that changed on disk');
+        writeFileSync(growth.fsPath, files['trees/growth.axioms'].replace('120', '80'));
+        await eventually(() => has(state, 'invariant-violated'), 15000, 'a violation of an axiom that changed on disk');
         await vscode.commands.executeCommand('workbench.action.closeAllEditors');
         rmSync(uriOf('.').fsPath, { recursive: true });
     });
