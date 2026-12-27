@@ -135,9 +135,9 @@ export class Draft {
         return this.parts.flatMap(part => part.op === 'line' ? /^expect: (.*)$/.exec(part.text)?.[1] ?? [] : []);
     }
 
-    /** Without what it is an example of, which a check reads and not a person. */
+    /** Without the formulas that it shows to be true, which a check reads and not a person. What it is expected to violate stays, since the state is an error without that. */
     get unexpecting(): Draft {
-        return this.changed(part => part.op === 'line' && isExpectation(part.text) ? undefined : part);
+        return this.changed(part => part.op === 'line' && part.text.startsWith('expect:') ? undefined : part);
     }
 
     /** What matters first, and after a comment the individuals that do not. */

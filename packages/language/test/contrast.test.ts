@@ -139,7 +139,8 @@ describe('a draft', () => {
         expect(draft.facts.map(f => [f.owner, f.name, f.values.length])).toEqual([['Model1', 'load', 1], ['a', 'name', 1], ['a', 'price', 1], ['a', 'links', 2], ['Ana', 'age', 1]]);
         expect(draft.individuals.map(one => one.types)).toEqual([['Person', 'shop.Buyer'], ['Person']]);
         expect(draft.expectations).toEqual(['some a.links']);
-        expect(draft.unexpecting.write()).not.toContain('expect');
+        // Without the last one, a state that is meant to break something would be an error.
+        expect(draft.unexpecting.write().match(/^expect.*/gm)).toEqual(['expect violation of few']);
         // A link goes with either of its ends.
         expect(draft.without(new Set(['b'])).write()).toMatch(/links = \{c\}\n\}\nAna\.age = 3\nexpect/);
         expect(changeOf({ allowed: draft, forbidden: draft.withoutLine('knows(a, b)') })).toBe('without knows(a, b)');
@@ -147,16 +148,25 @@ describe('a draft', () => {
 });
 
 describe('what an editor shows', () => {
+    const expecting = (text: string, line: string) => text.replace(/\}\s*$/, `${line}\n}\n`);
     const example = (pair: Contrast, message: string) => ({
         name: 'Person.adult', kind: 'invariant' as const, file: '/rules.axioms', line: 2, column: 5, owner: 'Person', text: 'invariant adult: age >= 18\n        or name = "ann"', change: changeOf(pair),
-        satisfied: { verdict: 'found' as const, state: pair.allowed.write({ header: 'state AdultHolds of shop {' }), uses: [] }, broken: { verdict: 'found' as const, state: pair.forbidden.write({ header: 'state AdultFails of shop {' }), message, uses: [] }
+        satisfied: { verdict: 'found' as const, state: expecting(pair.allowed.write({ header: 'state AdultHolds of shop {' }), 'expect: some Person.instances'), uses: [] },
+        broken: { verdict: 'found' as const, state: expecting(pair.forbidden.write({ header: 'state AdultFails of shop {' }), 'expect violation of adult'), message, uses: [] }
     });
 
-    test('is the same text twice, but for what matters', () => {
+    test('is the same text twice, but for what matters', async () => {
         const allowed = state(person('ann')), forbidden = allowed.giving(allowed.facts[1], ['17']);
         const view = viewOf(example({ allowed, forbidden }, 'adult fails for ann, where age = 17.'), [], { display: file => file, seconds: 10 }), [left, right] = [view.allowed!, view.forbidden!].map(text => text.split('\n'));
         expect(left.slice(0, 7)).toEqual(['// context Person {', '//     invariant adult: age >= 18', '//         or name = "ann"', '// }', '// Forbidden with ann.age = 17 instead of 30: adult fails for ann, where age = 17.', 'state Adult of shop {', '    individual ann: Person {']);
+        // The violation is expected only where there is one.
+        const [marked] = right.splice(right.findIndex(line => line.includes('expect')), 1);
+        expect(marked).toBe('    expect violation of adult');
         expect(left.flatMap((line, i) => line === right[i] ? [] : [line.trim(), right[i].trim()])).toEqual(['age = 30 // allowed', 'age = 17 // forbidden']);
+        expect(right).toHaveLength(left.length);
+        // Both are valid as they stand, so a reader can copy either.
+        const axioms = 'axioms rules of shop\ncontext Person { invariant adult: age >= 18 }';
+        for (const state of [view.allowed!, view.forbidden!]) expect((await evaluateState({ ontology: shop, axioms, state })).diagnostics).toEqual([]);
         expect(view.tests.map(text => text.split('\n')[0])).toEqual(['state AdultHolds of shop {', 'state AdultFails of shop {']);
     });
 
@@ -165,5 +175,11 @@ describe('what an editor shows', () => {
         expect(view.allowed).not.toContain('// allowed');
         expect(view.forbidden).toContain('individual bob: Person { // forbidden with this\n');
         expect(view.forbidden).toContain('// Forbidden with bob as well.\n');
+    });
+
+    test('has the expected violation also where no single change was found', () => {
+        const one = { ...example({ allowed: state(person('ann')), forbidden: state(person('bob')) }, 'adult fails for bob.'), change: undefined };
+        const { text } = viewOf(one, [], { display: file => file, seconds: 10 });
+        expect(text!.match(/expect.*/g)).toEqual(['expect violation of adult']);
     });
 });

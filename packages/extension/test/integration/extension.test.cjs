@@ -749,8 +749,9 @@ describe('the tonto extension in VS Code', () => {
         const [forbidden, allowed] = await Promise.all([both.input.original, both.input.modified].map(async uri => (await vscode.workspace.openTextDocument(uri)).getText()));
         assert.equal(allowed.match(/individual \w+: Person/g).length, 1);
         assert.equal(forbidden.match(/individual \w+: Person/g).length, 2);
-        // What an example is for in a check says nothing to a reader.
-        assert.doesNotMatch(allowed + forbidden, /expect/);
+        // What an allowed state is an example of says nothing to a reader. A forbidden one would be an error without its line.
+        assert.doesNotMatch(allowed, /expect/);
+        assert.match(forbidden, /\n {4}expect violation of few\n\}/);
         assert.equal((await vscode.workspace.openTextDocument(both.input.modified)).languageId, 'tonto-state');
         // The axioms keep the focus, since the examples are about them.
         assert.equal(vscode.window.activeTextEditor.document.uri.toString(), rules.toString());

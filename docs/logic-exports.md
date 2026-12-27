@@ -882,9 +882,10 @@ for each state, 10 if absent. The exit status is 0 if every state was found, 1 i
 the question could not be asked.
 
 **In the editor**, **Show what it allows and forbids** above an invariant compares the two states side by side,
-with what is forbidden on the left, what is allowed on the right, and only the change marked. **Show an example** above a definition opens its state. Both open beside the axioms, are not
-files, and leave out what a test expects. **Save as Tests** at the top of that editor writes the states
-beside the axioms, as `--write` does.
+with what is forbidden on the left, what is allowed on the right, and the change marked. The forbidden state also
+has its `expect violation of …`, without which it would be an error. **Show an example** above a definition opens its
+state. Both open beside the axioms, are not files, and leave out every `expect:` that names a formula.
+**Save as Tests** at the top of that editor writes the states with those too, beside the axioms, as `--write` does.
 
 For histories, see [generating examples of changes](#generating-examples-of-changes).
 
