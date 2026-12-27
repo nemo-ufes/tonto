@@ -127,7 +127,9 @@ function statementOf({ text, owner, column }: AxiomExamples): string {
 export function viewOf(one: AxiomExamples, conflicts: readonly AxiomConflict[], manner: Manner): ExampleView {
     const { satisfied, broken, missing, conflict = -1 } = one, found = [satisfied, ...broken ? [broken] : []], pair = pairOf(one);
     // One that lacks something is an error in a check, and no test.
-    const tests = found.flatMap(({ state, unsaid }) => state !== undefined && !unsaid ? [state] : []), unsaid = [...new Set(found.flatMap(one => one.unsaid ?? []))];
+    const tests = found.flatMap(({ state, unsaid }) => state !== undefined && !unsaid ? [state] : []), lacking = found.flatMap(one => one.unsaid ?? []);
+    // Two states can lack a link of the same association for different individuals, and one name helps both.
+    const lackOf = (one: string) => one.slice(one.indexOf(' requires ')), unsaid = lacking.filter((one, i) => lacking.findIndex(other => lackOf(other) === lackOf(one)) === i);
     const said = [statementOf(one), ...unsaid.length ? [unsaidIn(unsaid)] : []].join('\n');
     const forbidden = broken && forbiddenBy(one, broken, manner), format = (text: string) => formatStandalone('state', text) ?? text;
     if (!pair) {

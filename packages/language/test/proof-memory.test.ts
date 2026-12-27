@@ -112,7 +112,7 @@ async function editor() {
     const { shared } = createTontoServices(NodeFileSystem);
     await shared.workspace.WorkspaceManager.initializeWorkspace([{ name: 'model', uri: URI.file(folder).toString() }]);
     await shared.workspace.DocumentBuilder.build(shared.workspace.LangiumDocuments.all.toArray(), { validation: true });
-    const ask = (text: string, isRecall: boolean, given: { at?: { line: number; column: number }; seconds?: number } = {}, from = memory, signal?: AbortSignal, how?: Parameters<typeof standaloneProof>[4]) =>
+    const ask = (text: string, isRecall: boolean, given: { at?: { line: number; column: number }; seconds?: number; examples?: boolean } = {}, from = memory, signal?: AbortSignal, how?: Parameters<typeof standaloneProof>[4]) =>
         standaloneProof(shared, { source, unsaved: [{ source, text }], isRecall, seconds: 5, ...given }, from, signal, how);
     const known = async (text: string, from = memory) => {
         const { found } = await ask(text, true, {}, from);
@@ -124,6 +124,16 @@ async function editor() {
 const vampire = (() => { try { return findVampire(); } catch { return undefined; } })();
 
 describe.skipIf(!vampire)('what is known after an edit', () => {
+    test('is no reason to show no state where none could be written before', async () => {
+        const { ask, memory, folder } = await editor(), given = { at: { line: 2, column: 1 }, examples: true };
+        expect((await ask(rules, false, given)).view).toMatchObject({ allowed: expect.any(String), forbidden: expect.any(String) });
+        memory.save();
+        // An older version can have found situations without being able to write them, and what it kept outlasts it.
+        const file = join(folder, 'proofs.json'), saved = JSON.parse(readFileSync(file, 'utf8')) as { models: [string, { key: string }[]][] };
+        expect(saved.models.length).toBeGreaterThan(1);
+        writeFileSync(file, JSON.stringify({ ...saved, models: saved.models.map(([goal, all]) => [goal, all.map(({ key }) => ({ key }))]) }));
+        expect((await ask(rules, false, given, new ProofMemory(file))).view).toMatchObject({ allowed: expect.any(String), forbidden: expect.any(String) });
+    });
     test('is whatever the edit does not concern', async () => {
         const { ask, known, memory, folder } = await editor(), all = ['grown:3 proved', 'old:4 refuted'];
         expect(await known(rules)).toBeUndefined();

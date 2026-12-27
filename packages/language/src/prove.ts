@@ -367,7 +367,8 @@ class Prover {
             if (plain !== undefined && claim) {
                 const found = await this.options.reexamine?.(plain, claim);
                 if (found) return { op: 'model', plain, ...found };
-            } else if (key === asked.key) return { op: 'model' };
+            } else if (key === asked.key && (this.isRecall || !claim || claim.possible)) return { op: 'model' };
+            // Otherwise no state could be written then, which is no reason to show none now: another version can write more.
             else if (output !== undefined) {
                 // The search that found it was one for other axioms.
                 const found = await this.examine(output, { ...problem.searches[0], isExact: false }, claim);
