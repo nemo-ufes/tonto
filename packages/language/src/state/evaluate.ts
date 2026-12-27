@@ -13,6 +13,7 @@ import { Checks } from './checks.js';
 import { Lasting } from './lasting.js';
 import { Commitments, HIERARCHIES, type Hierarchy } from './commitments.js';
 import { endpointPlans, type EndpointPlan } from './endpoints.js';
+import { Existence } from './existence.js';
 import { ExpectedViolations, VIOLATIONS } from './expectations.js';
 import { References } from './references.js';
 import { closureOf } from '../publication/workspace.js';
@@ -261,7 +262,7 @@ class Evaluator implements Evaluated {
         const { classes } = this.schema;
         const natures = possibleNaturesOf(classes.get(owner)!);
         return [...this.population.types].filter(([entity, types]) => {
-            if (this.population.history && !this.population.history.active(entity)) return false;
+            if (!this.population.exists(entity)) return false;
             if (!natures) return true;
             if (classes.has(entity)) return natures.has('types');
             const own = [...types].map(t => possibleNaturesOf(classes.get(t)!)).filter(n => !!n);
@@ -347,10 +348,15 @@ class Evaluator implements Evaluated {
         const left = this.instances(slot.owner), right = this.instances(slot.target);
         const domain = this.population.history?.settlingPairs(slot, this.population);
         if (domain) yield* domain;
-        else for (const a of left) for (const b of right) {
+        else for (const a of this.ever(slot.owner, left, slot)) for (const b of this.ever(slot.target, right, slot)) {
             this.work?.check();
             yield [a, b];
         }
+    }
+
+    /** The candidates for a relation that outlasts them, as a participation in a past event does. */
+    private ever(type: string, present: string[], slot: Slot): string[] {
+        return this.population.former.size && !this.staticOnly && Existence.of(this.schema).outlasts(slot) ? this.population.instancesEver(type) : present;
     }
 
     private computeRelation(end: Slot): void {
@@ -492,6 +498,8 @@ class Evaluator implements Evaluated {
 
     // What the type of a variable already guarantees about paths from it.
     private guaranteed(value: Values): string[] {
+        // A condition holds of the instances of a type, and what has ceased to exist is none.
+        if (value.outlived) return [];
         const [first = [], ...others] = value.alternatives.map(r =>
             [...r.types].filter(t => t !== value.candidate).flatMap(t => [...this.condition(t)]));
         return rebase(first.filter(p => others.every(o => o.includes(p))), value.path!);
@@ -499,6 +507,10 @@ class Evaluator implements Evaluated {
 
     private lackOf(subject: Values, slot: Slot, name: string): Values['lack'] {
         if (subject.lack && !subject.lack.contingent) return subject.lack;
+        const existence = Existence.of(this.schema);
+        if (subject.outlived && !existence.outlasts(slot)) return {
+            reason: `${subject.outlived} can lead to something that no longer exists, which has no ${slot.owner}.${name}`,
+            advice: `Test for that first, as in "${slot.owner.slice(slot.owner.lastIndexOf('.') + 1)}(x) implies …"${slot.relation || slot.root.equation ? '' : `, or make ${name} "const" in the ontology if it cannot change`}.` };
         const tested = subject.alternatives.every(r => [...r.types].some(t => t !== subject.candidate && this.condition(t).has('self.' + name)));
         if (tested) return subject.lack;
         if (!this.schema.least(slot)) return { reason: `${slot.owner}.${name} is ${slot.label}`, remedy: this.schema.mandatory(slot) };
@@ -552,6 +564,7 @@ class Evaluator implements Evaluated {
                 for (const x of subject.items) result.items.add(x);
                 result.alternatives.push(...subject.alternatives);
                 result.lack = subject.lack;
+                result.outlived ??= subject.outlived;
             }
             return result;
         }
@@ -599,10 +612,14 @@ class Evaluator implements Evaluated {
         if (!slot) fail(at, 'navigation-end-unresolved', `Expected one declaration of ${name} across receiver alternatives.`);
         if (slot.equation) this.compute(slot.equation, slot.root.owner, slot.root);
         if (slot.relation) this.computeRelation(slot);
+        const existence = Existence.of(this.schema);
+        if (!subject.outlived && !subject.named && !subject.assumed && subject.alternatives.length && subject.alternatives.every(r => existence.isEnd(slot, r.types))) this.notify('warning', at, 'end-of-existing',
+            `${slot.owner}.${name} says when an instance of ${slot.owner} ceased to exist, and ${spoken(subject.path) ?? 'this'} stands for what exists. So there is never a value here. ` +
+            'A planned end is an attribute without "@end". What has to be remembered is said with events, whose links stay.');
         const items = receivers.flatMap(x => [...slot.read(x)]);
         const alternatives = this.alternatives(slot.target);
         return { ...values(slot.kind, items, alternatives, subject.single && slot.bounds.upper === 1), lack: this.lackOf(subject, slot, name),
-            member: slot, bounds: stepped(boundsOf(subject), this.multiplicity(slot)),
+            outlived: existence.mayLeadToFormer(slot) ? `${slot.owner}.${name}` : undefined, member: slot, bounds: stepped(boundsOf(subject), this.multiplicity(slot)),
             given: slot.bounds.lower ? `${slot.owner}.${name} is ${slot.label}` : this.schema.least(slot) ? 'every specific of a complete set has one' : 'the definition of its type tests for one' };
     }
 
@@ -735,7 +752,7 @@ class Evaluator implements Evaluated {
 
     private entity(name: string, at: Location): Values {
         const current = this.population.types.get(name)!;
-        const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(current, name);
+        const receiver = this.population.history?.receiver(name, current) ?? this.schema.receiver(this.population.former.get(name) ?? current, name);
         // A query or an expectation that is read before any definition is evaluated can ask about members of a type that only a definition gives.
         if (this.staticOnly && /^(query|state)/.test(at.source)) receiver.former = new Set([...current, ...this.reachable({ ...values('entity', []), alternatives: [receiver] }, 'types')
             .flatMap(([type]) => [...this.schema.lineage.get(type)!])]);
@@ -1168,7 +1185,7 @@ class Evaluator implements Evaluated {
         for (const { slot, bearers } of dependences) for (const [x, ys] of slot.data) for (const y of ys) {
             if (bearers.some(b => b.read(x).has(y))) yield ['depends-on-bearer', `${x} inheres in ${y} and depends on it externally. An extrinsic mode depends on something other than its bearer, so one of these links is wrong.`, [x, y]];
         }
-        for (const { code, link, earlier, later } of orders) for (const x of this.instances(link?.owner ?? earlier.slot.owner)) for (const y of link ? link.read(x) : [x]) {
+        for (const { code, link, earlier, later } of orders) for (const x of this.staticOnly ? [] : [...this.instances(link?.owner ?? earlier.slot.owner), ...this.population.former.keys()]) for (const y of link ? link.read(x) : [x]) {
             const [first, last] = [earlier, later].map(({ slot, isLinked }) => [isLinked ? y : x, slot] as const);
             for (const a of first[1].read(first[0])) for (const b of last[1].read(last[0])) {
                 if (incomparable(a, b) || compareTemporal(a, b) <= 0) continue;
@@ -1636,6 +1653,7 @@ async function evaluateOnce(request: AxiomRequest | StateRequest | HistoryReques
             work?.check();
             if (history) instant = i;
             population = new Population(schema, history?.begin(i, facts) ?? facts, history);
+            population.depart(isInherited);
             // Assigned below, unless something ends the evaluation before that.
             if (settling && !settling.settled?.isConcluded()) settling.settled = { schema, population, nameOf, isConcluded: () => !!(evaluator as Evaluator | undefined)?.isConcluded };
             const remaining = variant?.remaining(schema, population) ?? [];

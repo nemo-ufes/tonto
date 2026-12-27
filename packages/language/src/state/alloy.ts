@@ -1,4 +1,5 @@
 import { Contents, labelOf } from './contents.js';
+import { Existence } from './existence.js';
 import type { Kind } from './expressions.js';
 import { all as every, alternatives, and, conjuncts, free, freeIn, isVariable, keyOf, mentions, not, or, read, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import { compareNumbers } from './numbers.js';
@@ -83,6 +84,8 @@ class Alloy {
     private readonly individuals: readonly string[];
     private readonly fields: readonly Slot[];
     private readonly foreign: ReadonlySet<string>;
+    /** Whether anything can be reached that no longer exists. */
+    private readonly hasFormer: boolean;
     private readonly sortsInUse = new Set<Kind>();
     private readonly constants = new Map<Kind, Map<string, string>>();
     private readonly ordered = new Set<Kind>();
@@ -105,6 +108,7 @@ class Alloy {
         this.hasTypes = contents.hasTypes;
         this.individuals = contents.individuals;
         this.foreign = new Set(this.naturesOfOthers());
+        this.hasFormer = Existence.of(schema).ends.size > 0 && (!theory.isState || theory.population.former.size > 0);
         if (theory.isState) this.results = this.quantities.results(this.things.length + schema.slots.length, this.things.length * 2 + this.defined.size);
         this.scale = theory.isState ? 1n : this.quantities.constants().reduce((scale, text) => {
             const { scale: own } = this.fraction(text);
@@ -171,8 +175,31 @@ class Alloy {
     }
 
     private homeOf(type: string): string {
-        const home = this.home(type);
+        return this.signature(this.home(type));
+    }
+
+    private signature(home: string | undefined): string {
         return home === undefined ? this.sort('entity') : this.type(home);
+    }
+
+    /** Whether something of no type, which no longer exists, can have this field. */
+    private isOfFormer(slot: Slot): boolean {
+        return this.hasFormer && Existence.of(this.schema).mayBeOfFormer(slot);
+    }
+
+    /** Whether a field can lead to something that no longer exists. */
+    private leadsToFormer(slot: Slot): boolean {
+        return this.hasFormer && Existence.of(this.schema).mayLeadToFormer(slot);
+    }
+
+    /** The type whose signature has a field, or none if anything can have it. */
+    private ownerOf(slot: Slot): string | undefined {
+        return this.isOfFormer(slot) ? undefined : this.home(slot.owner);
+    }
+
+    /** What has ceased to exist, which is in no other signature of an ontology. */
+    private sortOfFormer(): string {
+        return this.symbols.of('sort of former', 'Former');
     }
 
     private available(head: string | Slot): void {
@@ -672,7 +699,7 @@ class Alloy {
             const found = isTrue || !own.length ? set : `{ ${this.nameOf(x)}: ${set} | ${this.formula(and(...own))} }`;
             return [`${name} = ${guard.length && !isTrue ? `(${this.nested(and(...guard))} => ${tight(found)} else none)` : found}`];
         }
-        const owner = this.homeOf(head.owner), field = this.field(head), parts = [...conjuncts(domain), ...conjuncts(condition)].filter(f => !this.isKnown(f, x, head.owner));
+        const owner = this.signature(this.ownerOf(head)), field = this.field(head), parts = [...conjuncts(domain), ...conjuncts(condition)].filter(f => this.isOfFormer(head) || !this.isKnown(f, x, head.owner));
         const isEquation = this.isWhole({ slot: head }) && this.isSingle(head) && [...walk(condition)].some(f => f.op === 'compare' && f.operator === '=' && (isVariable(f.left, y) || isVariable(f.right, y)));
         if (isEquation) {
             const name = this.nameOf(x), value = `${name}.${field}`, given = this.formula(this.pushed(y, and(...parts)));
@@ -916,6 +943,7 @@ class Alloy {
     private typing(): string[] {
         if (this.theory.isState) return [];
         const { kinds, typing } = this.theory, kindSets = [...kinds.map(k => this.type(k)), ...this.foreign.size ? [this.sortOfOthers()] : []];
+        const isOpen = (slot: Slot) => this.isOfFormer(slot) || this.leadsToFormer(slot);
         return typing.flatMap(axiom => {
             const { code, domain, condition } = axiom;
             if (code === 'specialization' && domain.op === 'instance' && condition.op === 'instance') {
@@ -932,15 +960,35 @@ class Alloy {
                 return others.length ? [`no ${this.type(axiom.name)} & ${tight(others.join(' + '))}`] : [];
             }
             return code === 'subsets-violated' ? [this.axiom(axiom)] : [];
-        }).filter(line => line !== truth).concat(this.fields.filter(slot => !this.defined.has(slot)).flatMap(slot => {
+        }).filter(line => line !== truth).concat(this.hasFormer ? this.departures(isOpen) : [], this.fields.filter(slot => !this.defined.has(slot) && !isOpen(slot)).flatMap(slot => {
             const { owner, target } = slot, field = this.field(slot);
             return [...this.home(owner) === owner ? [] : [`${field}.${this.rangeOf(slot)} in ${this.type(owner)}`], ...slot.kind !== 'entity' || this.home(target) === target ? [] : [`${this.homeOf(owner)}.${field} in ${this.type(target)}`]];
         }));
     }
 
+    /** What the end of something means, and where what no longer exists can be. */
+    private departures(isOpen: (slot: Slot) => boolean): string[] {
+        const { schema, theory: { kinds } } = this, existence = Existence.of(schema), former = this.sortOfFormer(), lines: string[] = [];
+        const roots = [...schema.classes.keys()].filter(t => schema.lineage.get(t)!.size === 1 && !kinds.includes(t) && !this.defined.has(t));
+        if (roots.length) lines.push(`no ${tight(roots.map(t => this.type(t)).join(' + '))} & ${former}`);
+        const having = (slot: Slot) => `${this.field(slot)}.${this.rangeOf(slot)}`, either = (type: string) => `${this.type(type)} + ${former}`;
+        for (const slot of existence.ends) lines.push(`${having(slot)} in ${[...new Set([former, ...existence.persistingNatures(slot.owner).map(nature => this.natured(nature)).filter(s => s !== 'none')])].join(' + ')}`);
+        for (const slot of this.fields) {
+            if (this.defined.has(slot) || !isOpen(slot)) continue;
+            lines.push(`${having(slot)} in ${this.isOfFormer(slot) ? either(slot.owner) : this.type(slot.owner)}`);
+            if (slot.kind === 'entity') lines.push(`${this.signature(this.ownerOf(slot))}.${this.field(slot)} in ${this.leadsToFormer(slot) ? either(slot.target) : this.type(slot.target)}`);
+        }
+        const reached = (end: Slot) => { const { forward } = end; return end === forward ? `${this.signature(this.ownerOf(forward))}.${this.field(forward)}` : having(forward); };
+        for (const [i, end] of existence.formerEnds.entries()) {
+            lines.push(`${reached(end)} & ${former} in ${existence.endsOf(end.target).map(having).join(' + ')}`);
+            for (const other of existence.formerEnds.slice(i + 1)) if (!existence.canShare(end.target, other.target)) lines.push(`no ${reached(end)} & ${reached(other)} & ${former}`);
+        }
+        return lines;
+    }
+
     /** The signature of what a field leads to. */
     private rangeOf(slot: Slot): string {
-        return slot.kind === 'entity' ? this.homeOf(slot.target) : this.isWhole({ slot }) ? 'Int' : slot.kind === 'data' ? this.type(slot.target) : this.sort(slot.kind);
+        return slot.kind === 'entity' ? this.leadsToFormer(slot) ? this.sort('entity') : this.homeOf(slot.target) : this.isWhole({ slot }) ? 'Int' : slot.kind === 'data' ? this.type(slot.target) : this.sort(slot.kind);
     }
 
     // Signatures.
@@ -953,7 +1001,7 @@ class Alloy {
 
     private signatures(): string[] {
         const { schema, theory: { kinds, isState } } = this, lines: string[] = [], thing = this.sort('entity');
-        const fieldsOf = (home: string | undefined) => this.fields.filter(s => this.home(s.owner) === home).map(s => `${this.field(s)}: set ${this.rangeOf(s)}`);
+        const fieldsOf = (home: string | undefined) => this.fields.filter(s => this.ownerOf(s) === home).map(s => `${this.field(s)}: set ${this.rangeOf(s)}`);
         const sig = (head: string, fields: readonly string[]) => fields.length ? lines.push(`${head} {`, ...fields.map((f, i) => `    ${f}${i < fields.length - 1 ? ',' : ''}`), '}') : lines.push(`${head} {}`);
         sig(`abstract sig ${thing}`, [...this.hasTypes ? [`types: set ${thing}`, `specializes: set ${thing}`] : [], ...fieldsOf(undefined)]);
         for (const name of schema.classes.keys()) {
@@ -961,6 +1009,7 @@ class Alloy {
             sig(`sig ${this.type(name)} ${isState ? `in ${thing}` : kinds.includes(name) ? `extends ${thing}` : `in ${parent ? this.type(parent) : thing}`}`, fieldsOf(name));
         }
         if (this.hasTypes && !isState) sig(`sig ${this.sortOfTypes()} extends ${thing}`, []);
+        if (this.hasFormer && !isState) lines.push('// What no longer exists, to which only what is past leads.', `sig ${this.sortOfFormer()} extends ${thing} {}`);
         if (this.foreign.size) lines.push('// What has an ultimate sortal that this ontology does not declare.', `sig ${this.sortOfOthers()} extends ${thing} {}`);
         for (const x of this.things) {
             const kind = isState ? undefined : this.contents.kindOf(x);

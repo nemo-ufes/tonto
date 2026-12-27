@@ -57,6 +57,8 @@ export interface StateIndividual {
     /** What its classes allow together. Empty if they restrict nothing. */
     natures: string[];
     values: StateValue[];
+    /** A value for an attribute marked `@end` says that it no longer exists. The types are what it was, and it is an instance of none of them. */
+    hasCeased?: true;
 }
 
 export interface StateType {
@@ -209,7 +211,7 @@ class Description {
 
     /** All the types of something. Without an evaluation, nothing has confirmed what is said of a defined one. */
     private typesOf(entity: string): Set<string> {
-        const { schema, population } = this.settled, types = new Set(population.types.get(entity));
+        const { schema, population } = this.settled, types = new Set(population.former.get(entity) ?? population.types.get(entity));
         if (!this.isConcluded) for (const type of this.stated.get(entity) ?? []) for (const one of schema.lineageOf(type)) types.add(one);
         return types;
     }
@@ -255,7 +257,7 @@ class Description {
             // The literals of an enumeration below a class are individuals in every state, whether or not it is about them.
             if (own !== undefined && !mentioned.has(id) && chosen.every(type => type === own) && !this.isValue(id)) return [];
             return [{ id, ...!isNameless(id) && { name: id }, at: this.place(schema.placeOf(id)), types: chosen.map(type => ({ ...this.reference(type), isStated: stated.has(type) })),
-                natures: this.naturesOf(all), values: this.values(id, all) }];
+                natures: this.naturesOf(all), values: this.values(id, all), ...population.former.has(id) && { hasCeased: true as const } }];
         });
     }
 

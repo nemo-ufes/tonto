@@ -256,9 +256,9 @@ export const valueMeant = (at: Location, kind: string): Remedy => onPage(at, pag
 });
 
 /** For a fact that gives nothing as a value, as in `age = null`. */
-export const withoutFact = (at: Location): Remedy => onPage(at, page => {
+export const withoutFact = (at: Location, batchSafe = true): Remedy => onPage(at, page => {
     const offset = page.offset(at), fact = [...page.nodes].find(n => ast.isValueFact(n) && n.$cstNode!.offset <= offset && offset < n.$cstNode!.end);
-    return [fact && repair('Leave the fact out', [page.without(fact)], true)];
+    return [fact && repair('Leave the fact out', [page.without(fact)], batchSafe)];
 });
 
 /** What an operator, a test or an application at a place is. */

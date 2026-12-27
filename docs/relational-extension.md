@@ -2180,7 +2180,7 @@ An absent value therefore fails this test, and also fails equality with
 `some closed and closed = true`, or `true in closed`. A formula used to
 define a Boolean attribute supplies its truth value. A direct value
 expression preserves absence. For example,
-`definition: late = some d: dueDate | d < returnedOn` yields false when
+`definition: late = some d: dueDate | d < paidOn` yields false when
 `dueDate` is absent. Copying an absent optional Boolean attribute
 directly yields the empty set.
 
@@ -2686,11 +2686,11 @@ colon (§6).
 
 **Biconditional.** `P iff Q` holds when P and Q are both true or both
 false. Its operands are formulas. Compare sets with `=`. For example,
-a loan has a return date exactly when it is closed.
+a hotel booking has a cancellation date exactly when it is canceled.
 
 ```tonto
-context Loan {
-    invariant closedWhenReturned: closed iff some returnedOn
+context Booking {
+    invariant canceledOnSomeDay: canceled iff some canceledOn
 }
 ```
 
@@ -2703,8 +2703,8 @@ by a biconditional, parenthesize it, as in `definition: T iff (A(self) iff B(sel
 A biconditional in the body of a binding needs no parentheses.
 
 An invariant with `iff` defines nothing. The one above compares the
-stated value of `closed` with the stated return date. To compute the
-value instead, write `definition: closed = some returnedOn` (§2.4). See
+stated value of `canceled` with the stated date. To compute the
+value instead, write `definition: canceled = some canceledOn` (§2.4). See
 [REL-21](design-decisions/relational-language.md#rel-21-biconditional-formulas).
 
 ### 5.6 Predicate application
@@ -4406,8 +4406,11 @@ way. For `Order.total = subtotal + shippingCost`, offer
 | `anti-rigid-definition-immutable` | warning | An anti-rigid type’s definition reads only immutable things (§8.7) | Offer `subkind` or `category`, `batchSafe: false`. |
 | `phase-definition-not-intrinsic` | warning | A phase definition reads something relational (§8.7) | The relational reads. Offer `role` (or `roleMixin`), `batchSafe: false`. |
 | `role-definition-intrinsic` | warning | A role definition reads only intrinsic things (§8.7) | Offer `phase` (or `phaseMixin`), `batchSafe: false`. |
-| `past-event-requires-membership` | warning, hint | An invariant requires whoever has a link to a past event to be in a role (warning), or in a phase or a mixin (hint) (§8.7) | The link, the event and the type. Suggest comparing dates, or a historical role. Offer no edit. |
-| `past-event-requires-existence` | hint | The same for a type that its instances leave only when they cease to exist, unless the condition says that they exist (§8.7) | The link and the type. Say that this matters only in a history. |
+| `past-event-requires-membership` | warning, hint | An invariant requires whoever has a link to a past event to be in a role (warning), or in a phase or a mixin (hint) (§8.7) | The link, the event and the type. Suggest dated events, or a historical role. Offer no edit. |
+| `past-event-requires-existence` | hint | The same for a type that its instances leave only when they cease to exist, unless the condition says that they exist (§8.7) | The link and the type. Say that it is false once one of them has died. |
+| `end-of-existing` | warning | An axiom or a query reads an `@end` attribute of something that has to exist, so there is never a value ([What has ceased to exist](temporal-integration.md#what-has-ceased-to-exist)) | The attribute and the expression. Suggest an ordinary attribute for a planned end, and events for what has to be remembered. |
+| `end-computed` | error | An equation for an `@end` attribute of an endurant or a process (the same section) | The attribute. Suggest an ordinary one for a planned end. |
+| `fact-after-end` | error | Concrete: an individual has a value for its `@end` attribute, and a fact says of it what holds only while it exists (the same section) | The date and the fact. Offer leaving the fact out, `batchSafe: false`. |
 | `historical-definition-can-lapse` | error | A historical role definition can become false again (§8.7) | The non-monotone reads. |
 | `defined-specifics-overlap` | error | Static: defined specifics of a `disjoint` set can share an instance (§8.8) | The two specifics and an admissible witness. Offer removing `disjoint`, `batchSafe: false`. |
 | `disjointness-violated` | error | Concrete: an instance belongs to several specifics of a `disjoint` set (§8.8) | The generalization set, the instance and its specifics. Offer to remove one of the claims, `batchSafe: false`. |
@@ -4596,8 +4599,9 @@ If nobody ceases to be a player, the type is a historical role.
 
 Membership in any other type ends with the individual. An invariant that reaches
 individuals through a past event and requires them to be instances of such a
-type is true of every state in which they all exist, but becomes false in a
-history when one of them ceases to exist. Report
+type is true of every state in which they all exist, but becomes false when one of
+them has [ceased to exist](temporal-integration.md#what-has-ceased-to-exist), in a
+state or in a history. Report
 `past-event-requires-existence`, a hint, unless the condition introduces the
 individual by its type or tests one, since then it exists. In
 `all p: Person, m: Match | playedIn(p, m) implies Person(p)` it does, and the
@@ -4829,7 +4833,9 @@ checks on the result.
    of each of its parts (`part-outside-event`), and those of an event or
    process and of each participant, whose life has to overlap with it
    (`participant-outside-event`). Draw no conclusion where a value is
-   absent. The [exports](logic-exports.md) state the same conditions.
+   absent. This includes individuals that have
+   [ceased to exist](temporal-integration.md#what-has-ceased-to-exist), which no other check
+   counts among the instances of a type. The [exports](logic-exports.md) state the same conditions.
    Count every declared literal of an enumeration for a multiplicity at
    the opposite end. The values of a datatype cannot be listed, so count
    those that occur at that end in the state.
@@ -5400,7 +5406,7 @@ models separately from the proposed syntax.
 | `p in {p, o}`, `p != {}` and `no (Adult.instances & Minor.instances)` with the two in a `disjoint` set | Accepted |
 | `Agent(a) and Person(a) and a = o` for an organization `o` | `expression-type-mismatch`, from the guarantee of `Person(a)` |
 | `Person(Acme)` and `Acme in Person.instances` in a query, with Acme an organization | False. `Acme = Ana` gives `expression-type-mismatch` |
-| `closed iff some returnedOn` with `closed` optional | `operand-may-be-absent`. `(closed else false) iff some returnedOn` holds with neither value |
+| `canceled iff some canceledOn` with `canceled` optional | `operand-may-be-absent`. `(canceled else false) iff some canceledOn` holds with neither value |
 | `definition: BatteryElectricVehicle(v) iff v.batteryCapacityKWh > 0` for `v: Truck` | `navigation-end-unresolved`. Neither operand refines the other |
 | `unique provider, hospital` with two appointments of Ana at one hospital | `invariant-violated` once, naming both appointments. Accept one appointment at each of two hospitals |
 | The same constraint in a history where one appointment ends before the other begins | Accepted |
@@ -5458,7 +5464,7 @@ models separately from the proposed syntax.
 | `definition: average = total / #items` with a mandatory `average` and `items` `[1..*]` | Accepted without a hint. With `[*]`, `definition-multiplicity-narrower` |
 | `total / #items > 1` with `items` `[*]` | `operand-may-be-absent`. Prefixing `some items implies` or `#items > 0 implies` is accepted |
 | `definition: mails = {privateMail, workMail}` for `mails: string [1..*]`, both mandatory | Accepted. The literal supplies one or two values |
-| `definition: late = some d: dueOn \| d < returnedOn` for a mandatory `late` | Accepted. A formula always supplies a value |
+| `definition: late = some d: dueOn \| d < paidOn` for a mandatory `late` | Accepted. A formula always supplies a value |
 | `definition: mainEmail = { e: emails \| e in verifiedEmails }` for a mandatory `mainEmail` | `definition-multiplicity-narrower`. Report `multiplicity-violated` for a person with no verified address, or with two |
 | `definition: runners = legs.runner` with `runners` declared `[1..*]` and `legs` `[*]` | `definition-multiplicity-narrower`. An association keeps the hint |
 | An optional general end that a covering redefinition makes effectively `[1]` | Counts as present |
@@ -5603,6 +5609,9 @@ models separately from the proposed syntax.
 | A concert with a part that ended a day later than the concert | `part-outside-event` |
 | A car with a wheel that is older than the car | Accepted. Only the parts of an event lie within its time |
 | A concert played by somebody born on its last day | Accepted. Born the day after, `participant-outside-event` |
+| A concert played by somebody who died before it began | `participant-outside-event` |
+| A concert whose singer has since died | Accepted. The singer is in `concert.singers` and not in `Person.instances` |
+| A returned loan, `returnedOn` marked `@end`, that a fact still puts in `copy.loans` | `fact-after-end` |
 | A concert from `time "22:00"` to `time "01:00"` | Accepted. A time of day comes round again |
 | `subkind … iff some employments` | `rigid-definition-reads-mutable` |
 | `role … iff powertrain = electric`, `powertrain` `const` | `anti-rigid-definition-immutable` and `role-definition-intrinsic`. Offer legal stereotype changes |
@@ -5617,7 +5626,7 @@ models separately from the proposed syntax.
 | A general with two subkinds in a `disjoint` set without `complete` and an instance of neither subkind | Accepted. Adding `complete` gives `coverage-violated` for that instance |
 | `definition: Child iff ageInYears < 18`, `definition: Minor iff ageInYears < 21`, `disjoint` | `defined-specifics-overlap` |
 | `iff some instances` over `CarModel` with a defined type among its instances | Dependency on that classifier |
-| `definition: late = some d: dueDate \| d < returnedOn`, optional `dueDate` absent | Singleton containing false |
+| `definition: late = some d: dueDate \| d < paidOn`, optional `dueDate` absent | Singleton containing false |
 | A material path implies a link, but a second claimed link has no supporting path | The OWL chain implies the first link. The second makes the state invalid |
 | gUFO export of `definition: Worker iff some (employments + contracts)` | `owl:equivalentClass` in the ontology. SHACL rule in the snapshot layer |
 | gUFO export of `definition: Child iff ageInYears < 18` | Snapshot layer only. Withheld from the ontology and noted |

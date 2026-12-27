@@ -46,6 +46,8 @@ export const relocated = (found: Stated, located: <T extends Place>(place: T) =>
 export interface Classified extends Place {
     instances?: string[];
     types?: string[];
+    /** It no longer exists, and these are the types that it had. */
+    hasCeased?: true;
     /** The attributes and ends of an individual that have a value. */
     members?: { name: string; values: string[] }[];
 }
@@ -85,7 +87,7 @@ export class Insight {
         this.stated = statedIn(schema).map(s => relocated(s, located));
         this.classified = population ? [...schema.locations].map(([name, at]) => ({ ...located(place(at)),
             ...schema.classes.has(name) ? { instances: population.instances(name) } : {},
-            ...population.types.has(name) ? { types: mostSpecific(schema, population.types.get(name)!), members: membersOf(schema, population, name) } : {} })) : [];
+            ...population.types.has(name) ? { types: mostSpecific(schema, typesEver(population, name)), members: membersOf(schema, population, name), ...population.former.has(name) && { hasCeased: true as const } } : {} })) : [];
     }
 
     /** What an evaluation adds. Only there is it known which types a definition gives to an individual. */
@@ -97,9 +99,11 @@ export class Insight {
     }
 }
 
+const typesEver = ({ former, types }: Population, entity: string): ReadonlySet<string> => former.get(entity) ?? types.get(entity)!;
+
 /** What an individual has, whether a fact, the other end of a link or a definition gives it. */
 const membersOf = (schema: Schema, population: Population, entity: string) => schema.slots.flatMap(slot => {
-    const values = slot.name && population.types.get(entity)!.has(slot.owner) ? [...slot.read(entity)] : [];
+    const values = slot.name && typesEver(population, entity).has(slot.owner) ? [...slot.read(entity)] : [];
     return values.length ? [{ name: slot.name!, values }] : [];
 });
 

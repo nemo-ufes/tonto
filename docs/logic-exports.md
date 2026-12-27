@@ -881,7 +881,7 @@ left as it is. `--json` has both states in full.
 
 **What a state that satisfies an invariant has to show.** An empty state satisfies most of them.
 The state therefore has something that the invariant is about. For
-`all l: Loan | some l.returnedOn implies …`, that is a loan that was returned. For
+`all b: Booking | some b.canceledOn implies …`, that is a booking that was canceled. For
 `unique email`, it is two people with an email address, and for a sum, a least or a greatest value,
 it is two things with different numbers. If there is no such state, a simpler one is given that still meets the
 condition of the invariant. If nothing can meet that, the invariant says nothing, and the

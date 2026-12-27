@@ -371,3 +371,14 @@ kind Trophy
         }
     });
 });
+
+test('an individual with a date of death is said to be there no longer', async () => {
+    const at = await editor({
+        'races.tonto': 'ontology races axioms rules\nkind Person { @end deathDate: const date [0..1] }\nevent Race\n@participation relation Person (const runners) [1..*] -- ranIn -- [*] (addOnly races) Race',
+        'rules.axioms': 'axioms rules of races\nconjecture alive: all r: Race, p in r.runners | Person(p)',
+        'S.state': 'state S of races {\n    individual Rosa: Person { deathDate = date "2001-01-01" }\n    individual Ana: Person\n    individual Marathon: Race { runners = {Rosa, Ana} }\n    expect: some Person.instances\n}'
+    }, { races: ['rules.axioms'] });
+    expect(await at('S.state', 'runners = {§Rosa')).toContain('*no longer exists in this state*, and was an instance of `Person`');
+    expect(await at('S.state', 'Rosa, §Ana')).toContain('*types in this state*: `Person`');
+    expect(await at('S.state', 'some Person.§instances')).toContain('In this state: `{Ana}`');
+});

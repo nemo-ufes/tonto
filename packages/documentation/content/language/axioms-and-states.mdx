@@ -226,6 +226,24 @@ checked against them, and `tonto prove` relies on them:
 An invariant that repeats one of them is redundant. The loan above does need its axiom, since
 nothing says in general that a book was acquired before it is lent.
 
+### What no longer exists
+
+A value for an attribute marked `@end` says that a person has died, that a loan is over
+or that a process has come to an end. What no longer exists is an instance of nothing:
+
+- A person with a `deathDate` is not in `Person.instances`, and `all p: Person | …` leaves them out.
+- A loan with a `returnedOn` is not in `book.loans`, so a book lent for the second time still has one loan.
+- What is past stays. A runner who has since died is in `race.runners`, and `const` attributes
+  can be read there, as in `race.runners.deathDate`.
+
+An event has ended and is still there. A test such as `no loan.returnedOn` is true of every
+loan that exists, and `end-of-existing` reports it.
+
+In a state, write the date with what the individual was and with its links to events, as in
+`individual Rosa: Person { deathDate = date "2001-01-01" }`. A fact that would have to hold now,
+such as a role, is an error, `fact-after-end`. To say who was a member at the time of an event, model the events: an
+enrollment and a departure, each with its date.
+
 ## Say what you expect
 
 You now know what both states give. Write it into them, and every later check

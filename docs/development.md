@@ -296,7 +296,8 @@ validate without errors, warnings, or hints.
 `stateContents` in `packages/language/src/state-contents.ts`, also a method
 of `TontoSession`, evaluates the states of a file and returns what is in
 each: its individuals, types, values and links, whether each of them is
-stated or computed, and whether the state satisfies its axioms. A tool that
+stated or computed, and whether the state satisfies its axioms. One that
+has ceased to exist is marked `hasCeased`, with the types that it had. A tool that
 draws or lists states takes this from there, so that it needs no semantics
 of its own. Diagnostics alone do not tell whether a state passes, since a
 state can violate an axiom on purpose; its `status` does. The function works

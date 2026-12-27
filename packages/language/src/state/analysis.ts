@@ -6,6 +6,7 @@ import { isRigid } from '../validation/stereotype-model.js';
 import { atom, Expander, isFresh, mentions, named } from './expand.js';
 import { classesOf, guarantees, intersection, kindOf, type Facts, type Kind, type Receiver, type Scope } from './expressions.js';
 import { defaulted, single, stepped, united, type Bounds } from './intervals.js';
+import { Existence } from './existence.js';
 import type { Schema, Slot } from './schema.js';
 import { navigation, StateError, type Definition, type Expression, type Location } from './syntax.js';
 
@@ -41,6 +42,8 @@ export interface Read {
 
 export interface Value extends Reading, Interval {
     kind: Kind;
+    /** Whether a link to a past event leads here, which stays when these cease to exist. */
+    outlived?: boolean;
     types: Receiver[];
     /** The entity itself, or what contributes to its character: its qualities and intrinsic modes, its parts and what constitutes it. */
     own: boolean;
@@ -392,13 +395,14 @@ export class Analysis {
                 types: bases.map(b => name === 'instances' ? this.schema.receiver(b) : { types: new Set(), bases: b }) };
         }
         const slot = this.member(source, name), change = this.changeOf(slot), label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
-        const contributes = source.own && this.isIntrinsicTo(slot), relational = !source.own || !contributes && this.isRelational(slot);
+        const existence = Existence.of(this.schema), contributes = source.own && this.isIntrinsicTo(slot), relational = !source.own || !contributes && this.isRelational(slot);
         context.reads.push({ at, label, change: change.change, relational, slot });
         return {
             ...worst(source, { change: change.change, because: { at, text: `${label} can ${change.change === Change.Growing ? 'grow' : 'change'}` } }),
             // The city of an address belongs to whatever has the address.
             kind: slot.kind, own: contributes || source.own && !this.isEntity(slot), types: [this.schema.receiverOf(slot.target)], known: source.known,
-            ...stepped(source, { lower: this.schema.least(slot), upper: slot.bounds.upper }, closure)
+            ...stepped(source, { lower: source.outlived && !existence.outlasts(slot) ? 0 : this.schema.least(slot), upper: slot.bounds.upper }, closure),
+            outlived: existence.mayLeadToFormer(slot)
         };
     }
 

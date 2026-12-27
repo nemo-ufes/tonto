@@ -62,7 +62,7 @@ describe('what an invariant requires of whoever has a link to a past event', () 
     test('says which link and which role', async () => {
         const { found: { warnings } } = await resolveAxioms({ ontology: football, axioms: 'axioms rules of football\ninvariant: all p: Person, m: Match | playedIn(p, m) implies Player(p)' });
         expect(warnings?.map(w => w.message)).toEqual(['"playedIn" holds for good once the Match is over, but an instance of Player can cease to be one. This requires whoever has such a link to remain an instance of Player for as long as they exist. '
-            + 'If they only had to be one at the time, compare dates. If nobody ceases to be one, make Player a historicalRole.']);
+            + 'If they only had to be one at the time, say with dated events when they became one and ceased to be one. If nobody ceases to be one, make Player a historicalRole.']);
     });
 
     test('is less certain to be wrong of a phase', async () => {

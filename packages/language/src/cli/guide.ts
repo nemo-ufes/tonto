@@ -661,6 +661,13 @@ bearer. With \`@begin\` and \`@end\` of type \`date\` or \`datetime\`, nothing e
 begins, the parts of an event lie within its time, and a participant exists at
 some time during the event.
 
+An endurant or a process with a value for its \`@end\` attribute no longer exists. A person with a \`deathDate\` is not
+in \`Person.instances\`, no \`p: Person\` stands for them, and a returned loan is not in \`copy.loans\`. What is past
+stays: they are still in \`race.runners\`, and their \`const\` attributes can be read there, as in
+\`race.runners.deathDate\`. So a test such as \`no loan.returnedOn\` says nothing. A planned end is an attribute
+without \`@end\`, such as \`dueOn\`. Say with events what has to be remembered, as who was a player at the time of a match:
+a signing and a departure, each with its date.
+
 Write \`ontology sales axioms rules\` to check \`rules.axioms\` beside the ontology
 file with every state. List several by name, as in \`axioms pricing, eligibility\`.
 In an ontology with packages the clause follows the last bundle entry. An ontology that imports

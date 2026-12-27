@@ -143,11 +143,11 @@ export class Lasting {
             if (this.isKnown(value, type)) return;
             const isRole = found.stereotype.startsWith('role');
             this.notify(isRole ? 'warning' : 'hint', at, 'past-event-requires-membership', `${holds}, but an instance of ${type} can cease to be one. ` +
-                `This requires whoever has such a link to remain an instance of ${type} for as long as they exist. If they only had to be one at the time, compare dates. ` +
+                `This requires whoever has such a link to remain an instance of ${type} for as long as they exist. If they only had to be one at the time, say with dated events when they became one and ceased to be one. ` +
                 (isRole ? `If nobody ceases to be one, make ${type} a ${found.stereotype.replace('role', 'historicalRole')}.` : `If nobody ever leaves ${type}, nothing is wrong.`));
         } else if (!(['events', 'types', 'abstract-individuals'] as const).some(nature => classifiesOnly(found, nature)) && !(variable && premises.some(p => p.present.includes(variable)))) {
             this.notify('hint', at, 'past-event-requires-existence', `${holds}, also when whoever has such a link ceases to exist, and then they are no instance of ${type}. ` +
-                `This is true of a state in which all of them exist, but not throughout a history. ${this.isKnown(value, type) && isRigid(found.stereotype) ? 'The type of the end already says what they were at the time.'
+                `This is false as soon as one of them has died, in a state or in a history. ${this.isKnown(value, type) && isRigid(found.stereotype) ? 'The type of the end already says what they were at the time.'
                     : `To speak only of those who exist, introduce them by their type, as in "all x: ${short(type)} | …".`}`);
         }
     }

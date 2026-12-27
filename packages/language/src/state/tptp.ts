@@ -1,6 +1,7 @@
 import { causeOf, ONE_NATURE, ONE_SORTAL, type Cause } from './causes.js';
 import { isWithin } from './commitments.js';
 import { Contents, labelOf } from './contents.js';
+import { Existence } from './existence.js';
 import type { Kind } from './expressions.js';
 import { inductionsOf } from './induction.js';
 import { all as every, alternatives, and, conjuncts, free, freeIn, isVariable, keyOf, mentions, not, number, or, read, renewed, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
@@ -743,11 +744,11 @@ class Tptp {
         const add = (name: string, text: string, cause?: Cause) => { if (text !== truth) lines.push(this.statement(name, 'axiom', text, undefined, cause)); };
         if (!isState) {
             for (const axiom of typing) {
-                const { code, domain } = axiom, head = domain.op === 'instance' ? domain.type : domain.op === 'link' ? domain.slot : undefined;
+                const { code, domain } = axiom, head = domain.op === 'instance' ? domain.type : [...walk(domain)].find(f => f.op === 'link')?.slot;
                 // A definition says that much of what it defines.
-                if (head === undefined || defined.has(head)) continue;
+                if (head === undefined || defined.has(head) && code !== 'ended' && code !== 'apart') continue;
                 const name = typeof head === 'string' ? this.type(head) : this.field(head);
-                add(`${name}_${{ specialization: 'specializes', nature: 'nature', endpoint: 'ends', literals: 'literals', values: 'values' }[code] ?? 'subsets'}`, this.axiomText(axiom), causeOf(axiom));
+                add(`${name}_${{ specialization: 'specializes', nature: 'nature', endpoint: 'ends', owner: 'owner', end: 'over', ended: 'former', apart: 'apart', literals: 'literals', values: 'values' }[code] ?? 'subsets'}`, this.axiomText(axiom), causeOf(axiom));
                 if (code === 'endpoint') this.owners.set(name, this.latest);
             }
             if (kinds.length > 1 && this.isFinite) {
@@ -760,7 +761,7 @@ class Tptp {
             }
         }
         for (const slot of fields) if (!slot.relation && !defined.has(slot)) {
-            const [owner, value] = [slot.owner, slot.target].map((t, i) => schema.classes.has(t) || schema.isStructured(t) ? `${this.type(t)}(${'XY'[i]})` : truth), kind = contents.ownerKind(slot);
+            const [owner, value] = [slot.owner, slot.target].map((t, i) => schema.classes.has(t) || schema.isStructured(t) ? !i && Existence.of(schema).mayBeOfFormer(slot) ? truth : `${this.type(t)}(${'XY'[i]})` : truth), kind = contents.ownerKind(slot);
             if (!isState || schema.isStructured(slot.owner)) add(`${this.field(slot)}_ends`, quantified('!', [`X: ${this.sort(kind)}`, `Y: ${this.sort(slot.kind)}`], implied(`${this.field(slot)}(X, Y)`, all([owner, value]))));
             if (owner !== truth) this.owners.set(this.field(slot), this.latest);
         }

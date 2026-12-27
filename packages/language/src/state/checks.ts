@@ -2,6 +2,7 @@ import { getDirectGeneralizations } from '../utils/generalizations.js';
 import { writeMultiplicity } from '../validation/derivation-checks.js';
 import { canSpecializeByStereotype } from '../validation/stereotype-model.js';
 import { Analysis, Change, type Interval, type Read, type Reading } from './analysis.js';
+import { Existence } from './existence.js';
 import type { Notify } from './notices.js';
 import { onPage, repair, statementAt, together } from './repairs.js';
 import type { Schema, Slot } from './schema.js';
@@ -21,9 +22,12 @@ export class Checks {
         for (const slot of schema.slots) {
             if (!slot.defined || slot.relation?.stereotype === 'instantiation') continue;
             this.checkFlag(slot);
-            this.checkMultiplicity(slot);
+            // An end is not computed at all, so how many values an equation gives does not matter.
+            if (!Existence.of(schema).ends.has(slot)) this.checkMultiplicity(slot);
         }
         for (const slot of schema.relations) if (slot.relation!.stereotype === 'comparative') this.checkComparison(slot);
+        for (const slot of Existence.of(schema).ends) if (slot.equation) this.error(slot.equation.at, 'end-computed',
+            `${slot.owner}.${slot.name} says when an instance of ${slot.owner} ceased to exist, and only what exists has computed values. A state gives this one. A planned end is an attribute without "@end", and can be computed.`);
         this.checkConstraints();
     }
 

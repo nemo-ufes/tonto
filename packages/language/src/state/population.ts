@@ -1,8 +1,9 @@
 import { classifiesOnly } from '../utils/nature-reasoning.js';
 import { findCycle } from '../utils/relation-graph.js';
-import { canSpecializeByStereotype, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
+import { canSpecializeByStereotype, isRigid, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
+import { Existence } from './existence.js';
 import { checkOrders, Identity } from './identity.js';
-import { asserted, asType, claimed, classified, completed, contextual, declared, declassified, prefixed, together } from './repairs.js';
+import { asserted, asType, claimed, classified, completed, contextual, declared, declassified, prefixed, together, withoutFact } from './repairs.js';
 import { attempt, fail, isName, isNameless, memberOf, type Fact, type Ground, type Location, type Remedy, type StateDiagnostic } from './syntax.js';
 import type { Schema, Slot } from './schema.js';
 import type { Timeline } from './history.js';
@@ -29,8 +30,10 @@ export class Population {
     readonly sequences = new Map<Slot, Map<string, readonly string[]>>();
     /** What the facts say, before anything is concluded from it: for a translation, which draws its own conclusions. */
     readonly given: { memberships: { at: Location; entity: string; type: string; automatic: boolean; inferred?: true }[]; links: { at: Location; slot: Slot; subject: string; values: readonly string[]; exact: boolean }[] } = { memberships: [], links: [] };
-    private readonly memberships: { at: Location; entity: string; type: string; endpoint?: string }[] = [];
-    private readonly claims: Claim[] = [];
+    /** What each endurant and process was that no longer exists, since a fact gives the time when it ended. It is an instance of nothing. */
+    readonly former = new Map<string, Set<string>>();
+    private memberships: { at: Location; entity: string; type: string; endpoint?: string }[] = [];
+    private claims: Claim[] = [];
     // What makes an entity an instance of an ordinary type. A link at an end
     // of a defined type claims its supertypes as an assertion of it does.
     private readonly support = new Map<string, Map<string, Support[]>>();
@@ -146,6 +149,64 @@ export class Population {
     valued({ at, terms: [, member, ...terms] = [], entity, member: name, values }: Fact & { kind: 'slot' }, types: Set<string>): Linked {
         const { schema } = this, slot = schema.member(member ?? at, types, name);
         return { slot, subject: entity, values: values.map((v, i) => schema.value(terms[i] ?? at, memberOf(entity, slot.name!), slot, v)) };
+    }
+
+    /** Whether something exists here, as far as the facts or the history say. */
+    exists(entity: string): boolean {
+        return !this.former.has(entity) && (!this.history || this.history.active(entity));
+    }
+
+    /** The instances of a type, with those that have ceased to exist where a link outlasts them. */
+    instancesEver(type: string): string[] {
+        return [...this.instances(type), ...[...this.former].flatMap(([entity, types]) => types.has(type) ? [entity] : [])];
+    }
+
+    /**
+     * Take out of its types whatever has a value for `@end`, and its links
+     * except those about the past. What a fact says of it besides cannot hold.
+     * A state that starts from another one can end something, and then what the
+     * other one said of it lapses without a word.
+     */
+    depart(isInherited: (at: Location) => boolean = () => false): void {
+        if (this.history) return;
+        const { schema, given } = this, existence = Existence.of(schema), ended = new Map<string, { slot: Slot; at: Location }>();
+        // A state can repeat what the axioms say.
+        for (const { at, slot, subject, values } of given.links) if (!slot.relation && values.length && !slot.equation && existence.isEnd(slot, this.types.get(subject) ?? []) && (at.source !== 'state' || !ended.has(subject))) ended.set(subject, { slot, at });
+        if (!ended.size) return;
+        const refused = (entity: string, at: Location, said: string, advice: string) => {
+            const { slot, at: end } = ended.get(entity)!;
+            // An axiom holds for every state, so it is this state that contradicts it.
+            const place = at.source === 'state' ? at : end, where = at.source === 'state' ? '' : ' The axioms say so for every state.';
+            if (!isInherited(at)) attempt(schema.observer, () => fail(place, 'fact-after-end', `${memberOf(entity, slot.name!)} says when ${entity} ceased to exist, ${said}${where} ${advice}`, { about: [entity], remedy: withoutFact(at, false) }));
+        };
+        for (const [entity] of ended) {
+            this.former.set(entity, this.types.get(entity)!);
+            this.types.set(entity, new Set());
+            this.support.delete(entity);
+        }
+        const isKept = (entity: string, type: string) => isRigid(schema.classes.get(type)!.stereotype) && !schema.definitions.has(type);
+        given.memberships = given.memberships.filter(({ at, entity, type, automatic, inferred }) => {
+            if (!ended.has(entity)) return true;
+            const isSaidOfAll = at.source !== 'state' && ended.get(entity)!.at.source === 'state';
+            if (!automatic && !inferred && (isSaidOfAll || !isKept(entity, type))) refused(entity, at, `and ${type}(${entity}) holds only while ${entity} exists.`,
+                isSaidOfAll ? `Declare ${entity} in the states and not in the axioms if there are states without ${entity}.` : 'Say what it was with a rigid type, as a kind is.');
+            return false;
+        });
+        given.links = given.links.filter(link => {
+            const { at, slot, subject, values } = link, [entity] = [subject, ...slot.kind === 'entity' ? values : []].filter(x => ended.has(x));
+            if (entity === undefined || existence.outlasts(slot)) return true;
+            const text = `${memberOf(subject, slot.name ?? slot.relation?.name ?? slot.target)} = ${values.join(', ')}`;
+            if (slot.relation) refused(entity, at, `so ${text} no longer holds.`, 'Leave one of the two out. What has to be remembered is said with events, whose links stay.');
+            else refused(entity, at, slot.equation ? `and ${slot.owner}.${slot.name} is computed only for what exists.` : `and ${slot.owner}.${slot.name} can change, so ${entity} has no value for it any more.`,
+                slot.equation ? 'Leave it out.' : `Leave it out, or make ${slot.name} "const" in the ontology.`);
+            return false;
+        });
+        for (const slot of new Set([...schema.slots, ...schema.relations.flatMap(s => [s, s.inverse!])])) if (!existence.outlasts(slot)) for (const [entity] of ended) {
+            for (const value of slot.relation ? slot.data.get(entity) ?? [] : []) slot.inverse!.data.get(value)?.delete(entity);
+            slot.data.delete(entity);
+        }
+        this.memberships = this.memberships.filter(({ entity }) => !ended.has(entity));
+        this.claims = this.claims.filter(({ slot, subject, expected }) => existence.outlasts(slot) || ![subject, ...expected].some(x => ended.has(x)));
     }
 
     /** What makes something an instance of an ordinary type. */
@@ -403,7 +464,8 @@ export class Population {
             }
         }
         for (const [entity, types] of this.types) {
-            if (!this.history || this.history.active(entity)) this.identity.check(entity, types);
+            const former = this.former.get(entity);
+            if (former || this.exists(entity)) this.identity.check(entity, former ?? types);
         }
         checkOrders(this.schema, this.types, this.identity.available);
         for (const general of this.schema.relations) {
@@ -434,7 +496,8 @@ export class Population {
         const unnamed = new Set<Slot>();
         for (const slot of [...this.schema.slots, ...this.schema.refinements.filter(s => this.schema.restricts(s))]) {
             // There is always one more value of a datatype, so only those in use are counted for.
-            const owners = !this.schema.isDatatype(slot.owner) ? this.instances(slot.owner).filter(e => !this.schema.isValue(e) || slot.relation && slot.data.has(e)) : slot.relation ? slot.data.keys() : [];
+            const isLasting = this.former.size > 0 && Existence.of(this.schema).outlasts(slot);
+            const owners = !this.schema.isDatatype(slot.owner) ? (isLasting ? this.instancesEver(slot.owner) : this.instances(slot.owner)).filter(e => !this.schema.isValue(e) || slot.relation && slot.data.has(e)) : slot.relation ? slot.data.keys() : [];
             for (const entity of owners) {
                 const set = slot.read(entity);
                 const at = this.placeOf(entity, slot);

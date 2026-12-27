@@ -411,7 +411,7 @@ context Person {
 
 ['within-period', TIME, 'Something that lasts only while something else does',
  'The period of one thing lies within that of another.',
- 'That a loan is made under a membership does not yet say when. Compare both ends: a loan that began during the membership could still have outlasted it. Whatever is still going on has no end, so say what holds as soon as there is one. The limits are part of the period, hence `>=` and `<=`. Two things need no axiom, since they hold in every ontology with `@begin` and `@end`: nothing ends before it begins, and a part of an event, as a talk is of a conference, lies within its time.',
+ 'That a loan is made under a membership does not yet say when. Compare both ends: a loan that began during the membership could still be due after it. The limits are part of the period, hence `>=` and `<=`. These are periods as they are planned, so the last days are ordinary attributes. `@end` says when something ceased to exist, and an invariant about loans is about those that exist. Two things need no axiom, since they hold in every ontology with `@begin` and `@end`: nothing ends before it begins, and a part of an event, as a talk is of a conference, lies within its time.',
  'Allen 1983 (the relations between intervals)',
  [`ontology library axioms lending
 kind Person
@@ -419,35 +419,35 @@ kind Library
 kind Copy
 relator Membership {
     @begin startedOn: const date
-    @end endedOn: const date [0..1]
+    validUntil: date
     @mediation (memberships) [*] -- [1] (const member) Person
     @mediation (memberships) [*] -- [1] (const library) Library
 }
 relator Loan {
     @begin lentOn: const date
-    @end returnedOn: const date [0..1]
-    @mediation (loans) [*] -- [1] (const copy) Copy
+    dueOn: date
+    @mediation (loans) [0..1] -- [1] (const copy) Copy
     @mediation (loans) [*] -- [1] (const membership) Membership
 }`,
  `axioms lending of library
 context Loan {
     invariant afterStart: lentOn >= membership.startedOn
-    invariant beforeEnd: some membership.endedOn implies some returnedOn and returnedOn <= membership.endedOn
+    invariant beforeEnd: dueOn <= membership.validUntil
 }`,
  `state Autumn of library {
     individual Ana: Person
     individual City: Library
     individual Atlas: Copy
-    individual M: Membership { member = Ana, library = City, startedOn = date "2025-01-10", endedOn = date "2026-01-10" }
-    individual L: Loan { copy = Atlas, membership = M, lentOn = date "2025-10-01", returnedOn = date "2025-10-20" }
+    individual M: Membership { member = Ana, library = City, startedOn = date "2025-01-10", validUntil = date "2026-01-10" }
+    individual L: Loan { copy = Atlas, membership = M, lentOn = date "2025-10-01", dueOn = date "2025-10-22" }
     expect: M.loans = {L}
 }`,
- `state Overdue of library {
+ `state DueTooLate of library {
     individual Ana: Person
     individual City: Library
     individual Atlas: Copy
-    individual M: Membership { member = Ana, library = City, startedOn = date "2025-01-10", endedOn = date "2026-01-10" }
-    individual: Loan { copy = Atlas, membership = M, lentOn = date "2025-12-20", returnedOn = date "2026-01-15" }
+    individual M: Membership { member = Ana, library = City, startedOn = date "2025-01-10", validUntil = date "2026-01-10" }
+    individual: Loan { copy = Atlas, membership = M, lentOn = date "2025-12-28", dueOn = date "2026-01-18" }
     expect violation of beforeEnd
 }`]],
 

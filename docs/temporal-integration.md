@@ -388,9 +388,9 @@ See [TIME-10](design-decisions/temporal-semantics.md#time-10-which-links-settle)
 
 ### What has ceased to exist
 
-**Status:** provisional ([TIME-17](design-decisions/temporal-semantics.md#time-17-a-value-for-end-says-that-something-no-longer-exists)).
-The preview does not apply these rules yet. It still counts a person with a
-`deathDate` among `Person.instances` and a returned loan among `copy.loans`.
+**Status:** accepted ([TIME-17](design-decisions/temporal-semantics.md#time-17-a-value-for-end-says-that-something-no-longer-exists)).
+Standalone states, the provers and the exports of axioms apply these rules. The history of a
+simulation says itself what exists, and dates in it are not consulted.
 
 ```tonto
 kind Person {
@@ -436,24 +436,31 @@ skip what `#copy.loans` counts, against
 
 **Attributes.** What a `const` attribute says of an individual concerns no
 other one and cannot change any more. It can be read wherever something leads to the
-individual. Other attributes have no value, and neither has one that is computed
-from them. An attribute with `[1]` can therefore be absent for an individual
+individual. Other attributes have no value, and neither has one that is
+computed, even if it is `const`. An attribute with `[1]` can therefore be absent for an individual
 reached through a settled link. `all p in race.runners | p.weight > 40` needs a
 test, as in `Person(p) implies p.weight > 40`.
 
 **Existing individuals have no value for `@end`.** So `no l.returnedOn` is always
-true for `l: Loan`, and `some l.returnedOn` always false. Report such a test. The
+true for `l: Loan`, and `some l.returnedOn` always false. Report such a test (`end-of-existing`). The
 value can only be reached through a settled link. An equation cannot
-give it, since whether the individual exists would then depend on what is
+give it (`end-computed`), since whether the individual exists would then depend on what is
 computed for it. Going from no value to one is no change of a `const` attribute,
 since the individual ceases to exist with it.
 
 **In a state,** `individual Rosa: Person { deathDate = … }` says that Rosa was a
 person. The type has to be rigid. Give her `const` attributes and her links to
 events, and nothing that would have to hold now. A fact such as
-`L1 in copy.loans` contradicts a value for `L1.returnedOn`. The dates are still
+`L1 in copy.loans` contradicts a value for `L1.returnedOn` (`fact-after-end`). In a state that
+starts from [another one](related-states.md), a link that the other one gives lapses without a word. The dates are still
 compared: nobody dies before they are born, or before a race in which they
 run.
+
+**In a proof,** a link to a past event can lead to someone who no longer exists if
+the type at its end, or one that shares instances with it, has an `@end` attribute. Without
+one, no standalone state can say that anyone has died, and
+`all p in race.runners | Person(p)` is proved. With it, the claim is refuted by a
+state in which a runner has died.
 
 **A planned end** is an ordinary attribute, such as `dueOn` or `validUntil`. What it
 says holds of something that exists.

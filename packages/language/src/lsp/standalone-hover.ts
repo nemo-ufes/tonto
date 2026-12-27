@@ -213,12 +213,12 @@ class Card {
     private classified(target: Place): string[] {
         const found = this.insight?.classified.find(c => key(c) === key(target));
         if (!found || formatOf(this.request.uri) !== 'state') return [];
-        const { instances, types, members = [] } = found, document = this.documentOf(target.source), block = document && statementOf(document, target);
+        const { instances, types, hasCeased, members = [] } = found, document = this.documentOf(target.source), block = document && statementOf(document, target);
         // Its own facts are shown as they are written.
         const isGiven = (name: string) => !!block && block.tokens.slice(block.statement.to, block.statement.end).some((t, i, all) => t.text === name && all[i + 1]?.text === '=');
         const further = members.filter(m => !isGiven(m.name)).slice(0, 8).map(({ name, values }) => shortened(`${name} = {${values.join(', ')}}`, 100));
         return instances ? [`*instances in this state*: ${instances.length ? shortened(instances.map(quoted).join(', '), 240) : 'none'}`]
-            : [...types?.length ? [`*types in this state*: ${types.map(quoted).join(', ')}`] : [], ...further.length ? [`*also in this state*\n${code(further.join('\n'), 'tonto-state')}`] : []];
+            : [...types?.length ? [hasCeased ? `*no longer exists in this state*, and was an instance of ${types.map(quoted).join(', ')}` : `*types in this state*: ${types.map(quoted).join(', ')}`] : [], ...further.length ? [`*also in this state*\n${code(further.join('\n'), 'tonto-state')}`] : []];
     }
 
     /** What the rule says that a state is meant to break. */

@@ -47,6 +47,8 @@ export interface Values {
     given?: string;
     /** The entity is given by name, so its types are facts to ask about. No declaration guarantees them. */
     named?: boolean;
+    /** The link to a past event that leads here, and stays when what it leads to ceases to exist. Without it, all of these exist. */
+    outlived?: string;
     /** These are all instances of a type, so to be among them is to instantiate it. */
     extension?: boolean;
     /** What instantiates these types, where they are the types of something. */
@@ -427,7 +429,8 @@ function classify(value: Values, facts: Facts, scope: Scope, at?: Location): Val
     const types = classesOf(value.path, facts);
     // Check the branch even when a guard is false, but without reading
     // an electric vehicle's attributes on a diesel truck (§8.2.4).
-    const refined = types.reduce((v, type) => ({ ...v, alternatives: intersection(v.alternatives, [scope.receiver(type)]) }), value);
+    // Whatever is an instance of a type exists.
+    const refined = types.reduce((v, type): Values => ({ ...v, outlived: undefined, alternatives: intersection(v.alternatives, [scope.receiver(type)]) }), value);
     if (at && value.items.size && types.some(type => !scope.predicate(at, type, [value]))) {
         return { ...refined, items: new Set() };
     }
@@ -467,7 +470,7 @@ export function* assignments(domains: Domain[], scope: Scope, facts: Facts, repo
             // Two variables of one name never share a fact, not even where a
             // `let` that binds one is used in the scope of the other.
             const path = `?${name.text}@${name.line}-${name.column}`;
-            const value = { ...values(range.kind, item === undefined ? [] : [item], range.alternatives, true), path, member: range.member };
+            const value = { ...values(range.kind, item === undefined ? [] : [item], range.alternatives, true), path, member: range.member, outlived: range.outlived };
             if (!report.unobserved) scope.observe?.(name, name)?.(value);
             const known = new Set([...facts, ...value.kind === 'entity' ? scope.guaranteed(value) : []]);
             yield* bind(index + 1, scope.bind(name, name.text, value), known, exists && item !== undefined, value);
@@ -520,8 +523,8 @@ function comprehend({ at, domains, args: [body] }: Expression, scope: Scope, fac
     for (const { exists, element, ...context } of assignments(domains!, scope, facts, report)) {
         const holds = formula(body, evaluate(body, context.scope, context.facts, report), context.scope, report);
         // The filter holds for every value that remains, and so do its guarantees.
-        const { alternatives } = classify(element, guarantees(body, context.scope).whenTrue, scope);
-        result ??= { ...values(element.kind, [], alternatives, source?.single), bounds: source?.bounds, member: element.member, lack: { reason: 'the selection may be empty', contingent: true } };
+        const { alternatives, outlived } = classify(element, guarantees(body, context.scope).whenTrue, scope);
+        result ??= { ...values(element.kind, [], alternatives, source?.single), outlived, bounds: source?.bounds, member: element.member, lack: { reason: 'the selection may be empty', contingent: true } };
         if (exists && holds) for (const item of element.items) result.items.add(item);
     }
     return result!;
@@ -639,7 +642,7 @@ function select(expr: Expression, scope: Scope, facts: Facts, report: Report): V
         if (values.kind !== kind) mismatch(at, `${name} selects ${kind === 'data' ? 'values of a datatype' : 'entities'}.`);
         if (kind === 'entity') for (const { types } of receivers) scope.checkLevel(at, name, values, types);
         requireCompatible(at, `[${name}]`, values.alternatives, receivers, scope, values.named);
-        result = { ...values, items: new Set([...values.items].filter(has)), alternatives: intersection(values.alternatives, receivers) };
+        result = { ...values, outlived: undefined, items: new Set([...values.items].filter(has)), alternatives: intersection(values.alternatives, receivers) };
     }
     const lack = { reason: result.lack && !result.lack.contingent ? result.lack.reason : `[${name}] may select nothing`, contingent: true };
     return { ...result, lack, path: pathOf(expr, scope) };
@@ -837,7 +840,7 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
         return holds;
     }
     if (op === 'set') {
-        const result = { ...values('empty', [], [], sets.length <= 1), bounds: united(sets.map(boundsOf)) };
+        const result: Values = { ...values('empty', [], [], sets.length <= 1), bounds: united(sets.map(boundsOf)), outlived: sets.find(s => s.outlived)?.outlived };
         if (sets.every(part => part.lack)) result.lack = sets[0]?.lack ?? { reason: 'the set is empty' };
         for (const part of sets) {
             if (!part.single) fail(at, 'operand-may-be-multivalued', 'Expected a single set entry.');
@@ -857,7 +860,7 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
     if (op === 'else') {
         const result = left.items.size ? left : right;
         return { ...values(kind, result.items, [...left.alternatives, ...right.alternatives], left.single && right.single), bounds: defaulted(boundsOf(left), boundsOf(right)),
-            lack: left.lack && right.lack };
+            lack: left.lack && right.lack, outlived: left.outlived ?? right.outlived };
     }
     if (['=', '!=', 'in', 'subsets', 'disjoint', '&', '-'].includes(op)) {
         const asked = op === 'in' && left.named && right.extension;
@@ -930,11 +933,11 @@ function compute(expr: Expression, scope: Scope, present: Facts, report: Report,
     if (op === '&') {
         const [{ upper }] = [left, right].map(boundsOf).sort((x, y) => x.upper - y.upper);
         return { ...values(kind, a.filter(x => right.items.has(x)), intersection(left.alternatives, right.alternatives), left.single || right.single),
-            bounds: { lower: 0, upper }, lack: selection };
+            bounds: { lower: 0, upper }, lack: selection, outlived: left.outlived && right.outlived };
     }
     if (kind === 'number' || op === '*' || op === '/') return arithmetic(at, op, left, right, present, report);
-    if (op === '-') return { ...values(kind, a.filter(x => !right.items.has(x)), left.alternatives, left.single), bounds: left.bounds, lack: selection };
-    return { ...values(kind, [...a, ...b], [...left.alternatives, ...right.alternatives]), bounds: united([left, right].map(boundsOf)), lack: left.lack && right.lack };
+    if (op === '-') return { ...values(kind, a.filter(x => !right.items.has(x)), left.alternatives, left.single), bounds: left.bounds, lack: selection, outlived: left.outlived };
+    return { ...values(kind, [...a, ...b], [...left.alternatives, ...right.alternatives]), bounds: united([left, right].map(boundsOf)), lack: left.lack && right.lack, outlived: left.outlived ?? right.outlived };
 }
 
 function arithmetic(at: Location, op: string, left: Values, right: Values, present: Facts, report: Report): Values {

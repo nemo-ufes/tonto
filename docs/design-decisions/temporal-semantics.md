@@ -419,7 +419,7 @@ another way to name this classification remains open.
 
 ## TIME-17 A value for `@end` says that something no longer exists
 
-**Provisional** · Applies [TIME-01](#time-01-identity-persists-across-changes-of-domain-membership) and [TIME-04](#time-04-multiplicities-count-the-navigable-relation) to standalone states. Under review, and not implemented.
+**Accepted** · Applies [TIME-01](#time-01-identity-persists-across-changes-of-domain-membership) and [TIME-04](#time-04-multiplicities-count-the-navigable-relation) to standalone states.
 
 **Question.** A loan has a return date, and the date is marked `@end`. Is it still
 one of the copy's loans? Three answers were considered.
@@ -431,7 +431,7 @@ one of the copy's loans? Three answers were considered.
 **Decision.** It no longer exists. That holds of endurants and processes. It is an
 instance of nothing, no typed variable stands for it, and its links lapse except
 those that an event or a situation settles and historical dependences. Its `const`
-attributes can still be read where such a link leads to it. Report a test of
+attributes can still be read where such a link leads to it, unless they are computed. Report a test of
 an `@end` attribute of something that has to exist.
 
 **Reason.** `@end` is defined as the time at which something ceased to exist, and

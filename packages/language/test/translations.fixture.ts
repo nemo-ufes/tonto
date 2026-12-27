@@ -77,7 +77,8 @@ event Performance {
 @participation relation Person (const cast) [1..*] -- playedIn -- [*] (addOnly performances) Performance`;
 const lives = `
     individual Ana instanceOf Person { birthDate = date "1950-03-01" }
-    individual Bo instanceOf Person { birthDate = date "1940-03-01" deathDate = date "1999-12-31" }`;
+    individual Bo instanceOf Person { birthDate = date "1940-03-01" deathDate = date "1999-12-31" }
+    individual Cy instanceOf Person { birthDate = date "1935-03-01" }`;
 
 const holdings = `ontology holdings
 datatype Identifier { code: const string }
@@ -510,9 +511,9 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
     individual Logic instanceOf Course { scale = {A, PointGrade { points = 3 }} }
     individual Botany instanceOf Course { scale = {A, PointGrade { points = 3 }} }
 }` },
-    { name: 'what holds of the individuals of every ontology', ontology: stage, axioms: '', queries: ['Performance.instances.acts', 'Nuance.instances.inTrait'], state: `state Good of stage {${lives}
-    individual E instanceOf Engagement { actor = Ana producer = Bo }
-    individual A instanceOf Admiration { admirer = Bo admired = Ana }
+    { name: 'what holds of the individuals of every ontology', ontology: stage, axioms: '', queries: ['Performance.instances.acts', 'Nuance.instances.inTrait', 'Person.instances', 'Performance.instances.cast', 'Performance.instances.cast[Person]', 'Performance.instances.cast.deathDate', '{ p in Performance.instances.cast | not Person(p) }'], state: `state Good of stage {${lives}
+    individual E instanceOf Engagement { actor = Ana producer = Cy }
+    individual A instanceOf Admiration { admirer = Cy admired = Ana }
     individual S instanceOf Skill { owner = Ana }
     individual N instanceOf Nuance { inTrait = S }
     individual P instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = {Ana, Bo} }
@@ -521,7 +522,7 @@ export const TRANSLATED_STATES: readonly TranslatedState[] = [
 }` },
     { name: 'a relator of one, a mode that depends on its bearer, and two circles', ontology: stage, axioms: '', queries: [], state: `state Bad of stage {${lives}
     individual E instanceOf Engagement { actor = Ana producer = Ana }
-    individual A instanceOf Admiration { admirer = Bo admired = Bo }
+    individual A instanceOf Admiration { admirer = Cy admired = Cy }
     individual M instanceOf Nuance { inTrait = N }
     individual N instanceOf Nuance { inTrait = M }
     individual P instanceOf Performance { startedOn = date "1980-01-01" endedOn = date "1980-01-02" cast = Ana precedents = Q }

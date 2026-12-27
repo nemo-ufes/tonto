@@ -5,6 +5,7 @@ import { possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { expandNatures, isUltimateSortal, NATURE_KEYWORDS } from '../validation/stereotype-model.js';
 import { Commitments, HIERARCHIES, nameOfOrder } from './commitments.js';
 import type { EndpointPlan } from './endpoints.js';
+import { Existence } from './existence.js';
 import type { Kind, Values } from './expressions.js';
 import { and, compare, FALSE, iff, not, number, or, read, some, TRUE, walk, type Formula, type Term, type Variable } from './logic.js';
 import type { Population } from './population.js';
@@ -98,7 +99,7 @@ export function kindsOf({ typing, kinds }: Theory, nature: string): string[] {
 
 /** Whatever has to have an ultimate sortal. A type of the ontology that only its power type classifies needs none. */
 export function sortedThings({ schema, population }: Theory): string[] {
-    return [...schema.locations].filter(([name, at]) => !schema.classes.has(name) || at.source === 'state' || population.given.memberships.some(m => m.entity === name && !m.automatic)).map(([name]) => name);
+    return [...schema.locations].filter(([name, at]) => !population.former.has(name) && (!schema.classes.has(name) || at.source === 'state' || population.given.memberships.some(m => m.entity === name && !m.automatic))).map(([name]) => name);
 }
 
 /** The name of a member as an axiom or a message spells it. */
@@ -111,6 +112,7 @@ export class TheoryBuilder {
     private readonly rules: Rule[] = [];
     private readonly typing: Axiom[] = [];
     private readonly checks: Axiom[] = [];
+    private isState = false;
 
     constructor(private readonly schema: Schema, private readonly population: Population, private readonly evaluated: Evaluated, private readonly plans: ReadonlyMap<Definition, EndpointPlan>) {
         if (population.history) throw new UnsupportedProofScope('history');
@@ -119,6 +121,7 @@ export class TheoryBuilder {
 
     build(documents: Theory['documents'], isState: boolean, queries: readonly Asked[] = []): Theory {
         const { schema } = this;
+        this.isState = isState;
         for (const [name, def] of schema.definitions) this.defineType(name, def);
         for (const slot of schema.relations) this.defineRelation(slot);
         for (const slot of schema.slots) if (slot.equation) this.defineAttribute(slot, slot.equation);
@@ -126,6 +129,7 @@ export class TheoryBuilder {
         this.incompatibilities();
         this.sets();
         this.associations();
+        this.departures();
         this.commitments();
         this.uniqueness();
         this.conditions(this.checks, schema.invariants, 'invariant-violated');
@@ -212,7 +216,7 @@ export class TheoryBuilder {
 
     private defineRelation(slot: Slot): void {
         const [x, y] = this.ends(slot), at = slot.predicate?.at ?? this.schema.vocabulary.location(slot.relation!);
-        const rule = (kind: Rule['kind'], condition: Formula, domain = and(this.is(x, slot.owner), this.is(y, slot.target))) =>
+        const rule = (kind: Rule['kind'], condition: Formula, domain = and(this.at(slot.inverse!, x), this.at(slot, y))) =>
             this.rules.push({ kind, head: slot, variables: [x, y], domain, condition, at });
         if (slot.predicate) {
             const def = slot.predicate;
@@ -220,7 +224,7 @@ export class TheoryBuilder {
                 const end = def.parameter === 'self' ? slot : slot.inverse!, [owner, value] = end === slot ? [x, y] : [y, x];
                 const condition = this.resolver.member(read(value), def.end, this.within(end.owner, owner, def.helpers), this.schema.expects(end.target));
                 // The values of a datatype are those that the equation gives.
-                return void rule('definition', condition, and(this.is(owner, end.owner), end.kind === 'entity' ? this.is(value, end.target) : TRUE));
+                return void rule('definition', condition, and(this.at(end.inverse!, owner), end.kind === 'entity' ? this.at(end, value) : TRUE));
             }
             const path = (name?: string) => name && name !== 'self' ? '?' + name : 'self';
             const [first, second] = [path(def.parameter), path(def.second)];
@@ -299,13 +303,73 @@ export class TheoryBuilder {
         }
     }
 
+    /** Whether something can be at an end that no longer exists. A state says what has ceased to. */
+    private mayBeFormer(end: Slot): boolean {
+        return (!this.isState || this.population.former.size > 0) && Existence.of(this.schema).mayLeadToFormer(end);
+    }
+
+    /** What is at an end: an instance of its type or, after a past event, something that no longer exists. */
+    private at(end: Slot, x: Variable): Formula {
+        return this.mayBeFormer(end) ? or(this.is(x, end.target), this.isFormer(x)) : this.is(x, end.target);
+    }
+
+    /** What no longer exists is an instance of nothing. */
+    private isFormer(x: Variable): Formula {
+        const { classes, lineage } = this.schema;
+        return and(...[...classes.keys()].filter(name => lineage.get(name)!.size === 1 && this.schema.acceptsLevel(name, false)).map(name => not(this.is(x, name))));
+    }
+
+    /** How many values something has. */
+    private counted(slot: Slot, x: Variable, lower = slot.bounds.lower): Formula {
+        const value = this.resolver.fresh(slot.name ?? slot.target.slice(slot.target.lastIndexOf('.') + 1).toLowerCase(), slot.kind), has = link(slot, read(x), read(value)), { upper } = slot.bounds;
+        const count: Term = { op: 'count', variable: value, body: has }, least = lower === 1 ? some(value, has) : lower ? compare('>=', count, number(lower)) : TRUE;
+        return and(least, upper === Infinity ? TRUE : upper ? compare('<=', count, number(upper)) : not(some(value, has)));
+    }
+
+    /**
+     * What a value for `@end` says, and what is left of something that a link
+     * to a past event still leads to. Only a state can say that something has
+     * ceased to exist, and it does so with such a value.
+     */
+    private departures(): void {
+        const { schema, typing, checks } = this, existence = Existence.of(schema), at = (slot: Slot) => schema.vocabulary.location(slot.relation ?? slot.declarations[0]);
+        const given = (slot: Slot, x: Variable) => { const value = this.resolver.fresh(slot.name ?? 'value', slot.kind); return some(value, link(slot, read(x), read(value))); };
+        const over = (slot: Slot, x: Variable) => {
+            const staying = existence.persistingNatures(slot.owner);
+            return and(given(slot, x), ...staying.length ? [not(this.natured(x, staying))] : []);
+        };
+        for (const slot of existence.ends) {
+            const x = this.variable(slot.owner);
+            this.axiom(typing, 'end', nameOf(schema, slot), at(slot), [x], over(slot, x), this.isFormer(x));
+        }
+        if (this.isState && !this.population.former.size) return;
+        const ends = existence.formerEnds, reached = (end: Slot, y: Variable) => { const x = this.variable(end.owner); return some(x, link(end, read(x), read(y))); };
+        for (const slot of schema.slots) if (schema.classes.has(slot.owner) && existence.outlasts(slot)) {
+            if (!slot.relation && existence.mayBeOfFormer(slot)) {
+                const x = this.variable(slot.owner), value = this.resolver.fresh(slot.name!, slot.kind);
+                this.axiom(typing, 'owner', nameOf(schema, slot), at(slot), [x, value], link(slot, read(x), read(value)), or(this.is(x, slot.owner), this.isFormer(x)));
+            }
+            // It may have been of a type that needs a value, or not.
+            const x = this.variable(slot.owner), was = (type: string) => schema.lineageOf(type).has(slot.owner);
+            const wanting = [...[...existence.ends].filter(end => was(end.owner)).map(end => over(end, x)), ...ends.filter(end => was(end.target)).map(end => and(reached(end, x), this.isFormer(x)))];
+            const state = (domain: Formula, lower: number) => this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at(slot), [x], domain, this.counted(slot, x, lower), slot.name ? undefined : slot.target);
+            if (wanting.length && slot.bounds.lower) state(or(...wanting), slot.bounds.lower);
+            if (existence.mayBeOfFormer(slot) && slot.bounds.upper !== Infinity) state(and(given(slot, x), this.isFormer(x)), 0);
+        }
+        for (const [i, end] of ends.entries()) {
+            const [x, y] = [this.variable(end.owner), this.variable(end.target)];
+            this.axiom(typing, 'ended', nameOf(schema, end), at(end), [x, y], and(link(end, read(x), read(y)), this.isFormer(y)), or(...existence.endsOf(end.target).map(slot => given(slot, y))));
+            for (const other of ends.slice(i + 1)) if (!existence.canShare(end.target, other.target)) this.axiom(typing, 'apart', `${nameOf(schema, end)} and ${nameOf(schema, other)}`, at(end), [y], reached(end, y), not(reached(other, y)));
+        }
+    }
+
     private associations(): void {
         const { schema, checks, typing } = this;
         for (const slot of schema.relations) {
             const [x, y] = this.ends(slot), pair = link(slot, read(x), read(y)), at = schema.vocabulary.location(slot.relation!), name = nameOf(schema, slot);
             // A settled link in a history can outlive its participant. This
             // implication belongs to the standalone theory alone.
-            this.axiom(typing, 'endpoint', name, at, [x, y], pair, and(this.is(x, slot.owner), this.is(y, slot.target)));
+            this.axiom(typing, 'endpoint', name, at, [x, y], pair, and(this.at(slot.inverse!, x), this.at(slot, y)));
             for (const specific of slot.specifics) {
                 // An ordinary link is also one of each ordinary relation above it, where a computed one has to be found there.
                 const [a, b] = this.ends(specific), isOrdinary = !slot.defined && !specific.defined;
@@ -334,10 +398,7 @@ export class TheoryBuilder {
             const isValue = schema.isDatatype(slot.owner), below = relation && !isValue ? schema.valuesBelow(slot.owner).filter(t => schema.grouped.has(t)) : [];
             const isCounted = !isValue && (schema.classes.has(slot.owner) || !!relation);
             if (!isCounted && !relation) continue;
-            const value = this.resolver.fresh(slot.name ?? slot.target.slice(slot.target.lastIndexOf('.') + 1).toLowerCase(), slot.kind), has = link(slot, read(x), read(value));
-            const count: Term = { op: 'count', variable: value, body: has }, { upper } = bounds, lower = !isCounted && bounds.lower === 1 ? 0 : bounds.lower;
-            const least = lower === 1 ? some(value, has) : lower ? compare('>=', count, number(lower)) : TRUE;
-            const condition = and(least, upper === Infinity ? TRUE : upper ? compare('<=', count, number(upper)) : not(some(value, has))), other = this.variable(slot.target);
+            const condition = this.counted(slot, x, !isCounted && bounds.lower === 1 ? 0 : bounds.lower), other = this.variable(slot.target);
             const isUsed = some(other, link(slot, read(x), read(other))), counted = and(this.is(x, slot.owner), ...below.map(t => not(this.is(x, t))));
             const domain = !isCounted ? isUsed : below.length ? or(counted, isUsed) : counted;
             this.axiom(checks, 'multiplicity-violated', `${nameOf(schema, slot)} ${slot.label}`, at, [x], domain, condition, slot.name ? undefined : slot.target);

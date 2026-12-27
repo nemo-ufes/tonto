@@ -22,7 +22,8 @@ export function causeOf(part: Axiom | Rule): Cause {
     }
     const { code, name, end } = part;
     switch (code) {
-        case 'specialization': case 'nature': case 'endpoint': case 'values': return {};
+        case 'specialization': case 'nature': case 'endpoint': case 'owner': case 'ended': case 'apart': case 'values': return {};
+        case 'end': return { at, label: `the rule that whatever has a value for ${name} no longer exists` };
         case 'literals': return { at, label: `the literals of ${name}` };
         case 'unique-violated': return { at, label: `the declaration that ${name}` };
         case 'invariant-violated': return { at, form: 'invariant', label: /^Invariant ["']/.test(name) ? 'the i' + name.slice(1) : `the invariant ${name}` };

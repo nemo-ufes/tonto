@@ -1,25 +1,14 @@
-import type { OntologicalNature } from '../generated/ast.js';
 import { classifiesOnly } from '../utils/nature-reasoning.js';
-import { ordinaryPairDefault, settlingEventSide } from '../validation/relation-nature-checks.js';
+import { ordinaryPairDefault } from '../validation/relation-nature-checks.js';
 import { isRigid } from '../validation/stereotype-model.js';
+import { settlement } from './existence.js';
 import type { Population } from './population.js';
 import type { Receiver } from './expressions.js';
 import type { Schema, Slot } from './schema.js';
 import { fail, memberOf, type Fact, type Location } from './syntax.js';
 import { location, readFrames, type Frame, type Pair, type SimulationHistory } from './simulator.js';
 
-// Orient each fixed relation from the entity whose origin or completion
-// establishes the tuple. A participation in a running process stays current.
-function settlement(slot: Slot, schema: Schema): Slot | undefined {
-    const r = slot.relation!, classifies = (type: string, nature: OntologicalNature) => classifiesOnly(schema.classes.get(type)!, nature);
-    switch (r.stereotype) {
-        case 'historicalDependence': case 'presence': return slot;
-        case 'bringingAbout': case 'triggering': return slot.inverse;
-        case 'constitution': if (classifies(slot.owner, 'events') && classifies(slot.target, 'events')) return slot;
-    }
-    const side = settlingEventSide(r);
-    if (side) return side === 'source' ? slot : slot.inverse;
-}
+
 
 export class Timeline {
     private readonly frames: Frame[];

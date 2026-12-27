@@ -1,3 +1,4 @@
+import { Existence } from './existence.js';
 import type { Kind } from './expressions.js';
 import { and, compare, hasCount, not, or, renewed, separated, some, walk, free, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import type { Slot } from './schema.js';
@@ -405,10 +406,14 @@ class Datalog {
             if (code === 'specialization' && domain.op === 'instance' && condition.op === 'instance') add(`${this.supplied(condition.type)}(x)`, `${this.supplied(domain.type)}(x)`);
             if (code === 'subsets-violated') result.push(this.written(this.atom(condition).pieces, [this.atom(domain)]));
         }
+        const existence = Existence.of(this.schema), { ends } = existence, over = ends.size ? this.helper('over', 'no_longer_exists', 'x: symbol', name => [...ends].map(slot => {
+            const staying = existence.persistingNatures(slot.owner).flatMap(nature => kindsOf(this.theory, nature)).map(k => `, !${this.supplied(k)}(x)`);
+            return `${name}(x) :- ${this.supplied(slot)}(x, _)${staying.join('')}.`;
+        })) : '';
         for (const slot of this.schema.relations) {
-            const pairs = this.supplied(slot);
-            if (this.schema.classes.has(slot.owner)) add(`${this.supplied(slot.owner)}(x)`, `${pairs}(x, _)`);
-            if (this.schema.classes.has(slot.target)) add(`${this.supplied(slot.target)}(x)`, `${pairs}(_, x)`);
+            const pairs = this.supplied(slot), unlessOver = (end: Slot) => existence.mayLeadToFormer(end) ? `, !${over}(x)` : '';
+            if (this.schema.classes.has(slot.owner)) add(`${this.supplied(slot.owner)}(x)`, `${pairs}(x, _)${unlessOver(slot.inverse!)}`);
+            if (this.schema.classes.has(slot.target)) add(`${this.supplied(slot.target)}(x)`, `${pairs}(_, x)${unlessOver(slot)}`);
             if (slot.relation!.stereotype !== 'instantiation') continue;
             for (const [t, lineage] of this.schema.lineage) if (lineage.has(slot.owner)) add(`${this.supplied(t)}(x)`, `${pairs}(x, ${this.quoted(t)})`);
         }

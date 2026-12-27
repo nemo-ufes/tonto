@@ -1,6 +1,7 @@
 import { membersOf } from './members.js';
-import { isAntiRigid, isUltimateSortal } from '../validation/stereotype-model.js';
+import { isAntiRigid, isRigid, isUltimateSortal } from '../validation/stereotype-model.js';
 import { Contents } from './contents.js';
+import { Existence } from './existence.js';
 import type { Kind } from './expressions.js';
 import { calculate, compareNumbers, fractionOf } from './numbers.js';
 import type { Slot } from './schema.js';
@@ -115,7 +116,11 @@ export class Situation {
         const nearest = (types: readonly string[]) => types.filter(t => own.has(t) && !types.some(other => other !== t && own.has(other) && above(other).includes(t)));
         for (const element of elements) {
             const types = byElement.get(element)!, given = this.lowest(types.filter(t => !defined.has(t))), isOwn = own.has(element);
-            if (!types.length && !isOwn) continue;
+            if (!types.length && !isOwn) {
+                const was = this.formerTypeOf(element);
+                if (was) found.push({ element, types: [was], label: was, further: [] });
+                continue;
+            }
             const general = isOwn ? this.lowest(above(element).flatMap(e => this.named.get(e) ?? [])) : [], stereotype = isOwn ? this.stereotypeOf(general) : undefined;
             if (!this.named.has(element) && !given.length || isOwn && !stereotype) { this.obstacles.add('words'); continue; }
             found.push({
@@ -125,6 +130,22 @@ export class Situation {
         }
         const order = [...schema.classes.keys()], depth = ({ introduced, element }: Thing) => introduced ? above(element).length - elements.length : 0;
         return found.sort((a, b) => depth(a) - depth(b) || order.indexOf(a.label) - order.indexOf(b.label));
+    }
+
+    /** What something was that no longer exists, for a state to say with the date of its end. The model has it in no type. */
+    private formerTypeOf(element: string): string | undefined {
+        const { schema, kinds } = this.theory, existence = Existence.of(schema), { fields } = this.contents;
+        if (this.named.has(element)) return undefined;
+        const isAt = (slot: Slot, side: 0 | 1) => this.holds(this.names.field(slot.forward)).some(pair => pair[slot === slot.forward ? side : 1 - side] === element);
+        // Only what ended is of no type. Whatever else is of none has nothing to do with the axioms.
+        if (![...existence.ends].some(slot => isAt(slot, 0))) return undefined;
+        const types = [...existence.formerEnds.filter(end => isAt(end, 1)).map(end => end.target), ...fields.filter(slot => !slot.relation && existence.mayBeOfFormer(slot) && isAt(slot, 0)).map(slot => slot.owner)];
+        const own = kinds.filter(kind => existence.mayCease(kind) && types.every(type => existence.canShare(kind, type)));
+        // Of several, the one that is spoken of itself.
+        const kind = own.find(k => types.some(type => schema.lineageOf(type).has(k))) ?? own[0];
+        // A rigid type that an attribute belongs to says more than its kind does.
+        return kind && ([...types].filter(type => schema.lineageOf(type).has(kind) && isRigid(schema.classes.get(type)!.stereotype))
+            .sort((a, b) => schema.lineageOf(b).size - schema.lineageOf(a).size)[0] ?? kind);
     }
 
     /** What to declare a type as that specializes these, whose instances have a kind already. */

@@ -54,7 +54,10 @@ class Description {
             const link = links.get(read.at);
             return link ? { fact, slot: link.slot, items: link.values.map(value => itemOf(link.slot, link.slot === link.slot.forward, link.subject, value)) } : { fact, items: [] };
         };
-        return new Description(input, schema, population, around, own.map(supplied), general.map(supplied));
+        const described = new Description(input, schema, population, around, own.map(supplied), general.map(supplied));
+        // What contradicts an end is reported where the state itself is evaluated.
+        population.depart(() => true);
+        return described;
     }
 
     /** The first type of a type that a state introduces is in its header, and each other one is a fact. */
