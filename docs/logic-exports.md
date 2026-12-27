@@ -993,7 +993,7 @@ simulator's history format.
 
 | Case | Required before step 3 | Later, for a question about histories |
 |---|---|---|
-| Relay | Keep the proof labelled standalone. Evaluating position 7 still tests `Person(p)` and returns false. | Accept the admissible history as a refutation at 7. Also test [death before completion](related-states.md#53-a-relay-whose-first-runner-dies). |
+| Relay | Keep the proof labeled standalone. Evaluating position 7 still tests `Person(p)` and returns false. | Accept the admissible history as a refutation at 7. Also test [death before completion](related-states.md#53-a-relay-whose-first-runner-dies). |
 | Ana | Report redundancy only for standalone states. The evaluator still checks `anaPresent` after Ana dies and reports the violation. | Replay the branch without the invariant to show that it does not follow from the other axioms. |
 
 For both cases, run evaluation before and after caching the standalone
