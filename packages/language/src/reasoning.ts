@@ -1,3 +1,4 @@
+import { bundledZ3 } from './z3-wasm.js';
 import { execFile } from 'node:child_process';
 import { findCvc5, findZ3, optionalVampire } from './prove.js';
 
@@ -6,6 +7,7 @@ export interface ReasoningEngine {
     path?: string;
     version?: string;
     problem?: string;
+    bundled?: boolean;
     tasks: string;
     installation: string;
 }
@@ -26,5 +28,9 @@ export async function reasoningCapabilities(environment: NodeJS.ProcessEnv = pro
             resolve({ ...engine, path, ...error ? { problem: error.message } : version ? { version } : { problem: 'The program returned no version.' } });
         }).stdin?.end());
     }));
+    const wasm = bundledZ3(environment);
+    engines.push({ name: 'Bundled Z3 WASM', bundled: true, tasks: 'Lazy fallback for arithmetic and first-order problems. Loaded only for a proof request.',
+        installation: 'Included with Tonto', ...wasm ? { path: wasm.worker, version: wasm.version } : {
+            problem: environment.TONTO_Z3_WASM === '0' ? 'Disabled by TONTO_Z3_WASM=0.' : 'Bundled assets are unavailable.' } });
     return { engines, builtIn: ['Structural validation and local emptiness and redundancy checks', 'Evaluation of saved states, including consistency witnesses and counterexamples', 'Reuse of applicable cached proofs and rechecked counterexamples'] };
 }

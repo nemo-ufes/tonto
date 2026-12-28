@@ -147,3 +147,8 @@ paths, versions, installation links and the checks Tonto provides itself.
 Vampire, Z3 and cvc5 are optional. Proof actions identify missing provers and
 continue with available solvers, saved states and applicable cached proofs.
 Questions that these cannot settle remain undecided.
+
+When native Z3 is missing, Tonto uses its bundled Z3 WebAssembly solver.
+It starts only when reasoning needs it and runs in a separate process.
+The capability command reports its version. Set `TONTO_Z3_WASM=0` before
+starting the extension host to disable it. The bundled solver works offline.

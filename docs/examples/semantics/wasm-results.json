@@ -1,0 +1,645 @@
+{
+  "runtime": "v23.9.0",
+  "platform": "darwin",
+  "architecture": "arm64",
+  "z3Package": "5.5.0",
+  "assets": {
+    "z3Wasm": {
+      "bytes": 40531380,
+      "gzip": 9382773
+    },
+    "z3Glue": {
+      "bytes": 359365,
+      "gzip": 78818
+    },
+    "cvcWasm": {
+      "bytes": 29571301,
+      "gzip": 5491193
+    },
+    "cvcGlue": {
+      "bytes": 128401,
+      "gzip": 33941
+    }
+  },
+  "results": [
+    {
+      "name": "divisions0",
+      "query": "AdministrativeDivision.noContainmentCycle",
+      "z3": {
+        "engine": "z3",
+        "baselineRss": 33669120,
+        "initialization": 82.43025,
+        "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c z3-5.5.0",
+        "samples": [
+          {
+            "solve": 214.67674999999997,
+            "rss": 219545600
+          }
+        ],
+        "output": "unsat\n(said.different_things said.regionalType_specializes said.intermediateType_specializes said.municipalType_specializes said.fallsWithin_ends said.isRecognizedIn_ends said.italy_country said.regionalType_type_administrativeLevel said.municipalType_type_administrativeLevel said.brazilianState_type_regionalType said.brazilianFederalDistrict_type_regionalType said.brazilianMunicipality_type_municipalType said.italianRegion_type_regionalType said.italianProvince_type_intermediateType said.italianMetropolitanCity_type_intermediateType said.italianMunicipality_type_municipalType said.uSState_type_regionalType said.uSFederalDistrict_type_regionalType said.uSCounty_type_intermediateType said.uSMunicipality_type_municipalType said.isRecognizedIn_4 said.isRecognizedIn_5 said.isRecognizedIn_7 said.instance_of_regionalType said.instance_of_municipalType said.instance_of_brazilianState said.instance_of_brazilianFederalDistrict said.instance_of_brazilianMunicipality said.instance_of_italianRegion said.instance_of_italianProvince said.instance_of_italianMetropolitanCity said.instance_of_italianMunicipality said.instance_of_uSState said.instance_of_uSFederalDistrict said.instance_of_uSCounty said.instance_of_uSMunicipality said.belongsTo_definition said.takesForm_definition said.belongsToLevel_definition said.fallsWithin_plus_last said.byForm_complete said.administrativeDivision_country_multiplicity said.divisionType_jurisdiction_multiplicity said.administrativeDivision_form_multiplicity said.divisionType_level_multiplicity said.regionalRoots said.sameCountry said.districtHasNoChildren said.comuneInIntermediateUnit said.otherParentsRegional said.noContainmentCycle said.goal)\n",
+        "solve": 214.67674999999997,
+        "rss": 192004096,
+        "elapsed": 405.592583
+      },
+      "interpreted": {
+        "op": "proof",
+        "from": [
+          "different_things",
+          "regionalType_specializes",
+          "intermediateType_specializes",
+          "municipalType_specializes",
+          "fallsWithin_ends",
+          "isRecognizedIn_ends",
+          "italy_country",
+          "regionalType_type_administrativeLevel",
+          "municipalType_type_administrativeLevel",
+          "brazilianState_type_regionalType",
+          "brazilianFederalDistrict_type_regionalType",
+          "brazilianMunicipality_type_municipalType",
+          "italianRegion_type_regionalType",
+          "italianProvince_type_intermediateType",
+          "italianMetropolitanCity_type_intermediateType",
+          "italianMunicipality_type_municipalType",
+          "uSState_type_regionalType",
+          "uSFederalDistrict_type_regionalType",
+          "uSCounty_type_intermediateType",
+          "uSMunicipality_type_municipalType",
+          "isRecognizedIn_4",
+          "isRecognizedIn_5",
+          "isRecognizedIn_7",
+          "instance_of_regionalType",
+          "instance_of_municipalType",
+          "instance_of_brazilianState",
+          "instance_of_brazilianFederalDistrict",
+          "instance_of_brazilianMunicipality",
+          "instance_of_italianRegion",
+          "instance_of_italianProvince",
+          "instance_of_italianMetropolitanCity",
+          "instance_of_italianMunicipality",
+          "instance_of_uSState",
+          "instance_of_uSFederalDistrict",
+          "instance_of_uSCounty",
+          "instance_of_uSMunicipality",
+          "belongsTo_definition",
+          "takesForm_definition",
+          "belongsToLevel_definition",
+          "fallsWithin_plus_last",
+          "byForm_complete",
+          "administrativeDivision_country_multiplicity",
+          "divisionType_jurisdiction_multiplicity",
+          "administrativeDivision_form_multiplicity",
+          "divisionType_level_multiplicity",
+          "regionalRoots",
+          "sameCountry",
+          "districtHasNoChildren",
+          "comuneInIntermediateUnit",
+          "otherParentsRegional",
+          "noContainmentCycle",
+          "goal",
+          "administrativeDivision_parent_multiplicity"
+        ]
+      },
+      "nativeZ3": {
+        "op": "proof",
+        "from": [
+          "different_things",
+          "regionalType_specializes",
+          "intermediateType_specializes",
+          "municipalType_specializes",
+          "fallsWithin_ends",
+          "isRecognizedIn_ends",
+          "italy_country",
+          "regionalType_type_administrativeLevel",
+          "municipalType_type_administrativeLevel",
+          "brazilianState_type_regionalType",
+          "brazilianFederalDistrict_type_regionalType",
+          "brazilianMunicipality_type_municipalType",
+          "italianRegion_type_regionalType",
+          "italianProvince_type_intermediateType",
+          "italianMetropolitanCity_type_intermediateType",
+          "italianMunicipality_type_municipalType",
+          "uSState_type_regionalType",
+          "uSFederalDistrict_type_regionalType",
+          "uSCounty_type_intermediateType",
+          "uSMunicipality_type_municipalType",
+          "isRecognizedIn_4",
+          "isRecognizedIn_5",
+          "isRecognizedIn_7",
+          "instance_of_regionalType",
+          "instance_of_municipalType",
+          "instance_of_brazilianState",
+          "instance_of_brazilianFederalDistrict",
+          "instance_of_brazilianMunicipality",
+          "instance_of_italianRegion",
+          "instance_of_italianProvince",
+          "instance_of_italianMetropolitanCity",
+          "instance_of_italianMunicipality",
+          "instance_of_uSState",
+          "instance_of_uSFederalDistrict",
+          "instance_of_uSCounty",
+          "instance_of_uSMunicipality",
+          "belongsTo_definition",
+          "takesForm_definition",
+          "belongsToLevel_definition",
+          "fallsWithin_plus_last",
+          "byForm_complete",
+          "administrativeDivision_country_multiplicity",
+          "divisionType_jurisdiction_multiplicity",
+          "administrativeDivision_form_multiplicity",
+          "divisionType_level_multiplicity",
+          "regionalRoots",
+          "sameCountry",
+          "districtHasNoChildren",
+          "comuneInIntermediateUnit",
+          "otherParentsRegional",
+          "noContainmentCycle",
+          "goal",
+          "administrativeDivision_parent_multiplicity"
+        ]
+      },
+      "cvc": {
+        "engine": "cvc5-web-shim",
+        "baselineRss": 33587200,
+        "initialization": 38.207083000000004,
+        "output": "unknown\n",
+        "warnings": [
+          "warning: unsupported syscall: __syscall_prlimit64",
+          "warning: unsupported syscall: __syscall_getrusage",
+          "warning: unsupported syscall: __syscall_getrusage"
+        ],
+        "solve": 1697.645792,
+        "rss": 224968704,
+        "elapsed": 1737.519917
+      },
+      "nativeCvc": "unknown\n"
+    },
+    {
+      "name": "divisions1",
+      "query": "#AdministrativeDivision.instances = #RegionalType.instances.instances + #IntermediateType.instances.instances + #MunicipalType.instances.instances",
+      "z3": {
+        "engine": "z3",
+        "baselineRss": 33751040,
+        "initialization": 67.927083,
+        "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c z3-5.5.0",
+        "samples": [
+          {
+            "solve": 1605.725208,
+            "rss": 225804288
+          }
+        ],
+        "output": "unknown\n(error \"line 207 column 15: unsat core is not available\")\n",
+        "solve": 1605.725208,
+        "rss": 197672960,
+        "elapsed": 1781.258417
+      },
+      "interpreted": {
+        "op": "nothing"
+      },
+      "nativeZ3": {
+        "op": "nothing"
+      },
+      "cvc": {
+        "engine": "cvc5-web-shim",
+        "baselineRss": 33472512,
+        "initialization": 38.913583,
+        "output": "unsat\n(\na0\ngoal\n)\n",
+        "warnings": [
+          "warning: unsupported syscall: __syscall_prlimit64",
+          "warning: unsupported syscall: __syscall_getrusage",
+          "warning: unsupported syscall: __syscall_getrusage"
+        ],
+        "solve": 271.185834,
+        "rss": 219840512,
+        "elapsed": 311.89875
+      },
+      "nativeCvc": "unsat\n(\na0\ngoal\n)\n",
+      "cvcCore": [
+        "a0",
+        "goal"
+      ]
+    },
+    {
+      "name": "divisions2",
+      "query": "all d: AdministrativeDivision | #d.parent+ <= 2",
+      "z3": {
+        "engine": "z3",
+        "baselineRss": 33538048,
+        "initialization": 69.831,
+        "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c z3-5.5.0",
+        "samples": [
+          {
+            "solve": 1610.43175,
+            "rss": 228261888
+          }
+        ],
+        "output": "unknown\n(error \"line 192 column 15: unsat core is not available\")\n",
+        "solve": 1610.43175,
+        "rss": 200458240,
+        "elapsed": 1788.385375
+      },
+      "interpreted": {
+        "op": "nothing"
+      },
+      "nativeZ3": {
+        "op": "proof",
+        "from": [
+          "different_things",
+          "regionalType_specializes",
+          "intermediateType_specializes",
+          "municipalType_specializes",
+          "fallsWithin_ends",
+          "isRecognizedIn_ends",
+          "brazil_country",
+          "italy_country",
+          "unitedStates_country",
+          "regionalType_type_administrativeLevel",
+          "intermediateType_type_administrativeLevel",
+          "municipalType_type_administrativeLevel",
+          "brazilianState_type_regionalType",
+          "brazilianFederalDistrict_type_regionalType",
+          "brazilianMunicipality_type_municipalType",
+          "italianRegion_type_regionalType",
+          "italianProvince_type_intermediateType",
+          "italianMetropolitanCity_type_intermediateType",
+          "italianMunicipality_type_municipalType",
+          "uSState_type_regionalType",
+          "uSFederalDistrict_type_regionalType",
+          "uSCounty_type_intermediateType",
+          "uSMunicipality_type_municipalType",
+          "isRecognizedIn",
+          "isRecognizedIn_4",
+          "isRecognizedIn_6",
+          "isRecognizedIn_7",
+          "isRecognizedIn_8",
+          "isRecognizedIn_10",
+          "instance_of_regionalType",
+          "instance_of_intermediateType",
+          "instance_of_municipalType",
+          "instance_of_brazilianState",
+          "instance_of_brazilianFederalDistrict",
+          "instance_of_brazilianMunicipality",
+          "instance_of_italianRegion",
+          "instance_of_italianProvince",
+          "instance_of_italianMetropolitanCity",
+          "instance_of_italianMunicipality",
+          "instance_of_uSState",
+          "instance_of_uSFederalDistrict",
+          "instance_of_uSCounty",
+          "instance_of_uSMunicipality",
+          "belongsTo_definition",
+          "takesForm_definition",
+          "belongsToLevel_definition",
+          "fallsWithin_plus_last",
+          "only_isRecognizedIn_2",
+          "byForm_disjoint",
+          "byForm_complete",
+          "administrativeDivision_country_multiplicity",
+          "divisionType_jurisdiction_multiplicity",
+          "administrativeDivision_form_multiplicity",
+          "divisionType_level_multiplicity",
+          "regionalRoots",
+          "sameCountry",
+          "districtHasNoChildren",
+          "comuneInIntermediateUnit",
+          "otherParentsRegional",
+          "all_d__AdministrativeDivision____d_parent_____2",
+          "goal",
+          "administrativeDivision_parent_multiplicity"
+        ]
+      },
+      "cvc": {
+        "engine": "cvc5-web-shim",
+        "baselineRss": 33538048,
+        "initialization": 37.813417,
+        "output": "unsat\n(\na0\na2\na4\na5\na6\na7\na8\ngoal\n)\n",
+        "warnings": [
+          "warning: unsupported syscall: __syscall_prlimit64",
+          "warning: unsupported syscall: __syscall_getrusage",
+          "warning: unsupported syscall: __syscall_getrusage"
+        ],
+        "solve": 363.800125,
+        "rss": 213942272,
+        "elapsed": 403.36537500000003
+      },
+      "nativeCvc": "unsat\n(\na0\na2\na4\na5\na6\na7\na8\ngoal\n)\n",
+      "cvcCore": [
+        "a0",
+        "a2",
+        "a4",
+        "a5",
+        "a6",
+        "a7",
+        "a8",
+        "goal"
+      ]
+    },
+    {
+      "name": "sets0",
+      "query": "Numeral.next",
+      "z3": {
+        "engine": "z3",
+        "baselineRss": 33390592,
+        "initialization": 68.890792,
+        "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c z3-5.5.0",
+        "samples": [
+          {
+            "solve": 1606.360083,
+            "rss": 246956032
+          }
+        ],
+        "output": "unknown\n(error \"line 39 column 15: unsat core is not available\")\n",
+        "solve": 1606.360083,
+        "rss": 215891968,
+        "elapsed": 1783.165417
+      },
+      "interpreted": {
+        "op": "nothing"
+      },
+      "nativeZ3": {
+        "op": "nothing"
+      },
+      "cvc": {
+        "engine": "cvc5-web-shim",
+        "baselineRss": 33439744,
+        "initialization": 38.145334,
+        "output": "unsat\n(\na0\na1\ngoal\n)\n",
+        "warnings": [
+          "warning: unsupported syscall: __syscall_prlimit64",
+          "warning: unsupported syscall: __syscall_getrusage",
+          "warning: unsupported syscall: __syscall_getrusage"
+        ],
+        "solve": 213.322041,
+        "rss": 187547648,
+        "elapsed": 253.22662499999998
+      },
+      "nativeCvc": "unsat\n(\na0\na1\ngoal\n)\n",
+      "cvcCore": [
+        "a0",
+        "a1",
+        "goal"
+      ]
+    },
+    {
+      "name": "transport0",
+      "query": "VehicleType.instances.instances = Vehicle.instances",
+      "z3": {
+        "engine": "z3",
+        "baselineRss": 33472512,
+        "initialization": 68.783458,
+        "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c z3-5.5.0",
+        "samples": [
+          {
+            "solve": 85.833791,
+            "rss": 208470016
+          }
+        ],
+        "output": "unsat\n(said.vehicle_type_vehicleType said.instance_of_vehicle said.instance_of_inherited said.vehicleType_power said.vehicleType_instances_instances___Vehicle_instances said.goal)\n",
+        "solve": 85.833791,
+        "rss": 181420032,
+        "elapsed": 262.423417
+      },
+      "interpreted": {
+        "op": "proof",
+        "from": [
+          "vehicle_type_vehicleType",
+          "instance_of_vehicle",
+          "instance_of_inherited",
+          "vehicleType_power",
+          "vehicleType_instances_instances___Vehicle_instances",
+          "goal"
+        ]
+      },
+      "nativeZ3": {
+        "op": "proof",
+        "from": [
+          "vehicle_type_vehicleType",
+          "instance_of_vehicle",
+          "instance_of_inherited",
+          "vehicleType_power",
+          "vehicleType_instances_instances___Vehicle_instances",
+          "goal"
+        ]
+      },
+      "cvc": {
+        "engine": "cvc5-web-shim",
+        "baselineRss": 33341440,
+        "initialization": 38.254374999999996,
+        "output": "unsat\n(\na1\na12\na14\na16\ngoal\n)\n",
+        "warnings": [
+          "warning: unsupported syscall: __syscall_prlimit64",
+          "warning: unsupported syscall: __syscall_getrusage",
+          "warning: unsupported syscall: __syscall_getrusage"
+        ],
+        "solve": 370.045417,
+        "rss": 192643072,
+        "elapsed": 410.117083
+      },
+      "nativeCvc": "unsat\n(\na1\na12\na14\na16\ngoal\n)\n",
+      "cvcCore": [
+        "a1",
+        "a12",
+        "a14",
+        "a16",
+        "goal"
+      ]
+    },
+    {
+      "name": "arithmetic0",
+      "query": "all i: Item | i.price > 0",
+      "z3": {
+        "engine": "z3",
+        "baselineRss": 33505280,
+        "initialization": 69.518375,
+        "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c z3-5.5.0",
+        "samples": [
+          {
+            "solve": 83.34100000000001,
+            "rss": 204455936
+          }
+        ],
+        "output": "unsat\n(said.item_price_multiplicity said.positive said.goal said.all_i__Item___i_price___0)\n",
+        "solve": 83.34100000000001,
+        "rss": 176111616,
+        "elapsed": 261.02887499999997
+      },
+      "interpreted": {
+        "op": "proof",
+        "from": [
+          "item_price_multiplicity",
+          "positive",
+          "goal",
+          "all_i__Item___i_price___0",
+          "item_price_ends"
+        ]
+      },
+      "nativeZ3": {
+        "op": "proof",
+        "from": [
+          "item_price_multiplicity",
+          "positive",
+          "all_i__Item___i_price___0",
+          "goal",
+          "item_price_ends"
+        ]
+      }
+    },
+    {
+      "name": "replay",
+      "z3": {
+        "engine": "z3",
+        "baselineRss": 33406976,
+        "initialization": 68.704875,
+        "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c z3-5.5.0",
+        "samples": [
+          {
+            "solve": 108.389167,
+            "rss": 208486400
+          }
+        ],
+        "output": "sat\n(\n  ;; universe for $thing:\n  ;;   $thing!val!0 \n  ;; -----------\n  ;; definitions for universe elements:\n  (declare-fun $thing!val!0 () $thing)\n  ;; cardinality constraint:\n  (forall ((x $thing)) (= x $thing!val!0))\n  ;; -----------\n  (define-fun $all_i__Item___i_price___1 () Bool\n    false)\n  (define-fun $item_price.has ((x!0 $thing)) Bool\n    true)\n  (define-fun $item_price.of ((x!0 $thing)) Real\n    (/ 1.0 2.0))\n  (define-fun $functional_complexes ((x!0 $thing)) Bool\n    true)\n  (define-fun $item ((x!0 $thing)) Bool\n    true)\n  (define-fun number.value ((x!0 number)) Real\n    0.0)\n)\n",
+        "solve": 108.389167,
+        "rss": 180912128,
+        "elapsed": 285.347917
+      },
+      "state": "state Counterexample of prices {\nindividual item1: Item {\nprice = 0.5\n}\n}\n",
+      "answers": [
+        {
+          "query": "all i: Item | i.price > 1",
+          "result": "false"
+        }
+      ]
+    }
+  ],
+  "warm": {
+    "engine": "z3",
+    "baselineRss": 33325056,
+    "initialization": 68.820208,
+    "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c z3-5.5.0",
+    "samples": [
+      {
+        "solve": 87.34920799999999,
+        "rss": 195002368
+      },
+      {
+        "solve": 7.700291000000021,
+        "rss": 195182592
+      },
+      {
+        "solve": 6.72475,
+        "rss": 195444736
+      },
+      {
+        "solve": 6.649249999999995,
+        "rss": 196919296
+      },
+      {
+        "solve": 6.864583999999979,
+        "rss": 199278592
+      },
+      {
+        "solve": 6.171750000000003,
+        "rss": 205094912
+      },
+      {
+        "solve": 6.467458999999991,
+        "rss": 206749696
+      },
+      {
+        "solve": 6.54404199999999,
+        "rss": 206831616
+      },
+      {
+        "solve": 5.993166000000002,
+        "rss": 206929920
+      },
+      {
+        "solve": 5.9808749999999975,
+        "rss": 206962688
+      },
+      {
+        "solve": 6.485083000000003,
+        "rss": 206979072
+      },
+      {
+        "solve": 5.987166000000002,
+        "rss": 207011840
+      },
+      {
+        "solve": 6.014874999999989,
+        "rss": 207126528
+      },
+      {
+        "solve": 6.900917000000021,
+        "rss": 207257600
+      },
+      {
+        "solve": 6.062707999999986,
+        "rss": 207339520
+      },
+      {
+        "solve": 5.372082999999975,
+        "rss": 207437824
+      },
+      {
+        "solve": 5.677209000000005,
+        "rss": 207634432
+      },
+      {
+        "solve": 5.914584000000048,
+        "rss": 207732736
+      },
+      {
+        "solve": 5.854000000000042,
+        "rss": 207847424
+      },
+      {
+        "solve": 5.455667000000005,
+        "rss": 208027648
+      }
+    ],
+    "output": "unsat\n",
+    "solve": 87.34920799999999,
+    "rss": 178405376,
+    "elapsed": 391.217833
+  },
+  "cancellation": {
+    "code": null,
+    "signal": "SIGKILL",
+    "delay": 4.322416999999405,
+    "heartbeat": 18
+  },
+  "packaging": {
+    "runtime": "v23.9.0",
+    "naive": {
+      "status": null,
+      "error": "Timed out after 4000 ms",
+      "stderr": "failed to asynchronously prepare wasm: Error: ENOENT: no such file or directory, open '<study directory>/z3-built.wasm'\nAborted(Error: ENOENT: no such file or directory, open '<study directory>/z3-built.wasm')\nRuntimeError: Aborted(Error: ENOENT: no such file or directory, open '<study directory>/z3-built.wasm')\n    at abort (<study directory>/naive.cjs:568:19)\n    at <study directory>/naive.cjs:635:13\n"
+    },
+    "preserved": {
+      "status": 0,
+      "output": "unsat\n\n"
+    },
+    "assets": [
+      {
+        "name": "preserved.cjs",
+        "bytes": 333473,
+        "gzip": 49510
+      },
+      {
+        "name": "z3-built.js",
+        "bytes": 359365,
+        "gzip": 78818
+      },
+      {
+        "name": "z3-built.wasm",
+        "bytes": 40531380,
+        "gzip": 9382773
+      }
+    ]
+  },
+  "artifacts": {
+    "z3": "z3-solver@5.5.0",
+    "cvc5": "cvc5-1.5.0/cvc5-Wasm.zip",
+    "cvc5ArchiveSha256": "003265802264b9ecacd3b42811035608ad368067da9ffd665deb7a2cab1ad010"
+  }
+}

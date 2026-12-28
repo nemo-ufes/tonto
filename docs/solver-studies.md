@@ -21,6 +21,7 @@ the tasks.
 
 | Evidence | What to carry into implementation |
 |---|---|
+| [WebAssembly bundling](wasm-solvers.md) | Bundle Z3 lazily with preserved loader assets and serialized access. A Node-compatible cvc5 loader can extend finite-set coverage. |
 | [cvc5, Vampire and Z3](cvc5.md) | Recover set operations for counts. Prove local edge constraints before reasoning about paths. Recheck counterexamples from a weaker theory in Tonto. |
 | [Datalog](datalog-semantics.md#5-why-stratification-alone-is-insufficient), [Alloy and FO[·]](#1-the-sale) | Preserve both directions of definitions. Prove the endpoint rewrite structurally, retain the original checks and reject residual cycles. Compare invalid inputs as well as computed tuples. |
 | [IDP-Z3](#2-what-can-be-inferred) | Distinguish a forced answer, a possible witness and a complete state. Assemble the allowed kinds before inferring a unique one. |

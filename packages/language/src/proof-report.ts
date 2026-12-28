@@ -92,7 +92,7 @@ const disputed = (isTrue: boolean, { uses, saved }: Pick<ShownExample, 'uses' | 
 /** What the verdict on one claim rests on, without the states that show it. With `isShort`, a conflict is explained elsewhere. */
 export function explained(claim: ProvedClaim, conflicts: readonly AxiomConflict[], display: (file: string) => string, seconds: number, isShort = false): string {
     const explanation = reasonFor(claim, conflicts, display, seconds, isShort);
-    return claim.solver === 'cvc5' ? explanation + ' (cvc5)' : explanation;
+    return claim.solver ? explanation + (claim.solver === 'cvc5' ? ' (cvc5)' : ' (bundled Z3 WASM)') : explanation;
 }
 
 function reasonFor(claim: ProvedClaim, conflicts: readonly AxiomConflict[], display: (file: string) => string, seconds: number, isShort: boolean): string {

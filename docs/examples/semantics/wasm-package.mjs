@@ -1,0 +1,31 @@
+// Test the extension's CJS/esbuild packaging style with preserved Z3 assets.
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { cpSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { gzipSync } from 'node:zlib';
+assert.equal(process.argv.length, 4, 'Give the installed z3-solver directory and an output directory.');
+const [installed, output] = process.argv.slice(2).map(p => resolve(p));
+assert(installed && output, 'Give the installed z3-solver directory and an output directory.');
+mkdirSync(output, { recursive: true });
+const entry = `const {init,killThreads}=require(${JSON.stringify(join(installed, 'build/node.js'))});
+(async()=>{const api=await init();const cfg=api.Z3.mk_config(),ctx=api.Z3.mk_context(cfg);
+try{console.log(await api.Z3.eval_smtlib2_string(ctx,'(declare-const x Int)(assert (> x 0))(assert (< x 0))(check-sat)'));}
+finally{api.Z3.del_context(ctx);api.Z3.del_config(cfg);await killThreads(api.em)}})().catch(e=>{console.error(e);process.exitCode=1});`;
+const options = { stdin: { contents: entry, resolveDir: process.cwd() }, bundle: true, platform: 'node', target: 'node20', format: 'cjs', logLevel: 'silent' };
+const naiveDir = join(output, 'naive');
+mkdirSync(naiveDir, { recursive: true });
+await build({ ...options, outfile: join(naiveDir, 'entry.cjs') });
+const naive = spawnSync(process.execPath, [join(naiveDir, 'entry.cjs')], { encoding: 'utf8', timeout: 4000 });
+assert(naive.status !== 0 && naive.stderr.includes('z3-built.wasm'));
+const built = await build({ ...options, external: ['./z3-built'], outfile: join(output, 'preserved.cjs'), metafile: true });
+for (const asset of ['z3-built.js', 'z3-built.wasm']) cpSync(join(installed, 'build', asset), join(output, asset));
+const preserved = spawnSync(process.execPath, [join(output, 'preserved.cjs')], { encoding: 'utf8', timeout: 5000 });
+assert.equal(preserved.status, 0, preserved.stderr);
+assert.equal(preserved.stdout.trim(), 'unsat');
+const assets = ['preserved.cjs', 'z3-built.js', 'z3-built.wasm'].map(name => ({ name, bytes: statSync(join(output, name)).size, gzip: gzipSync(readFileSync(join(output, name))).length }));
+const report = { runtime: process.version, naive: { status: naive.status, error: String(naive.error ?? ''), stderr: naive.stderr }, preserved: { status: preserved.status, output: preserved.stdout }, assets };
+writeFileSync(join(output, 'metafile.json'), JSON.stringify(built.metafile, null, 2) + '\n');
+writeFileSync(join(output, 'packaging.json'), JSON.stringify(report, null, 2) + '\n');
+console.log(JSON.stringify({ ...report, naive: { status: naive.status, missingAsset: true } }, null, 2));

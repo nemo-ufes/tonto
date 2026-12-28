@@ -860,8 +860,9 @@ those are left that matter.
 gives up on some products of unknown numbers. What the axioms say of [sums](#4-tptp) and of paths of any length is only part of
 what there is to say, as for Vampire. That Z3 finds no proof there does not mean that something is false.
 
-The path has to lead to `z3`, or the environment variable `Z3` can name its file. To do without it, set the variable to
-something that is no program, as in `Z3=none tonto prove shop.tonto`.
+Native Z3 is found on PATH or through the `Z3` environment variable. An unavailable native executable selects the
+[bundled fallback](#bundled-z3-fallback). To disable both on a machine with native Z3, use
+`TONTO_Z3_WASM=0 Z3=none tonto prove shop.tonto`.
 
 ### 5.7 Finite sets with cvc5
 
@@ -1226,7 +1227,7 @@ forbidden change.
 Tonto uses whichever of Vampire, Z3 and cvc5 it finds. Missing executables,
 including invalid environment overrides, do not prevent checking saved states
 or reusing applicable cached proofs. A report identifies missing provers.
-When none is available, unresolved claims give the reason \`unavailable\`.
+When none is available, unresolved claims give the reason `unavailable`.
 Static validation, local emptiness and redundancy diagnostics, and state
 evaluation always work independently of the external provers.
 
@@ -1237,12 +1238,41 @@ consistency question remains explicit in the report.
 
 **Tonto: Check Reasoning Capabilities** lists executables and versions seen by
 the language server, any missing or invalid overrides, their reasoning tasks
-and installation links. Set \`VAMPIRE\`, \`Z3\` or \`CVC5\` to an executable path
+and installation links. Set `VAMPIRE`, `Z3` or `CVC5` to an executable path
 and restart the extension host after changing its environment. A proof action
 with missing provers offers this command from its warning notification.
 
-The extension persists its proof memory in \`proofs.json\` under VS Code's
-workspace storage directory, supplied through \`context.storageUri\`. CLI and
+The extension persists its proof memory in `proofs.json` under VS Code's
+workspace storage directory, supplied through `context.storageUri`. CLI and
 MCP sessions keep their caches in memory. Cache reuse checks the current
 premises and re-evaluates saved counterexamples. Native cvc5 proofs require
 the identical SMT-LIB obligation and can be recalled after removing cvc5.
+
+### Bundled Z3 fallback
+
+Tonto includes Z3 5.5.0 as WebAssembly in the CLI package and extension.
+When native Z3 is absent, proofs and model searches use this bundled copy.
+The capability command identifies it separately from native executables,
+and JSON claims answered by it carry `"solver": "z3-wasm"`.
+
+The module starts only for an applicable proof request. It runs in an isolated
+Node process with one request at a time, fresh contexts, a solver memory limit
+of 512 MiB and an outer deadline including queueing and initialization.
+Cancelling a queued request leaves the active one alone. Cancelling the active
+request terminates its process, and the next request starts a fresh one.
+Idle processes release their threads after five seconds. A process whose
+reported RSS exceeds 512 MiB is recycled after the check.
+
+Native Z3 takes precedence. Set `TONTO_Z3_WASM=0` before launching the CLI or
+extension host to disable the fallback. `Z3` names a native executable, while
+an invalid native override still permits bundled reasoning unless disabled.
+If neither is available, Tonto continues with other provers and saved evidence.
+A bundled timeout, parser error or failed launch supplies no verdict. Models
+still pass through the existing state evaluator before becoming counterexamples.
+
+The pinned loader, worker, WASM asset and license notices are packaged together
+under `out/solvers/z3`. They require no network access during use. The build
+keeps the upstream loader outside the esbuild bundle and marks its directory
+as CommonJS. See the [WebAssembly study](wasm-solvers.md) for measurements and
+coverage limits. Bundled Z3 does not supply cvc5's finite-set reasoning, and
+the browser extension host remains outside this implementation.

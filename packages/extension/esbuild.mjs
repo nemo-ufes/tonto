@@ -2,6 +2,8 @@
 // package's out/ directory, so the packaged extension is self-contained
 // (no reliance on node_modules/tonto-language being present at runtime).
 import * as esbuild from 'esbuild';
+import { buildZ3 } from '../language/build-z3.mjs';
+import { join } from 'node:path';
 import languagePackage from '../language/package.json' with { type: 'json' };
 import { writeThirdPartyNotices } from './third-party-notices.mjs';
 
@@ -20,30 +22,38 @@ const commonOptions = {
     external: ['vscode']
 };
 
+const assets = format => ({ name: 'solver-assets', setup(build) {
+    build.onLoad({ filter: /[/\\]solver-assets\.(?:ts|js)$/ }, () => ({
+        contents: format === 'cjs' ? 'export const z3Directory = require("node:path").join(__dirname, "solvers/z3");'
+            : 'import {fileURLToPath} from "node:url"; export const z3Directory = fileURLToPath(new URL("./solvers/z3/", import.meta.url));',
+        loader: 'js'
+    }));
+} });
+await buildZ3(join(process.cwd(), 'out/solvers/z3'));
 const contexts = await Promise.all([
     esbuild.context({
         ...commonOptions,
         entryPoints: ['src/extension.ts'],
-        outfile: 'out/extension.cjs'
+        outfile: 'out/extension.cjs', plugins: [assets('cjs')]
     }),
     esbuild.context({
         ...commonOptions,
         entryPoints: ['../language/src/main.ts'],
-        outfile: 'out/language-server.cjs'
+        outfile: 'out/language-server.cjs', plugins: [assets('cjs')]
     }),
     esbuild.context({
         ...commonOptions,
         format: 'esm',
         define: { 'process.env.TONTO_VERSION': JSON.stringify(mcpVersion) },
         entryPoints: ['../mcp/src/index.ts'],
-        outfile: 'out/tonto-mcp.mjs'
+        outfile: 'out/tonto-mcp.mjs', plugins: [assets('esm')]
     }),
     // Claude Code's PostToolUse hook, staged beside the MCP runtime.
     esbuild.context({
         ...commonOptions,
         format: 'esm',
         entryPoints: ['../language/src/claude-hook.ts'],
-        outfile: 'out/tonto-hook.mjs'
+        outfile: 'out/tonto-hook.mjs', plugins: [assets('esm')]
     })
 ]);
 

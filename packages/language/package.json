@@ -42,7 +42,7 @@
         "clean": "shx rm -rf out",
         "prebuild": "npm run clean && npm run langium:generate",
         "prepack": "npm run build",
-        "build": "tsc -b tsconfig.json",
+        "build": "tsc -b tsconfig.json && node build-z3.mjs",
         "watch": "concurrently -n langium,axioms,tsc -c blue,cyan,green \"npm run langium:watch\" \"npm run langium:watch -- -f langium-config.axioms.json\" \"tsc -b tsconfig.json --watch\"",
         "langium:generate": "langium generate && langium generate -f langium-config.axioms.json",
         "langium:watch": "langium generate --watch",
@@ -59,12 +59,14 @@
     },
     "devDependencies": {
         "concurrently": "^9.0.1",
+        "esbuild": "0.21.5",
         "eslint": "^9.14.0",
         "langium-cli": "~4.3.0",
         "shx": "^0.3.4",
         "typescript": "^5.6.0",
         "typescript-eslint": "^8.15.0",
-        "vitest": "^2.1.4"
+        "vitest": "^2.1.4",
+        "z3-solver": "5.5.0"
     },
     "keywords": [
         "tonto",

@@ -533,7 +533,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             output.appendLine(`${engine.name} — ${engine.problem ?? engine.version ?? 'Available'}`);
             if (engine.path) output.appendLine(`Executable ${engine.path}`);
             output.appendLine(engine.tasks);
-            output.appendLine(`Installation ${engine.installation}\n`);
+            output.appendLine(`${engine.bundled ? "Distribution" : "Installation"} ${engine.installation}\n`);
         }
         output.appendLine('Always available\n' + capabilities.builtIn.join('\n'));
         output.appendLine('\nSet VAMPIRE, Z3 or CVC5 to an executable path, then restart the extension host.');

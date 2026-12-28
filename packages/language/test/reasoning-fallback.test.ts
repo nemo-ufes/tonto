@@ -28,8 +28,8 @@ test('missing provers preserve saved-state evidence and distinguish unavailable 
 
 test('capability discovery explains every missing override', async () => {
     const capabilities = await reasoningCapabilities({ VAMPIRE: '/missing/vampire', Z3: '/missing/z3', CVC5: '/missing/cvc5' });
-    expect(capabilities.engines).toHaveLength(3);
-    for (const engine of capabilities.engines) expect(engine).toMatchObject({ problem: expect.stringContaining('override'), installation: expect.stringMatching(/^https:/) });
+    expect(capabilities.engines).toHaveLength(4);
+    for (const engine of capabilities.engines.filter(e => !e.bundled)) expect(engine).toMatchObject({ problem: expect.stringContaining('override'), installation: expect.stringMatching(/^https:/) });
     expect(capabilities.builtIn.join(' ')).toContain('cached proofs');
 });
 

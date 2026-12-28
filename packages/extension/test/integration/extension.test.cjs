@@ -6,7 +6,7 @@
  * from the language package's tests.
  */
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { fork, spawn } = require('node:child_process');
 const { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
@@ -55,6 +55,28 @@ describe('the tonto extension in VS Code', () => {
     before(async () => {
         await eventually(() => extension(), 30_000, 'the extension to be installed');
         await extension().activate();
+    });
+
+    it('runs bundled Z3 in an isolated process inside VS Code', async () => {
+        const worker = path.join(extension().extensionPath, 'out', 'solvers', 'z3', 'worker.cjs');
+        assert.ok(existsSync(worker));
+        const child = fork(worker, [], { execArgv: [], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+        let errors = '';
+        child.stderr.on('data', data => errors += data);
+        try {
+            const answer = await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('Bundled solver timed out. ' + errors)), 15000);
+                child.once('error', reject);
+                child.once('exit', code => { if (code) reject(new Error(errors)); });
+                child.once('message', value => { clearTimeout(timer); resolve(value); });
+                child.send({ id: 1, script: '(declare-const x Int)(assert (> x 0))(assert (< x 0))(check-sat)' });
+            });
+            assert.equal(answer.id, 1);
+            assert.match(answer.output, /^unsat/);
+            child.disconnect();
+            await new Promise(resolve => child.once('exit', resolve));
+        } finally { child.kill('SIGKILL'); }
+        assert.match(readFileSync(path.join(path.dirname(worker), 'THIRD-PARTY-NOTICES.txt'), 'utf8'), /z3-solver@5\.5\.0/);
     });
 
     it('activates for a workspace with a model', () => {

@@ -1,3 +1,4 @@
+import { bundledZ3, wasmOutput, type Z3Solver } from './z3-wasm.js';
 import { requireStandalone, type ProofScope } from './proof-scope.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
@@ -40,7 +41,7 @@ export type Doubt =
     | 'disagreement';
 
 export interface Answer {
-    readonly solver?: 'cvc5';
+    readonly solver?: 'cvc5' | 'z3-wasm';
     readonly verdict: Verdict;
     /** The axioms and declarations of a proof. */
     readonly uses: readonly Cause[];
@@ -207,6 +208,11 @@ export function findZ3(environment: NodeJS.ProcessEnv = process.env): string | u
     }
 }
 
+/** Prefer the native executable. Discovery of the fallback never starts it. */
+export function selectZ3(environment: NodeJS.ProcessEnv = process.env): Z3Solver | undefined {
+    return findZ3(environment) ?? bundledZ3(environment);
+}
+
 export function findCvc5(environment: NodeJS.ProcessEnv = process.env): string | undefined {
     try {
         return find('cvc5', environment);
@@ -225,8 +231,8 @@ const called = (program: string, name: RegExp): Promise<string | undefined> => n
 });
 
 /** What the provers call themselves, as "Vampire 5.1.2 and Z3 4.15.4", or nothing if the first does not say. */
-export async function nameOf(program: string | undefined, solver?: string, cvc5?: string): Promise<string | undefined> {
-    const [prover, other, sets] = await Promise.all([program ? called(program, /\bVampire \d[\w.]*/) : undefined, solver ? called(solver, /\bZ3 version \d[\w.]*/) : undefined, cvc5 ? called(cvc5, /\bcvc5 (?:version )?\d[\w.]*/) : undefined]);
+export async function nameOf(program: string | undefined, solver?: Z3Solver, cvc5?: string): Promise<string | undefined> {
+    const [prover, other, sets] = await Promise.all([program ? called(program, /\bVampire \d[\w.]*/) : undefined, typeof solver === 'string' ? called(solver, /\bZ3 version \d[\w.]*/) : solver ? `Z3 WASM ${solver.version}` : undefined, cvc5 ? called(cvc5, /\bcvc5 (?:version )?\d[\w.]*/) : undefined]);
     return [prover, other?.replace('version ', ''), sets].filter(Boolean).join(' and ') || undefined;
 }
 
@@ -296,8 +302,11 @@ async function run(program: string | undefined, options: readonly string[], text
 }
 
 /** Run Z3 on a problem. It is only there to help, so whatever goes wrong with it leaves the question to the prover. */
-async function solve(solver: string, asked: Asked, seconds: number, signal: AbortSignal): Promise<Solved> {
-    const said = await told(solver, ['-in', '-smt2', '-memory:2048'], asked.write(seconds * 1000), seconds, signal).catch(() => '');
+async function solve(solver: Z3Solver, asked: Asked, seconds: number, signal: AbortSignal): Promise<Solved> {
+    const script = asked.write(seconds * 1000);
+    const said = typeof solver === 'string'
+        ? await told(solver, ['-in', '-smt2', '-memory:2048'], script, seconds, signal).catch(() => '')
+        : await wasmOutput(solver, script, seconds * 1000, signal);
     return signal.aborted ? { op: 'nothing' } : asked.read(said);
 }
 
@@ -306,7 +315,7 @@ async function solve(solver: string, asked: Asked, seconds: number, signal: Abor
  * decides something that the other does not. Then some of the statements are left out and it is asked again, which is quick
  * where the whole was, so that an author reads of nothing that does not matter.
  */
-async function solved(solver: string, { text, singles, origins }: Pick<Problem, 'text' | 'singles' | 'origins'>, seconds: number, signal: AbortSignal): Promise<Outcome> {
+async function solved(solver: Z3Solver, { text, singles, origins }: Pick<Problem, 'text' | 'singles' | 'origins'>, seconds: number, signal: AbortSignal): Promise<Outcome> {
     const until = performance.now() + seconds * 1000, left = () => Math.max(0.01, (until - performance.now()) / 1000), ask = (own: string, isNamed: boolean, most: number) => solve(solver, proofBy(own, singles, isNamed), most, signal);
     const start = performance.now(), first = await ask(text, false, left() / 2), took = (performance.now() - start) / 1000;
     if (first.op === 'model') return { op: 'model', output: '' };
@@ -338,7 +347,7 @@ export interface Shown { readonly state?: string; readonly message?: string; rea
 /** Whether a state that was an example of something still is, though the axioms are others. */
 export type Reexamine = (plain: string, claim: Claim) => Promise<Shown | undefined>;
 
-type Decision = { op: 'proof'; solver?: 'cvc5'; from: readonly string[]; uses: readonly Cause[]; usesGoal: boolean } | { op: 'model'; solver?: 'cvc5' } & Shown | { op: 'nothing'; doubt: Doubt; seconds: number; isUnasked?: boolean; uses?: readonly Cause[]; saved?: SavedAs };
+type Decision = { op: 'proof'; solver?: 'cvc5' | 'z3-wasm'; from: readonly string[]; uses: readonly Cause[]; usesGoal: boolean } | { op: 'model'; solver?: 'cvc5' | 'z3-wasm' } & Shown | { op: 'nothing'; doubt: Doubt; seconds: number; isUnasked?: boolean; uses?: readonly Cause[]; saved?: SavedAs };
 
 const PROOF = ['--mode', 'casc', '-p', 'tptp'],
     // Without the last option it leaves out what defines something that nothing else mentions, and to print the
@@ -402,7 +411,7 @@ class Prover {
     }
 
     /** Retry an undecided question when another solver becomes available. */
-    private how(way: string): string { return way + (this.options.program ? ' vampire' : '') + (this.options.solver ? ' z3' : '') + (this.options.cvc5 ? ' cvc5' : ''); }
+    private how(way: string): string { return way + (this.options.program ? ' vampire' : '') + (typeof this.options.solver === 'string' ? ' z3' : this.options.solver ? ` z3-wasm-${this.options.solver.version}` : '') + (this.options.cvc5 ? ' cvc5' : ''); }
 
     private turn: Promise<unknown> = Promise.resolve();
 
@@ -557,7 +566,7 @@ class Prover {
         return { op: 'model', solver: 'cvc5', state: shown.state, plain: shown.plain, unsaid: shown.unsaid };
     }
 
-    private async calculatedBy(solver: string, problem: Problem, numeric: Numeric, claim: Claim | undefined, seconds: number, signal: AbortSignal): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> {
+    private async calculatedBy(solver: Z3Solver, problem: Problem, numeric: Numeric, claim: Claim | undefined, seconds: number, signal: AbortSignal): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> {
         const most = Math.min(seconds, QUICK), stop = new AbortController(), own = AbortSignal.any([signal, stop.signal]), until = performance.now() + most * 1000;
         const proving = solved(solver, problem, most / 2, own), searching = (async () => {
             for (const [i, parts] of PARTS.entries()) {
@@ -571,9 +580,9 @@ class Prover {
         try {
             const never = new Promise<never>(() => {}), first = await Promise.race([proving.then(found => found.op === 'proof' ? found : never), searching.then(found => found ?? never), Promise.all([proving, searching])]);
             if (Array.isArray(first)) return undefined;
-            if ('op' in first) return this.proofBy(problem, first.from);
+            if ('op' in first) return { ...this.proofBy(problem, first.from), ...typeof solver !== 'string' && { solver: 'z3-wasm' as const } };
             first.shown?.forEach(type => this.shown.add(type));
-            return { op: 'model', state: first.state, message: first.message, plain: first.plain, isVacuous: first.isVacuous, unsaid: first.unsaid };
+            return { op: 'model', ...typeof solver !== 'string' && { solver: 'z3-wasm' as const }, state: first.state, message: first.message, plain: first.plain, isVacuous: first.isVacuous, unsaid: first.unsaid };
         } finally {
             stop.abort();
             await Promise.allSettled([proving, searching]);
@@ -942,7 +951,7 @@ export interface Plan {
 export interface ProveOptions {
     readonly program?: string;
     /** Z3, if there is one. It is asked first where the axioms calculate. */
-    readonly solver?: string;
+    readonly solver?: Z3Solver;
     /** Optional native finite-set solver. */
     readonly cvc5?: string;
     /** For each claim, and for the question whether the axioms are consistent. */

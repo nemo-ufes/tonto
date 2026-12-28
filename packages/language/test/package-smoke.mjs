@@ -9,12 +9,12 @@ const temporaryDirectory = mkdtempSync(join(tmpdir(), 'tonto-cli-package-'));
 const npmLogs = join(temporaryDirectory, 'npm-logs');
 mkdirSync(npmLogs);
 
-function run(command, args, cwd) {
+function run(command, args, cwd, environment = {}) {
     const result = spawnSync(command, args, {
         cwd,
         encoding: 'utf8',
         timeout: 120_000,
-        env: { ...process.env, npm_config_logs_dir: npmLogs }
+        env: { ...process.env, ...environment, npm_config_logs_dir: npmLogs }
     });
     if (result.error) throw result.error;
     if (result.status !== 0) {
@@ -48,6 +48,15 @@ try {
 
     writeFileSync(join(temporaryDirectory, 'sample.tonto'), 'ontology sample\nkind Person\n');
     run(process.execPath, [cli, 'check', 'sample.tonto'], temporaryDirectory);
+
+    // All solver code must be inside the packed package, without dev dependencies.
+    writeFileSync(join(temporaryDirectory, 'prices.tonto'), 'ontology prices axioms rules\nkind Item { price: number }');
+    writeFileSync(join(temporaryDirectory, 'rules.axioms'), 'axioms rules of prices\ncontext Item { invariant positive: price * 2 > 0 }');
+    const result = JSON.parse(run(process.execPath, [cli, 'prove', 'prices.tonto', '--query=all i: Item | i.price > 0', '--time=4', '--json'], temporaryDirectory,
+        { VAMPIRE: '/nowhere/vampire', Z3: '/nowhere/z3', CVC5: '/nowhere/cvc5', TONTO_Z3_WASM: '1' }));
+    if (result.ontologies[0].claims[0].solver !== 'z3-wasm' || result.ontologies[0].claims[0].verdict !== 'proved') {
+        throw new Error('Installed CLI did not prove the claim with bundled Z3');
+    }
 
     // The CLI's agent instructions are a file of the package, read when init runs.
     const project = join(temporaryDirectory, 'project');

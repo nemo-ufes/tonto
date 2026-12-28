@@ -134,3 +134,9 @@ npx tonto check . && npx tonto format model.tonto | diff - model.tonto
 
 `tonto check` fails the job on any error; warnings and hints are reported
 without failing it.
+
+If native Z3 is unavailable, `tonto prove` can use the bundled Z3 WebAssembly
+solver. It starts on demand and requires no installation or network access.
+JSON claims identify it with `"solver": "z3-wasm"`. Set `TONTO_Z3_WASM=0` to
+disable this fallback. Native executables, saved states and cached proofs
+remain available independently.

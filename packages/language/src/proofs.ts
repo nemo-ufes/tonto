@@ -33,7 +33,7 @@ export interface ProvedClaim extends Place {
     /** That something follows from the axioms, or that they leave it open. A query asks the first. */
     kind: ClaimKind;
     verdict: Verdict;
-    solver?: 'cvc5';
+    solver?: 'cvc5' | 'z3-wasm';
     uses: ProofStep[];
     /** Why it is undecided. */
     doubt?: Doubt;
