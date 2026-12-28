@@ -46,7 +46,7 @@ cat draft.tonto | tonto check - --json --workspace=.
 
 | Command | What it does |
 | --- | --- |
-| `tonto prove <ontology.tonto>` | Whether each conjecture of its axioms holds in every state: `proved`, `refuted`, with a state that shows it, or `undecided`. For each independence claim: `independent`, with a state for either side, or `not independent`. A saved state that satisfies the axioms settles what it shows. Also reports the types that can have no instance, and the relations and attributes that can have no value, with the axioms that exclude them together. Needs the theorem prover [Vampire](https://vprover.github.io/), and uses [Z3](https://github.com/Z3Prover/z3) too if it is installed and the axioms calculate. Exit status 0 only if everything is proved or independent and no type is impossible. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture). |
+| `tonto prove <ontology.tonto>` | Whether each conjecture of its axioms holds in every state: `proved`, `refuted`, with a state that shows it, or `undecided`. For each independence claim: `independent`, with a state for either side, or `not independent`. A saved state that satisfies the axioms settles what it shows. Also reports the types that can have no instance, and the relations and attributes that can have no value, with the axioms that exclude them together. Needs the theorem prover [Vampire](https://vprover.github.io/), and uses [Z3](https://github.com/Z3Prover/z3) too if it is installed and the axioms calculate. An optional cvc5 executable on PATH or named by `CVC5` helps with finite sets and counts. Exit status 0 only if everything is proved or independent and no type is impossible. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture). |
 | `--conjecture=<name>` | Ask only about this one, or this independence claim. Repeat it for more. |
 | `--query=<formula>` | Ask about this formula instead. Repeat it for more. |
 | `--invariants` | Also list the invariants that follow from the others, with what each follows from and which can go together. |
@@ -73,7 +73,8 @@ cat draft.tonto | tonto check - --json --workspace=.
 | `tonto datalog <paths...>` | An ontology with its axioms as a program for [Soufflé](https://souffle-lang.github.io/). For a `.state` file, the program has its facts and lists what they violate. See [Take the axioms to another tool](/language/axioms-and-states/#take-the-axioms-to-another-tool). |
 | `tonto alloy <paths...>` | The same as a model for the [Alloy Analyzer](https://alloytools.org/), which looks for situations that the axioms admit. |
 | `tonto tptp <paths...>` | The same as a problem for a theorem prover such as [Vampire](https://vprover.github.io/). `--query` with a formula asks whether it holds in every state. |
-| `--write` | Write `<name>.dl`, `<name>.als` or `<name>.p` beside the ontology file or the state. `--out=<file>` and `--out-dir=<dir>` write elsewhere. |
+| `tonto smtlib <paths...>` | Export a problem for cvc5 with finite sets, relations and cardinalities. A formula query asks whether a counterexample exists. |
+| `--write` | Write `<name>.dl`, `<name>.als`, `<name>.p` or `<name>.smt2` beside the ontology file or the state. `--out=<file>` and `--out-dir=<dir>` write elsewhere. |
 | `--state=<name>` | Export only this state of a `.state` file. Without it, each state gets a file of its own, such as `loans.Friday.dl`. |
 | `--query=<expression>` | Answer this in the exported file too. Repeat it for more queries. |
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |

@@ -18,7 +18,10 @@ axioms. These six small ontologies test how far Tonto and its axioms get.
 the definitions stay close to those of a textbook. Two things are out of
 reach: recursion beyond the closure of an end, and the claim that
 something exists which no state lists. None of the conjectures here that need
-induction, counting or a finite structure can be proved, although every state tests them.
+induction, counting or a finite structure was proved in this run, although every state tests them.
+The [cvc5 study](../../cvc5.md) later proved the counting step in
+`Numeral.next` and identified the finite-order lemma needed for
+`Lattice.hasTop`.
 
 After `npm run build`, run these commands from the repository root. The first checks
 everything and reports only hints.

@@ -1,6 +1,7 @@
 import type { ProofScope } from '../proof-scope.js';
 import { amountsFor } from './amounts.js';
 import { statementOf, type Cause } from './causes.js';
+import { obligation, type Obligation } from './cvc5.js';
 import { completing } from './completeness.js';
 import { idleOf, neededBy, placeOf, saidOf, writtenIn } from './invariants.js';
 import { and, FALSE, keyOf, not, read, some, TRUE, type Formula, type Variable } from './logic.js';
@@ -49,6 +50,8 @@ export interface Search {
 
 /** Something that should follow from the axioms of an ontology. */
 export interface Claim {
+    /** Only original conjectures and queries have a direct SMT-LIB problem. */
+    readonly native?: () => Obligation | undefined;
     /** Its name, or its formula if it has none. */
     readonly name: string;
     readonly isNamed: boolean;
@@ -190,7 +193,8 @@ function queryClaim(name: string, index: number, condition: Formula): Claim {
 export function questionOf(theory: Theory, claim: Claim): Question {
     const idle = idleOf(claim.axiom);
     let problem: Problem | undefined, condition: Problem | undefined;
-    return { ...claim, needs: neededBy(theory, idle), ...claim.independence && { sides: sidesOf(theory, claim, claim.independence) }, get problem() { return problem ??= about(theory, claim.axiom, true); }, get idle() { return condition ??= idle && about(theory, idle); } };
+    let smt: Obligation | null | undefined;
+    return { ...claim, native: () => (smt ??= obligation(theory, claim.axiom) ?? null) ?? undefined, needs: neededBy(theory, idle), ...claim.independence && { sides: sidesOf(theory, claim, claim.independence) }, get problem() { return problem ??= about(theory, claim.axiom, true); }, get idle() { return condition ??= idle && about(theory, idle); } };
 }
 
 /**

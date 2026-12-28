@@ -176,6 +176,11 @@
                 "category": "Tonto"
             },
             {
+                "command": "tonto.exportSmtlib",
+                "title": "Export to SMT-LIB...",
+                "category": "Tonto"
+            },
+            {
                 "command": "tonto.selectAxioms",
                 "title": "Select Axiom Files...",
                 "category": "Tonto"
@@ -906,13 +911,13 @@
                 "toolReferenceName": "tontoTranslate",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Export to a language of logic",
-                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state. Returns one file per ontology with its listed axioms, or per standalone state with its facts. Whatever has no translation is reported. Use tonto_evaluate to check a state. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to run an ontology and its axioms in another tool: datalog, a Soufflé program that lists what the facts violate; alloy, a model in which the Alloy Analyzer finds situations that the axioms admit; tptp, axioms from which a theorem prover shows what holds in every state; smtlib, a finite-set problem for cvc5. Returns one file per ontology with its listed axioms, or per standalone state with its facts. Reports omissions. Use tonto_evaluate to check a state. With neither source nor paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "format": {
                             "type": "string",
-                            "description": "One of datalog, alloy, tptp."
+                            "description": "One of datalog, alloy, tptp, smtlib."
                         },
                         "scope": {
                             "type": "string",
@@ -1051,6 +1056,10 @@
                     "when": "workspaceFolderCount > 0"
                 },
                 {
+                    "command": "tonto.exportSmtlib",
+                    "when": "workspaceFolderCount > 0"
+                },
+                {
                     "command": "tonto.selectAxioms",
                     "when": "editorLangId == tonto-state || editorLangId == tonto-axioms"
                 },
@@ -1119,6 +1128,11 @@
                     "command": "tonto.exportTptp",
                     "when": "(editorLangId == tonto || editorLangId == tonto-state) && resourceScheme == file",
                     "group": "navigation@16"
+                },
+                {
+                    "command": "tonto.exportSmtlib",
+                    "when": "(editorLangId == tonto || editorLangId == tonto-state) && resourceScheme == file",
+                    "group": "navigation@16.5"
                 },
                 {
                     "command": "tonto.proveConjectures",

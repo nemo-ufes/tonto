@@ -179,7 +179,7 @@ function* combined(places: readonly (readonly Value[])[]): Generator<Value[]> {
 
 /** Something of a sort by its name, a truth value, or a number as one whole number over another. */
 type Value = string | boolean | readonly [bigint, bigint];
-type Expression = string | readonly Expression[];
+export type Expression = string | readonly Expression[];
 
 /** A model that has a root of an equation as a number, or anything else that is no number of a state. */
 class Unreadable extends Error {}
@@ -187,7 +187,7 @@ function fail(): never { throw new Unreadable(); }
 
 interface Model { readonly sorts: ReadonlyMap<string, readonly string[]>; evaluate(name: string, args: readonly Value[]): Value }
 
-function expressionsOf(text: string): Expression[] {
+export function expressionsOf(text: string): Expression[] {
     const stack: Expression[][] = [[]];
     for (const [token] of text.matchAll(/;[^\n]*|[()]|[^\s()]+/g)) {
         if (token.startsWith(';')) continue;

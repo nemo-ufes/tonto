@@ -782,6 +782,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto tptp [paths...]      export them as axioms for a theorem prover, which
                              shows what holds in every state: <name>.p with
                              --write; --query=<formula> is what to prove
+  tonto smtlib [paths...]    export a finite-set problem for cvc5 as <name>.smt2
+                             with --write. Use --query=<formula> to test a claim
   tonto prove [paths...]     ask the theorem prover Vampire, which has to be
                              installed, whether the conjectures follow from the
                              axioms: each is proved, refuted, with a state in
@@ -791,7 +793,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              settle it. A saved state that satisfies the axioms
                              settles what it shows, and Vampire is asked the
                              rest, with Z3 beside it if that is installed and
-                             the axioms calculate. Reports types that
+                             the axioms calculate, and cvc5 for sets if installed.
+                             Reports types that
                              the axioms leave without any possible instance,
                              and relations and attributes without a value.
                              A .axioms file stands for its own claims.

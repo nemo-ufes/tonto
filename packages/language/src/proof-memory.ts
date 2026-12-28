@@ -145,6 +145,16 @@ export class ProofMemory {
         return found.usesNothing ? [] : found.basis.map(said => names.get(said)!).filter(Boolean);
     }
 
+    /** A native reduction can depend on the shape of a definition or a
+     * closed enumeration. Reuse it only for the very same SMT-LIB script. */
+    nativeProof(text: string): readonly string[] | undefined {
+        return this.proofs.get('smtlib:' + hash(text))?.[0].basis;
+    }
+
+    keepNativeProof(text: string, core: readonly string[]): void {
+        this.keep(this.proofs, 'smtlib:' + hash(text), () => [{ basis: [...core] }]);
+    }
+
     keepProof(reading: Reading, uses: readonly string[]): void {
         const basis = uses.length ? reading.basis(uses) : [reading.key];
         // A proof that names something else is not understood well enough to use it again.

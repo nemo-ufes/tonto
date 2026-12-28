@@ -9,12 +9,14 @@ For OWL and SHACL, see [axioms in the gUFO export](gufo-mapping.md#19-axioms).
 | [Datalog](#2-datalog) | `shop.dl` | A Soufflé program that computes what follows from the facts and lists what they violate. |
 | [Alloy](#3-alloy) | `shop.als` | A model for the Alloy Analyzer, which finds situations that the axioms admit and counterexamples to what one expects of them. |
 | [TPTP](#4-tptp) | `shop.p` | A problem for a theorem prover such as Vampire or E, which shows that something follows from the axioms in every state. |
+| [SMT-LIB](#smt-lib) | `shop.smt2` | A problem for cvc5 using finite sets, relations and cardinalities. |
 
 ```sh
 tonto datalog shop.tonto --write        # shop.dl beside shop.tonto
 tonto datalog monday.state --write      # monday.dl, with the facts of the state
 tonto datalog monday.state --query=Customer.instances
 tonto alloy shop.tonto --write          # shop.als
+tonto smtlib shop.tonto --write         # shop.smt2
 tonto tptp shop.tonto --write           # shop.p
 tonto tptp shop.tonto --query='all p: Purchase | Customer(p.buyer)'
 ```
@@ -36,7 +38,7 @@ proofs, and for comparing the evaluator with an independent engine.
 
 Sections 1–7 describe the current tools. Here “every state” means every
 standalone state in the translated theory. `prove`, `examples`, `datalog`,
-`alloy` and `tptp` accept `--scope=standalone` and default to it. The API
+`alloy`, `tptp` and `smtlib` accept `--scope=standalone` and default to it. The API
 and agent tools take the same value as `scope`. Other scopes are rejected
 before consulting a prover or its cache. To check a supplied history, use
 `tonto evaluate` with `--at`.
@@ -87,6 +89,8 @@ These conditions are reported, under the name of the format.
 | `datalog-axiom-withheld` | warning | An axiom has no counterpart in the language. The message says which and why. Any axiom that depends on it is withheld too, and has a message of its own. |
 | `datalog-numbers-approximated` | information | The numbers of the language can differ from those of the axioms, which are exact. |
 | `tptp-closures-approximated` | information | Paths of any length, as in `parent+`, are described in part. |
+| `smtlib-axiom-withheld` | warning | A statement or query uses an unsupported feature. The file lists the omissions. |
+| `smtlib-numbers-approximated` | information | Rational attributes use real values. Pure counts and integer arithmetic stay integral. |
 | `tptp-sums-approximated` | information | Sums of any number of things, as in `sum i: items \| i.price`, are described in part. |
 
 See [§8](#8-proposal-for-related-states) for the proposed scope of proofs and exports over histories.
@@ -312,6 +316,38 @@ Where the axioms only exclude cycles, as
 `acyclic parent` does, nothing is lost. For a state the pairs are exact.
 
 As in the other formats, the values of an `ordered` attribute are a set.
+
+### SMT-LIB
+
+```sh
+tonto smtlib shop.tonto --query='all p: Purchase | Customer(p.buyer)' --write
+cvc5 shop.smt2
+```
+
+The SMT-LIB export uses the finite sets and relations of
+[cvc5](https://cvc5.github.io/). Exporting needs no solver. A class has a
+set of instances and, when types are individuals, its own identity. Two
+types can have the same extension. A power type includes its base and
+all its specializations. Membership in a named classifier agrees with
+membership in its extension. Relations are sets of pairs. Navigation uses
+existential quantification or joins, and paths use transitive closure.
+A count uses `set.card`. A filtered count may introduce a set for each
+combination of its free variables. The export puts no bound on population size.
+
+Without a formula query, an ontology asks whether any conjecture can fail,
+and a standalone state asks whether any check or expectation fails. One
+or more formula queries replace those goals. A set query defines an
+`answerN` membership predicate. With no translated goal the file checks
+satisfiability of the premises alone. Named assertions allow inspection
+with `cvc5 --dump-unsat-cores shop.smt2`.
+
+Read the diagnostics before using the result. A goal and `unsat` exclude
+a counterexample in the translated theory, which can itself be inconsistent.
+A `sat` result supplies a candidate model. Validate it in Tonto. An
+`unknown` result settles nothing. Rational attributes use real values,
+and sums, structured values, enumerations and temporal values can cause
+omissions. A warning identifies each withheld statement. An independence
+claim needs two searches. Use `tonto prove` for those.
 
 ## 5. Proving a conjecture
 
@@ -826,6 +862,44 @@ what there is to say, as for Vampire. That Z3 finds no proof there does not mean
 
 The path has to lead to `z3`, or the environment variable `Z3` can name its file. To do without it, set the variable to
 something that is no program, as in `Z3=none tonto prove shop.tonto`.
+
+### 5.7 Finite sets with cvc5
+
+Install the cvc5 executable on PATH or set `CVC5` to its absolute path.
+Vampire remains required. If cvc5 is missing or cannot answer, the
+other provers continue. Saved states still take precedence. The editor,
+CLI and agent tools share this behavior. The JSON claim carries
+`"solver": "cvc5"` when this solver supplied the answer.
+
+```sh
+tonto prove docs/examples/divisions/divisions.tonto --query='all d: AdministrativeDivision | #d.parent+ <= 2'
+tonto prove docs/examples/structures/sets.tonto --conjecture=Numeral.next
+```
+
+For a standalone conjecture or formula query the prover can use a smaller
+problem than the full export. The [study](cvc5.md) motivated three reductions.
+
+- Counting the parts of a complete disjoint partition counts the whole.
+  Grouping the parts by a second partition preserves this property when
+  the first categorizer enumerates exactly those parts.
+- For a partial function, reaching more than `k` distinct things requires
+  a path of `k + 1` steps. For bounds from zero through eight the prover
+  can try excluding such a path using the local invariants. A path may
+  revisit a node, so finding one does not refute the bound.
+- For a pair in a defined relation, the prover can instantiate its
+  definition, recover set inclusions and substitute attributes defined
+  by counts. Acyclicity excludes self-membership when the domain applies.
+
+Each reduction needs only necessary conditions for a counterexample.
+A proof needs an unsatisfiable core containing the goal. Its named
+premises are traced back to the declarations and axioms, and the cache
+requires the identical SMT-LIB obligation. A reduced problem never
+establishes consistency or supplies a refutation. For other claims in the
+entity-only fragment the prover can use the direct translation. It can
+read finite models of ground sets and pairs and reports a refutation
+only after writing a state and checking the original claim with the evaluator.
+A timeout, an unsupported model or an unsuccessful replay yields no answer
+from cvc5. The ordinary consistency and vacuity checks still apply.
 
 ## 6. Showing an axiom by examples
 

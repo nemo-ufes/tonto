@@ -1,6 +1,7 @@
 import { requireStandalone, type ProofScope } from './proof-scope.js';
 import { alloyOf } from './state/alloy.js';
 import { datalogOf } from './state/datalog.js';
+import { smtlibOf } from './state/smtlib.js';
 import { tptpOf } from './state/tptp.js';
 import type { Translation } from './state/symbols.js';
 import type { StateDiagnostic } from './state/syntax.js';
@@ -30,7 +31,9 @@ export const TRANSLATIONS = {
         settlesAll: 'a program only computes what follows from its facts, and this asks for two states. "tonto prove" looks for them' },
     alloy: { name: 'Alloy', extension: 'als', purpose: 'alloy, a model in which the Alloy Analyzer finds situations that the axioms admit', comment: '//', usage: () => 'Open it in the Alloy Analyzer and execute one of the commands at its end.', translate: alloyOf },
     tptp: { name: 'TPTP', extension: 'p', purpose: 'tptp, axioms from which a theorem prover shows what holds in every state', comment: '%', usage: file => `Give it to a theorem prover, such as Vampire: vampire --mode casc ${file}`, translate: tptpOf,
-        settlesAll: 'a problem has one goal, and this asks for a state on either side. "tonto prove" looks for them' }
+        settlesAll: 'a problem has one goal, and this asks for a state on either side. "tonto prove" looks for them' },
+    smtlib: { name: 'SMT-LIB', extension: 'smt2', purpose: 'smtlib, a finite-set problem for cvc5', comment: ';', usage: file => `Run cvc5 ${file}. With a goal, unsat excludes a counterexample. Check any model in Tonto.`, translate: smtlibOf,
+        settlesAll: 'one counterexample search cannot establish both sides. "tonto prove" looks for them' }
 } as const satisfies Record<string, TranslationFormat>;
 
 export type TranslationName = keyof typeof TRANSLATIONS;

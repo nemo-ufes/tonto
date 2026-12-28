@@ -90,6 +90,11 @@ const disputed = (isTrue: boolean, { uses, saved }: Pick<ShownExample, 'uses' | 
 
 /** What the verdict on one claim rests on, without the states that show it. With `isShort`, a conflict is explained elsewhere. */
 export function explained(claim: ProvedClaim, conflicts: readonly AxiomConflict[], display: (file: string) => string, seconds: number, isShort = false): string {
+    const explanation = reasonFor(claim, conflicts, display, seconds, isShort);
+    return claim.solver === 'cvc5' ? explanation + ' (cvc5)' : explanation;
+}
+
+function reasonFor(claim: ProvedClaim, conflicts: readonly AxiomConflict[], display: (file: string) => string, seconds: number, isShort: boolean): string {
     const { kind, file, verdict, uses, doubt, seconds: tried = seconds, isIdle, missing, state, saved, forced } = claim, conflict = claim.conflict === undefined ? undefined : conflicts[claim.conflict];
     const rounded = (time: number) => Math.round(time * 10) / 10, isOpen = kind === 'independence';
     const vacuous = ({ isTrue, found: { isVacuous, isAlwaysVacuous } }: { isTrue: boolean; found: ShownExample }) => isAlwaysVacuous ? ` It is ${isTrue} only where nothing satisfies its condition.` : isVacuous ? ` Nothing satisfies its condition in the state in which it is ${isTrue}.` : '';

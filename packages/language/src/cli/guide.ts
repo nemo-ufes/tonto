@@ -578,7 +578,7 @@ needed, and not to impose anything. That no state refutes it proves nothing.
 is installed. The answer for each conjecture is \`proved\`, with the axioms that the
 proof uses, \`refuted\`, with a state in which it is false, or \`undecided\`. If the axioms
 contradict each other, it says so instead, since anything follows from those.
-If the axioms calculate, it asks Z3 too, if that is installed, which decides much more there.
+When installed, Z3 helps with calculations and cvc5 with finite sets and cardinalities.
 It evaluates the saved states first. One that satisfies the axioms refutes a conjecture that is
 false in it, and shows that what it has is possible, so the prover is asked only the rest.
 
@@ -716,8 +716,8 @@ an axiom, write one state that satisfies it and a variant that changes just enou
 the Datalog engine Soufflé, and \`tonto datalog monday.state\` one with the facts
 of a state. \`tonto alloy\` writes a model for the Alloy Analyzer, which looks for
 situations that the axioms admit. \`tonto tptp sales.tonto --query=F\` writes
-axioms for a theorem prover other than the one that \`tonto prove\` runs. Without
-a query the prover is asked for the conjectures, and Alloy looks for a
+axioms for a theorem prover other than the one that \`tonto prove\` runs. \`tonto smtlib sales.tonto --write\`
+writes a finite-set problem for cvc5. Without a query the prover is asked for the conjectures, and Alloy looks for a
 counterexample to each, and for both states of an \`independence\` claim. For MCP
 these are \`tonto_translate\`. \`tonto gufo\` and \`tonto owl\` read the axioms
 too. A definition becomes part of the ontology where OWL can state

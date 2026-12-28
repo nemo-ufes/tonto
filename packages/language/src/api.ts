@@ -48,7 +48,7 @@ import type { Statement } from './state/examples.js';
 import type { Claim } from './state/questions.js';
 import type { Theory } from './state/theory.js';
 import { premisesOf, proofsOf, type Inquiry, type Place, type Premises, type ProofReport, type ProvedOntology } from './proofs.js';
-import { findVampire, findZ3, ProveError } from './prove.js';
+import { findCvc5, findVampire, findZ3, ProveError } from './prove.js';
 import { ProofMemory } from './proof-memory.js';
 import { TRANSLATIONS, type TranslationName } from './translations.js';
 import { replaceModelFiles, writeWorkspaceFiles } from './exports.js';
@@ -948,11 +948,11 @@ export class TontoSession {
     private async asked(paths: readonly string[], request: ProveRequest, questions: () => ReturnType<TontoSession['questions']>): Promise<ProofReport> {
         checkProofRequest(request, paths);
         const { seconds = 10 } = request;
-        const program = findVampire(), solver = findZ3(), { posed, diagnostics } = await this.oneAtATime(questions);
+        const program = findVampire(), solver = findZ3(), cvc5 = findCvc5(), { posed, diagnostics } = await this.oneAtATime(questions);
         if (diagnostics.length) return { scope: PROOF_SCOPE, ontologies: [], diagnostics: sorted(diagnostics) };
         const ontologies: ProvedOntology[] = [];
         // A prover needs nothing but the text of its problems, so other requests go on meanwhile.
-        for (const { premises, inquiry } of posed) ontologies.push(await proofsOf(premises, inquiry, { program, solver, seconds, memory: this.proofs, exclusive: work => this.oneAtATime(work) }));
+        for (const { premises, inquiry } of posed) ontologies.push(await proofsOf(premises, inquiry, { program, solver, cvc5, seconds, memory: this.proofs, exclusive: work => this.oneAtATime(work) }));
         return { scope: PROOF_SCOPE, ontologies, diagnostics: [] };
     }
 

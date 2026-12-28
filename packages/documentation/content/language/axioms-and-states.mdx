@@ -711,8 +711,13 @@ eprover --auto -s question.p
 your conjectures follow, and replacing the last line of the file asks about one of
 them.
 
+`tonto smtlib library.tonto --write` writes `library.smt2` for cvc5. With a
+formula query, `unsat` excludes a counterexample in the translated theory.
+Check the warnings for omitted axioms. With cvc5 installed, `tonto prove`
+can also use smaller problems for counting and path bounds.
+
 In the editor, run **Tonto: Export to Datalog...**, **Tonto: Export to
-Alloy...** or **Tonto: Export to TPTP...** on the ontology or on the state. An
+Alloy...**, **Tonto: Export to TPTP...** or **Tonto: Export to SMT-LIB...** on the ontology or on the state. An
 axiom that has no counterpart in the other language is left out, and a warning
 says so.
 [Exports to languages of logic](https://github.com/nemo-ufes/tonto/blob/main/docs/logic-exports.md)
