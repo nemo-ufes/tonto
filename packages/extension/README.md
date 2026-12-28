@@ -148,7 +148,7 @@ ontology conference
 import people from <https://example.org/people.tonto>
 
 event Conference
-@participation relation people.Person (const participants) [0..*] -- attended -- [0..*] Conference
+@participation relation people.Person (const participants) [0..*] -- attended -- [0..*] (addOnly) Conference
 ```
 
 `people.Person` refers to `Person` in the imported `people` ontology. Replace

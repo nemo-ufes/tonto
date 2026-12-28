@@ -17,7 +17,8 @@ and gUFO are export targets, not prerequisites for authoring a tonto model.
 The details of packages, imports, and publication are in
 [ontology-publication.md](ontology-publication.md); the optional gUFO mapping is
 in [gufo-mapping.md](gufo-mapping.md). Changes from earlier tonto versions are
-documented separately in [From legacy tonto](legacy-tonto-changes.md).
+documented separately in [From legacy tonto](legacy-tonto-changes.md), and those since
+0.9.4 in [Structural changes](structural-changes.md).
 
 ## Association readings
 
@@ -287,8 +288,9 @@ type CarModel { modelName: const string }
 @instantiation relation Car [*] -- hasModel -- [*] CarModel
 ```
 
-**Proposed structural warning.** The [state preview](examples/fleet/README.md#scope-of-the-preview)
-implements this warning for a one-file ontology and its state.
+**Proposed structural warning.** The [preview](examples/fleet/README.md#scope-of-the-preview)
+gives this warning where axioms or a state are checked, also for an ontology with
+packages. An ontology with neither does not get it yet.
 Check every declaration with the
 `type` stereotype after resolving the applicable declarations across
 packages and imports. If no base is established, report

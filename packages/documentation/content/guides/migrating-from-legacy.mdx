@@ -12,6 +12,9 @@ current language keeps its core forms -- `kind`, `role`, `relator`,
 usually be read directly. Some forms now produce a diagnostic and a concrete
 edit instead of their earlier meaning.
 
+For a model written for 0.9.4 of the current language, see the shorter list of
+[structural changes](https://github.com/nemo-ufes/tonto/blob/main/docs/structural-changes.md).
+
 ## Converting a model
 
 1. Add an ontology header. A legacy file began with `package university`; a
@@ -110,8 +113,10 @@ what this version knows.
 ## Individuals
 
 Legacy tonto had `individual john: Person { name = "John" }` declarations.
-The current language describes types and relations; it is not an editor for
-assertions about individuals, and has no `individual`. Keep instance data in
+A `.tonto` file now holds types and relations only. An individual that belongs to the
+ontology goes in an `.axioms` file, and a situation to test the ontology on goes in a
+`.state` file, where the same line is `individual John: Person { name = "John" }`. See
+[Axioms and states](/language/axioms-and-states/). Keep instance data in
 a graph -- the [gUFO export](/tools/gufo-export/) gives it a vocabulary, and
 the snapshot layer's SHACL shapes check it.
 
@@ -133,7 +138,7 @@ Relation names belong to their source class, so two classes may each have a
 | `tonto-cli generate` / `import` (OntoUML JSON) | Not in the current toolchain |
 | `tonto-cli plantuml`, the Sprotty preview, `.tontodiagram` files | [Tonto Visualizer](/tools/diagrams/) and `tonto-view` |
 | `tonto-cli init`, `add-skill`, guidance files | `tonto new ontology`, `tonto init`, and the editor's agent setup; see [Agents](/tools/agents/) |
-| `tonto-cli mcp` with six tools | Twenty tools, in the editor and over MCP |
+| `tonto-cli mcp` with six tools | Twenty-five tools, in the editor and over MCP |
 
 ## Why the AST changed
 

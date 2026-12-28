@@ -126,8 +126,8 @@ These are tests for a proposed rule across the
 [23 stereotypes](../packages/language/src/validation/relation-nature-table.ts).
 The [settlement decisions](design-decisions/temporal-semantics.md#time-10-which-links-settle)
 supply specific guarantees. Other rows identify dependencies to examine.
-The [preview](../packages/language/src/state/schema.ts) implements only
-some of these relations.
+The [preview](../packages/language/src/state/schema.ts) evaluates all of
+these relations in a state.
 
 | Association | What to check in each direction |
 |---|---|

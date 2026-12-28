@@ -43,9 +43,9 @@ relator Purchase {
     @mediation [0..*] -- [1] (const product) Product
 }
 
-kind Order {
-    @begin placedAt: const date
-    @end closedAt: const date [0..1]
+kind Store {
+    @begin openedOn: const date
+    @end closedOn: const date [0..1]
 }
 
 @material relation Customer [0..*] -- buys -- [1..*] Product derivedFrom Purchase

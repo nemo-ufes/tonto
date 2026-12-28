@@ -62,6 +62,18 @@ The pattern catalog includes roles and their founding relators, phase partitions
 
 tonto checks a model as part of its workspace because relations in other files can establish whether a class is well formed. The optional `tonto.antiPatterns` setting adds advisory OntoUML anti-pattern diagnostics when reviewing a model. See [editor and tooling](docs/editor-and-tooling.md) for the detailed behavior.
 
+## Say what declarations cannot (preview)
+
+Declarations do not say exactly when somebody is an employee, how a total is computed, or which combinations are impossible. Such axioms go in an `.axioms` file beside the ontology. In the model above, name the end at `Employment`, as in `@mediation (employments) [1..*] -- [1] (const) Employee`. Then `rules.axioms` can say who is an employee, and the header `ontology people axioms rules` includes it:
+
+```
+axioms rules of people
+
+definition: Employee iff some employments
+```
+
+A `.state` file describes one situation, and every check tests the axioms on it. The theorem prover [Vampire](https://vprover.github.io/), if it is installed, answers whether something follows from the axioms and shows by examples what they allow and forbid. See [Axioms and states](https://nemo-ufes.github.io/tonto/language/axioms-and-states/) or the section of that name in `npx tonto guide`.
+
 ## Grow and share an ontology
 
 Start with one file. When the ontology grows, **Tonto: New Package...** creates a package file and updates the ontology file; the *Split into an ontology file and package* refactoring on the `ontology` header performs the initial split. Package files start with `package <name> in <ontology>`. Use `use` to refer to another package of the same ontology, and `import` to refer to an external ontology by the location of its ontology file. The `.tonto` ontology can be shared and imported in its own form.
@@ -124,6 +136,7 @@ This repository reimplements tonto's grammar and validation in [Langium](https:/
 | `packages/language` | Grammar, validation, language server, CLI, and export |
 | `packages/extension` | VS Code extension and bundled agent tools |
 | `packages/mcp` | MCP server for the same language tools |
+| `packages/documentation` | The documentation site |
 
 ```sh
 npm install
@@ -132,7 +145,7 @@ npm test
 npm run lint
 ```
 
-Open this folder in VS Code and press `F5` to launch an Extension Development Host; the launch builds the grammar and bundles first. `npm run test:vscode` runs the extension tests, and `npm run test:gufo-conformance` requires Java and a ROBOT 1.9.10 jar through `ROBOT_JAR`. See the [development guide](docs/development.md), [changes from legacy tonto](docs/legacy-tonto-changes.md), and [AGENTS.md](AGENTS.md#working-on-this-repository) for repository conventions.
+Open this folder in VS Code and press `F5` to launch an Extension Development Host; the launch builds the grammar and bundles first. `npm run test:vscode` runs the extension tests, and `npm run test:gufo-conformance` requires Java and a ROBOT 1.9.10 jar through `ROBOT_JAR`. See the [development guide](docs/development.md), [changes from legacy tonto](docs/legacy-tonto-changes.md), [structural changes since 0.9.4](docs/structural-changes.md), and [AGENTS.md](AGENTS.md#working-on-this-repository) for repository conventions.
 
 ## Acknowledgements
 

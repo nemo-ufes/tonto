@@ -2,7 +2,8 @@
 
 The `tonto-language` package provides the tonto language services and the
 `tonto` command-line interface. The CLI validates, formats, repairs, and
-exports `.tonto` ontology models.
+exports `.tonto` ontology models. It also checks the `.axioms` and `.state`
+files beside them (preview).
 
 ## Requirements
 

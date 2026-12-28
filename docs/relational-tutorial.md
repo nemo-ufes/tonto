@@ -517,7 +517,7 @@ has borrowed. Then `b.borrower` is the empty set. Applied to a set,
 The last row is easy to miss. `subsets` compares two **sets**, and an empty
 set is included in every other. Use `in` to ask about **one** element, as
 in `Ana in Borrower.instances`, or `not in`, as in
-`Cy not in Borrower.instances`. The proposed checker rejects
+`Cy not in Borrower.instances`. The checker rejects
 `b.borrower in Borrower.instances`, and also `Borrower(b.borrower)`, in an
 axiom. It knows from the multiplicity `[0..1]` that there may be nobody
 to ask about. To require that a person is there, write

@@ -140,6 +140,10 @@ in one end and depends on the other. Only `@material` and `@comparative`
 relations take `derivedFrom`; the editor's *Write the relator this is derived
 from* writes the relator for a material relation that has none.
 
+An end of the relation can be narrower than what the relator mediates. If `Ownership`
+mediates any `Vehicle` and `ownsCar` ends in `Car`, only the ownerships of cars count.
+`material-end-narrower-than-ground` asks whether that is meant.
+
 With one exact mediation to each end, the material multiplicities are
 derived too. A written multiplicity that no count could share with the
 derived one is an error; one admitting counts the mediations rule out is a

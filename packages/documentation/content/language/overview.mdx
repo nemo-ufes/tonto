@@ -21,9 +21,9 @@ relator Purchase {
     @mediation [0..*] -- [1] (const) Product
 }
 
-kind Order {
-    @begin placedAt: const date
-    @end closedAt: const date [0..1]
+kind Store {
+    @begin openedOn: const date
+    @end closedOn: const date [0..1]
 }
 
 @material relation Customer [0..*] -- buys -- [1..*] Product derivedFrom Purchase
@@ -36,7 +36,7 @@ kind Order {
 | Header | `ontology sales`, `package core in sales`, `use core`, `import shop from <shop.tonto>` | [Ontologies and packages](/language/ontologies-and-packages/) |
 | Class | `kind Person`, `role Customer specializes Person` | [Classes and natures](/language/classes/) |
 | Datatype, enumeration | `datatype Address { ... }`, `enum Color { red, green }` | [Datatypes and attributes](/language/datatypes-and-attributes/) |
-| Attribute | `name: string`, `@begin placedAt: const date` | [Datatypes and attributes](/language/datatypes-and-attributes/) |
+| Attribute | `name: string`, `@begin openedOn: const date` | [Datatypes and attributes](/language/datatypes-and-attributes/) |
 | Relation | `@material relation A [0..*] -- buys -- [1..*] B` | [Relations](/language/relations/) |
 | Generalization set | `disjoint complete genset lifeStages where Child, Adult specializes Person` | [Generalization sets](/language/generalization-sets/) |
 
