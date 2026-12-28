@@ -742,9 +742,9 @@ enumeration, its participant there is such a value, as in
 are [instances of that class](relational-extension.md#543-values-that-are-instances-of-a-class),
 and a fact can begin with a literal, as in `LetterGrade.A.remark = "excellent"`. An exact member fact may also enumerate those values in a set
 literal. In an individual's body the receiver is implicit (§4.1).
-Use a named relation or a named end to assert a link in text. If neither
-has a name, the association remains legal and the host can identify it
-by declaration. Do not invent a name from its endpoints. Where a state in
+Use a named relation or an end to assert a link in text. An end without a
+name [goes by its type](#41-member-facts) where that is clear. Where it is not, the
+association remains legal and the host can identify it by declaration. Where a state in
 text lacks a link that such an association requires, report
 `association-without-name` once, at its declaration, with the end to name.
 
@@ -787,6 +787,13 @@ available even when Ana is declared as a Person. Being a Person alone
 does not establish that Ana is an Employee. Neither does a definition of
 `Employee` that holds for Ana, since its result comes later. Name
 the types that have the member in the error, and offer the classification.
+
+**An end without a name** goes by its type in a state, in lower camel case. For
+`@mediation [*] -- [1] (const) Customer` in `Purchase`, that is `P1.customer = Ana`, and `Ana.purchase = {P1}` from the other
+side. Look for a declared name first. The name of the type counts only if nothing else that an instance of the owner
+could have, through any subtype, is called so or would be. Axioms do not have this, since they
+rest on the names that the ontology gives
+([INS-09](design-decisions/instances-and-identity.md#ins-09-a-state-calls-an-unnamed-end-by-its-type)).
 
 Apply the same rule to classifiers. A separate `BikeStyle(RoadBike)`
 makes `RoadBike.terrain` available just as the inline membership does.

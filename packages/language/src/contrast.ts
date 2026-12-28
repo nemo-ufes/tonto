@@ -90,7 +90,7 @@ export class Changes {
     private slotOf(draft: Draft, { owner, name }: Fact): Slot | undefined {
         const types = this.typesOf(draft, owner);
         // The most specific of those that have the name says what a value has to be.
-        return types.size ? this.schema.named(types, name)[0] : this.schema.slots.find(slot => slot.name === name);
+        return types.size ? this.schema.membersCalled({ source: 'state' }, types, name)[0] : this.schema.slots.find(slot => this.schema.calledIn(slot) === name);
     }
 
     private *of(draft: Draft, from: Change['from'], other: Draft | undefined): Iterable<Change> {

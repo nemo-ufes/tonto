@@ -98,9 +98,9 @@ export class Population {
                 if (entity?.written?.parts[1] && !schema.typeOf(f.entity) && !schema.ofEnumeration(f.entity)) {
                     fail(entity, 'syntax-error', `A fact names one entity and one of its members, as in "${f.entity} = …".`);
                 }
-                schema.entity(entity ?? f.at, f.entity, { remedy: this.undeclared(entity ?? f.at, f.entity, () => schema.slots.flatMap(s => s.name === f.member ? [s.owner] : [])) });
+                schema.entity(entity ?? f.at, f.entity, { remedy: this.undeclared(entity ?? f.at, f.entity, () => schema.slots.flatMap(s => schema.calledIn(s) === f.member ? [s.owner] : [])) });
                 const types = this.assumed(f.entity);
-                if (!schema.slots.some(s => s.name === f.member && types.has(s.owner))) return false;
+                if (!schema.membersCalled(f.at, types, f.member).length) return false;
                 const { slot, values } = this.valued(f, types);
                 // Nothing changes about something abstract.
                 const isKept = slot.constant || schema.classes.has(slot.owner) && classifiesOnly(schema.classes.get(slot.owner)!, 'abstract-individuals');
@@ -150,7 +150,12 @@ export class Population {
 
     valued({ at, terms: [, member, ...terms] = [], entity, member: name, values }: Fact & { kind: 'slot' }, types: Set<string>): Linked {
         const { schema } = this, slot = schema.member(member ?? at, types, name);
-        return { slot, subject: entity, values: values.map((v, i) => schema.value(terms[i] ?? at, memberOf(entity, slot.name!), slot, v)) };
+        return { slot, subject: entity, values: values.map((v, i) => schema.value(terms[i] ?? at, memberOf(entity, name), slot, v)) };
+    }
+
+    /** What a message calls an attribute or an end of something in this state. */
+    private wordFor(slot: Slot): string {
+        return slot.name ?? slot.relation?.name ?? this.schema.calledIn(slot) ?? slot.target;
     }
 
     /** Whether something exists here, as far as the facts or the history say. */
@@ -216,7 +221,7 @@ export class Population {
         given.links = given.links.flatMap(link => {
             const { at, slot, subject, values } = link, over = [subject, ...slot.kind === 'entity' ? values : []].filter(x => isOver(x, slot)), [entity] = over;
             if (entity === undefined) return [link];
-            const text = `${memberOf(subject, slot.name ?? slot.relation?.name ?? slot.target)} = ${values.join(', ')}`, isComplete = this.completed.has(entity);
+            const text = `${memberOf(subject, this.wordFor(slot))} = ${values.join(', ')}`, isComplete = this.completed.has(entity);
             if (slot.relation) refused(entity, at, `so ${text} no longer holds.`, isComplete ? 'Leave one of the two out. Who took part is said with the events that constitute the process, whose links stay.'
                 : 'Leave one of the two out. What has to be remembered is said with events, whose links stay.');
             else refused(entity, at, slot.equation ? `and ${slot.owner}.${slot.name} is computed only for what exists.` : `and ${slot.owner}.${slot.name} can change, so ${entity} has no value for it any more.`,
@@ -244,7 +249,7 @@ export class Population {
     /** Who has the member that something lacks, and what to write if that was meant. */
     private missing(fact: Fact & { kind: 'slot' }, at: Location): { hint: string; remedy?: Remedy; said?: string } {
         const { entity, member, terms } = fact;
-        const { schema } = this, known = this.types.get(entity) ?? new Set<string>(), hint = schema.unnamedEnd(known, member);
+        const { schema } = this, known = this.types.get(entity) ?? new Set<string>(), hint = schema.unnamedEnd(at, known, member);
         if (hint || this.history) return { hint };
         if (member === 'types' || member === 'instances' && schema.classes.has(entity)) return this.derived(fact, at);
         const declaring = schema.declaring(at, member), above = schema.lineage.get(entity), inherited = declaring.find(type => above?.has(type));
@@ -389,7 +394,7 @@ export class Population {
         for (const [i, value] of values.entries()) {
             if (slot.relation) {
                 if (slot.kind === 'entity') this.schema.entity(terms[i + 1] ?? at, value, { remedy: this.undeclared(terms[i + 1] ?? at, value, () => [slot.target]) });
-                const endpoint = `${memberOf(subject, slot.name ?? slot.relation.name ?? slot.target)} = ${value}`;
+                const endpoint = `${memberOf(subject, this.wordFor(slot))} = ${value}`;
                 if (isEntity) this.include(at, subject, slot.owner, endpoint);
                 if (slot.kind === 'entity') this.include(at, value, slot.target, endpoint);
                 if (stereotype === 'instantiation') {
@@ -432,13 +437,13 @@ export class Population {
             });
             const unexpected = exact ? [...actual].filter(x => !expected.has(x)) : [];
             if (missing.length || unexpected.length) {
-                const name = slot.name ?? slot.relation!.name;
+                const name = this.wordFor(slot);
                 const code = missing.length && slot.defined ? 'tuple-contradicts-definition' : 'exact-set-mismatch';
                 const differences = [];
                 if (missing.length) differences.push(`is missing {${missing.join(', ')}}`);
                 if (unexpected.length) differences.push(`has unexpected {${unexpected.join(', ')}}`);
                 const isWritten = !missing.length && !this.schema.isDatatype(slot.target) && [...actual].every(x => isName(x));
-                fail(at, code, `${memberOf(subject, name!)} ${differences.join(' and ')}.`, { about: [subject, ...missing, ...unexpected], remedy: isWritten ? completed(at, [...actual]) : undefined });
+                fail(at, code, `${memberOf(subject, name)} ${differences.join(' and ')}.`, { about: [subject, ...missing, ...unexpected], remedy: isWritten ? completed(at, [...actual]) : undefined });
             }
         }
         const issues: StateDiagnostic[] = [];
@@ -544,12 +549,14 @@ export class Population {
                         const { source, line, column } = this.schema.vocabulary.location(slot.relation);
                         const required = `${entity} requires ${slot.label} ${slot.target}`, naming = this.schema.namingOf(end);
                         issues.push({ source, line, column, code: 'association-without-name', unsaid: `${required}. ${this.schema.namingOf(end, '')}`,
-                            message: `${required}, and no fact can relate them, since neither this association nor its ends have a name. ${naming}`, remedy: this.schema.nameEnd(end) });
+                            message: `${required}, and no fact can relate them, since neither this association nor its ends have a name, and the type at an end does not say which one is meant. ${naming}`, remedy: this.schema.nameEnd(end) });
                         continue;
                     }
-                    const through = slot.name ? undefined : this.schema.associationOf(slot);
+                    // A verb or the name of the opposite end is what the author has chosen.
+                    const chosen = slot.name ? undefined : this.schema.associationOf(slot), name = slot.name ?? (chosen || this.history ? undefined : this.schema.calledIn(slot));
+                    const opposite = slot.inverse && !this.history ? this.schema.calledIn(slot.inverse) : undefined, through = name ? undefined : chosen ?? (opposite && `${slot.target}.${opposite}`);
                     issues.push({ source: at.source, line: at.line, column: at.column, code: 'multiplicity-violated', slot, about: [entity],
-                        message: `${slot.name ? `${memberOf(entity, slot.name)} requires ${slot.label}` : `${entity} requires ${slot.label} ${slot.target}${through ? ` through ${through}` : ''}`}, found {${[...set].join(', ')}}.` });
+                        message: `${name ? `${memberOf(entity, name)} requires ${slot.label}` : `${entity} requires ${slot.label} ${slot.target}${through ? ` through ${through}` : ''}`}, found {${[...set].join(', ')}}.` });
                 }
             }
         }

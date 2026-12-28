@@ -339,21 +339,23 @@ export class Situation {
                 // The other end can be a list that this one is missing from.
                 for (const { end, of, rest } of [{ end: slot, of: left, rest: value }, ...slot.inverse ? [{ end: slot.inverse, of: right, rest: owner }] : []]) {
                     const name = names.get(of);
-                    if (!end.name || !name || isNameless(name) || !isNameless(rest)) continue;
+                    const word = schema.calledIn(end);
+                    if (!word || !name || isNameless(name) || !isNameless(rest)) continue;
                     const own = facts.get(of) ?? new Map<string, { values: string[]; isOne: boolean; isOpen?: boolean }>();
-                    facts.set(of, own.set(end.name, { ...own.get(end.name) ?? { values: [], isOne: end.bounds.upper === 1 }, isOpen: true }));
+                    facts.set(of, own.set(word, { ...own.get(word) ?? { values: [], isOne: end.bounds.upper === 1 }, isOpen: true }));
                 }
                 continue;
             }
-            const sides = [{ slot, of: left, value }, ...slot.inverse ? [{ slot: slot.inverse, of: right, value: owner }] : []].filter(side => side.slot.name && names.has(side.of) && !values.has(side.of));
-            const side = sides.find(s => s.slot.bounds.upper === 1) ?? sides[0];
+            const sides = [{ slot, of: left, value }, ...slot.inverse ? [{ slot: slot.inverse, of: right, value: owner }] : []].filter(side => schema.calledIn(side.slot) && names.has(side.of) && !values.has(side.of));
+            // A name that the author has chosen says more than that of a type.
+            const chosen = sides.filter(s => s.slot.name), usable = chosen.length || slot.relation?.name ? chosen : sides, side = usable.find(s => s.slot.bounds.upper === 1) ?? usable[0];
             if (!side) {
                 if (slot.relation?.name) claims.push(`${this.relationName(slot)}(${owner}, ${value})`);
                 else this.obstacles.add('words');
                 continue;
             }
-            const own = facts.get(side.of) ?? new Map<string, { values: string[]; isOne: boolean }>(), fact = own.get(side.slot.name!) ?? { values: [], isOne: side.slot.bounds.upper === 1 };
-            facts.set(side.of, own.set(side.slot.name!, fact));
+            const own = facts.get(side.of) ?? new Map<string, { values: string[]; isOne: boolean }>(), word = schema.calledIn(side.slot)!, fact = own.get(word) ?? { values: [], isOne: side.slot.bounds.upper === 1 };
+            facts.set(side.of, own.set(word, fact));
             fact.values.push(side.value);
         }
         const written = (element: string, prefix = '') => [...facts.get(element) ?? []].flatMap(([name, { values, isOne, isOpen }]) => isOpen ? values.map(value => `${value} in ${prefix}${name}`) : `${prefix}${name} = ${isOne && values.length === 1 ? values[0] : `{${values.join(', ')}}`}`);

@@ -28,8 +28,7 @@ function repaired(example: AxiomExample, { edits }: Repair, files: ReadonlyMap<s
 
 /** Repairs that leave more to do, each with the reason why they are offered all the same. */
 const partial: Record<string, string> = {
-    'definition-target-ambiguous: Change to "Company.recommends"': 'Both relations have the name, and only the author knows which one the formula is about. This one fits the other.',
-    'association-without-name: Name the end at Product "product"': 'With a name for the end, the state can say what is missing there.'
+    'definition-target-ambiguous: Change to "Company.recommends"': 'Both relations have the name, and only the author knows which one the formula is about. This one fits the other.'
 };
 
 describe('the repairs of the rules about axioms and states', () => {

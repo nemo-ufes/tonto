@@ -148,19 +148,20 @@ describe.runIf(isInstalled)('the examples', () => {
     });
 
     test('are shown without the links that no fact can state, with the ends to name', async () => {
-        const matches = (tournament: string) => `ontology football axioms rules
+        const matches = (tournament: string, more = 'relation Match [*] -- [0..1] Tournament') => `ontology football axioms rules
 event Tournament { @structural (const${tournament}) [1] <>-- [1..*] (const) Match }
 event Match
 kind Person
 role Player specializes Person
 @participation relation Person (const) [0..*] -- playedIn -- [0..*] (addOnly) Match
+${more}
 `, axioms = `axioms rules of football
 invariant onlyPlayers: all p: Person, m: Match | playedIn(p, m) implies Player(p)
 conjecture somebody: all m: Match | some p: Person | playedIn(p, m)
 `;
         const root = folder({ 'football.tonto': matches(''), 'rules.axioms': axioms }), { code, out, err } = await tonto(root, 'examples', root, '--write');
         expect(code).toBe(1);
-        expect(out).toMatch(/onlyPlayers\n {4}Allowed:\n {8}\/\/ The ontology requires these links too, and no fact can state them until it names an end of each:\n {8}\/\/ {5}match1 requires \[1\] Tournament\. Name the end at Tournament, as in "\(const tournament\)\n {8}\/\/ {9}Tournament"\.\n {8}state OnlyPlayersHolds of football \{/);
+        expect(out).toMatch(/onlyPlayers\n {4}Allowed:\n {8}\/\/ The ontology requires these links too, and no fact can state them until it names an end of each:\n {8}\/\/ {5}match1 requires \[1\] Tournament\. Name the end at Tournament\.\n {8}state OnlyPlayersHolds of football \{/);
         expect(out).toMatch(/\n {12}playedIn\(player1, match1\)\n/);
         expect(out).toMatch(/\n {4}Forbidden with player1 as an instance of Person instead of Player: onlyPlayers fails/);
         // What lacks something is an error in every check, so it is no test.
@@ -172,7 +173,13 @@ conjecture somebody: all m: Match | some p: Person | playedIn(p, m)
         for (const text of [view.allowed, view.forbidden]) expect(text).toContain('//     match1 requires [1] Tournament.');
         expect(await tonto(root, 'prove', root)).toMatchObject({ code: 1, out: expect.stringMatching(/refuted {2}somebody\n[^]*match1 requires \[1\] Tournament\.[^]*state SomebodyFails of football \{/) });
 
-        // With the name that is proposed, everything can be written.
+        // One end at a type goes by that, unless the author has named the opposite end or the relation.
+        const byType = folder({ 'football.tonto': matches('', ''), 'rules.axioms': axioms.replace(/conjecture.*\n/, '') }), saved = await tonto(byType, 'examples', byType, '--write');
+        expect(saved).toMatchObject({ code: 0, err: 'wrote OnlyPlayersHolds.state\nwrote OnlyPlayersFails.state\n' });
+        expect(saved.out).toMatch(/\btournament = tournament1\b/);
+        expect(await tonto(byType, 'check', byType)).toMatchObject({ code: 0 });
+
+        // With a name, everything can be written.
         const named = folder({ 'football.tonto': matches(' tournament'), 'rules.axioms': axioms.replace(/conjecture.*\n/, '') }), all = await tonto(named, 'examples', named, '--write');
         expect(all).toMatchObject({ code: 0, err: 'wrote OnlyPlayersHolds.state\nwrote OnlyPlayersFails.state\n' });
         expect(all.out).not.toContain('no fact can state');

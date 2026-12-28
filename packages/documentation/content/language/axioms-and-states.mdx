@@ -308,7 +308,7 @@ classes have an axiom with the same text, put the class in front:
 A state can also be an example of violating a multiplicity. Write it after the attribute or
 the end that has it, as in `expect violation of Book.title [1]` for a book without a title. The
 multiplicity of an end without a name goes before the name of the opposite end or of the
-relation. If Ana and Bo borrow the same copy at the same time, for example, the state violates
+relation. If neither has a name, the end [goes by its type](#ends-without-a-name). If Ana and Bo borrow the same copy at the same time, for example, the state violates
 `Book.loan [0..1]` and `[0..1] Borrower.books`. For any other rule of the language, give its
 code between quotation marks, as in `expect violation of "disjointness-violated"`.
 
@@ -316,6 +316,16 @@ code between quotation marks, as in `expect violation of "disjointness-violated"
 while you type. What a state violates is an error, unless the state expects it. If
 the violation is the point of the state, the quick fix adds
 `expect violation of` with everything that the state violates.
+
+### Ends without a name
+
+In a state, an end without a name goes by its type, in lower camel case. If a purchase leads to a
+`Product` by an end that has no name, write `P1.product = Bread`. The name stays in the singular, as in
+`Bread.purchase = {P1, P2}`.
+
+This works only if the name can mean nothing else. If a purchase has two ends at `Person` without a name, or
+an attribute `person`, name the end in the ontology. A name that the ontology gives always takes precedence.
+Axioms need the name too, since they are part of the ontology.
 
 ## Vary a state
 

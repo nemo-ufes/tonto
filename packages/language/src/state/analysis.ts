@@ -293,10 +293,10 @@ export class Analysis {
     // A path other than a variable keeps its type whatever is tested, though
     // a narrower type can still be the only one with the member. Whether the
     // read is allowed there is for the evaluator to say.
-    private member({ types }: Value, name: string): Slot {
+    private member(at: Location, { types }: Value, name: string): Slot {
         if (name.startsWith(' end ')) return this.schema.slots[Number(name.slice(5))];
         const named = this.schema.slots.filter(s => s.name === name);
-        const inherited = [...new Set(types.flatMap(r => this.schema.named(r.types, name)))];
+        const inherited = [...new Set(types.flatMap(r => this.schema.membersCalled(at, r.types, name)))];
         const narrower = named.filter(s => types.some(r => [...r.types].some(t => this.schema.lineageOf(s.owner).has(t))));
         const slot = this.schema.common(inherited.length ? inherited : narrower.length ? narrower : named);
         if (!slot) throw new Unknown();
@@ -395,7 +395,7 @@ export class Analysis {
             return { ...any, ...worst(source, { change, because: { at, text: `"${name}" can change` } }), kind: 'entity', own: false,
                 types: bases.map(b => name === 'instances' ? this.schema.receiver(b) : { types: new Set(), bases: b }) };
         }
-        const slot = this.member(source, name), change = this.changeOf(slot), label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
+        const slot = this.member(at, source, name), change = this.changeOf(slot), label = `${slot.owner}.${slot.name ?? slot.relation?.name ?? slot.target}`;
         const existence = Existence.of(this.schema), contributes = source.own && this.isIntrinsicTo(slot), relational = !source.own || !contributes && this.isRelational(slot);
         context.reads.push({ at, label, change: change.change, relational, slot });
         return {
@@ -664,7 +664,7 @@ export class Analysis {
         const before = this.chain(args[0], graph);
         if (!before) return undefined;
         if (op === 'filter') return this.schema.classes.has(name!) ? { ...before, hops: [...before.hops, { type: name! }] } : undefined;
-        const slot = this.member(this.value(args[0], { variables: new Map(graph.variables), reads: [], facts: graph.facts }), name!);
+        const slot = this.member(expr.at, this.value(args[0], { variables: new Map(graph.variables), reads: [], facts: graph.facts }), name!);
         return slot.relation ? { ...before, hops: [...before.hops, { slot, closure: expr.closure }] } : undefined;
     }
 

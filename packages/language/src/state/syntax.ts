@@ -78,9 +78,10 @@ export interface Observer {
     /**
      * Each name with the places that declare it, none if it is built in, and
      * the place that declares the part before it. Generated expressions also
-     * arrive here, with names that are not written at their place.
+     * arrive here, with names that are not written at their place. An end
+     * that goes by its type has the declaration of that.
      */
-    resolved?(at: Location, name: string, targets: Location[], owner?: Location): void;
+    resolved?(at: Location, name: string, targets: Location[], owner?: Location, isByType?: boolean): void;
     /** An axiom that a state quotes, where its text begins, and what declares it. */
     quoted?(quotation: { text: string; at: Location }, from: Location, declared: Location): void;
     /** Takes what is inferred of each expression. */

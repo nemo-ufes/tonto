@@ -105,6 +105,10 @@ interface ClassGroup {
     closed?: boolean;
 }
 
+/** The simple name of a type, as a member at its end is called. */
+const nameAfter = (type: string): string => type[type.lastIndexOf('.') + 1].toLowerCase() + type.slice(type.lastIndexOf('.') + 2);
+/** Whether something is written in a state, or in a question about one, and not in the axioms. */
+const isAboutState = ({ source }: { source: string }): boolean => source === 'state' || /^query \d+$/.test(source);
 const linkName = ({ forward: { relation, owner, target }, name }: Slot): string => relation!.name ?? `${owner}.${name ?? target}`;
 
 // Only an ontology assertion closes the list. Equality observed while
@@ -144,6 +148,7 @@ export class Schema {
     private readonly exclusions = new Map<string, string | undefined>();
     readonly groups: ClassGroup[] = [];
     readonly slots: Slot[] = [];
+    private readonly words = new Map<Slot, string | undefined>();
     /** How more specific types declare attributes again. The slots have each attribute once. */
     readonly refinements: Slot[] = [];
     private readonly attributes = new Map<Attribute, Slot>();
@@ -390,6 +395,8 @@ export class Schema {
                 if (restriction === 'addOnly' && !end.constant) end.addOnly = true;
             }
         }
+        // A value could have been read before every type was known.
+        this.words.clear();
     }
 
     private checkCategorizers(): void {
@@ -1283,7 +1290,8 @@ export class Schema {
     }
 
     isMember(at: { source?: string }, types: ReadonlySet<string>, name: string): boolean {
-        return navigation.includes(name) || this.slots.some(s => s.name === name && types.has(s.owner) && this.seesMember({ source: at.source ?? '' }, s));
+        const place = { source: at.source ?? '' };
+        return navigation.includes(name) || this.membersCalled(place, types, name).some(s => this.seesMember(place, s));
     }
 
     /** Whether this name qualifies others at this place. */
@@ -1322,7 +1330,9 @@ export class Schema {
 
     /** Tell an editor which attribute or end is named here. */
     private refer(at: Location, slot: Slot): void {
-        this.observer?.resolved?.(at, slot.name!, slot.declarations.map(d => this.vocabulary.location(d)));
+        if (slot.name) this.observer?.resolved?.(at, slot.name, slot.declarations.map(d => this.vocabulary.location(d)));
+        // The type gives the name, so whoever renames the type changes it here too.
+        else this.observer?.resolved?.(at, this.calledIn(slot)!, [this.classes.get(slot.target) ?? this.values.get(slot.target)].flatMap(type => type && ownerOf(type) ? [this.vocabulary.location(type)] : []), undefined, true);
     }
 
     /** Tell an editor which datatype, enumeration or literal is named here. */
@@ -1448,7 +1458,7 @@ export class Schema {
 
     /** Whether a fact can add to an association, itself or through one that specializes it. */
     isReachable(slot: Slot): boolean {
-        return slot.defined || !!this.associationOf(slot) || [...slot.forward.specifics].some(s => !s.defined && this.isReachable(s));
+        return slot.defined || !!this.associationOf(slot) || !!this.calledIn(slot) || !!slot.inverse && !!this.calledIn(slot.inverse) || [...slot.forward.specifics].some(s => !s.defined && this.isReachable(s));
     }
 
     /** What to write in the ontology so that a path can lead through an unnamed end. */
@@ -1459,9 +1469,39 @@ export class Schema {
     }
 
     /** Advice for a member that has the name of a type at an unnamed end. */
-    unnamedEnd(types: ReadonlySet<string>, name: string): string {
-        const slot = this.unnamed(types, name);
-        return slot ? ` An end is not called by its type. ${this.namingOf(slot)}` : '';
+    unnamedEnd(at: Location, types: ReadonlySet<string>, name: string): string {
+        const slot = this.unnamed(types, name), called = slot && isAboutState(at) && this.calledIn(slot);
+        if (called) return ` Write ${called}.`;
+        return !slot ? '' : isAboutState(at) ? ` An end at ${slot.target} has no name, and its type does not say which member is meant. ${this.namingOf(slot)}`
+            : ` An axiom does not call an end by its type. ${this.namingOf(slot)}`;
+    }
+
+    /**
+     * What a state calls an attribute or an end. One without a name goes by its
+     * type, as `customer` for an end at `Customer`, if nothing else that an
+     * instance of its owner could have is called so. Axioms are part of the
+     * ontology, so they rest on the names that its author has chosen.
+     */
+    calledIn(slot: Slot): string | undefined {
+        if (slot.name || !slot.relation) return slot.name;
+        if (!this.words.has(slot)) this.words.set(slot, this.nameByType(slot));
+        return this.words.get(slot);
+    }
+
+    private nameByType(slot: Slot): string | undefined {
+        const name = nameAfter(slot.target);
+        if (!isName(name) || navigation.includes(name)) return undefined;
+        // An instance of the owner can also be one of whatever shares a subtype with it.
+        const near = new Set([this.lineageOf(slot.owner), ...this.lineage.values()].flatMap(all => all?.has(slot.owner) ? [...all] : []));
+        const isTaken = this.slots.some(s => s !== slot && near.has(s.owner) && (s.name ?? (s.relation && nameAfter(s.target))) === name) ||
+            [...this.orientations].some(([r, s]) => r.name === name && s !== slot && near.has(s.owner));
+        return isTaken ? undefined : name;
+    }
+
+    /** What a name can be on an instance of some types, at a place in the axioms or in a state. */
+    membersCalled(at: { source: string }, types: ReadonlySet<string>, name: string): Slot[] {
+        const named = this.named(types, name);
+        return named.length || !isAboutState(at) ? named : this.slots.filter(s => !s.name && types.has(s.owner) && nameAfter(s.target) === name && this.calledIn(s) === name);
     }
 
     private unnamed(types: ReadonlySet<string>, name: string): Slot | undefined {
@@ -1471,11 +1511,12 @@ export class Schema {
     /** The members that a name could be, or the end that could have it. */
     memberNear(at: Location, types: ReadonlySet<string>, name: string): Remedy {
         const slot = this.unnamed(types, name);
+        if (slot && isAboutState(at) && this.calledIn(slot)) return change(at, [this.calledIn(slot)!]);
         return together(similar(at, name, () => [...navigation, ...this.memberNames(at, types)]), slot && this.nameEnd(slot, at));
     }
 
     memberNames(at: Location, types: ReadonlySet<string>): string[] {
-        return this.slots.flatMap(s => s.name && types.has(s.owner) && this.seesMember(at, s) ? [s.name] : []);
+        return this.slots.flatMap(s => types.has(s.owner) && this.seesMember(at, s) ? (isAboutState(at) ? this.calledIn(s) : s.name) ?? [] : []);
     }
 
     /** The types that declare a member of this name themselves. */
@@ -1567,7 +1608,7 @@ export class Schema {
 
     /** What to call an unnamed end, if that says which one it is. */
     private nameFor(slot: Slot): string | undefined {
-        const { owner, target } = slot, type = target.slice(target.lastIndexOf('.') + 1), name = type[0].toLowerCase() + type.slice(1);
+        const { owner, target } = slot, name = nameAfter(target);
         const isTaken = this.slots.some(s => s !== slot && s.owner === owner && (s.name === name || !s.name && s.target === target));
         return isTaken || !isName(name) ? undefined : name;
     }
@@ -1587,7 +1628,7 @@ export class Schema {
 
     member(at: Location, types: Set<string>, name: string, former?: Set<string>): Slot {
         if (name.startsWith(' end ')) return this.slots[Number(name.slice(5))];
-        const matches = this.named(types, name);
+        const matches = this.membersCalled(at, types, name);
         if (!matches.length && former && former !== types) return this.member(at, former, name);
         const verb = matches.length ? undefined : [...this.orientations].find(([r, slot]) => r.name === name && types.has(slot.owner));
         if (verb) fail(at, 'navigation-by-relation-name', `${name} is the name of a relation, and a path takes the name of an end. ` +
@@ -1595,7 +1636,7 @@ export class Schema {
         if (matches.length > 1) fail(at, 'short-reference-ambiguous',
             `${name} could be ${matches.map(s => `${s.owner}.${name}`).join(' or ')}, and a path cannot say which. Give one of them another name in the ontology.`);
         const property = propertyOf(name);
-        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on ${[...types].join(', ')}.${property ? ` ${property}` : this.unnamedEnd(types, name)}`,
+        if (!matches.length) fail(at, 'navigation-end-unresolved', `No member ${name} on ${[...types].join(', ')}.${property ? ` ${property}` : this.unnamedEnd(at, types, name)}`,
             { remedy: property ? restated(at, n => this.declares(n)) : this.memberNear(at, types, name) });
         this.refer(at, matches[0]);
         return matches[0];

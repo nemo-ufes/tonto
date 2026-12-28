@@ -315,4 +315,21 @@ describe('renaming in axioms and states', () => {
         expect(await references('S.state', 'instanceOf §Van')).toEqual(['S.state:2:13', 'S.state:3:29']);
         expect(await rename('S.state', 'subkind §Van', 'Truck')).toEqual({ 'S.state': files['S.state'].replaceAll('Van', 'Truck') });
     });
+
+    test('an end that goes by its type changes with that, in the case that it has there', async () => {
+        const files = {
+            'shop.tonto': 'ontology shop\nkind Client\nkind Product\nrelator Purchase {\n    @mediation [*] -- [1] (const) Client\n    @mediation [*] -- [1] (const) Product\n}',
+            'S.state': 'state S of shop {\n    individual Ana: Client\n    individual P1: Purchase { client = Ana, product = individual Bread: Product }\n    expect: P1.client = Ana\n}'
+        };
+        const { rename, range, references, meaning } = await editor(files);
+        const renamed = Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replaceAll('Client', 'Customer').replaceAll('client', 'customer')]));
+        expect(await rename('shop.tonto', 'kind §Client', 'Customer')).toEqual(renamed);
+        expect(await rename('S.state', 'Ana: §Client', 'Customer')).toEqual(renamed);
+        expect(await range('S.state', '{ §client')).toEqual({ problem: expect.stringMatching(/^"client" stands for an end without a name/) });
+        expect(await rename('S.state', '{ §client', 'customer')).toMatch(/^"client" stands for an end without a name/);
+        expect(await references('S.state', 'P1.§client')).toEqual(expect.arrayContaining(['S.state:3:31', 'S.state:4:16', 'shop.tonto:2:6']));
+        expect(await meaning('S.state', 'P1.§client')).toEqual([expect.stringMatching(/Client at shop\.tonto:2:6$/)]);
+        // The new name could then mean two things.
+        expect(await rename('shop.tonto', 'kind §Client', 'Product')).toMatch(/Product/);
+    });
 });

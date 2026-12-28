@@ -101,7 +101,7 @@ class Description {
             return [{ kind: 'membership', entity: removal.entity, type: removal.type }];
         }
         if (removal.kind === 'slot') schema.entity(removal.terms?.[0] ?? removal.at, removal.entity);
-        const has = (types: ReadonlySet<string>) => removal.kind === 'slot' && schema.slots.some(s => s.name === removal.member && types.has(s.owner));
+        const has = (types: ReadonlySet<string>) => removal.kind === 'slot' && schema.membersCalled(removal.at, types, removal.member).length > 0;
         // An instance of a defined type has the members of that too.
         if (removal.kind === 'slot' && !has(population.assumed(removal.entity))) this.conclude();
         const { slot, subject, values } = removal.kind === 'pair' ? population.paired(removal) : population.valued(removal, population.assumed(removal.entity));
@@ -124,6 +124,12 @@ class Description {
     }
 }
 
+/** How a state names an association. */
+function associationIn(schema: Schema, slot: Slot): string | undefined {
+    const [end] = [slot, slot.inverse].filter(s => s && schema.calledIn(s));
+    return schema.associationOf(slot) ?? (end && `${end.owner}.${schema.calledIn(end)}`);
+}
+
 /** What a classification or a link rests on, other than a fact that says just that. */
 function groundsOf(item: Item, { schema, population }: Pick<Description, 'schema' | 'population'>): string {
     if (item.kind === 'membership') {
@@ -131,12 +137,12 @@ function groundsOf(item: Item, { schema, population }: Pick<Description, 'schema
         const reasons = population.evidence(entity, type).flatMap(({ at, type: other, endpoint }) => endpoint ? [`${endpoint}${lineOf(at, endpoint)}`] : other !== type ? [`${other}(${entity})${lineOf(at, entity)}`] : []);
         return reasons.length ? `It follows from ${reasons[0]}.` : `It follows from what else is said of ${entity}.`;
     }
-    const { slot, subject, value } = item, { relation, material, predicate, equation, cover } = slot, name = slot.name && !relation ? `${slot.owner}.${slot.name}` : schema.associationOf(slot);
+    const { slot, subject, value } = item, { relation, material, predicate, equation, cover } = slot, name = slot.name && !relation ? `${slot.owner}.${slot.name}` : associationIn(schema, slot);
     if (material) return `${name} is derived from ${material.ground}, so its pairs follow from the instances of that.`;
     if (predicate ?? equation) return `It follows from the definition of ${name}.`;
     if (cover) return `It follows from the more specific relations that ${name} consists of.`;
     const [end, x, y] = [slot, slot.inverse].flatMap((side, i) => [...side?.specifics ?? []].flatMap(s => s.read(i ? value : subject).has(i ? subject : value) ? [[s, i ? value : subject, i ? subject : value] as const] : []))[0] ?? [];
-    return end ? `It follows from ${end.name ? `${y} in ${memberOf(x!, end.name)}` : `${schema.associationOf(end)}(${[x, y].join(', ')})`}.` : 'It follows from other facts.';
+    return end ? `It follows from ${end.name ? `${y} in ${memberOf(x!, end.name)}` : schema.associationOf(end) || !schema.calledIn(end) ? `${associationIn(schema, end)}(${[x, y].join(', ')})` : `${y} in ${memberOf(x!, schema.calledIn(end)!)}`}.` : 'It follows from other facts.';
 }
 
 export interface Variant {

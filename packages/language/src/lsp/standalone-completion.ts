@@ -8,7 +8,7 @@ import { Multiplicities } from '../state/multiplicities.js';
 import { parseInput, tokenize, type Token } from '../state/parse.js';
 import { conditions, statements, type Format } from '../state/recovery.js';
 import { References } from '../state/references.js';
-import { Schema } from '../state/schema.js';
+import { Schema, type Slot } from '../state/schema.js';
 import { stateAt, statesOf } from '../state/states.js';
 import { declares, emptyInput, givesOneType, givesTypes, identifier, introduced, isName, StateError, type Input, type Name } from '../state/syntax.js';
 import { collectAncestors } from '../utils/generalizations.js';
@@ -171,6 +171,8 @@ function filters(tokens: readonly Token[], cursor: number): StandaloneSymbol[] {
 }
 
 interface Member { owner: string; target: string; symbol: StandaloneSymbol }
+/** An end that goes by its type has no name of its own to compare. */
+const isMemberFor = (slot: Pick<Slot, 'name' | 'owner' | 'target'>, { owner, target, symbol }: Member) => slot.owner === owner && (slot.name ? slot.name === symbol.label : slot.target === target);
 
 /** What an ontology, its axioms and a state declare, by what it is. */
 class Declarations {
@@ -268,6 +270,16 @@ class Declarations {
         for (const { node } of getNamedEnds(rel)) {
             const owner = getEndOwner(node), target = getEndType(node), symbol = structuralSymbol(model, node);
             if (symbol) this.members.push({ owner: model.key(owner!), target: model.key(target!), symbol });
+        }
+    }
+
+    /** In a state, an end without a name can go by its type. */
+    callByType(): void {
+        const schema = declaredIn(this.model);
+        for (const slot of schema?.slots ?? []) {
+            const { name, owner, target, relation } = slot, label = schema!.calledIn(slot);
+            if (name || !label || owner.includes('::')) continue;
+            this.members.push({ owner, target, symbol: { label, kind: 'end', detail: `${owner}.${label} → ${target}`, location: locationOf(this.model.location(relation!)) } });
         }
     }
 
@@ -437,11 +449,13 @@ export function standaloneSymbols(workspace: PublicationWorkspace, given: Standa
             : sorted([...violationsOf(others, inTermsOf(model, imported, others), schema, qualificationsOf(model, imported), isAfterDot), ...multiplicities]);
         return isAfterDot ? qualified(found) : found;
     }
-    const declared = new Declarations(model, imported, document, others, role !== 'removed'), { symbols, members, classes, datatypes, qualifications } = declared;
+    const declared = new Declarations(model, imported, document, others, role !== 'removed');
+    if (format === 'state') declared.callByType();
+    const { symbols, members, classes, datatypes, qualifications } = declared;
     const namespaces = ranked(Rank.Qualified, words(model.namespaces, 'Qualifier', 'qualifier'));
     if (scope && isAfterDot) {
         const { members: slots, steps } = scope;
-        return sorted([...ranked(Rank.Member, members.filter(m => slots.some(s => s.owner === m.owner && s.name === m.symbol.label)).map(m => m.symbol)), ...ranked(Rank.Word, step(steps))]);
+        return sorted([...ranked(Rank.Member, members.filter(m => slots.some(s => isMemberFor(s, m))).map(m => m.symbol)), ...ranked(Rank.Word, step(steps))]);
     }
 
     // Facts, declarations and unfinished headers have no expression scope.
@@ -513,7 +527,7 @@ export function standaloneSymbols(workspace: PublicationWorkspace, given: Standa
             locals.push({ label: name, kind: isHelper ? 'let' : 'variable', detail: (isHelper ? 'let ' : 'variable ') + name, location: locationOf(tokens[isHelper ? index + 1 : index]) });
         }
         const { locals: hidden, members: slots, steps } = scope;
-        const available = members.filter(m => slots.some(slot => slot.owner === m.owner && slot.name === m.symbol.label)).map(m => m.symbol);
+        const available = members.filter(m => slots.some(s => isMemberFor(s, m))).map(m => m.symbol);
         return sorted([...ranked(Rank.Local, locals), ...[...possible, ...names, ...namespaces, ...ranked(Rank.Member, available), ...ranked(Rank.Qualified, step(steps))].filter(s => !hidden.has(s.label))]);
     }
     const isAttributeOf = (type: string) => datatypes.has(type);

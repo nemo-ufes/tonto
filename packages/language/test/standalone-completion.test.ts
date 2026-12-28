@@ -229,3 +229,12 @@ kind Exam {
         expect(all('context Exam { invariant: some grade[§] }')).toEqual(['Grade', 'Level', 'Exam', 'LetterGrade', 'PointGrade']);
     });
 });
+
+test('an end without a name is proposed by its type in a state, and not in axioms', async () => {
+    const at = await completing('ontology shop\nkind Customer\nkind Product\nrelator Purchase {\n    @mediation [*] -- [1] (const) Customer\n    @mediation [*] -- [1] (const) Product\n}', 'individual P1: Purchase\n');
+    const all = (body: string, format?: 'axioms' | 'state') => at(body, format).map(s => s.label);
+    expect(all('individual P2: Purchase { §', 'state')).toEqual(expect.arrayContaining(['customer', 'product']));
+    expect(all('expect: some P1.§', 'state')).toEqual(expect.arrayContaining(['customer', 'product']));
+    expect(all('expect violation of Purchase.§', 'state')).toEqual(expect.arrayContaining(['customer [1]', 'product [1]']));
+    expect(all('invariant: some P1.§')).not.toContain('customer');
+});

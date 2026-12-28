@@ -198,3 +198,27 @@ same declaration. Report unrelated members of the same name as
 ambiguous. A defined membership used for lookup still needs verification.
 
 [Member facts](../instances-extension.md#41-member-facts) · [Name resolution](../relational-extension.md#81-name-resolution)
+
+## INS-09 A state calls an unnamed end by its type
+
+**Accepted**
+
+**Question.** `@mediation [*] -- [1] (const) Customer` names neither end. Does a state need a name in the
+ontology before it can say who the customer is?
+
+**Decision.** No. In a state, and in a question about one, the end goes by its type in lower camel case, as in
+`P1.customer = Ana`. This holds only if no other member that an instance of the owner could have is called so,
+whether it has that name or would go by it. A name that the ontology gives takes precedence.
+
+**Reason.** The error asked for exactly this name. OCL has the same convention. The type fails to
+identify an end only where two could be meant, so only that is an error.
+
+- *Axioms too.* They are part of the ontology and exported with it, and rest on the names that its author has chosen.
+- *A plural for `[*]`.* A rule for plurals would be wrong for many words, and for most languages.
+- *Any end that the types of the individual leave as the only one.* A further classification would then change what a fact means.
+
+**Consequence.** A change to the ontology can make such a name ambiguous, and then the state has an error.
+Renaming the type renames these uses as well. Messages and the states that `tonto prove` and
+`tonto examples` write use the name of the opposite end or of the relation if there is one.
+
+[Member facts](../instances-extension.md#41-member-facts)

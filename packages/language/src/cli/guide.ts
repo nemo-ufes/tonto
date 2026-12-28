@@ -607,8 +607,9 @@ individual at a time, so its silence is no proof that a type can have instances.
 relation and attribute that can have no value, and the axioms that exclude it together, each of which the
 conflict needs.
 
-Define each element at most once. Axioms and states reach only what has a
-name, so name the ends, as in \`(const buyer)\`. In a context, a bare name such
+Define each element at most once. Axioms reach only what has a
+name, so name the ends, as in \`(const buyer)\`. In a state, an end without a name goes by its type,
+as in \`P1.product\` for an end at \`Product\`, unless something else could be meant. In a context, a bare name such
 as \`units\` is read from \`self\`, the instance in question. A path gives a set,
 without repetitions: \`purchases.product\` is everything that a customer bought.
 

@@ -173,6 +173,7 @@ are local to each topic and imply no chronology.
 | INS-06 | [Evidence for joint classification](instances-and-identity.md#ins-06-evidence-for-joint-classification) | Accepted |
 | INS-07 | [Inference by elimination needs an exhaustive candidate set](instances-and-identity.md#ins-07-inference-by-elimination-needs-an-exhaustive-candidate-set) | Accepted |
 | INS-08 | [Member lookup across contributions](instances-and-identity.md#ins-08-member-lookup-across-contributions) | Accepted |
+| INS-09 | [A state calls an unnamed end by its type](instances-and-identity.md#ins-09-a-state-calls-an-unnamed-end-by-its-type) | Accepted |
 
 ### Multi-level modeling
 

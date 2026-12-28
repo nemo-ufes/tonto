@@ -9,6 +9,8 @@ export interface NamedPlace extends Place {
     targets: Place[];
     /** Whether it is an axiom without a name, in quotation marks. The names in it are places of their own. */
     isQuotation?: boolean;
+    /** Whether it is the name of a type for an end that has none, and so begins in lower case. */
+    isByType?: boolean;
 }
 
 interface Quotation { text: string; at: Location; from: Location; declared: Location }
@@ -34,7 +36,7 @@ export class Names {
         }
     }
 
-    readonly add: NonNullable<Observer['resolved']> = (at, name, targets, owner) => {
+    readonly add: NonNullable<Observer['resolved']> = (at, name, targets, owner, isByType) => {
         // Imported axioms are read under the names of their own ontology.
         if (!this.documents.has(at.source)) return;
         const token = this.tokens.get(key(at));
@@ -42,7 +44,7 @@ export class Names {
         const last = parts.at(-1);
         // A generated expression keeps the place of what it was generated from.
         if (last?.text !== simple(name)) return;
-        this.record(last, targets);
+        this.record(last, targets, isByType);
         if (owner && parts.length > 1) this.record(parts[0], [owner]);
         const text = qualifier.map(q => q.text).join('.'), declared = this.qualifiers.get(text);
         if (declared) this.record({ ...qualifier[0], text }, [declared]);
@@ -50,11 +52,11 @@ export class Names {
 
     readonly quote: NonNullable<Observer['quoted']> = ({ text, at }, from, declared) => void this.quotations.push({ text, at, from, declared });
 
-    private record(name: Name, targets: Location[]): void {
+    private record(name: Name, targets: Location[], isByType = false): void {
         const known = this.found.get(key(name))?.targets ?? [];
         // A `let` begins before its name.
         const further = targets.map(t => place(t.written?.parts.at(-1) ?? t)).filter(t => !known.some(k => key(k) === key(t)));
-        this.found.set(key(name), { ...place(name), text: name.text, targets: [...known, ...further] });
+        this.found.set(key(name), { ...place(name), text: name.text, targets: [...known, ...further], ...isByType && { isByType } });
     }
 
     get all(): NamedPlace[] { return [...this.found.values(), ...this.quotations.flatMap(q => this.within(q))]; }

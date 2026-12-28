@@ -22,14 +22,19 @@ export class Multiplicities {
 
     /** The name of a slot. That of a relation leads from its source to its target. What only an import imports has no name here. */
     private nameOf(slot: Slot): string | undefined {
-        const name = slot.name ?? [...this.schema.orientations].find(([r, s]) => r.name && s === slot)?.[0].name;
+        return this.of(slot, slot.name ?? [...this.schema.orientations].find(([r, s]) => r.name && s === slot)?.[0].name);
+    }
+
+    private of(slot: Slot, name: string | undefined): string | undefined {
         return name && !slot.owner.includes('::') ? `${slot.owner}.${name}` : undefined;
     }
 
-    /** What a state writes for the multiplicity of a slot. There is nothing if neither side of the association has a name. */
+    /** What a state writes for the multiplicity of a slot. If neither side of the association has a name, the type at an end can give one. */
     to(slot: Slot): string | undefined {
         const own = this.nameOf(slot), other = own || !slot.inverse ? undefined : this.nameOf(slot.inverse);
-        return own ? `${own} ${slot.label}` : other && `${slot.label} ${other}`;
+        if (own ?? other) return own ? `${own} ${slot.label}` : `${slot.label} ${other}`;
+        const byType = this.of(slot, this.schema.calledIn(slot)), opposite = slot.inverse && this.of(slot.inverse, this.schema.calledIn(slot.inverse));
+        return byType ? `${byType} ${slot.label}` : opposite && `${slot.label} ${opposite}`;
     }
 
     /** The members, with each attribute as every type declares it that allows fewer values than it inherits. */
@@ -48,7 +53,7 @@ export class Multiplicities {
     /** The members and the relations with a name, in the class before it or, without one, in any. */
     called(name: string): Slot[] {
         const { orientations } = this.schema, owner = ownerOf(name), word = last(name);
-        const named = [...this.slots.filter(s => s.name === word), ...[...orientations].flatMap(([r, s]) => r.name === word ? [s] : [])];
+        const named = [...this.slots.filter(s => (s.name ?? this.schema.calledIn(s)) === word), ...[...orientations].flatMap(([r, s]) => r.name === word ? [s] : [])];
         return [...new Set(named)].filter(s => (!owner || s.owner === owner) && !s.owner.includes('::'));
     }
 
@@ -62,7 +67,7 @@ export class Multiplicities {
     /** Those that a misspelled name could mean, in its own class if there are any. */
     similar(name: string): Slot[] {
         const names = new Map([...this.all.values()].flatMap(slot => [slot, slot.inverse]).flatMap(slot => {
-            const own = slot && this.nameOf(slot);
+            const own = slot && (this.nameOf(slot) ?? this.of(slot, this.schema.calledIn(slot)));
             return own ? [[own, slot] as const] : [];
         }));
         const near = nearest(name, names.keys()).map(found => names.get(found)!), own = near.filter(s => s.owner === ownerOf(name));
@@ -71,8 +76,8 @@ export class Multiplicities {
 
     /** Tell an editor which member or relation is named here. */
     refer(at: Location, name: string, slot: Slot): void {
-        const { observer, vocabulary, orientations } = this.schema, word = last(name);
-        const declarations = slot.name === word ? slot.declarations : [...orientations.keys()].filter(r => r.name === word && orientations.get(r) === slot);
-        observer?.resolved?.(at, word, declarations.map(d => vocabulary.location(d)), this.schema.placeOf(slot.owner));
+        const { observer, vocabulary, orientations } = this.schema, word = last(name), isByType = !slot.name && this.schema.calledIn(slot) === word;
+        const declarations = slot.name === word ? slot.declarations : isByType ? [this.schema.classes.get(slot.target)].flatMap(type => type ?? []) : [...orientations.keys()].filter(r => r.name === word && orientations.get(r) === slot);
+        observer?.resolved?.(at, word, declarations.map(d => vocabulary.location(d)), this.schema.placeOf(slot.owner), isByType);
     }
 }

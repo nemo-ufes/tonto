@@ -177,9 +177,10 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
             if (receiver?.alternatives.length) {
                 // Every alternative must select the very same declaration.
                 const types = receiver.alternatives.map(r => r.types);
-                for (const { name, owner, root } of schema.slots) {
+                for (const one of schema.slots) {
+                    const { owner, root } = one, name = schema.calledIn(one);
                     if (!name || !types.every(t => t.has(owner))) continue;
-                    const slot = schema.common(types.flatMap(t => schema.named(t, name)));
+                    const slot = schema.common(types.flatMap(t => schema.membersCalled(at, t, name)));
                     if (slot?.root === root && readable(analysis.changeOf(slot).change)) members.push(slot);
                 }
                 const classifier = receiver.alternatives.every(r => r.bases);

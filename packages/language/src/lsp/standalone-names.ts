@@ -285,6 +285,11 @@ export function kindOf(document: AxiomDocument, place: Place): string {
     return ['let', 'individual', ...conditions, 'axioms', 'state'].includes(before) || Object.hasOwn(STEREOTYPES, before) ? before : 'variable';
 }
 
+/** An end that goes by its type changes with that, or gets a name of its own. */
+const ofType = ({ text }: NamedPlace) => `"${text}" stands for an end without a name and comes from its type. Rename the type, or give the end a name in the ontology.`;
+/** The name of a type as a state writes it for an end. */
+const asEnd = (name: string) => name[0].toLowerCase() + name.slice(1);
+
 /** The name that would be renamed, or why it cannot be. */
 export async function standaloneRenameRange(shared: LangiumSharedServices, request: StandaloneName): Promise<{ range: Range; placeholder: string } | { problem: string }> {
     const found = await readings(shared, request, request), name = nameAt(found, request.uri, request.position, true);
@@ -293,7 +298,8 @@ export async function standaloneRenameRange(shared: LangiumSharedServices, reque
     return problem ? { problem } : { range: range(name, name.text.length), placeholder: name.text };
 }
 
-const refusal = ({ text, targets }: NamedPlace) => targets.length ? text === 'self' ? '"self" stands for the instance and has no other name.' : undefined
+const refusal = (name: NamedPlace) => name.isByType ? ofType(name) : refusalOf(name);
+const refusalOf = ({ text, targets }: NamedPlace) => targets.length ? text === 'self' ? '"self" stands for the instance and has no other name.' : undefined
     : `"${text}" is built in and cannot be renamed.`;
 
 /**
@@ -324,8 +330,8 @@ export async function standaloneRename(shared: LangiumSharedServices, request: S
         if (!edit) return { problem: `The declaration in ${shown(target)} cannot be renamed.` };
         for (const [source, edits] of Object.entries(edit.changes ?? {})) for (const e of edits) add(source, e);
     }
-    for (const use of uses) add(use.source, { range: range(use, use.text.length), newText: newName });
-    const left = unreadable(found, request.documents, uses[0]?.text ?? name!.text, [...targets.values()]);
+    for (const use of uses) add(use.source, { range: range(use, use.text.length), newText: use.isByType ? asEnd(newName) : newName });
+    const left = unreadable(found, request.documents, (uses.find(u => !u.isByType) ?? name ?? uses[0]).text, [...targets.values()]);
     if (left.length && !structural) {
         return { problem: `An error leaves open what "${uses[0].text}" means in ${left.join(', ')}. Repair it first.` };
     }

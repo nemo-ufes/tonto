@@ -103,8 +103,8 @@ const typesEver = ({ former, types }: Population, entity: string): ReadonlySet<s
 
 /** What an individual has, whether a fact, the other end of a link or a definition gives it. */
 const membersOf = (schema: Schema, population: Population, entity: string) => schema.slots.flatMap(slot => {
-    const values = slot.name && typesEver(population, entity).has(slot.owner) ? [...slot.read(entity)] : [];
-    return values.length ? [{ name: slot.name!, values }] : [];
+    const name = schema.calledIn(slot), values = name && typesEver(population, entity).has(slot.owner) ? [...slot.read(entity)] : [];
+    return values.length ? [{ name: name!, values }] : [];
 });
 
 /** The types that no other one of them specializes. */
