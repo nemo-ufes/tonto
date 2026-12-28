@@ -357,11 +357,70 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         schedule();
     };
     const changed = (doc: vscode.TextDocument) => { if (standalone(doc) || isSettings(doc)) schedule(); };
-    const symbols = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken, range = doc.getWordRangeAtPosition(pos)) => {
+    const symbols = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken, range = doc.getWordRangeAtPosition(pos), endName = '') => {
         const offset = doc.offsetAt(range?.start ?? pos);
         const request = await withAxioms(doc, await selectionsOf(client), stateIn(doc, range?.start ?? pos));
         // The server is given the whole file, since a state can name another one.
-        return client.sendRequest<StandaloneSymbol[]>('tonto/standaloneSymbols', { ...request, document: { source: doc.uri.toString(), text: doc.getText() }, offset }, token);
+        return client.sendRequest<StandaloneSymbol[]>('tonto/standaloneSymbols', { ...request, document: { source: doc.uri.toString(), text: doc.getText() }, offset, endName }, token);
+    };
+    const nameEnd = async (doc: vscode.TextDocument, range: vscode.Range, proposal: StandaloneSymbol) => {
+        const original = proposal.nameEnd!, uri = vscode.Uri.parse(original.edit.source);
+        const version = doc.version, ontology = await vscode.workspace.openTextDocument(uri);
+        const modelVersion = ontology.version;
+        const cancel = new vscode.CancellationTokenSource();
+        const resolve = async (value: string) => {
+            const found = await symbols(doc, range.start, cancel.token, range, value);
+            return found.find(s => s.label === proposal.label && s.nameEnd?.edit.source === original.edit.source &&
+                s.nameEnd.offset === original.offset && s.nameEnd.declaration === original.declaration)?.nameEnd;
+        };
+        try {
+            const name = await vscode.window.showInputBox({
+                title: `Name the end in ${vscode.workspace.asRelativePath(uri)}`,
+                prompt: 'Enter a name to insert in both the ontology and this axiom',
+                value: proposal.label,
+                validateInput: async value => {
+                    if (!value.trim()) return 'Enter an end name.';
+                    return await resolve(value) ? undefined : 'Choose a valid, unused member name or request completion again if the ontology changed.';
+                }
+            });
+            if (!name) return;
+            // Completion can outlive both the expression and the declaration it described.
+            const current = await resolve(name);
+            if (!current || doc.isClosed || ontology.isClosed || doc.version !== version || ontology.version !== modelVersion ||
+                ontology.getText().slice(original.offset, original.offset + original.declaration.length) !== original.declaration) {
+                void vscode.window.showWarningMessage('The documents changed. Request completion again.');
+                return;
+            }
+            const { range: { start, end }, newText } = current.edit;
+            const declaration = new vscode.Range(start.line, start.character, end.line, end.character);
+            const oldEnd = ontology.getText(declaration), prefix = doc.getText(range);
+            const edit = new vscode.WorkspaceEdit();
+            edit.replace(uri, declaration, newText);
+            edit.replace(doc.uri, range, name);
+            if (!await vscode.workspace.applyEdit(edit)) {
+                void vscode.window.showErrorMessage('Could not name the end. Request completion again.');
+                return;
+            }
+            const endRange = new vscode.Range(declaration.start, declaration.start.translate(0, newText.length));
+            const useRange = new vscode.Range(range.start, range.start.translate(0, name.length));
+            const applied = [doc.version, ontology.version];
+            const action = await vscode.window.showInformationMessage(`Named the end “${name}” in ${vscode.workspace.asRelativePath(uri)}.`, 'Undo', 'Open');
+            if (action === 'Open') await vscode.window.showTextDocument(uri, { selection: endRange });
+            if (action === 'Undo') {
+                // A notification can stay open while the author edits another file.
+                if (doc.isClosed || ontology.isClosed || doc.version !== applied[0] || ontology.version !== applied[1] ||
+                    doc.getText(useRange) !== name || ontology.getText(endRange) !== newText) {
+                    void vscode.window.showWarningMessage('The documents changed. Use Undo in the editor.');
+                    return;
+                }
+                const undo = new vscode.WorkspaceEdit();
+                undo.replace(uri, endRange, oldEnd);
+                undo.replace(doc.uri, useRange, prefix);
+                if (!await vscode.workspace.applyEdit(undo)) void vscode.window.showErrorMessage('Could not undo naming the end.');
+            }
+        } finally {
+            cancel.dispose();
+        }
     };
     const meaning = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) =>
         client.sendRequest<StandaloneSymbol[]>('tonto/standaloneMeaning', nameAt(await filesOf(client, doc, pos), doc, pos), token);
@@ -374,6 +433,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             changed(e.document);
         }),
         { dispose() { revision++; active?.cancel(); clearTimeout(timer); for (const go of waiting) go(); } },
+        vscode.commands.registerCommand('tonto.nameEnd', nameEnd),
         vscode.commands.registerCommand('tonto.selectAxioms', () => selectAxioms(client)),
         vscode.commands.registerCommand('tonto.evaluateState', () => {
             const editor = vscode.window.activeTextEditor, state = editor && stateIn(editor.document, editor.selection.active);
@@ -383,14 +443,27 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
             async provideCompletionItems(doc, pos, token, { triggerCharacter }) {
                 const quotation = quotationAt(doc, pos);
                 if (triggerCharacter === '"' && !quotation) return [];
-                return (await symbols(doc, pos, token, quotation)).map(s => {
+                const proposals = await symbols(doc, pos, token, quotation);
+                const range = doc.getWordRangeAtPosition(pos) ?? new vscode.Range(pos, pos);
+                const items = proposals.map(s => {
                     const item = new vscode.CompletionItem(s.label, proposalKinds[s.kind]);
                     if (quotation) item.range = quotation;
+                    if (s.nameEnd) {
+                        item.label = { label: s.label, description: s.detail };
+                        item.kind = vscode.CompletionItemKind.Event;
+                        item.preselect = false;
+                        item.commitCharacters = [];
+                        // Leave the prefix intact until the user confirms both edits.
+                        item.range = range;
+                        item.insertText = doc.getText(range) || new vscode.SnippetString('$0');
+                        item.command = { command: 'tonto.nameEnd', title: 'Name this end', arguments: [doc, range, s] };
+                    }
                     item.sortText = `${s.rank ?? 0} ${s.label}`;
                     item.detail = s.detail;
                     item.documentation = s.documentation;
                     return item;
                 });
+                return new vscode.CompletionList(items, proposals.some(s => s.nameEnd));
             }
         }, '.', '"'),
         // A violation can also be reported in the ontology, so its repairs are offered there too.

@@ -181,6 +181,15 @@ after `unique` the attributes and ends of the context, and after `=` the
 individuals, literals and variables of the type on the other side. What fits best
 comes first. An error in another statement does not matter.
 
+After a dot in an axiom, VS Code also offers to name an unnamed end when
+its type identifies it unambiguously. For example, at `p.` you can choose
+`product` for an end at `Product`. The suggestion names the ontology file
+it would change. Accept or edit the proposed name in the input box.
+Enter writes the name in both files, without saving them. Escape
+cancels. The notification lets you open the declaration or undo both edits.
+Imported declarations are excluded. In a state, `p.product` can already
+refer to the unnamed end, so completion there needs no ontology edit.
+
 `tonto check .` makes the same checks for every `.axioms` and `.state` file
 of the folder, and so do `tonto_validate` and Claude Code's hook. `tonto evaluate`
 evaluates a state, with the listed axioms unless

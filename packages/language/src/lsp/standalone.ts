@@ -47,6 +47,11 @@ export interface StandaloneSymbol extends StandaloneMeaning {
     kind: SymbolKind;
     /** Proposals of a lower rank come first. */
     rank?: number;
+    nameEnd?: {
+        edit: import('../state/syntax.js').Edit;
+        declaration: string;
+        offset: number;
+    };
 }
 
 /** The one ontology of a name that the workspace of a document declares. A folder can hold several workspaces. */

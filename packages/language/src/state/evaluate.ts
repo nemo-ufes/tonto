@@ -135,6 +135,8 @@ type Inspect = (at: Location, context: Omit<Context, 'bindings'>, subject?: Valu
 
 export interface ExpressionScope {
     locals: Map<string, Location>;
+    schema: Schema;
+    unnamed: Slot[];
     members: Slot[];
     steps: string[];
     hasSelf: boolean;
@@ -172,7 +174,7 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
             for (const helper of [...helpers?.document ?? [], ...helpers?.block?.auxiliaries ?? []]) locals.set(helper.name, helper.at);
             const read = subject ?? self;
             const receiver = read && schema.withOwners(read);
-            const members: Slot[] = [];
+            const members: Slot[] = [], unnamed: Slot[] = [];
             const steps: string[] = [];
             if (receiver?.alternatives.length) {
                 // Every alternative must select the very same declaration.
@@ -180,13 +182,17 @@ export function expressionScope(model: Vocabulary, input: Input, others: Input[]
                 for (const one of schema.slots) {
                     const { owner, root } = one, name = schema.calledIn(one);
                     if (!name || !types.every(t => t.has(owner))) continue;
+                    if (at.source !== 'state' && !one.name) {
+                        if (readable(analysis.changeOf(one).change)) unnamed.push(one);
+                        continue;
+                    }
                     const slot = schema.common(types.flatMap(t => schema.membersCalled(at, t, name)));
                     if (slot?.root === root && readable(analysis.changeOf(slot).change)) members.push(slot);
                 }
                 const classifier = receiver.alternatives.every(r => r.bases);
                 if (receiver.kind === 'entity') steps.push(...navigation.filter(step => (step === 'types' || classifier) && readable(analysis.changeOfStep(step, receiver.alternatives, receiver.path))));
             }
-            result = { locals, members, steps, hasSelf: !!self, kind: subject?.kind, types: (subject?.alternatives ?? []).map(r => r.types) };
+            result = { schema, unnamed, locals, members, steps, hasSelf: !!self, kind: subject?.kind, types: (subject?.alternatives ?? []).map(r => r.types) };
         };
         const refused = new Map<Definition, StateError>();
         new Evaluator(schema, population, endpointPlans(schema, refused), refused, quiet, true, inspect).check();

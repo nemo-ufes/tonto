@@ -1489,7 +1489,10 @@ export class Schema {
     }
 
     private nameByType(slot: Slot): string | undefined {
-        const name = nameAfter(slot.target);
+        return this.availableName(slot, nameAfter(slot.target));
+    }
+
+    availableName(slot: Slot, name: string): string | undefined {
         if (!isName(name) || navigation.includes(name)) return undefined;
         // An instance of the owner can also be one of whatever shares a subtype with it.
         const near = new Set([this.lineageOf(slot.owner), ...this.lineage.values()].flatMap(all => all?.has(slot.owner) ? [...all] : []));

@@ -1,3 +1,4 @@
+import { AstUtils } from 'langium';
 import { isClassDeclaration, isDatatype, isEnumeration, isExternalRelation, type Attribute, type ClassDeclaration, type Datatype, type Enumeration, type Relation } from '../generated/ast.js';
 import { ownerOf, type PublicationWorkspace } from '../publication/workspace.js';
 import { expressionScope, type AxiomDocument, type ExpressionScope } from '../state/evaluate.js';
@@ -402,8 +403,34 @@ function statesToStartFrom(document: AxiomDocument, name: string | undefined): S
     return states.flatMap(({ title, ontology }) => title && !excluded.has(title.text) ? [{ ...placed(title, 'state', 'state'), detail: `state ${title.text}${ontology ? ` of ${ontology}` : ''}` }] : []);
 }
 
+/** Only an editor that can ask for a name and edit both documents requests these. */
+function namingEnds({ schema, unnamed, types }: ExpressionScope, chosen: string): StandaloneSymbol[] {
+    return unnamed.flatMap((slot): StandaloneSymbol[] => {
+        const { relation, owner, target } = slot, label = schema.calledIn(slot)!;
+        if (!relation?.$cstNode || ownerOf(relation) !== schema.vocabulary.root) return [];
+        const name = chosen || label;
+        if (!schema.availableName(slot, name) || ['const', 'addOnly', 'subsets', 'redefines'].includes(name) ||
+            name === slot.inverse?.name || name === relation.name ||
+            schema.slots.some(other => other !== slot && types.some(t => t.has(other.owner)) && schema.calledIn(other) === name)) return [];
+        const { uri } = AstUtils.getDocument(relation), edit = schema.edits.named(slot, name);
+        if (!edit || uri.scheme !== 'file') return [];
+        const node = relation.$cstNode;
+        const meta = slot === slot.forward ? relation.targetMeta : relation.sourceMeta;
+        const before = meta?.$cstNode?.text ?? '';
+        // The quick fix reconstructs the modifiers and would drop an intervening comment.
+        if (before.includes('//') || before.includes('/*')) return [];
+        const doc = AstUtils.getDocument(relation).textDocument;
+        const preview = node.text.slice(0, doc.offsetAt(edit.range.start) - node.offset) + edit.newText +
+            node.text.slice(doc.offsetAt(edit.range.end) - node.offset);
+        return [{ label, kind: 'end', rank: Rank.Continuing,
+            detail: `${owner} → ${target} · Name this end in ${uri.path.split('/').pop()}`,
+            documentation: `Choose a name for this unnamed end. The declaration would become\n\n${preview}`,
+            nameEnd: { edit: { ...edit, source: uri.toString() }, declaration: node.text, offset: node.offset } }];
+    });
+}
+
 /** What fits at a place of a document of axioms or of a state. With `isAnywhere`, everything that is visible there. */
-export function standaloneSymbols(workspace: PublicationWorkspace, given: StandaloneRequest & { offset: number }, isAnywhere = false): StandaloneSymbol[] {
+export function standaloneSymbols(workspace: PublicationWorkspace, given: StandaloneRequest & { offset: number; endName?: string }, isAnywhere = false): StandaloneSymbol[] {
     const { offset, document: { source } } = given, format = source.endsWith('.state') ? 'state' : 'axioms';
     const request = format === 'state' && !given.document.problems ? { ...given, document: stateAt(statesOf(given.document), positionAt(given.document.text, offset)) } : given;
     const { document } = request, { text, bases } = document;
@@ -455,7 +482,9 @@ export function standaloneSymbols(workspace: PublicationWorkspace, given: Standa
     const namespaces = ranked(Rank.Qualified, words(model.namespaces, 'Qualifier', 'qualifier'));
     if (scope && isAfterDot) {
         const { members: slots, steps } = scope;
-        return sorted([...ranked(Rank.Member, members.filter(m => slots.some(s => isMemberFor(s, m))).map(m => m.symbol)), ...ranked(Rank.Word, step(steps))]);
+        const ordinary = [...ranked(Rank.Member, members.filter(m => slots.some(s => isMemberFor(s, m))).map(m => m.symbol)), ...ranked(Rank.Word, step(steps))];
+        const extra = format === 'axioms' && given.endName !== undefined ? namingEnds(scope, given.endName) : [];
+        return sorted([...ordinary, ...extra.filter(s => !ordinary.some(o => o.label === s.label))]);
     }
 
     // Facts, declarations and unfinished headers have no expression scope.
