@@ -27,7 +27,7 @@ export interface StandaloneProofRequest {
     /** Whether to say only what is known from before, which takes no prover. */
     isRecall?: boolean;
     seconds: number;
-    /** What an editor calls this run, to be told when it waits for others. */
+    /** What an editor calls this run, to be told when it waits or has answers. */
     run?: number;
 }
 
@@ -55,7 +55,7 @@ export interface StandaloneProof {
  * The lock of the workspace is free while the prover runs.
  */
 export async function standaloneProof(shared: LangiumSharedServices, request: StandaloneProofRequest, memory: ProofMemory, signal?: AbortSignal,
-    how: Pick<ProveOptions, 'turns' | 'waits'> = {}): Promise<StandaloneProof> {
+    how: Pick<ProveOptions, 'turns' | 'waits' | 'answered'> = {}): Promise<StandaloneProof> {
     const exclusive = <T>(work: () => Promise<T>) => shared.workspace.WorkspaceLock.read(work), problem = (d: StateDiagnostic): StandaloneProof =>
         ({ problem: { message: d.message, at: { file: pathOf(d.source), line: d.line, column: d.column } } });
     try {

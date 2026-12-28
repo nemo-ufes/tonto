@@ -100,7 +100,12 @@ connection.onRequest('tonto/standaloneProof', async (request: StandaloneProofReq
     const stop = new AbortController(), listener = token.onCancellationRequested(() => stop.abort());
     try {
         const { run } = request, waits = (isWaiting: boolean) => { void connection.sendNotification('tonto/proofWaits', { run: run!, isWaiting } satisfies ProofWaits); };
-        return await standaloneProof(shared, request, proofs, stop.signal, run === undefined ? {} : { waits });
+        const answered = () => {
+            if (!stop.signal.aborted) void connection.sendNotification('tonto/proofAnswered', { run });
+        };
+        return await standaloneProof(shared, request, proofs, stop.signal, run === undefined ? {} : {
+            waits, ...!request.at && !request.examples && !request.isRecall && { answered }
+        });
     } catch (error) {
         if (!stop.signal.aborted) throw error;
         return new ResponseError(LSPErrorCodes.RequestCancelled, 'The proof was stopped.');

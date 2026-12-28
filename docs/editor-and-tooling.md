@@ -248,6 +248,11 @@ does **Prove all** above the header of the axioms. Both also find relations and 
 [exclude something together](logic-exports.md#51-which-axioms-are-in-conflict). The editor reports it in
 **Problems** at each of those axioms, and **Why there can be no …** above the header lists them.
 
+During **Prove all**, each verdict appears above its claim as soon as it
+is available. Click it to inspect the proof or counterexample while the
+remaining checks run. **Stop** above the header keeps the answers already
+found.
+
 Vampire is asked only once. After an edit, each verdict stays that the edit [does not concern](logic-exports.md#53-what-stays-known-after-a-change),
 and **Prove the rest** above the header asks about the others.
 

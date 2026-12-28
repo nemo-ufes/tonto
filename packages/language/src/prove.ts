@@ -953,6 +953,8 @@ export interface ProveOptions {
     readonly turns?: Turns;
     /** Learns when every question waits for those of others, and when that is over. */
     readonly waits?: (isWaiting: boolean) => void;
+    /** The answer can now be recalled while other questions are still running. */
+    readonly answered?: () => void;
     /** Ends every run, and rejects the promise of the answers. */
     readonly signal?: AbortSignal;
 }
@@ -990,6 +992,7 @@ export async function prove({ consistency, questions, possibilities, isEverythin
                 const why = isFalse.verdict === 'none' && question.idle ? await prover.follows(question.idle, Math.min(seconds, 2)) : undefined;
                 if (why) idle.set(question, why);
                 sided.set(question, { true: isTrue, false: isFalse, milliseconds: Math.round(performance.now() - start) });
+                options.answered?.();
                 return;
             }
             const found = await prover.ask(() => question.problem, question);
@@ -1002,6 +1005,7 @@ export async function prove({ consistency, questions, possibilities, isEverythin
             answers.set(question, found.op === 'proof' ? { verdict: 'proved', ...solver, uses: distinct(found.uses), ...why && { isIdle: true }, milliseconds }
                 : found.op === 'model' ? { verdict: 'refuted', ...solver, uses: [], ...found.state !== undefined && { state: found.state }, ...saved, ...found.unsaid && { unsaid: found.unsaid }, milliseconds }
                     : { verdict: 'undecided', uses: distinct(found.uses ?? []), doubt: found.doubt, seconds: found.seconds, ...saved, milliseconds });
+            options.answered?.();
         }),
         ...isEverything ? [prover.possible(possibilities).then(found => { possible = found; })] : []
     ]), exemplified = Promise.all(examples.map(async (asked): Promise<Exemplified> => {

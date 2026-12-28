@@ -84,6 +84,29 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     const unknown = new Set<string>();
     let latestRun = 0, pause: NodeJS.Timeout | undefined, recalling: vscode.CancellationTokenSource | undefined, latest: Promise<void> | undefined;
 
+    // Several claims often finish together. Read their proofs in one pass, using
+    // the current texts so that a late notification cannot restore an old verdict.
+    const pendingAnswers = new Set<Run>();
+    let refreshAnswers: NodeJS.Timeout | undefined;
+    function answered({ run: id }: { run: number }): void {
+        const run = [...runs].find(one => one.id === id);
+        if (!run || run.stop.token.isCancellationRequested) return;
+        pendingAnswers.add(run);
+        if (refreshAnswers) return;
+        refreshAnswers = setTimeout(() => {
+            refreshAnswers = undefined;
+            let refresh = false;
+            for (const one of pendingAnswers) {
+                if (!runs.has(one) || one.stop.token.isCancellationRequested) continue;
+                doubt(one.uri);
+                refresh = true;
+            }
+            pendingAnswers.clear();
+            // An edit already scheduled a look at the new text.
+            if (refresh && !pause) void recallAll();
+        }, 60);
+    }
+
     /** The documents of axioms that are open. */
     const openAxioms = () => vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.uri.scheme === 'file').map(d => d.uri.toString());
     const textOf = (uri: vscode.Uri) => vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString())?.getText();
@@ -182,6 +205,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             return undefined;
         } finally {
             // Also if it was stopped: some of the questions can have been answered. An edit meanwhile is taken into account.
+            pendingAnswers.delete(run);
             unknown.clear();
             doubt(run.uri);
             await recallAll();
@@ -437,7 +461,12 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const isContradictory = !!ontology && isOutOfReach(ontology), PROVING = 'Proving with Vampire…';
 
         const header = (): vscode.CodeLens[] => {
-            if (all.length) return own(top, all, PROVING);
+            if (all.length) {
+                const done = claims.filter(one => findingOf(known, one).claim).length;
+                const title = !done ? PROVING : done < claims.length ? `Answered ${done} of ${claims.length} claims…`
+                    : 'Checking what can exist and which invariants follow…';
+                return own(top, all, title);
+            }
             const { claims: unasked, isRest } = ontology?.open ?? { claims: [], isRest: !ontology }, isOpen = !isContradictory && (isRest || unasked.length > 0), isAsked = !!ontology && (ontology.claims.length > 0 || !!ontology.redundant?.length || ontology.conflicts.length > 0 || !isRest);
             const what = 'whether the axioms contradict each other, which types can have no instance, which relations and attributes can have no value, whether each conjecture holds, whether each independence claim does, and which invariants follow from the others';
             const why = (isContradictory ? [] : ontology?.conflicts ?? []).flatMap((conflict, i) => conflict.impossible.length ? [lens(top, `$(search) Why there can be ${had([conflict.impossible[0]!], 'no')}`, explainedConflict(conflict, baseName), 'tonto.showProof', uri, undefined, i)] : []).slice(0, SHOWN);
@@ -449,7 +478,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
             const isOpen = isIndependence(one), { at } = one, { claim, earlier, reason } = findingOf(known, one), those = runsOf(one, false);
             if (those.length) return own(at, those, PROVING);
             // What stops all of them stands above the header.
-            if (all.length) return [working(at, all, PROVING)];
+            if (all.length && !claim) return [working(at, all, PROVING)];
             // Where the axioms settle the formula, the state that is left shows nothing that they do not say.
             const shown = claim && claim.forced === undefined ? sidesOf(claim).filter(({ found }) => found.state !== undefined) : [];
             if (claim) return [lens(at, verdict(ontology!, claim), reason, 'tonto.showProof', uri, at),
@@ -490,7 +519,8 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         if (!one) throw new Error('No statement begins there.');
         return one;
     };
-    context.subscriptions.push(output, problems, changed, watcher, documents.register(), { dispose: () => stop() },
+    context.subscriptions.push(output, problems, changed, watcher, documents.register(), { dispose: () => { clearTimeout(refreshAnswers); stop(); } },
+        client.onNotification('tonto/proofAnswered', answered),
         client.onNotification('tonto/proofWaits', ({ run: id, isWaiting }: ProofWaits) => {
             const run = [...runs].find(one => one.id === id);
             if (!run) return;
