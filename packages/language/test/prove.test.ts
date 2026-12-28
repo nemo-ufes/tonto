@@ -628,12 +628,12 @@ describe.skipIf(!isInstalled)('the patterns for axioms', () => {
 });
 
 describe('without a prover', () => {
-    test('the message says what to install', async () => {
+    test('an unavailable prover preserves a partial report', async () => {
         expect(() => findVampire({ VAMPIRE: '/nowhere/vampire' })).toThrow(new ProveError('The environment variable VAMPIRE names /nowhere/vampire, which is no program.'));
         vi.stubEnv('VAMPIRE', '/nowhere/vampire');
         const root = folder(shop);
-        expect(await tonto('prove', root)).toEqual({ code: 2, out: '', err: 'tonto: The environment variable VAMPIRE names /nowhere/vampire, which is no program.\n' });
-        expect(await runTool('tonto_prove', { paths: ['.'] }, host(root))).toMatchObject({ isError: true, text: expect.stringContaining('/nowhere/vampire') });
+        expect(await tonto('prove', root)).toMatchObject({ code: 1, out: expect.stringContaining('Vampire is unavailable') });
+        expect(await runTool('tonto_prove', { paths: ['.'] }, host(root))).toMatchObject({ text: expect.stringContaining('Vampire is unavailable') });
     });
 });
 

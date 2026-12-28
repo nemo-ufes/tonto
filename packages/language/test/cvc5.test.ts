@@ -66,7 +66,7 @@ test.skipIf(process.platform === 'win32')('a failed solver, unknown or a spuriou
         'echo sat; echo "((define-fun instances_Book () (Set D) (as set.empty (Set D))))"'].entries()) {
         const program = join(workspace, 'solver' + i);
         writeFileSync(program, '#!/bin/sh\ncat > /dev/null\n' + result + '\n', { mode: 0o755 });
-        vi.stubEnv('CVC5', program).stubEnv('VAMPIRE', '/usr/bin/false');
+        vi.stubEnv('CVC5', program).stubEnv('VAMPIRE', '/nowhere/vampire');
         const { ontologies: [o] } = await new TontoSession({ workspace }).prove([file], { queries: ['no Book.instances'], seconds: 1 });
         expect(o.claims[0].verdict).toBe('undecided');
     }
@@ -102,7 +102,7 @@ describe.skipIf(!cvc5)('with cvc5', () => {
         expect(run(obligation(theory!, q.axiom)!.text).stdout.trim()).toBe('sat');
     });
     test.skipIf(process.platform === 'win32')('the CLI proof portfolio finds all three proofs and reports the source premises', async () => {
-        vi.stubEnv('CVC5', cvc5!).stubEnv('VAMPIRE', '/usr/bin/false');
+        vi.stubEnv('CVC5', cvc5!).stubEnv('VAMPIRE', '/nowhere/vampire');
         for (const [file, request, why] of [
             ['divisions/divisions.tonto', { queries: [total, depth] }, ['byForm', 'regionalRoots']],
             ['structures/sets.tonto', { conjectures: ['Numeral.next'] }, ['acyclic members']],
@@ -115,10 +115,14 @@ describe.skipIf(!cvc5)('with cvc5', () => {
                 expect(c).toMatchObject({ verdict: 'proved', solver: 'cvc5' });
                 expect(c.uses.some(u => u.label.includes(why[i]))).toBe(true);
             });
+            vi.stubEnv('CVC5', '/nowhere/cvc5');
+            const recalled = await session.prove([join(folder, file)], { ...request, seconds: 1 });
+            expect(recalled.ontologies[0].claims.map(c => c.verdict)).toEqual(o.claims.map(c => c.verdict));
+            vi.stubEnv('CVC5', cvc5!);
         }
     });
     test.skipIf(process.platform === 'win32')('a finite model is replayed as a new state in an open power type', async () => {
-        vi.stubEnv('CVC5', cvc5!).stubEnv('VAMPIRE', '/usr/bin/false');
+        vi.stubEnv('CVC5', cvc5!).stubEnv('VAMPIRE', '/nowhere/vampire');
         const workspace = mkdtempSync(join(tmpdir(), 'tonto-cvc5-')), file = join(workspace, 'transport.tonto');
         writeFileSync(file, transport.ontology);
         const session = new TontoSession({ workspace }), query = 'VehicleType.instances = {Vehicle}';

@@ -100,7 +100,7 @@ describe.skipIf(process.platform === 'win32')('an editor', () => {
         const { ask } = await editor({ 'hiring.tonto': hiring, 'beliefs.axioms': beliefs }, 'nothing of this');
         const { found, view } = await ask('beliefs.axioms', { at: { line: 2, column: 1 }, examples: true });
         expect(found).toMatchObject({ claims: [], examples: [{ name: 'alike', kind: 'invariant', line: 2, satisfied: { verdict: 'undecided', doubt: 'time' }, broken: { verdict: 'undecided' } }] });
-        expect(view).toEqual({ tests: [], text: `// invariant alike: all a: Employee, b: Employee | Person(a) and Person(b)
+        expect(view).toMatchObject({ tests: [], text: `// invariant alike: all a: Employee, b: Employee | Person(a) and Person(b)
 
 // Whether the axioms allow a state that it says something of is undecided. None was found in 1 second.
 //     More time may settle it.
@@ -158,7 +158,7 @@ context Person {
         expect(await ask('stray.axioms', { unsaved: { 'stray.axioms': 'axioms stray of sales\nconjecture wrong: some Missing.instances' } })).toEqual({ problem: { message: expect.stringContaining('Missing'), at: { file: join(folder, 'stray.axioms'), line: 2, column: 24 } } });
         expect(await ask('lost.tonto')).toEqual({ problem: { message: expect.stringMatching(/^No ontology has this file\./), isProverMissing: false } });
         vi.stubEnv('VAMPIRE', join(folder, 'missing'));
-        expect(await ask('sales.tonto')).toMatchObject({ problem: { isProverMissing: true } });
+        expect(await ask('sales.tonto')).toMatchObject({ found: { reasoningNotice: expect.stringContaining('Vampire is unavailable') } });
     });
 
     test('can stop the prover', async () => {

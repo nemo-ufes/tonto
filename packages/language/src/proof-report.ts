@@ -6,6 +6,7 @@ import { enumerate } from './state/notices.js';
 
 /** Why nothing is known of a claim, or with `isSide` of whether its formula can be true, or false. */
 const why = (doubt: Doubt, seconds: number, isSide = false): string => ({
+    unavailable: 'No external prover is available. Saved states and applicable cached proofs did not settle this question.',
     time: `No answer in ${seconds} second${seconds === 1 ? '' : 's'}. More time may settle it.`,
     calculation: `No proof in ${seconds} second${seconds === 1 ? '' : 's'}. The axioms calculate, and no ${isSide ? 'such state' : 'counterexample'} was found among those that were tried.`,
     infinite: isSide ? 'Nothing was found to exclude it, and no finite state that shows it.' : 'It has no proof, and no finite counterexample was found.',
@@ -188,6 +189,7 @@ export function renderProofs({ ontologies }: Pick<ProofReport, 'ontologies'>, di
         const counts = [...countOf(none), ...tally(claims), redundant?.length ? `${redundant.length} redundant` : ''].filter(Boolean).join(', ');
         return [
             heading,
+            found.reasoningNotice ?? '',
             states ? builtOn(states, display) : '',
             undecided?.length ? `Whether there can be ${had(undecided)} is undecided.` : '',
             ...empty.map(one => entry(one.impossible[0], 'impossible', explainedConflict(one, display, one.impossible[0].file))),

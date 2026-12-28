@@ -170,6 +170,8 @@ export interface ProvedOntology {
     situations?: (ShownExample & { formula: string })[];
     /** Whether something is undecided because the axioms calculate, and Z3, which often helps then, is not installed. */
     isWithoutZ3?: true;
+    reasoningNotice?: string;
+    missingProvers?: string[];
     /** What nothing is known of, if the answer is from memory only. */
     open?: {
         /** The conjectures and the independence claims without a verdict, with the one that they had when the axioms were others. */
@@ -293,6 +295,8 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
             name, kind, ...placeOf(at), text: examination.textOf(at), ...owner !== undefined && { owner }, satisfied: shown(satisfied), ...broken && { broken: shown(broken) }, ...change !== undefined && { change }, ...missing && { missing: declared(missing), conflict: conflictOf(missing) }
         })) },
         ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) },
+        missingProvers: [!options.program ? 'Vampire' : '', !options.solver ? 'Z3' : '', !options.cvc5 ? 'cvc5' : ''].filter(Boolean),
+        ...!options.program && { reasoningNotice: 'Vampire is unavailable. Tonto uses saved states, applicable cached proofs and available provers. Questions these cannot settle remain undecided.' },
         ...!options.solver && doubts.includes('calculation') && { isWithoutZ3: true },
         ...found.open && { open: { claims: [...found.open.questions].map(([question, earlier]) => ({ name: question.name, kind: kindOf(question), ...placeOf(question.at), ...earlier && { earlier } })), isRest: found.open.isRest } }
     };

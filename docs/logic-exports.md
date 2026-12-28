@@ -388,7 +388,7 @@ Vampire is a separate program, which `brew install vampire` installs. The
 command looks for `vampire` on the path. The environment variable `VAMPIRE`
 can name another file. The exit status is 0 if the axioms are consistent, nothing that the
 ontology declares is impossible and everything asked about is proved, 1 if not, and 2 if the question
-could not be asked, as without Vampire. If the axioms calculate, a second program, Z3, [helps if it is
+could not be asked because of an invalid model or request. Missing provers leave unresolved questions undecided. If the axioms calculate, a second program, Z3, [helps if it is
 installed](#56-axioms-that-calculate). `--time` gives the seconds for each question, 10 if absent, and
 `--json` the whole answer.
 
@@ -866,7 +866,7 @@ something that is no program, as in `Z3=none tonto prove shop.tonto`.
 ### 5.7 Finite sets with cvc5
 
 Install the cvc5 executable on PATH or set `CVC5` to its absolute path.
-Vampire remains required. If cvc5 is missing or cannot answer, the
+Each prover is optional. If cvc5 is missing or cannot answer, the
 other provers continue. Saved states still take precedence. The editor,
 CLI and agent tools share this behavior. The JSON claim carries
 `"solver": "cvc5"` when this solver supplied the answer.
@@ -1220,3 +1220,29 @@ participation and later absence. Preserve the history when minimizing
 and saving these examples. Replay both the allowed case and the
 deliberate violation. A pair of independent variants cannot show a
 forbidden change.
+
+### Reasoning with optional provers
+
+Tonto uses whichever of Vampire, Z3 and cvc5 it finds. Missing executables,
+including invalid environment overrides, do not prevent checking saved states
+or reusing applicable cached proofs. A report identifies missing provers.
+When none is available, unresolved claims give the reason \`unavailable\`.
+Static validation, local emptiness and redundancy diagnostics, and state
+evaluation always work independently of the external provers.
+
+Without Vampire, Z3 also tries first-order problems through the existing
+SMT conversion. cvc5 contributes its supported finite-set proofs. Consistency
+must still be established by an admissible state or model. An unresolved
+consistency question remains explicit in the report.
+
+**Tonto: Check Reasoning Capabilities** lists executables and versions seen by
+the language server, any missing or invalid overrides, their reasoning tasks
+and installation links. Set \`VAMPIRE\`, \`Z3\` or \`CVC5\` to an executable path
+and restart the extension host after changing its environment. A proof action
+with missing provers offers this command from its warning notification.
+
+The extension persists its proof memory in \`proofs.json\` under VS Code's
+workspace storage directory, supplied through \`context.storageUri\`. CLI and
+MCP sessions keep their caches in memory. Cache reuse checks the current
+premises and re-evaluates saved counterexamples. Native cvc5 proofs require
+the identical SMT-LIB obligation and can be recalled after removing cvc5.

@@ -9,6 +9,7 @@ import { DocumentState, URI } from 'langium';
 import { authoredOntologies, newPackageEdit } from './lsp/ontology-actions.js';
 import { standaloneSymbols } from './lsp/standalone-completion.js';
 import { validateStandalone, type StandaloneRequest } from './lsp/standalone.js';
+import { reasoningCapabilities } from './reasoning.js';
 import { ProofMemory } from './proof-memory.js';
 import type { AxiomDocument } from './state/evaluate.js';
 import { setCompanionBuffers } from './lsp/axiom-references.js';
@@ -85,7 +86,7 @@ function keepProofs(): void {
     try {
         proofs.save();
     } catch (error) {
-        connection.console.warn(`What Vampire answered could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+        connection.console.warn(`Reasoning results could not be saved: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
 
@@ -95,6 +96,7 @@ shared.lsp.LanguageServer.onInitialize(({ initializationOptions }) => {
     const file = (initializationOptions as { proofs?: string } | undefined)?.proofs;
     if (file) proofs = new ProofMemory(file);
 });
+connection.onRequest('tonto/reasoningCapabilities', () => reasoningCapabilities());
 connection.onRequest('tonto/standaloneProof', async (request: StandaloneProofRequest, token) => {
     // An editor cancels when a text that was read changes, and the prover then has to stop.
     const stop = new AbortController(), listener = token.onCancellationRequested(() => stop.abort());

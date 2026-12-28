@@ -101,6 +101,11 @@
         ],
         "commands": [
             {
+                "command": "tonto.checkReasoningCapabilities",
+                "title": "Check Reasoning Capabilities",
+                "category": "Tonto"
+            },
+            {
                 "command": "tonto.fetchOntologies",
                 "title": "Fetch Ontology Dependencies",
                 "category": "Tonto"
@@ -821,7 +826,7 @@
                 "toolReferenceName": "tontoExamples",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Show axioms by examples",
-                "modelDescription": "Use to illustrate axioms with standalone states. For each invariant, finds an allowed state and the smallest change it forbids, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Needs the theorem prover Vampire. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to illustrate axioms with standalone states. For each invariant, finds an allowed state and the smallest change it forbids, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Uses available provers. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -864,7 +869,7 @@
                 "toolReferenceName": "tontoProve",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Prove conjectures",
-                "modelDescription": "Use to test conjectures or queries in every admissible standalone state. Each is proved with its premises, refuted by a state, or undecided. An independence claim gets a state for either side, or the axioms that settle it. Also reports axioms that contradict each other or make something impossible. Valid saved states count as evidence. Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to test conjectures or queries in every admissible standalone state. Each is proved with its premises, refuted by a state, or undecided. An independence claim gets a state for either side, or the axioms that settle it. Also reports axioms that contradict each other or make something impossible. Valid saved states count as evidence. Uses available provers and cached proofs. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

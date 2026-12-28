@@ -157,7 +157,7 @@ const things = (axioms: string, attributes = 'size: number') => ({ 'things.tonto
 const verdicts = (found: Awaited<ReturnType<typeof ask>>) => Object.fromEntries(found.claims.map(({ name, verdict, doubt }) => [name, doubt ?? verdict]));
 
 describe.runIf(isInstalled && process.platform !== 'win32')('with Z3', () => {
-    const only = () => { vi.stubEnv('VAMPIRE', silent()); vi.stubEnv('Z3', isInstalled ? findZ3({ PATH: process.env.PATH, ...process.env.TONTO_TEST_Z3 && { Z3: process.env.TONTO_TEST_Z3 } }) : ''); };
+    const only = () => { vi.stubEnv('VAMPIRE', '/nowhere/vampire'); vi.stubEnv('Z3', isInstalled ? findZ3({ PATH: process.env.PATH, ...process.env.TONTO_TEST_Z3 && { Z3: process.env.TONTO_TEST_Z3 } }) : ''); };
 
     test('claims about axioms that calculate are decided, with what they need', async () => {
         only();

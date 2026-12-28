@@ -574,8 +574,7 @@ believe follows from the axioms, as in
 nothing. A valid state in which it is false refutes it: \`conjecture-refuted\`,
 a warning at the state and at the conjecture, says so at each check, until a state that refutes it has \`expect violation of\` it. Use one to find out whether an invariant is
 needed, and not to impose anything. That no state refutes it proves nothing.
-\`tonto prove sales.tonto\`, or \`tonto_prove\`, asks the theorem prover Vampire, if it
-is installed. The answer for each conjecture is \`proved\`, with the axioms that the
+\`tonto prove sales.tonto\`, or \`tonto_prove\`, uses available provers, saved states and cached proofs. The answer for each conjecture is \`proved\`, with the axioms that the
 proof uses, \`refuted\`, with a state in which it is false, or \`undecided\`. If the axioms
 contradict each other, it says so instead, since anything follows from those.
 When installed, Z3 helps with calculations and cvc5 with finite sets and cardinalities.
@@ -588,7 +587,7 @@ either. \`tonto prove\` finds it \`independent\` if there is a state in which th
 in which it is false, and shows both. If the axioms settle the formula, the claim is \`not independent\`, and the
 answer says which way and by which axioms, and gives the \`conjecture\` to write instead if these are right. One state shows only one side, so no check reports it.
 
-To see what the axioms say, let Vampire give examples. \`tonto examples sales.tonto\`, or
+To see what the axioms say, ask for examples. \`tonto examples sales.tonto\`, or
 \`tonto_examples\`, finds for each invariant a state that the axioms allow and the smallest change to it that
 this invariant forbids, and for each definition a state with an instance or a value of it. If a
 state has something that should be impossible, an axiom is missing. If a change that is forbidden

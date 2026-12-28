@@ -784,15 +784,14 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              --write; --query=<formula> is what to prove
   tonto smtlib [paths...]    export a finite-set problem for cvc5 as <name>.smt2
                              with --write. Use --query=<formula> to test a claim
-  tonto prove [paths...]     ask the theorem prover Vampire, which has to be
-                             installed, whether the conjectures follow from the
-                             axioms: each is proved, refuted, with a state in
+  tonto prove [paths...]     ask available provers whether conjectures follow
+                             from the axioms: each is proved, refuted, with a state in
                              which it is false, or undecided. An independence
                              claim is independent, with a state in which it is
                              true and one in which it is false, or the axioms
                              settle it. A saved state that satisfies the axioms
-                             settles what it shows, and Vampire is asked the
-                             rest, with Z3 beside it if that is installed and
+                             settles what it shows. Vampire and Z3 help with
+                             the rest when installed, especially where
                              the axioms calculate, and cvc5 for sets if installed.
                              Reports types that
                              the axioms leave without any possible instance,
@@ -813,8 +812,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              that they allow and the smallest change to it that
                              this one forbids, and for each definition, a state
                              with an instance or a value of it. The states are
-                             found with Vampire, and each is evaluated. A .axioms file stands
-                             for its own axioms. Exits 0 if every state was found
+                             found with available provers, and each is evaluated.
+                             A .axioms file stands for its own axioms. Exits 0 if every state was found
     --axiom=<name>           only this one: an invariant, or what a definition is
                              of (repeatable)
     --where=<formula>        a state in which this is true instead (repeatable)

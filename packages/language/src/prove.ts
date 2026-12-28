@@ -22,6 +22,8 @@ export type Verdict = 'proved' | 'independent' | 'refuted' | 'undecided';
 
 /** Why a claim is undecided. */
 export type Doubt =
+    /** No external solver is available for a fresh search. */
+    | 'unavailable'
     /** The time ran out. */
     | 'time'
     /** The time ran out. The axioms calculate, and no counterexample was found with the few numbers that were tried. */
@@ -213,14 +215,19 @@ export function findCvc5(environment: NodeJS.ProcessEnv = process.env): string |
     }
 }
 
+/** Discover Vampire without requiring it for the proof portfolio. */
+export function optionalVampire(environment: NodeJS.ProcessEnv = process.env): string | undefined {
+    try { return find('vampire', environment); } catch { return undefined; }
+}
+
 const called = (program: string, name: RegExp): Promise<string | undefined> => new Promise(resolve => {
     execFile(program, ['--version'], { timeout: 3000 }, (_, said) => resolve(name.exec(said)?.[0])).stdin?.end();
 });
 
 /** What the provers call themselves, as "Vampire 5.1.2 and Z3 4.15.4", or nothing if the first does not say. */
-export async function nameOf(program: string, solver?: string, cvc5?: string): Promise<string | undefined> {
-    const [prover, other, sets] = await Promise.all([called(program, /\bVampire \d[\w.]*/), solver ? called(solver, /\bZ3 version \d[\w.]*/) : undefined, cvc5 ? called(cvc5, /\bcvc5 (?:version )?\d[\w.]*/) : undefined]);
-    return prover && [prover, other?.replace('version ', ''), sets].filter(Boolean).join(' and ');
+export async function nameOf(program: string | undefined, solver?: string, cvc5?: string): Promise<string | undefined> {
+    const [prover, other, sets] = await Promise.all([program ? called(program, /\bVampire \d[\w.]*/) : undefined, solver ? called(solver, /\bZ3 version \d[\w.]*/) : undefined, cvc5 ? called(cvc5, /\bcvc5 (?:version )?\d[\w.]*/) : undefined]);
+    return [prover, other?.replace('version ', ''), sets].filter(Boolean).join(' and ') || undefined;
 }
 
 /** What one run says: the statements of a proof, that there is a model, or neither. */
@@ -276,7 +283,8 @@ function told(program: string, options: readonly string[], text: string, seconds
 }
 
 /** Run the prover on a problem. */
-async function run(program: string, options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<Outcome> {
+async function run(program: string | undefined, options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<Outcome> {
+    if (!program) return { op: 'nothing' };
     const said = await told(program, [...options, '-t', `${Math.ceil(seconds * 10)}d`], text, seconds, signal).catch((error: Error) => { throw new ProveError(`Vampire could not be started: ${error.message}`); });
     const status = /SZS status (\w+)/.exec(said)?.[1];
     if (status === 'Theorem' || status === 'Unsatisfiable' || status === 'ContradictoryAxioms') return { op: 'proof', from: [...said.matchAll(/\bfile\('[^']*',\s*'?(\w+)'?\)/g)].map(match => match[1]) };
@@ -338,7 +346,7 @@ const PROOF = ['--mode', 'casc', '-p', 'tptp'],
     MODEL = ['-sa', 'fmb', '-fmbes', 'contour', '-p', 'on', '-updr', 'off'];
 
 /** What a search finds, in the words of its problem. */
-async function look(program: string, { text, division }: Search, seconds: number, signal: AbortSignal): Promise<Outcome> {
+async function look(program: string | undefined, { text, division }: Search, seconds: number, signal: AbortSignal): Promise<Outcome> {
     const sorted = division && sortedBy(text, division), outcome = await run(program, MODEL, sorted?.text ?? text, seconds, signal);
     return sorted && outcome.op === 'model' ? { op: 'model', output: sorted.read(outcome.output) } : outcome;
 }
@@ -372,7 +380,7 @@ class Prover {
     private async known(problem: Problem, asked: Reading, claim: Claim | undefined, most: number): Promise<Decision | undefined> {
         const { memory } = this, proof = memory!.proofOf(asked);
         if (proof) return this.proofBy(problem, proof);
-        const native = this.options.cvc5 && claim?.native?.(), core = native && memory!.nativeProof(native.text);
+        const native = claim?.native?.(), core = native && memory!.nativeProof(native.text);
         if (native && core) return this.nativeProof(native, core);
         for (const { key, plain, output, isBare } of memory!.counterexamplesOf(asked)) {
             if (isBare) continue;
@@ -394,7 +402,7 @@ class Prover {
     }
 
     /** Retry an undecided question when another solver becomes available. */
-    private how(way: string): string { return way + (this.options.solver ? ' z3' : '') + (this.options.cvc5 ? ' cvc5' : ''); }
+    private how(way: string): string { return way + (this.options.program ? ' vampire' : '') + (this.options.solver ? ' z3' : '') + (this.options.cvc5 ? ' cvc5' : ''); }
 
     private turn: Promise<unknown> = Promise.resolve();
 
@@ -425,7 +433,7 @@ class Prover {
         const { saved, text: state, isVacuous } = found;
         if (memory && !memory.isEmpty) {
             const problem = typeof given === 'function' ? await this.written(given) : given, proof = memory.proofOf(memory.read(problem));
-            const native = this.options.cvc5 && claim.native?.(), core = native && memory.nativeProof(native.text);
+            const native = claim.native?.(), core = native && memory.nativeProof(native.text);
             if (native && core) return { op: 'nothing', doubt: 'disagreement', seconds: 0, uses: this.nativeProof(native, core).uses, saved };
             if (proof) return { op: 'nothing', doubt: 'disagreement', seconds: 0, uses: this.proofBy(problem, proof).uses, saved };
         }
@@ -501,7 +509,7 @@ class Prover {
                 ]);
                 if (!Array.isArray(first)) return first.op === 'proof' && !('uses' in first) ? this.proofBy(problem, first.from) : first;
                 const [proof, found] = first;
-                return { op: 'nothing', doubt: found?.doubt ?? (searches[0].doubt === 'calculation' ? 'calculation' : proof.op === 'model' ? 'infinite' : 'time'), seconds };
+                return { op: 'nothing', doubt: found?.doubt ?? (!program && !this.options.solver && !this.options.cvc5 ? 'unavailable' : searches[0].doubt === 'calculation' ? 'calculation' : proof.op === 'model' ? 'infinite' : 'time'), seconds };
             } finally {
                 stop.abort();
                 // Neither is left behind, whichever ended the wait.
@@ -515,7 +523,8 @@ class Prover {
      * answer from one still leaves the other a chance.
      */
     private calculated(problem: Problem, claim: Claim | undefined, seconds: number, signal: AbortSignal): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> | undefined {
-        const { solver, cvc5 } = this.options, { numeric } = problem;
+        const { solver, cvc5, program } = this.options;
+        const numeric = problem.numeric ?? (!program ? { ...problem.searches[0], singles: problem.singles, isExact: false } : undefined);
         const native = cvc5 && claim?.native?.();
         const sets = native && cvc5 && claim ? this.finiteSets(cvc5, native, problem, claim, seconds, signal) : undefined;
         const numbers = solver && numeric ? this.calculatedBy(solver, problem, numeric, claim, seconds, signal) : undefined;
@@ -596,7 +605,7 @@ class Prover {
             const { program } = this.options, seconds = Math.min(most, (end - this.line.now()) / 1000);
             if (seconds < 0.1) return undefined;
             const stop = new AbortController(), signal = this.ended(stop), { solver } = this.options;
-            const calculating = solver && problem.numeric ? solved(solver, problem, Math.min(seconds, QUICK) / 2, signal) : undefined;
+            const calculating = solver && (problem.numeric || !program) ? solved(solver, problem, Math.min(seconds, QUICK) / 2, signal) : undefined;
             const keep = (first: Outcome): readonly Cause[] | 'model' | undefined => {
                 const isFalse = first.op === 'model';
                 if (asked && !this.signal?.aborted) {
@@ -931,7 +940,7 @@ export interface Plan {
 }
 
 export interface ProveOptions {
-    readonly program: string;
+    readonly program?: string;
     /** Z3, if there is one. It is asked first where the axioms calculate. */
     readonly solver?: string;
     /** Optional native finite-set solver. */

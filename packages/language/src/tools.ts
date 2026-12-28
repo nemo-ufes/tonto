@@ -781,7 +781,7 @@ function proveTool(): ToolDefinition {
             + 'An independence claim gets a state for either side, or the axioms that settle it. '
             + 'Also reports axioms that contradict each other or make something impossible. '
             + 'Valid saved states count as evidence. '
-            + 'Needs the theorem prover Vampire on this computer. tonto_evaluate tells what holds in one state.'
+            + 'Uses available provers and cached proofs. tonto_evaluate tells what holds in one state.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {
             type: 'object',
@@ -809,7 +809,7 @@ function examplesTool(): ToolDefinition {
         progress: 'Looking for states that show what the axioms say…',
         description: host => 'Use to illustrate axioms with standalone states. For each invariant, finds an allowed state and the smallest change it forbids, '
             + 'and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. '
-            + 'With where, finds a state in which a formula is true. Needs the theorem prover Vampire.'
+            + 'With where, finds a state in which a formula is true. Uses available provers.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {
             type: 'object',

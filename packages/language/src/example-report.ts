@@ -7,6 +7,7 @@ import { enumerate } from './state/notices.js';
 
 /** Why an example that was looked for is not there. */
 const whyNone = (doubt: Doubt, seconds: number): string => ({
+    unavailable: 'No external prover is available. Saved states and cached proofs did not settle this question.',
     time: `None was found in ${seconds} second${seconds === 1 ? '' : 's'}. More time may settle it.`,
     calculation: `None was found in ${seconds} second${seconds === 1 ? '' : 's'}. The axioms calculate, and only some numbers were tried.`,
     infinite: 'No finite one was found, and no proof that there is none.',

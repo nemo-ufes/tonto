@@ -406,8 +406,8 @@ protocol at all.
 | `tonto_ast` | the parsed model as JSON, `///` documentation included |
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
 | `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
-| `tonto_examples` | for each invariant, a state that the axioms allow and the smallest change that it forbids, or a state in which a formula is true; needs Vampire |
-| `tonto_prove` | whether each conjecture of an ontology, or a formula, holds in every state that the axioms admit, and whether they leave each `independence` claim open; needs Vampire |
+| `tonto_examples` | for each invariant, a state that the axioms allow and the smallest change that it forbids, or a state in which a formula is true; uses available provers |
+| `tonto_prove` | whether each conjecture of an ontology, or a formula, holds in every state that the axioms admit, and whether they leave each `independence` claim open; uses available provers |
 | `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog, Alloy, TPTP |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |
 | `tonto_new` | start a one-file ontology, or add a package to one with its bundle entry |

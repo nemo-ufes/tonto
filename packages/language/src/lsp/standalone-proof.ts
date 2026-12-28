@@ -5,7 +5,7 @@ import { viewOf, type ExampleView } from '../example-report.js';
 import { explained, WITHOUT_Z3 } from '../proof-report.js';
 import type { ProofMemory } from '../proof-memory.js';
 import { premisesOf, proofsOf, type Place, type Premises, type ProvedOntology } from '../proofs.js';
-import { findCvc5, findVampire, findZ3, nameOf, ProveError, type ProveOptions } from '../prove.js';
+import { findCvc5, optionalVampire, findZ3, nameOf, ProveError, type ProveOptions } from '../prove.js';
 import { publicationWorkspace } from '../publication/workspace.js';
 import type { AxiomDocument } from '../state/evaluate.js';
 import { consistencyOf } from '../state/questions.js';
@@ -61,7 +61,7 @@ export async function standaloneProof(shared: LangiumSharedServices, request: St
     try {
         checkProofRequest(request);
         const { source, unsaved, at, examples, isRecall, seconds } = request;
-        const program = isRecall ? '' : findVampire(), solver = findZ3(), cvc5 = findCvc5(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text])), examples));
+        const program = optionalVampire(), solver = findZ3(), cvc5 = findCvc5(), read = await exclusive(() => premisesFor(shared, source, new Map(unsaved.map(d => [d.source, d.text])), examples));
         if ('code' in read) return problem(read);
         // What a saved state shows is known without a prover.
         const isNothingKnown = isRecall && memory.isEmpty && !read.hasStates;
@@ -74,7 +74,7 @@ export async function standaloneProof(shared: LangiumSharedServices, request: St
         const [prover, found] = await Promise.all([isRecall ? memory.prover : nameOf(program, solver, cvc5), proofsOf(read, examples ? { isAsked: () => false, examples: isHere } : { isAsked: isHere, isEverything: !at, ...!at && { invariants: (place: Place) => isHere(undefined, place) } }, { ...how, program, solver, cvc5, seconds, memory, isRecall, signal, exclusive })]);
         if (!isRecall) memory.prover = prover;
         const [example] = found.examples ?? [];
-        return { found, prover, basis, reads, ...example && { view: viewOf(example, found.conflicts, { display, seconds }) }, reasons: found.claims.map(claim => explained(claim, found.conflicts, display, seconds) + (found.isWithoutZ3 && [claim.doubt, claim.sides?.true.doubt, claim.sides?.false.doubt].includes('calculation') ? `\n${WITHOUT_Z3}` : '')) };
+        return { found, prover: prover ?? 'Tonto saved states and cached proofs', basis, reads, ...example && { view: viewOf(example, found.conflicts, { display, seconds }) }, reasons: found.claims.map(claim => explained(claim, found.conflicts, display, seconds) + (found.isWithoutZ3 && [claim.doubt, claim.sides?.true.doubt, claim.sides?.false.doubt].includes('calculation') ? `\n${WITHOUT_Z3}` : '')) };
     } catch (error) {
         if (error instanceof UnsupportedProofScope) return { problem: { message: error.message } };
         if (error instanceof StateError) return problem(error.diagnostic);
