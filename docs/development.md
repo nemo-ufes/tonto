@@ -154,9 +154,13 @@ before testing the extension.
 
 The VSIX is packaged with `--no-dependencies`, so the license files of the npm
 packages compiled into those bundles would not otherwise ship. The build
-writes `out/THIRD-PARTY-NOTICES.txt` from esbuild's metafile -- the packages
-actually bundled, not everything in `package-lock.json` -- with each one's
-license and notice text. It stops if a bundled package declares no license or
+writes `out/THIRD-PARTY-NOTICES.txt` from the application and solver esbuild
+metafiles plus explicitly copied runtime assets, with each package's license
+and notice text. It includes Z3, async-mutex and tslib, and names the copied
+`z3-built.js` and `z3-built.wasm` assets. The solver directory also carries
+its own `THIRD-PARTY-NOTICES.txt` and `Z3-LICENSE.txt`, shipped in both the
+CLI package and VSIX. Copyright notice files are included alongside licenses.
+Build-only dependencies in `package-lock.json` are excluded. It stops if a bundled package declares no license or
 one outside the permissive list in `packages/extension/third-party-notices.mjs`;
 adding a copyleft or proprietary dependency to the extension is a decision to
 make there, on purpose. Build tools such as `@vscode/vsce` are not bundled and

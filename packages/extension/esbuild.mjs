@@ -29,7 +29,7 @@ const assets = format => ({ name: 'solver-assets', setup(build) {
         loader: 'js'
     }));
 } });
-await buildZ3(join(process.cwd(), 'out/solvers/z3'));
+const solver = await buildZ3(join(process.cwd(), 'out/solvers/z3'));
 const contexts = await Promise.all([
     esbuild.context({
         ...commonOptions,
@@ -63,6 +63,7 @@ if (watch) {
 } else {
     const results = await Promise.all(contexts.map(ctx => ctx.rebuild()));
     await Promise.all(contexts.map(ctx => ctx.dispose()));
-    const count = writeThirdPartyNotices(results.map(result => result.metafile), 'out/THIRD-PARTY-NOTICES.txt');
+    const count = writeThirdPartyNotices([...results.map(result => result.metafile), solver.metafile],
+        'out/THIRD-PARTY-NOTICES.txt', { copiedInputs: solver.copiedInputs });
     console.log(`esbuild build complete; notices for ${count} bundled packages.`);
 }

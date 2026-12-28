@@ -1,11 +1,10 @@
 // The bundles in out/ carry other packages' code, but --no-dependencies keeps
 // those packages' LICENSE files out of the VSIX, and esbuild preserves only the
-// few notices written as @license comments. MIT, ISC, BSD and Apache-2.0 all
-// ask that the notice travel with the code, so it is collected here from what
-// esbuild actually bundled -- not from package-lock.json, which also lists
-// build tools that never ship.
+// few notices written as @license comments. Collect the notices of bundled code
+// and explicitly copied runtime assets. Build-only dependencies in the lockfile
+// are excluded unless their code or assets actually ship.
 import { readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 
 // Licenses that ask for nothing beyond keeping the notice. Anything else in a
 // bundle stops the build: a copyleft or proprietary package is a decision to
@@ -15,20 +14,30 @@ const permissive = new Set([
     'CC0-1.0', 'ISC', 'MIT', 'Unlicense', 'Zlib'
 ]);
 
-const noticeFile = /^(licen[cs]e|copying|notice)([.-]|$)/i;
+const noticeFile = /^(licen[cs]e|copying|notice|copyright(?:notice)?)([.-]|$)/i;
 
 /**
- * Writes the notices of every npm package bundled into the given builds.
+ * Writes the notices of packages contributing bundled code or copied assets.
  * @param {import('esbuild').Metafile[]} metafiles
  * @param {string} outfile
+ * @param {{ copiedInputs?: readonly string[] }} options Source paths of copied runtime assets.
  */
-export function writeThirdPartyNotices(metafiles, outfile) {
+export function writeThirdPartyNotices(metafiles, outfile, { copiedInputs = [] } = {}) {
     const roots = new Set();
     for (const metafile of metafiles) {
         for (const input of Object.keys(metafile.inputs)) {
             const root = packageRoot(input);
             if (root) roots.add(root);
         }
+    }
+
+    const copied = new Map();
+    for (const input of copiedInputs) {
+        const root = packageRoot(input);
+        if (!root) throw new Error(`Copied third-party asset has no npm package: ${input}`);
+        roots.add(root);
+        if (!copied.has(root)) copied.set(root, new Set());
+        copied.get(root).add(basename(input));
     }
 
     const packages = new Map();
@@ -53,7 +62,9 @@ export function writeThirdPartyNotices(metafiles, outfile) {
         const files = readdirSync(root).filter(name => noticeFile.test(name)).sort();
         const texts = files.map(name => readFileSync(join(root, name), 'utf8').trim());
         const source = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url;
-        const header = [`${id}`, `License: ${license}`, ...(source ? [`Source: ${source}`] : [])];
+        const assets = [...copied.get(root) ?? []].sort();
+        const header = [`${id}`, `License: ${license}`, ...(source ? [`Source: ${source}`] : []),
+            ...assets.length ? [`Copied runtime assets: ${assets.join(', ')}`] : []];
         const body = texts.length > 0
             ? texts.join('\n\n')
             : `No license file is distributed with this package; its package.json declares ${license}.`;
@@ -64,8 +75,8 @@ export function writeThirdPartyNotices(metafiles, outfile) {
     writeFileSync(outfile, [
         'Third-party notices',
         '',
-        'The tonto extension bundles the following packages into out/. Each is',
-        'listed with the license it is distributed under and the notice it carries.',
+        'This distribution includes code and runtime assets from the following packages.',
+        'Each entry identifies its license and reproduces its distributed notices.',
         '',
         ...sections.flatMap(section => [rule, '', section, ''])
     ].join('\n'));
@@ -77,7 +88,7 @@ export function writeThirdPartyNotices(metafiles, outfile) {
 // and already resolved through symlinks, so workspace packages never appear
 // under node_modules.
 function packageRoot(input) {
-    const path = resolve(input.replace(/^[a-z-]+:/i, ''));
+    const path = resolve(input.replace(/^(?![a-z]:[\\/])[a-z-]+:/i, ''));
     const marker = `${sep}node_modules${sep}`;
     const at = path.lastIndexOf(marker);
     if (at < 0) return undefined;
