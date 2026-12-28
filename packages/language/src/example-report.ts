@@ -100,6 +100,8 @@ export interface ExampleView {
     text?: string;
     /** The states themselves, for a reader to save as tests. */
     tests: string[];
+    /** Why an example could not be saved as a test. */
+    saveNotes?: string[];
 }
 
 /** How wide a line of a comment may be. Two of them stand side by side. */
@@ -132,11 +134,19 @@ export function viewOf(one: AxiomExamples, conflicts: readonly AxiomConflict[], 
     const lackOf = (one: string) => one.slice(one.indexOf(' requires ')), unsaid = lacking.filter((one, i) => lacking.findIndex(other => lackOf(other) === lackOf(one)) === i);
     const said = [statementOf(one), ...unsaid.length ? [unsaidIn(unsaid)] : []].join('\n');
     const forbidden = broken && forbiddenBy(one, broken, manner), format = (text: string) => formatStandalone('state', text) ?? text;
+    const allowed = allowedBy(one, manner);
+    const saveNote = (shown: ShownExample, description: Told, label: string) => shown.unsaid
+        ? [`The ${label} requires links whose association ends need names. See the example for the ends to name.`]
+        : shown.state === undefined ? [description.text] : [];
+    const saveNotes = missing === undefined
+        ? [...saveNote(satisfied, allowed, one.kind === 'invariant' ? 'allowed state' : 'example'), ...broken && forbidden ? saveNote(broken, forbidden, 'forbidden state') : []]
+        : missingFrom(one, conflicts[conflict], manner);
+    const saving = { tests, ...saveNotes.length ? { saveNotes } : {} };
     if (!pair) {
-        const all = missing === undefined ? [allowedBy(one, manner), ...forbidden ? [forbidden] : []] : [{ text: missingFrom(one, conflicts[conflict], manner).join('\n') }];
+        const all = missing === undefined ? [allowed, ...forbidden ? [forbidden] : []] : [{ text: saveNotes.join('\n') }];
         // What a definition gives is computed, and stands nowhere in the state.
         const shows = (text: string, state?: string) => one.kind === 'definition' && state !== undefined ? text.replace(/:$/, `, in which ${enumerate(Draft.read(state).expectations)}:`) : text;
-        return { text: [comment(said), ...all.map(({ text, state }: Told) => [comment(shows(text, state)), ...state === undefined ? [] : [format(Draft.read(state).unexpecting.write())]].join('\n').trimEnd())].join('\n\n') + '\n', tests };
+        return { text: [comment(said), ...all.map(({ text, state }: Told) => [comment(shows(text, state)), ...state === undefined ? [] : [format(Draft.read(state).unexpecting.write())]].join('\n').trimEnd())].join('\n\n') + '\n', ...saving };
     }
     // The same words stand above both, so that only the change is marked as one.
     const header = /^state (\S+?)(?:Holds)? of (\S+) \{$/.exec(pair[0].header)!, differences = pair[0].differences(pair[1]), above = comment(`${said}\n${forbidden!.text}`);
@@ -148,7 +158,7 @@ export function viewOf(one: AxiomExamples, conflicts: readonly AxiomConflict[], 
         }));
         return `${above}\n${format(pair[side].unexpecting.write({ header: `state ${header[1]} of ${header[2]} {`, note: of => notes.get(nameOf(of)) }))}`;
     };
-    return { allowed: write(0), forbidden: write(1), tests };
+    return { allowed: write(0), forbidden: write(1), ...saving };
 }
 
 /** Whether each example that was asked for was found. */

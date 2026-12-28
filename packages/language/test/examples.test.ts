@@ -170,6 +170,7 @@ conjecture somebody: all m: Match | some p: Person | playedIn(p, m)
 
         const { ontologies: [{ examples: [example] = [] }] } = await new TontoSession({ workspace: root }).examples([root]), view = viewOf(example, [], { display: file => file, seconds: 10 });
         expect(view.tests).toEqual([]);
+        expect(view.saveNotes).toEqual(['allowed', 'forbidden'].map(side => `The ${side} state requires links whose association ends need names. See the example for the ends to name.`));
         for (const text of [view.allowed, view.forbidden]) expect(text).toContain('//     match1 requires [1] Tournament.');
         expect(await tonto(root, 'prove', root)).toMatchObject({ code: 1, out: expect.stringMatching(/refuted {2}somebody\n[^]*match1 requires \[1\] Tournament\.[^]*state SomebodyFails of football \{/) });
 
@@ -201,6 +202,14 @@ invariant young: all p: Person | p.age < 0 implies p.limit = 1
         expect(out).toMatch(/young\n {4}No state that satisfies the axioms meets its condition\. Excluded by [^\n]*the invariant/);
         const contradictory = folder({ 'lending.tonto': lending, 'rules.axioms': 'axioms rules of lending\ninvariant a: some Person.instances\ninvariant b: no Person.instances' });
         expect(await tonto(contradictory, 'examples', contradictory)).toMatchObject({ code: 1, out: expect.stringMatching(/^Scope: standalone states\.\nThe axioms of lending contradict each other/) });
+    });
+
+    test('explains why only the allowed state can be saved', async () => {
+        const root = folder({ 'club.tonto': 'ontology club axioms rules\nkind Member\n', 'rules.axioms': 'axioms rules of club\ninvariant two: #Member.instances <= 2\ninvariant three: #Member.instances <= 3\n' });
+        const { ontologies: [{ examples: [example] = [], conflicts }] } = await new TontoSession({ workspace: root }).examples([root], { names: ['three'] });
+        const view = viewOf(example, conflicts, { display: file => file, seconds: 10 });
+        expect(view.tests).toEqual([expect.stringContaining('state ThreeHolds of club')]);
+        expect(view.saveNotes).toEqual([expect.stringContaining('It forbids nothing that the invariant two')]);
     });
 
     test('are explained once where axioms leave a type without any instance', async () => {

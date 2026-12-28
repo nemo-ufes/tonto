@@ -54,7 +54,7 @@ export class ExampleDocuments implements vscode.TextDocumentContentProvider {
     private async save(uri?: vscode.Uri): Promise<void> {
         const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input, active = input instanceof vscode.TabInputTextDiff ? input.modified : input instanceof vscode.TabInputText ? input.uri : undefined;
         const kept = [uri, active].flatMap(one => one && this.kept.get(one.toString()) || [])[0];
-        if (!kept?.view.tests.length) return void vscode.window.showInformationMessage('There is no state here to save.');
+        if (!kept) return void vscode.window.showInformationMessage('There is no state here to save.');
         const saved: string[] = [], there: string[] = [];
         for (const text of kept.view.tests) {
             const name = nameOf(text);
@@ -67,7 +67,11 @@ export class ExampleDocuments implements vscode.TextDocumentContentProvider {
                 break;
             }
         }
-        const and = (names: string[]) => names.join(' and ');
-        void vscode.window.showInformationMessage(saved.length ? `Saved ${and(saved)}. From now on, every check tests the axioms with ${saved.length > 1 ? 'them' : 'it'}.` : `${and(there)} ${there.length > 1 ? 'are' : 'is'} there already.`);
+        const notes = [
+            ...saved.length ? [`Saved ${saved.join(' and ')}.`] : [],
+            ...there.length ? [`Found ${there.join(' and ')} already on disk.`] : [],
+            ...(kept.view.saveNotes ?? [])
+        ];
+        void vscode.window.showInformationMessage(notes.join(' ') || 'There is no state here to save.');
     }
 }
