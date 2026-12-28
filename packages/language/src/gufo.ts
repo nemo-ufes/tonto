@@ -31,10 +31,11 @@ import { ONGOING } from './state/existence.js';
 import type { Kind } from './state/expressions.js';
 import { descriptionsOf, pathsBetween, type Description } from './state/accumulated.js';
 import { and } from './state/logic.js';
-import type { Schema, Slot } from './state/schema.js';
+import { enumeratesCategorizer } from './utils/mlt-graph.js';
+import { instanceList, type Schema, type Slot } from './state/schema.js';
 import { Sparql, type GraphQuery, type GraphTerms } from './state/sparql.js';
 import { contentOf, Untranslatable } from './state/symbols.js';
-import { isNameless, type Location } from './state/syntax.js';
+import { isNameless, type Definition, type Location } from './state/syntax.js';
 import { nameOf, type Axiom, type Rule, type Theory } from './state/theory.js';
 
 const GUFO = 'http://purl.org/nemo/gufo#';
@@ -285,6 +286,10 @@ const PREDICATE_RANK: Readonly<Record<string, number>> = {
 class Graph {
     private readonly triples = new Map<string, { subject: Term | undefined; predicates: Map<string, Map<string, Term>> }>();
     private anonymousCount = 0;
+
+    has(subject: Term, predicate: string, object: Term): boolean {
+        return this.triples.get(inline(subject))?.predicates.get(predicate)?.has(inline(object)) ?? false;
+    }
 
     add(subject: Term, predicate: string, object: Term): void {
         const key = inline(subject);
@@ -626,7 +631,7 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     emitRelationalConditions(context);
     emitHistoricalDerivations(context);
     emitParticipationUpward(context);
-    emitInstantiation(context);
+    const translated = emitInstantiation(context);
     recordClosedSets(context);
     if (context.gufo) emitCategorizations(context);
     emitUltimateDisjointness(context);
@@ -641,8 +646,8 @@ function generateOntologies(models: readonly Model[], options: GufoOptions & { a
     // axiom about the property (section 9.2).
     emitDerivationChains(context);
     emitDefinitions(context);
-    for (const [unit, theory] of options.theories ?? []) emitIndividuals(context, unit, theory);
-    noteOnlyInShapes(context);
+    for (const [unit, theory] of options.theories ?? []) emitIndividuals(context, unit, theory, translated);
+    noteOnlyInShapes(context, translated);
     if (options.snapshot) {
         emitSnapshotBounds(context);
         emitShapes(context);
@@ -2259,13 +2264,13 @@ function recordClosedSets(context: EmitContext): void {
 }
 
 /** Says once for each ontology which of its axioms hold at one instant only, and where they are checked. */
-function noteOnlyInShapes(context: EmitContext): void {
+function noteOnlyInShapes(context: EmitContext, translated: ReadonlySet<Definition>): void {
     for (const [unit, { schema, rules }] of context.options.theories ?? []) {
         const header = unit.declaration ?? unit.packages[0], isOwn = (at: Location): boolean => schema.unitAt(at) === unit;
         const left = rules.filter(({ head, kind, at }) => kind === 'definition' && isOwn(at)
             && !context.settled.has(typeof head === 'string' ? schema.classes.get(head)! : head.relation ?? head.declarations[0]!))
             .map(({ head }) => typeof head === 'string' ? head : nameOf(schema, head));
-        const invariants = schema.invariants.filter(def => !schema.closes(def)).filter(({ at }) => isOwn(at)).length;
+        const invariants = schema.invariants.filter(def => !translated.has(def) && !schema.closes(def)).filter(({ at }) => isOwn(at)).length;
         if (!header || !left.length && !invariants) continue;
         const heads = left.length > 8 ? [...left.slice(0, 7), `${left.length - 7} others`] : left;
         const listed = [...left.length ? [`the definition${heads.length > 1 ? 's' : ''} of ${heads.join(', ').replace(/, ([^,]*)$/, ' and $1')}`] : [],
@@ -2575,7 +2580,7 @@ function computedDeclarations({ options }: EmitContext): { classes: ReadonlySet<
  * The individuals that an ontology's axioms declare, with what they say of
  * them and of the types: facts that hold in every state, and so at some time.
  */
-function emitIndividuals(context: EmitContext, unit: OntologyUnit, theory: Theory): void {
+function emitIndividuals(context: EmitContext, unit: OntologyUnit, theory: Theory, translated: Set<Definition>): void {
     const group = context.groups.find(each => each.unit === unit);
     if (!group) return;
     const { schema, population: { given } } = theory, terms = graphTerms(context, theory), { graph } = group;
@@ -2596,6 +2601,16 @@ function emitIndividuals(context: EmitContext, unit: OntologyUnit, theory: Theor
         graph.add(individual, 'rdf:type', 'owl:NamedIndividual');
         graph.add(individual, 'rdfs:label', literal(name));
         graph.add(individual, 'rdfs:isDefinedBy', `<${group.ontology}>`);
+    }
+    // Unique names hold in an assembled state. Here only an independent
+    // assertion distinguishes individuals, including the facets of types.
+    for (const def of schema.invariants) {
+        if (!isOwn(def.at) || def.owner || def.body.op !== '!=') continue;
+        const names = def.body.args.map(arg => arg.op === 'atom' && arg.name);
+        if (!names.every((n): n is string => !!n && schema.locations.has(n) && !isNameless(n) && !schema.isValue(n))) continue;
+        const [one, two] = names.map(terms.entity);
+        graph.add(one, 'owl:differentFrom', two);
+        translated.add(def);
     }
     for (const { at, entity, type, automatic } of given.memberships) if (!automatic && isOwn(at) && schema.typeOf(entity) !== type) graph.add(node('entity', entity), 'rdf:type', terms.classifier(type));
     for (const { at, slot, subject, values } of given.links) if (isOwn(at)) for (const value of values) {
@@ -3003,20 +3018,28 @@ function emitCategorizations(context: EmitContext): void {
     }
 }
 
-function emitInstantiation(context: EmitContext): void {
-    // A class's specializations, and a datatype's that are classes too:
-    // what a powertype has as instances (section 7).
-    const specializationClosure = (base: ClassDeclaration | Datatype | Enumeration): Array<ClassDeclaration | Datatype | Enumeration> => {
-        if (isClassDeclaration(base)) return context.classes.filter(candidate => candidate === base || collectAncestors(candidate).has(base));
-        const found: Array<Datatype | Enumeration> = [base];
-        for (let index = 0; index < found.length; index++) {
-            for (const candidate of context.datatypes) {
-                if (!found.includes(candidate) && context.datatypePlan.reified.has(candidate)
-                    && candidate.specializes.some(reference => reference.ref === found[index])) found.push(candidate);
-            }
-        }
-        return found;
+function publicationOrder(context: EmitContext) {
+    const visibleFrom = new Map<OntologyGroup, OntologyGroup[]>();
+    for (const group of context.groups) {
+        const units = group.unit ? closureOf(group.unit) : undefined;
+        visibleFrom.set(group, context.groups.filter(other => other === group || (!!units && !!other.unit && units.has(other.unit))));
+    }
+    // Dependencies first, so that what an import states is known to the
+    // ontologies that import it.
+    const ordered: OntologyGroup[] = [];
+    const visit = (group: OntologyGroup, path: Set<OntologyGroup>): void => {
+        if (ordered.includes(group) || path.has(group)) return;
+        path.add(group);
+        for (const other of visibleFrom.get(group)!) if (other !== group) visit(other, path);
+        path.delete(group);
+        ordered.push(group);
     };
+    context.groups.forEach(group => visit(group, new Set()));
+
+    return { visibleFrom, ordered };
+}
+
+function emitInstantiation(context: EmitContext): Set<Definition> {
     for (const base of context.classes) {
         const declared = base.instanceOf?.ref;
         if (declared) {
@@ -3035,9 +3058,6 @@ function emitInstantiation(context: EmitContext): void {
         if (!base || !higher || !isClassDeclaration(higher) || !isOwlClass(base, context.datatypePlan)) continue;
         context.enter(packageOfRelation(relation));
         if (higher.isPowerType) {
-            for (const instance of specializationClosure(base)) {
-                context.graph.add(context.termOfClassifier(instance), 'rdf:type', context.termOfClassifier(higher));
-            }
             note(context, relation, 'no-counterpart', context.gufo
                 ? 'gUFO cannot state that future specializations are instances of an isPowerType classifier.'
                 : 'OWL cannot state that future specializations are instances of an isPowerType classifier.');
@@ -3047,6 +3067,164 @@ function emitInstantiation(context: EmitContext): void {
                 bounds.lower >= 1, bounds.upper === 1);
         }
     }
+    const translated = new Set<Definition>();
+    const { visibleFrom, ordered } = publicationOrder(context);
+    for (const group of ordered) emitClassifierLinks(context, group, visibleFrom.get(group)!, translated);
+    return translated;
+}
+
+type InstantiationPlan = PropertyPlan & { target: ClassDeclaration };
+
+/** Only generalization sets visible here can add edges. In particular a
+ * set declared downstream cannot add an instance to a published power type. */
+function classifierHierarchy(types: RelationEndTarget[], sets: GeneralizationSet[], properties: InstantiationPlan[]) {
+    const below = new Map<RelationEndTarget, Set<RelationEndTarget>>();
+    const specialize = (t: RelationEndTarget, base: RelationEndTarget): void => {
+        if (!below.has(base)) below.set(base, new Set());
+        below.get(base)!.add(t);
+    };
+    for (const t of types) for (const parent of t.specializes) if (parent.ref) specialize(t, parent.ref);
+    for (const set of sets) {
+        const base = set.general.ref;
+        if (!isClassDeclaration(base)) continue;
+        for (const { ref } of set.specifics) if (isClassDeclaration(ref)) specialize(ref, base);
+    }
+    // Close over proper specializations, including edges supplied by a
+    // generalization set. A categorizer of a specialization is itself
+    // below the canonical power type (as in Schema.completeHierarchy).
+    const bases = properties.map(({ source, target }) => ({ source, target }));
+    for (const set of sets) {
+        const source = set.general.ref;
+        if (isClassDeclaration(source)) for (const { ref } of set.categorizers) {
+            if (isClassDeclaration(ref)) bases.push({ source, target: ref });
+        }
+    }
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const children of below.values()) for (const child of children) {
+            for (const t of below.get(child) ?? []) children.add(t);
+        }
+        for (const { source, target } of properties) if (target.isPowerType) {
+            for (const { source: base, target: higher } of bases) {
+                if (higher === target || below.get(target)?.has(higher)) continue;
+                if (source === base || below.get(source)?.has(base)) {
+                    specialize(higher, target);
+                    changed = true;
+                }
+            }
+        }
+    }
+    const above = new Map<ClassDeclaration, ClassDeclaration[]>();
+    for (const [base, children] of below) if (isClassDeclaration(base)) for (const child of children) {
+        if (!isClassDeclaration(child)) continue;
+        if (!above.has(child)) above.set(child, []);
+        above.get(child)!.push(base);
+    }
+    return { above, below };
+}
+
+/** OWL punning makes T as a class independent of T as an individual. Relate
+ * the two only for named classifiers of the association's base. Work with
+ * one import closure at a time: a new specialization may give an imported
+ * property another value, but never changes the imported document. */
+function emitClassifierLinks(context: EmitContext, group: OntologyGroup, visible: OntologyGroup[], translated: Set<Definition>): void {
+    const packages = new Set(visible.flatMap(each => each.packages));
+    const theory = group.unit && context.options.theories?.get(group.unit);
+    const properties = [...context.relationPlans.values()].filter((p): p is InstantiationPlan =>
+        p.writable && p.object && p.relation.stereotype === 'instantiation' && isClassDeclaration(p.target)
+        && packages.has(packageOfRelation(p.relation)));
+    if (!properties.length && !theory?.schema.invariants.some(instanceList)) return;
+    const state = (subject: Term, predicate: string, object: Term): void => {
+        if (!visible.some(each => each.graph.has(subject, predicate, object))) group.graph.add(subject, predicate, object);
+    };
+    const term = context.termOfClassifier;
+    const byIri = (a: Classifier, b: Classifier): number => lexicalCompare(context.iriOfClassifier(a), context.iriOfClassifier(b));
+    const types = [...context.classes, ...context.datatypes].filter(t => packages.has(t.$container) && isOwlClass(t, context.datatypePlan));
+    const sets = context.gensets.filter(set => packages.has(set.$container));
+    const { above, below } = classifierHierarchy(types, sets, properties);
+    const essential = new Map<ClassDeclaration, Set<RelationEndTarget>>();
+    const closed = new Map<ClassDeclaration, Set<RelationEndTarget>>();
+    const member = (t: RelationEndTarget, h: ClassDeclaration, permanent = false): void => {
+        // An essential membership stays essential up the hierarchy. Even a
+        // temporary membership can establish membership in a rigid ancestor.
+        for (const k of [h, ...above.get(h) ?? []]) if (permanent || isLifetimeWide(k)) {
+            for (const parent of [k, ...above.get(k) ?? []]) {
+                if (!essential.has(parent)) essential.set(parent, new Set());
+                essential.get(parent)!.add(t);
+            }
+            if (k === h) break;
+        }
+    };
+    const enumerate = (h: ClassDeclaration, members: ClassDeclaration[], local = true): void => {
+        const names = new Set(members.sort(byIri));
+        closed.set(h, names);
+        if (!local) return;
+        state(term(h), 'owl:equivalentClass', names.size
+            ? blank(['rdf:type', 'owl:Class'], ['owl:oneOf', collection([...names].map(term))]) : 'owl:Nothing');
+    };
+    for (const t of types) if (isClassDeclaration(t) && t.instanceOf?.ref) member(t, t.instanceOf.ref);
+    for (const set of sets) for (const { ref: h } of set.categorizers) {
+        if (!isClassDeclaration(h)) continue;
+        const members = set.specifics.map(s => s.ref).filter(isClassDeclaration);
+        for (const t of members) member(t, h, true);
+        if (properties.some(p => p.source === set.general.ref && p.target === h
+            && enumeratesCategorizer(set, boundsOf(p.relation.targetCardinality)))) enumerate(h, members);
+    }
+    if (theory) {
+        const { schema, population: { given } } = theory;
+        const named = new Set(context.classes);
+        for (const { entity, type } of given.memberships) {
+            const t = schema.classes.get(entity), h = schema.classes.get(type);
+            if (t && h && named.has(t) && named.has(h)) member(t, h);
+        }
+        for (const def of schema.invariants) {
+            const list = instanceList(def);
+            if (!list) continue;
+            const h = schema.classes.get(list.classifier);
+            const members = [...list.names].map(name => schema.classes.get(name));
+            if (!h || !named.has(h) || !classifiesOnly(h, 'types') ||
+                !members.every((t): t is ClassDeclaration => !!t && named.has(t))) continue;
+            enumerate(h, members, schema.unitAt(def.at) === group.unit);
+            for (const t of members) member(t, h);
+            translated.add(def);
+        }
+    }
+    const candidates = ({ source, target }: InstantiationPlan): RelationEndTarget[] => {
+        const children = [...below.get(source) ?? []];
+        if (target.isPowerType) children.push(source);
+        return children.sort(byIri);
+    };
+    for (const plan of properties) if (plan.target.isPowerType) {
+        const { target } = plan;
+        for (const t of candidates(plan)) {
+            state(term(t), 'rdf:type', term(target));
+            member(t, target, true);
+        }
+    }
+    for (const plan of properties) {
+        const { target, iri } = plan;
+        for (const t of candidates(plan)) {
+            if (closed.has(target) && !closed.get(target)!.has(t)) continue;
+            const name = term(t);
+            const value = blank(['rdf:type', 'owl:Restriction'], ['owl:onProperty', context.termForIri(iri)], ['owl:hasValue', name]);
+            if (essential.get(target)?.has(t)) {
+                state(name, 'owl:equivalentClass', value);
+            } else {
+                state(value, 'rdfs:subClassOf', name);
+                if (context.options.snapshot) group.snapshot.add(qualifiedMember(name, term(target)), 'rdfs:subClassOf', value);
+            }
+        }
+    }
+}
+
+/** At one instant the existential is universal exactly when H(t) holds.
+ * In a history the two memberships could have different witnesses. */
+function qualifiedMember(t: string, h: string): Blank {
+    const intersection = (...parts: Term[]): Blank => blank(['rdf:type', 'owl:Class'], ['owl:intersectionOf', collection(parts)]);
+    const singleton = blank(['rdf:type', 'owl:Class'], ['owl:oneOf', collection([t])]);
+    return intersection(t, blank(['rdf:type', 'owl:Restriction'], ['owl:onProperty', 'owl:topObjectProperty'],
+        ['owl:someValuesFrom', intersection(singleton, h)]));
 }
 
 /**
@@ -3106,23 +3284,7 @@ function emitNatureDisjointness(context: EmitContext): void {
     for (const group of context.groups) {
         for (const classifier of context.classes) if (group.packages.includes(classifier.$container)) groupOfClass.set(classifier, group);
     }
-    const visibleFrom = new Map<OntologyGroup, OntologyGroup[]>();
-    for (const group of context.groups) {
-        const units = group.unit ? closureOf(group.unit) : undefined;
-        visibleFrom.set(group, context.groups.filter(other => other === group || (!!units && !!other.unit && units.has(other.unit))));
-    }
-    // Dependencies first, so that what an import states is known to the
-    // ontologies that import it.
-    const ordered: OntologyGroup[] = [];
-    const visit = (group: OntologyGroup, path: Set<OntologyGroup>): void => {
-        if (ordered.includes(group) || path.has(group)) return;
-        path.add(group);
-        for (const other of visibleFrom.get(group)!) if (other !== group) visit(other, path);
-        path.delete(group);
-        ordered.push(group);
-    };
-    context.groups.forEach(group => visit(group, new Set()));
-
+    const { visibleFrom, ordered } = publicationOrder(context);
     const depths = new Map<ClassDeclaration, number>();
     const depth = (classifier: ClassDeclaration): number => {
         let found = depths.get(classifier);

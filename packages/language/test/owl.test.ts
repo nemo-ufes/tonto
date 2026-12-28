@@ -232,6 +232,107 @@ describe('the disjointness of natures, in the plain OWL export', () => {
 });
 
 describe('instantiation, in both exports', () => {
+    const link = (property: string, classifier: string): string =>
+        restriction(`owl:onProperty ${property}`, `owl:hasValue ${classifier}`);
+
+    test('inherits higher membership, without inheriting instantiation through the lower type', async () => {
+        const results = await both(`package p
+kind Vehicle
+type Style
+subkind LocalStyle specializes Style
+subkind Bicycle (: LocalStyle) specializes Vehicle
+subkind Tandem specializes Bicycle
+@instantiation relation Vehicle [*] -- [*] Style
+@instantiation relation Vehicle [*] -- hasStyle -- [*] Style`);
+        for (const result of Object.values(results)) {
+            const core = facts(result.turtle);
+            for (const property of ['p:Vehicle.hasStyle', 'p:Vehicle.instantiatesStyle']) {
+                expect(core).toContain(`p:Bicycle owl:equivalentClass ${link(property, 'p:Bicycle')}`);
+                expect(core).toContain(`${link(property, 'p:Tandem')} rdfs:subClassOf p:Tandem`);
+                expect(core).not.toContain(`p:Tandem owl:equivalentClass ${link(property, 'p:Tandem')}`);
+            }
+            expect(result.turtle).not.toContain('owl:oneOf');
+            expect(result.turtle).not.toContain('owl:hasValue p:Vehicle');
+        }
+    });
+
+    test('a list gives essential membership even for phases, but only exact one closes this list', async () => {
+        for (const bound of ['', '[1]', '[1..*]']) {
+            const results = await both(`package p
+kind Person
+type AgeGroup
+phase Child specializes Person
+phase Adult specializes Person
+disjoint complete genset age { general Person categorizer AgeGroup specifics Child, Adult }
+@instantiation relation Person [*] -- hasGroup -- ${bound} AgeGroup`);
+            for (const result of Object.values(results)) {
+                const core = facts(result.turtle);
+                for (const t of ['p:Child', 'p:Adult']) expect(core).toContain(`${t} owl:equivalentClass ${link('p:Person.hasGroup', t)}`);
+                expect(core.includes('p:AgeGroup owl:equivalentClass [ owl:oneOf ( p:Adult p:Child ) ; rdf:type owl:Class ]')).toBe(bound !== '[1..*]');
+                expect(result.turtle).not.toContain('owl:AllDifferent');
+                expect(result.turtle).not.toContain('owl:FunctionalProperty');
+            }
+        }
+    });
+
+    test('a semi-rigid categorizer classifies its listed specifics essentially even when the list is open', async () => {
+        const results = await both(`package p
+kind Bicycle
+category Scheme of types
+type Model specializes Scheme
+mixin Style of types specializes Scheme
+subkind Road (: Model) specializes Bicycle
+subkind Mountain (: Model) specializes Bicycle
+disjoint complete genset byStyle { general Bicycle categorizer Style specifics Road, Mountain }
+@instantiation relation Bicycle [*] -- hasStyle -- [1..*] Style`);
+        for (const result of Object.values(results)) {
+            expect(facts(result.turtle)).toContain(`p:Road owl:equivalentClass ${link('p:Bicycle.hasStyle', 'p:Road')}`);
+            expect(result.turtle).not.toContain('owl:oneOf');
+        }
+    });
+
+    test('only the snapshot combines a changing qualification with membership', async () => {
+        const results = await both(`package p
+event Examination
+type Format
+phase Approved specializes Format
+subkind FormatX (: Format) specializes Examination
+@instantiation relation Examination [*] -- hasApproved -- [0..1] Approved`, { snapshot: true });
+        for (const result of Object.values(results)) {
+            const core = facts(result.files[0].content);
+            const snapshot = facts(result.files.find(f => f.snapshot && !f.shapes)!.content);
+            const value = link('p:Examination.hasApproved', 'p:FormatX');
+            expect(core).toContain(`${value} rdfs:subClassOf p:FormatX`);
+            expect(core).not.toContain(`p:FormatX owl:equivalentClass ${value}`);
+            expect(core.join(' ')).not.toContain('owl:topObjectProperty');
+            const qualified = '[ owl:intersectionOf ( [ owl:oneOf ( p:FormatX ) ; rdf:type owl:Class ] p:Approved ) ; rdf:type owl:Class ]';
+            const condition = restriction('owl:onProperty owl:topObjectProperty', `owl:someValuesFrom ${qualified}`);
+            expect(snapshot).toContain(`[ owl:intersectionOf ( p:FormatX ${condition} ) ; rdf:type owl:Class ] rdfs:subClassOf ${value}`);
+        }
+    });
+
+    test('a power type includes the base and indirect specializations in the document that introduces them', async () => {
+        const root = workspace({
+            'a.tonto': '/// @namespace https://example.org/a#\nontology a\nkind Vehicle\ncategory VehicleType of types isPowerType\n'
+                + '@instantiation relation Vehicle [*] -- hasType -- [1..*] VehicleType\n',
+            'b.tonto': '/// @namespace https://example.org/b#\nontology b\nimport a from <a.tonto>\n'
+                + 'subkind Bicycle specializes a.Vehicle\nsubkind Tandem specializes Bicycle\n'
+        });
+        const session = new TontoSession({ workspace: [root] });
+        for (const alignment of ['plain-owl', 'gufo'] as const) {
+            const result = await session.gufoFiles([root], { alignment });
+            const base = result.files.find(f => f.ontology === 'https://example.org/a')!.content;
+            const local = result.files.find(f => f.ontology === 'https://example.org/b')!.content;
+            expect(base).not.toContain('Bicycle');
+            expect(facts(base)).toContain(`a:Vehicle owl:equivalentClass ${link('a:Vehicle.hasType', 'a:Vehicle')}`);
+            expect(local).not.toContain('owl:hasValue a:Vehicle');
+            for (const t of ['b:Bicycle', 'b:Tandem']) {
+                expect(facts(local)).toContain(`${t} rdf:type a:VehicleType`);
+                expect(facts(local)).toContain(`${t} owl:equivalentClass ${link('a:Vehicle.hasType', t)}`);
+            }
+        }
+    });
+
     const partition = 'package p\nkind Person\ntype PersonBySex\nsubkind Man (instanceOf PersonBySex) specializes Person\n'
         + 'subkind Woman (instanceOf PersonBySex) specializes Person\n'
         + 'disjoint complete genset bySex {\n    general Person\n    specifics Man, Woman\n}\n';
@@ -255,6 +356,8 @@ describe('instantiation, in both exports', () => {
             ]));
             // Not below categorizes: the property is one level down.
             expect(core.filter(statement => statement.startsWith('p:Person.hasSex rdfs:subPropertyOf')), name).toEqual([]);
+            // This set covers Person but names no categorizer.
+            expect(core.join(' ')).not.toContain('owl:oneOf');
             const snapshot = result.files.find(file => file.snapshot && !file.shapes)!.content;
             expect(snapshot, name).not.toContain('Person.hasSex');
             const shapes = facts(result.files.find(file => file.shapes)!.content).join('\n');

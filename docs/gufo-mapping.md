@@ -562,8 +562,8 @@ meet:
     layer and its shapes (section 18). It is not a sub-property of
     `gufo:categorizes`, which relates the higher type to the base, one level
     up: as a sub-property of its inverse, `Ana hasSex Woman` would conclude
-    that `Woman` categorizes Ana. Nor can it be tied to `rdf:type` -- that
-    Ana is then an instance of `Woman` is a rule OWL 2 DL cannot state.
+    that `Woman` categorizes Ana. For each known classifier the exporter
+    connects the link with membership as described below.
   - **What it says of the two types**, read through `crossLevelsFrom`
     (`mlt-graph.ts`):
     - `H` without `isPowerType` (Odell's reading, MLT *characterizes*):
@@ -597,6 +597,43 @@ meet:
 - **Relations and attributes that reach a type** where gUFO expects an
   individual lose their gUFO alignment under the guard in section 9.5, and
   are exported as plain properties.
+
+### 7.1. Membership and property assertions
+
+Both exports connect the two readings of each known classifier. For
+example, either `Ana a Woman` or `Ana Person.hasSex Woman` entails the
+other when Woman always qualifies as a PersonBySex.
+
+```turtle
+ex:Woman owl:equivalentClass [
+    a owl:Restriction ;
+    owl:onProperty ex:Person.hasSex ;
+    owl:hasValue ex:Woman
+] .
+```
+
+For each property R from B to H, consider the known proper specializations
+T of B represented by classes. A power type includes B itself. A closed list
+limits the candidates to its members. A link to T always entails membership
+in T. The core writes the equivalence when T qualifies as an H throughout
+its existence. This holds for the listed specifics of a set naming H,
+instances of a rigid H, and the instances of a power type. Essential
+membership carries up the higher type's hierarchy. The instances of T
+can still change, as with Child and Adult.
+
+Otherwise the core writes only `ObjectHasValue(R T) ⊑ T`. Section 18
+gives the converse for a single instant. Each property gets its own
+rules, including properties with generated names. An importer supplies
+the rules for the specializations it introduces.
+
+An exact-one association with the same base and categorizer as a
+disjoint complete set closes the higher type's extension. An invariant
+equating `H.instances` with a set of named classifiers can also close it
+without a matching set or property. Both exports express the list by
+`owl:equivalentClass` with `owl:oneOf`, or `owl:Nothing` for an empty list.
+Neither `gufo:partitions` nor coverage alone closes a list. Class
+disjointness leaves the identities of the punned individuals open.
+See the [study and reasoner checks](owl-instantiation.md).
 
 ## 8. Attributes
 
@@ -1882,6 +1919,14 @@ than a mode -- an OWL module, and SHACL shapes that check a graph against it
   `const`, has the exact count in the ontology and nothing here (section
   10).
 
+  When a classifier T can gain or lose qualification in H, the layer
+  supplies the conditional converse of section 7.1. For each candidate
+  T specializing B, it writes
+  `T ⊓ ∃owl:topObjectProperty.({T} ⊓ H) ⊑ ObjectHasValue(R T)`.
+  The existential holds everywhere exactly when T is an H at that instant.
+  Using it on a history could combine an old qualification with a new
+  instance.
+
   The layer adds a `max` and never rewrites the ontology's `min` into an exact
   count; the two combine through the import. The notes that report each
   withheld axiom say that the layer states it.
@@ -2039,7 +2084,8 @@ axiom only if those facts show what the axiom says of one instant.
 | a class is defined by the existence of something along a path, or along one of several | `owl:equivalentClass`, the class's supertypes and an `owl:someValuesFrom` for each step |
 | a relation is defined as a path of several steps, or as several such paths | an `owl:propertyChainAxiom` for each. It says that the path implies the relation, and not the reverse |
 | a relation is defined as another relation, or as the reverse of one | `rdfs:subPropertyOf`, from the other |
-| a categorizer has no instance beyond the listed specifics of a disjoint complete set | `gufo:partitions` (section 7) |
+| a higher type's instances equal a list of named classifiers | `owl:oneOf` or `owl:Nothing` (section 7.1), also `gufo:partitions` for the specifics of a disjoint complete set |
+| a global invariant directly asserts inequality of two named individuals or classifiers | `owl:differentFrom` |
 
 ```turtle
 work:Worker a owl:Class ;

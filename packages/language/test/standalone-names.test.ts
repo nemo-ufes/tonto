@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { createTontoServices } from '../src/index.js';
 import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange } from '../src/lsp/standalone-names.js';
 import { checkStandalone } from '../src/state/evaluate.js';
+import { statesOf } from '../src/state/states.js';
 import { VIOLATIONS } from '../src/state/expectations.js';
 import { link } from '../src/state/link.js';
 import type { NamedPlace } from '../src/state/names.js';
@@ -105,13 +106,14 @@ describe('the names in axioms and states', () => {
         const read = (name: string) => readFileSync(join(examples, directory, name), 'utf8');
         const all = readdirSync(join(examples, directory)), names = all.filter(n => new RegExp(`^(axioms|state) \\w+ of ${ontology}\\b`, 'm').test(read(n)));
         const axioms = names.filter(n => n.endsWith('.axioms')).map(source => ({ source, text: read(source) }));
-        const states = names.filter(n => n.endsWith('.state'));
+        const states = names.filter(n => n.endsWith('.state')).flatMap(source => statesOf({ source, text: read(source) }));
         const file = all.find(n => n.endsWith('.tonto') && new RegExp(`^ontology ${ontology}\\b`, 'm').test(read(n)))!;
         const model = await link(read(file), join(examples, directory, file));
         for (const state of [undefined, ...states]) {
-            const found: NamedPlace[] = [], text = state && read(state);
+            const found: NamedPlace[] = [], text = state?.text;
+            expect(state?.problems ?? []).toEqual([]);
             // A state can be there to show what violates the axioms.
-            expect((await checkStandalone(model, axioms, text, { names: found })).diagnostics.filter(d => !VIOLATIONS.has(d.code))).toEqual([]);
+            expect((await checkStandalone(model, axioms, text, { names: found, bases: state?.bases })).diagnostics.filter(d => !VIOLATIONS.has(d.code))).toEqual([]);
             const known = new Map(found.map(n => [`${n.source} ${n.line}:${n.column}`, n]));
             const documents = new Map([...axioms.map(a => [a.source, a.text] as const), ...text ? [['state', text] as const] : [], ['ontology', read(file)]]);
             for (const [source, written] of documents) {
@@ -121,7 +123,9 @@ describe('the names in axioms and states', () => {
                     const name = known.get(`${source} ${token.line}:${token.column}`);
                     expect(name?.text, `${token.text} at ${source}:${token.line}:${token.column}`).toBe(token.text);
                     for (const target of name!.targets) {
-                        const declared = (documents.get(target.source) ?? readFileSync(target.source, 'utf8')).split('\n')[target.line - 1].slice(target.column - 1);
+                        // A variant can refer to a declaration in an earlier state of the same file.
+                        const original = target.source === 'state' && state ? read(state.source) : documents.get(target.source);
+                        const declared = (original ?? readFileSync(target.source, 'utf8')).split('\n')[target.line - 1].slice(target.column - 1);
                         expect(declared.startsWith(token.text), `${declared} for ${token.text}`).toBe(true);
                     }
                 }

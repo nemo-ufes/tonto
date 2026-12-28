@@ -5,13 +5,14 @@
 ## Findings across the techniques
 
 What follows about **all instances of a categorizer** from a list of
-some of them? Three experiments distinguish what the structural rules
+some of them? Four experiments distinguish what the structural rules
 require, what the logic entails and what the gUFO export can assert.
 
 | Finding | Consequence for the proposals |
 |---|---|
 | [Alloy with dynamic membership](#dynamic-membership-and-enumeration) | Exactly one classification per bicycle can coexist with an additional, currently empty classifier. Preserve MLT-07 as a structural rule. Its logical justification needs an extra premise about when a classifier can have instances. |
 | [Actual gUFO output](#what-the-gufo-export-asserts) | The gUFO export now distinguishes a partition of the named specifics from an exact-one restriction across the categorizer. The example below reproduces the earlier overstatement. |
+| [Instantiation in plain OWL and gUFO](owl-instantiation.md) | A known classifier can connect membership to a property even in an open list. Test qualification at the same instant, closure of the list and distinctness of names separately. |
 | [Alloy with a reverse minimum](#the-bound-at-the-other-end) | A positive minimum of cars per model can rule out proper specialization between partitioners independently of rigidity. This is narrower than the removed prohibition. |
 
 The remaining studies support existing decisions or expose work for the

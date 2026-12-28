@@ -7,6 +7,7 @@ import type { Vocabulary } from './link.js';
 import { getRelationSource } from '../utils/relations.js';
 import { refinedBy } from '../utils/attributes.js';
 import { collectAncestors, directSupertypes } from '../utils/generalizations.js';
+import { enumeratesCategorizer } from '../utils/mlt-graph.js';
 import { isAntiRigid, isSemiRigid, isSortal, isUltimateSortal } from '../validation/stereotype-model.js';
 import { classifiesOnly, classifiesTypes, possibleNaturesOf } from '../utils/nature-reasoning.js';
 import { areOfDifferentKinds, naturesExclude } from '../utils/disjointness.js';
@@ -108,14 +109,19 @@ const linkName = ({ forward: { relation, owner, target }, name }: Slot): string 
 
 // Only an ontology assertion closes the list. Equality observed while
 // evaluating a query, or an inclusion of the listed specifics, cannot.
-function closesList(def: Definition, categorizer: string, specifics: string[]): boolean {
-    if (def.owner || def.body.op !== '=') return false;
+export function instanceList(def: Definition): { classifier: string; names: Set<string> } | undefined {
+    if (def.owner || def.body.op !== '=') return;
     const [a, b] = def.body.args;
     const [extension, list] = a.op === 'set' ? [b, a] : [a, b];
     if (extension.op !== '.' || extension.closure || extension.name !== 'instances' ||
-        extension.args[0].op !== 'atom' || extension.args[0].name !== categorizer || list.op !== 'set') return false;
-    const names = new Set(list.args.map(e => e.op === 'atom' ? e.name : undefined));
-    return names.size === specifics.length && specifics.every(t => names.has(t));
+        extension.args[0].op !== 'atom' || !extension.args[0].name || list.op !== 'set' ||
+        !list.args.every(e => e.op === 'atom' && e.name)) return;
+    return { classifier: extension.args[0].name, names: new Set(list.args.map(e => e.name!)) };
+}
+
+function closesList(def: Definition, categorizer: string, specifics: string[]): boolean {
+    const list = instanceList(def);
+    return list?.classifier === categorizer && list.names.size === specifics.length && specifics.every(t => list.names.has(t));
 }
 
 /** What a name at some place is expected to be, for whoever wrote another one. */
@@ -401,7 +407,7 @@ export class Schema {
             for (const slot of this.relations) {
                 if (slot.relation!.stereotype !== 'instantiation' || slot.owner !== general || slot.target !== categorizer) continue;
                 const { lower, upper } = slot.bounds;
-                if (lower === 1 && upper === 1 && complete && disjoint) group.enumerated = group.closed = true;
+                if (enumeratesCategorizer(group, slot.bounds)) group.enumerated = group.closed = true;
                 const open = (lower === 1 && upper === 1 && !complete) ||
                     (lower === 1 && upper === Infinity && (!complete || disjoint)) ||
                     (lower === 0 && upper === Infinity && disjoint && !complete);

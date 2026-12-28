@@ -1,0 +1,28 @@
+axioms hierarchy of divisions
+
+individual Brazil, Italy, UnitedStates: Country
+
+Brazil.forms = {BrazilianState, BrazilianFederalDistrict, BrazilianMunicipality}
+Italy.forms = {ItalianRegion, ItalianProvince, ItalianMetropolitanCity, ItalianMunicipality}
+UnitedStates.forms = {USState, USFederalDistrict, USCounty, USMunicipality}
+
+// Neither federation has two federal districts.
+invariant singleDistrict: all t: {BrazilianFederalDistrict, USFederalDistrict} | #t.instances <= 1
+
+context AdministrativeDivision {
+    definition: country = form.jurisdiction
+
+    invariant regionalRoots: (form.level = RegionalType) iff no parent
+    invariant sameCountry: parent.country subsets country
+    invariant districtHasNoChildren: parent.form disjoint {BrazilianFederalDistrict, USFederalDistrict}
+
+    // The Italian examples cover comuni in provinces and metropolitan cities.
+    invariant comuneInIntermediateUnit: ItalianMunicipality(self) implies parent.form.level subsets IntermediateType
+    invariant otherParentsRegional: not ItalianMunicipality(self) implies parent.form.level subsets RegionalType
+
+    conjecture noContainmentCycle: self not in parent+
+}
+
+context USMunicipality {
+    invariant countiesInSameState: counties.parent subsets parent
+}

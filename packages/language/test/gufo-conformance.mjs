@@ -218,6 +218,13 @@ const aboxes = [
         facts: ':x a :Anything, :Happening .', expected: { gufo: true, 'plain-owl': true } },
     { model: 'instantiation-partition', what: 'a woman linked to Woman',
         facts: ':ana a :Woman ; :Person.hasSex :Woman .', expected: { gufo: true, 'plain-owl': true } },
+    { model: 'instantiation-partition', what: 'a woman without the link to Woman',
+        facts: ':ana a :Woman . [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :ana ; '
+            + 'owl:assertionProperty :Person.hasSex ; owl:targetIndividual :Woman .',
+        expected: { gufo: false, 'plain-owl': false } },
+    { model: 'instantiation-partition', what: 'a link to Woman without membership in Woman',
+        facts: ':ana :Person.hasSex :Woman ; a [ a owl:Class ; owl:complementOf :Woman ] .',
+        expected: { gufo: false, 'plain-owl': false } },
     { model: 'instantiation-partition', what: 'a person linked to two sexes',
         facts: ':ana a :Person ; :Person.hasSex :Woman, :Man .\n[] a owl:AllDifferent ; owl:distinctMembers ( :Woman :Man ) .',
         expected: { gufo: false, 'plain-owl': false } },

@@ -128,9 +128,28 @@ test('an axiom that lists every style makes them a partition', async () => {
     expect((await exported(styles, '')).core).toContain('gufo:categorizes work:Bicycle');
     const closed = await exported(styles, 'invariant closed: Style.instances = {Road, Mountain}');
     expect(closed.core).toContain('gufo:partitions work:Bicycle');
+    expect(closed.core).toContain('owl:oneOf ( work:Mountain work:Road )');
     expect(closed.core).not.toContain('gufo:categorizes');
     expect(closed.diagnostics.map(d => d.code)).not.toContain('gufo-axiom-only-in-shapes');
     expect((await exported(styles, 'invariant listed: all s in {Road, Mountain} | s in Style.instances')).core).toContain('gufo:categorizes work:Bicycle');
+});
+
+test('an explicit list can close a higher type without a generalization set or association', async () => {
+    const road = 'kind Bicycle\ntype Style\nsubkind Road (: Style) specializes Bicycle';
+    const styles = road + '\nsubkind Mountain (: Style) specializes Bicycle';
+    for (const alignment of ['plain-owl', 'gufo'] as const) {
+        const empty = await exported('type Style', 'invariant: Style.instances = {}', { alignment });
+        expect(about(empty, 'work:Style')).toContain('owl:equivalentClass owl:Nothing');
+        const closed = await exported(road, 'invariant: {Road} = Style.instances', { alignment });
+        expect(about(closed, 'work:Style')).toContain('owl:equivalentClass [ a owl:Class ; owl:oneOf ( work:Road ) ]');
+        expect(closed.diagnostics.some(d => d.code.endsWith('axiom-only-in-shapes'))).toBe(false);
+        const open = await exported(styles, 'conjecture: Style.instances = {Road, Mountain}', { alignment });
+        expect(open.core).not.toContain('owl:oneOf');
+        expect(open.core).not.toContain('owl:AllDifferent');
+        const distinct = await exported(styles, 'invariant: Road != Mountain', { alignment });
+        expect(distinct.core).toContain('owl:differentFrom work:Mountain');
+        expect(distinct.diagnostics.some(d => d.code.endsWith('axiom-only-in-shapes'))).toBe(false);
+    }
 });
 
 test('a literal and a value have the types that the axioms give them beside their own', async () => {

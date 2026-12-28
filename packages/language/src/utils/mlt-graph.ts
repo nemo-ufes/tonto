@@ -35,6 +35,12 @@ export interface CrossLevel {
 /** An omitted multiplicity means exactly one, as everywhere else in tonto. */
 const IMPLIED: Bounds = { lower: 1, upper: 1 };
 
+/** MLT-07, for one matching association. Combining bounds can establish
+ * a partition without exhausting the list of classifiers. */
+export function enumeratesCategorizer(group: { complete: boolean; disjoint: boolean }, bounds: Bounds): boolean {
+    return group.complete && group.disjoint && bounds.lower === 1 && bounds.upper === 1;
+}
+
 /**
  * The cross-level links written *from* this type, i.e. those it is the base of.
  *

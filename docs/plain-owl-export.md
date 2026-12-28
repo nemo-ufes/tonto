@@ -14,7 +14,9 @@ of time and the axioms in section 3. The gUFO export adds its alignment.
 The plain OWL export adds direct nature-based disjointness and the datatype
 declarations in section 6.
 Both formats gain properties for writable `@instantiation` relations
-in the same change.
+in the same change. The later [instantiation study](owl-instantiation.md)
+extends both exports with the connection between a property assertion and
+membership in a known class.
 
 The filter-only prototype was checked by running it, not by reading the code
 (section 2). Every pattern and every ontology of the example corpus, exported
@@ -483,9 +485,10 @@ version.
    instantiates: Ana to `Woman`. That is why it is not a sub-property of
    `categorizes` or `partitions`, which relate the higher-order type to the
    base type, one level up. As a sub-property of the inverse of `partitions`,
-   `Ana Person.hasSex Woman` would conclude that `Woman` partitions Ana. Nor
-   can it be tied to `rdf:type`: that Ana is then an instance of `Woman` is
-   a rule OWL 2 DL cannot state, since `rdf:type` is not a property there.
+   `Ana Person.hasSex Woman` would conclude that `Woman` partitions Ana.
+   OWL 2 DL has no object property for `rdf:type`. The later
+   [instantiation mapping](owl-instantiation.md) uses a value restriction
+   for each known classifier to infer that Ana is a Woman.
 
    An unnamed writable `@instantiation` follows mapping §9.1 with the
    stem `instantiates`. Without `hasSex`, the property above

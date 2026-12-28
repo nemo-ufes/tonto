@@ -1,0 +1,24 @@
+state Tuscany of divisions {
+    individual Toscana: ItalianRegion
+    individual ProvinciaDiPisa: ItalianProvince { parent = Toscana }
+    individual CittaMetropolitanaDiFirenze: ItalianMetropolitanCity { parent = Toscana }
+    individual Pisa: ItalianMunicipality { parent = ProvinciaDiPisa }
+    individual Firenze: ItalianMunicipality { parent = CittaMetropolitanaDiFirenze }
+
+    expect: Toscana.children.children = {Pisa, Firenze}
+    expect: Firenze.parent+ = {CittaMetropolitanaDiFirenze, Toscana}
+    expect: Firenze.country = Italy
+    expect: Italy.forms & IntermediateType.instances = {ItalianProvince, ItalianMetropolitanCity}
+    expect: Firenze.form.level = MunicipalType
+    expect: CittaMetropolitanaDiFirenze.form.level = IntermediateType
+}
+
+state SkippedProvince like Tuscany {
+    Pisa.parent = Toscana
+    expect violation of comuneInIntermediateUnit
+}
+
+state ProvinceInMetropolitanCity like Tuscany {
+    ProvinciaDiPisa.parent = CittaMetropolitanaDiFirenze
+    expect violation of otherParentsRegional
+}

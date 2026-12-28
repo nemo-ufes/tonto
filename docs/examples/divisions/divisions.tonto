@@ -1,0 +1,92 @@
+/// Administrative divisions of Brazil, Italy and the United States.
+/// Each national form of division belongs to one administrative level.
+///
+/// @namespace https://example.org/divisions#
+ontology divisions axioms hierarchy
+
+/// A country whose laws recognize particular forms of territorial division.
+kind Country
+
+/// A subnational territorial unit with a distinct political or administrative identity.
+kind AdministrativeDivision {
+    /// The next wider division in the national arrangement considered here.
+    /// For a US municipality this is its state, even where it spans several counties.
+    (children) [*] -- fallsWithin -- [0..1] (parent) AdministrativeDivision
+    /// The country that recognizes this form of division.
+    [*] -- belongsTo -- [1] (country) Country
+}
+
+/// A form of division recognized in one country, such as an Italian province.
+type DivisionType {
+    (forms) [*] -- isRecognizedIn -- [1] (const jurisdiction) Country
+}
+
+/// A tier shared by comparable forms across countries.
+type AdministrativeLevel
+
+@instantiation relation AdministrativeDivision [*] -- takesForm -- [1] (form) DivisionType
+@instantiation relation DivisionType [*] -- belongsToLevel -- [1] (level) AdministrativeLevel
+
+/// First-level divisions of a country, including federal districts.
+subkind RegionalType (: AdministrativeLevel) specializes DivisionType
+
+/// Divisions between the regional and municipal levels.
+subkind IntermediateType (: AdministrativeLevel) specializes DivisionType
+
+/// Municipal forms of local government.
+subkind MunicipalType (: AdministrativeLevel) specializes DivisionType
+
+disjoint complete genset byLevel {
+    general DivisionType
+    categorizer AdministrativeLevel
+    specifics RegionalType, IntermediateType, MunicipalType
+}
+
+/// A constituent state of the Brazilian federation.
+/// @label:pt-br Estado
+subkind BrazilianState (: RegionalType) specializes AdministrativeDivision
+
+/// The federal district containing Brasília. It has no municipalities.
+/// @label:pt-br Distrito Federal
+subkind BrazilianFederalDistrict (: RegionalType) specializes AdministrativeDivision
+
+/// An autonomous municipality within a Brazilian state.
+/// @label:pt-br Município
+subkind BrazilianMunicipality (: MunicipalType) specializes AdministrativeDivision
+
+/// A region of the Italian Republic.
+/// @label:it Regione
+subkind ItalianRegion (: RegionalType) specializes AdministrativeDivision
+
+/// A province within an Italian region.
+/// @label:it Provincia
+subkind ItalianProvince (: IntermediateType) specializes AdministrativeDivision
+
+/// A metropolitan authority whose territory encompasses several comuni.
+/// @label:it Città metropolitana
+subkind ItalianMetropolitanCity (: IntermediateType) specializes AdministrativeDivision
+
+/// A comune within a province or metropolitan city.
+/// @label:it Comune
+subkind ItalianMunicipality (: MunicipalType) specializes AdministrativeDivision
+
+/// A constituent state of the United States.
+subkind USState (: RegionalType) specializes AdministrativeDivision
+
+/// The federal district that serves as the national capital.
+subkind USFederalDistrict (: RegionalType) specializes AdministrativeDivision
+
+/// A county within a US state.
+subkind USCounty (: IntermediateType) specializes AdministrativeDivision
+
+/// An incorporated municipality within a US state.
+subkind USMunicipality (: MunicipalType) specializes AdministrativeDivision {
+    /// A municipality can extend across county boundaries.
+    (municipalities) [*] -- overlaps -- [*] (counties) USCounty
+}
+
+disjoint complete genset byForm {
+    general AdministrativeDivision
+    categorizer DivisionType
+    specifics BrazilianState, BrazilianFederalDistrict, BrazilianMunicipality, ItalianRegion, ItalianProvince, ItalianMetropolitanCity, ItalianMunicipality, USState, USFederalDistrict, USCounty, USMunicipality
+}

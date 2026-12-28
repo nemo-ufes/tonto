@@ -1,0 +1,318 @@
+# Written by `tonto owl` from the tonto ontology divisions.
+# Change the model and export it again, rather than this file.
+
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix divisions: <https://example.org/divisions#> .
+
+<https://example.org/divisions> a owl:Ontology ;
+    rdfs:comment """Administrative divisions of Brazil, Italy and the United States.
+Each national form of division belongs to one administrative level.""" ;
+    dcterms:description """Administrative divisions of Brazil, Italy and the United States.
+Each national form of division belongs to one administrative level.""" ;
+    vann:preferredNamespacePrefix "divisions" ;
+    vann:preferredNamespaceUri "https://example.org/divisions#" .
+
+divisions:Country a owl:Class ;
+    rdfs:label "Country" ;
+    rdfs:comment "A country whose laws recognize particular forms of territorial division." ;
+    rdfs:isDefinedBy <https://example.org/divisions> .
+
+divisions:AdministrativeDivision a owl:Class ;
+    rdfs:label "AdministrativeDivision" ;
+    rdfs:comment "A subnational territorial unit with a distinct political or administrative identity." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    owl:equivalentClass [ a owl:Class ;
+                          owl:unionOf (
+                              divisions:BrazilianFederalDistrict
+                              divisions:BrazilianMunicipality
+                              divisions:BrazilianState
+                              divisions:ItalianMetropolitanCity
+                              divisions:ItalianMunicipality
+                              divisions:ItalianProvince
+                              divisions:ItalianRegion
+                              divisions:USCounty
+                              divisions:USFederalDistrict
+                              divisions:USMunicipality
+                              divisions:USState
+                          ) ] ;
+    rdfs:subClassOf
+        [ a owl:Restriction ;
+          owl:onProperty divisions:AdministrativeDivision.belongsTo ;
+          owl:someValuesFrom divisions:Country ],
+        [ a owl:Restriction ;
+          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+          owl:someValuesFrom divisions:DivisionType ] .
+
+divisions:DivisionType a owl:Class ;
+    rdfs:label "DivisionType" ;
+    rdfs:comment "A form of division recognized in one country, such as an Italian province." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    owl:equivalentClass
+        [ a owl:Class ;
+          owl:unionOf (
+              divisions:IntermediateType
+              divisions:MunicipalType
+              divisions:RegionalType
+          ) ],
+        [ a owl:Class ;
+          owl:oneOf (
+              divisions:BrazilianFederalDistrict
+              divisions:BrazilianMunicipality
+              divisions:BrazilianState
+              divisions:ItalianMetropolitanCity
+              divisions:ItalianMunicipality
+              divisions:ItalianProvince
+              divisions:ItalianRegion
+              divisions:USCounty
+              divisions:USFederalDistrict
+              divisions:USMunicipality
+              divisions:USState
+          ) ] ;
+    rdfs:subClassOf
+        [ a owl:Restriction ;
+          owl:onProperty divisions:DivisionType.isRecognizedIn ;
+          owl:onClass divisions:Country ;
+          owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ],
+        [ a owl:Restriction ;
+          owl:onProperty divisions:DivisionType.belongsToLevel ;
+          owl:someValuesFrom divisions:AdministrativeLevel ] .
+
+divisions:AdministrativeLevel a owl:Class ;
+    rdfs:label "AdministrativeLevel" ;
+    rdfs:comment "A tier shared by comparable forms across countries." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    owl:equivalentClass [ a owl:Class ;
+                          owl:oneOf (
+                              divisions:IntermediateType
+                              divisions:MunicipalType
+                              divisions:RegionalType
+                          ) ] .
+
+divisions:RegionalType a owl:Class, divisions:AdministrativeLevel ;
+    rdfs:label "RegionalType" ;
+    rdfs:comment "First-level divisions of a country, including federal districts." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:DivisionType ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:DivisionType.belongsToLevel ;
+                          owl:hasValue divisions:RegionalType ] .
+
+divisions:IntermediateType a owl:Class, divisions:AdministrativeLevel ;
+    rdfs:label "IntermediateType" ;
+    rdfs:comment "Divisions between the regional and municipal levels." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:DivisionType ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:DivisionType.belongsToLevel ;
+                          owl:hasValue divisions:IntermediateType ] .
+
+divisions:MunicipalType a owl:Class, divisions:AdministrativeLevel ;
+    rdfs:label "MunicipalType" ;
+    rdfs:comment "Municipal forms of local government." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:DivisionType ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:DivisionType.belongsToLevel ;
+                          owl:hasValue divisions:MunicipalType ] .
+
+divisions:BrazilianState a owl:Class, divisions:DivisionType, divisions:RegionalType ;
+    rdfs:label "Estado"@pt-br ;
+    rdfs:comment "A constituent state of the Brazilian federation." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:BrazilianState ] ;
+    divisions:DivisionType.isRecognizedIn divisions:Brazil .
+
+divisions:BrazilianFederalDistrict a owl:Class, divisions:DivisionType, divisions:RegionalType ;
+    rdfs:label "Distrito Federal"@pt-br ;
+    rdfs:comment "The federal district containing Brasília. It has no municipalities." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:BrazilianFederalDistrict ] ;
+    divisions:DivisionType.isRecognizedIn divisions:Brazil .
+
+divisions:BrazilianMunicipality a owl:Class, divisions:DivisionType, divisions:MunicipalType ;
+    rdfs:label "Município"@pt-br ;
+    rdfs:comment "An autonomous municipality within a Brazilian state." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:BrazilianMunicipality ] ;
+    divisions:DivisionType.isRecognizedIn divisions:Brazil .
+
+divisions:ItalianRegion a owl:Class, divisions:DivisionType, divisions:RegionalType ;
+    rdfs:label "Regione"@it ;
+    rdfs:comment "A region of the Italian Republic." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:ItalianRegion ] ;
+    divisions:DivisionType.isRecognizedIn divisions:Italy .
+
+divisions:ItalianProvince a owl:Class, divisions:DivisionType, divisions:IntermediateType ;
+    rdfs:label "Provincia"@it ;
+    rdfs:comment "A province within an Italian region." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:ItalianProvince ] ;
+    divisions:DivisionType.isRecognizedIn divisions:Italy .
+
+divisions:ItalianMetropolitanCity a owl:Class, divisions:DivisionType, divisions:IntermediateType ;
+    rdfs:label "Città metropolitana"@it ;
+    rdfs:comment "A metropolitan authority whose territory encompasses several comuni." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:ItalianMetropolitanCity ] ;
+    divisions:DivisionType.isRecognizedIn divisions:Italy .
+
+divisions:ItalianMunicipality a owl:Class, divisions:DivisionType, divisions:MunicipalType ;
+    rdfs:label "Comune"@it ;
+    rdfs:comment "A comune within a province or metropolitan city." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:ItalianMunicipality ] ;
+    divisions:DivisionType.isRecognizedIn divisions:Italy .
+
+divisions:USState a owl:Class, divisions:DivisionType, divisions:RegionalType ;
+    rdfs:label "USState" ;
+    rdfs:comment "A constituent state of the United States." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:USState ] ;
+    divisions:DivisionType.isRecognizedIn divisions:UnitedStates .
+
+divisions:USFederalDistrict a owl:Class, divisions:DivisionType, divisions:RegionalType ;
+    rdfs:label "USFederalDistrict" ;
+    rdfs:comment "The federal district that serves as the national capital." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:USFederalDistrict ] ;
+    divisions:DivisionType.isRecognizedIn divisions:UnitedStates .
+
+divisions:USCounty a owl:Class, divisions:DivisionType, divisions:IntermediateType ;
+    rdfs:label "USCounty" ;
+    rdfs:comment "A county within a US state." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:USCounty ] ;
+    divisions:DivisionType.isRecognizedIn divisions:UnitedStates .
+
+divisions:USMunicipality a owl:Class, divisions:DivisionType, divisions:MunicipalType ;
+    rdfs:label "USMunicipality" ;
+    rdfs:comment "An incorporated municipality within a US state." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:subClassOf divisions:AdministrativeDivision ;
+    owl:equivalentClass [ a owl:Restriction ;
+                          owl:onProperty divisions:AdministrativeDivision.takesForm ;
+                          owl:hasValue divisions:USMunicipality ] ;
+    divisions:DivisionType.isRecognizedIn divisions:UnitedStates .
+
+[] a owl:AllDisjointClasses ;
+    owl:members ( divisions:IntermediateType divisions:MunicipalType divisions:RegionalType ) .
+
+[] a owl:AllDisjointClasses ;
+    owl:members (
+        divisions:BrazilianFederalDistrict
+        divisions:BrazilianMunicipality
+        divisions:BrazilianState
+        divisions:ItalianMetropolitanCity
+        divisions:ItalianMunicipality
+        divisions:ItalianProvince
+        divisions:ItalianRegion
+        divisions:USCounty
+        divisions:USFederalDistrict
+        divisions:USMunicipality
+        divisions:USState
+    ) .
+
+divisions:AdministrativeDivision.fallsWithin a owl:ObjectProperty ;
+    rdfs:label "fallsWithin" ;
+    rdfs:comment """The next wider division in the national arrangement considered here.
+For a US municipality this is its state, even where it spans several counties.""" ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:domain divisions:AdministrativeDivision ;
+    rdfs:range divisions:AdministrativeDivision .
+
+divisions:AdministrativeDivision.belongsTo a owl:ObjectProperty ;
+    rdfs:label "belongsTo" ;
+    rdfs:comment "The country that recognizes this form of division." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:domain divisions:AdministrativeDivision ;
+    rdfs:range divisions:Country ;
+    owl:propertyChainAxiom (
+        divisions:AdministrativeDivision.takesForm
+        divisions:DivisionType.isRecognizedIn
+    ) .
+
+divisions:DivisionType.isRecognizedIn a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "isRecognizedIn" ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:domain divisions:DivisionType ;
+    rdfs:range divisions:Country .
+
+divisions:AdministrativeDivision.takesForm a owl:ObjectProperty ;
+    rdfs:label "takesForm" ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:domain divisions:AdministrativeDivision ;
+    rdfs:range divisions:DivisionType .
+
+divisions:DivisionType.belongsToLevel a owl:ObjectProperty ;
+    rdfs:label "belongsToLevel" ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:domain divisions:DivisionType ;
+    rdfs:range divisions:AdministrativeLevel .
+
+divisions:USMunicipality.overlaps a owl:ObjectProperty ;
+    rdfs:label "overlaps" ;
+    rdfs:comment "A municipality can extend across county boundaries." ;
+    rdfs:isDefinedBy <https://example.org/divisions> ;
+    rdfs:domain divisions:USMunicipality ;
+    rdfs:range divisions:USCounty .
+
+[] a owl:AllDisjointClasses ;
+    owl:members (
+        divisions:AdministrativeDivision
+        divisions:AdministrativeLevel
+        divisions:Country
+        divisions:DivisionType
+    ) .
+
+divisions:Brazil a owl:NamedIndividual, divisions:Country ;
+    rdfs:label "Brazil" ;
+    rdfs:isDefinedBy <https://example.org/divisions> .
+
+divisions:Italy a owl:NamedIndividual, divisions:Country ;
+    rdfs:label "Italy" ;
+    rdfs:isDefinedBy <https://example.org/divisions> .
+
+divisions:UnitedStates a owl:NamedIndividual, divisions:Country ;
+    rdfs:label "UnitedStates" ;
+    rdfs:isDefinedBy <https://example.org/divisions> .
+
+dcterms:description a owl:AnnotationProperty .
+
+vann:preferredNamespacePrefix a owl:AnnotationProperty .
+
+vann:preferredNamespaceUri a owl:AnnotationProperty .

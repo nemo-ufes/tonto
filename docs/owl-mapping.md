@@ -119,9 +119,15 @@ What the categorization implies is kept, in both exports:
   instantiation relation; so are a Cardelli powertype's.
 - **The property.** An `@instantiation` is a property like any relation
   (mapping §9.1), with its domain, range, bounds, characteristics,
-  documentation, place in the property hierarchy and shapes. For an Odell
-  instantiation it is the one statement that relates the two types:
-  `Person.hasSex`, from `Person` to `PersonBySex`.
+  documentation, place in the property hierarchy and shapes.
+- **The connection to membership.** For each applicable classifier an
+  `owl:hasValue` restriction implies membership in the class. Essential
+  qualification gives an equivalence. A changing qualification gives
+  the conditional converse in the snapshot. A closed list gives
+  `owl:oneOf` or, for an empty list, `owl:Nothing`. Names may be aliases
+  unless there is separate evidence of inequality. The [shared rules
+  and examples](gufo-mapping.md#71-membership-and-property-assertions)
+  apply to both formats.
 - **The partition's consequences.** Which disjointness and bounds may be
   written follows from the categorization, whether or not it is stated: a
   `disjoint complete` set's specifics are disjoint and cover the general,

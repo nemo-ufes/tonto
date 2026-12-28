@@ -1,0 +1,27 @@
+state ThreeCountries of divisions {
+    individual EspiritoSanto: BrazilianState
+    individual Vitoria: BrazilianMunicipality { parent = EspiritoSanto }
+    individual Toscana: ItalianRegion
+    individual ProvinciaDiPisa: ItalianProvince { parent = Toscana }
+    individual Pisa: ItalianMunicipality { parent = ProvinciaDiPisa }
+    individual Virginia: USState
+    individual Alexandria: USMunicipality { parent = Virginia }
+
+    expect: AdministrativeLevel.instances = {RegionalType, IntermediateType, MunicipalType}
+    expect: MunicipalType.instances = {BrazilianMunicipality, ItalianMunicipality, USMunicipality}
+    expect: MunicipalType.instances.instances = {Vitoria, Pisa, Alexandria}
+    expect: MunicipalType.instances.jurisdiction = {Brazil, Italy, UnitedStates}
+    expect: no Brazil.forms & IntermediateType.instances
+    expect: no Alexandria.counties
+    expect: Vitoria.form != Alexandria.form and Vitoria.form.level = Alexandria.form.level
+}
+
+state MunicipalityAcrossBorder like ThreeCountries {
+    Vitoria.parent = Virginia
+    expect violation of sameCountry
+}
+
+state TwoLevels of divisions {
+    IntermediateType(USMunicipality)
+    expect violation of "disjointness-violated"
+}

@@ -1,0 +1,26 @@
+state EspiritoSantoAndFederalDistrict of divisions {
+    individual EspiritoSanto: BrazilianState
+    individual DistritoFederal: BrazilianFederalDistrict
+    individual Vitoria: BrazilianMunicipality { parent = EspiritoSanto }
+
+    expect: Vitoria.country = Brazil
+    expect: Vitoria.form = BrazilianMunicipality
+    expect: Vitoria.form.level = MunicipalType
+    expect: AdministrativeLevel(MunicipalType)
+    expect: EspiritoSanto.children = Vitoria
+}
+
+state MunicipalityInFederalDistrict like EspiritoSantoAndFederalDistrict {
+    Vitoria.parent = DistritoFederal
+    expect violation of districtHasNoChildren
+}
+
+state MunicipalityWithoutState like EspiritoSantoAndFederalDistrict {
+    no Vitoria.parent
+    expect violation of regionalRoots
+}
+
+state TwoFederalDistricts like EspiritoSantoAndFederalDistrict {
+    individual: BrazilianFederalDistrict
+    expect violation of singleDistrict
+}

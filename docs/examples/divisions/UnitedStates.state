@@ -1,0 +1,22 @@
+state GeorgiaCounties of divisions {
+    individual Georgia: USState
+    individual DistrictOfColumbia: USFederalDistrict
+    individual Fulton, DeKalb: USCounty { parent = Georgia }
+    individual Atlanta: USMunicipality {
+        parent = Georgia
+        counties = {Fulton, DeKalb}
+    }
+
+    expect: Atlanta.country = UnitedStates
+    expect: Atlanta.counties.parent = Georgia
+    expect: Fulton.municipalities & DeKalb.municipalities = Atlanta
+    expect: Atlanta.parent+ = Georgia
+    expect: UnitedStates.forms & RegionalType.instances = {USState, USFederalDistrict}
+}
+
+state CountyAcrossStateLine like GeorgiaCounties {
+    individual Florida: USState
+    individual Leon: USCounty { parent = Florida }
+    Leon in Atlanta.counties
+    expect violation of countiesInSameState
+}
