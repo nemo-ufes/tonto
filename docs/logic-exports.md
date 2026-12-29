@@ -993,7 +993,8 @@ the question could not be asked.
 with what is forbidden on the left, what is allowed on the right, and the change marked. The forbidden state also
 has its `expect violation of …`, without which it would be an error. **Show an example** above a definition opens its
 state. Both open beside the axioms, are not files, and leave out every `expect:` that names a formula.
-**Save as Tests** at the top of that editor writes the states with those too, beside the axioms, as `--write` does.
+**Save as Tests** at the top of that editor writes both states together in one `.state` file beside the axioms,
+with their expectations.
 
 For histories, see [generating examples of changes](#generating-examples-of-changes).
 

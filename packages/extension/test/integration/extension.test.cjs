@@ -777,20 +777,29 @@ describe('the tonto extension in VS Code', () => {
         assert.equal((await vscode.workspace.openTextDocument(both.input.modified)).languageId, 'tonto-state');
         // The axioms keep the focus, since the examples are about them.
         assert.equal(vscode.window.activeTextEditor.document.uri.toString(), rules.toString());
+        // The keyboard shortcut calls the command without a URI, so it must use the active diff.
+        await vscode.commands.executeCommand('workbench.action.focusRightGroup');
+        assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab, both);
+        await vscode.commands.executeCommand('tonto.saveExamples');
+        const tests = path.join(workspace, 'Few.state'), next = path.join(workspace, 'Few2.state');
+        const saved = readFileSync(tests, 'utf8');
+        assert.match(saved, /^state FewHolds of hiring \{\n {4}individual \w+: Person\n {4}expect: some Person\.instances\n\}\n\nstate FewFails of hiring \{/);
+        assert.match(saved, /expect violation of few/);
+        for (const name of ['FewHolds.state', 'FewFails.state']) assert.equal(existsSync(path.join(workspace, name)), false);
         await vscode.commands.executeCommand('tonto.saveExamples', both.input.modified);
-        const [holds, fails] = ['FewHolds.state', 'FewFails.state'].map(name => path.join(workspace, name)), read = file => readFileSync(file, 'utf8');
-        assert.match(read(holds), /^state FewHolds of hiring \{\n {4}individual \w+: Person\n {4}expect: some Person\.instances\n\}/);
-        assert.match(read(fails), /expect violation of few/);
-        // Both are there already, so this writes no others.
-        await vscode.commands.executeCommand('tonto.saveExamples', both.input.modified);
-        assert.equal(existsSync(path.join(workspace, 'FewHolds2.state')), false);
+        assert.equal(existsSync(next), false);
+        // A file saved earlier as a copy of one preview can already have the shared name.
+        writeFileSync(tests, allowed);
+        await vscode.commands.executeCommand('tonto.saveExamples', both.input.original);
+        assert.equal(readFileSync(tests, 'utf8'), allowed);
+        assert.equal(readFileSync(next, 'utf8'), saved);
         await vscode.window.tabGroups.close(both);
         // There is nothing beside a single state to compare it with.
         await vscode.commands.executeCommand(employee.command, ...employee.arguments);
         const one = await eventually(() => shown(vscode.TabInputText), 5000, 'the example');
         assert.match((await vscode.workspace.openTextDocument(one.input.uri)).getText(), /individual \w+: Person/);
         await vscode.window.tabGroups.close(one);
-        for (const file of [holds, fails, rules.fsPath]) rmSync(file);
+        for (const file of [tests, next, rules.fsPath]) rmSync(file);
     });
 
     it('inserts a pattern for axioms, with the names of its ontology to replace', async () => {

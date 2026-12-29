@@ -207,6 +207,14 @@
                 "icon": "$(save-all)"
             }
         ],
+        "keybindings": [
+            {
+                "command": "tonto.saveExamples",
+                "key": "ctrl+s",
+                "mac": "cmd+s",
+                "when": "editorFocus && resourceScheme == tonto-example"
+            }
+        ],
         "walkthroughs": [
             {
                 "id": "tonto.getStarted",
