@@ -57,6 +57,13 @@ describe.skipIf(!hasAlloy)('exploring states with the real Alloy solver', () => 
             const second = await explore.next(request.id, signal);
             expect(first).toMatchObject({ status: 'state', number: 1, maximum: 1 });
             expect(second).toMatchObject({ status: 'state', number: 2, maximum: 1 });
+            if (first.status === 'state') {
+                expect(first.ontologyUri).toBe(request.source);
+                expect(first.contents).toMatchObject({ name: 'Instance1', status: 'satisfies', isComplete: true, individuals: [
+                    { types: [{ name: 'Person', isStated: true, at: { source: request.source } }], values: expect.arrayContaining([{ attribute: 'active',
+                        declaration: expect.objectContaining({ source: request.source }), isStated: true, values: [expect.stringMatching(/^(true|false)$/)] }]) }
+                ] });
+            }
             const states = [first, second].flatMap(result => result.status === 'state' ? [result.state] : []);
             expect(states.map(state => /active = (true|false)/.exec(state)?.[1]).sort()).toEqual(['false', 'true']);
             expect(states.every(state => state.includes(`expect: ${where}`))).toBe(true);
@@ -142,6 +149,27 @@ describe.skipIf(!bundledZ3({ TONTO_Z3_WASM: '1' }))('exploring states with bundl
             });
     }, 40_000);
 
+    test('describes computed values as evaluated with the unsaved draft used for the search', async () => {
+        await withModel('ontology shop axioms rules\nkind Person { score: number }',
+            'axioms rules of shop\ncontext Person { definition: score = 3 }', async (explore, request) => {
+                const signal = new AbortController().signal, draft = new URL('draft.axioms', request.source).href;
+                const search = { ...request, engine: 'z3' as const, maximum: 1, where: '#Person.instances = 1' };
+                const result = await explore.start(search, signal);
+                const fromDraft = await explore.start({ ...search, source: draft,
+                    unsaved: [{ source: draft, text: 'axioms draft of shop\ncontext Person { definition: score = 7 }' }] }, signal);
+                expect(result).toMatchObject({ status: 'state', ontologyUri: request.source, saveBeside: request.source,
+                    contents: { individuals: [{ values: [{ attribute: 'score', values: ['3'], isStated: false }] }] } });
+                expect(fromDraft).toMatchObject({ status: 'state', ontologyUri: request.source,
+                    contents: { status: 'satisfies', isComplete: true, individuals: [{ values: [
+                        { attribute: 'score', declaration: { source: request.source }, values: ['7'], isStated: false }
+                    ] }] } });
+                if (fromDraft.status === 'state') {
+                    expect(fromDraft.saveBeside).toBeUndefined();
+                    expect(fromDraft.state).not.toContain('score');
+                }
+            });
+    }, 40_000);
+
     test('agrees with the Alloy explorer on the fleet’s borrowers and scope exhaustion', async () => {
         const read = (name: string) => readFileSync(new URL(`../../../docs/examples/fleet/${name}`, import.meta.url), 'utf8');
         await withModel(read('fleet.tonto'), read('fleet.axioms') + '\nindividual Bo: Person\n', async (explore, request) => {
@@ -151,8 +179,14 @@ describe.skipIf(!bundledZ3({ TONTO_Z3_WASM: '1' }))('exploring states with bundl
                 const second = await explore.next(request.id, signal);
                 const states = [first, second].flatMap(result => result.status === 'state' ? [result.state] : []);
                 expect([first.status, second.status]).toEqual(['state', 'state']);
-                expect(states.map(state => /borrower = (Ana|Bo)/.exec(state)?.[1]).sort()).toEqual(['Ana', 'Bo']);
-                expect(await explore.next(request.id, signal)).toMatchObject({ status: 'end', maximum: 10 });
+                const borrowers = states.map(state => /borrower = (Ana|Bo)/.exec(state)?.[1]);
+                expect([...borrowers].sort()).toEqual(['Ana', 'Bo']);
+                for (const [i, result] of [first, second].entries()) if (result.status === 'state') {
+                    expect(result.contents.links).toContainEqual(expect.objectContaining({
+                        name: 'borrows', source: borrowers[i], isStated: false, relation: expect.objectContaining({ source: request.source })
+                    }));
+                }
+                expect(await explore.next(request.id, signal)).toMatchObject({ status: 'end', ontologyUri: request.source, maximum: 10 });
             }
         });
     }, 50_000);

@@ -309,6 +309,33 @@ in the workspace of the services that it is given and leaves their lock to
 the caller, who holds it for reading. With documents that nobody has saved,
 their texts go in as `unsaved`, by their URIs.
 
+### State exploration in other VS Code extensions
+
+Activate `nemo-ufes.tonto-vscode` with `vscode.extensions.getExtension<TontoExtensionApi>(id)?.activate()`.
+The interface is exported by `tonto-language`. The activation result's
+`stateExploration` member exposes version 1 of the API. Check the version
+when supporting multiple releases of the extension.
+
+`get()` reads the active search, and `get(previewUri)` reads a specific
+preview. Subscribe with `onDidChange` and match the snapshot's `previewUri`
+to the view you are drawing. Each result includes its state text and
+`StateContents` from the evaluation that accepted it, including unsaved
+or unlisted draft axioms. Use `ontologyUri` to resolve the ontology
+declarations and pass the instance's `contents` to a renderer such as
+`deriveStates`. Places that refer to generated text use the preview URI
+and the displayed line numbers. Ontology and axiom declarations retain
+their own locations. Lines and columns count from one.
+
+`previous(previewUri)`, `next(previewUri)`, `cancel(previewUri)`, and
+`saveAsTest(previewUri)` operate on the same session as the editor
+commands. Browsing a cached result updates the preview and emits a snapshot
+without calling the solver. The snapshot's status describes the search,
+while `instance.contents.status` describes the evaluated state. An
+exhausted, timed-out, canceled, or stale search can still have a selected
+instance. Use `canGoBack`, `canGoNext`, and `canSave` to enable actions.
+Draft and stale instances cannot be saved. Starting another exploration or
+closing the last tab for a preview ends its session and emits `closed`.
+
 The CLI, extension, and MCP server share one language implementation.
 `packages/language/src/tools.ts` owns each agent tool's name, parameters,
 description, and result shape. When changing a tool, run

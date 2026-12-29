@@ -147,7 +147,7 @@ export async function stateContents(shared: LangiumSharedServices, document: Axi
             const d = { source, line, column, code, message };
             return { ...d, severity: 'error', ...endOf(d, shared.workspace.LangiumDocuments.getDocument(URI.parse(source))?.textDocument.getText()) };
         });
-        found.push(contentsOf(document, state, { ...answer, findings: [...missing, ...answer.findings] }, settling.settled, missing.length > 0));
+        found.push(evaluatedStateContents(document, state, { ...answer, findings: [...missing, ...answer.findings] }, settling.settled, missing.length > 0));
     }
     return found;
 }
@@ -162,7 +162,8 @@ function statusOf({ findings, expected, refuted, isIncomplete }: StandaloneAnswe
     return expected.length || refuted.some(one => one.isExpected) ? 'violates-as-expected' : 'satisfies';
 }
 
-function contentsOf({ text }: AxiomDocument, state: StateDocument, answer: StandaloneAnswer, settled: Settled | undefined, isPartial: boolean): StateContents {
+/** Read the same population that was checked, including the consequences of the axioms used for that check. */
+export function evaluatedStateContents({ text }: AxiomDocument, state: StateDocument, answer: StandaloneAnswer, settled: Settled | undefined, isPartial = false): StateContents {
     const { name, at: { source, line, column }, ontology, base } = state, documentation = documentationAbove(text, line);
     const description = settled && new Description(settled), known = <T extends { about?: readonly string[] }>({ about = [], ...one }: T) => {
         const ids = [...new Set(about)].filter(id => description?.has(id));

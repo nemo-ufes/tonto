@@ -818,37 +818,102 @@ describe('the tonto extension in VS Code', () => {
         rmSync(rules.fsPath);
     });
 
-    for (const engine of ['Alloy', 'Bundled Z3']) it(`explores successive states with ${engine} in the editor and saves the selected state`, async function () {
+    async function exploreWith(engine) {
+        const search = vscode.commands.executeCommand('tonto.exploreStates');
+        for (let question = 0; question < 4; question++) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            if (question === 0 && engine === 'Bundled Z3') await vscode.commands.executeCommand('quickInput.next');
+            await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+        }
+        await search;
+    }
+
+    for (const engine of ['Alloy', 'Bundled Z3']) it(`shares successive states with ${engine} between the editor and the exploration API`, async function () {
         if (engine === 'Alloy') {
             const jar = process.env.ALLOY_JAR ?? '/Applications/Alloy.app/Contents/Resources/org.alloytools.alloy.dist.jar';
             if (!existsSync(jar) || spawnSync(process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java', ['-version']).status !== 0) this.skip();
         } else if (process.env.TONTO_Z3_WASM === '0') this.skip();
-        const file = vscode.Uri.file(path.join(workspace, 'widgets.tonto')), saved = path.join(workspace, 'Instance1.state');
-        writeFileSync(file.fsPath, 'ontology widgets\nkind Widget\n');
+        const api = (await extension().activate()).stateExploration, events = [], listen = api.onDidChange(event => events.push(event));
+        const file = vscode.Uri.file(path.join(workspace, 'widgets.tonto')), saved = path.join(workspace, 'Instance1.state'), rules = path.join(workspace, 'widgetRules.axioms');
+        writeFileSync(file.fsPath, 'ontology widgets axioms widgetRules\nkind Widget { active: boolean }\n');
+        writeFileSync(rules, 'axioms widgetRules of widgets\ninvariant: #Widget.instances = 1\n');
         try {
-            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
-            const search = vscode.commands.executeCommand('tonto.exploreStates');
-            for (let question = 0; question < 4; question++) {
-                await new Promise(resolve => setTimeout(resolve, 500));
-                if (question === 0 && engine === 'Bundled Z3') await vscode.commands.executeCommand('quickInput.next');
-                await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
-            }
-            await search;
+            const model = await vscode.workspace.openTextDocument(file);
+            await vscode.window.showTextDocument(model);
+            await exploreWith(engine);
             const preview = await eventually(() => {
                 const document = vscode.window.activeTextEditor?.document;
                 return document?.uri.scheme === 'tonto-exploration' && document;
             }, 5000, 'the state preview');
+            const uri = preview.uri.toString(), first = api.get(uri);
+            assert.equal(api.version, 1);
+            assert.equal(first.status, 'ready');
+            assert.equal(first.ontologyUri, file.toString());
+            assert.equal(first.sourceUri, file.toString());
+            assert.equal(first.instance.number, 1);
+            assert.equal(first.instance.contents.status, 'satisfies');
+            const [widget] = first.instance.contents.individuals;
+            assert.equal(widget.types[0].at.source, file.toString());
+            assert.equal(widget.values[0].declaration.source, file.toString());
+            assert.equal(widget.at.source, uri);
+            assert.match(preview.lineAt(widget.at.line - 1).text, /individual \w+: Widget/);
+            assert.equal(first.instance.contents.at.source, uri);
+            assert.match(preview.lineAt(first.instance.contents.at.line - 1).text, /^state Instance1/);
             assert.ok(preview.getText().includes(`· ${engine} scope`));
-            assert.match(preview.getText(), /state Instance1 of widgets/);
+            await api.next(uri);
+            const second = api.get();
+            assert.equal(second.instance.number, 2);
+            assert.notDeepEqual(second.instance.contents.individuals[0].values[0].values, widget.values[0].values);
+            await eventually(() => preview.getText().includes('state Instance2 of widgets'), 5000, 'the next instance from the API');
+            api.previous(uri);
+            await eventually(() => preview.getText().includes('state Instance1 of widgets'), 5000, 'the previous instance from the API');
+            const beforeCached = events.length;
             await vscode.commands.executeCommand('tonto.nextInstance', preview.uri);
-            await eventually(() => preview.getText().includes('state Instance2 of widgets'), 5000, 'the next instance');
+            assert.deepEqual(events.slice(beforeCached).map(event => [event.status, event.instance.number]), [['ready', 2]]);
+            await api.next(uri);
+            assert.equal(api.get(uri).status, 'exhausted');
+            assert.equal(api.get(uri).canGoNext, false);
             await vscode.commands.executeCommand('tonto.previousInstance', preview.uri);
-            await eventually(() => preview.getText().includes('state Instance1 of widgets'), 5000, 'the previous instance');
-            await vscode.commands.executeCommand('tonto.saveExploredState', preview.uri);
+            assert.equal(api.get(uri).instance.number, 1);
+            await eventually(() => preview.getText().includes('state Instance1 of widgets'), 5000, 'the previous instance from the editor');
+            assert.match(preview.lineAt(widget.at.line - 1).text, /individual \w+: Widget/);
+            await api.saveAsTest(uri);
             assert.match(readFileSync(saved, 'utf8'), /^state Instance1 of widgets/);
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            assert.equal(readFileSync(saved, 'utf8'), first.instance.text);
+            const edit = new vscode.WorkspaceEdit();
+            edit.insert(file, new vscode.Position(2, 0), '// changed\n');
+            assert.ok(await vscode.workspace.applyEdit(edit));
+            await eventually(() => api.get(uri)?.status === 'stale', 5000, 'the stale exploration notification');
+            assert.equal(api.get(uri).canSave, false);
+            await eventually(() => preview.getText().includes('Run Explore States again'), 5000, 'the stale text preview');
+            const tab = vscode.window.tabGroups.all.flatMap(group => group.tabs).find(tab => tab.input?.uri?.toString() === uri);
+            await vscode.window.tabGroups.close(tab);
+            await eventually(() => events.at(-1)?.status === 'closed', 5000, 'the closed exploration notification');
+            assert.equal(api.get(uri), undefined);
         } finally {
-            for (const name of [file.fsPath, saved]) rmSync(name, { force: true });
+            listen.dispose();
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+            await vscode.commands.executeCommand('workbench.action.files.revert');
+            for (const name of [file.fsPath, saved, rules]) rmSync(name, { force: true });
+        }
+    });
+
+    it('lets a state-diagram consumer cancel the shared exploration', async function () {
+        if (process.env.TONTO_Z3_WASM === '0') this.skip();
+        const api = (await extension().activate()).stateExploration, file = vscode.Uri.file(path.join(workspace, 'canceled.tonto'));
+        writeFileSync(file.fsPath, 'ontology canceled\nkind Widget\n');
+        const events = [], listen = api.onDidChange(event => {
+            events.push(event);
+            if (event.status === 'searching') api.cancel(event.previewUri);
+        });
+        try {
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+            await exploreWith('Bundled Z3');
+            assert.deepEqual(events.map(event => event.status), ['searching', 'canceled']);
+            assert.equal(api.get(events[0].previewUri).instance, undefined);
+        } finally {
+            listen.dispose();
+            rmSync(file.fsPath, { force: true });
         }
     });
 

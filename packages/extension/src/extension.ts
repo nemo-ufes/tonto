@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import type { ExtensionContext } from 'vscode';
+import type { TontoExtensionApi } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node';
 import { DidChangeConfigurationNotification, LanguageClient, TransportKind } from 'vscode-languageclient/node';
@@ -16,7 +17,7 @@ import { registerPublication } from './publication.js';
 
 let client: LanguageClient | undefined;
 
-export function activate(context: ExtensionContext): void {
+export function activate(context: ExtensionContext): TontoExtensionApi {
     registerOnboarding(context, () => client);
     registerNewPackage(context, () => client);
     registerGufoExport(context);
@@ -27,7 +28,7 @@ export function activate(context: ExtensionContext): void {
     registerPublication(context, client);
     registerStandalone(context, client);
     registerProving(context, client);
-    registerStateExploration(context, client);
+    return { stateExploration: registerStateExploration(context, client) };
 }
 
 export async function deactivate(): Promise<void> {

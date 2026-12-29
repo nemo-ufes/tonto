@@ -1,13 +1,15 @@
 import type { LangiumSharedServices } from 'langium/lsp';
 import { AlloyRunner, alloyJar } from '../alloy-runner.js';
+import { evaluatedStateContents, type StateContents } from '../state-contents.js';
 import { evaluateStandaloneState, theoryOf } from '../standalone-check.js';
 import { exploreWithAlloy } from '../state/alloy.js';
-import type { AxiomDocument } from '../state/evaluate.js';
+import type { AxiomDocument, Settling } from '../state/evaluate.js';
 import type { ExplorationScope } from '../state/exploration.js';
 import { FiniteZ3 } from '../state/finite-z3.js';
 import { formatStandalone } from '../state/format.js';
 import { Situation } from '../state/situation.js';
 import { StateProjection } from '../state/state-projection.js';
+import { statesOf } from '../state/states.js';
 import type { Names } from '../state/tptp.js';
 import type { Theory } from '../state/theory.js';
 import { Z3Exploration, type ExploredModel } from '../z3-exploration.js';
@@ -27,8 +29,9 @@ export interface ExploreStatesRequest extends ExplorationScope {
 }
 
 export type ExploreStatesResult =
-    | { readonly status: 'state'; readonly state: string; readonly number: number; readonly maximum: number; readonly notes: readonly string[]; readonly saveBeside?: string }
-    | { readonly status: 'end'; readonly maximum: number; readonly candidates: number; readonly skipped: number; readonly notes: readonly string[] }
+    | { readonly status: 'state'; readonly state: string; readonly contents: StateContents; readonly ontologyUri: string; readonly number: number;
+        readonly maximum: number; readonly notes: readonly string[]; readonly saveBeside?: string }
+    | { readonly status: 'end'; readonly ontologyUri: string; readonly maximum: number; readonly candidates: number; readonly skipped: number; readonly notes: readonly string[] }
     | { readonly status: 'timeout' | 'closed' }
     | { readonly status: 'error'; readonly message: string };
 
@@ -114,7 +117,7 @@ export class StateExploration {
                 for (;;) {
                     checkTime();
                     const candidate = await search.next(signal, deadline);
-                    if (!candidate) return { status: 'end', maximum: search.maximum, candidates, skipped, notes: search.notes };
+                    if (!candidate) return { status: 'end', ontologyUri: root, maximum: search.maximum, candidates, skipped, notes: search.notes };
                     candidates++;
                     const { model, exclude } = candidate, projection = new StateProjection(model, search.projection, search.names.orders.values());
                     const earlier = seen.get(projection.key) ?? [];
@@ -125,20 +128,22 @@ export class StateExploration {
                     const formatted = formatStandalone('state', text) ?? text;
                     if (written.has(formatted)) { exclude(false); continue; }
                     const state = formatted.replace(/^state Instance /, `state ${title} `);
-                    const answer = await this.shared.workspace.WorkspaceLock.read(() => {
+                    const contents = await this.shared.workspace.WorkspaceLock.read(async () => {
                         checkTime();
-                        return evaluateStandaloneState(this.shared, { source: root.replace(/[^/]*$/, `${title}.state`), text: state },
-                            unit.axioms, where ? [where] : [], unsaved,
-                            { milliseconds: Math.max(1, deadline - performance.now()), canceled: () => signal.aborted });
+                        const document = { source: root.replace(/[^/]*$/, `${title}.state`), text: state }, parsed = statesOf(document)[0], settling: Settling = {};
+                        const answer = await evaluateStandaloneState(this.shared, parsed, unit.axioms, where ? [where] : [], unsaved,
+                            { milliseconds: Math.max(1, deadline - performance.now()), canceled: () => signal.aborted }, settling);
+                        if (answer.isIncomplete) throw timeout();
+                        if (answer.findings.some(f => f.severity === 'error') || where && answer.answers[0]?.result !== 'true') return undefined;
+                        return evaluatedStateContents(document, parsed, answer, settling.settled);
                     });
                     checkTime();
-                    if (answer.isIncomplete) throw timeout();
-                    if (answer.findings.some(f => f.severity === 'error') || where && answer.answers[0]?.result !== 'true') { skipped++; exclude(false); continue; }
+                    if (!contents) { skipped++; exclude(false); continue; }
                     earlier.push(projection);
                     seen.set(projection.key, earlier);
                     written.add(formatted);
                     exclude(true);
-                    return { status: 'state', state, number: ++number, maximum: search.maximum, notes: search.notes, saveBeside: unit.isDraft ? undefined : root };
+                    return { status: 'state', state, contents, ontologyUri: root, number: ++number, maximum: search.maximum, notes: search.notes, saveBeside: unit.isDraft ? undefined : root };
                 }
             };
             return session.next(signal, deadline);
