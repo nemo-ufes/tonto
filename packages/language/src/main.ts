@@ -16,6 +16,7 @@ import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
 import { standaloneProof, type ProofWaits, type StandaloneProofRequest } from './lsp/standalone-proof.js';
 import { StateExploration, type ExploreStatesRequest } from './lsp/explore-states.js';
+import { exampleState, exampleStateTargets, type ExampleStateRequest, type ExampleStateTargetsRequest } from './lsp/example-state.js';
 import { standaloneHover } from './lsp/standalone-hover.js';
 import { movedAxiom } from './lsp/move-axiom.js';
 import { spareInvariants, type SpareInvariantsRequest } from './lsp/spare-invariants.js';
@@ -132,6 +133,10 @@ connection.onRequest('tonto/exploreStates', async (request: ExploreStatesRequest
 });
 connection.onNotification('tonto/closeExploration', ({ id }: { id: number }) => exploration.close(id));
 connection.onShutdown(() => exploration.close());
+connection.onRequest('tonto/exampleStateTargets', (request: ExampleStateTargetsRequest) =>
+    shared.workspace.WorkspaceLock.read(() => exampleStateTargets(shared, request)));
+connection.onRequest('tonto/exampleState', (request: ExampleStateRequest, token) =>
+    shared.workspace.WorkspaceLock.read(() => exampleState(shared, request, () => token.isCancellationRequested)));
 connection.onRequest('tonto/movedAxiom', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => movedAxiom(shared, request)));
 connection.onRequest('tonto/standaloneHover', (request: StandaloneName) =>

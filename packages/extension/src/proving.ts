@@ -3,7 +3,7 @@ import { PROOF_SCOPE, axiomsIn, claimsIn, contradictory, explainedConflict, expl
 import type { ReasoningCapabilities, AxiomConflict, ExampleView, OpenClaim, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
-import { ExampleDocuments } from './examples.js';
+import type { ExampleDocuments } from './examples.js';
 import { count, displayPath } from './ontology-export.js';
 import { allFiles, editOf } from './standalone.js';
 
@@ -71,13 +71,13 @@ function findingOf(known: Known | undefined, { said, nth }: Written): Finding {
  * The language server remembers what the prover said. After an edit it tells which
  * of that is still true, without asking the prover again. What a saved state shows needs no prover, so it is told at once.
  */
-export function registerProving(context: vscode.ExtensionContext, client: LanguageClient): void {
+export function registerProving(context: vscode.ExtensionContext, client: LanguageClient, documents: ExampleDocuments): void {
     const output = vscode.window.createOutputChannel('tonto Proofs'), problems = vscode.languages.createDiagnosticCollection('tonto-proofs');
     const changed = new vscode.EventEmitter<void>(), answers = new Map<string, Known>(), runs = new Set<Run>();
     /** For each document that was looked at, the files that the answer rests on, until one of them changes. */
     const looked = new Map<string, ReadonlySet<string>>();
     let doubts = 0;
-    const documents = new ExampleDocuments(), watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,*.state,tonto.json}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,*.state,tonto.json}');
     /** Those who wait for a look that an edit put off. */
     const postponed: (() => void)[] = [];
     /** The documents of which nothing is known, so that an edit cannot change that. */
@@ -539,7 +539,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         output.appendLine('\nSet VAMPIRE, Z3 or CVC5 to an executable path, then restart the extension host.');
         output.show(true);
     }
-    context.subscriptions.push(vscode.commands.registerCommand('tonto.checkReasoningCapabilities', checkReasoning), output, problems, changed, watcher, documents.register(), { dispose: () => { clearTimeout(refreshAnswers); stop(); } },
+    context.subscriptions.push(vscode.commands.registerCommand('tonto.checkReasoningCapabilities', checkReasoning), output, problems, changed, watcher, { dispose: () => { clearTimeout(refreshAnswers); stop(); } },
         client.onNotification('tonto/proofAnswered', answered),
         client.onNotification('tonto/proofWaits', ({ run: id, isWaiting }: ProofWaits) => {
             const run = [...runs].find(one => one.id === id);

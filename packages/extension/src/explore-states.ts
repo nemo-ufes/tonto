@@ -175,8 +175,10 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
         else void vscode.window.showInformationMessage(ending);
     }
 
-    async function explore(): Promise<void> {
-        const previous = owns(active()), document = previous ? await vscode.workspace.openTextDocument(previous.source) : vscode.window.activeTextEditor?.document;
+    async function explore(input?: { source: string; where: string }): Promise<void> {
+        const prefill = typeof input?.source === 'string' && typeof input.where === 'string' ? input : undefined;
+        const previous = prefill ? undefined : owns(active()), source = prefill ? vscode.Uri.parse(prefill.source) : previous?.source;
+        const document = source ? await vscode.workspace.openTextDocument(source) : vscode.window.activeTextEditor?.document;
         if (!document || document.uri.scheme !== 'file' || !['tonto', 'tonto-axioms'].includes(document.languageId)) {
             void vscode.window.showInformationMessage('Open an ontology or its axioms to explore states.');
             return;
@@ -185,7 +187,7 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
         if (!chosen) return;
         const { engine, label } = chosen, perType = engine === 'z3';
         const where = await vscode.window.showInputBox({ title: 'Find states where (2/4)', prompt: 'Enter a Tonto formula, or leave blank to explore any valid state.',
-            value: previous?.where, ignoreFocusOut: true });
+            value: prefill?.where ?? previous?.where, ignoreFocusOut: true });
         if (where === undefined) return;
         const total = previous?.maximum, boundText = perType
             ? previous?.scope.bounds?.map(bound => `${bound.type}${bound.exact ? '=' : '<='}${bound.maximum}`) ?? [] : [];

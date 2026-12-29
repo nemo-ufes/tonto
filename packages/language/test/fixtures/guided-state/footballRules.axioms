@@ -1,0 +1,25 @@
+axioms footballRules of footballevents
+
+// A match must have had more than two direct participants.
+invariant matchHasMoreThanTwoPlayers:
+    all m: Match | #m.playerParticipation.player > 2
+
+// Each participation belongs to the match in which its player took part.
+invariant participationBelongsToMatch:
+    all participation: PlayerParticipation | participation.player.matches = participation.match
+
+// No two distinct memberships may connect the same club and player.
+invariant uniqueClubMembershipPerPlayer:
+    no c1, c2: ClubMembership | c1 != c2 and
+        c1.club = c2.club and c1.player = c2.player
+
+// A club membership identifies exactly one club and one player.
+context ClubMembership
+{
+    conjecture uniqueClubMembershipPerPlayerConjecture: unique club, player
+}
+
+invariant: all m: Match | some m.tournament.openingCeremony.finishedAt
+    implies m.tournament.openingCeremony.finishedAt <= m.startedAt
+
+invariant: some Final.instances

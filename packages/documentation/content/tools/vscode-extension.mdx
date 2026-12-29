@@ -95,6 +95,8 @@ declaration or from other axioms as you type, if that is simple to find. With Va
 other axioms: show why**, and a quick fix that turns it into a conjecture or removes it. The output channel **tonto Proofs** has the whole answer and the
 versions of the provers. See [Prove a conjecture](/language/axioms-and-states/#prove-a-conjecture).
 
+Right-click a type, relation or attribute and choose **Create Example State** to open a verified witness beside the ontology. From the Command Palette, **Tonto: Create Example State...** lets you choose a declaration or enter an existence formula under **Where…**. The preview uses the current ontology and axiom edits. **Save as Test** rechecks the preview and writes it beside the ontology once the relevant edits are saved. If construction stalls, choose **Explore States…** to carry the same formula into a solver search.
+
 **Show what it allows and forbids** above an invariant opens a state that the axioms allow, on the right, beside the
 same state with the smallest change that the invariant forbids, on the left. The change is marked, as in any comparison
 of two files: in red what is forbidden, and in green what is allowed. **Show an example** above a definition opens a state with an instance or a value of
@@ -122,6 +124,7 @@ what is defined. Neither is saved. To keep them as tests, click **Save as Tests*
 | **Tonto: Evaluate State** | Checks the open state against its ontology and the listed axioms. |
 | **Tonto: Prove Conjectures** | Asks Vampire about every conjecture and independence claim of the open ontology or axiom file. |
 | **Tonto: Save as Tests** | Saves the examples of one axiom together in one `.state` file beside the axioms. |
+| **Tonto: Create Example State...** | Builds and verifies one state for a type, relation, attribute or existence formula. |
 | **Tonto: Fetch Ontology Dependencies** | Retrieves imported ontologies into the workspace cache. |
 | **Tonto: Refresh Ontology Dependencies** | Retrieves them again, replacing the cache. |
 | **Tonto: Set Up Codex and Claude in Workspace** | Writes agent instructions, the Claude Code hook, and the MCP configuration. See [Agents](/tools/agents/). |

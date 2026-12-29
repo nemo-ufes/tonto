@@ -167,7 +167,7 @@ export interface ProvedOntology {
     /** The axioms with their examples, if they were asked about. */
     examples?: AxiomExamples[];
     /** For each formula that was given, a state in which it is true. */
-    situations?: (ShownExample & { formula: string })[];
+    situations?: (ShownExample & { formula: string; construction?: 'constructed' | 'stalled' | 'budget-exceeded' | 'unsupported' })[];
     /** Whether something is undecided because the axioms calculate, and Z3, which often helps then, is not installed. */
     isWithoutZ3?: true;
     reasoningNotice?: string;

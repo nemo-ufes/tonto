@@ -167,8 +167,8 @@ cleanup function normally and tested cancellation by killing the process.
    leaves open. Compare the cost of shipping both WASM binaries with the
    value of that additional coverage.
 
-Bundling WASM does not by itself turn Tonto into a web extension. Its current
-manifest has a Node `main` entry and its server uses Node file/process APIs.
+Supporting browser hosts takes more than bundling WASM. The extension's
+`package.json` has a Node `main` entry and the server uses Node file and process APIs.
 VS Code's [extension-host documentation](https://code.visualstudio.com/api/advanced-topics/extension-host)
 and [web-extension guide](https://code.visualstudio.com/api/extension-guides/web-extensions)
 describe the distinct browser host. Supporting it would require a separate

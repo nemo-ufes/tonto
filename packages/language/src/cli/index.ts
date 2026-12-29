@@ -817,6 +817,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
     --axiom=<name>           only this one: an invariant, or what a definition is
                              of (repeatable)
     --where=<formula>        a state in which this is true instead (repeatable)
+    --construct              build a state for one positive --where target
+                             without a prover
     --write                  save each as a .state file beside the axioms, if
                              there is none of that name
     --time=<seconds>         how long to look for each, 10 unless given
@@ -1055,9 +1057,9 @@ const proveCommand = (args: string[]): Promise<number> => askProver(args, {
 });
 
 const examplesCommand = (args: string[]): Promise<number> => askProver(args, {
-    usage: 'tonto examples [<ontology.tonto> | <file.axioms> ...] [--axiom=<name> ...] [--where=<formula> ...] [--axioms=<file.axioms> ...] [--write] [--scope=standalone] [--time=<seconds>] [--workspace=<dir>] [--json]',
-    lists: ['axiom', 'where'], switches: ['write']
-}, (session, paths, given, _, seconds) => session.examples(paths, { scope: given('scope')?.[0], axioms: given('axioms'), names: given('axiom'), where: given('where'), seconds }),
+    usage: 'tonto examples [<ontology.tonto> | <file.axioms> ...] [--axiom=<name> ...] [--where=<formula> ...] [--construct] [--axioms=<file.axioms> ...] [--write] [--scope=standalone] [--time=<seconds>] [--workspace=<dir>] [--json]',
+    lists: ['axiom', 'where'], switches: ['write', 'construct']
+}, (session, paths, given, isOn, seconds) => session.examples(paths, { scope: given('scope')?.[0], axioms: given('axioms'), names: given('axiom'), where: given('where'), seconds, construct: isOn('construct') }),
 (report, display, isOn, seconds) => {
     if (!isOn('json') && report.ontologies.length) process.stdout.write(renderExamples(report, display, seconds) + '\n');
     let isWritten = true;

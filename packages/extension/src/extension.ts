@@ -12,6 +12,8 @@ import { registerOnboarding } from './onboarding.js';
 import { registerPatternInsertion } from './pattern-insertion.js';
 import { registerProving } from './proving.js';
 import { registerStateExploration } from './explore-states.js';
+import { registerExampleStates } from './example-state.js';
+import { ExampleDocuments } from './examples.js';
 import { registerStandalone, renameWithStandalone } from './standalone.js';
 import { registerPublication } from './publication.js';
 
@@ -27,7 +29,10 @@ export function activate(context: ExtensionContext): TontoExtensionApi {
     client = startLanguageClient(context);
     registerPublication(context, client);
     registerStandalone(context, client);
-    registerProving(context, client);
+    const examples = new ExampleDocuments();
+    context.subscriptions.push(examples.register());
+    registerProving(context, client, examples);
+    registerExampleStates(context, client, examples);
     return { stateExploration: registerStateExploration(context, client) };
 }
 

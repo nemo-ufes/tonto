@@ -38,6 +38,7 @@ import { standaloneSymbols } from './lsp/standalone-completion.js';
 import { stateContents, type StateContents, type StateContentsRequest } from './state-contents.js';
 import { checkStandaloneDocuments, evaluateStandaloneState, standaloneFormat, theoryOf, translateStandalone, unprovedIn, type StandaloneFinding, type StandaloneTranslation, type Unproved } from './standalone-check.js';
 import { formatStandalone } from './state/format.js';
+import { constructWitness } from './witness.js';
 import { tokenize } from './state/parse.js';
 import type { Format } from './state/recovery.js';
 import { validAxiomName } from './publication/workspace.js';
@@ -97,6 +98,8 @@ export interface ExampleRequest extends Pick<ProveRequest, 'axioms' | 'seconds' 
     names?: readonly string[];
     /** Formulas, for each of which a state is wanted in which it is true. */
     where?: readonly string[];
+    /** Construct one state for a positive existence target. */
+    construct?: boolean;
 }
 
 /** With how many conjectures and independence claims the checked axioms state. A check can refute a conjecture, and settles nothing else. */
@@ -942,7 +945,35 @@ export class TontoSession {
      */
     async examples(paths: readonly string[], request: ExampleRequest = {}): Promise<ProofReport> {
         const { axioms, names, where = [] } = request;
+        if (request.construct) {
+            checkProofRequest(request, paths);
+            if (where.length !== 1 || names?.length) throw new ProveError('--construct requires one --where formula and takes no --axiom option.');
+            return this.oneAtATime(() => this.constructExample(paths, axioms, where[0], request.seconds ?? 10));
+        }
         return this.asked(paths, request, () => this.questions(paths, { axioms, queries: where, examples: { names: names ?? (where.length ? [] : undefined) } }));
+    }
+
+    private async constructExample(paths: readonly string[], axioms: readonly string[] | undefined, formula: string, seconds: number): Promise<ProofReport> {
+        const { subjects, diagnostics } = await this.proofSubjects(paths, axioms);
+        if (diagnostics.length || !subjects.length) return { scope: PROOF_SCOPE, ontologies: [], diagnostics: sorted(diagnostics) };
+        if (subjects.length !== 1) throw new ProveError('--construct takes one ontology. Name its ontology file.');
+        const [subject] = subjects, { root, name } = subject, { shared } = this.services, workspace = publicationWorkspace(shared);
+        const documents = subject.axioms.map(source => ({ source, text: readSource(source) }));
+        await shared.workspace.DocumentBuilder.build(workspace.selected([root]).documents, { validation: true });
+        const { theory, findings } = await theoryOf(shared, root, documents, [formula]);
+        if (!theory) return { scope: PROOF_SCOPE, ontologies: [], diagnostics: sorted(findings.map(d => reportedAs(d, pathOf))) };
+
+        type Situation = NonNullable<ProvedOntology['situations']>[number];
+        const result = await constructWitness(shared, theory, {
+            source: root.uri.toString().replace(/[^/]*$/, 'Witness.state'), axioms: documents, where: formula, deadline: performance.now() + seconds * 1000
+        });
+        const shown: Situation = result.status === 'constructed'
+            ? { verdict: 'found', construction: result.status, formula, state: result.state, uses: [] }
+            : { verdict: 'undecided', construction: result.status, formula, message: result.message, uses: [] };
+        return { scope: PROOF_SCOPE, diagnostics: [], ontologies: [{
+            scope: PROOF_SCOPE, ontology: name, file: pathOf(root.uri.toString()), consistency: shown.state ? 'consistent' : 'undecided',
+            conflicts: [], claims: [], situations: [shown]
+        }] };
     }
 
     private async asked(paths: readonly string[], request: ProveRequest, questions: () => ReturnType<TontoSession['questions']>): Promise<ProofReport> {
@@ -956,8 +987,8 @@ export class TontoSession {
         return { scope: PROOF_SCOPE, ontologies, diagnostics: [] };
     }
 
-    /** What to ask about each ontology, or the errors that make its axioms unreadable. */
-    private async questions(paths: readonly string[], { axioms, queries = [], conjectures, invariants, examples }: ProveRequest & { examples?: Pick<ExampleRequest, 'names'> }) {
+    /** The ontologies being asked about and the files of axioms that belong to the question. */
+    private async proofSubjects(paths: readonly string[], axioms: readonly string[] | undefined) {
         await this.open();
         const { shared } = this.services, workspace = publicationWorkspace(shared), uriOf = (path: string) => URI.file(this.spelled(canonicalPath(path))).toString();
         const isAxioms = (path: string) => path.endsWith('.axioms'), models = paths.filter(path => !isAxioms(path)), wanted = new Set(models.length ? this.collect([...models]) : []);
@@ -978,12 +1009,18 @@ export class TontoSession {
             if (root) subjects.push({ root, name: name!, axioms: given ?? listed?.files ?? [source], only: source });
             else fail((await checkStandaloneDocuments(shared, [source], selections, readSource)).findings);
         }
+        return { subjects, diagnostics };
+    }
 
+    /** What to ask about each ontology, or the errors that make its axioms unreadable. */
+    private async questions(paths: readonly string[], { axioms, queries = [], conjectures, invariants, examples }: ProveRequest & { examples?: Pick<ExampleRequest, 'names'> }) {
+        const { subjects, diagnostics } = await this.proofSubjects(paths, axioms);
+        const { shared } = this.services, workspace = publicationWorkspace(shared);
         const read: { premises: Premises; only?: string }[] = [];
         for (const { root, name, axioms, only } of subjects) {
             await shared.workspace.DocumentBuilder.build(workspace.selected([root]).documents, { validation: true });
             const { premises, findings } = await premisesOf(shared, root, name, axioms.map(source => ({ source, text: readSource(source) })), queries, { isExemplified: !!examples });
-            fail(findings);
+            diagnostics.push(...findings.filter(d => d.severity === 'error').map(d => reportedAs(d, pathOf)));
             if (premises) read.push({ premises, only: only && pathOf(only) });
         }
         if (diagnostics.length) return { posed: [], diagnostics };

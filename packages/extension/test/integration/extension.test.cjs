@@ -444,7 +444,7 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         const press = async line => { const { command, arguments: given } = (await lenses()).find(l => l.line === line); await vscode.commands.executeCommand(command, ...given); };
         await eventually(async () => (await lenses()).length === 3, 15000, 'a lens on the header and on each conjecture');
         assert.deepEqual(await titles(), ['0 Prove all', '2 Prove', '3 Prove']);
-        assert.match((await lenses())[0].tooltip, /^Scope: standalone states\. Ask the theorem prover Vampire whether the axioms contradict each other, /);
+        assert.match((await lenses())[0].tooltip, /^Scope: standalone states\. Ask the available provers whether the axioms contradict each other, /);
         // Neither the document nor the ontology is saved for this.
         const edit = new vscode.WorkspaceEdit();
         edit.replace(beliefs, new vscode.Range(3, 0, 4, 0), 'conjecture nobody: no Person.instances\n');
@@ -480,7 +480,7 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         await become(['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample', '4 Prove']);
         assert.deepEqual(mistakes(), [refuted(3)]);
         const running = press(4);
-        await eventually(async () => (await titles()).includes('4 Proving with Vampire…'), 5000, 'the running proof');
+        await eventually(async () => (await titles()).includes('4 Checking conjectures…'), 5000, 'the running proof');
         await vscode.commands.executeCommand('tonto.stopProving');
         await running;
         assert.deepEqual(await titles(), ['0 Prove the rest', '2 Proved', '3 Refuted: show counterexample', '4 Prove']);
@@ -602,7 +602,7 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         const titles = async () => (await lenses()).filter(l => l.line).map(({ line, title }) => `${line - 2} ${title.replace(/^\$\(\S+\) /, '')}`);
         const press = async (line, title) => { const { command, arguments: given } = (await lenses()).find(l => l.line === line && l.title.endsWith(title)); return vscode.commands.executeCommand(command, ...given); };
         const become = async expected => { await eventually(async () => (await titles()).join() === expected.join(), 10000, expected.join()).catch(async () => assert.deepEqual(await titles(), expected)); };
-        const at = (line, ...said) => said.map(one => `${line} ${one}`), numbers = Array.from({ length: most }, (_, i) => i), PROVING = 'Proving with Vampire…';
+        const at = (line, ...said) => said.map(one => `${line} ${one}`), numbers = Array.from({ length: most }, (_, i) => i), PROVING = 'Checking conjectures…';
         await become(Array.from({ length: count }, (_, i) => `${i} Prove`));
         const pressed = [];
         for (const i of numbers) {
@@ -610,7 +610,7 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
             await become(Array.from({ length: count }, (_, k) => k <= i ? at(k, PROVING, 'Stop') : at(k, 'Prove')).flat());
         }
         pressed.push(press(most + 2, 'Prove'));
-        await become([...numbers.flatMap(i => at(i, PROVING, 'Stop')), ...at(most, 'Waiting for Vampire…', 'Stop')]);
+        await become([...numbers.flatMap(i => at(i, PROVING, 'Stop')), ...at(most, 'Waiting for reasoning…', 'Stop')]);
         // Without the first there is a turn for the last, and all others go on.
         await press(2, 'Stop');
         await become([...at(0, 'Prove'), ...numbers.slice(1).flatMap(i => at(i, PROVING, 'Stop')), ...at(most, PROVING, 'Stop')]);
@@ -663,7 +663,7 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         const [{ title, tooltip, command, arguments: given }] = await header();
         // The conjecture says what one of another ontology file said, so it can be known already.
         assert.match(title, /^\$\(play\) Prove (all|the rest)$/);
-        assert.match(tooltip, /Vampire/);
+        assert.match(tooltip, /which types can have no instance/);
         void vscode.commands.executeCommand(command, ...given);
         const [whole, why] = await eventually(async () => { const all = await header(); return all.some(l => l.title.startsWith('$(warning)')) && all; }, 15000, 'the conflict');
         assert.match(whole.title, /^\$\(warning\) The axioms are consistent only without an instance of /);
@@ -875,8 +875,92 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         rmSync(rules.fsPath);
     });
 
-    async function exploreWith(engine) {
-        const search = vscode.commands.executeCommand('tonto.exploreStates');
+    it('constructs an example state from the declaration and rechecks it before saving', async () => {
+        const file = vscode.Uri.file(path.join(workspace, 'witnessShop.tonto')), rules = vscode.Uri.file(path.join(workspace, 'witnessRules.axioms'));
+        const saved = path.join(workspace, 'WitnessWidgetPriority.state');
+        const text = 'ontology witnessShop axioms witnessRules\nkind Widget { active: boolean [0..1] }\nkind Observer\n';
+        writeFileSync(file.fsPath, text);
+        writeFileSync(rules.fsPath, 'axioms witnessRules of witnessShop\n');
+        const change = async (document, range, insert) => {
+            const edit = new vscode.WorkspaceEdit();
+            edit.replace(document.uri, range, insert);
+            assert.ok(await vscode.workspace.applyEdit(edit));
+        };
+        const replaceRules = (document, axiom) => change(document, new vscode.Range(0, 0, document.lineCount, 0), `axioms witnessRules of witnessShop\ninvariant: ${axiom}\n`);
+        let preview;
+        try {
+            const model = await vscode.workspace.openTextDocument(file), axioms = await vscode.workspace.openTextDocument(rules);
+            const editor = await vscode.window.showTextDocument(model);
+            const column = text.split('\n')[1].indexOf('active');
+            await change(model, new vscode.Range(1, column, 1, column + 'active'.length), 'priority');
+            await replaceRules(axioms, 'some Observer.instances');
+            const cursor = new vscode.Position(1, column + 1);
+            editor.selection = new vscode.Selection(cursor, cursor);
+            await vscode.commands.executeCommand('tonto.createExampleStateAtCursor');
+            preview = await eventually(() => {
+                const document = vscode.window.activeTextEditor?.document;
+                return document?.uri.scheme === 'tonto-example-state' && document;
+            }, 5000, 'the constructed state preview');
+            assert.match(preview.getText(), /Verified with unsaved/);
+            assert.match(preview.getText(), /expect: some x: Widget \| some x\.priority/);
+            assert.match(preview.getText(), /individual \w+: Observer/);
+            assert.equal(existsSync(saved), false);
+
+            await replaceRules(axioms, 'no Observer.instances');
+            await eventually(() => preview.getText().includes('Save as Test rechecks'), 5000, 'the stale preview notice');
+            await vscode.commands.executeCommand('tonto.saveExampleState', preview.uri);
+            assert.equal(existsSync(saved), false);
+
+            await replaceRules(axioms, 'some Observer.instances');
+            // Verification with satisfactory yet unsaved text still leaves the test pending.
+            await vscode.commands.executeCommand('tonto.saveExampleState', preview.uri);
+            assert.equal(existsSync(saved), false);
+            await model.save();
+            await axioms.save();
+            await new Promise(resolve => setTimeout(resolve, 500));
+            await vscode.commands.executeCommand('tonto.saveExampleState', preview.uri);
+            const savedText = await eventually(() => existsSync(saved) && readFileSync(saved, 'utf8'), 5000, 'the saved state test');
+            assert.match(savedText, /^state WitnessWidgetPriority of witnessShop/);
+            assert.match(savedText, /expect: some x: Widget \| some x\.priority/);
+            await eventually(() => !preview.getText().includes('rechecks'), 5000, 'the refreshed preview');
+        } finally {
+            if (preview) {
+                const tabs = vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab => tab.input?.uri?.toString() === preview.uri.toString());
+                if (tabs.length) await vscode.window.tabGroups.close(tabs);
+            }
+            for (const uri of [file, rules]) {
+                const document = vscode.workspace.textDocuments.find(open => open.uri.toString() === uri.toString());
+                if (document?.isDirty) {
+                    await vscode.window.showTextDocument(document);
+                    await vscode.commands.executeCommand('workbench.action.files.revert');
+                }
+            }
+            for (const name of [file.fsPath, rules.fsPath, saved]) rmSync(name, { force: true });
+        }
+    });
+
+    it('offers declaration targets in the Create Example State command palette action', async () => {
+        const file = vscode.Uri.file(path.join(workspace, 'paletteWitness.tonto'));
+        writeFileSync(file.fsPath, 'ontology paletteWitness\nkind Widget\n');
+        try {
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+            const creating = vscode.commands.executeCommand('tonto.createExampleState');
+            await new Promise(resolve => setTimeout(resolve, 500));
+            await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+            await creating;
+            const preview = await eventually(() => {
+                const document = vscode.window.activeTextEditor?.document;
+                return document?.uri.scheme === 'tonto-example-state' && document;
+            }, 5000, 'the palette example state');
+            assert.match(preview.getText(), /expect: some Widget\.instances/);
+            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        } finally {
+            rmSync(file.fsPath, { force: true });
+        }
+    });
+
+    async function exploreWith(engine, prefill) {
+        const search = vscode.commands.executeCommand('tonto.exploreStates', prefill);
         for (let question = 0; question < 4; question++) {
             await new Promise(resolve => setTimeout(resolve, 500));
             if (question === 0 && engine === 'Bundled Z3') await vscode.commands.executeCommand('quickInput.next');
@@ -897,7 +981,7 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         try {
             const model = await vscode.workspace.openTextDocument(file);
             await vscode.window.showTextDocument(model);
-            await exploreWith(engine);
+            await exploreWith(engine, { source: file.toString(), where: 'some Widget.instances' });
             const preview = await eventually(() => {
                 const document = vscode.window.activeTextEditor?.document;
                 return document?.uri.scheme === 'tonto-exploration' && document;
@@ -907,6 +991,7 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
             assert.equal(first.status, 'ready');
             assert.equal(first.ontologyUri, file.toString());
             assert.equal(first.sourceUri, file.toString());
+            assert.equal(first.where, 'some Widget.instances');
             assert.equal(first.instance.number, 1);
             assert.equal(first.instance.contents.status, 'satisfies');
             const [widget] = first.instance.contents.individuals;

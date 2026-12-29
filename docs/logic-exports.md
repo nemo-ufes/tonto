@@ -332,7 +332,7 @@ all its specializations. Membership in a named classifier agrees with
 membership in its extension. Relations are sets of pairs. Navigation uses
 existential quantification or joins, and paths use transitive closure.
 A count uses `set.card`. A filtered count may introduce a set for each
-combination of its free variables. The export puts no bound on population size.
+combination of its free variables. The SMT-LIB theory leaves population size unbounded.
 
 Without a formula query, an ontology asks whether any conjecture can fail,
 and a standalone state asks whether any check or expectation fails. One
@@ -909,6 +909,24 @@ tonto examples shop.tonto
 tonto examples shop.tonto --axiom=adult
 tonto examples shop.tonto --where='some p: Purchase | p.total > 100'
 ```
+
+Use `--construct` to build a state for one positive existence target without a prover.
+
+```sh
+tonto examples shop.tonto --construct --where='some Purchase.instances'
+tonto examples shop.tonto --construct --where='some p: Purchase | some p.buyer' --write
+```
+
+A target can ask for an instance, a direct relation or an attribute value.
+Construction reuses individuals and classifiers declared in the axioms or
+ontology. It follows multiplicities, relation specialization, simple path
+counts and sharing constraints, and can build the facts behind some definitions.
+It tries alternative individuals or subtypes when a choice conflicts with a
+constraint or a draft fails verification. The prototype allocates at most 256
+new individuals per draft and uses `--time` for construction and verification.
+It returns a state only when standalone evaluation confirms every active axiom
+and the target. If construction stalls or reaches its budget, the command exits
+with status 1 and the question remains open.
 
 An axiom that has been checked may still say something other than what was meant. `tonto
 examples`, and `tonto_examples` for agents, show what it says. For each invariant, they give a state that the axioms allow, and the smallest

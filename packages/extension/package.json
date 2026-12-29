@@ -227,6 +227,23 @@
                 "icon": "$(beaker)"
             },
             {
+                "command": "tonto.createExampleState",
+                "title": "Create Example State...",
+                "category": "Tonto",
+                "icon": "$(beaker)"
+            },
+            {
+                "command": "tonto.createExampleStateAtCursor",
+                "title": "Create Example State",
+                "category": "Tonto"
+            },
+            {
+                "command": "tonto.saveExampleState",
+                "title": "Save as Test",
+                "category": "Tonto",
+                "icon": "$(save)"
+            },
+            {
                 "command": "tonto.previousInstance",
                 "title": "Previous Instance",
                 "category": "Tonto",
@@ -257,6 +274,12 @@
                 "key": "ctrl+s",
                 "mac": "cmd+s",
                 "when": "editorFocus && resourceScheme == tonto-exploration"
+            },
+            {
+                "command": "tonto.saveExampleState",
+                "key": "ctrl+s",
+                "mac": "cmd+s",
+                "when": "editorFocus && resourceScheme == tonto-example-state"
             }
         ],
         "walkthroughs": [
@@ -1137,6 +1160,18 @@
                     "when": "(editorLangId == tonto || editorLangId == tonto-axioms) && resourceScheme == file || resourceScheme == tonto-exploration"
                 },
                 {
+                    "command": "tonto.createExampleState",
+                    "when": "(editorLangId == tonto || editorLangId == tonto-axioms) && resourceScheme == file"
+                },
+                {
+                    "command": "tonto.createExampleStateAtCursor",
+                    "when": "false"
+                },
+                {
+                    "command": "tonto.saveExampleState",
+                    "when": "resourceScheme == tonto-example-state"
+                },
+                {
                     "command": "tonto.previousInstance",
                     "when": "resourceScheme == tonto-exploration"
                 },
@@ -1150,6 +1185,11 @@
                 }
             ],
             "editor/title": [
+                {
+                    "command": "tonto.saveExampleState",
+                    "when": "resourceScheme == tonto-example-state",
+                    "group": "navigation@1"
+                },
                 {
                     "command": "tonto.saveExamples",
                     "when": "resourceScheme == tonto-example",
@@ -1177,6 +1217,11 @@
                 }
             ],
             "editor/context": [
+                {
+                    "command": "tonto.createExampleStateAtCursor",
+                    "when": "editorLangId == tonto && resourceScheme == file",
+                    "group": "navigation@8"
+                },
                 {
                     "command": "tonto.newPackage",
                     "when": "editorLangId == tonto && resourceScheme == file",

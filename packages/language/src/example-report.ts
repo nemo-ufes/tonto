@@ -88,8 +88,8 @@ export function renderExamples({ ontologies }: Pick<ProofReport, 'ontologies'>, 
 }
 
 /** A state in which a formula is true, or why there is none. */
-function situation({ verdict, state, uses, doubt }: ShownExample, { display, seconds }: Manner): Told {
-    if (verdict === 'undecided') return { text: `Whether a state makes it true is undecided. ${whyNone(doubt!, seconds)}` };
+function situation({ verdict, state, uses, doubt, message }: ShownExample, { display, seconds }: Manner): Told {
+    if (verdict === 'undecided') return { text: `Whether a state makes it true is undecided. ${doubt ? whyNone(doubt, seconds) : message}` };
     if (verdict === 'none') return { text: `No state that satisfies the axioms makes it true.${uses.length ? ` ${excluded({ uses }, display, '')}` : ''}` };
     return state === undefined ? { text: 'The axioms admit a situation that makes it true, for which no state could be written.' } : { text: 'This state makes it true:', state };
 }

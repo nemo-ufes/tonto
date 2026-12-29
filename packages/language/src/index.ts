@@ -8,6 +8,7 @@ export type { AxiomHighlight, StandaloneFiles, StandaloneName, StandaloneRename 
 export type { SpareInvariantsRequest } from './lsp/spare-invariants.js';
 export type { ProofWaits, StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
 export type { ExplorationEngine, ExploreStatesRequest, ExploreStatesResult } from './lsp/explore-states.js';
+export type { ExampleStateRequest, ExampleStateResult, ExampleStateTarget, ExampleStateTargets, ExampleStateTargetsRequest } from './lsp/example-state.js';
 export type { ExploredStateInstance, ExplorationStatus, StateExplorationApiV1, StateExplorationSnapshot, TontoExtensionApi } from './exploration-api.js';
 export { parseExplorationScope } from './state/exploration.js';
 export type { ExplorationScope } from './state/exploration.js';

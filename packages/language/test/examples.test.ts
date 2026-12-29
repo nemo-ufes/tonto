@@ -112,6 +112,148 @@ async function tonto(root: string, ...args: string[]): Promise<{ code: number; o
     }
 }
 
+describe('constructing one witness', () => {
+    const fixture = resolve(import.meta.dirname, 'fixtures/guided-state');
+    const football = () => Object.fromEntries(['events.tonto', 'footballRules.axioms'].map(name => [name, readFileSync(join(fixture, name), 'utf8')]));
+
+    test('constructs, verifies and saves the 22-individual football witness without a prover', async () => {
+        const root = folder(football()), args = ['examples', join(root, 'events.tonto'), '--construct', '--where=some Final.instances', '--time=2', '--json'];
+        for (const solver of ['VAMPIRE', 'Z3', 'CVC5']) vi.stubEnv(solver, join(root, 'absent'));
+        vi.stubEnv('TONTO_Z3_WASM', 'off');
+        try {
+            const result = await tonto(root, ...args, '--write');
+            expect(result.code, result.err).toBe(0);
+            const [{ situations: [found] }] = JSON.parse(result.out).ontologies;
+            expect(found.construction).toBe('constructed');
+            expect(found.state.match(/^    individual /gm)).toHaveLength(22);
+            expect(readFileSync(join(root, 'WitnessFinal.state'), 'utf8')).toBe(found.state);
+            expect(JSON.parse((await tonto(root, ...args)).out).ontologies[0].situations[0].state).toBe(found.state);
+            const evaluated = await new TontoSession({ workspace: root }).evaluateState({ file: join(root, 'WitnessFinal.state'),
+                queries: ['#SemiFinal.instances = 2', '#PlayerParticipation.instances = 9', '#Person.instances = 9'] });
+            expect(evaluated).toMatchObject({ diagnostics: [], expected: [], tested: 1 });
+            expect(evaluated.answers.map(a => a.result)).toEqual(['true', 'true', 'true']);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    test('allows extra participations to reuse a person within a match', async () => {
+        const files = football();
+        files['events.tonto'] = files['events.tonto'].replace('[2..*] (const playerParticipation)', '[4..*] (const playerParticipation)');
+        const root = folder(files), session = new TontoSession({ workspace: root });
+        const report = await session.examples([join(root, 'events.tonto')], { construct: true, where: ['some Final.instances'] });
+        const [found] = report.ontologies[0].situations!;
+        expect(found.construction).toBe('constructed');
+        const read = await session.evaluateState({ source: found.state!, queries: ['#PlayerParticipation.instances', '#Person.instances'] });
+        expect(read.answers.map(a => a.result)).toEqual(['12', '9']);
+    });
+
+    test('shares a path intermediate and its terminal objects across owners', async () => {
+        const root = folder({
+            'model.tonto': `ontology sharing axioms rules
+kind Site { [1] -- [2] (owners) Owner }
+kind Owner { [*] -- [0..1] (pool) Pool }
+kind Pool { [1] -- [1..*] (items) Item }
+kind Item
+`,
+            'rules.axioms': 'axioms rules of sharing\ninvariant enough: all o: Owner | #o.pool.items >= 3'
+        }), session = new TontoSession({ workspace: root });
+        const report = await session.examples([join(root, 'model.tonto')], { construct: true, where: ['some Site.instances'] });
+        const [found] = report.ontologies[0].situations!;
+        expect(found.construction).toBe('constructed');
+        const read = await session.evaluateState({ source: found.state!, queries: ['#Owner.instances', '#Pool.instances', '#Item.instances'] });
+        expect(read.answers.map(a => a.result)).toEqual(['2', '1', '3']);
+    });
+
+    test('keeps a tuple unique while allowing its account to be shared', async () => {
+        const root = folder({
+            'model.tonto': `ontology sharing axioms rules
+kind Account { (account) [1] -- [2] (enrollments) Enrollment }
+kind Enrollment { [*] -- [1] (plan) Plan }
+kind Plan
+`,
+            'rules.axioms': 'axioms rules of sharing\ncontext Enrollment { invariant noDuplicate: unique account, plan }'
+        }), session = new TontoSession({ workspace: root });
+        const report = await session.examples([join(root, 'model.tonto')], { construct: true, where: ['some Account.instances'] });
+        const [found] = report.ontologies[0].situations!;
+        expect(found.construction).toBe('constructed');
+        const read = await session.evaluateState({ source: found.state!, queries: ['#Account.instances', '#Plan.instances'] });
+        expect(read.answers.map(a => a.result)).toEqual(['1', '2']);
+    });
+
+    test('makes optional member targets actual facts', async () => {
+        const root = folder({ 'model.tonto': `ontology sample
+kind Person { nickname: string [0..1] }
+kind Book
+relation Person [*] -- reads -- [*] Book
+` }), session = new TontoSession({ workspace: root });
+        for (const formula of ['some p: Person | some p.nickname', 'some p: Person, b: Book | reads(p, b)']) {
+            const found = await session.examples([join(root, 'model.tonto')], { construct: true, where: [formula] });
+            expect(found.ontologies[0].situations![0]).toMatchObject({ construction: 'constructed', state: expect.stringContaining(formula) });
+        }
+    });
+
+    test.each([
+        ['classification', 'club', ['MathematicsClub']],
+        ['divisions', 'divisions', ['AdministrativeDivision', 'AdministrativeLevel', 'ItalianMunicipality', 'USCounty']],
+        ['exchange', 'exchange', ['AgreementPartner', 'Claim', 'EconomicAgreement']],
+        ['fleet', 'fleet', ['Bicycle', 'BikeStyle', 'Borrower', 'Loan']],
+        ['relay', 'relay', ['FourRunnerRelay', 'RelayRunner']],
+        ['settlement', 'examinations', ['ApprovedExaminationFormat', 'Examination']],
+        ['structures', 'graphs', ['Isomorphism']],
+        ['structures', 'orders', ['Lattice']],
+        ['structures', 'sets', ['Numeral']],
+        ['structures', 'trees', ['Leaf', 'RootedTree']],
+        ['surgery', 'surgery', ['Supervision']],
+        ['transport', 'transport', ['VehicleCategory']]
+    ] as const)('constructs witnesses in documentation ontology %s/%s', async (directory, model, types) => {
+        const source = resolve(import.meta.dirname, '../../..', 'docs/examples', directory);
+        const workspace = folder(Object.fromEntries(readdirSync(source).filter(file => /\.(tonto|axioms)$/.test(file))
+            .map(file => [file, readFileSync(join(source, file), 'utf8')])));
+        const session = new TontoSession({ workspace });
+        for (const name of types) {
+            const where = `some ${name}.instances`;
+            const result = await session.examples([join(workspace, `${model}.tonto`)], { construct: true, where: [where], seconds: 2 });
+            const found = result.ontologies[0]?.situations?.[0];
+            expect(found?.construction, `${name}: ${found?.message ?? result.diagnostics.map(d => d.message).join(' ')}`).toBe('constructed');
+        }
+    });
+
+    test('tries a different subtype after evaluation rejects the first draft', async () => {
+        const root = folder({
+            'model.tonto': `ontology sample axioms rules
+kind Entry
+subkind RankedEntry specializes Entry { rank: number }
+subkind UnrankedEntry specializes Entry
+disjoint complete genset rankings { general Entry specifics RankedEntry, UnrankedEntry }
+`,
+            'rules.axioms': 'axioms rules of sample\ncontext RankedEntry { invariant high: rank > 10 }'
+        }), session = new TontoSession({ workspace: root });
+        const result = await session.examples([join(root, 'model.tonto')], { construct: true, where: ['some Entry.instances'] });
+        expect(result.ontologies[0].situations![0]).toMatchObject({ construction: 'constructed', state: expect.stringContaining(': UnrankedEntry') });
+    });
+
+    test('reports unsupported goals, evaluator rejections and size limits without writing a state', async () => {
+        const root = folder({
+            'model.tonto': `ontology sample axioms rules
+kind Person { score: number }
+kind Batch { [0..1] -- [257] (items) Item }
+kind Item
+`,
+            'rules.axioms': 'axioms rules of sample\ncontext Person { invariant enough: score > 10 }'
+        });
+        for (const [formula, status] of [['no Person.instances', 'unsupported'], ['some Person.instances', 'stalled'], ['some Batch.instances', 'budget-exceeded']]) {
+            const report = await tonto(root, 'examples', join(root, 'model.tonto'), '--construct', `--where=${formula}`, '--write', '--json');
+            expect(report.code, report.err).toBe(1);
+            const [{ situations: [found] }] = JSON.parse(report.out).ontologies;
+            expect(found).toMatchObject({ verdict: 'undecided', construction: status });
+            expect(found.state).toBeUndefined();
+        }
+        expect(readdirSync(root).sort()).toEqual(['model.tonto', 'rules.axioms']);
+        expect((await tonto(root, 'examples', 'model.tonto', '--construct')).code).toBe(2);
+    });
+});
+
 const rules = `axioms rules of lending
 definition: Borrower iff some loans
 context Loan {

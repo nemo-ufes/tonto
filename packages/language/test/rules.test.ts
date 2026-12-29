@@ -133,11 +133,12 @@ describe('the rules reference', () => {
         const files = [...(await readdir(folder)).filter(name => name.endsWith('.ts')).map(name => new URL(name, folder)),
             new URL('../src/lsp/standalone.ts', import.meta.url)];
         const emitted = new Set<string>();
-        // Only the natures are also written this way. A code reaches its
-        // diagnostic through several functions, so the strings are read
-        // wherever they stand.
+        // A code reaches its diagnostic through several functions, so the
+        // strings are read wherever they stand. These two belong to other
+        // protocols, and can be excluded where those protocols use them.
+        const other = new Map([['cvc5.ts', 'define-fun'], ['construct.ts', 'budget-exceeded']]);
         for (const file of files) for (const [, code] of (await readFile(file, 'utf8')).matchAll(/(?<!from )'([a-z]+(?:-[a-z]+)+)'/g)) {
-            if (!EVERY_NATURE.includes(code)) emitted.add(code);
+            if (!EVERY_NATURE.includes(code) && other.get(file.pathname.split('/').at(-1)!) !== code) emitted.add(code);
         }
         // What is put together from a prefix and the finding.
         const composed: Record<string, string[]> = {

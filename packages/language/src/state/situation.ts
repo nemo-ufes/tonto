@@ -70,6 +70,7 @@ export class Situation {
     /** The individuals and types that have a name already, by their elements. */
     private readonly named = new Map<string, string>();
     private readonly values = new Map<Kind, Map<string, string>>();
+    private readonly inheritedLinks = new Map<Slot, Set<string>>();
 
     constructor(private readonly theory: Theory, private readonly names: Names, output: string | FiniteModel) {
         this.model = typeof output === 'string' ? read(output) : output;
@@ -169,6 +170,11 @@ export class Situation {
         const { defined, fields } = this.contents, things = new Set([...this.things.map(t => t.element), ...this.named.keys()]), found: Link[] = [], further = new Map(this.things.map(t => [t.element, t.further]));
         // That something instantiates a type is said where it is declared, and what follows from that is not said again.
         const isDeclared = (slot: Slot, x: string, type: string) => slot.relation?.stereotype === 'instantiation' && this.isImplied(type, further.get(x) ?? []);
+        const inherited = (end: Slot, of: string) => {
+            const owners = this.inheritedLinks.get(end) ?? new Set();
+            owners.add(of);
+            this.inheritedLinks.set(end, owners);
+        };
         for (const slot of fields) if (!defined.has(slot)) {
             // What a more specific relation says need not be said again.
             const said = new Set([...slot.specifics, ...slot.inverse?.specifics ?? []].filter(s => !defined.has(s.forward)).flatMap(specific => {
@@ -178,7 +184,10 @@ export class Situation {
             const isThere = (kind: Kind, element: string) => kind !== 'entity' || things.has(element);
             for (const [left, right] of this.holds(this.names.field(slot))) {
                 if (!slot.relation && (this.contents.ownerKind(slot) === 'data' || this.isValue(left))) continue;
-                if (!said.has(`${left} ${right}`) && !isDeclared(slot, left, right) && isThere(this.contents.ownerKind(slot), left) && isThere(slot.kind, right)) found.push({ slot, left, right });
+                if (said.has(`${left} ${right}`)) {
+                    inherited(slot, left);
+                    if (slot.inverse) inherited(slot.inverse, right);
+                } else if (!isDeclared(slot, left, right) && isThere(this.contents.ownerKind(slot), left) && isThere(slot.kind, right)) found.push({ slot, left, right });
             }
         }
         return found;
@@ -356,7 +365,9 @@ export class Situation {
                 else this.obstacles.add('words');
                 continue;
             }
-            const own = facts.get(side.of) ?? new Map<string, { values: string[]; isOne: boolean }>(), word = schema.calledIn(side.slot)!, fact = own.get(word) ?? { values: [], isOne: side.slot.bounds.upper === 1 };
+            const own = facts.get(side.of) ?? new Map<string, { values: string[]; isOne: boolean; isOpen?: boolean }>(), word = schema.calledIn(side.slot)!;
+            // A more specific fact can supply other values. An exact assignment of just these would exclude them.
+            const fact = own.get(word) ?? { values: [], isOne: side.slot.bounds.upper === 1, isOpen: this.inheritedLinks.get(side.slot)?.has(side.of) };
             facts.set(side.of, own.set(word, fact));
             fact.values.push(side.value);
         }
