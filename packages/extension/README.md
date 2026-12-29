@@ -130,6 +130,22 @@ it. Read them to find out whether the axiom says what you meant. **Save as Tests
 that editor, saves both states in one `.state` file beside the axioms, and every later check tests the axioms with them.
 In a terminal, use `tonto examples`. Agents have `tonto_examples`.
 
+Run **Tonto: Explore States...** from an ontology or its axioms to browse the
+states they admit. Enter a Tonto formula such as `some p: Person`, or leave it
+blank. Choose the maximum number of individuals and type objects, or use the
+suggested scope. In **Vary**, enter types or qualified members such as
+`Loan.bike` to see alternatives that differ there. Leave it blank to vary the
+whole state. **Next Instance** and **Previous Instance** browse the read-only
+preview. **Save as Test** writes the current state with its formula as an
+expectation.
+
+Exploration uses standalone states and Alloy's finite scope and value pools.
+Tonto checks every displayed state with its own evaluator. It reports
+translation limits, an exhausted search and a timeout separately. Install the
+Alloy distribution and Java 11 or later. Point the user setting
+`tonto.alloy.jar` or the `ALLOY_JAR` environment variable at the distribution
+JAR. Tonto also looks for it in `/Applications/Alloy.app` on macOS.
+
 **Tonto: Export to Datalog...** writes the ontology with its axioms, or a state
 with its facts, as a program for the Datalog engine Soufflé. **Tonto: Export to
 Alloy...** writes a model for the Alloy Analyzer, which looks for situations

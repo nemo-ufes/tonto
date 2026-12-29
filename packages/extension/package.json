@@ -205,6 +205,29 @@
                 "title": "Save as Tests",
                 "category": "Tonto",
                 "icon": "$(save-all)"
+            },
+            {
+                "command": "tonto.exploreStates",
+                "title": "Explore States...",
+                "category": "Tonto"
+            },
+            {
+                "command": "tonto.previousInstance",
+                "title": "Previous Instance",
+                "category": "Tonto",
+                "icon": "$(arrow-left)"
+            },
+            {
+                "command": "tonto.nextInstance",
+                "title": "Next Instance",
+                "category": "Tonto",
+                "icon": "$(arrow-right)"
+            },
+            {
+                "command": "tonto.saveExploredState",
+                "title": "Save as Test",
+                "category": "Tonto",
+                "icon": "$(save)"
             }
         ],
         "keybindings": [
@@ -213,6 +236,12 @@
                 "key": "ctrl+s",
                 "mac": "cmd+s",
                 "when": "editorFocus && resourceScheme == tonto-example"
+            },
+            {
+                "command": "tonto.saveExploredState",
+                "key": "ctrl+s",
+                "mac": "cmd+s",
+                "when": "editorFocus && resourceScheme == tonto-exploration"
             }
         ],
         "walkthroughs": [
@@ -1087,6 +1116,22 @@
                 {
                     "command": "tonto.saveExamples",
                     "when": "resourceScheme == tonto-example"
+                },
+                {
+                    "command": "tonto.exploreStates",
+                    "when": "(editorLangId == tonto || editorLangId == tonto-axioms) && resourceScheme == file"
+                },
+                {
+                    "command": "tonto.previousInstance",
+                    "when": "resourceScheme == tonto-exploration"
+                },
+                {
+                    "command": "tonto.nextInstance",
+                    "when": "resourceScheme == tonto-exploration"
+                },
+                {
+                    "command": "tonto.saveExploredState",
+                    "when": "resourceScheme == tonto-exploration"
                 }
             ],
             "editor/title": [
@@ -1094,6 +1139,21 @@
                     "command": "tonto.saveExamples",
                     "when": "resourceScheme == tonto-example",
                     "group": "navigation@1"
+                },
+                {
+                    "command": "tonto.previousInstance",
+                    "when": "resourceScheme == tonto-exploration",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "tonto.nextInstance",
+                    "when": "resourceScheme == tonto-exploration",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "tonto.saveExploredState",
+                    "when": "resourceScheme == tonto-exploration",
+                    "group": "navigation@3"
                 }
             ],
             "editor/context": [
@@ -1157,6 +1217,12 @@
         "configuration": {
             "title": "tonto",
             "properties": {
+                "tonto.alloy.jar": {
+                    "type": "string",
+                    "scope": "machine",
+                    "default": "",
+                    "description": "Absolute path to the Alloy distribution JAR used by Explore States. When empty, Tonto reads ALLOY_JAR or looks for Alloy.app in /Applications on macOS."
+                },
                 "tonto.antiPatterns": {
                     "type": "boolean",
                     "default": false,

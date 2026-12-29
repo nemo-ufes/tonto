@@ -10,6 +10,7 @@ import { registerNewPackage } from './new-package.js';
 import { registerOnboarding } from './onboarding.js';
 import { registerPatternInsertion } from './pattern-insertion.js';
 import { registerProving } from './proving.js';
+import { registerStateExploration } from './explore-states.js';
 import { registerStandalone, renameWithStandalone } from './standalone.js';
 import { registerPublication } from './publication.js';
 
@@ -26,6 +27,7 @@ export function activate(context: ExtensionContext): void {
     registerPublication(context, client);
     registerStandalone(context, client);
     registerProving(context, client);
+    registerStateExploration(context, client);
 }
 
 export async function deactivate(): Promise<void> {

@@ -2,6 +2,7 @@
 // package's out/ directory, so the packaged extension is self-contained
 // (no reliance on node_modules/tonto-language being present at runtime).
 import * as esbuild from 'esbuild';
+import { copyFile } from 'node:fs/promises';
 import { buildZ3 } from '../language/build-z3.mjs';
 import { join } from 'node:path';
 import languagePackage from '../language/package.json' with { type: 'json' };
@@ -24,12 +25,13 @@ const commonOptions = {
 
 const assets = format => ({ name: 'solver-assets', setup(build) {
     build.onLoad({ filter: /[/\\]solver-assets\.(?:ts|js)$/ }, () => ({
-        contents: format === 'cjs' ? 'export const z3Directory = require("node:path").join(__dirname, "solvers/z3");'
-            : 'import {fileURLToPath} from "node:url"; export const z3Directory = fileURLToPath(new URL("./solvers/z3/", import.meta.url));',
+        contents: format === 'cjs' ? 'export const z3Directory = require("node:path").join(__dirname, "solvers/z3"); export const alloySource = require("node:path").join(__dirname, "solvers/ExploreAlloy.java");'
+            : 'import {fileURLToPath} from "node:url"; export const z3Directory = fileURLToPath(new URL("./solvers/z3/", import.meta.url)); export const alloySource = fileURLToPath(new URL("./solvers/ExploreAlloy.java", import.meta.url));',
         loader: 'js'
     }));
 } });
 const solver = await buildZ3(join(process.cwd(), 'out/solvers/z3'));
+await copyFile(new URL('../language/src/solvers/ExploreAlloy.java', import.meta.url), 'out/solvers/ExploreAlloy.java');
 const contexts = await Promise.all([
     esbuild.context({
         ...commonOptions,

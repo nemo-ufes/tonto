@@ -54,30 +54,34 @@ export class ExampleDocuments implements vscode.TextDocumentContentProvider {
     private async save(uri?: vscode.Uri): Promise<void> {
         const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input, active = input instanceof vscode.TabInputTextDiff ? input.modified : input instanceof vscode.TabInputText ? input.uri : undefined;
         const kept = [uri, active].flatMap(one => one && this.kept.get(one.toString()) || [])[0];
-        const notes = kept?.view.saveNotes ?? [];
-        if (!kept?.view.tests.length) return void vscode.window.showInformationMessage(notes.join(' ') || 'There is no state here to save.');
-        const { tests } = kept.view;
-        const name = tests.length === 1 ? nameOf(tests[0]) : nameOf(tests[0]).replace(/Holds$/, '');
-        const text = tests.length === 1 ? tests[0] : tests.map(state => state.trimEnd()).join('\n\n') + '\n';
-        for (let i = 1; ; i++) {
-            const file = vscode.Uri.joinPath(kept.axioms, '..', `${name}${i === 1 ? '' : i}.state`);
-            const content = await vscode.workspace.fs.readFile(file).then(bytes => Buffer.from(bytes).toString(), error => {
-                if (error.code !== 'FileNotFound') throw error;
-            });
-            // A file with this name may already contain tests of its own.
-            if (content !== undefined && content !== text) continue;
-            if (content === undefined) {
-                const edit = new vscode.WorkspaceEdit();
-                edit.createFile(file, { overwrite: false, contents: Buffer.from(text) });
-                if (!await vscode.workspace.applyEdit(edit)) {
-                    void vscode.window.showErrorMessage(`Could not save ${path.basename(file.fsPath)}.`);
-                    return;
-                }
+        if (!kept) return void vscode.window.showInformationMessage('There is no state here to save.');
+        await saveStateTests(kept.axioms, kept.view.tests, kept.view.saveNotes);
+    }
+}
+
+/** Keep generated states with their expectations, without overwriting an existing test. */
+export async function saveStateTests(beside: vscode.Uri, tests: readonly string[], notes: readonly string[] = []): Promise<void> {
+    if (!tests.length) return void vscode.window.showInformationMessage(notes.join(' ') || 'There is no state here to save.');
+    const name = tests.length === 1 ? nameOf(tests[0]) : nameOf(tests[0]).replace(/Holds$/, '');
+    const text = tests.length === 1 ? tests[0] : tests.map(state => state.trimEnd()).join('\n\n') + '\n';
+    for (let i = 1; ; i++) {
+        const file = vscode.Uri.joinPath(beside, '..', `${name}${i === 1 ? '' : i}.state`);
+        const content = await vscode.workspace.fs.readFile(file).then(bytes => Buffer.from(bytes).toString(), error => {
+            if (error.code !== 'FileNotFound') throw error;
+        });
+        // A file with this name may already contain tests of its own.
+        if (content !== undefined && content !== text) continue;
+        if (content === undefined) {
+            const edit = new vscode.WorkspaceEdit();
+            edit.createFile(file, { overwrite: false, contents: Buffer.from(text) });
+            if (!await vscode.workspace.applyEdit(edit)) {
+                void vscode.window.showErrorMessage(`Could not save ${path.basename(file.fsPath)}.`);
+                return;
             }
-            const filename = path.basename(file.fsPath);
-            const result = content === undefined ? `Saved ${filename}.` : `Found ${filename} already on disk.`;
-            void vscode.window.showInformationMessage([result, ...notes].join(' '));
-            return;
         }
+        const filename = path.basename(file.fsPath);
+        const result = content === undefined ? `Saved ${filename}.` : `Found ${filename} already on disk.`;
+        void vscode.window.showInformationMessage([result, ...notes].join(' '));
+        return;
     }
 }

@@ -268,6 +268,14 @@ invariant forbids. **Show an example** does this for a definition, with a single
 unless you click **Save as Tests**. [`tonto examples`](logic-exports.md#6-showing-an-axiom-by-examples) and
 `tonto_examples` do this for all the axioms of an ontology.
 
+To browse alternatives, run **Tonto: Explore States...** from an ontology or
+its axioms. Enter a Tonto formula to match and a finite Alloy scope.
+**Vary** optionally names the types or qualified members that must differ
+between displayed states. **Next Instance** continues the same search,
+**Previous Instance** revisits an earlier result, and **Save as Test** saves
+the current state with its formula as an expectation. See the [VS Code setup
+instructions](../packages/extension/README.md) for the Alloy and Java requirements.
+
 ```sh
 npx tonto check .
 npx tonto evaluate fleet.tonto Monday.state

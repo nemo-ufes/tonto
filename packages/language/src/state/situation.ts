@@ -12,7 +12,7 @@ import type { Theory } from './theory.js';
 import type { Names } from './tptp.js';
 
 /** A finite model as a prover prints it: what each sort has, what each predicate holds of, and what each constant is. */
-interface Model {
+export interface FiniteModel {
     readonly elements: ReadonlyMap<string, readonly string[]>;
     readonly rows: ReadonlyMap<string, readonly (readonly string[])[]>;
     readonly constants: ReadonlyMap<string, string>;
@@ -20,7 +20,7 @@ interface Model {
     readonly numbers: ReadonlyMap<string, string>;
 }
 
-function read(output: string): Model {
+function read(output: string): FiniteModel {
     const text = /SZS output start FiniteModel[^\n]*\n([^]*?)% SZS output end/.exec(output)?.[1] ?? '', elements = new Map<string, string[]>(), rows = new Map<string, string[][]>();
     for (const [, name, sort] of text.matchAll(/^tff\(declare_\w+,type,(fmb_\w+):(\w+)\)\./gm)) elements.set(sort, [...elements.get(sort) ?? [], name]);
     // A predicate that does not hold has a tilde before it, and a function has a value behind it.
@@ -65,14 +65,14 @@ export class Situation {
     readonly obstacles = new Set<Obstacle>();
     /** Links to an individual of the axioms that has no name, which a state cannot write. */
     readonly unsaid = new Set<Link>();
-    private readonly model: Model;
+    private readonly model: FiniteModel;
     private readonly contents: Contents;
     /** The individuals and types that have a name already, by their elements. */
     private readonly named = new Map<string, string>();
     private readonly values = new Map<Kind, Map<string, string>>();
 
-    constructor(private readonly theory: Theory, private readonly names: Names, output: string) {
-        this.model = read(output);
+    constructor(private readonly theory: Theory, private readonly names: Names, output: string | FiniteModel) {
+        this.model = typeof output === 'string' ? read(output) : output;
         this.contents = new Contents(theory);
         for (const [name, constant] of names.entities) {
             const element = this.model.constants.get(constant);
@@ -96,7 +96,7 @@ export class Situation {
     }
 
     private holds(name: string): readonly (readonly string[])[] {
-        return this.model.rows.get(name) ?? [];
+        return this.model.rows.get(name) ?? this.model.elements.get(name)?.map(element => [element]) ?? [];
     }
 
     private typesOf(element: string): string[] {
@@ -217,7 +217,9 @@ export class Situation {
             const element = this.model.constants.get(constant);
             return element ? [[element, kind === 'number' ? calculate('+', text, '0')! : text] as const] : [];
         }));
-        if (kind === 'number' && this.model.numbers.size) return new Map([...this.model.numbers].map(([element, value]) => [element, calculate('+', value, '0')!]));
+        if (kind === 'number' && this.model.numbers.size) {
+            for (const [element, value] of this.model.numbers) known.set(element, calculate('+', value, '0')!);
+        }
         const elements = this.model.elements.get(this.names.sort(kind)) ?? [], order = this.names.orders.get(kind), before = new Map(elements.map(e => [e, 0]));
         if (kind === 'string') {
             const taken = new Set(known.values()), letters = Array.from({ length: elements.length + taken.size }, (_, i) => JSON.stringify(i < 26 ? String.fromCharCode(65 + i) : `A${i - 25}`)).filter(text => !taken.has(text));

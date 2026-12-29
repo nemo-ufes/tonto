@@ -15,6 +15,7 @@ import type { AxiomDocument } from './state/evaluate.js';
 import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
 import { standaloneProof, type ProofWaits, type StandaloneProofRequest } from './lsp/standalone-proof.js';
+import { StateExploration, type ExploreStatesRequest } from './lsp/explore-states.js';
 import { standaloneHover } from './lsp/standalone-hover.js';
 import { movedAxiom } from './lsp/move-axiom.js';
 import { spareInvariants, type SpareInvariantsRequest } from './lsp/spare-invariants.js';
@@ -119,6 +120,18 @@ connection.onRequest('tonto/standaloneProof', async (request: StandaloneProofReq
 });
 connection.onRequest('tonto/spareInvariants', (request: SpareInvariantsRequest) =>
     shared.workspace.WorkspaceLock.read(() => spareInvariants(shared, request)));
+const exploration = new StateExploration(shared);
+connection.onRequest('tonto/exploreStates', async (request: ExploreStatesRequest | { id: number }, token) => {
+    const stop = new AbortController(), listener = token.onCancellationRequested(() => stop.abort());
+    if (token.isCancellationRequested) stop.abort();
+    try {
+        return await ('source' in request ? exploration.start(request, stop.signal) : exploration.next(request.id, stop.signal));
+    } finally {
+        listener.dispose();
+    }
+});
+connection.onNotification('tonto/closeExploration', ({ id }: { id: number }) => exploration.close(id));
+connection.onShutdown(() => exploration.close());
 connection.onRequest('tonto/movedAxiom', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => movedAxiom(shared, request)));
 connection.onRequest('tonto/standaloneHover', (request: StandaloneName) =>

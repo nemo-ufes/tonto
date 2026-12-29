@@ -7,7 +7,22 @@ import { kindOfTerm, type Quantities, type Results } from './quantities.js';
 import type { Schema, Slot } from './schema.js';
 import { contentOf, lacks, plain, Symbols, Untranslatable, type Omission, type Translation } from './symbols.js';
 import { compareTemporal, isTemporal } from './temporal.js';
-import { kindsOf, sortedThings, type Axiom, type Rule, type Theory } from './theory.js';
+import { kindsOf, nameOf, sortedThings, type Axiom, type Rule, type Theory } from './theory.js';
+import type { Names } from './tptp.js';
+
+export interface AlloyExploration extends Translation {
+    readonly maximum: number;
+    readonly names: Names;
+    readonly scale: bigint;
+    readonly projection: readonly string[];
+    readonly orderedAttributes: boolean;
+    readonly boundedValues: boolean;
+}
+
+interface Explore {
+    readonly maximum?: number;
+    readonly vary: readonly string[];
+}
 
 const reserved = ['abstract', 'after', 'all', 'always', 'and', 'as', 'assert', 'before', 'but', 'check', 'disj', 'else', 'enum', 'eventually', 'exactly', 'expect', 'extends', 'fact', 'for', 'fun',
     'historically', 'iden', 'iff', 'implies', 'in', 'int', 'Int', 'invariant', 'let', 'lone', 'module', 'no', 'none', 'not', 'once', 'one', 'open', 'or', 'pred', 'private', 'releases', 'run', 'seq',
@@ -106,6 +121,10 @@ class Alloy {
         this.quantities = contents.quantities;
         this.fields = contents.fields;
         this.hasTypes = contents.hasTypes;
+        if (this.hasTypes) {
+            this.symbols.of('classification field', 'types');
+            this.symbols.of('specialization field', 'specializes');
+        }
         this.individuals = contents.individuals;
         this.foreign = new Set(this.naturesOfOthers());
         this.hasFormer = (Existence.of(schema).ends.size > 0 || Existence.of(schema).formerEnds.length > 0) && (!theory.isState || theory.population.former.size > 0);
@@ -148,9 +167,14 @@ class Alloy {
     }
 
     private constant(kind: Kind, text: string): string {
-        if (kind.startsWith('enum ')) return this.symbols.of(`literal ${text}`, text);
+        if (kind.startsWith('enum ') || kind === 'boolean') {
+            const atom = kind === 'boolean' ? this.symbols.of(`truth ${text}`, text === 'true' ? 'True' : 'False') : this.symbols.of(`literal ${text}`, text);
+            const known = this.constants.get(kind) ?? new Map<string, string>();
+            this.constants.set(kind, known.set(text, atom));
+            if (kind === 'boolean') this.sort(kind);
+            return atom;
+        }
         this.sort(kind);
-        if (kind === 'boolean') return this.symbols.of(`truth ${text}`, text === 'true' ? 'True' : 'False');
         const known = this.constants.get(kind) ?? new Map<string, string>(), content = contentOf(kind, text);
         this.constants.set(kind, known);
         const label = kind === 'data' ? content.slice(0, content.indexOf(' ')) : `${this.sort(kind)}_${kind === 'number' ? content.replace('-', 'minus_') : content.trim().slice(0, 30) || 'empty'}`;
@@ -1114,19 +1138,48 @@ class Alloy {
         });
     }
 
-    write(title: string): Translation {
+    private projection(vary: readonly string[]): string[] {
+        const { schema, fields } = this;
+        if (!vary.length) return [
+            ...[...schema.classes.keys()].map(name => this.type(name)), ...fields.map(slot => this.field(slot)),
+            ...this.hasTypes ? ['types', 'specializes'] : [], ...this.hasFormer ? [this.sortOfFormer()] : []
+        ];
+        return [...new Set(vary.map(name => {
+            if (schema.classes.has(name)) return this.type(name);
+            const slots = new Set(schema.slots.filter(slot => {
+                const member = schema.calledIn(slot);
+                return nameOf(schema, slot) === name || member && `${slot.owner}.${member}` === name;
+            }).map(slot => slot.forward));
+            for (const [relation, slot] of schema.orientations) {
+                if (relation.name && `${slot.owner}.${relation.name}` === name) slots.add(slot.forward);
+            }
+            if (slots.size !== 1) throw new Untranslatable(slots.size
+                ? `“${name}” can name more than one member. Qualify the member with its source type.`
+                : `“${name}” does not name a type, attribute or relation in this ontology.`);
+            return this.field([...slots][0]);
+        }))];
+    }
+
+    write(title: string): Translation;
+    write(title: string, explore: Explore): AlloyExploration;
+    write(title: string, explore?: Explore): Translation | AlloyExploration {
         const { isState, kinds } = this.theory, omitted: Omission[] = [];
         // The names of the ontology come before those that are made up here.
         for (const name of this.schema.classes.keys()) this.type(name);
         for (const x of this.individuals) this.atom(x);
         for (const slot of this.fields) this.field(slot);
-        const facts = this.facts(), definitions = this.definitions(omitted), predicates = this.predicates(omitted), conjectures = this.conjectures(omitted), answers = this.answers(omitted), typing = this.typing(), types = this.typeFacts(), signatures = this.signatures(), identities = this.identities(), counts = this.numbers();
-        const values = this.values(), all = predicates.map(p => p.name), following = conjectures.filter(c => !c.isOpen), open = conjectures.filter(c => c.isOpen);
+        const query = explore ? this.theory.queries.find(q => !q.derived) : undefined, holds = query?.holds;
+        if (query && !holds) throw new Untranslatable(`“${query.text}” gives values. Enter a formula that is true or false.`);
+        const wanted = holds ? this.fresh(() => this.formula(holds)) : truth;
+        const projection = explore && this.projection(explore.vary);
+        const facts = this.facts(), definitions = this.definitions(omitted), predicates = this.predicates(omitted), conjectures = explore ? [] : this.conjectures(omitted), answers = explore ? [] : this.answers(omitted), typing = this.typing(), types = this.typeFacts(), signatures = this.signatures(), identities = this.identities(), counts = this.numbers();
+        const values = this.values(), conditions = predicates.map(p => p.name), following = conjectures.filter(c => !c.isOpen), open = conjectures.filter(c => c.isOpen);
         const block = (heading: string, name: string, lines: readonly string[]) => lines.length ? [`// ${heading}`, `fact ${this.symbols.of(`block ${name}`, name)} {`, ...lines.map(l => `    ${l}`), '}', ''] : [];
-        const most = Math.max(this.things.length, ...this.theory.checks.length ? [1] : []), size = this.widest * (isState ? 1n : 4n);
+        const made = Math.min(12, this.madeValues('entity')), maximum = explore?.maximum ?? (isState ? this.things.length + made : this.scopeOfThings() + Math.min(4, made));
+        const most = Math.max(this.things.length, ...this.theory.checks.length ? [1] : [], explore ? maximum : 0), size = this.widest * (isState ? 1n : 4n);
         let bits = 4;
         while (2n ** BigInt(bits - 1) <= size || 2 ** (bits - 1) <= most) bits++;
-        const made = Math.min(12, this.madeValues('entity')), things = `${isState && !made ? 'exactly ' : ''}${isState ? this.things.length + made : this.scopeOfThings() + Math.min(4, made)} ${this.sort('entity')}`;
+        const things = `${isState && !made ? 'exactly ' : ''}${maximum} ${this.sort('entity')}`;
         const scope = `for ${isState ? 1 : 4} but ${[things, ...values.scopes, `${isState ? bits : Math.max(bits, 6)} Int`].join(', ')}`;
         const command = (word: string, name: string, body: string) => `${word} ${this.symbols.of(`command ${name}`, name)} { ${body} } ${scope}`;
         const isCounting = !isState && this.fields.some(slot => this.isWhole({ slot }));
@@ -1141,21 +1194,35 @@ class Alloy {
             ...definitions.length ? ['// Definitions.', ...definitions, ''] : [],
             ...counts,
             '// Conditions, each after the code of the rule that a state without it violates.', ...predicates.flatMap(p => [...p.lines, '']),
-            `// ${isState ? 'All of them together.' : 'A situation that the ontology admits.'}`, 'pred valid {', ...all.length ? all.map(n => `    ${n}`) : [`    ${truth}`], '}', '',
+            `// ${isState ? 'All of them together.' : 'A situation that the ontology admits.'}`, 'pred valid {', ...conditions.length ? conditions.map(n => `    ${n}`) : [`    ${truth}`], '}', '',
             ...following.length ? ['// What should follow from all of them, and is not one of them.', ...following.flatMap(c => [...c.lines, ''])] : [],
             ...open.length ? ['// What all of them should leave open. One command looks for a situation in which it is true, and another for one in which it is false.', ...open.flatMap(c => [...c.lines, ''])] : [],
             ...answers.length ? ['// Answers.', ...answers, ''] : [],
-            ...isState ? [command('run', 'state', truth), command('check', 'everything_holds', 'valid'), ...all.map(n => command('check', `${n}_holds`, n))]
+            ...explore ? [command('run', 'explore', all(['valid', wanted]))] : isState ? [command('run', 'state', truth), command('check', 'everything_holds', 'valid'), ...conditions.map(n => command('check', `${n}_holds`, n))]
                 : [command('run', 'example', 'valid'), ...[...this.schema.classes.keys()].filter(() => kinds.length + this.foreign.size).map(c => command('run', `${this.type(c)}_possible`, `valid and some ${this.type(c)}`))],
             // A situation that violates an axiom is no counterexample.
             ...following.map(({ name }) => command('check', `${name}_${isState ? 'holds' : 'follows'}`, `valid implies ${name}`)),
             ...open.flatMap(({ name }) => [command('run', `${name}_can_be_true`, `valid and ${name}`), command('run', `${name}_can_be_false`, `valid and not ${name}`)]), ''].join('\n');
-        return { text, omitted, ...isCounting && { approximated: [{ what: 'numbers' as const, where: `Alloy calculates with whole numbers from -${2 ** (Math.max(bits, 6) - 1)} to ${2 ** (Math.max(bits, 6) - 1) - 1} here`
+        const translated: Translation = { text, omitted, ...isCounting && { approximated: [{ what: 'numbers' as const, where: `Alloy calculates with whole numbers from -${2 ** (Math.max(bits, 6) - 1)} to ${2 ** (Math.max(bits, 6) - 1) - 1} here`
             + `${this.scale > 1n ? `, each worth 1/${this.scale}` : ''}, so a command misses the situations that need others. Raise the number before "Int" in the command to look further.` }] } };
+        if (!explore) return translated;
+        const names: Names = {
+            type: name => this.type(name), sort: kind => this.sort(kind), field: slot => this.field(slot),
+            entities: new Map(this.things.map(name => [name, this.atom(name)])),
+            constants: this.constants, orders: new Map([...this.ordered].map(kind => [kind, this.following(kind)])),
+            ...this.hasTypes && { levels: { instance: 'types', specializes: 'specializes' } }
+        };
+        const boundedValues = [...this.sortsInUse].some(kind => kind !== 'entity' && kind !== 'boolean');
+        return { ...translated, names, maximum, scale: this.scale, projection: projection!, boundedValues,
+            orderedAttributes: this.schema.slots.some(slot => slot.ordered) };
     }
 }
 
 export function alloyOf(theory: Theory, title: string): Translation {
     // Whether something is open is a question about all states, and not about one.
     return new Alloy(theory.isState ? theory : { ...theory, conjectures: [...theory.conjectures, ...theory.independences] }).write(title);
+}
+
+export function exploreWithAlloy(theory: Theory, options: Explore): AlloyExploration {
+    return new Alloy(theory).write('// Bounded exploration of a Tonto ontology.', options);
 }

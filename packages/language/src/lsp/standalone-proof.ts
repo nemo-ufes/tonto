@@ -84,7 +84,7 @@ export async function standaloneProof(shared: LangiumSharedServices, request: St
 }
 
 /** The ontology that a file belongs to, with the axioms that are read together, or what is wrong with their list. */
-export function axiomsWith(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>): { root: LangiumDocument; name: string; axioms: AxiomDocument[] } | StateDiagnostic {
+export function axiomsWith(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>): { root: LangiumDocument; name: string; axioms: AxiomDocument[]; isDraft: boolean } | StateDiagnostic {
     const workspace = publicationWorkspace(shared), selections = readSelections(workspace, unsaved);
     const read = (uri: string): AxiomDocument => ({ source: uri, text: unsaved.get(uri) ?? workspace.fileSystem.readFileSync(URI.parse(uri)) });
     const unitOf = () => {
@@ -98,7 +98,7 @@ export function axiomsWith(shared: LangiumSharedServices, source: string, unsave
     const [missing] = problemsFor(selections, rootOf(selections.roots, header), name);
     if (missing) return missing;
     const isDraft = source.endsWith('.axioms') && !listed.includes(source);
-    return { root: root!, name, axioms: (isDraft ? [source] : listed).map(read) };
+    return { root: root!, name, axioms: (isDraft ? [source] : listed).map(read), isDraft };
 }
 
 async function premisesFor(shared: LangiumSharedServices, source: string, unsaved: ReadonlyMap<string, string>, isExemplified?: boolean): Promise<Premises | StateDiagnostic> {
