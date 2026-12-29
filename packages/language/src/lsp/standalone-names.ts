@@ -29,6 +29,11 @@ export interface StandaloneFiles {
 
 export interface StandaloneName extends StandaloneFiles { uri: string; position: Position }
 
+export interface AxiomHighlight {
+    range: Range;
+    kind: 'property' | 'method' | 'variable';
+}
+
 export interface StandaloneRename {
     edit?: WorkspaceEdit;
     /** Why nothing can be renamed. */
@@ -114,6 +119,7 @@ async function readFresh(model: Vocabulary, group: Group, all: readonly AxiomDoc
     });
     if (insight) {
         insight.inferred = insight.inferred.map(located);
+        insight.retained = insight.retained.map(located);
         insight.stated = insight.stated.map(s => relocated(s, located));
         insight.classified = insight.classified.map(located);
     }
@@ -153,6 +159,21 @@ export async function readings(shared: LangiumSharedServices, files: StandaloneF
         if (model) result.push(await read(model, group, files.documents, isDeep ? new Insight() : undefined));
     }
     return result;
+}
+
+/** Retained relations and the variables whose domains can include former individuals. */
+export async function axiomHighlights(shared: LangiumSharedServices, request: StandaloneName): Promise<AxiomHighlight[]> {
+    if (!request.uri.endsWith('.axioms')) return [];
+    const [reading] = await readings(shared, request, request, true);
+    if (!reading?.insight) return [];
+    const retained = new Map(reading.insight.retained.map(read => [key(read), read]));
+    const former = new Set(reading.insight.inferred.filter(i => i.formerBinding).map(key));
+    return reading.names.flatMap((name): AxiomHighlight[] => {
+        if (name.source !== request.uri) return [];
+        const read = retained.get(key(name));
+        const kind = read?.name === name.text ? read.kind : name.targets.some(target => former.has(key(target))) ? 'variable' : undefined;
+        return kind ? [{ kind, range: range(name, name.text.length) }] : [];
+    });
 }
 
 /** The name at a position. An axiom that is quoted there is what the state refers to, and only the names in it can be renamed. */

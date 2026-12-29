@@ -72,16 +72,30 @@
             }
         ],
         "configurationDefaults": {
+            "editor.semanticTokenColorCustomizations": {
+                "rules": {
+                    "*.tontoRetained:tonto-axioms": {
+                        "italic": true
+                    }
+                }
+            },
             "[tonto]": {
                 "editor.wordBasedSuggestions": "off"
             },
             "[tonto-axioms]": {
-                "editor.wordBasedSuggestions": "off"
+                "editor.wordBasedSuggestions": "off",
+                "editor.semanticHighlighting.enabled": true
             },
             "[tonto-state]": {
                 "editor.wordBasedSuggestions": "off"
             }
         },
+        "semanticTokenModifiers": [
+            {
+                "id": "tontoRetained",
+                "description": "A retained relation or a variable whose domain can include individuals that have ceased to exist."
+            }
+        ],
         "grammars": [
             {
                 "language": "tonto",

@@ -1,9 +1,11 @@
 import * as vscode from 'vscode';
 import type { Hover, LanguageClient, Location, MarkupContent, Range } from 'vscode-languageclient/node';
 import { calledIn, claimLines, formatStandalone, rootOf, selectionFor, standaloneOntology, stateAt, statesOf, withSelection } from 'tonto-language';
-import type { AxiomSelections, Repair, SpareInvariantsRequest, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateDocument, StateResult } from 'tonto-language';
+import type { AxiomHighlight, AxiomSelections, Repair, SpareInvariantsRequest, StandaloneFiles, StandaloneName, StandaloneRename, StandaloneRequest, StandaloneSymbol, StateDocument, StateResult } from 'tonto-language';
 
-const selector = [{ scheme: 'file', language: 'tonto-axioms' }, { scheme: 'file', language: 'tonto-state' }];
+const axiomSelector = { scheme: 'file', language: 'tonto-axioms' };
+const selector = [axiomSelector, { scheme: 'file', language: 'tonto-state' }];
+const axiomTokenLegend = new vscode.SemanticTokensLegend(['property', 'method', 'variable'], ['tontoRetained']);
 const standalone = (doc: vscode.TextDocument) => vscode.languages.match(selector, doc) > 0;
 const isSettings = (doc: vscode.TextDocument) => doc.uri.scheme === 'file' && doc.uri.path.endsWith('/tonto.json');
 const relative = (uri: vscode.Uri) => vscode.workspace.asRelativePath(uri, false).replaceAll('\\', '/');
@@ -231,6 +233,7 @@ const proposalKinds: Record<StandaloneSymbol['kind'], vscode.CompletionItemKind>
 export function registerStandalone(context: vscode.ExtensionContext, client: LanguageClient): void {
     const problems = vscode.languages.createDiagnosticCollection('tonto-standalone');
     const watcher = vscode.workspace.createFileSystemWatcher('**/{*.axioms,tonto.json}');
+    const highlightsChanged = new vscode.EventEmitter<void>();
     // Editing one state leaves every other state's inputs unchanged.
     // A structural rebuild invalidates all snapshots, including imports.
     let checked = new Map<string, StateResult>();
@@ -349,7 +352,10 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
         revision++;
         active?.cancel();
         clearTimeout(timer);
-        timer = setTimeout(() => void refresh(), 180);
+        timer = setTimeout(() => {
+            highlightsChanged.fire();
+            void refresh();
+        }, 180);
     };
     // A document can depend on this file through an import, and a request says nothing of the text that the server reads.
     const replaced = (uri: vscode.Uri) => {
@@ -424,7 +430,7 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
     };
     const meaning = async (doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken) =>
         client.sendRequest<StandaloneSymbol[]>('tonto/standaloneMeaning', nameAt(await filesOf(client, doc, pos), doc, pos), token);
-    context.subscriptions.push(problems, watcher, watcher.onDidCreate(replaced), watcher.onDidDelete(replaced), watcher.onDidChange(replaced),
+    context.subscriptions.push(problems, watcher, highlightsChanged, watcher.onDidCreate(replaced), watcher.onDidDelete(replaced), watcher.onDidChange(replaced),
         client.onNotification('tonto/structureChanged', () => { checked.clear(); schedule(); }),
         vscode.workspace.onDidOpenTextDocument(changed), vscode.workspace.onDidCloseTextDocument(changed),
         vscode.workspace.onDidChangeTextDocument(e => {
@@ -485,6 +491,19 @@ export function registerStandalone(context: vscode.ExtensionContext, client: Lan
                 return found ? new vscode.Hover(new vscode.MarkdownString((found.contents as MarkupContent).value), client.protocol2CodeConverter.asRange(found.range)) : undefined;
             }
         }),
+        vscode.languages.registerDocumentSemanticTokensProvider(axiomSelector, {
+            onDidChangeSemanticTokens: highlightsChanged.event,
+            async provideDocumentSemanticTokens(doc, token) {
+                const version = doc.version, at = new vscode.Position(0, 0);
+                const request = nameAt(await filesOf(client, doc, at), doc, at);
+                if (token.isCancellationRequested || doc.version !== version) return;
+                const highlights = await client.sendRequest<AxiomHighlight[]>('tonto/axiomHighlights', request, token);
+                if (token.isCancellationRequested || doc.version !== version) return;
+                const tokens = new vscode.SemanticTokensBuilder(axiomTokenLegend);
+                for (const { kind, range } of highlights) tokens.push(client.protocol2CodeConverter.asRange(range), kind, ['tontoRetained']);
+                return tokens.build();
+            }
+        }, axiomTokenLegend),
         vscode.languages.registerDefinitionProvider(selector, {
             async provideDefinition(doc, pos, token) {
                 const found = await meaning(doc, pos, token);

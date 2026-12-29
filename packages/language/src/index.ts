@@ -4,7 +4,7 @@ export * from './tonto-module.js';
 export { standaloneOntology } from './lsp/standalone.js';
 export { calledIn, stateAt, statesOf, type StateDocument } from './state/states.js';
 export type { StandaloneMeaning, StandaloneRequest, StandaloneSymbol } from './lsp/standalone.js';
-export type { StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
+export type { AxiomHighlight, StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
 export type { SpareInvariantsRequest } from './lsp/spare-invariants.js';
 export type { ProofWaits, StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
 export type { ExplorationEngine, ExploreStatesRequest, ExploreStatesResult } from './lsp/explore-states.js';

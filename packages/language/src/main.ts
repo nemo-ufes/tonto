@@ -19,7 +19,7 @@ import { StateExploration, type ExploreStatesRequest } from './lsp/explore-state
 import { standaloneHover } from './lsp/standalone-hover.js';
 import { movedAxiom } from './lsp/move-axiom.js';
 import { spareInvariants, type SpareInvariantsRequest } from './lsp/spare-invariants.js';
-import { standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
+import { axiomHighlights, standaloneMeaning, standaloneReferences, standaloneRename, standaloneRenameRange, type StandaloneName } from './lsp/standalone-names.js';
 
 const connection = createConnection(ProposedFeatures.all);
 
@@ -136,6 +136,8 @@ connection.onRequest('tonto/movedAxiom', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => movedAxiom(shared, request)));
 connection.onRequest('tonto/standaloneHover', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => standaloneHover(shared, request)));
+connection.onRequest('tonto/axiomHighlights', (request: StandaloneName) =>
+    shared.workspace.WorkspaceLock.read(() => axiomHighlights(shared, request)));
 connection.onRequest('tonto/standaloneMeaning', (request: StandaloneName) =>
     shared.workspace.WorkspaceLock.read(() => standaloneMeaning(shared, request)));
 connection.onRequest('tonto/standaloneReferences', (request: StandaloneName & { includeDeclaration?: boolean }) =>

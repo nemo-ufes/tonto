@@ -246,6 +246,12 @@ such as a role, is an error, `fact-after-end`. Without a date, write `former ind
 Nobody lives forever only because the ontology has no attribute for when they die. An axiom about everyone in
 `race.runners` is about the dead too: `#race.runners` counts them all, and `#{ p: Person | ranIn(p, race) }` only the living.
 
+In VS Code, italics mark the step that carries a retained fact. In `r.`*runners*`.age`, the
+participation was settled when the race completed, and `age` is read at the evaluation instant.
+In `all `*p*` in r.`*runners*` | Person(`*p*`)`, the binding and its uses are italic because
+the domain can include former participants. Filtering with `r.runners[Person]` gives an upright variable.
+Hover over an italic name to see why it is marked.
+
 To say who was a member at the time of an event, model the events: an
 enrollment and a departure, each with its date.
 

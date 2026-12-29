@@ -643,6 +643,7 @@ class Evaluator implements Evaluated {
                 : this.schema.asDeclared(member, new Set([...types].filter(t => t !== subject.candidate)));
         }));
         if (!slot) fail(at, 'navigation-end-unresolved', `Expected one declaration of ${name} across receiver alternatives.`);
+        this.observer?.insight?.readRelation(this.schema, at, name, slot, 'property');
         if (slot.equation) this.compute(slot.equation, slot.root.owner, slot.root);
         if (slot.relation) this.computeRelation(slot);
         const existence = Existence.of(this.schema);
@@ -725,6 +726,7 @@ class Evaluator implements Evaluated {
         const slot = this.schema.association(at, name, undefined, undefined, others, fits);
         this.checkArgument(at, name, args[0], slot.owner);
         this.checkArgument(at, name, args[1], slot.target);
+        this.observer?.insight?.readRelation(this.schema, at, name.slice(name.lastIndexOf('.') + 1), slot, 'method');
         this.computeRelation(slot);
         return slot.read(left).has(right);
     }

@@ -73,12 +73,13 @@ class Card {
         // With an error in the statement or in the ontology, a name can mean whatever has it.
         if (!name && !inferred && !explained(tokens, index, formatOf(request.uri), inferred) && !this.rule(token).length) return this.namesakes();
         const targets = name?.targets ?? [], [local] = targets.filter(t => !isStructural(t)), localKind = local && this.kindAt(local);
-        const own = targets.flatMap(t => isStructural(t) ? this.declared(t) : this.stated(t));
+        const retained = this.insight?.retained.find(read => read.name === token.text && key(read) === key(here));
+        const own = targets.flatMap(t => isStructural(t) ? this.declared(t, undefined, !!retained) : this.stated(t));
         // What a type is matters more than that its name denotes it.
         const isShown = inferred && !inferred.isType && inferred.type !== 'nothing' && ![...conditions, 'axioms', 'state'].includes(localKind ?? '');
         const signature = isShown ? this.signature(inferred, token, local) : undefined, said = explained(tokens, index, formatOf(request.uri), inferred);
         const summary = [...signature ? [code(signature)] : [], ...localKind === 'variable' ? this.binding(local, inferred) : token.text === 'self' ? this.about(inferred) : said ? [said] : [],
-            ...isShown ? this.notes(inferred, token, localKind) : []];
+            ...retained ? [retained.description] : [], ...isShown ? this.notes(inferred, token, localKind) : []];
         return [...summary, ...this.rule(token), ...own.length && summary.length ? ['---'] : [], ...own, ...targets.flatMap(t => this.classified(t)),
             ...this.insight ? statedOn(this.insight, targets, source => this.documentOf(source), here) : []];
     }
@@ -154,7 +155,8 @@ class Card {
         const text = shortened(this.boundBy(tokenAt(this.document, at)));
         const first = this.inferredAt({ ...at, source: this.document.source });
         const narrowed = first?.type && inferred?.type && first.type !== inferred.type ? ` There it is of type ${quoted(first.type)}, and a test narrows that here.` : '';
-        return [`Bound by ${quoted(text)}${at.line === this.tokens[this.index].line ? '' : ` in line ${at.line}`}.${narrowed}`];
+        return [`Bound by ${quoted(text)}${at.line === this.tokens[this.index].line ? '' : ` in line ${at.line}`}.${narrowed}`,
+            ...first?.formerBinding ? [`This binding can include individuals that have ceased to exist, through ${quoted(first.formerBinding)}.`] : []];
     }
 
     /** What `self` is depends on the axiom around it. */
@@ -168,7 +170,7 @@ class Card {
     }
 
     /** What the ontology declares, as its own editor shows it. An attribute or an end comes with its owner and both ends. */
-    private declared(at: Place, known?: StandaloneMeaning): string[] {
+    private declared(at: Place, known?: StandaloneMeaning, describedRetention = false): string[] {
         const node = this.declarations.node(at), symbol = known ?? (node && this.reading && structuralSymbol(this.reading.model, node));
         if (!node || !symbol) return [];
         const documentation = this.declarations.services.documentation.DocumentationProvider.getDocumentation(node);
@@ -181,12 +183,14 @@ class Card {
             const relation = node.$container, about = this.declarations.services.documentation.DocumentationProvider.getDocumentation(relation);
             const derived = relation.derivedFrom.map(r => quoted(r.$refText)).join(', ');
             const end = `${symbol.detail.replace(' → ', ': ')} ${multiplicityOf(getEndCardinality(node))}`;
-            return [code(`${end}\n${relationSignature(relation)}`), ...derived ? [`*derived from* ${derived}`] : [], ...lasting(relation), ...documentation ?? about ? [documentation ?? about!] : []];
+            return [code(`${end}\n${relationSignature(relation)}`), ...derived ? [`*derived from* ${derived}`] : [],
+                ...describedRetention ? [] : lasting(relation), ...documentation ?? about ? [documentation ?? about!] : []];
         }
         if (isEnumLiteral(node)) {
             return [code(symbol.detail), `*literals of* ${quoted(node.$container.name)}: ${node.$container.literals.map(l => quoted(l.name)).join(', ')}`, ...documentation ? [documentation] : []];
         }
-        return [(this.declarations.services.lsp.HoverProvider as TontoHoverProvider).card(node) ?? code(symbol.detail), ...isRelation(node) ? lasting(node) : []];
+        return [(this.declarations.services.lsp.HoverProvider as TontoHoverProvider).card(node) ?? code(symbol.detail),
+            ...isRelation(node) && !describedRetention ? lasting(node) : []];
     }
 
     /** A statement of the axioms or of a state that declares something. For a variable, its binding says enough. */

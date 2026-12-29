@@ -92,6 +92,63 @@ describe('the tonto extension in VS Code', () => {
         assert.ok(codes.includes('role-without-relator'));
     });
 
+    it('italicizes retained links and bindings in axioms', async () => {
+        const model = vscode.Uri.file(path.join(workspace, 'retention.tonto'));
+        const rules = vscode.Uri.file(path.join(workspace, 'retained.axioms'));
+        writeFileSync(model.fsPath, `ontology retention axioms retained
+kind Person
+event Race
+event Kneading
+process Baking {
+    @end finishedAt: const date [0..1]
+    @constitution (const baking) [1] -- [*] (addOnly kneadings) Kneading
+}
+situation Emergency { @presence [*] -- [*] (occupants) Person }
+@participation relation Person (const runners) [*] -- ranIn -- [*] (addOnly races) Race
+@participation relation Person (const kneaders) [*] -- kneaded -- [*] (addOnly kneadings) Kneading
+@participation relation Person (performers) [*] -- performs -- [*] (bakings) Baking
+`);
+        writeFileSync(rules.fsPath, `invariant: all r: Race, p in r.runners | Person(p) and Person.ranIn(p, r)
+invariant: all r: Race, p in r.runners[Person] | Person(p)
+invariant: all p: Person | #p.races <= 3
+invariant: all b: Baking | #b.kneadings.kneaders <= 3 and #b.performers <= 2
+invariant: all k: Kneading, b in k.baking | some b.kneadings
+invariant: all s: Emergency, p in s.occupants | Person(p)
+invariant: all b: Baking | some b.finishedAt implies no b.performers
+`);
+        try {
+            const doc = await vscode.workspace.openTextDocument(rules);
+            await vscode.window.showTextDocument(doc);
+            const config = vscode.workspace.getConfiguration('editor', { uri: rules, languageId: doc.languageId });
+            assert.equal(config.get('semanticHighlighting.enabled'), true);
+            assert.equal(config.get('semanticTokenColorCustomizations').rules['*.tontoRetained:tonto-axioms'].italic, true);
+            const highlights = await eventually(async () => {
+                const tokens = await vscode.commands.executeCommand('vscode.provideDocumentSemanticTokens', rules);
+                if (!tokens?.data.length) return;
+                const result = [];
+                for (let i = 0, line = 0, start = 0; i < tokens.data.length; i += 5) {
+                    const [deltaLine, deltaStart, length, type, modifiers] = tokens.data.slice(i, i + 5);
+                    line += deltaLine;
+                    start = (deltaLine ? 0 : start) + deltaStart;
+                    assert.equal(modifiers, 1);
+                    result.push([line, doc.lineAt(line).text.slice(start, start + length), type]);
+                }
+                return result;
+            }, 15000, 'retained axiom semantic tokens');
+            assert.deepEqual(highlights, [
+                [0, 'p', 2], [0, 'runners', 0], [0, 'p', 2], [0, 'ranIn', 1], [0, 'p', 2],
+                [1, 'runners', 0],
+                [2, 'races', 0],
+                [3, 'kneadings', 0], [3, 'kneaders', 0],
+                [4, 'baking', 0], [4, 'kneadings', 0],
+                [5, 'p', 2], [5, 'occupants', 0], [5, 'p', 2]
+            ]);
+        } finally {
+            unlinkSync(rules.fsPath);
+            unlinkSync(model.fsPath);
+        }
+    });
+
     it('offers every agent tool it declares', async () => {
         const declared = extension().packageJSON.contributes.languageModelTools.map(tool => tool.name);
         assert.ok(declared.length >= 17, `only ${declared.length} tools declared`);

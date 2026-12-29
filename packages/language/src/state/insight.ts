@@ -1,4 +1,6 @@
 import type { Relation } from '../generated/ast.js';
+import { classifiesOnly } from '../utils/nature-reasoning.js';
+import { settlement } from './existence.js';
 import { boundsOf, render, type Receiver, type Result, type Values } from './expressions.js';
 import type { Bounds } from './intervals.js';
 import type { Place } from './names.js';
@@ -25,6 +27,15 @@ export interface Inferred extends Place {
     isType?: boolean;
     /** The result in a state, unless each evaluation gives another one. */
     value?: string;
+    /** A variable's domain can include someone or something that has ceased to exist, through this end. */
+    formerBinding?: string;
+}
+
+/** A written occurrence of a relation that retains its pairs. */
+export interface RetainedRead extends Place {
+    name: string;
+    kind: 'property' | 'method';
+    description: string;
 }
 
 /** An axiom about something declared in the ontology, by the place where it begins. */
@@ -64,14 +75,17 @@ const spoken = (path?: string) => path?.replace(/\?([^\s@.[]+)(@\d+-\d+)?/g, '$1
  * where it is written, with everything that its context ensures.
  */
 export class Insight {
-    private readonly found = new Map<string, { at: Place; subject: object; result?: Result; values: Set<string> }>();
+    private readonly found = new Map<string, { at: Place; subject: object; isBinding: boolean; result?: Result; values: Set<string> }>();
+    private readonly relationReads = new Map<string, RetainedRead>();
     inferred: Inferred[] = [];
+    retained: RetainedRead[] = [];
     stated: Stated[] = [];
     classified: Classified[] = [];
 
     /** Generated expressions share the place of what they stand for, which comes first. */
     readonly observe = (at: Location, subject: object): ((result: Result) => void) | undefined => {
-        const site = place(at.written?.parts.at(-1) ?? at), found = this.found.get(key(site)) ?? { at: site, subject, values: new Set() };
+        // A binding is observed at its name, which is also the subject.
+        const site = place(at.written?.parts.at(-1) ?? at), found = this.found.get(key(site)) ?? { at: site, subject, isBinding: at === subject, values: new Set() };
         this.found.set(key(site), found);
         return found.subject !== subject ? undefined : result => {
             found.result ??= result;
@@ -79,11 +93,27 @@ export class Insight {
         };
     };
 
+    readRelation(schema: Schema, at: Location, name: string, slot: Slot, kind: RetainedRead['kind']): void {
+        if (!slot.relation) return;
+        const end = settlement(slot.forward, schema);
+        if (!end) return;
+        const site = place(at.written?.parts.at(-1) ?? at), type = schema.classes.get(end.owner)!;
+        const owner = '`' + end.owner + '`', other = '`' + end.target + '`';
+        const description = classifiesOnly(type, 'events') ? `Holds for good once the ${owner} is over, whatever becomes of the ${other}.`
+            : classifiesOnly(type, 'situations') ? `Holds for good from when the ${owner} first obtains.`
+            : classifiesOnly(type, 'processes') ? `Holds for good from when the ${owner} begins.`
+            : `Holds for good from the origin of the ${owner}.`;
+        this.relationReads.set(key(site), { ...site, name, kind, description });
+    }
+
     /** Keep what was observed, in the terms of its schema and with the names of the documents. Only a population gives values. */
     complete(schema: Schema, nameOf: (source: string) => string, population?: Population): void {
         const located = <T extends Place>(found: T): T => ({ ...found, source: nameOf(found.source) });
-        this.inferred = [...this.found.values()].flatMap(({ at, result, values }): Inferred[] => result === undefined ? [] : [{ ...located(at),
-            ...typeof result === 'boolean' ? {} : describe(schema, result), ...population && values.size === 1 ? { value: [...values][0] } : {} }]);
+        this.inferred = [...this.found.values()].flatMap(({ at, result, values, isBinding }): Inferred[] => result === undefined ? [] : [{ ...located(at),
+            ...typeof result === 'boolean' ? {} : describe(schema, result),
+            ...isBinding && typeof result !== 'boolean' && result.outlived ? { formerBinding: result.outlived } : {},
+            ...population && values.size === 1 ? { value: [...values][0] } : {} }]);
+        this.retained = [...this.relationReads.values()].map(located);
         this.stated = statedIn(schema).map(s => relocated(s, located));
         this.classified = population ? [...schema.locations].map(([name, at]) => ({ ...located(place(at)),
             ...schema.classes.has(name) ? { instances: population.instances(name) } : {},
@@ -91,10 +121,11 @@ export class Insight {
     }
 
     /** What an evaluation adds. Only there is it known which types a definition gives to an individual. */
-    add({ inferred, classified }: Insight): void {
+    add({ inferred, retained, classified }: Insight): void {
         const all = new Map(this.inferred.map(i => [key(i), i]));
         for (const i of inferred) if (i.value !== undefined || !all.has(key(i))) all.set(key(i), i);
         this.inferred = [...all.values()];
+        this.retained = [...new Map([...retained, ...this.retained].map(read => [key(read), read])).values()];
         this.classified = classified;
     }
 }
