@@ -131,20 +131,28 @@ that editor, saves both states in one `.state` file beside the axioms, and every
 In a terminal, use `tonto examples`. Agents have `tonto_examples`.
 
 Run **Tonto: Explore States...** from an ontology or its axioms to browse the
-states they admit. Enter a Tonto formula such as `some p: Person`, or leave it
-blank. Choose the maximum number of individuals and type objects, or use the
-suggested scope. In **Vary**, enter types or qualified members such as
+states they admit. Choose **Alloy** or **Bundled Z3**, then enter a Tonto formula
+such as `some p: Person`, or leave it blank. The total scope limits the number of
+individuals and type objects. With bundled Z3, `10, Person<=3, Loan=1` gives a
+total of up to ten, up to three persons, and exactly one loan. Per-type bounds
+name ultimate sortals. Use a formula for a bound on a role or a subkind.
+Leave the scope blank to use the suggested bound.
+
+In **Vary**, enter types or qualified members such as
 `Loan.bike` to see alternatives that differ there. Leave it blank to vary the
 whole state. **Next Instance** and **Previous Instance** browse the read-only
 preview. **Save as Test** writes the current state with its formula as an
-expectation.
+expectation. Run **Explore States...** again from the preview to try the other
+engine with the same formula, total scope, and fields to vary.
 
-Exploration uses standalone states and Alloy's finite scope and value pools.
-Tonto checks every displayed state with its own evaluator. It reports
-translation limits, an exhausted search and a timeout separately. Install the
-Alloy distribution and Java 11 or later. Point the user setting
-`tonto.alloy.jar` or the `ALLOY_JAR` environment variable at the distribution
-JAR. Tonto also looks for it in `/Applications/Alloy.app` on macOS.
+Both searches use standalone states and finite pools of attribute values.
+Tonto checks each displayed state with its evaluator and reports translation
+limits, exhaustion, and timeout. Bundled Z3 runs without a separate solver
+installation. It currently explores present individuals and the types declared
+in the ontology, with primitive and enumeration attribute values. For Alloy,
+install the Alloy distribution and Java 11 or later. Point the user setting
+`tonto.alloy.jar` or `ALLOY_JAR` at the distribution JAR. Tonto also looks for
+it in `/Applications/Alloy.app` on macOS.
 
 **Tonto: Export to Datalog...** writes the ontology with its axioms, or a state
 with its facts, as a program for the Datalog engine Soufflé. **Tonto: Export to

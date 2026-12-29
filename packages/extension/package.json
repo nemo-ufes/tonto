@@ -209,7 +209,8 @@
             {
                 "command": "tonto.exploreStates",
                 "title": "Explore States...",
-                "category": "Tonto"
+                "category": "Tonto",
+                "icon": "$(beaker)"
             },
             {
                 "command": "tonto.previousInstance",
@@ -1119,7 +1120,7 @@
                 },
                 {
                     "command": "tonto.exploreStates",
-                    "when": "(editorLangId == tonto || editorLangId == tonto-axioms) && resourceScheme == file"
+                    "when": "(editorLangId == tonto || editorLangId == tonto-axioms) && resourceScheme == file || resourceScheme == tonto-exploration"
                 },
                 {
                     "command": "tonto.previousInstance",
@@ -1154,6 +1155,11 @@
                     "command": "tonto.saveExploredState",
                     "when": "resourceScheme == tonto-exploration",
                     "group": "navigation@3"
+                },
+                {
+                    "command": "tonto.exploreStates",
+                    "when": "resourceScheme == tonto-exploration",
+                    "group": "navigation@4"
                 }
             ],
             "editor/context": [

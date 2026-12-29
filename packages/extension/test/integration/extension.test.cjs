@@ -818,28 +818,32 @@ describe('the tonto extension in VS Code', () => {
         rmSync(rules.fsPath);
     });
 
-    it('explores successive Alloy states in the editor and saves the selected state', async function () {
-        const jar = process.env.ALLOY_JAR ?? '/Applications/Alloy.app/Contents/Resources/org.alloytools.alloy.dist.jar';
-        if (!existsSync(jar) || spawnSync(process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java', ['-version']).status !== 0) this.skip();
+    for (const engine of ['Alloy', 'Bundled Z3']) it(`explores successive states with ${engine} in the editor and saves the selected state`, async function () {
+        if (engine === 'Alloy') {
+            const jar = process.env.ALLOY_JAR ?? '/Applications/Alloy.app/Contents/Resources/org.alloytools.alloy.dist.jar';
+            if (!existsSync(jar) || spawnSync(process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java', ['-version']).status !== 0) this.skip();
+        } else if (process.env.TONTO_Z3_WASM === '0') this.skip();
         const file = vscode.Uri.file(path.join(workspace, 'widgets.tonto')), saved = path.join(workspace, 'Instance1.state');
         writeFileSync(file.fsPath, 'ontology widgets\nkind Widget\n');
         try {
             await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
             const search = vscode.commands.executeCommand('tonto.exploreStates');
-            for (let question = 0; question < 3; question++) {
+            for (let question = 0; question < 4; question++) {
                 await new Promise(resolve => setTimeout(resolve, 500));
+                if (question === 0 && engine === 'Bundled Z3') await vscode.commands.executeCommand('quickInput.next');
                 await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
             }
             await search;
             const preview = await eventually(() => {
                 const document = vscode.window.activeTextEditor?.document;
                 return document?.uri.scheme === 'tonto-exploration' && document;
-            }, 5000, 'the Alloy state preview');
+            }, 5000, 'the state preview');
+            assert.ok(preview.getText().includes(`· ${engine} scope`));
             assert.match(preview.getText(), /state Instance1 of widgets/);
             await vscode.commands.executeCommand('tonto.nextInstance', preview.uri);
-            await eventually(() => preview.getText().includes('state Instance2 of widgets'), 5000, 'the next Alloy instance');
+            await eventually(() => preview.getText().includes('state Instance2 of widgets'), 5000, 'the next instance');
             await vscode.commands.executeCommand('tonto.previousInstance', preview.uri);
-            await eventually(() => preview.getText().includes('state Instance1 of widgets'), 5000, 'the previous Alloy instance');
+            await eventually(() => preview.getText().includes('state Instance1 of widgets'), 5000, 'the previous instance');
             await vscode.commands.executeCommand('tonto.saveExploredState', preview.uri);
             assert.match(readFileSync(saved, 'utf8'), /^state Instance1 of widgets/);
             await vscode.commands.executeCommand('workbench.action.closeActiveEditor');

@@ -269,12 +269,16 @@ unless you click **Save as Tests**. [`tonto examples`](logic-exports.md#6-showin
 `tonto_examples` do this for all the axioms of an ontology.
 
 To browse alternatives, run **Tonto: Explore States...** from an ontology or
-its axioms. Enter a Tonto formula to match and a finite Alloy scope.
+its axioms. Choose Alloy or bundled Z3, then enter a Tonto formula to match
+and a finite scope. Bundled Z3 also takes bounds for individual ultimate
+sortals, for example `Person<=3, Loan=1`.
 **Vary** optionally names the types or qualified members that must differ
 between displayed states. **Next Instance** continues the same search,
 **Previous Instance** revisits an earlier result, and **Save as Test** saves
-the current state with its formula as an expectation. See the [VS Code setup
-instructions](../packages/extension/README.md) for the Alloy and Java requirements.
+the current state with its formula as an expectation. Run **Explore States...**
+from the preview to try the same search with the other engine. See the
+[VS Code setup instructions](../packages/extension/README.md) for solver coverage
+and the Alloy and Java requirements.
 
 ```sh
 npx tonto check .

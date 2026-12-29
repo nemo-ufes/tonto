@@ -1,14 +1,22 @@
-import type { ExploreStatesRequest, ExploreStatesResult } from 'tonto-language';
+import { parseExplorationScope, type ExplorationEngine, type ExplorationScope, type ExploreStatesRequest, type ExploreStatesResult } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import { saveStateTests } from './examples.js';
 
 const SCHEME = 'tonto-exploration';
 type Instance = Extract<ExploreStatesResult, { status: 'state' }>;
+const ENGINES: readonly (vscode.QuickPickItem & { engine: ExplorationEngine })[] = [
+    { engine: 'alloy', label: 'Alloy', description: 'Uses the installed Alloy distribution' },
+    { engine: 'z3', label: 'Bundled Z3', description: 'Runs the Z3 solver shipped with Tonto' }
+];
 
 interface Search {
     readonly id: number;
     readonly uri: vscode.Uri;
+    readonly source: vscode.Uri;
+    readonly engine: ExplorationEngine;
+    readonly label: string;
+    readonly scope: ExplorationScope;
     readonly where: string;
     readonly vary: readonly string[];
     readonly states: Instance[];
@@ -51,7 +59,8 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             const search = owns(uri), instance = search?.states[search.index];
             if (!search || !instance) return '// This exploration has ended. Run Explore States again to start a new one.\n';
             const lines = [
-                `Instance ${instance.number} · Alloy scope up to ${instance.maximum} individuals and type objects.`,
+                `Instance ${instance.number} · ${search.label} scope up to ${instance.maximum} individuals and type objects.`,
+                ...search.scope.bounds?.map(bound => `${bound.type} ${bound.exact ? '=' : '≤'} ${bound.maximum}`) ?? [],
                 ...search.where ? [`Find states where ${search.where}`] : [],
                 ...search.vary.length ? [`Vary ${search.vary.join(', ')}`] : [],
                 ...instance.notes, ...search.isDone ? [search.isDone] : [],
@@ -64,7 +73,7 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
     async function ask(search: Search, request: ExploreStatesRequest | { id: number }): Promise<void> {
         const stop = search.stop = new vscode.CancellationTokenSource();
         try {
-            const answer = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Finding a Tonto state with Alloy', cancellable: true },
+            const answer = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Finding a Tonto state with ${search.label}`, cancellable: true },
                 async (_, token) => {
                     const listener = token.onCancellationRequested(() => stop.cancel());
                     try { return await client.sendRequest<ExploreStatesResult>('tonto/exploreStates', request, stop.token); }
@@ -79,19 +88,19 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
                 return;
             }
             const ending = answer.status === 'end' ? [
-                answer.notes.length || answer.skipped ? `Alloy exhausted its search at scope ${answer.maximum}.` :
+                answer.notes.length || answer.skipped ? `${search.label} exhausted its search at scope ${answer.maximum}.` :
                     `No ${search.states.length ? 'more ' : ''}instances within scope ${answer.maximum}.`,
-                ...answer.skipped ? [`Tonto could not represent or validate ${answer.skipped} Alloy results.`] : [],
+                ...answer.skipped ? [`Tonto could not represent or validate ${answer.skipped} results.`] : [],
                 ...answer.notes.length && !search.states.length ? answer.notes : []
-            ].join(' ') : answer.status === 'timeout' ? 'The Alloy search timed out. Start a new search to try another scope or formula.' :
-                answer.status === 'error' ? answer.message : 'The Alloy search was stopped.';
+            ].join(' ') : answer.status === 'timeout' ? `The ${search.label} search timed out. Start a new search to try another scope or formula.` :
+                answer.status === 'error' ? answer.message : 'The search was stopped.';
             search.isDone = ending;
             changed.fire(search.uri);
             if (answer.status === 'error') void vscode.window.showErrorMessage(ending);
             else void vscode.window.showInformationMessage(ending);
         } catch (error) {
             if (run !== search || search.isStale) return;
-            search.isDone = stop.token.isCancellationRequested ? 'The Alloy search was stopped.' : String(error);
+            search.isDone = stop.token.isCancellationRequested ? 'The search was stopped.' : String(error);
             changed.fire(search.uri);
             if (!stop.token.isCancellationRequested) void vscode.window.showErrorMessage(search.isDone);
         } finally {
@@ -101,20 +110,33 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
     }
 
     async function explore(): Promise<void> {
-        const editor = vscode.window.activeTextEditor, document = editor?.document;
+        const previous = owns(), document = previous ? await vscode.workspace.openTextDocument(previous.source) : vscode.window.activeTextEditor?.document;
         if (!document || document.uri.scheme !== 'file' || !['tonto', 'tonto-axioms'].includes(document.languageId)) {
             void vscode.window.showInformationMessage('Open an ontology or its axioms to explore states.');
             return;
         }
-        const where = await vscode.window.showInputBox({ title: 'Find states where (1/3)', prompt: 'Enter a Tonto formula, or leave blank to explore any valid state.', ignoreFocusOut: true });
+        const chosen = await vscode.window.showQuickPick(ENGINES, { title: 'State exploration engine (1/4)', ignoreFocusOut: true });
+        if (!chosen) return;
+        const { engine, label } = chosen, perType = engine === 'z3';
+        const where = await vscode.window.showInputBox({ title: 'Find states where (2/4)', prompt: 'Enter a Tonto formula, or leave blank to explore any valid state.',
+            value: previous?.where, ignoreFocusOut: true });
         if (where === undefined) return;
-        const maximum = await vscode.window.showInputBox({
-            title: 'Alloy scope (2/3)', prompt: 'Maximum number of individuals and type objects. Leave blank for the suggested scope.', ignoreFocusOut: true,
-            validateInput: text => !text.trim() || /^\d+$/.test(text.trim()) && Number(text) >= 1 && Number(text) <= 2_147_483_647 ? undefined : 'Enter a positive whole number.'
+        const total = previous?.states[previous.index]?.maximum, boundText = perType
+            ? previous?.scope.bounds?.map(bound => `${bound.type}${bound.exact ? '=' : '<='}${bound.maximum}`) ?? [] : [];
+        const scopeText = await vscode.window.showInputBox({
+            title: `${label} scope (3/4)`, prompt: perType ? 'Enter a total or type bounds, such as 10, Person<=3, Loan=1. Leave blank for the suggested scope.'
+                : 'Maximum number of individuals and type objects. Leave blank for the suggested scope.', ignoreFocusOut: true,
+            value: [...total !== undefined ? [String(total)] : [], ...boundText].join(', '),
+            validateInput: text => {
+                try { parseExplorationScope(text, perType); return undefined; }
+                catch (error) { return error instanceof Error ? error.message : String(error); }
+            }
         });
-        if (maximum === undefined) return;
+        if (scopeText === undefined) return;
+        const scope = parseExplorationScope(scopeText, perType);
         const vary = await vscode.window.showInputBox({
-            title: 'Vary (3/3)', prompt: 'Separate types or members such as Loan.bike by commas. Leave blank to vary the whole state.', ignoreFocusOut: true
+            title: 'Vary (4/4)', prompt: 'Separate types or members such as Loan.bike by commas. Leave blank to vary the whole state.',
+            value: previous?.vary.join(', '), ignoreFocusOut: true
         });
         if (vary === undefined) return;
         if (run) {
@@ -122,9 +144,9 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             changed.fire(run.uri);
         }
         const id = ++nextId, search: Search = { id, uri: vscode.Uri.from({ scheme: SCHEME, path: '/Explored State.state', query: String(id) }),
-            where: where.trim(), vary: vary.split(',').map(name => name.trim()).filter(Boolean), states: [], index: -1 };
+            source: document.uri, engine, label, scope, where: where.trim(), vary: vary.split(',').map(name => name.trim()).filter(Boolean), states: [], index: -1 };
         run = search;
-        await ask(search, { id, source: document.uri.toString(), where: search.where, vary: search.vary, maximum: maximum.trim() ? Number(maximum) : undefined,
+        await ask(search, { id, source: document.uri.toString(), engine: search.engine, where: search.where, vary: search.vary, ...scope,
             jar: vscode.workspace.getConfiguration('tonto.alloy').get<string>('jar')?.trim(),
             unsaved: vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.isDirty && d.uri.scheme === 'file').map(d => ({ source: d.uri.toString(), text: d.getText() })) });
     }

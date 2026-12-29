@@ -5,8 +5,8 @@ interface Vertex {
     readonly edges: ReadonlyMap<string, string>;
 }
 
-/** The types and facts being explored, without Alloy's unused atoms and generated names. */
-export class AlloyProjection {
+/** The types and facts being explored, without unused solver atoms or generated names. */
+export class StateProjection {
     readonly key: string;
     private readonly vertices: ReadonlyMap<string, Vertex>;
 
@@ -40,7 +40,7 @@ export class AlloyProjection {
     }
 
     /** Whether the same facts can be written after consistently renaming their anonymous individuals. */
-    agrees(other: AlloyProjection, checkTime: () => void): boolean {
+    agrees(other: StateProjection, checkTime: () => void): boolean {
         if (this.key !== other.key) return false;
         const choices = [...this.vertices].map(([name, vertex]) => ({
             name, vertex, candidates: [...other.vertices].filter(([, candidate]) => vertex.color === candidate.color)

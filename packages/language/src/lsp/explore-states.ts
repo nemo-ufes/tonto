@@ -1,49 +1,94 @@
 import type { LangiumSharedServices } from 'langium/lsp';
 import { AlloyRunner, alloyJar } from '../alloy-runner.js';
 import { evaluateStandaloneState, theoryOf } from '../standalone-check.js';
-import { AlloyProjection } from '../state/alloy-projection.js';
 import { exploreWithAlloy } from '../state/alloy.js';
 import type { AxiomDocument } from '../state/evaluate.js';
+import type { ExplorationScope } from '../state/exploration.js';
+import { FiniteZ3 } from '../state/finite-z3.js';
 import { formatStandalone } from '../state/format.js';
 import { Situation } from '../state/situation.js';
+import { StateProjection } from '../state/state-projection.js';
+import type { Names } from '../state/tptp.js';
+import type { Theory } from '../state/theory.js';
+import { Z3Exploration, type ExploredModel } from '../z3-exploration.js';
+import { bundledZ3 } from '../z3-wasm.js';
 import { axiomsWith } from './standalone-proof.js';
 
-export interface ExploreStatesRequest {
+export type ExplorationEngine = 'alloy' | 'z3';
+
+export interface ExploreStatesRequest extends ExplorationScope {
     readonly id: number;
     readonly source: string;
     readonly unsaved: AxiomDocument[];
     readonly where: string;
     readonly vary: readonly string[];
-    readonly maximum?: number;
+    readonly engine?: ExplorationEngine;
     readonly jar?: string;
 }
 
 export type ExploreStatesResult =
     | { readonly status: 'state'; readonly state: string; readonly number: number; readonly maximum: number; readonly notes: readonly string[]; readonly saveBeside?: string }
-    | { readonly status: 'end'; readonly maximum: number; readonly skipped: number; readonly notes: readonly string[] }
+    | { readonly status: 'end'; readonly maximum: number; readonly candidates: number; readonly skipped: number; readonly notes: readonly string[] }
     | { readonly status: 'timeout' | 'closed' }
     | { readonly status: 'error'; readonly message: string };
 
 const SECONDS = 15;
-const timeout = () => new DOMException('The Alloy search ran out of time.', 'TimeoutError');
+const timeout = () => new DOMException('The search ran out of time.', 'TimeoutError');
+
+interface Search {
+    readonly maximum: number;
+    readonly notes: readonly string[];
+    readonly projection: readonly string[];
+    readonly names: Names;
+    next(signal: AbortSignal, deadline: number): Promise<ExploredModel | undefined>;
+}
+
+interface Session {
+    readonly id: number;
+    readonly stop: AbortController;
+    busy?: boolean;
+    next?: (signal: AbortSignal, deadline: number) => Promise<ExploreStatesResult>;
+}
+
+function startSearch(theory: Theory, request: ExploreStatesRequest, stop: AbortSignal, checkTime: () => void): Search {
+    if (request.engine === 'z3') {
+        const solver = bundledZ3();
+        if (!solver) throw new Error('Bundled Z3 is unavailable. Check that the extension includes the Z3 assets and TONTO_Z3_WASM is enabled.');
+        const problem = new FiniteZ3(theory, request, request.vary, checkTime), runner = new Z3Exploration(solver, problem);
+        return { maximum: problem.maximum, notes: problem.notes, projection: problem.projection, names: problem.names, next: runner.next.bind(runner) };
+    }
+    if (request.bounds?.length) throw new Error('This Alloy explorer takes a total bound. To set individual type bounds, choose Bundled Z3.');
+    const jar = alloyJar(request.jar);
+    if (!jar) throw new Error('Install the Alloy distribution and set Tonto: Alloy Jar to its JAR path, or set ALLOY_JAR.');
+    const alloy = exploreWithAlloy(theory, request), runner = new AlloyRunner(jar, alloy);
+    stop.addEventListener('abort', () => runner.dispose(), { once: true });
+    return { maximum: alloy.maximum, projection: alloy.projection, names: alloy.names, notes: [
+        ...alloy.omitted.map(({ name, reason }) => `Alloy left out ${name}: ${reason}.`),
+        ...alloy.approximated?.map(({ where }) => where.replace(/ Raise the number before .*$/, '')) ?? [],
+        ...alloy.boundedValues ? ['Alloy searches finite pools of attribute values.'] : [],
+        ...alloy.orderedAttributes ? ['Alloy explores the values of ordered attributes as sets.'] : []
+    ], async next(signal) {
+        const model = await runner.next(signal);
+        return model && { model, exclude() {} };
+    } };
+}
 
 /** VS Code has one active exploration. The solver runs outside the workspace lock. */
 export class StateExploration {
-    private session?: { id: number; stop: AbortController; next?: (signal: AbortSignal, deadline: number) => Promise<ExploreStatesResult> };
+    private session?: Session;
 
     constructor(private readonly shared: LangiumSharedServices) {}
 
     async start(request: ExploreStatesRequest, canceled: AbortSignal): Promise<ExploreStatesResult> {
         this.close();
-        const session: NonNullable<StateExploration['session']> = { id: request.id, stop: new AbortController() };
+        const session: Session = { id: request.id, stop: new AbortController() };
         this.session = session;
         return this.run(session, canceled, async (signal, deadline) => {
-            const { source, maximum, vary, where } = request;
-            if (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 1 || maximum > 2_147_483_647)) {
-                throw new Error('Enter a positive whole number for the maximum number of individuals.');
+            const { source, maximum, bounds = [], where } = request;
+            const validBound = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 2_147_483_647;
+            if (maximum !== undefined && !validBound(maximum) || bounds.some(bound => !validBound(bound.maximum))) {
+                throw new Error('Enter whole numbers from 0 to 2147483647 for scope bounds.');
             }
-            const jar = alloyJar(request.jar);
-            if (!jar) throw new Error('Install the Alloy distribution and set Tonto: Alloy Jar to its JAR path, or set ALLOY_JAR.');
             const unsaved = new Map(request.unsaved.map(d => [d.source, d.text]));
             const prepared = await this.shared.workspace.WorkspaceLock.read(async () => {
                 signal.throwIfAborted();
@@ -54,17 +99,12 @@ export class StateExploration {
                 return { unit, theory };
             });
             signal.throwIfAborted();
-            const { unit, theory } = prepared, alloy = exploreWithAlloy(theory, { maximum, vary });
-            const notes = [
-                ...alloy.omitted.map(({ name, reason }) => `Alloy left out ${name}: ${reason}.`),
-                ...alloy.approximated?.map(({ where }) => where.replace(/ Raise the number before .*$/, '')) ?? [],
-                ...alloy.boundedValues ? ['Alloy searches finite pools of attribute values.'] : [],
-                ...alloy.orderedAttributes ? ['Alloy explores the values of ordered attributes as sets.'] : []
-            ];
-            const runner = new AlloyRunner(jar, alloy);
-            session.stop.signal.addEventListener('abort', () => runner.dispose(), { once: true });
-            let number = 0, skipped = 0;
-            const seen = new Map<string, AlloyProjection[]>(), written = new Set<string>();
+            const { unit, theory } = prepared, search = startSearch(theory, request, session.stop.signal, () => {
+                signal.throwIfAborted();
+                if (performance.now() >= deadline) throw timeout();
+            });
+            let number = 0, candidates = 0, skipped = 0;
+            const seen = new Map<string, StateProjection[]>(), written = new Set<string>();
             const root = unit.root.uri.toString();
             session.next = async (signal, deadline) => {
                 const checkTime = () => {
@@ -73,20 +113,17 @@ export class StateExploration {
                 };
                 for (;;) {
                     checkTime();
-                    const model = await runner.next(signal);
-                    if (!model) return { status: 'end', maximum: alloy.maximum, skipped, notes };
-                    const projection = new AlloyProjection(model, alloy.projection, alloy.names.orders.values());
+                    const candidate = await search.next(signal, deadline);
+                    if (!candidate) return { status: 'end', maximum: search.maximum, candidates, skipped, notes: search.notes };
+                    candidates++;
+                    const { model, exclude } = candidate, projection = new StateProjection(model, search.projection, search.names.orders.values());
                     const earlier = seen.get(projection.key) ?? [];
-                    if (earlier.some(example => example.agrees(projection, checkTime))) continue;
-                    const situation = new Situation(theory, alloy.names, model), title = `Instance${number + 1}`;
+                    if (earlier.some(example => example.agrees(projection, checkTime))) { exclude(true); continue; }
+                    const situation = new Situation(theory, search.names, model), title = `Instance${number + 1}`;
                     const text = situation.write(`state Instance of ${theory.name}`, where ? `expect: ${where}` : '');
-                    if (situation.obstacles.size) { skipped++; continue; }
+                    if (situation.obstacles.size) { skipped++; exclude(false); continue; }
                     const formatted = formatStandalone('state', text) ?? text;
-                    if (written.has(formatted)) {
-                        earlier.push(projection);
-                        seen.set(projection.key, earlier);
-                        continue;
-                    }
+                    if (written.has(formatted)) { exclude(false); continue; }
                     const state = formatted.replace(/^state Instance /, `state ${title} `);
                     const answer = await this.shared.workspace.WorkspaceLock.read(() => {
                         checkTime();
@@ -96,11 +133,12 @@ export class StateExploration {
                     });
                     checkTime();
                     if (answer.isIncomplete) throw timeout();
-                    if (answer.findings.some(f => f.severity === 'error') || where && answer.answers[0]?.result !== 'true') { skipped++; continue; }
+                    if (answer.findings.some(f => f.severity === 'error') || where && answer.answers[0]?.result !== 'true') { skipped++; exclude(false); continue; }
                     earlier.push(projection);
                     seen.set(projection.key, earlier);
                     written.add(formatted);
-                    return { status: 'state', state, number: ++number, maximum: alloy.maximum, notes, saveBeside: unit.isDraft ? undefined : root };
+                    exclude(true);
+                    return { status: 'state', state, number: ++number, maximum: search.maximum, notes: search.notes, saveBeside: unit.isDraft ? undefined : root };
                 }
             };
             return session.next(signal, deadline);
@@ -112,8 +150,10 @@ export class StateExploration {
         return session?.id === id && session.next ? this.run(session, canceled, session.next) : { status: 'closed' };
     }
 
-    private async run(session: NonNullable<StateExploration['session']>, canceled: AbortSignal,
+    private async run(session: Session, canceled: AbortSignal,
         ask: (signal: AbortSignal, deadline: number) => Promise<ExploreStatesResult>): Promise<ExploreStatesResult> {
+        if (session.busy) return { status: 'error', message: 'The search is already finding the next instance.' };
+        session.busy = true;
         const timer = AbortSignal.timeout(SECONDS * 1000);
         const signal = AbortSignal.any([canceled, session.stop.signal, timer]);
         try {
@@ -126,6 +166,8 @@ export class StateExploration {
             if (closed) return { status: 'closed' };
             if (timer.aborted || error instanceof Error && error.name === 'TimeoutError') return { status: 'timeout' };
             return { status: 'error', message: error instanceof Error ? error.message : String(error) };
+        } finally {
+            session.busy = false;
         }
     }
 

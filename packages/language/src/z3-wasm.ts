@@ -20,6 +20,7 @@ export function bundledZ3(environment: NodeJS.ProcessEnv = process.env): WasmSol
 interface Job {
     id: number;
     script: string;
+    onSat?: string;
     signal: AbortSignal;
     resolve(output: string): void;
     timer: ReturnType<typeof setTimeout>;
@@ -37,10 +38,10 @@ export class WasmZ3 {
 
     get pid(): number | undefined { return this.child?.pid; }
 
-    run(script: string, milliseconds: number, signal: AbortSignal): Promise<string> {
-        if (signal.aborted || milliseconds <= 0 || script.length > 8 * 1024 * 1024) return Promise.resolve('');
+    run(script: string, milliseconds: number, signal: AbortSignal, onSat?: string): Promise<string> {
+        if (signal.aborted || milliseconds <= 0 || script.length + (onSat?.length ?? 0) > 8 * 1024 * 1024) return Promise.resolve('');
         return new Promise(resolve => {
-            const job: Job = { id: this.nextId++, script, signal, resolve, timer: setTimeout(() => cancel(), milliseconds), abort: () => cancel() };
+            const job: Job = { id: this.nextId++, script, onSat, signal, resolve, timer: setTimeout(() => cancel(), milliseconds), abort: () => cancel() };
             const cancel = () => {
                 if (this.active === job) this.stop();
                 this.finish(job, '');
@@ -78,7 +79,7 @@ export class WasmZ3 {
             if (!this.child) this.launch();
             this.child!.ref();
             this.child!.channel?.ref();
-            this.child!.send({ id: job.id, script: job.script }, error => {
+            this.child!.send({ id: job.id, script: job.script, onSat: job.onSat }, error => {
                 if (error && this.active === job) { this.stop(); this.finish(job, ''); }
             });
         } catch { this.stop(); this.finish(job, ''); }
@@ -135,9 +136,9 @@ export class WasmZ3 {
 }
 
 const pools = new Map<string, WasmZ3>();
-export function wasmOutput(solver: WasmSolver, script: string, milliseconds: number, signal: AbortSignal): Promise<string> {
+export function wasmOutput(solver: WasmSolver, script: string, milliseconds: number, signal: AbortSignal, onSat?: string): Promise<string> {
     if (!pools.has(solver.worker)) pools.set(solver.worker, new WasmZ3(solver.worker));
-    return pools.get(solver.worker)!.run(script, milliseconds, signal);
+    return pools.get(solver.worker)!.run(script, milliseconds, signal, onSat);
 }
 export function stopWasm(): void { for (const pool of pools.values()) pool.dispose(); pools.clear(); }
 process.once('exit', stopWasm);

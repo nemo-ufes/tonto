@@ -1,5 +1,6 @@
 import { Contents, labelOf } from './contents.js';
 import { Existence } from './existence.js';
+import { suggestedScope, variedMembers } from './exploration.js';
 import type { Kind } from './expressions.js';
 import { all as every, alternatives, and, conjuncts, free, freeIn, isVariable, keyOf, mentions, not, or, read, some, substitute, walk, type Comparison, type Formula, type Term, type Variable } from './logic.js';
 import { compareNumbers } from './numbers.js';
@@ -7,7 +8,7 @@ import { kindOfTerm, type Quantities, type Results } from './quantities.js';
 import type { Schema, Slot } from './schema.js';
 import { contentOf, lacks, plain, Symbols, Untranslatable, type Omission, type Translation } from './symbols.js';
 import { compareTemporal, isTemporal } from './temporal.js';
-import { kindsOf, nameOf, sortedThings, type Axiom, type Rule, type Theory } from './theory.js';
+import { kindsOf, sortedThings, type Axiom, type Rule, type Theory } from './theory.js';
 import type { Names } from './tptp.js';
 
 export interface AlloyExploration extends Translation {
@@ -1091,29 +1092,8 @@ class Alloy {
         return made * (this.theory.isState ? this.individuals.length : this.scopeOfThings());
     }
 
-    /** How many things a model of an ontology can have, which is enough for any type to have an instance as far as the bounds of the relations say. */
     private scopeOfThings(): number {
-        const { schema, theory: { kinds } } = this, sortOf = (type: string) => kinds.find(k => schema.lineageOf(type).has(k)) ?? kinds.find(k => schema.lineageOf(k).has(type)) ?? type;
-        const needed = [...schema.classes.keys()].map(type => {
-            const counts = new Map<string, number>(), raise = (t: string, n: number): boolean => {
-                const less = [t, ...schema.lineageOf(t)].filter(u => (counts.get(u) ?? 0) < n);
-                for (const u of less) counts.set(u, n);
-                return less.length > 0;
-            };
-            raise(type, 1);
-            for (let isRaised = true, round = 0; isRaised && round < 8; round++) {
-                isRaised = false;
-                for (const { owner, target, kind, bounds, inverse } of schema.slots) {
-                    const owners = counts.get(owner);
-                    if (kind !== 'entity' || !owners || !bounds.lower) continue;
-                    if (raise(target, Math.min(16, Math.max(bounds.lower, Math.ceil(owners * bounds.lower / (inverse?.bounds.upper ?? Infinity)))))) isRaised = true;
-                }
-            }
-            const bySort = new Map<string, number>();
-            for (const [t, n] of counts) bySort.set(sortOf(t), Math.max(n, bySort.get(sortOf(t)) ?? 0));
-            return [...bySort.values()].reduce((a, b) => a + b, 0);
-        });
-        return this.things.length + Math.min(18, Math.max(10, ...needed.map(n => n + 2)));
+        return suggestedScope(this.contents);
     }
 
     /** The number that a count is, for whatever compares it with the value of an attribute. */
@@ -1139,25 +1119,10 @@ class Alloy {
     }
 
     private projection(vary: readonly string[]): string[] {
-        const { schema, fields } = this;
-        if (!vary.length) return [
-            ...[...schema.classes.keys()].map(name => this.type(name)), ...fields.map(slot => this.field(slot)),
-            ...this.hasTypes ? ['types', 'specializes'] : [], ...this.hasFormer ? [this.sortOfFormer()] : []
-        ];
-        return [...new Set(vary.map(name => {
-            if (schema.classes.has(name)) return this.type(name);
-            const slots = new Set(schema.slots.filter(slot => {
-                const member = schema.calledIn(slot);
-                return nameOf(schema, slot) === name || member && `${slot.owner}.${member}` === name;
-            }).map(slot => slot.forward));
-            for (const [relation, slot] of schema.orientations) {
-                if (relation.name && `${slot.owner}.${relation.name}` === name) slots.add(slot.forward);
-            }
-            if (slots.size !== 1) throw new Untranslatable(slots.size
-                ? `“${name}” can name more than one member. Qualify the member with its source type.`
-                : `“${name}” does not name a type, attribute or relation in this ontology.`);
-            return this.field([...slots][0]);
-        }))];
+        const selected = variedMembers(this.contents, vary).map(member => typeof member === 'string' ? this.type(member) : this.field(member));
+        if (!vary.length && this.hasTypes) selected.push('types', 'specializes');
+        if (!vary.length && this.hasFormer) selected.push(this.sortOfFormer());
+        return selected;
     }
 
     write(title: string): Translation;
