@@ -1,4 +1,5 @@
 import type { LangiumSharedServices } from 'langium/lsp';
+import { evaluatedStateContents, type StateContents } from './state-contents.js';
 import { evaluateStandaloneState, type StandaloneFinding } from './standalone-check.js';
 import { construct } from './state/construct.js';
 import type { AxiomDocument, Settling } from './state/evaluate.js';
@@ -15,10 +16,11 @@ export interface WitnessRequest {
     readonly unsaved?: Unsaved;
     readonly deadline: number;
     readonly canceled?: () => boolean;
+    readonly includeContents?: boolean;
 }
 
 export type WitnessResult =
-    | { status: 'constructed'; state: string; individuals: number }
+    | { status: 'constructed'; state: string; individuals: number; contents?: StateContents }
     | { status: 'stalled' | 'unsupported' | 'budget-exceeded'; message: string; finding?: StandaloneFinding };
 
 /** Check the text that will be returned or written as a test. */
@@ -34,7 +36,8 @@ export async function verifyWitness(shared: LangiumSharedServices, request: Witn
     if (!finding && checked.answers[0]?.result === 'true' && checked.tested === 1 && settling.settled) {
         const { schema, population } = settling.settled, entities = new Set([...population.types.keys(), ...population.former.keys()]);
         const individuals = [...entities].filter(name => !schema.classes.has(name) && !schema.isValue(name)).length;
-        return { status: 'constructed', state, individuals };
+        const contents = request.includeContents ? evaluatedStateContents({ source, text: state }, drafts[0], checked, settling.settled) : undefined;
+        return { status: 'constructed', state, individuals, contents };
     }
     return { status: 'stalled', message: finding?.message ?? 'Evaluation did not confirm the target.', finding };
 }

@@ -969,6 +969,51 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         await search;
     }
 
+    it('browses and saves Tonto examples for classes and associations', async function () {
+        const api = (await extension().activate()).stateExploration;
+        const file = vscode.Uri.file(path.join(workspace, 'nativeExamples.tonto')), rules = path.join(workspace, 'nativeRules.axioms');
+        let saved;
+        writeFileSync(file.fsPath, 'ontology nativeExamples axioms nativeRules\nkind Wheel\nkind WheelMaker { [*] -- builds -- [*] (wheels) Wheel }\nkind Unused\n');
+        writeFileSync(rules, 'axioms nativeRules of nativeExamples\ninvariant: no Unused.instances\n');
+        try {
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+            const start = vscode.commands.executeCommand('tonto.exploreStates');
+            await new Promise(resolve => setTimeout(resolve, 500));
+            await vscode.commands.executeCommand('quickInput.next');
+            await vscode.commands.executeCommand('quickInput.next');
+            await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+            await start;
+            const first = api.get();
+            assert.equal(first?.engine, 'tonto');
+            assert.equal(first.maximum, undefined);
+            assert.equal(first.instance.target.name, 'Wheel');
+            assert.equal(first.coverage.skipped, 1);
+            const uri = first.previewUri, preview = vscode.window.activeTextEditor.document;
+            assert.match(preview.getText(), /Example 1 · Wheel/);
+            await vscode.commands.executeCommand('tonto.nextInstance', preview.uri);
+            assert.equal(api.get(uri).instance.target.name, 'WheelMaker');
+            await api.next(uri);
+            const last = api.get(uri);
+            assert.equal(last.instance.target.name, 'WheelMaker.builds');
+            assert.equal(last.instance.contents.links[0].name, 'builds');
+            assert.deepEqual(last.coverage, { total: 4, attempted: 4, skipped: 1 });
+            await api.next(uri);
+            assert.equal(api.get(uri).status, 'exhausted');
+            assert.equal(api.get(uri).notes.length, 1);
+            assert.match(api.get(uri).notes[0], /Unused/);
+            await eventually(() => preview.getText().includes('Constructed 3 of 4 examples.'), 5000, 'the coverage summary');
+            api.previous(uri);
+            assert.equal(api.get(uri).instance.target.name, 'WheelMaker');
+            await api.next(uri);
+            saved = path.join(workspace, last.instance.contents.name + '.state');
+            await api.saveAsTest(uri);
+            assert.equal(readFileSync(saved, 'utf8'), last.instance.text);
+        } finally {
+            await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+            for (const one of [file.fsPath, rules, saved].filter(Boolean)) rmSync(one, { force: true });
+        }
+    });
+
     it('starts Alloy with the suggested scope for the entered goal', async function () {
         const jar = process.env.ALLOY_JAR ?? '/Applications/Alloy.app/Contents/Resources/org.alloytools.alloy.dist.jar';
         if (!existsSync(jar) || spawnSync(process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java', ['-version']).status !== 0) this.skip();

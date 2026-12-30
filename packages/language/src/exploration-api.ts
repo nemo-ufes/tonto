@@ -1,4 +1,5 @@
-import type { ExplorationEngine } from './lsp/explore-states.js';
+import type { ExampleStateTarget } from './lsp/example-state.js';
+import type { ExampleCoverage, ExplorationEngine } from './lsp/explore-states.js';
 import type { StateContents } from './state-contents.js';
 import type { TypeBound } from './state/exploration.js';
 
@@ -9,6 +10,8 @@ export interface ExploredStateInstance {
     /** The .state text as it is saved. Locations in contents refer to the preview, which also has a heading. */
     readonly text: string;
     readonly contents: StateContents;
+    /** The declaration witnessed by a Tonto example. */
+    readonly target?: ExampleStateTarget;
 }
 
 /** A read-only snapshot of one search. URIs use the spelling VS Code's Uri.toString() returns. */
@@ -22,6 +25,7 @@ export interface StateExplorationSnapshot {
     readonly vary: readonly string[];
     readonly maximum?: number;
     readonly bounds: readonly TypeBound[];
+    readonly coverage?: ExampleCoverage;
     readonly notes: readonly string[];
     readonly status: ExplorationStatus;
     readonly message?: string;

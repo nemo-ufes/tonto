@@ -33,7 +33,8 @@ test('a projection ignores renumbering but preserves named endpoints and the sha
 const jar = alloyJar(), java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', 'java') : 'java';
 const hasAlloy = jar && existsSync(jar) && spawnSync(java, ['-version']).status === 0;
 
-async function withModel(ontology: string, axioms: string, check: (explore: StateExploration, request: ExploreStatesRequest) => Promise<void>): Promise<void> {
+async function withModel(ontology: string, axioms: string, check: (explore: StateExploration, request: ExploreStatesRequest) => Promise<void>,
+    files: Record<string, string> = {}): Promise<void> {
     const folder = mkdtempSync(join(tmpdir(), 'tonto-explore-test-'));
     const { shared } = createTontoServices(NodeFileSystem), explore = new StateExploration(shared);
     const name = /^ontology\s+(\w+)/m.exec(ontology)![1];
@@ -41,6 +42,7 @@ async function withModel(ontology: string, axioms: string, check: (explore: Stat
         writeFileSync(join(folder, `${name}.tonto`), ontology);
         const axiomFile = /axioms\s+(\w+)/.exec(ontology)?.[1] ?? 'rules';
         writeFileSync(join(folder, `${axiomFile}.axioms`), axioms);
+        for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
         await shared.workspace.WorkspaceManager.initializeWorkspace([{ name: 'shop', uri: URI.file(folder).toString() }]);
         await check(explore, { id: 1, source: URI.file(join(folder, `${name}.tonto`)).toString(), unsaved: [], jar, where: '', vary: [] });
     } finally {
@@ -55,6 +57,100 @@ kind Owner { [*] -- [0..1] (pool) Pool }
 kind Pool { [1] -- [1..*] (items) Item }
 kind Item`;
 const poolRules = 'axioms rules of sharing\ninvariant enough: all o: Owner | #o.pool.items >= 12';
+
+test('constructs one verified example per class and association and reports skipped declarations', async () => {
+    const model = `ontology shop axioms rules
+kind Book
+kind Copy
+kind Person {
+    nickname: string [0..1]
+    [*] -- owns -- [*] (books) Book
+}
+relation Book [*] -- ownedBy -- [*] (owners) Person inverseOf Person.owns
+relation Person [*] -- [*] Copy
+kind Unused
+`;
+    await withModel(model, 'axioms rules of shop\n', async (explore, request) => {
+        const signal = new AbortController().signal, unsaved = [
+            { source: new URL('rules.axioms', request.source).href, text: 'axioms rules of shop\ninvariant: no Unused.instances\ninvariant: some Copy.instances\n' }
+        ];
+        let result = await explore.start({ ...request, unsaved, engine: 'tonto', jar: '/missing-alloy' }, signal);
+        const found = [];
+        while (result.status === 'state') {
+            expect(result).toMatchObject({
+                number: found.length + 1, contents: { status: 'satisfies', isComplete: true, individuals: expect.arrayContaining([
+                    expect.objectContaining({ types: expect.arrayContaining([expect.objectContaining({ name: 'Copy' })]) })
+                ]) }, coverage: { total: 6 }
+            });
+            expect(result.state).toContain(`expect: ${result.target?.where}`);
+            found.push(result);
+            expect(found.length).toBeLessThanOrEqual(6);
+            result = await explore.next(request.id, signal);
+        }
+        expect(found.slice(0, 3).map(one => one.target?.name)).toEqual(['Book', 'Copy', 'Person']);
+        const relations = found.slice(3);
+        expect(relations.map(one => one.target?.name)).toEqual(['Person.copy', 'Person.owns']);
+        expect(relations.map(one => one.contents.links.map(link => link.name))).toEqual([[undefined], ['owns']]);
+        expect(result).toMatchObject({ status: 'end', candidates: 6, skipped: 1, coverage: { total: 6, attempted: 6, skipped: 1 },
+            notes: [expect.stringContaining('Unused')] });
+        expect(await explore.next(request.id, signal)).toEqual({ status: 'closed' });
+    });
+});
+
+test('includes targets from every package of the selected ontology', async () => {
+    await withModel('ontology shop bundles stock from <stock.tonto> sales from <sales.tonto>', '', async (explore, request) => {
+        const signal = new AbortController().signal;
+        const first = await explore.start({ ...request, engine: 'tonto' }, signal);
+        expect(first).toMatchObject({ status: 'state', target: { name: 'Book' }, coverage: { total: 3 } });
+        expect(await explore.next(request.id, signal)).toMatchObject({ status: 'state', target: { name: 'Sale' } });
+        expect(await explore.next(request.id, signal)).toMatchObject({ status: 'state', target: { name: 'Sale.books' } });
+        expect(await explore.next(request.id, signal)).toMatchObject({ status: 'end', skipped: 0 });
+    }, {
+        'stock.tonto': 'package stock in shop\nkind Book',
+        'sales.tonto': 'package sales in shop\nuse stock\nkind Sale { [*] -- [*] (books) stock.Book }'
+    });
+});
+
+test('witnesses compatible sibling classifications and avoids defined disjoint phases', async () => {
+    const model = `ontology astronomy axioms rules
+kind System { [0..1] -- [1..*] (stars) Star }
+category CelestialBody of functional-complexes
+category IdentifiedBody specializes CelestialBody { id: string }
+kind Star specializes CelestialBody
+phase Single specializes System
+phase Dual specializes System
+phase Multi specializes System
+disjoint complete genset ByStars { general System specifics Single, Dual, Multi }
+`;
+    await withModel(model, 'axioms rules of astronomy\ndefinition: Single iff one stars\ndefinition: Dual iff #stars = 2\n', async (explore, request) => {
+        const signal = new AbortController().signal, witnessed = new Map();
+        let result = await explore.start({ ...request, engine: 'tonto' }, signal);
+        while (result.status === 'state') {
+            witnessed.set(result.target?.name, result.contents);
+            result = await explore.next(request.id, signal);
+        }
+        expect(result).toMatchObject({ status: 'end', skipped: 0 });
+        expect(witnessed.get('IdentifiedBody').individuals[0]).toMatchObject({
+            types: expect.arrayContaining([expect.objectContaining({ name: 'Star' }), expect.objectContaining({ name: 'IdentifiedBody' })])
+        });
+        expect(witnessed.get('Multi').links).toHaveLength(3);
+    });
+});
+
+test('tries distinct endpoints for a self-association with an acyclicity invariant', async () => {
+    const model = 'ontology chains axioms rules\nkind Link { (previous) [0..1] -- precedes -- [0..1] (next) Link }';
+    await withModel(model, 'axioms rules of chains\ncontext Link { invariant: acyclic next }', async (explore, request) => {
+        const signal = new AbortController().signal;
+        expect(await explore.start({ ...request, engine: 'tonto' }, signal)).toMatchObject({ status: 'state', target: { name: 'Link' } });
+        const relation = await explore.next(request.id, signal);
+        expect(relation).toMatchObject({ status: 'state', target: { name: 'Link.precedes' } });
+        if (relation.status === 'state') {
+            const [link] = relation.contents.links;
+            expect(link.source).not.toEqual(link.target);
+        }
+        expect(await explore.next(request.id, signal)).toMatchObject({ status: 'end', skipped: 0 });
+    });
+});
 
 describe('suggesting an Alloy scope without running a solver', () => {
     test('uses the verified football witness, including all its distinct players', async () => {

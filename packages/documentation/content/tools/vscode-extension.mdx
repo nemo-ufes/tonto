@@ -97,6 +97,8 @@ versions of the provers. See [Prove a conjecture](/language/axioms-and-states/#p
 
 Right-click a type, relation or attribute and choose **Create Example State** to open a verified witness beside the ontology. From the Command Palette, **Tonto: Create Example State...** lets you choose a declaration or enter an existence formula under **Where…**. The preview uses the current ontology and axiom edits. **Save as Test** rechecks the preview and writes it beside the ontology once the relevant edits are saved. If construction stalls, choose **Explore States…** to carry the same formula into a solver search.
 
+Choose **Tonto** in **Explore States** to browse one verified example for each class and association declared by the ontology, including its packages. **Next Instance** constructs the next example. Each preview states what it witnesses, and the final summary lists any declarations for which construction did not find an example. **Save as Test** keeps the selected example with its expectation.
+
 In **Explore States**, Alloy suggests a maximum number of individuals and type objects for the goal you enter. It accounts for requirements in the current axioms and makes room for a verified example when one can be constructed. You can edit the suggestion before searching. If Alloy finds no instance, that result applies only within the scope it searched.
 
 **Show what it allows and forbids** above an invariant opens a state that the axioms allow, on the right, beside the

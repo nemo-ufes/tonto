@@ -123,6 +123,22 @@ function availableTargets(schema: Schema): ExampleStateTarget[] {
     return targets.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** One example per class or association declared by this ontology, across its packages. */
+export function coverageTargets(schema: Schema): (ExampleStateTarget | { name: string; where?: undefined })[] {
+    const local = (declared: ClassDeclaration | Relation) => ownerOf(declared) === schema.vocabulary.root;
+    const types = [...schema.classes].filter(([, declaration]) => local(declaration)).map(([name]) => typeTarget(name));
+    const associations = new Map<Slot, ExampleStateTarget | { name: string; where?: undefined }>();
+    for (const [declaration, slot] of schema.orientations) {
+        if (!local(declaration)) continue;
+        const target = relationTarget(schema, declaration), existing = associations.get(slot.forward);
+        if (!existing || !existing.where && target) {
+            associations.set(slot.forward, target ?? { name: `${slot.owner} — ${slot.target}` });
+        }
+    }
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+    return [...types.sort(byName), ...[...associations.values()].sort(byName)];
+}
+
 export async function exampleStateTargets(shared: LangiumSharedServices, request: ExampleStateTargetsRequest): Promise<ExampleStateTargets> {
     try {
         const unsaved = buffers(request), unit = axiomsWith(shared, request.source, unsaved);

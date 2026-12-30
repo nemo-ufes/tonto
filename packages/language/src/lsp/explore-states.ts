@@ -1,10 +1,11 @@
+import { setImmediate } from 'node:timers/promises';
 import type { LangiumSharedServices } from 'langium/lsp';
 import { AlloyRunner, alloyJar } from '../alloy-runner.js';
 import { evaluatedStateContents, type StateContents } from '../state-contents.js';
 import { evaluateStandaloneState, theoryOf } from '../standalone-check.js';
 import { alloyScope, type AlloyScopeSuggestion } from '../state/alloy-scope.js';
 import { exploreWithAlloy } from '../state/alloy.js';
-import type { AxiomDocument, Settling } from '../state/evaluate.js';
+import type { AxiomDocument, Further, Settling } from '../state/evaluate.js';
 import type { ExplorationScope } from '../state/exploration.js';
 import { FiniteZ3 } from '../state/finite-z3.js';
 import { formatStandalone } from '../state/format.js';
@@ -16,9 +17,10 @@ import type { Names } from '../state/tptp.js';
 import { constructWitness } from '../witness.js';
 import { Z3Exploration, type ExploredModel } from '../z3-exploration.js';
 import { bundledZ3 } from '../z3-wasm.js';
+import { coverageTargets, type ExampleStateTarget } from './example-state.js';
 import { axiomsWith } from './standalone-proof.js';
 
-export type ExplorationEngine = 'alloy' | 'z3';
+export type ExplorationEngine = 'alloy' | 'z3' | 'tonto';
 
 export interface ExplorationGoal {
     readonly source: string;
@@ -33,22 +35,36 @@ export interface ExploreStatesRequest extends ExplorationScope, ExplorationGoal 
     readonly jar?: string;
 }
 
+export interface ExampleCoverage {
+    readonly total: number;
+    readonly attempted: number;
+    readonly skipped: number;
+}
+
+interface ExplorationResult {
+    readonly ontologyUri: string;
+    readonly maximum?: number;
+    readonly coverage?: ExampleCoverage;
+    readonly notes: readonly string[];
+}
+
 export type ExploreStatesResult =
-    | { readonly status: 'state'; readonly state: string; readonly contents: StateContents; readonly ontologyUri: string; readonly number: number;
-        readonly maximum: number; readonly notes: readonly string[]; readonly saveBeside?: string }
-    | { readonly status: 'end'; readonly ontologyUri: string; readonly maximum: number; readonly candidates: number; readonly skipped: number; readonly notes: readonly string[] }
+    | ExplorationResult & { readonly status: 'state'; readonly state: string; readonly contents: StateContents; readonly number: number;
+        readonly target?: ExampleStateTarget; readonly saveBeside?: string }
+    | ExplorationResult & { readonly status: 'end'; readonly candidates: number; readonly skipped: number }
     | { readonly status: 'timeout' | 'closed' }
     | { readonly status: 'error'; readonly message: string };
 
 const SECONDS = 15;
 const SUGGESTION_MILLISECONDS = 350;
+const EXAMPLE_MILLISECONDS = 1000;
 const timeout = () => new DOMException('The search ran out of time.', 'TimeoutError');
 
-async function prepare(shared: LangiumSharedServices, { source, unsaved: edits, where }: ExplorationGoal) {
+async function prepare(shared: LangiumSharedServices, { source, unsaved: edits, where }: ExplorationGoal, further?: Further) {
     const unsaved = new Map(edits.map(d => [d.source, d.text]));
     const unit = axiomsWith(shared, source, unsaved);
     if ('code' in unit) throw new Error(unit.message);
-    const { theory, findings } = await theoryOf(shared, unit.root, unit.axioms, where ? [where] : [], unsaved);
+    const { theory, findings } = await theoryOf(shared, unit.root, unit.axioms, where ? [where] : [], unsaved, further);
     if (!theory) throw new Error(findings[0]?.message ?? 'Tonto could not read the ontology and its axioms.');
     return { unit, theory, unsaved };
 }
@@ -73,8 +89,51 @@ interface Search {
 interface Session {
     readonly id: number;
     readonly stop: AbortController;
+    readonly isNative: boolean;
     busy?: boolean;
     next?: (signal: AbortSignal, deadline: number) => Promise<ExploreStatesResult>;
+}
+
+async function exampleSequence(shared: LangiumSharedServices, request: ExploreStatesRequest, signal: AbortSignal) {
+    let targets: ReturnType<typeof coverageTargets> = [];
+    const { unit, theory, unsaved } = await shared.workspace.WorkspaceLock.read(() => {
+        signal.throwIfAborted();
+        return prepare(shared, { ...request, where: '' }, schema => {
+            targets = coverageTargets(schema);
+            return [...new Set(targets.flatMap(target => target.where ?? []))];
+        });
+    });
+    const ontologyUri = unit.root.uri.toString(), source = ontologyUri.replace(/[^/]*$/, 'Witness.state');
+    const goals = new Set(theory.queries.filter(q => q.holds).map(q => q.text)), misses: string[] = [];
+    let attempted = 0, number = 0;
+    const coverage = (): ExampleCoverage => ({ total: targets.length, attempted, skipped: misses.length });
+    return async (signal: AbortSignal): Promise<ExploreStatesResult> => {
+        while (attempted < targets.length) {
+            signal.throwIfAborted();
+            const target = targets[attempted++], where = target.where;
+            if (where === undefined || !goals.has(where)) {
+                misses.push(`${target.name} — No unambiguous formula could be written for this declaration.`);
+            } else {
+                const found = await shared.workspace.WorkspaceLock.read(() => {
+                    signal.throwIfAborted();
+                    return constructWitness(shared, theory, {
+                        source, where, axioms: unit.axioms, unsaved, deadline: performance.now() + EXAMPLE_MILLISECONDS,
+                        canceled: () => signal.aborted, includeContents: true
+                    });
+                });
+                signal.throwIfAborted();
+                if (found.status === 'constructed' && found.contents) return {
+                    status: 'state', ontologyUri, number: ++number, target, coverage: coverage(), notes: [],
+                    state: found.state, contents: found.contents, saveBeside: unit.isDraft ? undefined : ontologyUri
+                };
+                misses.push(`${target.name} — ${found.status === 'constructed' ? 'The example could not be shown.' : found.message}`);
+            }
+            // Let cancellation and editor changes reach the server between attempts.
+            await setImmediate();
+        }
+        signal.throwIfAborted();
+        return { status: 'end', ontologyUri, coverage: coverage(), notes: misses, candidates: attempted, skipped: misses.length };
+    };
 }
 
 function startSearch(theory: Theory, request: ExploreStatesRequest, stop: AbortSignal, checkTime: () => void): Search {
@@ -119,9 +178,13 @@ export class StateExploration {
 
     async start(request: ExploreStatesRequest, canceled: AbortSignal): Promise<ExploreStatesResult> {
         this.close();
-        const session: Session = { id: request.id, stop: new AbortController() };
+        const session: Session = { id: request.id, stop: new AbortController(), isNative: request.engine === 'tonto' };
         this.session = session;
         return this.run(session, canceled, async (signal, deadline) => {
+            if (session.isNative) {
+                session.next = await exampleSequence(this.shared, request, signal);
+                return session.next(signal, deadline);
+            }
             const { maximum, bounds = [], where } = request;
             const validBound = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 2_147_483_647;
             if (maximum !== undefined && !validBound(maximum) || bounds.some(bound => !validBound(bound.maximum))) {
@@ -192,17 +255,17 @@ export class StateExploration {
         ask: (signal: AbortSignal, deadline: number) => Promise<ExploreStatesResult>): Promise<ExploreStatesResult> {
         if (session.busy) return { status: 'error', message: 'The search is already finding the next instance.' };
         session.busy = true;
-        const timer = AbortSignal.timeout(SECONDS * 1000);
-        const signal = AbortSignal.any([canceled, session.stop.signal, timer]);
+        const timer = session.isNative ? undefined : AbortSignal.timeout(SECONDS * 1000);
+        const signal = AbortSignal.any([canceled, session.stop.signal, ...timer ? [timer] : []]);
         try {
-            const result = await ask(signal, performance.now() + SECONDS * 1000);
+            const result = await ask(signal, timer ? performance.now() + SECONDS * 1000 : Infinity);
             if (result.status === 'end') this.close(session.id);
             return result;
         } catch (error) {
             const closed = canceled.aborted || session.stop.signal.aborted;
             this.close(session.id);
             if (closed) return { status: 'closed' };
-            if (timer.aborted || error instanceof Error && error.name === 'TimeoutError') return { status: 'timeout' };
+            if (timer?.aborted || error instanceof Error && error.name === 'TimeoutError') return { status: 'timeout' };
             return { status: 'error', message: error instanceof Error ? error.message : String(error) };
         } finally {
             session.busy = false;

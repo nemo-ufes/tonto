@@ -32,8 +32,8 @@ export function activate(context: ExtensionContext): TontoExtensionApi {
     const examples = new ExampleDocuments();
     context.subscriptions.push(examples.register());
     registerProving(context, client, examples);
-    registerExampleStates(context, client, examples);
-    return { stateExploration: registerStateExploration(context, client) };
+    const saveExampleState = registerExampleStates(context, client, examples);
+    return { stateExploration: registerStateExploration(context, client, saveExampleState) };
 }
 
 export async function deactivate(): Promise<void> {

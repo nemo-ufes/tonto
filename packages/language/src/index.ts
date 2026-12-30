@@ -7,7 +7,7 @@ export type { StandaloneMeaning, StandaloneRequest, StandaloneSymbol } from './l
 export type { AxiomHighlight, StandaloneFiles, StandaloneName, StandaloneRename } from './lsp/standalone-names.js';
 export type { SpareInvariantsRequest } from './lsp/spare-invariants.js';
 export type { ProofWaits, StandaloneProof, StandaloneProofRequest } from './lsp/standalone-proof.js';
-export type { ExplorationEngine, ExploreStatesRequest, ExploreStatesResult } from './lsp/explore-states.js';
+export type { ExampleCoverage, ExplorationEngine, ExploreStatesRequest, ExploreStatesResult } from './lsp/explore-states.js';
 export type { AlloyScopeSuggestion } from './state/alloy-scope.js';
 export type { ExampleStateRequest, ExampleStateResult, ExampleStateTarget, ExampleStateTargets, ExampleStateTargetsRequest } from './lsp/example-state.js';
 export type { ExploredStateInstance, ExplorationStatus, StateExplorationApiV1, StateExplorationSnapshot, TontoExtensionApi } from './exploration-api.js';

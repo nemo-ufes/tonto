@@ -14,7 +14,9 @@ const axiomBuffers = () => vscode.workspace.textDocuments.filter(d => d.language
 const hasUnsaved = (reads: readonly string[]) => vscode.workspace.textDocuments.some(d => d.isDirty && reads.includes(d.uri.toString()));
 const targetItem = ({ name, kind, where }: ExampleStateTarget) => ({ label: name, description: kind, detail: where, where });
 
-export function registerExampleStates(context: vscode.ExtensionContext, client: LanguageClient, previews: ExampleDocuments): void {
+export type SaveExampleState = (source: string, where: string, state: string, canSave?: () => boolean) => Promise<readonly string[] | undefined>;
+
+export function registerExampleStates(context: vscode.ExtensionContext, client: LanguageClient, previews: ExampleDocuments): SaveExampleState {
     let revision = 0, configuration = 0;
     const watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,tonto.json}'), edits = new Map<string, number>();
     const changed = (uri: vscode.Uri) => {
@@ -51,7 +53,7 @@ export function registerExampleStates(context: vscode.ExtensionContext, client: 
         });
     }
 
-    async function save(source: string, where: string, state: string): Promise<readonly string[] | undefined> {
+    const save: SaveExampleState = async (source, where, state, canSave) => {
         const version = revision, result = await ask(source, where, state);
         if (result.status === 'canceled') return;
         if (result.status === 'problem') { sayProblem(result); return; }
@@ -64,11 +66,11 @@ export function registerExampleStates(context: vscode.ExtensionContext, client: 
                 : 'Save the ontology and axiom changes before saving the state as a test.');
             return;
         }
-        const current = () => isCurrent(result.reads, version);
+        const current = () => isCurrent(result.reads, version) && (canSave?.() ?? true);
         if (current()) await saveStateTests(vscode.Uri.parse(result.ontology), [state], [], current);
         if (current()) return result.reads;
         void vscode.window.showInformationMessage('The ontology or its axioms changed during verification. Save the test again to recheck it.');
-    }
+    };
 
     async function askWhere(source: string, previous?: string): Promise<void> {
         const where = await vscode.window.showInputBox({ title: 'Create Example State', prompt: 'Enter a Tonto existence formula.',
@@ -125,4 +127,5 @@ export function registerExampleStates(context: vscode.ExtensionContext, client: 
         }),
         vscode.commands.registerCommand('tonto.createExampleState', () => create(false)),
         vscode.commands.registerCommand('tonto.createExampleStateAtCursor', () => create(true)));
+    return save;
 }

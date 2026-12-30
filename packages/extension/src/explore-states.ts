@@ -1,14 +1,17 @@
-import { parseExplorationScope, type AlloyScopeSuggestion, type ExplorationEngine, type ExplorationScope, type ExplorationStatus, type ExploredStateInstance,
+import { parseExplorationScope, type AlloyScopeSuggestion, type ExampleCoverage, type ExplorationEngine, type ExplorationScope, type ExplorationStatus, type ExploredStateInstance,
     type ExploreStatesRequest, type ExploreStatesResult, type StateContents, type StateExplorationApiV1, type StateExplorationSnapshot, type StateFinding, type StatePlace } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
+import type { SaveExampleState } from './example-state.js';
 import { saveStateTests } from './examples.js';
 
 const SCHEME = 'tonto-exploration';
 type Found = Extract<ExploreStatesResult, { status: 'state' }>;
-const ENGINES: readonly (vscode.QuickPickItem & { engine: ExplorationEngine })[] = [
+type EngineChoice = vscode.QuickPickItem & { engine: ExplorationEngine };
+const ENGINES: readonly EngineChoice[] = [
     { engine: 'alloy', label: 'Alloy', description: 'Uses the installed Alloy distribution' },
-    { engine: 'z3', label: 'Bundled Z3', description: 'Runs the Z3 solver shipped with Tonto' }
+    { engine: 'z3', label: 'Bundled Z3', description: 'Runs the Z3 solver shipped with Tonto' },
+    { engine: 'tonto', label: 'Tonto', description: 'Constructs verified examples for classes and associations' }
 ];
 
 interface Search {
@@ -24,6 +27,7 @@ interface Search {
     index: number;
     maximum?: number;
     ontologyUri?: string;
+    coverage?: ExampleCoverage;
     notes: readonly string[];
     status: ExplorationStatus;
     message?: string;
@@ -48,14 +52,17 @@ function alloyScopePrompt(suggestion: AlloyScopeSuggestion | null): string {
 
 function instanceOf(search: Search, found: Found): Instance {
     const lines = comments([
-        `Instance ${found.number} · ${search.label} scope up to ${found.maximum} individuals and type objects.`,
+        found.target ? `Example ${found.number} · ${found.target.name}` :
+            `Instance ${found.number} · ${search.label} scope up to ${found.maximum} individuals and type objects.`,
+        ...found.coverage ? [`Declaration ${found.coverage.attempted} of ${found.coverage.total}.`] : [],
         ...search.scope.bounds?.map(bound => `${bound.type} ${bound.exact ? '=' : '≤'} ${bound.maximum}`) ?? [],
         ...search.where ? [`Find states where ${search.where}`] : [],
         ...search.vary.length ? [`Vary ${search.vary.join(', ')}`] : [],
         ...found.notes, ...found.saveBeside ? [] : ['Include these draft axioms in the ontology before saving an instance as a test.']
     ]);
     const contents = previewContents(found.contents, search.uri.toString(), lines.length + 1);
-    return { value: { number: found.number, text: found.state, contents }, previewText: `${lines.join('\n')}\n\n${found.state}`, saveBeside: found.saveBeside };
+    return { value: { number: found.number, text: found.state, contents, ...found.target && { target: found.target } },
+        previewText: `${lines.join('\n')}\n\n${found.state}`, saveBeside: found.saveBeside };
 }
 
 /** The preview is the source of generated facts. Ontology and axiom declarations keep their real locations. */
@@ -80,14 +87,14 @@ function previewContents(contents: StateContents, preview: string, skipped: numb
 const canSave = (search: Search) => search.status !== 'stale' && search.status !== 'closed' && !!search.states[search.index]?.saveBeside;
 
 function snapshot(search: Search): StateExplorationSnapshot {
-    const { uri, source, ontologyUri, engine, where, vary, maximum, scope, status, notes, message, index, states } = search;
+    const { uri, source, ontologyUri, engine, where, vary, maximum, scope, coverage, status, notes, message, index, states } = search;
     const canNavigate = status !== 'searching' && status !== 'closed';
     return { previewUri: uri.toString(), sourceUri: source.toString(), ontologyUri, engine, where, vary, maximum,
-        bounds: scope.bounds ?? [], notes, status, message, instance: states[index]?.value, canGoBack: canNavigate && index > 0,
+        bounds: scope.bounds ?? [], ...coverage && { coverage }, notes, status, message, instance: states[index]?.value, canGoBack: canNavigate && index > 0,
         canGoNext: canNavigate && (index + 1 < states.length || status === 'ready'), canSave: canSave(search) };
 }
 
-export function registerStateExploration(context: vscode.ExtensionContext, client: LanguageClient): StateExplorationApiV1 {
+export function registerStateExploration(context: vscode.ExtensionContext, client: LanguageClient, saveExampleState: SaveExampleState): StateExplorationApiV1 {
     const changed = new vscode.EventEmitter<vscode.Uri>();
     const changedSearch = new vscode.EventEmitter<StateExplorationSnapshot>();
     const watcher = vscode.workspace.createFileSystemWatcher('**/{*.tonto,*.axioms,tonto.json}');
@@ -123,9 +130,13 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             const search = owns(uri.toString());
             if (!search) return '// This exploration has ended. Run Explore States again to start a new one.\n';
             const instance = search.states[search.index];
-            if (!instance) return comments([search.message ?? 'Finding a state…']).join('\n') + '\n';
+            const ending = comments([
+                ...search.message ? [search.message] : [],
+                ...search.engine === 'tonto' && search.status === 'exhausted' ? search.notes : []
+            ]).join('\n');
+            if (!instance) return (ending || '// Finding a state…') + '\n';
             // Status can change after an instance is selected, so it follows the text and cannot move its locations.
-            return instance.previewText + (search.message ? '\n' + comments([search.message]).join('\n') + '\n' : '');
+            return instance.previewText + (ending ? '\n' + ending + '\n' : '');
         }
     };
 
@@ -137,7 +148,8 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
         let answer: ExploreStatesResult;
         try {
             answer = stop.token.isCancellationRequested ? { status: 'closed' } :
-                await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Finding a Tonto state with ${search.label}`, cancellable: true },
+                await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
+                    title: search.engine === 'tonto' ? 'Creating the next example state' : `Finding a Tonto state with ${search.label}`, cancellable: true },
                 async (_, token) => {
                     const listener = token.onCancellationRequested(() => stop.cancel());
                     try { return await client.sendRequest<ExploreStatesResult>('tonto/exploreStates', request, stop.token); }
@@ -155,6 +167,7 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             search.maximum = answer.maximum;
             search.ontologyUri = answer.ontologyUri;
             search.notes = answer.notes;
+            search.coverage = answer.coverage;
         }
         if (answer.status === 'state') {
             search.states.push(instanceOf(search, answer));
@@ -170,7 +183,11 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             finish(search, 'canceled', 'The search was stopped.');
             return;
         }
-        const ending = answer.status === 'end' ? [
+        const coverage = answer.status === 'end' ? answer.coverage : undefined;
+        const ending = coverage ? coverage.total ? [
+            `Constructed ${search.states.length} of ${coverage.total} examples.`,
+            ...coverage.skipped ? ['The preview lists the skipped declarations.'] : []
+        ].join(' ') : 'This ontology has no classes or associations to explore.' : answer.status === 'end' ? [
             answer.notes.length || answer.skipped ? `${search.label} exhausted its search at scope ${answer.maximum}.` :
                 `No ${search.states.length ? 'more ' : ''}instances within scope ${answer.maximum}.`,
             ...answer.skipped ? [`Tonto could not represent or validate ${answer.skipped} results.`] : [],
@@ -179,8 +196,22 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
         search.status = answer.status === 'end' ? 'exhausted' : answer.status === 'error' ? 'failed' : 'timed-out';
         search.message = ending;
         publish(search);
+        if (coverage && !search.states.length && 'source' in request) {
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(search.uri), { viewColumn: vscode.ViewColumn.Beside, preview: true });
+        }
         if (search.status === 'failed') void vscode.window.showErrorMessage(ending);
         else void vscode.window.showInformationMessage(ending);
+    }
+
+    async function begin(source: vscode.Uri, { engine, label }: EngineChoice, where = '', scope: ExplorationScope = {}, vary: readonly string[] = []): Promise<void> {
+        if (run) finish(run, 'closed', 'A new exploration has started.');
+        const id = ++nextId, search: Search = { id, uri: vscode.Uri.from({ scheme: SCHEME, path: '/Explored State.state', query: String(id) }),
+            source, engine, label, scope, where, vary, states: [], index: -1,
+            notes: [], maximum: scope.maximum, status: 'searching' };
+        run = search;
+        await ask(search, { id, source: source.toString(), engine, where, vary, ...scope,
+            jar: engine === 'alloy' ? vscode.workspace.getConfiguration('tonto.alloy').get<string>('jar')?.trim() : undefined,
+            unsaved: unsavedAxioms() });
     }
 
     async function explore(input?: { source: string; where: string }): Promise<void> {
@@ -191,8 +222,9 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             void vscode.window.showInformationMessage('Open an ontology or its axioms to explore states.');
             return;
         }
-        const chosen = await vscode.window.showQuickPick(ENGINES, { title: 'State exploration engine (1/4)', ignoreFocusOut: true });
+        const chosen = await vscode.window.showQuickPick(ENGINES, { title: 'State exploration engine', ignoreFocusOut: true });
         if (!chosen) return;
+        if (chosen.engine === 'tonto') return begin(document.uri, chosen);
         const { engine, label } = chosen, perType = engine === 'z3';
         const where = await vscode.window.showInputBox({ title: 'Find states where (2/4)', prompt: 'Enter a Tonto formula, or leave blank to explore any valid state.',
             value: prefill?.where ?? previous?.where, ignoreFocusOut: true });
@@ -221,14 +253,7 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             value: previous?.vary.join(', '), ignoreFocusOut: true
         });
         if (vary === undefined) return;
-        if (run) finish(run, 'closed', 'A new exploration has started.');
-        const id = ++nextId, search: Search = { id, uri: vscode.Uri.from({ scheme: SCHEME, path: '/Explored State.state', query: String(id) }),
-            source: document.uri, engine, label, scope, where: formula, vary: vary.split(',').map(name => name.trim()).filter(Boolean), states: [], index: -1,
-            notes: [], maximum: scope.maximum, status: 'searching' };
-        run = search;
-        await ask(search, { id, source: document.uri.toString(), engine: search.engine, where: search.where, vary: search.vary, ...scope,
-            jar: vscode.workspace.getConfiguration('tonto.alloy').get<string>('jar')?.trim(),
-            unsaved: unsavedAxioms() });
+        await begin(document.uri, chosen, formula, scope, vary.split(',').map(name => name.trim()).filter(Boolean));
     }
 
     async function next(preview?: string) {
@@ -248,6 +273,8 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             void vscode.window.showInformationMessage(search?.message ?? 'There is no current instance to save.');
         } else if (!instance.saveBeside) {
             void vscode.window.showInformationMessage('Include these draft axioms in the ontology before saving an instance as a test.');
+        } else if (instance.value.target) {
+            await saveExampleState(search.source.toString(), instance.value.target.where, instance.value.text, () => run === search && canSave(search));
         } else {
             await saveStateTests(vscode.Uri.parse(instance.saveBeside), [instance.value.text]);
         }

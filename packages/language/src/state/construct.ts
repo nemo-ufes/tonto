@@ -15,6 +15,7 @@ export type Construction =
 interface Seed { name?: string; types: ReadonlySet<string> }
 interface Isolation { type: string; path: readonly [Slot, Slot]; group: Slot }
 interface Equality { type: string; left: readonly [Slot, Slot?]; right: readonly [Slot, Slot?] }
+interface ForbiddenSize { type: string; slot: Slot; count: number }
 interface Restriction {
     type: string;
     root: Variable;
@@ -84,6 +85,7 @@ class Allocation {
     private readonly groups: Isolation[] = [];
     private readonly equalities: Equality[] = [];
     private readonly restrictions: Restriction[] = [];
+    private readonly forbiddenSizes: ForbiddenSize[] = [];
     private readonly roots = new Set<string>();
     private readonly conditions: { type: string; x: Variable; body: Formula }[] = [];
     private readonly definitions = new Map<string, Rule>();
@@ -103,6 +105,18 @@ class Allocation {
         for (const rule of theory.rules) {
             if (typeof rule.head === 'string') this.definitions.set(rule.head, rule);
             else if (rule.head.relation && rule.kind !== 'instantiation') this.relations.set(rule.head.forward, rule);
+        }
+        // An explicitly chosen member of a disjoint set must avoid any sibling
+        // whose definition would otherwise follow from the same number of links.
+        for (const group of schema.groups) if (group.disjoint) for (const sibling of group.specifics) {
+            const rule = this.definitions.get(sibling);
+            if (rule?.condition.op !== 'compare' || rule.condition.operator !== '=') continue;
+            const [subject] = rule.variables, exact = minimum(sibling, subject, rule.condition);
+            if (!exact || exact.path.length !== 1 || !grounded(exact.path[0])) continue;
+            for (const type of group.specifics) if (type !== sibling &&
+                conjuncts(rule.domain).every(guard => schema.lineageOf(type).has(instance(guard, subject) ?? ''))) {
+                this.forbiddenSizes.push({ type, slot: exact.path[0], count: exact.count });
+            }
         }
         for (const slot of schema.slots) for (const specific of slot.specifics) {
             this.supers.set(specific, [...this.supers.get(specific) ?? [], slot]);
@@ -156,12 +170,23 @@ class Allocation {
         const { schema, kinds, excluded } = this.theory, provisions = this.slots.filter(s => instantiation(s) && s === s.forward && s.bounds.lower);
         const ranks = (types: ReadonlySet<string>) => schema.groups.filter(g => g.complete && types.has(g.general) && !g.specifics.some(s => types.has(s))).length * 4
             + provisions.filter(s => types.has(s.owner) && ![...types].some(t => this.types.get(t)?.has(s.target))).length;
-        const candidates = [...new Set([type, ...schema.classes.keys()])].flatMap(t => {
+        const accepts = (types: ReadonlySet<string>) => types.has(type) && also.every(t => types.has(t)) && kinds.some(k => types.has(k)) &&
+            ![...types].some(t => excluded?.includes(t)) && schema.groups.every(g =>
+                (!g.complete || g.categorizer || !types.has(g.general) || g.specifics.some(s => types.has(s))) &&
+                (!g.disjoint || g.specifics.filter(s => types.has(s)).length <= 1));
+        const lineages = [...new Set([type, ...schema.classes.keys()])].map(t => schema.lineageOf(t));
+        const candidates = lineages.filter(types => {
             this.work.check();
-            const types = schema.lineage.get(t);
-            return types?.has(type) && also.every(t => types.has(t)) && kinds.some(k => types.has(k)) && ![...types].some(t => excluded?.includes(t))
-                && schema.groups.every(g => !g.complete || g.categorizer || !types.has(g.general) || g.specifics.some(s => types.has(s))) ? [types] : [];
+            return types && accepts(types);
         });
+        const wanted = schema.lineage.get(type);
+        // Sibling classifications with a common ancestor can share an individual.
+        if (!candidates.length && wanted && !kinds.some(k => wanted.has(k))) for (const types of lineages) {
+            this.work.check();
+            if (!types || ![...wanted].some(t => types.has(t)) || schema.incompatibility([{ types: new Set(wanted) }], [{ types: new Set(types) }])) continue;
+            const together = new Set([...types, ...wanted]);
+            if (accepts(together)) candidates.push(together);
+        }
         return candidates.map(types => ({ types, rank: ranks(types) })).sort((a, b) => a.rank - b.rank).map(one => one.types);
     }
 
@@ -496,11 +521,11 @@ class Allocation {
         }
     }
 
-    run({ type, slot, target }: Goal, formula: string, seed: Seed): Construction {
+    run({ type, slot, target }: Goal, formula: string, seed: Seed, distinct = false): Construction {
         const first = this.startWith(seed);
         if (!first) return { status: 'stalled', message: `Could not allocate an individual of ${type}.` };
         for (const root of this.roots) if (!this.reuse(root)) this.chooseFresh(root, [], () => true);
-        if (slot) this.fill(slot, first, undefined, target);
+        if (slot) this.fill(slot, first, distinct ? new Set([...this.read(slot, first), first]) : undefined, target);
         for (let before = -1; before !== this.undo.length;) {
             before = this.undo.length;
             for (const [x, types] of [...this.types]) {
@@ -515,6 +540,9 @@ class Allocation {
                 }
                 for (const s of this.slots) if (types.has(s.owner)) {
                     while (this.read(s, x).size < s.bounds.lower && this.fill(s, x)) { /* one more required value */ }
+                }
+                for (const { type, slot, count } of this.forbiddenSizes) {
+                    if (types.has(type) && this.read(slot, x).size === count) this.fill(slot, x);
                 }
             }
         }
@@ -554,7 +582,7 @@ class Allocation {
 
 /** Try alternative roots within a shared budget. Callers evaluate each draft before accepting it. */
 export function* construct(theory: Theory, formula: string, milliseconds: number, canceled?: () => boolean): Generator<Construction> {
-    const wanted = goal(theory.queries.find(q => !q.derived)?.holds);
+    const wanted = goal(theory.queries.find(q => q.text === formula)?.holds);
     if (!wanted) {
         yield { status: 'unsupported', message: 'Construction takes one positive existence target for a type, relation or attribute.' };
         return;
@@ -565,6 +593,10 @@ export function* construct(theory: Theory, formula: string, milliseconds: number
         for (const [i, seed] of seeds.slice(0, MAX_SEEDS).entries()) {
             work.check();
             yield (i ? new Allocation(theory, work) : first).run(wanted, formula, seed);
+            // If reusing the source made a loop the evaluator rejected, try a different endpoint.
+            if (wanted.slot?.kind === 'entity' && wanted.slot.owner === wanted.slot.target) {
+                yield new Allocation(theory, work).run(wanted, formula, seed, true);
+            }
         }
     } catch (error) {
         if (!(error instanceof EvaluationInterrupted)) throw error;
