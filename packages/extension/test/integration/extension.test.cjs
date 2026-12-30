@@ -1014,6 +1014,30 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         }
     });
 
+    it('offers only the solvers for a formula carried over from an example state', async function () {
+        if (process.env.TONTO_Z3_WASM === '0') this.skip();
+        const api = (await extension().activate()).stateExploration, file = vscode.Uri.file(path.join(workspace, 'carried.tonto'));
+        writeFileSync(file.fsPath, 'ontology carried\nkind Widget\n');
+        try {
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+            const where = '#Widget.instances = 2', search = vscode.commands.executeCommand('tonto.exploreStates', { source: file.toString(), where });
+            for (let question = 0; question < 4; question++) {
+                await new Promise(resolve => setTimeout(resolve, 500));
+                // The last engine offered comes before the first.
+                if (question === 0) await vscode.commands.executeCommand('quickInput.previous');
+                await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+            }
+            await search;
+            const found = api.get();
+            assert.equal(found?.engine, 'z3');
+            assert.equal(found.where, where);
+            assert.equal(found.instance.contents.individuals.length, 2);
+        } finally {
+            await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+            rmSync(file.fsPath, { force: true });
+        }
+    });
+
     it('starts Alloy with the suggested scope for the entered goal', async function () {
         const jar = process.env.ALLOY_JAR ?? '/Applications/Alloy.app/Contents/Resources/org.alloytools.alloy.dist.jar';
         if (!existsSync(jar) || spawnSync(process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java', ['-version']).status !== 0) this.skip();

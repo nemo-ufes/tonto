@@ -1,4 +1,4 @@
-import { empty, end, goal, instance, minimum, path, positive, route, type Goal, type Minimum } from './cardinality.js';
+import { empty, end, goal, instance, minimum, path, positive, route, sizeRange, type Goal, type Minimum, type SizeRange } from './cardinality.js';
 import { Commitments, HIERARCHIES } from './commitments.js';
 import type { Kind } from './expressions.js';
 import { conjuncts, isVariable, type Formula, type Term, type Variable } from './logic.js';
@@ -15,7 +15,7 @@ export type Construction =
 interface Seed { name?: string; types: ReadonlySet<string> }
 interface Isolation { type: string; path: readonly [Slot, Slot]; group: Slot }
 interface Equality { type: string; left: readonly [Slot, Slot?]; right: readonly [Slot, Slot?] }
-interface ForbiddenSize { type: string; slot: Slot; count: number }
+interface ForbiddenSize extends SizeRange { type: string }
 interface Restriction {
     type: string;
     root: Variable;
@@ -107,15 +107,15 @@ class Allocation {
             else if (rule.head.relation && rule.kind !== 'instantiation') this.relations.set(rule.head.forward, rule);
         }
         // An explicitly chosen member of a disjoint set must avoid any sibling
-        // whose definition would otherwise follow from the same number of links.
+        // whose definition would otherwise follow from the number of links it has.
         for (const group of schema.groups) if (group.disjoint) for (const sibling of group.specifics) {
             const rule = this.definitions.get(sibling);
-            if (rule?.condition.op !== 'compare' || rule.condition.operator !== '=') continue;
-            const [subject] = rule.variables, exact = minimum(sibling, subject, rule.condition);
-            if (!exact || exact.path.length !== 1 || !grounded(exact.path[0])) continue;
+            if (!rule) continue;
+            const [subject] = rule.variables, sizes = sizeRange(subject, rule.condition);
+            if (!sizes || !grounded(sizes.slot)) continue;
             for (const type of group.specifics) if (type !== sibling &&
                 conjuncts(rule.domain).every(guard => schema.lineageOf(type).has(instance(guard, subject) ?? ''))) {
-                this.forbiddenSizes.push({ type, slot: exact.path[0], count: exact.count });
+                this.forbiddenSizes.push({ type, ...sizes });
             }
         }
         for (const slot of schema.slots) for (const specific of slot.specifics) {
@@ -541,8 +541,9 @@ class Allocation {
                 for (const s of this.slots) if (types.has(s.owner)) {
                     while (this.read(s, x).size < s.bounds.lower && this.fill(s, x)) { /* one more required value */ }
                 }
-                for (const { type, slot, count } of this.forbiddenSizes) {
-                    if (types.has(type) && this.read(slot, x).size === count) this.fill(slot, x);
+                for (const { type, slot, lower, upper } of this.forbiddenSizes) if (types.has(type)) {
+                    const isForbidden = () => this.read(slot, x).size >= lower && this.read(slot, x).size <= upper;
+                    while (isForbidden() && this.fill(slot, x)) { /* one more value than the sibling allows */ }
                 }
             }
         }
@@ -593,8 +594,9 @@ export function* construct(theory: Theory, formula: string, milliseconds: number
         for (const [i, seed] of seeds.slice(0, MAX_SEEDS).entries()) {
             work.check();
             yield (i ? new Allocation(theory, work) : first).run(wanted, formula, seed);
-            // If reusing the source made a loop the evaluator rejected, try a different endpoint.
-            if (wanted.slot?.kind === 'entity' && wanted.slot.owner === wanted.slot.target) {
+            // The source can be its own endpoint, also where the end is at a supertype.
+            // If the evaluator rejected that loop, try a different endpoint.
+            if (wanted.slot?.kind === 'entity' && seed.types.has(wanted.target ?? wanted.slot.target)) {
                 yield new Allocation(theory, work).run(wanted, formula, seed, true);
             }
         }

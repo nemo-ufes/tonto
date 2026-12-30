@@ -52,6 +52,8 @@ export type ExploreStatesResult =
     | ExplorationResult & { readonly status: 'state'; readonly state: string; readonly contents: StateContents; readonly number: number;
         readonly target?: ExampleStateTarget; readonly saveBeside?: string }
     | ExplorationResult & { readonly status: 'end'; readonly candidates: number; readonly skipped: number }
+    /** The request ran out of time between declarations. Asking for the next example continues the tour. */
+    | ExplorationResult & { readonly status: 'paused'; readonly coverage: ExampleCoverage }
     | { readonly status: 'timeout' | 'closed' }
     | { readonly status: 'error'; readonly message: string };
 
@@ -107,9 +109,11 @@ async function exampleSequence(shared: LangiumSharedServices, request: ExploreSt
     const goals = new Set(theory.queries.filter(q => q.holds).map(q => q.text)), misses: string[] = [];
     let attempted = 0, number = 0;
     const coverage = (): ExampleCoverage => ({ total: targets.length, attempted, skipped: misses.length });
-    return async (signal: AbortSignal): Promise<ExploreStatesResult> => {
-        while (attempted < targets.length) {
+    return async (signal: AbortSignal, deadline: number): Promise<ExploreStatesResult> => {
+        for (const before = attempted; attempted < targets.length;) {
             signal.throwIfAborted();
+            // Each request tries at least one declaration, so that asking again always advances.
+            if (attempted > before && performance.now() >= deadline) return { status: 'paused', ontologyUri, coverage: coverage(), notes: [...misses] };
             const target = targets[attempted++], where = target.where;
             if (where === undefined || !goals.has(where)) {
                 misses.push(`${target.name} — No unambiguous formula could be written for this declaration.`);
@@ -163,7 +167,7 @@ function startSearch(theory: Theory, request: ExploreStatesRequest, stop: AbortS
 export class StateExploration {
     private session?: Session;
 
-    constructor(private readonly shared: LangiumSharedServices) {}
+    constructor(private readonly shared: LangiumSharedServices, private readonly milliseconds = SECONDS * 1000) {}
 
     /** Preview the default without starting Alloy or replacing an active search. */
     async suggestAlloyScope(request: ExplorationGoal, canceled: () => boolean = () => false): Promise<AlloyScopeSuggestion | null> {
@@ -255,10 +259,11 @@ export class StateExploration {
         ask: (signal: AbortSignal, deadline: number) => Promise<ExploreStatesResult>): Promise<ExploreStatesResult> {
         if (session.busy) return { status: 'error', message: 'The search is already finding the next instance.' };
         session.busy = true;
-        const timer = session.isNative ? undefined : AbortSignal.timeout(SECONDS * 1000);
+        // A tour stops between two declarations and can continue from there, so nothing aborts it.
+        const timer = session.isNative ? undefined : AbortSignal.timeout(this.milliseconds);
         const signal = AbortSignal.any([canceled, session.stop.signal, ...timer ? [timer] : []]);
         try {
-            const result = await ask(signal, timer ? performance.now() + SECONDS * 1000 : Infinity);
+            const result = await ask(signal, performance.now() + this.milliseconds);
             if (result.status === 'end') this.close(session.id);
             return result;
         } catch (error) {

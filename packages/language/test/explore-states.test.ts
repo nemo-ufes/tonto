@@ -34,9 +34,9 @@ const jar = alloyJar(), java = process.env.JAVA_HOME ? join(process.env.JAVA_HOM
 const hasAlloy = jar && existsSync(jar) && spawnSync(java, ['-version']).status === 0;
 
 async function withModel(ontology: string, axioms: string, check: (explore: StateExploration, request: ExploreStatesRequest) => Promise<void>,
-    files: Record<string, string> = {}): Promise<void> {
+    files: Record<string, string> = {}, milliseconds?: number): Promise<void> {
     const folder = mkdtempSync(join(tmpdir(), 'tonto-explore-test-'));
-    const { shared } = createTontoServices(NodeFileSystem), explore = new StateExploration(shared);
+    const { shared } = createTontoServices(NodeFileSystem), explore = new StateExploration(shared, milliseconds);
     const name = /^ontology\s+(\w+)/m.exec(ontology)![1];
     try {
         writeFileSync(join(folder, `${name}.tonto`), ontology);
@@ -150,6 +150,59 @@ test('tries distinct endpoints for a self-association with an acyclicity invaria
         }
         expect(await explore.next(request.id, signal)).toMatchObject({ status: 'end', skipped: 0 });
     });
+});
+
+test('tries a distinct endpoint for an association from a subtype to its supertype', async () => {
+    const model = `ontology staff axioms rules
+kind Person
+subkind Employee specializes Person { [*] -- reportsTo -- [0..1] (boss) Person }`;
+    await withModel(model, 'axioms rules of staff\ncontext Employee { invariant: some boss implies boss != self }', async (explore, request) => {
+        const signal = new AbortController().signal, relations = [];
+        let result = await explore.start({ ...request, engine: 'tonto' }, signal);
+        for (; result.status === 'state'; result = await explore.next(request.id, signal)) {
+            if (result.target?.name === 'Employee.reportsTo') relations.push(...result.contents.links);
+        }
+        expect(result).toMatchObject({ status: 'end', skipped: 0, notes: [] });
+        expect(relations).toHaveLength(1);
+        expect(relations[0].source).not.toEqual(relations[0].target);
+    });
+});
+
+test.each([
+    ['no links', 'definition: Empty iff no stars\ndefinition: Single iff one stars', 2],
+    ['a count of zero', 'definition: Empty iff #stars = 0\ndefinition: Single iff #stars = 1', 2],
+    ['an upper bound', 'definition: Empty iff no stars\ndefinition: Single iff #stars >= 1 and #stars <= 3', 4],
+    ['a strict upper bound on the right', 'definition: Empty iff no stars\ndefinition: Single iff some stars and 3 > #stars', 3]
+])('avoids a disjoint phase defined by %s', async (_, definitions, expected) => {
+    const model = `ontology astronomy axioms rules
+kind System { [0..1] -- [*] (stars) Star }
+kind Star
+phase Empty specializes System
+phase Single specializes System
+phase Multi specializes System
+disjoint complete genset ByStars { general System specifics Empty, Single, Multi }
+`;
+    await withModel(model, `axioms rules of astronomy\n${definitions}\n`, async (explore, request) => {
+        const signal = new AbortController().signal, links = new Map<string | undefined, number>();
+        let result = await explore.start({ ...request, engine: 'tonto' }, signal);
+        for (; result.status === 'state'; result = await explore.next(request.id, signal)) links.set(result.target?.name, result.contents.links.length);
+        expect(result).toMatchObject({ status: 'end', skipped: 0, notes: [] });
+        expect(links.get('Empty')).toBe(0);
+        expect(links.get('Multi')).toBe(expected);
+    });
+});
+
+test('pauses a tour that runs out of time and continues it with the next request', async () => {
+    const model = 'ontology shop axioms rules\nkind Atlas\nkind Book\nkind Copy\nkind Disc\n';
+    const rules = 'axioms rules of shop\ninvariant: no Atlas.instances\ninvariant: no Book.instances\ninvariant: no Disc.instances\n';
+    await withModel(model, rules, async (explore, request) => {
+        const signal = new AbortController().signal, atlas = expect.stringContaining('Atlas'), book = expect.stringContaining('Book');
+        expect(await explore.start({ ...request, engine: 'tonto' }, signal)).toMatchObject({ status: 'paused', ontologyUri: request.source,
+            coverage: { total: 4, attempted: 1, skipped: 1 }, notes: [atlas] });
+        expect(await explore.next(request.id, signal)).toMatchObject({ status: 'paused', coverage: { attempted: 2, skipped: 2 }, notes: [atlas, book] });
+        expect(await explore.next(request.id, signal)).toMatchObject({ status: 'state', number: 1, target: { name: 'Copy' } });
+        expect(await explore.next(request.id, signal)).toMatchObject({ status: 'end', candidates: 4, skipped: 3 });
+    }, {}, 0);
 });
 
 describe('suggesting an Alloy scope without running a solver', () => {

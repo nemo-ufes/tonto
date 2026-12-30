@@ -132,7 +132,7 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             const instance = search.states[search.index];
             const ending = comments([
                 ...search.message ? [search.message] : [],
-                ...search.engine === 'tonto' && search.status === 'exhausted' ? search.notes : []
+                ...search.engine === 'tonto' ? search.notes : []
             ]).join('\n');
             if (!instance) return (ending || '// Finding a state…') + '\n';
             // Status can change after an instance is selected, so it follows the text and cannot move its locations.
@@ -163,7 +163,7 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             search.stop = undefined;
         }
         if (run !== search || search.status !== 'searching') return;
-        if (answer.status === 'state' || answer.status === 'end') {
+        if (answer.status === 'state' || answer.status === 'end' || answer.status === 'paused') {
             search.maximum = answer.maximum;
             search.ontologyUri = answer.ontologyUri;
             search.notes = answer.notes;
@@ -181,6 +181,17 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
         }
         if (answer.status === 'closed') {
             finish(search, 'canceled', 'The search was stopped.');
+            return;
+        }
+        if (answer.status === 'paused') {
+            const { attempted, total } = answer.coverage;
+            search.status = 'ready';
+            search.message = `Tried ${attempted} of ${total} declarations. Choose Next Instance to continue.`;
+            publish(search);
+            if (!search.states.length && 'source' in request && run === search) {
+                await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(search.uri), { viewColumn: vscode.ViewColumn.Beside, preview: true });
+            }
+            void vscode.window.showInformationMessage(search.message);
             return;
         }
         const coverage = answer.status === 'end' ? answer.coverage : undefined;
@@ -222,7 +233,9 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
             void vscode.window.showInformationMessage('Open an ontology or its axioms to explore states.');
             return;
         }
-        const chosen = await vscode.window.showQuickPick(ENGINES, { title: 'State exploration engine', ignoreFocusOut: true });
+        // Tonto tours the declarations and takes no formula, so only a solver can continue with the one given.
+        const engines = prefill?.where ? ENGINES.filter(({ engine }) => engine !== 'tonto') : ENGINES;
+        const chosen = await vscode.window.showQuickPick(engines, { title: 'State exploration engine', ignoreFocusOut: true });
         if (!chosen) return;
         if (chosen.engine === 'tonto') return begin(document.uri, chosen);
         const { engine, label } = chosen, perType = engine === 'z3';

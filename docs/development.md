@@ -333,6 +333,9 @@ without calling the solver. The snapshot's status describes the search,
 while `instance.contents.status` describes the evaluated state. An
 exhausted, timed-out, canceled, or stale search can still have a selected
 instance. Use `canGoBack`, `canGoNext`, and `canSave` to enable actions.
+A tour with the Tonto engine that needs more time pauses: its status is
+`ready` with a `message`, there may be no `instance` yet, and `next`
+continues it.
 Draft and stale instances cannot be saved. Starting another exploration or
 closing the last tab for a preview ends its session and emits `closed`.
 
