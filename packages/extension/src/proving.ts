@@ -228,9 +228,9 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
         const { found, view, prover = 'Tonto', problem } = await client.sendRequest<StandaloneProof>('tonto/standaloneProof', request, token);
         if (token.isCancellationRequested) return undefined;
         if (problem) { void explain(problem); return undefined; }
-        if (found?.missingProvers?.length) {
-            const check = 'Check Reasoning Capabilities';
-            void vscode.window.showWarningMessage(`${found.missingProvers.join(', ')} unavailable. Reasoning continues with saved states, cached proofs and available provers.`, check).then(choice => {
+        if (found?.missingProvers?.length || found?.failedProvers?.length) {
+            const check = 'Check Reasoning Capabilities', missing = found.missingProvers?.length ? [`${found.missingProvers.join(', ')} unavailable.`] : [];
+            void vscode.window.showWarningMessage([...missing, ...(found.failedProvers ?? []).map(one => one.why), 'Reasoning continues with saved states, cached proofs and available provers.'].join(' '), check).then(choice => {
                 if (choice === check) void vscode.commands.executeCommand('tonto.checkReasoningCapabilities');
             });
         }

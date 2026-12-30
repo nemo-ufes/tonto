@@ -61,6 +61,7 @@ describe('the tonto extension in VS Code', () => {
         const worker = path.join(extension().extensionPath, 'out', 'solvers', 'z3', 'worker.cjs');
         assert.ok(existsSync(worker));
         const child = fork(worker, [], { execArgv: [], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+        const script = '(declare-const x Int)(assert (> x 0))(assert (< x 0))(check-sat)';
         let errors = '';
         child.stderr.on('data', data => errors += data);
         try {
@@ -68,8 +69,12 @@ describe('the tonto extension in VS Code', () => {
                 const timer = setTimeout(() => reject(new Error('Bundled solver timed out. ' + errors)), 15000);
                 child.once('error', reject);
                 child.once('exit', code => { if (code) reject(new Error(errors)); });
-                child.once('message', value => { clearTimeout(timer); resolve(value); });
-                child.send({ id: 1, script: '(declare-const x Int)(assert (> x 0))(assert (< x 0))(check-sat)' });
+                child.on('message', value => {
+                    // The worker takes a script once it has said that the solver is loaded.
+                    if (value.isReady) return child.send({ id: 1, script });
+                    clearTimeout(timer);
+                    resolve(value);
+                });
             });
             assert.equal(answer.id, 1);
             assert.match(answer.output, /^unsat/);

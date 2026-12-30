@@ -82,7 +82,7 @@ export function renderExamples({ ontologies }: Pick<ProofReport, 'ontologies'>, 
             ...examples.map(one => [`${display(one.file)}:${one.line}:${one.column}  ${one.name}`, ...about(one).map(text => indent(text, '    '))].join('\n')),
             ...situations.map((one, i) => [`query ${i + 1}  ${one.formula}`, ...told(situation(one, manner)).map(text => indent(text, '    '))].join('\n'))
         ];
-        return [...parts, ...parts.length && found.isWithoutZ3 ? [WITHOUT_Z3] : []].join('\n\n') || `The axioms of ${ontology} say nothing that a state could show.`;
+        return [...parts, ...parts.length && found.isWithoutZ3 ? [WITHOUT_Z3] : [], ...parts.length && found.failedProvers ? [found.reasoningNotice!] : []].join('\n\n') || `The axioms of ${ontology} say nothing that a state could show.`;
     }).join('\n\n');
     return ontologies.length ? `Scope: ${ontologies[0].scope} states.\n${reports}` : '';
 }

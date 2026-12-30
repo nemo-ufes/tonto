@@ -418,7 +418,7 @@ is not installed, a message says so. Nothing else answers in its place.
 
 Several clicks run at the same time. Each question takes two processes, one that looks for a proof and one that looks for a
 state. All questions of the editor together have at most half of the processors, and no more than eight processes. Z3 has
-up to two more for a question, for a second at most. A
+up to three more for a question, for a second at most while Vampire is at work. A
 click that finds them all in use shows **Waiting for Vampire…**, and its time begins only when its turn comes. It does
 not have to wait for all the questions of a **Prove all**, but only for the next one that is done. **Stop** ends what it stands
 beside: one conjecture or example, or above the header everything that **Prove all** asks. What was answered until then is kept.
@@ -1261,9 +1261,17 @@ Static validation, local emptiness and redundancy diagnostics, and state
 evaluation always work independently of the external provers.
 
 Without Vampire, Z3 also tries first-order problems through the existing
-SMT conversion. cvc5 contributes its supported finite-set proofs. Consistency
+SMT conversion, and has all the time of a question. Beside Vampire it has a
+second at first, and what is left of the time if Vampire gives up early. cvc5 contributes its supported finite-set proofs. Consistency
 must still be established by an admissible state or model. An unresolved
 consistency question remains explicit in the report.
+
+A prover that is installed and does not work does not end the request either.
+Vampire or cvc5 that cannot be started is left out, and the others are asked
+instead. The bundled Z3 takes the place of a native one that does not work. If
+Vampire cannot read one problem, only that problem goes to the others. The
+report names the prover and says what was wrong, and in JSON `failedProvers`
+has the same. It is an error only if no other prover can be asked.
 
 **Tonto: Check Reasoning Capabilities** lists executables and versions seen by
 the language server, any missing or invalid overrides, their reasoning tasks
@@ -1284,11 +1292,14 @@ When native Z3 is absent, proofs and model searches use this bundled copy.
 The capability command identifies it separately from native executables,
 and JSON claims answered by it carry `"solver": "z3-wasm"`.
 
-The module starts only for an applicable proof request. It runs in an isolated
-Node process with one request at a time, fresh contexts, a solver memory limit
-of 512 MiB and an outer deadline including queueing and initialization.
-Cancelling a queued request leaves the active one alone. Cancelling the active
-request terminates its process, and the next request starts a fresh one.
+The module starts only for an applicable proof request. It runs in isolated
+Node processes, three or four depending on the number of processors, so that
+a proof is looked for in two ways, and a situation at the same time. Each process does one
+check at a time in a fresh context, with a solver memory limit of 512 MiB.
+The time of a check begins when a process has it. Loading the solver and
+waiting for other checks take none of it, but the time of the whole question
+still ends the wait. Canceling a check interrupts it and keeps the process for
+the next one. A process that does not react within half a second is ended.
 Idle processes release their threads after five seconds. A process whose
 reported RSS exceeds 512 MiB is recycled after the check.
 

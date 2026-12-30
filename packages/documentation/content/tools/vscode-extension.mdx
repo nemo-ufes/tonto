@@ -153,7 +153,8 @@ Run **Tonto: Check Reasoning Capabilities** to see detected provers, executable
 paths, versions, installation links and the checks Tonto provides itself.
 Vampire, Z3 and cvc5 are optional. Proof actions identify missing provers and
 continue with available solvers, saved states and applicable cached proofs.
-Questions that these cannot settle remain undecided.
+Questions that these cannot settle remain undecided. If an installed prover
+does not work, the others are asked instead and a warning says what was wrong.
 
 When native Z3 is missing, Tonto uses its bundled Z3 WebAssembly solver.
 It starts only when reasoning needs it and runs in a separate process.

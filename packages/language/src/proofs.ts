@@ -172,6 +172,8 @@ export interface ProvedOntology {
     isWithoutZ3?: true;
     reasoningNotice?: string;
     missingProvers?: string[];
+    /** Those that are there and did not work, and why. */
+    failedProvers?: { name: string; why: string }[];
     /** What nothing is known of, if the answer is from memory only. */
     open?: {
         /** The conjectures and the independence claims without a verdict, with the one that they had when the axioms were others. */
@@ -259,7 +261,8 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
     };
     // An example is looked for whatever somebody saved, so all that a state could tell then is that there can be one.
     const evidence = hasStates && (questions.length || isEverything || invariants || !isConsistent) ? await evidenceOf(possibilities.claims, { exclusive, signal: options.signal, ...options.isRecall && { milliseconds: GLANCE } }) : undefined;
-    const found = await prove(plan, { ...options, isConsistent, evidence, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)), reexamine: (plain, claim) => exclusive(() => examination.again(plain, claim)), compare: examination.comparing(exclusive, options.signal) });
+    const failures = new Map<string, string>();
+    const found = await prove(plan, { ...options, isConsistent, evidence, failed: (name, why) => { failures.set(name, why); }, examine: (output, problem, claim) => exclusive(() => examination.of(output, problem, claim)), reexamine: (plain, claim) => exclusive(() => examination.again(plain, claim)), compare: examination.comparing(exclusive, options.signal) });
     const instead = new Map<Claim, Settled>();
     // One that says nothing because something is impossible would say nothing as a conjecture either.
     for (const [question, { verdict, forced, isIdle }] of found.answers) if (question.independence && verdict === 'refuted' && forced !== undefined && !isIdle) {
@@ -296,7 +299,11 @@ export async function proofsOf({ root, theory, claims, statements, isConsistent,
         })) },
         ...isSituation && { situations: found.situations.map(({ claim, found }) => ({ formula: claim.name, ...shown(found) })) },
         missingProvers: [!options.program ? 'Vampire' : '', !options.solver ? 'Z3' : '', !options.cvc5 ? 'cvc5' : ''].filter(Boolean),
-        ...!options.program && { reasoningNotice: 'Vampire is unavailable. Tonto uses saved states, applicable cached proofs and available provers. Questions these cannot settle remain undecided.' },
+        ...failures.size && { failedProvers: [...failures].map(([name, why]) => ({ name, why })) },
+        ...(!options.program || failures.size) && { reasoningNotice: [
+            !options.program ? 'Vampire is unavailable. Tonto uses saved states, applicable cached proofs and available provers. Questions these cannot settle remain undecided.' : '',
+            ...failures.values(), failures.size ? 'The other provers were asked instead. Questions that they cannot settle remain undecided.' : ''
+        ].filter(Boolean).join(' ') },
         ...!options.solver && doubts.includes('calculation') && { isWithoutZ3: true },
         ...found.open && { open: { claims: [...found.open.questions].map(([question, earlier]) => ({ name: question.name, kind: kindOf(question), ...placeOf(question.at), ...earlier && { earlier } })), isRest: found.open.isRest } }
     };

@@ -1,7 +1,7 @@
 import type { FiniteZ3 } from './state/finite-z3.js';
 import { expressionsOf } from './state/smt.js';
 import type { FiniteModel } from './state/situation.js';
-import { wasmOutput, type WasmSolver } from './z3-wasm.js';
+import { wasmPool, type WasmSolver } from './z3-wasm.js';
 
 export interface ExploredModel {
     readonly model: FiniteModel;
@@ -17,7 +17,7 @@ export class Z3Exploration {
     async next(signal: AbortSignal, deadline: number): Promise<ExploredModel | undefined> {
         const { bits, script } = this.problem, time = Math.max(1, Math.floor(deadline - performance.now()));
         const problem = [`(set-option :timeout ${time})`, script, ...this.blockers, '(check-sat)'].join('\n');
-        const output = await wasmOutput(this.solver, problem, time, signal, bits.length ? `(get-value (${bits.join(' ')}))` : '');
+        const output = await wasmPool(this.solver).run(problem, time, signal, { onSat: bits.length ? `(get-value (${bits.join(' ')}))` : '', until: deadline });
         signal.throwIfAborted();
         if (output.startsWith('unsat')) return undefined;
         if (/\btimeout\b/i.test(output) || performance.now() >= deadline - 1) throw new DOMException('The Z3 search ran out of time.', 'TimeoutError');

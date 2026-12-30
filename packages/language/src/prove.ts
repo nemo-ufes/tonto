@@ -1,4 +1,4 @@
-import { bundledZ3, wasmOutput, type Z3Solver } from './z3-wasm.js';
+import { bundledZ3, wasmPool, type WasmSolver, type Z3Solver } from './z3-wasm.js';
 import { requireStandalone, type ProofScope } from './proof-scope.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
@@ -288,10 +288,12 @@ function told(program: string, options: readonly string[], text: string, seconds
     });
 }
 
+/** A program that is there and does not start, as one for another processor. */
+class StartError extends ProveError {}
+
 /** Run the prover on a problem. */
-async function run(program: string | undefined, options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<Outcome> {
-    if (!program) return { op: 'nothing' };
-    const said = await told(program, [...options, '-t', `${Math.ceil(seconds * 10)}d`], text, seconds, signal).catch((error: Error) => { throw new ProveError(`Vampire could not be started: ${error.message}`); });
+async function run(program: string, options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<Outcome> {
+    const said = await told(program, [...options, '-t', `${Math.ceil(seconds * 10)}d`], text, seconds, signal).catch((error: Error) => { throw new StartError(`Vampire could not be started: ${error.message}`); });
     const status = /SZS status (\w+)/.exec(said)?.[1];
     if (status === 'Theorem' || status === 'Unsatisfiable' || status === 'ContradictoryAxioms') return { op: 'proof', from: [...said.matchAll(/\bfile\('[^']*',\s*'?(\w+)'?\)/g)].map(match => match[1]) };
     if (status === 'CounterSatisfiable' || status === 'Satisfiable') return { op: 'model', output: said };
@@ -301,39 +303,158 @@ async function run(program: string | undefined, options: readonly string[], text
     return { op: 'nothing' };
 }
 
-/** Run Z3 on a problem. It is only there to help, so whatever goes wrong with it leaves the question to the prover. */
-async function solve(solver: Z3Solver, asked: Asked, seconds: number, signal: AbortSignal): Promise<Solved> {
-    const script = asked.write(seconds * 1000);
-    const said = typeof solver === 'string'
-        ? await told(solver, ['-in', '-smt2', '-memory:2048'], script, seconds, signal).catch(() => '')
-        : await wasmOutput(solver, script, seconds * 1000, signal);
-    return signal.aborted ? { op: 'nothing' } : asked.read(said);
+/** The time of one who asks a solver several times in a row. It stands still while there is no process for the next question. */
+class Allowance {
+    private end: number;
+
+    constructor(seconds: number) { this.end = performance.now() + seconds * 1000; }
+
+    get left(): number { return Math.max(0.01, (this.end - performance.now()) / 1000); }
+
+    readonly waited = (milliseconds: number): void => { this.end += milliseconds; };
 }
 
 /**
- * Whether Z3 has a proof where the axioms calculate, and what that needs. It is asked in two ways, each of which
- * decides something that the other does not. Then some of the statements are left out and it is asked again, which is quick
- * where the whole was, so that an author reads of nothing that does not matter.
+ * The statements about what is asked: the axioms that lead from one to the next by the predicates that they have in common,
+ * and whatever else mentions one of these. What an ontology says of all its kinds together would lead from anything to anything.
  */
-async function solved(solver: Z3Solver, { text, singles, origins }: Pick<Problem, 'text' | 'singles' | 'origins'>, seconds: number, signal: AbortSignal): Promise<Outcome> {
-    const until = performance.now() + seconds * 1000, left = () => Math.max(0.01, (until - performance.now()) / 1000), ask = (own: string, isNamed: boolean, most: number) => solve(solver, proofBy(own, singles, isNamed), most, signal);
-    const start = performance.now(), first = await ask(text, false, left() / 2), took = (performance.now() - start) / 1000;
-    if (first.op === 'model') return { op: 'model', output: '' };
-    const named = await ask(text, true, left());
-    if (first.op !== 'proof' && named.op !== 'proof') return named.op === 'model' ? { op: 'model', output: '' } : { op: 'nothing' };
-    const known = named.op === 'proof' && named.from ? new Set(named.from) : undefined, statements = [...text.matchAll(STATEMENT)].flatMap(([, name, role]) => role === 'type' ? [] : [name]);
-    const only = (names: ReadonlySet<string>) => text.replace(STATEMENT, (all, name: string, role: string) => role === 'type' || names.has(name) ? all : '');
-    let kept = known ?? new Set(statements);
-    // First what an author can choose and what is asked, and then what follows from the ontology in any case, on which a proof that is remembered should not depend either.
-    const isChosen = (name: string) => !!origins.get(name)?.label || name === 'goal' || /^some_\d+$/.test(name), end = performance.now() + SHORTENING * 1000;
-    // With fewer statements it is no slower, as a rule, and one that is not found soon is seldom found at all.
-    const most = first.op === 'proof' ? Math.max(0.05, took * 2) : 0.2;
-    for (const open of [[...kept].filter(isChosen), [...kept].filter(name => !isChosen(name))]) for (let size = open.length + 1 >> 1; size; size = size > 1 ? size + 1 >> 1 : 0) for (let i = 0; i < open.length;) {
-        if (performance.now() > end || signal.aborted) return { op: 'proof', from: [...kept] };
-        const some = open.slice(i, i + size), fewer = new Set([...kept].filter(name => !some.includes(name)));
-        if ((await ask(only(fewer), false, most)).op === 'proof') { kept = fewer; open.splice(i, size); } else i += size;
+function relatedTo(text: string, isAxiom: (name: string) => boolean): Set<string> {
+    const all = [...text.matchAll(STATEMENT)].map(([, name, role, body]) => ({ name, role, words: body.match(/\w+/g) ?? [], isSort: body.endsWith('$tType') })), declared = new Set(all.filter(s => s.role === 'type' && !s.isSort).map(s => s.words[0]));
+    const isAsked = ({ name, role }: { name: string; role: string }) => role === 'conjecture' || /^some_\d+$/.test(name), found = new Set<string>();
+    let open = all.filter(s => s.role !== 'type' && (isAxiom(s.name) || s.role === 'definition' || isAsked(s)));
+    const words = new Set<string>();
+    for (let next = open.filter(isAsked); next.length; next = open.filter(s => s.words.some(word => words.has(word)))) {
+        for (const s of next) { found.add(s.name); for (const word of s.words) if (declared.has(word)) words.add(word); }
+        open = open.filter(s => !found.has(s.name));
     }
-    return { op: 'proof', from: [...kept] };
+    for (const s of all) if (s.words.some(word => words.has(word))) found.add(s.name);
+    return found;
+}
+
+/**
+ * The provers that can be asked. One that turns out not to work is not asked again, and the
+ * others get what it would have had. `failed` learns why, since an author should know who did not answer.
+ */
+class Engines {
+    vampire?: string;
+    z3?: Z3Solver;
+    cvc5?: string;
+    /** Whether one of them did not work, so that no answer means less than it otherwise would. */
+    hasFailed = false;
+
+    constructor({ program, solver, cvc5, failed }: Pick<ProveOptions, 'program' | 'solver' | 'cvc5' | 'failed'>) {
+        this.vampire = program;
+        this.z3 = solver;
+        this.cvc5 = cvc5;
+        this.tell = failed;
+    }
+
+    private readonly tell?: (name: string, why: string) => void;
+
+    failed(name: string, why: string): void {
+        this.hasFailed = true;
+        this.tell?.(name, why);
+    }
+
+    get isNone(): boolean { return !this.vampire && !this.z3 && !this.cvc5; }
+
+    /** Whether one of the solvers for calculations can begin at once, so that a head start is of use to it. */
+    get isPrompt(): boolean { return !!this.cvc5 || typeof this.z3 === 'string' || !!this.z3 && wasmPool(this.z3).isWarm; }
+
+    /** Without Vampire nothing else can be done until the bundled solver is loaded, so nobody's time begins before. */
+    async ready(signal: AbortSignal): Promise<void> {
+        if (!this.vampire && typeof this.z3 === 'object') await this.load(this.z3, signal, Infinity);
+    }
+
+    private async load(z3: WasmSolver, signal: AbortSignal, until: number): Promise<boolean> {
+        if (await wasmPool(z3).ready(signal, until)) return true;
+        if (!signal.aborted && performance.now() < until && this.z3 === z3) {
+            this.z3 = undefined;
+            this.failed('Bundled Z3', 'Bundled Z3 could not be started.');
+        }
+        return false;
+    }
+
+    /** Ask Vampire. If it does not work, that is an error only if there is nobody else to ask. */
+    readonly prove = async (options: readonly string[], text: string, seconds: number, signal: AbortSignal): Promise<Outcome> => {
+        if (!this.vampire) return { op: 'nothing' };
+        try {
+            return await run(this.vampire, options, text, seconds, signal);
+        } catch (error) {
+            if (signal.aborted || !(error instanceof ProveError)) return { op: 'nothing' };
+            if (!this.z3 && !this.cvc5) throw error;
+            // What it cannot read is one problem, and it can read another.
+            if (error instanceof StartError) this.vampire = undefined;
+            this.failed('Vampire', error.message);
+            return { op: 'nothing' };
+        }
+    };
+
+    /** Ask Z3. The bundled one takes the place of an installed one that does not work. `waited` learns what was lost before it began. */
+    async solve(asked: Asked, seconds: number, signal: AbortSignal, until: number, waited: (milliseconds: number) => void): Promise<Solved> {
+        const { z3 } = this, script = asked.write(seconds * 1000), start = performance.now();
+        if (!z3 || signal.aborted) return { op: 'nothing' };
+        if (typeof z3 !== 'string') {
+            if (!await this.load(z3, signal, until)) return { op: 'nothing' };
+            waited(performance.now() - start);
+            // It gives up by itself, and can have found something by then.
+            const said = await wasmPool(z3).run(script, seconds * 1000 + SLACK, signal, { until, started: waited });
+            return signal.aborted ? { op: 'nothing' } : asked.read(said);
+        }
+        let why = 'it ended without an answer';
+        const said = await told(z3, ['-in', '-smt2', '-memory:2048'], script, seconds, signal).catch((error: Error) => { why = error.message; return ''; });
+        if (signal.aborted) return { op: 'nothing' };
+        // Whatever it finds, it says something, unless it had to be stopped.
+        if (said.trim() || performance.now() - start >= seconds * 1000) return asked.read(said);
+        if (this.z3 === z3) {
+            this.z3 = bundledZ3();
+            this.failed('Z3', `Z3 did not work: ${why}.`);
+        }
+        waited(performance.now() - start);
+        return this.solve(asked, seconds, signal, until, waited);
+    }
+
+    /**
+     * Whether Z3 has a proof where the axioms calculate, and what that needs. It is asked in two ways at the same time, each of which
+     * decides something that the other does not. Then some of the statements are left out and it is asked again, which is quick
+     * where the whole was, so that an author reads of nothing that does not matter.
+     */
+    async solved({ text, singles, origins }: Pick<Problem, 'text' | 'singles' | 'origins'>, seconds: number, signal: AbortSignal, until: number): Promise<Outcome> {
+        const ask = async (own: string, isNamed: boolean, most: number, ended = signal) => {
+            const start = performance.now();
+            let waited = 0;
+            const found = await this.solve(proofBy(own, singles, isNamed), most, ended, until, lost => { waited += lost; });
+            return { found, isNamed, took: (performance.now() - start - waited) / 1000 };
+        };
+        let first: Awaited<ReturnType<typeof ask>> | undefined, named: Solved | undefined;
+        for (const most of roundsOf(seconds)) {
+            const stop = new AbortController(), own = AbortSignal.any([signal, stop.signal]), ways = [false, true].map(isNamed => ask(text, isNamed, most, own)), never = new Promise<never>(() => {});
+            first = await Promise.race([...ways.map(way => way.then(one => one.found.op === 'nothing' ? never : one)), Promise.all(ways).then(() => undefined)]);
+            // Of the two, only one says what it used, which the other can leave a little time for.
+            if (first?.found.op === 'proof') named = first.isNamed ? first.found : (await Promise.race([ways[1], pause(Math.max(LITTLE, first.took * 1000), signal)]))?.found;
+            stop.abort();
+            await Promise.all(ways);
+            if (first) break;
+        }
+        if (first?.found.op !== 'proof') return first ? { op: 'model', output: '' } : { op: 'nothing' };
+        const { isNamed, took } = first;
+        const known = named?.op === 'proof' && named.from ? new Set(named.from) : undefined, statements = [...text.matchAll(STATEMENT)].flatMap(([, name, role]) => role === 'type' ? [] : [name]);
+        const only = (names: ReadonlySet<string>) => text.replace(STATEMENT, (all, name: string, role: string) => role === 'type' || names.has(name) ? all : '');
+        let kept = known ?? new Set(statements);
+        // First what an author can choose and what is asked, and then what follows from the ontology in any case, on which a proof that is remembered should not depend either.
+        const isChosen = (name: string) => !!origins.get(name)?.label || name === 'goal' || /^some_\d+$/.test(name), end = performance.now() + SHORTENING * 1000;
+        // With fewer statements it is no slower, as a rule, and one that is not found soon is seldom found at all.
+        const most = Math.max(0.05, took * 2), isEnough = async (names: ReadonlySet<string>, seconds: number) => (await ask(only(names), isNamed, seconds)).found.op === 'proof';
+        // What an author says of other things than the question is about goes at once, or there could be no time to leave out one after the other.
+        const related = relatedTo(text, name => !!origins.get(name)?.form), near = new Set([...kept].filter(name => !isChosen(name) || related.has(name)));
+        if (near.size < kept.size && await isEnough(near, SHORTENING / 2)) kept = near;
+        for (const open of [[...kept].filter(isChosen), [...kept].filter(name => !isChosen(name))]) for (let size = open.length + 1 >> 1; size; size = size > 1 ? size + 1 >> 1 : 0) for (let i = 0; i < open.length;) {
+            if (performance.now() > end || signal.aborted) return { op: 'proof', from: [...kept] };
+            const some = open.slice(i, i + size), fewer = new Set([...kept].filter(name => !some.includes(name)));
+            if (await isEnough(fewer, most)) { kept = fewer; open.splice(i, size); } else i += size;
+        }
+        return { op: 'proof', from: [...kept] };
+    }
 }
 
 /**
@@ -355,8 +476,8 @@ const PROOF = ['--mode', 'casc', '-p', 'tptp'],
     MODEL = ['-sa', 'fmb', '-fmbes', 'contour', '-p', 'on', '-updr', 'off'];
 
 /** What a search finds, in the words of its problem. */
-async function look(program: string | undefined, { text, division }: Search, seconds: number, signal: AbortSignal): Promise<Outcome> {
-    const sorted = division && sortedBy(text, division), outcome = await run(program, MODEL, sorted?.text ?? text, seconds, signal);
+async function look({ prove }: Engines, { text, division }: Search, seconds: number, signal: AbortSignal): Promise<Outcome> {
+    const sorted = division && sortedBy(text, division), outcome = await prove(MODEL, sorted?.text ?? text, seconds, signal);
     return sorted && outcome.op === 'model' ? { op: 'model', output: sorted.read(outcome.output) } : outcome;
 }
 
@@ -378,8 +499,10 @@ class Prover {
     private readonly memory?: ProofMemory;
     private readonly signal?: AbortSignal;
     private readonly isRecall: boolean;
+    private readonly engines: Engines;
 
     constructor(private readonly options: ProveOptions, private readonly turns: Turns) {
+        this.engines = new Engines(options);
         this.line = new Line(turns, options.signal, options.waits);
         ({ seconds: this.seconds, examine: this.examine, memory: this.memory, signal: this.signal } = options);
         this.isRecall = !!options.isRecall;
@@ -411,7 +534,10 @@ class Prover {
     }
 
     /** Retry an undecided question when another solver becomes available. */
-    private how(way: string): string { return way + (this.options.program ? ' vampire' : '') + (typeof this.options.solver === 'string' ? ' z3' : this.options.solver ? ` z3-wasm-${this.options.solver.version}` : '') + (this.options.cvc5 ? ' cvc5' : ''); }
+    private how(way: string): string {
+        const { vampire, z3, cvc5 } = this.engines;
+        return way + (vampire ? ' vampire' : '') + (typeof z3 === 'string' ? ' z3' : z3 ? ` z3-wasm-${z3.version}` : '') + (cvc5 ? ' cvc5' : '');
+    }
 
     private turn: Promise<unknown> = Promise.resolve();
 
@@ -479,7 +605,8 @@ class Prover {
                 if (native) this.memory!.keepNativeProof(native.text, found.from);
                 else this.memory!.keepProof(asked, found.from);
             } else if (found.op === 'model') this.memory!.keepCounterexample(asked, { plain: found.plain, ...found.plain === undefined && (!claim || claim.possible) && { output: found.output } });
-            else if (found.seconds) this.memory!.keepSilence(asked, this.how('ask'), found);
+            // Once whoever did not work does, it can have an answer.
+            else if (found.seconds && !this.engines.hasFailed) this.memory!.keepSilence(asked, this.how('ask'), found);
             return found;
         }).finally(() => pending.delete(asked.key));
         // Whoever waits for it looks for itself if it fails.
@@ -489,16 +616,18 @@ class Prover {
 
     private search(problem: Problem, claim: Claim | undefined, most: number, end: number, line: Line): Promise<Decision & { output?: string }> {
         return line.take(async () => {
-            const seconds = Math.min(most, (end - line.now()) / 1000), until = performance.now() + seconds * 1000;
+            const seconds = Math.min(most, (end - line.now()) / 1000);
             if (seconds < 0.1) return { op: 'nothing', doubt: 'time', seconds: 0 };
-            const { text, searches } = problem, stop = new AbortController(), signal = this.ended(stop);
-            const calculating = this.calculated(problem, claim, seconds, signal), early = calculating && await Promise.race([calculating, pause(AHEAD, signal)]);
+            const { engines } = this, { text, searches } = problem, stop = new AbortController(), signal = this.ended(stop);
+            await engines.ready(signal);
+            const until = performance.now() + seconds * 1000, isWithVampire = !!engines.vampire;
+            const calculating = this.calculated(problem, claim, seconds, signal, until), early = calculating && engines.isPrompt && await Promise.race([calculating, pause(AHEAD, signal)]);
             if (early) { stop.abort(); return early; }
-            const { program } = this.options, proving = run(program, PROOF, text, (until - performance.now()) / 1000, signal);
+            const proving = engines.prove(PROOF, text, (until - performance.now()) / 1000, signal);
             const examining = (async (): Promise<Shown & { doubt?: Doubt; output?: string } | undefined> => {
                 let last: Shown & { doubt?: Doubt } | undefined;
                 for (const search of searches) {
-                    const left = (until - performance.now()) / 1000, outcome = left > 0 ? await look(program, search, left * search.share, signal) : undefined;
+                    const left = (until - performance.now()) / 1000, outcome = left > 0 ? await look(engines, search, left * search.share, signal) : undefined;
                     if (outcome?.op !== 'model') continue;
                     // That something is possible needs no example, unless the search could be wrong about it.
                     const found = search.isExact && (!claim || claim.possible) ? {} : await this.examine(outcome.output, search, claim);
@@ -517,8 +646,11 @@ class Prover {
                     Promise.all([proving, examining, calculating])
                 ]);
                 if (!Array.isArray(first)) return first.op === 'proof' && !('uses' in first) ? this.proofBy(problem, first.from) : first;
-                const [proof, found] = first;
-                return { op: 'nothing', doubt: found?.doubt ?? (!program && !this.options.solver && !this.options.cvc5 ? 'unavailable' : searches[0].doubt === 'calculation' ? 'calculation' : proof.op === 'model' ? 'infinite' : 'time'), seconds };
+                const [proof, found] = first, left = (until - performance.now()) / 1000;
+                // Vampire gave up or did not work, and Z3 can use what is left of the time, which it had only a little of.
+                const last = isWithVampire && engines.z3 && proof.op === 'nothing' && !found && left >= 0.1 && await this.calculatedBy(problem, problem.numeric ?? plainly(problem), claim, left, signal, until);
+                if (last) return last;
+                return { op: 'nothing', doubt: found?.doubt ?? (engines.isNone ? 'unavailable' : searches[0].doubt === 'calculation' ? 'calculation' : proof.op === 'model' ? 'infinite' : 'time'), seconds };
             } finally {
                 stop.abort();
                 // Neither is left behind, whichever ended the wait.
@@ -529,14 +661,15 @@ class Prover {
 
     /**
      * Give the applicable SMT solvers a short head start. An inconclusive
-     * answer from one still leaves the other a chance.
+     * answer from one still leaves the other a chance. Without Vampire, Z3
+     * is asked about everything, and has all the time.
      */
-    private calculated(problem: Problem, claim: Claim | undefined, seconds: number, signal: AbortSignal): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> | undefined {
-        const { solver, cvc5, program } = this.options;
-        const numeric = problem.numeric ?? (!program ? { ...problem.searches[0], singles: problem.singles, isExact: false } : undefined);
+    private calculated(problem: Problem, claim: Claim | undefined, seconds: number, signal: AbortSignal, until: number): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> | undefined {
+        const { z3, cvc5, vampire } = this.engines;
+        const numeric = problem.numeric ?? (!vampire ? plainly(problem) : undefined);
         const native = cvc5 && claim?.native?.();
         const sets = native && cvc5 && claim ? this.finiteSets(cvc5, native, problem, claim, seconds, signal) : undefined;
-        const numbers = solver && numeric ? this.calculatedBy(solver, problem, numeric, claim, seconds, signal) : undefined;
+        const numbers = z3 && numeric ? this.calculatedBy(problem, numeric, claim, vampire ? Math.min(seconds, QUICK) : seconds, signal, until) : undefined;
         if (!sets || !numbers) return sets ?? numbers;
         const never = new Promise<never>(() => {});
         return Promise.race([sets.then(answer => answer ?? never), numbers.then(answer => answer ?? never),
@@ -553,7 +686,11 @@ class Prover {
             options.push('--dump-models');
             if (!o.text.includes('set.card')) options.push('--finite-model-find');
         }
-        const output = await told(program, options, o.text, seconds, signal, true).catch(() => '');
+        const output = await told(program, options, o.text, seconds, signal, true).catch((error: Error) => {
+            if (this.engines.cvc5) this.engines.failed('cvc5', `cvc5 could not be started: ${error.message}`);
+            this.engines.cvc5 = undefined;
+            return '';
+        });
         if (signal.aborted || output.includes('(error')) return;
         const core = coreOf(output, o);
         if (core) return this.nativeProof(o, core);
@@ -566,11 +703,12 @@ class Prover {
         return { op: 'model', solver: 'cvc5', state: shown.state, plain: shown.plain, unsaid: shown.unsaid };
     }
 
-    private async calculatedBy(solver: Z3Solver, problem: Problem, numeric: Numeric, claim: Claim | undefined, seconds: number, signal: AbortSignal): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> {
-        const most = Math.min(seconds, QUICK), stop = new AbortController(), own = AbortSignal.any([signal, stop.signal]), until = performance.now() + most * 1000;
-        const proving = solved(solver, problem, most / 2, own), searching = (async () => {
-            for (const [i, parts] of PARTS.entries()) {
-                const found = await solve(solver, situationBy(numeric.text, numeric.singles, parts), Math.max(0.01, (until - performance.now()) / 1000 / (PARTS.length - i)), own);
+    /** Look for a proof and for a situation at the same time, each for so many seconds. */
+    private async calculatedBy(problem: Problem, numeric: Numeric, claim: Claim | undefined, seconds: number, signal: AbortSignal, until: number): Promise<Exclude<Decision, { op: 'nothing' }> | undefined> {
+        const { engines } = this, stop = new AbortController(), own = AbortSignal.any([signal, stop.signal]), isBundled = () => typeof engines.z3 === 'object' && { solver: 'z3-wasm' as const };
+        const proving = engines.solved(problem, seconds, own, until), searching = (async () => {
+            for (const round of roundsOf(seconds)) for (let i = 0, allowance = new Allowance(round); i < PARTS.length; i++) {
+                const parts = PARTS[i], found = await engines.solve(situationBy(numeric.text, numeric.singles, parts), allowance.left / (PARTS.length - i), own, until, allowance.waited);
                 if (found.op !== 'model' || found.output === undefined) continue;
                 const shown = await this.examine(found.output, numeric, claim);
                 if (!shown.doubt) return shown;
@@ -580,9 +718,9 @@ class Prover {
         try {
             const never = new Promise<never>(() => {}), first = await Promise.race([proving.then(found => found.op === 'proof' ? found : never), searching.then(found => found ?? never), Promise.all([proving, searching])]);
             if (Array.isArray(first)) return undefined;
-            if ('op' in first) return { ...this.proofBy(problem, first.from), ...typeof solver !== 'string' && { solver: 'z3-wasm' as const } };
+            if ('op' in first) return { ...this.proofBy(problem, first.from), ...isBundled() };
             first.shown?.forEach(type => this.shown.add(type));
-            return { op: 'model', ...typeof solver !== 'string' && { solver: 'z3-wasm' as const }, state: first.state, message: first.message, plain: first.plain, isVacuous: first.isVacuous, unsaid: first.unsaid };
+            return { op: 'model', ...isBundled(), state: first.state, message: first.message, plain: first.plain, isVacuous: first.isVacuous, unsaid: first.unsaid };
         } finally {
             stop.abort();
             await Promise.allSettled([proving, searching]);
@@ -611,30 +749,32 @@ class Prover {
         }
         if (this.isRecall) return undefined;
         return this.line.take(async () => {
-            const { program } = this.options, seconds = Math.min(most, (end - this.line.now()) / 1000);
+            const { engines } = this, seconds = Math.min(most, (end - this.line.now()) / 1000);
             if (seconds < 0.1) return undefined;
-            const stop = new AbortController(), signal = this.ended(stop), { solver } = this.options;
-            const calculating = solver && (problem.numeric || !program) ? solved(solver, problem, Math.min(seconds, QUICK) / 2, signal) : undefined;
+            const stop = new AbortController(), signal = this.ended(stop);
+            await engines.ready(signal);
+            const until = performance.now() + seconds * 1000, { vampire, z3 } = engines;
+            const calculating = z3 && (problem.numeric || !vampire) ? engines.solved(problem, vampire ? Math.min(seconds, QUICK) / 2 : seconds, signal, until) : undefined;
             const keep = (first: Outcome): readonly Cause[] | 'model' | undefined => {
                 const isFalse = first.op === 'model';
                 if (asked && !this.signal?.aborted) {
                     if (first.op === 'proof') this.memory!.keepProof(asked, first.from);
                     else if (isFalse) this.memory!.keepCounterexample(asked, { isBare: true });
-                    else this.memory!.keepSilence(asked, how, { seconds });
+                    else if (!engines.hasFailed) this.memory!.keepSilence(asked, how, { seconds });
                 }
                 return first.op === 'proof' ? this.proofBy(problem, first.from).uses : isFalse ? 'model' : undefined;
             };
             const told = (found: Outcome, isExact: boolean): Outcome => found.op === 'model' && !isExact ? { op: 'nothing' } : found;
             // What there is no proof of can still hold, if the problem says less of paths or sums than there is to say.
             const calculated = (found: Outcome) => told(found, !problem.isApproximated);
-            const early = calculating && await Promise.race([calculating, pause(AHEAD, signal)]);
+            const early = calculating && engines.isPrompt && await Promise.race([calculating, pause(AHEAD, signal)]);
             if (early && calculated(early).op !== 'nothing') return keep(early);
-            const proving = run(program, PROOF, text, seconds, signal), never = new Promise<never>(() => {});
+            const proving = engines.prove(PROOF, text, seconds, signal), never = new Promise<never>(() => {});
             const searching = (async (): Promise<Outcome> => {
-                if (!search.isExact) return isHasty ? look(program, search, seconds, signal) : proving;
-                const until = performance.now() + seconds * 1000, exact = searches.filter(one => one.isExact);
+                if (!search.isExact) return isHasty ? look(engines, search, seconds, signal) : proving;
+                const exact = searches.filter(one => one.isExact);
                 for (const one of exact) {
-                    const left = (until - performance.now()) / 1000, outcome = left > 0 && await look(program, one, one === exact.at(-1) ? left : left * one.share, signal);
+                    const left = (until - performance.now()) / 1000, outcome = left > 0 && await look(engines, one, one === exact.at(-1) ? left : left * one.share, signal);
                     if (outcome && outcome.op === 'model') return outcome;
                 }
                 return proving;
@@ -915,8 +1055,17 @@ interface Implied { readonly one: Invariant; readonly uses: readonly Cause[]; re
 /** The part of the time in which a question had no answer that is enough not to ask it again. Several that share a time have less than all of it. */
 const ENOUGH = 0.5;
 
-/** The seconds that Z3 has to look for a situation, and half of that for a proof. It answers most at once, and hardly any later. */
+/** The seconds that Z3 has beside Vampire to look for a situation, and for a proof. It answers most at once, and hardly any later. */
 const QUICK = 1;
+
+/** All at once would leave a way that finds something soon to wait for one that never does. */
+const roundsOf = (seconds: number): number[] => seconds > QUICK * 1.5 ? [QUICK, seconds - QUICK] : [seconds];
+
+/** The milliseconds after its time that the bundled solver has to say what it found, before it is interrupted. */
+const SLACK = 250;
+
+/** A problem without calculations, for a solver that is asked because there is no other. */
+const plainly = ({ searches: [search], singles }: Problem): Numeric => ({ ...search, singles, isExact: false });
 
 /** The milliseconds that it has before the prover begins, which then need not begin for most questions. */
 const AHEAD = 200;
@@ -954,6 +1103,8 @@ export interface ProveOptions {
     readonly solver?: Z3Solver;
     /** Optional native finite-set solver. */
     readonly cvc5?: string;
+    /** Learns which of them did not work, and why. The others go on without it. */
+    readonly failed?: (name: string, why: string) => void;
     /** For each claim, and for the question whether the axioms are consistent. */
     readonly seconds: number;
     /** Whether some state is known to satisfy the axioms. */

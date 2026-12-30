@@ -9,7 +9,9 @@ import { bundledZ3, WasmZ3 } from '../src/z3-wasm.js';
 
 const solver = bundledZ3({ TONTO_Z3_WASM: '1' });
 const pools: WasmZ3[] = [];
-const pool = (idle = 5000, rss?: number) => { expect(solver).toBeDefined(); const p = new WasmZ3(solver!.worker, idle, rss); pools.push(p); return p; };
+const pool = (idle = 5000, rss?: number, size?: number, file = solver!.worker) => { const p = new WasmZ3(file, idle, rss, size); pools.push(p); return p; };
+/** A process that does what a test wrote before, or instead of, what the real one does. */
+const pretend = (program: string) => { const file = join(mkdtempSync(join(tmpdir(), 'tonto-worker-')), 'worker.cjs'); writeFileSync(file, program); return file; };
 const signal = () => new AbortController().signal;
 const contradiction = '(declare-const x Int)(assert (> x 0))(assert (< x 0))(check-sat)';
 const hard = () => {
@@ -24,55 +26,85 @@ test('discovery is lazy, prefers native Z3 and reports the pinned bundle', async
     expect(selectZ3({ Z3: '/nowhere/z3', TONTO_Z3_WASM: '0' })).toBeUndefined();
     const c = await reasoningCapabilities({ Z3: '/nowhere/z3', TONTO_Z3_WASM: '1' });
     expect(c.engines.find(e => e.bundled)).toMatchObject({ version: '5.5.0', path: solver!.worker });
-    expect(pool().pid).toBeUndefined();
+    expect(pool().pids).toEqual([]);
 });
 
 test('the shipped worker reuses a module, isolates contexts and releases idle threads', async () => {
     const p = pool(50);
     expect(await p.run(contradiction, 4000, signal())).toMatch(/^unsat/);
-    const pid = p.pid!;
+    const [pid] = p.pids;
     expect(await p.run('(declare-const x Int)(assert (= x 5))(check-sat)(get-model)', 3000, signal())).toMatch(/^sat/);
-    expect(p.pid).toBe(pid);
-    await vi.waitFor(() => expect(p.pid).toBeUndefined(), { timeout: 2000 });
+    expect(p.pids).toEqual([pid]);
+    await vi.waitFor(() => expect(p.pids).toEqual([]), { timeout: 2000 });
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 2500 });
 });
 
 test('aborting queued work leaves the active check intact', async () => {
     const p = pool(), a = p.run('(set-option :timeout 300)' + hard(), 4000, signal()), controller = new AbortController();
-    const b = p.run(contradiction, 4000, controller.signal), pid = p.pid;
+    const b = p.run(contradiction, 4000, controller.signal), { pids } = p;
     controller.abort();
     expect(await b).toBe('');
     expect(await a).toMatch(/^(unknown|unsat)/);
-    expect(p.pid).toBe(pid);
+    expect(p.pids).toEqual(pids);
     expect(await p.run(contradiction, 3000, signal())).toMatch(/^unsat/);
 });
 
-test('active cancellation kills the process, preserves host responsiveness and permits a fresh check', async () => {
+test('cancellation interrupts a check, keeps the host responsive and leaves the process for the next', async () => {
     const p = pool(), controller = new AbortController();
+    expect(await p.ready(signal())).toBe(true);
     let beats = 0;
-    const heartbeat = setInterval(() => beats++, 10);
-    const answer = p.run(hard(), 10000, controller.signal), pid = p.pid!;
+    const heartbeat = setInterval(() => beats++, 10), { pids } = p, answer = p.run(hard(), 10000, controller.signal);
     await new Promise(resolve => setTimeout(resolve, 250));
     const start = performance.now(); controller.abort();
     expect(await answer).toBe('');
-    expect(performance.now() - start).toBeLessThan(500);
+    expect(performance.now() - start).toBeLessThan(200);
     clearInterval(heartbeat);
     expect(beats).toBeGreaterThan(1);
-    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 2000 });
     expect(await p.run(contradiction, 4000, signal())).toMatch(/^unsat/);
-    expect(p.pid).not.toBe(pid);
+    expect(p.pids).toEqual(pids);
 });
 
-test('startup deadlines, missing workers, parser errors and memory recycling settle no wrong claim', async () => {
+test('a process that cannot be interrupted is ended, and another takes its place', async () => {
+    const p = pool(5000, undefined, 1, pretend(`process.send({ isReady: true }); process.on('message', () => {}); process.on('disconnect', () => process.exit());`));
+    expect(await p.ready(signal())).toBe(true);
+    const [pid] = p.pids;
+    expect(await p.run(contradiction, 50, signal())).toBe('');
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 3000 });
+    expect(await p.ready(signal())).toBe(true);
+    expect(p.pids).not.toContain(pid);
+});
+
+test('neither loading the solver nor waiting for another check takes the time of one', async () => {
+    const slow = pool(5000, undefined, 1, pretend(`setTimeout(() => require(${JSON.stringify(solver!.worker)}), 1500);`)), waited: number[] = [], started = (ms: number) => { waited.push(ms); };
+    const answers = await Promise.all([slow.run('(set-option :timeout 300)' + hard(), 1000, signal(), { started }), slow.run(contradiction, 1000, signal(), { started })]);
+    expect(answers[1]).toMatch(/^unsat/);
+    expect(waited[0]).toBeGreaterThan(1400);
+    expect(waited[1]).toBeGreaterThan(waited[0]);
+});
+
+test('whoever asks can say how long to wait for a process', async () => {
+    const p = pool(5000, undefined, 1, pretend('setInterval(() => {}, 1000);')), start = performance.now(), until = start + 200;
+    expect(await Promise.all([p.run(contradiction, 4000, signal(), { until }), p.ready(signal(), until)])).toEqual(['', false]);
+    expect(performance.now() - start).toBeLessThan(2000);
+});
+
+test('a second process answers while the first is busy', async () => {
+    const p = pool(5000, undefined, 2), controller = new AbortController(), long = p.run(hard(), 20000, controller.signal);
+    expect(await p.run(contradiction, 4000, signal())).toMatch(/^unsat/);
+    expect(p.pids).toHaveLength(2);
+    controller.abort();
+    expect(await long).toBe('');
+});
+
+test('missing workers, parser errors and memory recycling settle no wrong claim', async () => {
     const p = pool();
-    expect(await p.run(contradiction, 1, signal())).toBe('');
     expect(await p.run('this is not SMT-LIB', 4000, signal())).toBe('');
     expect(await p.run(contradiction, 4000, signal())).toMatch(/^unsat/);
-    const missing = new WasmZ3('/nowhere/worker.cjs'); pools.push(missing);
-    expect(await missing.run(contradiction, 2000, signal())).toBe('');
+    const missing = pool(5000, undefined, 2, '/nowhere/worker.cjs');
+    expect(await Promise.all([missing.run(contradiction, 2000, signal()), missing.ready(signal())])).toEqual(['', false]);
     const small = pool(5000, 1);
     expect(await small.run(contradiction, 4000, signal())).toMatch(/^unsat/);
-    expect(small.pid).toBeUndefined();
+    expect(small.pids).toEqual([]);
 });
 
 test('the proof API uses bundled Z3 and replays its counterexample without installed provers', async () => {
