@@ -663,7 +663,7 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         const [{ title, tooltip, command, arguments: given }] = await header();
         // The conjecture says what one of another ontology file said, so it can be known already.
         assert.match(title, /^\$\(play\) Prove (all|the rest)$/);
-        assert.match(tooltip, /which types can have no instance/);
+        assert.match(tooltip, title.endsWith('all') ? /which types can have no instance/ : /This is still known: the axioms are consistent, 1 proved\. Only the remaining questions are asked\.$/);
         void vscode.commands.executeCommand(command, ...given);
         const [whole, why] = await eventually(async () => { const all = await header(); return all.some(l => l.title.startsWith('$(warning)')) && all; }, 15000, 'the conflict');
         assert.match(whole.title, /^\$\(warning\) The axioms are consistent only without an instance of /);

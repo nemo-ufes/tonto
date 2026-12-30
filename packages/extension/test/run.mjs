@@ -72,7 +72,8 @@ try {
         vscodeExecutablePath: process.env.VSCODE_EXECUTABLE_PATH,
         extensionDevelopmentPath: resolve(here, '..'),
         extensionTestsPath: resolve(here, 'integration', 'index.cjs'),
-        extensionTestsEnv: { TONTO_Z3_WASM: process.env.TONTO_TEST_Z3_WASM ?? '0', TONTO_TEST_WORKSPACE: workspace, VAMPIRE: prover, Z3: '/nowhere/z3', TONTO_TEST_GREP: process.env.TONTO_TEST_GREP },
+        // The real Z3 and cvc5 could answer before the stand-in does. A proof by cvc5 is also remembered for the very same axioms only.
+        extensionTestsEnv: { TONTO_Z3_WASM: process.env.TONTO_TEST_Z3_WASM ?? '0', TONTO_TEST_WORKSPACE: workspace, VAMPIRE: prover, Z3: '/nowhere/z3', CVC5: '/nowhere/cvc5', TONTO_TEST_GREP: process.env.TONTO_TEST_GREP },
         // A user-data folder of its own, and short: VS Code's IPC socket is
         // made in it, and a socket path over 103 characters cannot be bound.
         launchArgs: [workspace, `--user-data-dir=${userData}`,
