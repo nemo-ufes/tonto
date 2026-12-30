@@ -7,8 +7,10 @@ import { TontoSession } from '../src/api.js';
 import { AXIOM_PATTERNS, axiomPatternFiles } from '../src/cli/axiom-patterns.js';
 import { run } from '../src/cli/index.js';
 import { viewOf } from '../src/example-report.js';
+import { Contents } from '../src/state/contents.js';
 import { resolveAxioms } from '../src/state/evaluate.js';
 import { statementsOf, type Statement } from '../src/state/examples.js';
+import { populationOf } from '../src/state/population-sizes.js';
 import { runTool, ToolError, type ToolHost } from '../src/tools.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
@@ -43,6 +45,15 @@ async function wanted(axioms: string): Promise<Record<string, string[]>> {
     // One that is necessary for the axiom to say anything has a mark.
     return Object.fromEntries(statements.map(s => [s.name, s.wanted.map(({ formula, isNeeded }) => `${known.has(formula) ? '' : 'unreadable: '}${formula}${isNeeded ? ' !' : ''}`)]));
 }
+
+const football = Object.fromEntries(['events.tonto', 'footballRules.axioms'].map(name => [name, readFileSync(new URL(`./fixtures/guided-state/${name}`, import.meta.url), 'utf8')]));
+
+test('the number of individuals that a state needs is estimated from everything that asks for some', async () => {
+    const { theory } = await resolveAxioms({ ontology: football['events.tonto'], axioms: football['footballRules.axioms'] }), { kinds } = theory!;
+    const counts = populationOf(new Contents(theory!));
+    // A final follows two semifinals and not itself, so there are three matches, with three players each.
+    expect(Object.fromEntries(kinds.flatMap(kind => counts.has(kind) ? [[kind, counts.get(kind)]] : []))).toEqual({ Tournament: 1, Match: 3, PlayerParticipation: 9, Person: 3 });
+});
 
 describe('what an example of an axiom has to show', () => {
     test('is that its condition is met', async () => {
@@ -113,11 +124,8 @@ async function tonto(root: string, ...args: string[]): Promise<{ code: number; o
 }
 
 describe('constructing one witness', () => {
-    const fixture = resolve(import.meta.dirname, 'fixtures/guided-state');
-    const football = () => Object.fromEntries(['events.tonto', 'footballRules.axioms'].map(name => [name, readFileSync(join(fixture, name), 'utf8')]));
-
     test('constructs, verifies and saves the 22-individual football witness without a prover', async () => {
-        const root = folder(football()), args = ['examples', join(root, 'events.tonto'), '--construct', '--where=some Final.instances', '--time=2', '--json'];
+        const root = folder(football), args = ['examples', join(root, 'events.tonto'), '--construct', '--where=some Final.instances', '--time=2', '--json'];
         for (const solver of ['VAMPIRE', 'Z3', 'CVC5']) vi.stubEnv(solver, join(root, 'absent'));
         vi.stubEnv('TONTO_Z3_WASM', 'off');
         try {
@@ -138,7 +146,7 @@ describe('constructing one witness', () => {
     });
 
     test('allows extra participations to reuse a person within a match', async () => {
-        const files = football();
+        const files = { ...football };
         files['events.tonto'] = files['events.tonto'].replace('[2..*] (const playerParticipation)', '[4..*] (const playerParticipation)');
         const root = folder(files), session = new TontoSession({ workspace: root });
         const report = await session.examples([join(root, 'events.tonto')], { construct: true, where: ['some Final.instances'] });
@@ -397,6 +405,18 @@ rules.axioms:5:5  Loan.paid
         for (const state of [example.satisfied.state, example.broken!.state]) expect(state).toMatch(/subkind BicycleModel1 \(: BicycleModel\) specializes Bicycle\n {4}BicycleModel1\.maximumLoad = \d+\n {4}individual bicycle1: BicycleModel1 \{\n {8}load = \d+/);
         expect((await tonto(root, 'prove', root)).out).toMatch(/refuted {2}light\n {4}The axioms admit a state in which it is false:\n {8}state LightFails of cycling \{\n {12}subkind BicycleModel1/);
     });
+
+    test('are found where the smallest state has many individuals', async () => {
+        const root = folder(football), session = new TontoSession({ workspace: root });
+        const { ontologies: [{ examples = [] }] } = await session.examples([root], { seconds: 30 });
+        expect(examples.flatMap(({ name, satisfied, broken }) => satisfied.state && broken?.state ? [] : [name])).toEqual([]);
+        expect(examples).toHaveLength(5);
+        // Three matches of one tournament, each with three players who play in no other. On a busy computer there can be no time to leave out the rest.
+        expect(examples[0].satisfied.state!.match(/^ *individual /gm)!.length).toBeGreaterThanOrEqual(22);
+        // Whether each type is possible has less time, and takes a state of the same size.
+        const { ontologies: [{ impossible, undecided }] } = await session.prove([root], { seconds: 30 });
+        expect([...impossible ?? [], ...undecided ?? []]).toEqual([]);
+    }, 60_000);
 
     test('are there for every axiom of the patterns', async () => {
         const missing = await Promise.all(AXIOM_PATTERNS.map(async pattern => {

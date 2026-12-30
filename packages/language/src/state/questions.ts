@@ -3,8 +3,10 @@ import { amountsFor } from './amounts.js';
 import { statementOf, type Cause } from './causes.js';
 import { obligation, type Obligation } from './cvc5.js';
 import { completing } from './completeness.js';
+import { Contents } from './contents.js';
 import { idleOf, neededBy, placeOf, saidOf, writtenIn } from './invariants.js';
 import { and, FALSE, keyOf, not, read, some, TRUE, type Formula, type Variable } from './logic.js';
+import { populationOf } from './population-sizes.js';
 import type { Independence, Statement, Wanted } from './examples.js';
 import { membersOf } from './members.js';
 import type { Division } from './sorted.js';
@@ -46,6 +48,15 @@ export interface Search {
     readonly share: number;
     /** What tells the kinds of things apart, if the search is to have a sort for each of them. */
     readonly division?: Division;
+    /** How many things a situation is likely to have, in the order of the kinds of the division. */
+    readonly population?: Population;
+}
+
+export interface Population {
+    /** The sort of all things. */
+    readonly sort: string;
+    readonly kinds: readonly number[];
+    readonly total: number;
 }
 
 /** Something that should follow from the axioms of an ontology. */
@@ -123,11 +134,12 @@ const lazily = ({ scope, text, names, origins, singles, isApproximated }: Omit<P
 };
 
 function searchesOf(theory: Theory, isClaim: boolean): Pick<Problem, 'searches' | 'numeric'> {
-    const reduced = withoutTotals(theory), open = finiteOf(reduced, ''), searches: Search[] = [];
+    const reduced = withoutTotals(theory), open = finiteOf(reduced, ''), searches: Search[] = [], counts = populationOf(new Contents(reduced), deniedBy(reduced));
+    const ofKinds = reduced.kinds.map(kind => counts.get(kind) ?? 0), total = Math.max(ofKinds.reduce((sum, n) => sum + n, 0), ...counts.values());
     const add = (problem: TptpProblem | undefined, isExact: boolean, doubt: Search['doubt'], share: number, isDivided = true) => {
         if (!problem) return;
         const { text, names, origins, division } = problem;
-        searches.push({ text, names, origins, isExact, doubt, share, ...isDivided && division && { division } });
+        searches.push({ text, names, origins, isExact, doubt, share, ...isDivided && division && { division }, ...total && { population: { sort: names.sort('entity'), kinds: ofKinds, total } } });
     };
     // Where everything has a kind that is known here, each kind can have a sort of its own, and a situation is found much sooner.
     const complete = { ...reduced, checks: [...reduced.checks, ...completing(reduced)] }, whole = (numbers?: readonly string[]) => finiteOf(complete, '', numbers);
@@ -144,6 +156,13 @@ function searchesOf(theory: Theory, isClaim: boolean): Pick<Problem, 'searches' 
         add(open, !isClaim, 'kinds', 1, false);
     }
     return { searches, ...numeric && { numeric } };
+}
+
+/** What a situation has to have for the goal to be false in it, as far as that says how many things it takes. */
+function deniedBy({ conjectures: [goal] }: Theory): Formula | undefined {
+    if (!goal) return undefined;
+    const { variables, domain, condition } = goal;
+    return variables.reduceRight((f, v) => some(v, f), and(domain, denial(condition)));
 }
 
 /**

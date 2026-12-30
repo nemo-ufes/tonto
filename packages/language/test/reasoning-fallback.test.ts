@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -60,6 +61,24 @@ describe.skipIf(process.platform === 'win32')('a prover that does not work', () 
             expect(found.ontologies[0]).toMatchObject({ consistency: 'consistent', claims: [{ verdict: 'proved', solver: 'z3-wasm' }], failedProvers: [{ name: 'Vampire', why: expect.stringMatching(why) }] });
             expect(renderProofs(found, one => one, 5)).toMatch(/Vampire could not .* The other provers were asked instead\./);
         }
+    });
+
+    test.skipIf(spawnSync('vampire', ['--version']).status !== 0)('is asked again if its answer was cut off', async () => {
+        const seen = mkdtempSync(join(tmpdir(), 'tonto-seen-'));
+        // Of each search it says the first time only that there is a situation, and not which.
+        const vampire = program(`#!/bin/sh
+case "$*" in *fmb*) ;; *) exec vampire "$@";; esac
+problem=$(cat)
+seen="${seen}/$(printf '%s' "$problem" | cksum | tr -d ' ')"
+if [ -e "$seen" ]; then printf '%s\\n' "$problem" | exec vampire "$@"; fi
+touch "$seen"
+echo '% SZS status CounterSatisfiable for problem'
+`);
+        missing(); vi.stubEnv('VAMPIRE', vampire);
+        const { file, session } = model();
+        writeFileSync(join(file, '..', 'rules.axioms'), 'axioms rules of shop\ninvariant populated: #Book.instances > 1');
+        const { ontologies: [{ examples: [example] = [] }] } = await session.examples([file], { seconds: 10 });
+        expect(example).toMatchObject({ satisfied: { verdict: 'found', state: expect.stringMatching(/individual book2: Book/) } });
     });
 
     test('is an error if nobody else can be asked', async () => {

@@ -494,6 +494,13 @@ then tried with these only, so larger situations are found, and sooner. A catego
 What an axiom says of its instances is said of each kind that they can have. A long problem in which this would
 repeat too much keeps the one sort, and so does an ontology that has types of types.
 
+Vampire looks for a state with one thing of each sort, then with two, and so on. To find out that eight are too few can take
+longer than everything else, since it tries who could share what with whom: a final and two semifinals, each with three
+players who play in no other match, take nine persons and nine participations. So Tonto estimates from the multiplicities, the axioms
+and the question how many individuals of each kind a state needs. If these are many, or if nothing is found within a second, the search begins
+again with that many, and then with twice as many. What it finds is evaluated as any other state. That it finds none says nothing, and
+the search from one on has the rest of the time.
+
 If the axioms calculate, as in `total = price * copies`, the search of Vampire has a list of numbers to
 try: those in the axioms, their neighbors, and a few others that the calculations lead
 to. It leaves out a total that nothing else mentions, since the evaluation adds it. [Z3](#56-axioms-that-calculate) needs no such list.

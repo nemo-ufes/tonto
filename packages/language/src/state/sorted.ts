@@ -24,7 +24,7 @@ export interface Division {
 }
 
 /** The same problem with a sort for each kind, and how to read a model of it as one of the problem that it was. */
-export interface Sorted { readonly text: string; read(output: string): string }
+export interface Sorted { readonly text: string; /** The sort of each kind. */ readonly sorts: readonly string[]; read(output: string): string }
 
 type Equation = { readonly op: '='; readonly args: readonly [Term, Term] };
 type Arrow = { readonly op: '=>' | '<=>'; readonly args: readonly [Tree, Tree] };
@@ -107,6 +107,22 @@ export function sortedBy(text: string, division: Division): Sorted | undefined {
     }
 }
 
+/**
+ * The same problem for situations that have at least so many things of each sort. Whatever is found is a situation of the
+ * problem that it was. That there is none says nothing of smaller ones.
+ */
+export function withAtLeast(text: string, sizes: ReadonlyMap<string, number>): string {
+    let own = 'at_least';
+    while (text.includes(own)) own += '_';
+    const lines: string[] = [];
+    for (const [sort, size] of sizes) {
+        const names = Array.from({ length: size }, (_, i) => `${own}_${sort}_${i + 1}`), different = names.flatMap((a, i) => names.slice(i + 1).map(b => `${a} != ${b}`));
+        lines.push(...names.map(name => `tff(${name}_decl, type, ${name}: ${sort}).`));
+        if (different.length) lines.push(`tff(${own}_${sort}, axiom, (${different.join(' & ')})).`);
+    }
+    return `${text}${lines.join('\n')}\n`;
+}
+
 class Sorter {
     private readonly statements: Statement[] = [];
     /** Of each predicate, function and constant that has to do with things: the sorts of its arguments, and its own. */
@@ -176,7 +192,7 @@ class Sorter {
             const { args, result } = this.signatures.get(of)!, rest = [...kinds];
             declare(name, args.map(arg => arg === sort ? this.sorts[rest.shift()!] : arg), result);
         }
-        return { text: `${[...declarations, ...lines].join('\n')}\n`, read: output => this.read(output) };
+        return { text: `${[...declarations, ...lines].join('\n')}\n`, sorts: this.sorts, read: output => this.read(output) };
     }
 
     /** A model with the names of the problem that it was. Its things are of one sort again. */

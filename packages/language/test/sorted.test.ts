@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { TontoSession } from '../src/api.js';
-import { sortedBy, type Division } from '../src/state/sorted.js';
+import { sortedBy, withAtLeast, type Division } from '../src/state/sorted.js';
 import { canonicalRealPath } from '../src/utils/paths.js';
 
 const isInstalled = spawnSync(process.env.VAMPIRE ?? 'vampire', ['--version']).status === 0;
@@ -43,6 +43,17 @@ describe('a problem with a sort for each kind', () => {
         // What tells the kinds apart is not needed any more, and neither is what is true then.
         expect(said('tff(person_sortal, axiom, ! [X: thing]: (person(X) => ~ firm(X))).\ntff(apart, axiom, ! [X: thing]: ~ (person(X) & car(X))).\n')).toEqual([]);
         expect(said('tff(known, axiom, person(anna)).\ntff(wrong, axiom, car(anna)).\ntff(other, axiom, ! [X: thing]: (car(X) => X != anna)).\n')).toEqual(['tff(known, axiom, person_0(anna)).', 'tff(wrong, axiom, $false).']);
+    });
+
+    test('can ask for a number of things of each sort, by names that nothing else has', () => {
+        const added = (text: string, sizes: [string, number][]) => withAtLeast(text, new Map(sizes)).slice(text.length).split('\n').filter(Boolean);
+        expect(added('tff(goal, conjecture, $false).\n', [['person', 3], ['car', 1], ['firm', 0]])).toEqual([
+            'tff(at_least_person_1_decl, type, at_least_person_1: person).', 'tff(at_least_person_2_decl, type, at_least_person_2: person).', 'tff(at_least_person_3_decl, type, at_least_person_3: person).',
+            'tff(at_least_person, axiom, (at_least_person_1 != at_least_person_2 & at_least_person_1 != at_least_person_3 & at_least_person_2 != at_least_person_3)).',
+            'tff(at_least_car_1_decl, type, at_least_car_1: car).'
+        ]);
+        expect(added('tff(at_least_decl, type, at_least: $o).\n', [['car', 1]])).toEqual(['tff(at_least___car_1_decl, type, at_least___car_1: car).']);
+        expect(sortedBy(declared, division)!.sorts).toEqual(['thing_person', 'thing_firm', 'thing_car']);
     });
 
     test('keeps its question, also one that is settled', () => {

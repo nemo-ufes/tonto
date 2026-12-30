@@ -10,7 +10,7 @@ import { causeOf, statementOf, type Cause } from './state/causes.js';
 import type { Statement } from './state/examples.js';
 import { keeping, leavingOut, type Claim, type Examples, type Invariant, type Numeric, type Possibilities, type Possibility, type Problem, type Question, type Search, type Sought } from './state/questions.js';
 import { PARTS, proofBy, situationBy, type Asked, type Solved } from './state/smt.js';
-import { sortedBy } from './state/sorted.js';
+import { sortedBy, withAtLeast } from './state/sorted.js';
 import { STATEMENT } from './state/tff.js';
 import type { Evidence, SavedAs } from './saved-states.js';
 import { Line, Turns } from './turns.js';
@@ -475,10 +475,48 @@ const PROOF = ['--mode', 'casc', '-p', 'tptp'],
     // model it then works that out from every combination of values, which can take longer than any search.
     MODEL = ['-sa', 'fmb', '-fmbes', 'contour', '-p', 'on', '-updr', 'off'];
 
-/** What a search finds, in the words of its problem. */
-async function look({ prove }: Engines, { text, division }: Search, seconds: number, signal: AbortSignal): Promise<Outcome> {
-    const sorted = division && sortedBy(text, division), outcome = await prove(MODEL, sorted?.text ?? text, seconds, signal);
-    return sorted && outcome.op === 'model' ? { op: 'model', output: sorted.read(outcome.output) } : outcome;
+/**
+ * What a search finds, in the words of its problem. Vampire tries one thing, then two, and so on, and to find out that
+ * eight are too few can take it longer than anything else, since it tries who could share what with whom. So a search that
+ * finds nothing soon begins again with as many as there are likely to be, and then with more. That comes first where these
+ * are many. Only what is found there counts, and the search from one on has the rest of the time.
+ */
+async function look(engines: Engines, { text, division, population }: Search, seconds: number, signal: AbortSignal): Promise<Outcome> {
+    const sorted = division && sortedBy(text, division), own = sorted?.text ?? text, until = performance.now() + seconds * 1000, left = () => (until - performance.now()) / 1000;
+    let cut: Outcome | undefined;
+    /** What was found, or whether more time could find something. */
+    const search = async (text: string, seconds: number): Promise<Outcome | { op: 'late' }> => {
+        const begun = performance.now(), found = await engines.prove(MODEL, text, seconds, signal);
+        // Its time can be over between saying that there is a situation and describing it. Another search can still say what it is.
+        if (found.op === 'model' && !found.output.includes('SZS output end FiniteModel')) { cut ??= found; return { op: 'late' }; }
+        if (found.op === 'nothing' && performance.now() - begun >= seconds * 900) return { op: 'late' };
+        return sorted && found.op === 'model' ? { op: 'model', output: sorted.read(found.output) } : found;
+    };
+    const ended = (found: Outcome | { op: 'late' }): Outcome => found.op === 'nothing' || found.op === 'late' ? cut ?? { op: 'nothing' } : found;
+    const [first, rest] = roundsOf(seconds), sizesOf = (times: number) => new Map(!population ? [] : sorted ? sorted.sorts.map((sort, i) => [sort, population.kinds[i] * times]) : [[population.sort, population.total * times]]);
+    const mostOf = (sizes: ReadonlyMap<string, number>) => Math.max(0, ...sizes.values()), isMany = mostOf(sizesOf(1)) >= MANY;
+    let larger = rest || isMany ? [1, 2].map(sizesOf).filter(sizes => mostOf(sizes) > 1 && mostOf(sizes) <= CROWD).map(sizes => withAtLeast(own, sizes)) : [];
+    /** Each of the larger ones in turn. Those that end before their time are not asked again. */
+    const begin = async (timeOf: (others: number) => number): Promise<Outcome | undefined> => {
+        const late: string[] = [];
+        for (const [i, one] of larger.entries()) {
+            const time = timeOf(larger.length - i), found = time < 0.1 || signal.aborted ? undefined : await search(one, time);
+            if (found?.op === 'model') return found;
+            if (found?.op === 'late') late.push(one);
+        }
+        larger = late;
+        return undefined;
+    };
+    if (!larger.length || !isMany) {
+        const found = await search(own, larger.length ? first : seconds);
+        // One that ends before its time has tried whatever there is.
+        if (!larger.length || found.op !== 'late' || signal.aborted) return ended(found);
+    }
+    const soon = await begin(() => Math.min(QUICK, left() / 3));
+    if (soon || signal.aborted || left() < 0.1) return soon ?? ended({ op: 'nothing' });
+    // Where many are needed, one that begins with one thing hardly gets as far, and on a busy computer the others need more time.
+    const found = await search(own, isMany && larger.length ? left() / 3 : left());
+    return found.op === 'late' && await begin(others => left() / others) || ended(found);
 }
 
 /** Each question takes two processes, and half of the processors are left for whatever else the computer does. */
@@ -533,10 +571,10 @@ class Prover {
         return silence && (this.isRecall || silence.seconds >= most * ENOUGH) ? { op: 'nothing', doubt: silence.doubt!, seconds: silence.seconds } : undefined;
     }
 
-    /** Retry an undecided question when another solver becomes available. */
+    /** Retry an undecided question when another solver becomes available, or when one is asked in a better way. */
     private how(way: string): string {
         const { vampire, z3, cvc5 } = this.engines;
-        return way + (vampire ? ' vampire' : '') + (typeof z3 === 'string' ? ' z3' : z3 ? ` z3-wasm-${z3.version}` : '') + (cvc5 ? ' cvc5' : '');
+        return way + (vampire ? ' vampire by sizes' : '') + (typeof z3 === 'string' ? ' z3' : z3 ? ` z3-wasm-${z3.version}` : '') + (cvc5 ? ' cvc5' : '');
     }
 
     private turn: Promise<unknown> = Promise.resolve();
@@ -965,8 +1003,8 @@ class Prover {
         let doubtful: Pick<Found, 'doubt' | 'seconds' | 'isUnasked' | 'saved'> & { uses?: readonly Cause[] } | undefined, unwritten: Found | undefined, uses: readonly Cause[] = [];
         // What somebody saved is worth more than a better one that has to be looked for.
         const excluded = new Set<string>(), known = all.find(({ claim }) => { const found = this.options.evidence?.of(claim); return !!found && !found.isVacuous; });
-        for (const { claim, problem, isNeeded } of known ? [known] : all) {
-            const asked = await this.written(problem), found = await this.ask(asked, claim, isNeeded ? this.seconds : Math.min(this.seconds, 3));
+        for (const [i, { claim, problem, isNeeded }] of (known ? [known] : all).entries()) {
+            const asked = await this.written(problem), found = await this.ask(asked, claim, isNeeded || known || i === all.length - 1 ? this.seconds : Math.min(this.seconds, 3));
             if (found.op === 'model') {
                 const { state, message, plain, isVacuous, saved, unsaid } = found;
                 if (state !== undefined) return { verdict: 'found', state, message, plain, claim, uses: [], ...saved && { saved }, ...unsaid && { unsaid }, ...isVacuous && { isVacuous }, ...isVacuous && claim.example?.side?.premises.some(premise => excluded.has(premise)) && { isAlwaysVacuous: true } };
@@ -1060,6 +1098,9 @@ const QUICK = 1;
 
 /** All at once would leave a way that finds something soon to wait for one that never does. */
 const roundsOf = (seconds: number): number[] => seconds > QUICK * 1.5 ? [QUICK, seconds - QUICK] : [seconds];
+
+/** With as many things of a kind, it is better to begin with them, and with more than a crowd the problem becomes too long for that. */
+const MANY = 7, CROWD = 64;
 
 /** The milliseconds after its time that the bundled solver has to say what it found, before it is interrupted. */
 const SLACK = 250;
