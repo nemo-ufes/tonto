@@ -1088,7 +1088,7 @@ class Alloy {
 
     /** How many values of datatypes the definitions can put together. */
     private madeValues(kind: 'data' | 'entity'): number {
-        const made = this.theory.rules.filter(r => [...walk(r.condition)].some(f => f.op === 'instance' && f.composed && this.schema.kindOfType(f.type) === kind)).length;
+        const made = this.contents.composingRules(kind);
         return made * (this.theory.isState ? this.individuals.length : this.scopeOfThings());
     }
 

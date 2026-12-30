@@ -50,6 +50,12 @@ export class Contents {
         return [...this.individuals, ...this.hasTypes ? this.schema.classes.keys() : []];
     }
 
+    /** Definitions that can compose new individuals or structured values. */
+    composingRules(kind: 'data' | 'entity'): number {
+        return this.theory.rules.filter(r => [...walk(r.condition)].some(f =>
+            f.op === 'instance' && f.composed && this.schema.kindOfType(f.type) === kind)).length;
+    }
+
     /** The ultimate sortal that the facts give something. */
     kindOf(entity: string): string | undefined {
         const types = this.theory.population.types.get(entity);

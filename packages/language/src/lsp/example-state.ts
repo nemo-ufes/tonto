@@ -163,7 +163,7 @@ export async function exampleState(shared: LangiumSharedServices, request: Examp
             const uri = uriOf(file);
             if (uri) reads.add(uri);
         }
-        return { ...found, ontology, reads: [...reads], isDraft: unit.isDraft };
+        return { status: 'constructed', state: found.state, ontology, reads: [...reads], isDraft: unit.isDraft };
     } catch (error) {
         return readError(error, request.source);
     }

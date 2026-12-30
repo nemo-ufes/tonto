@@ -36,7 +36,7 @@ const hasAlloy = jar && existsSync(jar) && spawnSync(java, ['-version']).status 
 async function withModel(ontology: string, axioms: string, check: (explore: StateExploration, request: ExploreStatesRequest) => Promise<void>): Promise<void> {
     const folder = mkdtempSync(join(tmpdir(), 'tonto-explore-test-'));
     const { shared } = createTontoServices(NodeFileSystem), explore = new StateExploration(shared);
-    const name = /^ontology\s+(\w+)/.exec(ontology)![1];
+    const name = /^ontology\s+(\w+)/m.exec(ontology)![1];
     try {
         writeFileSync(join(folder, `${name}.tonto`), ontology);
         const axiomFile = /axioms\s+(\w+)/.exec(ontology)?.[1] ?? 'rules';
@@ -49,7 +49,68 @@ async function withModel(ontology: string, axioms: string, check: (explore: Stat
     }
 }
 
+const sharedPool = `ontology sharing axioms rules
+kind Site { [1] -- [2] (owners) Owner }
+kind Owner { [*] -- [0..1] (pool) Pool }
+kind Pool { [1] -- [1..*] (items) Item }
+kind Item`;
+const poolRules = 'axioms rules of sharing\ninvariant enough: all o: Owner | #o.pool.items >= 12';
+
+describe('suggesting an Alloy scope without running a solver', () => {
+    test('uses the verified football witness, including all its distinct players', async () => {
+        const fixture = new URL('./fixtures/guided-state/', import.meta.url);
+        await withModel(readFileSync(new URL('events.tonto', fixture), 'utf8'), readFileSync(new URL('footballRules.axioms', fixture), 'utf8'),
+            async (explore, request) => {
+                expect(await explore.suggestAlloyScope({ ...request, where: 'some Final.instances' })).toEqual({ maximum: 22, basis: 'witness' });
+            });
+    });
+
+    test('uses unsaved path minima and lets owners share their endpoints when construction is unavailable', async () => {
+        await withModel(sharedPool, poolRules.replace('12', '3'), async (explore, request) => {
+            const where = '#Site.instances >= 1';
+            expect(await explore.suggestAlloyScope({ ...request, where })).toEqual({ maximum: 10, basis: 'declarations' });
+            const source = request.source.replace(/[^/]+$/, 'rules.axioms');
+            expect(await explore.suggestAlloyScope({ ...request, where, unsaved: [{ source, text: poolRules }] }))
+                .toEqual({ maximum: 16, basis: 'requirements' });
+            expect(await explore.suggestAlloyScope({ ...request, where }, () => true)).toBeNull();
+        });
+    });
+
+    test('counts separate pools and items when the inverse ends prevent sharing', async () => {
+        const model = sharedPool.replace('[*] -- [0..1] (pool)', '[1] -- [0..1] (pool)');
+        await withModel(model, poolRules.replace('#o.pool.items >= 12', '12 <= #o.pool.items'), async (explore, request) => {
+            expect(await explore.suggestAlloyScope({ ...request, where: '#Site.instances >= 1' }))
+                .toEqual({ maximum: 29, basis: 'requirements' });
+        });
+    });
+
+    test('adds disjoint populations, reserves type objects, and ignores an optional branch', async () => {
+        await withModel(`ontology shop
+kind Person
+kind Bicycle
+type BicycleModel
+kind Car`, '', async (explore, request) => {
+            const open = await explore.suggestAlloyScope({ ...request, where: '' });
+            expect(open?.basis).toBe('declarations');
+            const where = 'some Person.instances and #Bicycle.instances >= 12 and (no Car.instances or #Car.instances >= 40)';
+            const advice = await explore.suggestAlloyScope({ ...request, where });
+            expect(advice?.basis).toBe('requirements');
+            expect(advice?.maximum).toBe(open!.maximum + 3);
+        });
+    });
+});
+
 describe.skipIf(!hasAlloy)('exploring states with the real Alloy solver', () => {
+    test('uses the suggested scope automatically and honors an explicit smaller scope', async () => {
+        await withModel(sharedPool, poolRules, async (explore, request) => {
+            const signal = new AbortController().signal, where = '#Site.instances >= 1';
+            expect(await explore.start({ ...request, where, maximum: 10 }, signal)).toMatchObject({ status: 'end', maximum: 10, candidates: 0 });
+            const result = await explore.start({ ...request, where }, signal);
+            expect(result).toMatchObject({ status: 'state', maximum: 16 });
+            if (result.status === 'state') expect(result.contents.individuals).toHaveLength(16);
+        });
+    }, 40_000);
+
     test('keeps the formula and scope while enumerating different projected facts', async () => {
         await withModel('ontology shop axioms rules\nkind Person { active: boolean subscribed: boolean }', 'axioms rules of shop\n', async (explore, request) => {
             const signal = new AbortController().signal, where = '#Person.instances = 1';

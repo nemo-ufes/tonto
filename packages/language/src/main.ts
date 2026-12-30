@@ -15,7 +15,7 @@ import type { AxiomDocument } from './state/evaluate.js';
 import { setCompanionBuffers } from './lsp/axiom-references.js';
 import { readSelections } from './state/selection.js';
 import { standaloneProof, type ProofWaits, type StandaloneProofRequest } from './lsp/standalone-proof.js';
-import { StateExploration, type ExploreStatesRequest } from './lsp/explore-states.js';
+import { StateExploration, type ExplorationGoal, type ExploreStatesRequest } from './lsp/explore-states.js';
 import { exampleState, exampleStateTargets, type ExampleStateRequest, type ExampleStateTargetsRequest } from './lsp/example-state.js';
 import { standaloneHover } from './lsp/standalone-hover.js';
 import { movedAxiom } from './lsp/move-axiom.js';
@@ -122,6 +122,8 @@ connection.onRequest('tonto/standaloneProof', async (request: StandaloneProofReq
 connection.onRequest('tonto/spareInvariants', (request: SpareInvariantsRequest) =>
     shared.workspace.WorkspaceLock.read(() => spareInvariants(shared, request)));
 const exploration = new StateExploration(shared);
+connection.onRequest('tonto/suggestAlloyScope', (request: ExplorationGoal, token) =>
+    exploration.suggestAlloyScope(request, () => token.isCancellationRequested));
 connection.onRequest('tonto/exploreStates', async (request: ExploreStatesRequest | { id: number }, token) => {
     const stop = new AbortController(), listener = token.onCancellationRequested(() => stop.abort());
     if (token.isCancellationRequested) stop.abort();

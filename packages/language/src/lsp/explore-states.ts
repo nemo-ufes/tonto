@@ -2,6 +2,7 @@ import type { LangiumSharedServices } from 'langium/lsp';
 import { AlloyRunner, alloyJar } from '../alloy-runner.js';
 import { evaluatedStateContents, type StateContents } from '../state-contents.js';
 import { evaluateStandaloneState, theoryOf } from '../standalone-check.js';
+import { alloyScope, type AlloyScopeSuggestion } from '../state/alloy-scope.js';
 import { exploreWithAlloy } from '../state/alloy.js';
 import type { AxiomDocument, Settling } from '../state/evaluate.js';
 import type { ExplorationScope } from '../state/exploration.js';
@@ -10,19 +11,23 @@ import { formatStandalone } from '../state/format.js';
 import { Situation } from '../state/situation.js';
 import { StateProjection } from '../state/state-projection.js';
 import { statesOf } from '../state/states.js';
-import type { Names } from '../state/tptp.js';
 import type { Theory } from '../state/theory.js';
+import type { Names } from '../state/tptp.js';
+import { constructWitness } from '../witness.js';
 import { Z3Exploration, type ExploredModel } from '../z3-exploration.js';
 import { bundledZ3 } from '../z3-wasm.js';
 import { axiomsWith } from './standalone-proof.js';
 
 export type ExplorationEngine = 'alloy' | 'z3';
 
-export interface ExploreStatesRequest extends ExplorationScope {
-    readonly id: number;
+export interface ExplorationGoal {
     readonly source: string;
-    readonly unsaved: AxiomDocument[];
+    readonly unsaved: readonly AxiomDocument[];
     readonly where: string;
+}
+
+export interface ExploreStatesRequest extends ExplorationScope, ExplorationGoal {
+    readonly id: number;
     readonly vary: readonly string[];
     readonly engine?: ExplorationEngine;
     readonly jar?: string;
@@ -36,7 +41,26 @@ export type ExploreStatesResult =
     | { readonly status: 'error'; readonly message: string };
 
 const SECONDS = 15;
+const SUGGESTION_MILLISECONDS = 350;
 const timeout = () => new DOMException('The search ran out of time.', 'TimeoutError');
+
+async function prepare(shared: LangiumSharedServices, { source, unsaved: edits, where }: ExplorationGoal) {
+    const unsaved = new Map(edits.map(d => [d.source, d.text]));
+    const unit = axiomsWith(shared, source, unsaved);
+    if ('code' in unit) throw new Error(unit.message);
+    const { theory, findings } = await theoryOf(shared, unit.root, unit.axioms, where ? [where] : [], unsaved);
+    if (!theory) throw new Error(findings[0]?.message ?? 'Tonto could not read the ontology and its axioms.');
+    return { unit, theory, unsaved };
+}
+
+async function suggest(shared: LangiumSharedServices, { unit, theory, unsaved }: Awaited<ReturnType<typeof prepare>>,
+    where: string, canceled: () => boolean): Promise<AlloyScopeSuggestion> {
+    const witness = where ? await constructWitness(shared, theory, {
+        where, unsaved, axioms: unit.axioms, source: unit.root.uri.toString().replace(/[^/]*$/, 'Witness.state'),
+        deadline: performance.now() + SUGGESTION_MILLISECONDS, canceled
+    }) : undefined;
+    return alloyScope(theory, witness?.status === 'constructed' ? witness.individuals : undefined);
+}
 
 interface Search {
     readonly maximum: number;
@@ -82,27 +106,36 @@ export class StateExploration {
 
     constructor(private readonly shared: LangiumSharedServices) {}
 
+    /** Preview the default without starting Alloy or replacing an active search. */
+    async suggestAlloyScope(request: ExplorationGoal, canceled: () => boolean = () => false): Promise<AlloyScopeSuggestion | null> {
+        return this.shared.workspace.WorkspaceLock.read(async () => {
+            if (canceled()) return null;
+            const prepared = await prepare(this.shared, request);
+            if (canceled()) return null;
+            const answer = await suggest(this.shared, prepared, request.where, canceled);
+            return canceled() ? null : answer;
+        });
+    }
+
     async start(request: ExploreStatesRequest, canceled: AbortSignal): Promise<ExploreStatesResult> {
         this.close();
         const session: Session = { id: request.id, stop: new AbortController() };
         this.session = session;
         return this.run(session, canceled, async (signal, deadline) => {
-            const { source, maximum, bounds = [], where } = request;
+            const { maximum, bounds = [], where } = request;
             const validBound = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 2_147_483_647;
             if (maximum !== undefined && !validBound(maximum) || bounds.some(bound => !validBound(bound.maximum))) {
                 throw new Error('Enter whole numbers from 0 to 2147483647 for scope bounds.');
             }
-            const unsaved = new Map(request.unsaved.map(d => [d.source, d.text]));
             const prepared = await this.shared.workspace.WorkspaceLock.read(async () => {
                 signal.throwIfAborted();
-                const unit = axiomsWith(this.shared, source, unsaved);
-                if ('code' in unit) throw new Error(unit.message);
-                const { theory, findings } = await theoryOf(this.shared, unit.root, unit.axioms, where ? [where] : [], unsaved);
-                if (!theory) throw new Error(findings[0]?.message ?? 'Tonto could not read the ontology and its axioms.');
-                return { unit, theory };
+                const input = await prepare(this.shared, request);
+                const suggestion = request.engine !== 'z3' && maximum === undefined && !bounds.length
+                    ? await suggest(this.shared, input, where, () => signal.aborted) : undefined;
+                return { ...input, maximum: maximum ?? suggestion?.maximum };
             });
             signal.throwIfAborted();
-            const { unit, theory } = prepared, search = startSearch(theory, request, session.stop.signal, () => {
+            const { unit, theory, unsaved } = prepared, search = startSearch(theory, { ...request, maximum: prepared.maximum }, session.stop.signal, () => {
                 signal.throwIfAborted();
                 if (performance.now() >= deadline) throw timeout();
             });

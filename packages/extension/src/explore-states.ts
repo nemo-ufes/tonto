@@ -1,4 +1,4 @@
-import { parseExplorationScope, type ExplorationEngine, type ExplorationScope, type ExplorationStatus, type ExploredStateInstance,
+import { parseExplorationScope, type AlloyScopeSuggestion, type ExplorationEngine, type ExplorationScope, type ExplorationStatus, type ExploredStateInstance,
     type ExploreStatesRequest, type ExploreStatesResult, type StateContents, type StateExplorationApiV1, type StateExplorationSnapshot, type StateFinding, type StatePlace } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -37,6 +37,14 @@ interface Instance {
 }
 
 const comments = (lines: readonly string[]) => lines.flatMap(line => line.split(/\r?\n/).map(one => `// ${one}`));
+const unsavedAxioms = () => vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.isDirty && d.uri.scheme === 'file')
+    .map(d => ({ source: d.uri.toString(), text: d.getText() }));
+
+function alloyScopePrompt(suggestion: AlloyScopeSuggestion | null): string {
+    if (!suggestion) return 'Maximum number of individuals and type objects. Leave blank for the suggested scope.';
+    const basis = { witness: 'fits a verified example', requirements: 'from the goal and axioms', declarations: 'from the ontology declarations' }[suggestion.basis];
+    return `Suggested total ${suggestion.maximum} (${basis}). Leave blank to use it or enter your own total.`;
+}
 
 function instanceOf(search: Search, found: Found): Instance {
     const lines = comments([
@@ -189,12 +197,18 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
         const where = await vscode.window.showInputBox({ title: 'Find states where (2/4)', prompt: 'Enter a Tonto formula, or leave blank to explore any valid state.',
             value: prefill?.where ?? previous?.where, ignoreFocusOut: true });
         if (where === undefined) return;
-        const total = previous?.maximum, boundText = perType
+        const formula = where.trim(), suggestion = perType ? null : await client.sendRequest<AlloyScopeSuggestion | null>('tonto/suggestAlloyScope', {
+            source: document.uri.toString(), where: formula, unsaved: unsavedAxioms()
+        }).catch(() => null);
+        const recalled = previous?.where === formula ? previous?.scope.maximum : undefined;
+        const total = perType ? previous?.maximum : recalled;
+        const boundText = perType
             ? previous?.scope.bounds?.map(bound => `${bound.type}${bound.exact ? '=' : '<='}${bound.maximum}`) ?? [] : [];
         const scopeText = await vscode.window.showInputBox({
             title: `${label} scope (3/4)`, prompt: perType ? 'Enter a total or type bounds, such as 10, Person<=3, Loan=1. Leave blank for the suggested scope.'
-                : 'Maximum number of individuals and type objects. Leave blank for the suggested scope.', ignoreFocusOut: true,
+                : alloyScopePrompt(suggestion), ignoreFocusOut: true,
             value: [...total !== undefined ? [String(total)] : [], ...boundText].join(', '),
+            placeHolder: suggestion ? String(suggestion.maximum) : undefined,
             validateInput: text => {
                 try { parseExplorationScope(text, perType); return undefined; }
                 catch (error) { return error instanceof Error ? error.message : String(error); }
@@ -209,12 +223,12 @@ export function registerStateExploration(context: vscode.ExtensionContext, clien
         if (vary === undefined) return;
         if (run) finish(run, 'closed', 'A new exploration has started.');
         const id = ++nextId, search: Search = { id, uri: vscode.Uri.from({ scheme: SCHEME, path: '/Explored State.state', query: String(id) }),
-            source: document.uri, engine, label, scope, where: where.trim(), vary: vary.split(',').map(name => name.trim()).filter(Boolean), states: [], index: -1,
+            source: document.uri, engine, label, scope, where: formula, vary: vary.split(',').map(name => name.trim()).filter(Boolean), states: [], index: -1,
             notes: [], maximum: scope.maximum, status: 'searching' };
         run = search;
         await ask(search, { id, source: document.uri.toString(), engine: search.engine, where: search.where, vary: search.vary, ...scope,
             jar: vscode.workspace.getConfiguration('tonto.alloy').get<string>('jar')?.trim(),
-            unsaved: vscode.workspace.textDocuments.filter(d => d.languageId === 'tonto-axioms' && d.isDirty && d.uri.scheme === 'file').map(d => ({ source: d.uri.toString(), text: d.getText() })) });
+            unsaved: unsavedAxioms() });
     }
 
     async function next(preview?: string) {

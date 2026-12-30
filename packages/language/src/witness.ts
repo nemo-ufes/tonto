@@ -1,7 +1,7 @@
 import type { LangiumSharedServices } from 'langium/lsp';
 import { evaluateStandaloneState, type StandaloneFinding } from './standalone-check.js';
 import { construct } from './state/construct.js';
-import type { AxiomDocument } from './state/evaluate.js';
+import type { AxiomDocument, Settling } from './state/evaluate.js';
 import { formatStandalone } from './state/format.js';
 import type { Unsaved } from './state/imports.js';
 import { statesOf } from './state/states.js';
@@ -18,7 +18,7 @@ export interface WitnessRequest {
 }
 
 export type WitnessResult =
-    | { status: 'constructed'; state: string }
+    | { status: 'constructed'; state: string; individuals: number }
     | { status: 'stalled' | 'unsupported' | 'budget-exceeded'; message: string; finding?: StandaloneFinding };
 
 /** Check the text that will be returned or written as a test. */
@@ -27,11 +27,16 @@ export async function verifyWitness(shared: LangiumSharedServices, request: Witn
     if (milliseconds <= 0 || canceled?.()) return { status: 'budget-exceeded', message: 'The state could not be evaluated within the work budget.' };
     const drafts = statesOf({ source, text: state });
     if (drafts.length !== 1 || !drafts[0].isStandalone) return { status: 'stalled', message: 'An example must be one standalone state.' };
-    const checked = await evaluateStandaloneState(shared, drafts[0], axioms, [where], unsaved, { milliseconds, steps: 1_000_000, canceled });
+    const settling: Settling = {};
+    const checked = await evaluateStandaloneState(shared, drafts[0], axioms, [where], unsaved, { milliseconds, steps: 1_000_000, canceled }, settling);
     if (checked.isIncomplete || performance.now() >= deadline || canceled?.()) return { status: 'budget-exceeded', message: 'Evaluation exceeded its work budget.' };
     const finding = checked.findings.find(d => d.severity === 'error') ?? checked.expected[0];
-    return !finding && checked.answers[0]?.result === 'true' && checked.tested === 1 ? { status: 'constructed', state }
-        : { status: 'stalled', message: finding?.message ?? 'Evaluation did not confirm the target.', finding };
+    if (!finding && checked.answers[0]?.result === 'true' && checked.tested === 1 && settling.settled) {
+        const { schema, population } = settling.settled, entities = new Set([...population.types.keys(), ...population.former.keys()]);
+        const individuals = [...entities].filter(name => !schema.classes.has(name) && !schema.isValue(name)).length;
+        return { status: 'constructed', state, individuals };
+    }
+    return { status: 'stalled', message: finding?.message ?? 'Evaluation did not confirm the target.', finding };
 }
 
 /** CLI and editor both require the standalone evaluator to accept a draft. */

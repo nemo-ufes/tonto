@@ -969,6 +969,27 @@ invariant: all b: Baking | some b.finishedAt implies no b.performers
         await search;
     }
 
+    it('starts Alloy with the suggested scope for the entered goal', async function () {
+        const jar = process.env.ALLOY_JAR ?? '/Applications/Alloy.app/Contents/Resources/org.alloytools.alloy.dist.jar';
+        if (!existsSync(jar) || spawnSync(process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java', ['-version']).status !== 0) this.skip();
+        const api = (await extension().activate()).stateExploration;
+        const file = vscode.Uri.file(path.join(workspace, 'scopeExample.tonto'));
+        writeFileSync(file.fsPath, 'ontology scopeExample\nkind Artifact\n');
+        try {
+            const model = await vscode.workspace.openTextDocument(file);
+            await vscode.window.showTextDocument(model);
+            const prefill = { source: file.toString(), where: '#Artifact.instances = 11' };
+            await exploreWith('Alloy', prefill);
+            const found = api.get();
+            assert.equal(found?.status, 'ready');
+            assert.equal(found.maximum, 11);
+            assert.equal(found.instance.contents.individuals.length, 11);
+        } finally {
+            await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+            rmSync(file.fsPath, { force: true });
+        }
+    });
+
     for (const engine of ['Alloy', 'Bundled Z3']) it(`shares successive states with ${engine} between the editor and the exploration API`, async function () {
         if (engine === 'Alloy') {
             const jar = process.env.ALLOY_JAR ?? '/Applications/Alloy.app/Contents/Resources/org.alloytools.alloy.dist.jar';
