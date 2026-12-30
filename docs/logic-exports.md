@@ -73,6 +73,13 @@ their bearer, and the order of beginnings and ends. Each is included only where 
 declarations leave room for breaking it. A fact among the axioms holds in every standalone state and gives all the
 values that there are, so `no zero.previous` is a condition too.
 
+Alloy and TPTP both check [joint classification](instances-extension.md#37-identity-and-joint-classification)
+against the exported type hierarchy. When an individual belongs to two types
+that share no supertype, it must also belong to a declared common subtype,
+unless a definition establishes one of the memberships. The Alloy ontology
+export makes this a fact for every command. Both formats report the condition
+when checking an exported concrete state.
+
 A [conjecture](relational-extension.md#2102-conjectures) is resolved like an
 invariant and kept apart from everything else. Each format asks about it and
 none assumes it. An [independence claim](relational-extension.md#2103-independence-claims) is
@@ -231,11 +238,11 @@ vampire --mode casc question.p
 eprover --auto -s question.p
 ```
 
-**An ontology** becomes axioms: what its declarations say, its definitions and
-its conditions. Nothing else is assumed. An individual that the axioms do not
-name can exist, and what is not said of one is unknown. A query that is true or
-false becomes the goal, and `Theorem` as an answer means that it holds in
-every state. Without such a query the goal is that all conjectures of the axioms
+**An ontology** becomes axioms for its declarations, definitions and
+conditions, including joint classification in the exported type hierarchy.
+Unnamed individuals can exist, and facts about them are open wherever the
+axioms leave them open. A query that is true or false becomes the goal, and
+`Theorem` means it holds in every model of those premises. Without such a query the goal is that all conjectures of the axioms
 hold. Each has a name in the file, as in `oneBikeEach <=> …`, so if there is
 no proof, replace the goal by one name at a time to see which of them
 follow. `CounterSatisfiable` means that one does not. One can also write a
@@ -245,8 +252,11 @@ goal by hand:
 tff(goal, conjecture, ! [X: thing]: (customer(X) => person(X))).
 ```
 
-[`tonto prove`](#5-proving-a-conjecture) asks about each conjecture by itself and reads the
-answers.
+[`tonto prove`](#5-proving-a-conjecture) asks about each conjecture by itself.
+Its entailment search leaves room for importing ontologies to declare further
+common subtypes. It checks candidate counterexamples against the current
+ontology before reporting a refutation. A theorem that uses the TPTP export's
+joint classification axioms applies to that exported hierarchy.
 
 Without a goal a prover looks for a contradiction, so leave the last line out to
 ask for one. From axioms that contradict each other every conjecture follows. `Unsatisfiable` means

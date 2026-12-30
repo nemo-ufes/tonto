@@ -1,3 +1,4 @@
+import { completing } from './completeness.js';
 import { Contents, labelOf } from './contents.js';
 import { Existence } from './existence.js';
 import { suggestedScope, variedMembers } from './exploration.js';
@@ -777,7 +778,7 @@ class Alloy {
         return this.fresh(() => this.formula(nest(variables, []) as Formula));
     }
 
-    private predicates(omitted: Omission[]): { name: string; lines: string[] }[] {
+    private predicates(omitted: Omission[], completion: readonly Axiom[]): { name: string; lines: string[] }[] {
         const { checks, expectations, isState, kinds } = this.theory, found: { name: string; lines: string[] }[] = [];
         const add = (label: string, comment: string, lines: string[]) => {
             const name = this.symbols.of(`condition ${found.length}`, label);
@@ -810,7 +811,7 @@ class Alloy {
             if (individuals.length) lines.push(`${individuals.join(' + ')} in ${union(sigs)}`);
             if (lines.length) add('one_ultimate_sortal', 'invalid-ultimate-sortal: everything has one ultimate sortal', lines);
         }
-        for (const [i, axiom] of [...checks, ...expectations].entries()) {
+        for (const [i, axiom] of [...checks, ...expectations, ...completion].entries()) {
             // The signatures of an ontology say that ultimate sortals and their natures are disjoint.
             const { code, name } = axiom;
             if (!isState && code === 'incompatible-classifications' && kinds.includes(name)) continue;
@@ -1137,7 +1138,10 @@ class Alloy {
         if (query && !holds) throw new Untranslatable(`“${query.text}” gives values. Enter a formula that is true or false.`);
         const wanted = holds ? this.fresh(() => this.formula(holds)) : truth;
         const projection = explore && this.projection(explore.vary);
-        const facts = this.facts(), definitions = this.definitions(omitted), predicates = this.predicates(omitted), conjectures = explore ? [] : this.conjectures(omitted), answers = explore ? [] : this.answers(omitted), typing = this.typing(), types = this.typeFacts(), signatures = this.signatures(), identities = this.identities(), counts = this.numbers();
+        const completion = completing(this.theory), joint = completion.filter(a => a.code === 'missing-common-subtype');
+        const checked = isState ? joint : explore ? completion.filter(a => a.code === 'invalid-ultimate-sortal') : [];
+        const facts = this.facts(), definitions = this.definitions(omitted), predicates = this.predicates(omitted, checked), conjectures = explore ? [] : this.conjectures(omitted), answers = explore ? [] : this.answers(omitted), typing = this.typing(), types = this.typeFacts(), signatures = this.signatures(), identities = this.identities(), counts = this.numbers();
+        const classifications = isState ? [] : joint.flatMap(a => this.stated(a, omitted) ?? []).filter(line => line !== truth);
         const values = this.values(), conditions = predicates.map(p => p.name), following = conjectures.filter(c => !c.isOpen), open = conjectures.filter(c => c.isOpen);
         const block = (heading: string, name: string, lines: readonly string[]) => lines.length ? [`// ${heading}`, `fact ${this.symbols.of(`block ${name}`, name)} {`, ...lines.map(l => `    ${l}`), '}', ''] : [];
         const made = Math.min(12, this.madeValues('entity')), maximum = explore?.maximum ?? (isState ? this.things.length + made : this.scopeOfThings() + Math.min(4, made));
@@ -1155,6 +1159,7 @@ class Alloy {
             ...block('Two values with the same attributes are one.', 'identity_of_values', identities),
             ...block('Types as things of their own.', 'types_as_things', types),
             ...block('What the declarations say of types and relations.', 'declarations', typing),
+            ...block('Which types can have an instance in common.', 'joint_classification', classifications),
             ...block(isState ? 'The state. What it says of something defined is checked below.' : 'What holds in every state.', 'given', facts),
             ...definitions.length ? ['// Definitions.', ...definitions, ''] : [],
             ...counts,

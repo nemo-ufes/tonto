@@ -1,5 +1,15 @@
 import type { StateRequest } from '../src/state/evaluate.js';
 
+export const CLASSIFICATIONS = {
+    ontology: `ontology astronomy
+kind Galaxy
+kind PlanetarySystem
+category CelestialBody of functional-complexes
+kind Star specializes CelestialBody`,
+    axioms: '',
+    state: 'state Bad of astronomy { individual g: Galaxy, CelestialBody }'
+};
+
 /**
  * States that together use every form of the resolved logic and break every
  * rule that an export carries over. An export is right about one of them if

@@ -16,9 +16,12 @@ export function completing(theory: Theory): Axiom[] {
     for (const name of names) if (lineage.get(name)!.size === 1 && !kinds.includes(name)) add('invalid-ultimate-sortal', name, name, is(name), or(...kinds.map(is)));
 
     const below = new Map(names.map(name => [name, names.filter(other => lineage.get(other)!.has(name))]));
+    const receivers = new Map(names.map(name => [name, [{ types: new Set([name]) }]]));
     const isSorted = (type: string) => kinds.some(kind => lineage.get(type)!.has(kind)), isApart = (a: string, b: string) => ![...lineage.get(a)!].some(t => lineage.get(b)!.has(t));
     const common = (a: string, b: string) => below.get(a)!.filter(t => lineage.get(t)!.has(b)), above = (type: string) => [...lineage.get(type)!].filter(t => t !== type);
     for (const a of names) if (!isSorted(a) && !definitions.has(a)) for (const b of names) if (!definitions.has(b) && isApart(a, b) && (isSorted(b) || a < b)) {
+        // The existing kind and nature constraints already exclude these intersections.
+        if (schema.incompatibility(receivers.get(a)!, receivers.get(b)!)) continue;
         const shared = common(a, b);
         // What holds of two types holds of those below them, unless these have fewer types in common.
         const isImplied = above(a).some(t => !definitions.has(t) && common(t, b).length === shared.length) || above(b).some(t => !definitions.has(t) && common(a, t).length === shared.length);

@@ -101,6 +101,19 @@ kind Car`, '', async (explore, request) => {
 });
 
 describe.skipIf(!hasAlloy)('exploring states with the real Alloy solver', () => {
+    test('excludes classifications with no common subtype before enumerating candidates', async () => {
+        await withModel(`ontology astronomy
+kind Galaxy
+category CelestialBody of functional-complexes
+kind Star specializes CelestialBody`, '', async (explore, request) => {
+            const signal = new AbortController().signal, maximum = 3;
+            expect(await explore.start({ ...request, maximum, where: 'some g: Galaxy | CelestialBody(g)' }, signal))
+                .toMatchObject({ status: 'end', maximum, candidates: 0, skipped: 0 });
+            expect(await explore.start({ ...request, maximum, where: 'some s: Star | CelestialBody(s)' }, signal))
+                .toMatchObject({ status: 'state', maximum });
+        });
+    }, 40_000);
+
     test('uses the suggested scope automatically and honors an explicit smaller scope', async () => {
         await withModel(sharedPool, poolRules, async (explore, request) => {
             const signal = new AbortController().signal, where = '#Site.instances >= 1';

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { fractionOf } from '../src/state/numbers.js';
 import { evaluateState, resolveAxioms, type StateRequest } from '../src/state/evaluate.js';
 import { translate } from '../src/translations.js';
-import { TRANSLATED_STATES } from './translations.fixture.js';
+import { CLASSIFICATIONS, TRANSLATED_STATES } from './translations.fixture.js';
 
 const vampire = process.env.VAMPIRE ?? 'vampire', eprover = process.env.EPROVER ?? 'eprover';
 const isInstalled = (program: string) => spawnSync(program, ['--version']).status === 0;
@@ -143,3 +143,18 @@ test('names keep apart what a prover would confuse', async () => {
     expect(new Set(names.map(([, , name]) => name)).size).toBe(names.length);
     expect(new Set([...text.matchAll(/^tff\((\w+),/gm)].map(([, name]) => name)).size).toBe([...text.matchAll(/^tff\(/gm)].length);
 });
+
+test.runIf(isInstalled(vampire))('enforces and checks the same joint classifications as standalone states', async () => {
+    const { ontology, axioms, state } = CLASSIFICATIONS;
+    const outside = '! [X: thing]: ((galaxy(X) | planetarySystem(X)) => ~ celestialBody(X))';
+    const exported = await problem({ ontology, axioms }), given = await problem({ ontology, axioms, state });
+    const overlap = await problem({
+        ontology: `${ontology}\nsubkind CelestialGalaxy specializes Galaxy, CelestialBody`,
+        axioms: 'individual G: CelestialGalaxy'
+    });
+    expect(await prove(asking(exported.text, outside), 10)).toBe('Theorem');
+    expect(await prove(asking(overlap.text, 'galaxy(g) & celestialBody(g)'), 10)).toBe('Theorem');
+    const [, condition] = /% missing-common-subtype: .*\ntff\(\w+, axiom,\s+\((\w+) <=> /.exec(given.text)!;
+    expect(await prove(asking(given.text, `~ ${condition}`), 10)).toBe('Theorem');
+    expect((await evaluateState(CLASSIFICATIONS)).diagnostics.map(d => d.code)).toEqual(['missing-common-subtype']);
+}, 40_000);

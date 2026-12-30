@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { evaluateState, resolveAxioms, type StateRequest } from '../src/state/evaluate.js';
 import { translate } from '../src/translations.js';
-import { TRANSLATED_STATES } from './translations.fixture.js';
+import { CLASSIFICATIONS, TRANSLATED_STATES } from './translations.fixture.js';
 
 const CASES = TRANSLATED_STATES.filter(one => !one.notInAlloy);
 
@@ -111,3 +111,18 @@ test('what an ontology leaves to those that import it has a signature of its own
     const complete = await model({ ontology: 'ontology base\ncategory Agent of functional-complexes\nkind Person specializes Agent', axioms: '' });
     expect(complete.text).not.toContain('Other');
 });
+
+test.runIf(existsSync(jar))('enforces the declared joint classifications in exports', async () => {
+    const { ontology, axioms, state } = CLASSIFICATIONS;
+    const exported = await model({ ontology, axioms }), given = await model({ ontology, axioms, state });
+    const scope = 'for 4 but 10 Thing, 6 Int';
+    const commands = [
+        `run celestialGalaxy { some (Galaxy & CelestialBody) } ${scope}`,
+        `run celestialSystem { some (PlanetarySystem & CelestialBody) } ${scope}`,
+        `run celestialStar { some (Star & CelestialBody) } ${scope}`
+    ].join('\n');
+    const [bare, stated] = await execute('classification', [`${exported.text}\n${commands}`, given.text]);
+    expect([bare.get('error'), bare.get('celestialGalaxy'), bare.get('celestialSystem'), bare.get('celestialStar')]).toEqual([undefined, 'UNSAT', 'UNSAT', 'SAT']);
+    expect([stated.get('error'), stated.get('state'), stated.get('everything_holds')]).toEqual([undefined, 'SAT', 'SAT']);
+    expect((await evaluateState(CLASSIFICATIONS)).diagnostics.map(d => d.code)).toEqual(['missing-common-subtype']);
+}, 40_000);

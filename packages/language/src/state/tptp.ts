@@ -1,5 +1,6 @@
 import { causeOf, ONE_NATURE, ONE_SORTAL, type Cause } from './causes.js';
 import { isWithin } from './commitments.js';
+import { completing } from './completeness.js';
 import { Contents, labelOf } from './contents.js';
 import { Existence } from './existence.js';
 import type { Kind } from './expressions.js';
@@ -1074,9 +1075,15 @@ export interface Names {
     readonly orders: ReadonlyMap<Kind, string>;
 }
 
-/** The axioms of an ontology, or a state with them, as a problem for a theorem prover. */
+/** Premises for an entailment proof that may also be used by an importing ontology. */
 export function tptpOf(theory: Theory, title: string): TptpProblem {
     return new Tptp(theory).write(title);
+}
+
+/** The public export uses the declared type hierarchy to check joint classifications. */
+export function exportTptp(theory: Theory, title: string): TptpProblem {
+    const joint = completing(theory).filter(axiom => axiom.code === 'missing-common-subtype');
+    return tptpOf({ ...theory, checks: [...theory.checks, ...joint] }, title);
 }
 
 /** The same for a solver that knows arithmetic and looks for a situation of finitely many things. */
