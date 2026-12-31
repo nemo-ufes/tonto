@@ -54,6 +54,12 @@ cat draft.tonto | tonto check - --json --workspace=.
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
 | `--json` | The answers as JSON, each with the axioms that its proof uses, and the conflicts between axioms. |
 
+Run `tonto prove --capabilities` to see which provers the CLI can find.
+The report lists Vampire, native Z3, cvc5, and bundled Z3 WASM with the
+paths and versions it can read, discovery or startup problems, and
+reasoning available within Tonto. Add `--json` for structured output.
+This mode needs no ontology and exits with code 0 even when a prover is unavailable.
+
 ## Showing axioms by examples
 
 | Command | What it does |
@@ -66,6 +72,26 @@ cat draft.tonto | tonto check - --json --workspace=.
 | `--time=<seconds>` | How long to look for each. 10 if absent. |
 | `--axioms=<file>` | Use this file instead of the listed ones. Repeat it for more files. |
 | `--json` | The states as JSON, and why one was not found. |
+
+## Exploring states
+
+```sh
+tonto explore fleet.tonto --where='some Loan.instances' --scope='10, Loan<=2' --vary=Loan.bike --limit=5 --json
+```
+
+Give a saved `.tonto` or `.axioms` file. Bundled Z3 accepts a total bound
+and upper or exact bounds on individual types. Use `--engine=alloy` with a
+total bound and an Alloy JAR available through `ALLOY_JAR`. Repeat `--vary`
+to distinguish states by selected types or members. Use `--engine=tonto`
+to tour classes and associations.
+
+The default limit is five verified states and the default time budget is
+15 seconds. Set `--limit` or `--time` to change them. State text goes to
+stdout and the search summary to stderr. With `--json`, stdout carries
+the states with their evaluated contents, the scope, and a `status`.
+`limit-reached` and `exhausted` exit with code 0. For a solver, exhaustion
+applies within the reported scope. `timeout` exits with code 1 and still
+returns any states found before the deadline.
 
 ## Exporting the axioms
 
@@ -108,6 +134,12 @@ cat draft.tonto | tonto check - --json --workspace=.
 | --- | --- |
 | `tonto ontologies [path] [--json]` | The workspace's ontologies: name, ontology file, namespace, error count. |
 | `tonto ast [path]` | The parsed model as JSON, `///` documentation included as `$documentation`. |
+| `tonto diff <before.tonto> <after.tonto>` | Compare resolved declarations and diagnostics. Use `--json` for the changes and diagnostics as data. |
+
+Each file is checked in its own workspace. Use `--workspace=<dir>` to give
+both versions a common workspace. A completed comparison exits with code 0.
+If either version has errors, diagnostics are still compared, `changes`
+is `null` in JSON, and the command exits with code 1.
 
 ## Dependencies and export
 

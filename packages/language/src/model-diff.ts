@@ -1,4 +1,5 @@
 import type { Reference } from 'langium';
+import type { Difference, Reported } from './api.js';
 import type { Cardinality, Classifier, Relation, RelationEndMetaAttributes } from './generated/ast.js';
 import { isClassDeclaration, isEnumeration, isGeneralizationSet, isRelation, isRelationEndMetaAttributes } from './generated/ast.js';
 import type { OntologyUnit } from './publication/workspace.js';
@@ -16,6 +17,23 @@ export interface ModelChange {
     before: string | null;
     after: string | null;
     meaning?: string;
+}
+
+export function renderDifference({ changes, introduced, resolved, left }: Difference, diagnostics: (reports: Reported[]) => string,
+    limit = Infinity): string {
+    const summary = !changes ? 'Model changes unavailable because one or both versions have errors.'
+        : changes.length === 0 ? 'No changes to the compared declarations.'
+            : 'Model changes:\n' + [
+                ...changes.slice(0, limit).map(change =>
+                    `  ${change.element}  ${change.property}  ${change.before ?? 'absent'} → ${change.after ?? 'absent'}`
+                    + (change.meaning ? `  ${change.meaning}` : '')),
+                ...changes.length > limit ? [`... and ${changes.length - limit} more`] : []
+            ].join('\n');
+    const verdict = introduced.length > 0 ? 'This edit introduced something.'
+        : resolved.length > 0 ? 'This edit resolved something and introduced nothing.'
+            : 'This edit changed no diagnostic.';
+    const sections = [['Introduced', introduced], ['Resolved', resolved], ['Left', left]] as const;
+    return [summary, verdict, ...sections.flatMap(([title, reports]) => reports.length ? [`${title}:\n${diagnostics(reports)}`] : [])].join('\n\n');
 }
 
 type Properties = Record<string, string>;

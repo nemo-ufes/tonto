@@ -280,6 +280,12 @@ from the preview to try the same search with the other engine. See the
 [VS Code setup instructions](../packages/extension/README.md) for solver coverage
 and the Alloy and Java requirements.
 
+Agents can call `tonto_explore` with a saved `.tonto` or `.axioms` path.
+Pass the returned search number and the same path to continue. For Alloy,
+set `ALLOY_JAR` in the MCP server's environment.
+In a terminal, `tonto explore fleet.tonto --limit=5 --json` runs one
+search and returns its verified states and stopping status.
+
 ```sh
 npx tonto check .
 npx tonto evaluate fleet.tonto Monday.state
@@ -360,10 +366,10 @@ Layer...**. The [plain OWL mapping](owl-mapping.md) says how it differs.
 
 ## Agent tools
 
-`packages/language/src/tools.ts` defines twenty-five tools once. The extension
+`packages/language/src/tools.ts` defines twenty-six tools once. The extension
 exposes them as VS Code language-model tools and through its bundled local MCP
 server for Codex and Claude Code. They cover the guide, validation, the
-evaluation of states, proofs and examples of axioms, rules, patterns, completion, repairs, formatting, AST,
+evaluation and exploration of states, proofs and examples of axioms, rules, patterns, completion, repairs, formatting, AST,
 structural review, edit comparison, held draft files, new ontologies and
 packages, dependency retrieval, and gUFO export. Four resources and two
 prompts provide the reading and draft/review workflows over MCP.

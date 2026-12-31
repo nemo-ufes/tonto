@@ -171,7 +171,7 @@ describe('the MCP server', () => {
             expect(tools).toEqual(expect.arrayContaining([
                 'tonto_guide', 'tonto_validate', 'tonto_evaluate', 'tonto_repair', 'tonto_apply', 'tonto_complete',
                 'tonto_diff', 'tonto_digest', 'tonto_hold', 'tonto_rules', 'tonto_patterns',
-                'tonto_explain', 'tonto_format', 'tonto_ast', 'tonto_gufo', 'tonto_owl', 'tonto_prove', 'tonto_tables'
+                'tonto_explain', 'tonto_format', 'tonto_ast', 'tonto_gufo', 'tonto_owl', 'tonto_prove', 'tonto_explore', 'tonto_tables'
             ]));
             const resources = ((await client.call('resources/list')).result?.resources ?? []).map(one => one.uri);
             expect(resources).toEqual(['tonto://guide', 'tonto://rules', 'tonto://patterns', 'tonto://tables']);
@@ -181,6 +181,75 @@ describe('the MCP server', () => {
             client.stop();
         }
     }, 30_000);
+
+    test('continues a verified state tour over MCP and closes searches when their inputs change', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'tonto-mcp-explore-'));
+        writeFileSync(join(root, 'people.tonto'), 'ontology people axioms rules\nkind Animal\nkind Person\n');
+        const axioms = join(root, 'rules.axioms');
+        writeFileSync(axioms, 'axioms rules of people\ninvariant: some Person.instances\n');
+        const client = await connected(root, undefined, ['--structured']);
+        const path = 'rules.axioms';
+        async function explore(args: Record<string, unknown>) {
+            const { result } = await client.call('tools/call', { name: 'tonto_explore', arguments: { path, ...args } });
+            expect(result?.isError, result?.content?.[0]?.text).not.toBe(true);
+            return (result as { structuredContent: { status: string; search?: number; state?: string } }).structuredContent;
+        }
+        try {
+            const first = await explore({ engine: 'tonto' });
+            expect(first).toMatchObject({ status: 'state', number: 1, search: expect.any(Number), target: { name: 'Animal' },
+                contents: { status: 'satisfies' } });
+            expect(first.state).toContain(': Person');
+            expect(await client.tool('tonto_evaluate', { source: first.state })).toMatchObject({ isError: false, text: expect.stringContaining('The state is valid.') });
+            const second = await explore({ search: first.search });
+            expect(second).toMatchObject({ status: 'state', number: 2, search: first.search, target: { name: 'Person' } });
+            expect(await explore({ search: first.search })).toMatchObject({ status: 'end', coverage: { attempted: 2, total: 2 } });
+            expect(await explore({ search: first.search })).toEqual({ status: 'closed' });
+
+            const beforeEdit = await explore({ engine: 'tonto' });
+            writeFileSync(axioms, 'axioms rules of people\ninvariant: no Animal.instances\n');
+            expect(await explore({ search: beforeEdit.search })).toEqual({ status: 'stale' });
+            const afterEdit = await explore({ engine: 'tonto' });
+            expect(afterEdit).toMatchObject({ status: 'state', target: { name: 'Person' }, coverage: { skipped: 1 } });
+            expect(await explore({ search: afterEdit.search, close: true })).toEqual({ status: 'closed' });
+        } finally { client.stop(); }
+    });
+
+    test('reports reasoning capabilities over MCP without a workspace or proof request', async () => {
+        const client = await connected(undefined, undefined, ['--structured']);
+        try {
+            const { result } = await client.call('tools/call', { name: 'tonto_prove', arguments: { capabilities: true } });
+            expect(result?.isError, result?.content?.[0]?.text).not.toBe(true);
+            expect(result?.content?.[0]?.text).toContain('Always available');
+            expect(result).toMatchObject({ structuredContent: { engines: [
+                { name: 'Vampire' }, { name: 'Z3' }, { name: 'cvc5' }, { name: 'Bundled Z3 WASM', bundled: true }
+            ], builtIn: expect.any(Array) } });
+            expect(await client.tool('tonto_prove', { capabilities: true, queries: ['true'] })).toMatchObject({
+                isError: true, text: expect.stringContaining('Use capabilities on its own')
+            });
+        } finally { client.stop(); }
+    });
+
+    test('constructs a single verified witness with tonto_examples', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'tonto-mcp-construct-'));
+        writeFileSync(join(root, 'people.tonto'), 'ontology people axioms rules\nkind Person { [0..1] -- [2] (badges) Badge }\nkind Badge\n');
+        writeFileSync(join(root, 'rules.axioms'), 'axioms rules of people\ninvariant: some Badge.instances\n');
+        const client = await connected(root, undefined, ['--structured']);
+        const args = { paths: ['people.tonto'], construct: true, where: ['some Person.instances'] };
+        try {
+            const { result } = await client.call('tools/call', { name: 'tonto_examples', arguments: args });
+            expect(result?.isError, result?.content?.[0]?.text).not.toBe(true);
+            const [{ situations: [found] }] = (result as { structuredContent: {
+                ontologies: { situations: { state: string }[] }[];
+            } }).structuredContent.ontologies;
+            expect(found).toMatchObject({ construction: 'constructed', verdict: 'found' });
+            expect(await client.tool('tonto_evaluate', { source: found.state, queries: ['#Badge.instances'] })).toMatchObject({
+                isError: false, text: expect.stringContaining('#Badge.instances = 2')
+            });
+            expect(await client.tool('tonto_examples', { ...args, names: ['other'] })).toMatchObject({
+                isError: true, text: expect.stringContaining('give one positive formula in where and omit names')
+            });
+        } finally { client.stop(); }
+    });
 
     test('exports gUFO Turtle without association-end aliases', async () => {
         const client = await connected();

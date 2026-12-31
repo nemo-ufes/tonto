@@ -18,15 +18,21 @@ type Input = Record<string, unknown>;
  */
 export function registerLanguageModelTools(context: ExtensionContext): void {
     const sessions = new Sessions();
+    context.subscriptions.push(sessions);
     for (const definition of TOOLS) {
         const tool: LanguageModelTool<Input> = {
             async invoke(options, token) {
                 if (token.isCancellationRequested) throw new vscode.CancellationError();
-                const answer = await runTool(definition.name, options.input ?? {}, editorHost(sessions, context.extension.packageJSON.version));
-                if (token.isCancellationRequested) throw new vscode.CancellationError();
-                return new vscode.LanguageModelToolResult([
-                    new vscode.LanguageModelTextPart(answer.isError ? `tonto tool error: ${answer.text}` : answer.text)
-                ]);
+                const stop = new AbortController(), cancellation = token.onCancellationRequested(() => stop.abort());
+                try {
+                    const answer = await runTool(definition.name, options.input ?? {}, editorHost(sessions, context.extension.packageJSON.version), stop.signal);
+                    if (token.isCancellationRequested) throw new vscode.CancellationError();
+                    return new vscode.LanguageModelToolResult([
+                        new vscode.LanguageModelTextPart(answer.isError ? `tonto tool error: ${answer.text}` : answer.text)
+                    ]);
+                } finally {
+                    cancellation.dispose();
+                }
             },
             prepareInvocation: () => ({ invocationMessage: definition.progress })
         };
@@ -69,6 +75,11 @@ class Sessions {
             this.values.set(key, session);
         }
         return session;
+    }
+
+    dispose(): void {
+        for (const session of this.values.values()) session.closeExploration();
+        this.values.clear();
     }
 }
 

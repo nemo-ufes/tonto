@@ -54,7 +54,8 @@ export type ExploreStatesResult =
     | ExplorationResult & { readonly status: 'end'; readonly candidates: number; readonly skipped: number }
     /** The request ran out of time between declarations. Asking for the next example continues the tour. */
     | ExplorationResult & { readonly status: 'paused'; readonly coverage: ExampleCoverage }
-    | { readonly status: 'timeout' | 'closed' }
+    | { readonly status: 'timeout' }
+    | { readonly status: 'closed' }
     | { readonly status: 'error'; readonly message: string };
 
 const SECONDS = 15;
@@ -143,7 +144,7 @@ async function exampleSequence(shared: LangiumSharedServices, request: ExploreSt
 function startSearch(theory: Theory, request: ExploreStatesRequest, stop: AbortSignal, checkTime: () => void): Search {
     if (request.engine === 'z3') {
         const solver = bundledZ3();
-        if (!solver) throw new Error('Bundled Z3 is unavailable. Check that the extension includes the Z3 assets and TONTO_Z3_WASM is enabled.');
+        if (!solver) throw new Error('Bundled Z3 is unavailable. Check that Tonto includes the Z3 assets and TONTO_Z3_WASM is enabled.');
         const problem = new FiniteZ3(theory, request, request.vary, checkTime), runner = new Z3Exploration(solver, problem);
         return { maximum: problem.maximum, notes: problem.notes, projection: problem.projection, names: problem.names, next: runner.next.bind(runner) };
     }
@@ -163,7 +164,7 @@ function startSearch(theory: Theory, request: ExploreStatesRequest, stop: AbortS
     } };
 }
 
-/** VS Code has one active exploration. The solver runs outside the workspace lock. */
+/** Each host keeps one active exploration. The solver runs outside the workspace lock. */
 export class StateExploration {
     private session?: Session;
 

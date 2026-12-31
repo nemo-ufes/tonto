@@ -44,4 +44,4 @@ export * from './utils/relations.js';
 export { EXPORT_CONDITIONS, exportCode, generateGufo, generatePlainOwl, validGufoNamespaceIri } from './gufo.js';
 export type { ExportAlignment, ExportCondition, GufoDiagnostic, GufoFile, GufoOptions, GufoResult, GufoSeverity } from './gufo.js';
 
-export { reasoningCapabilities, type ReasoningCapabilities, type ReasoningEngine } from './reasoning.js';
+export { reasoningCapabilities, renderReasoningCapabilities, type ReasoningCapabilities, type ReasoningEngine } from './reasoning.js';

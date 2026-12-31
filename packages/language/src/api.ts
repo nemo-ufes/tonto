@@ -31,7 +31,7 @@ import { changedFacts, modelFacts } from './model-diff.js';
 import type { ModelFacts, ModelChange } from './model-diff.js';
 import { createReverseLookup } from './validation/incoming-relations.js';
 import { resetDerivedCaches } from './utils/derived-cache.js';
-import { collectFiles, collectStandaloneFiles } from './utils/collect.js';
+import { collectExplorationFiles, collectFiles, collectStandaloneFiles } from './utils/collect.js';
 import { canonicalPath, canonicalRealPath, pathOf } from './utils/paths.js';
 import { ontologyNamed, standaloneOntology } from './lsp/standalone.js';
 import { standaloneSymbols } from './lsp/standalone-completion.js';
@@ -57,6 +57,7 @@ import type { ExportedFile, WorkspaceFileChange } from './exports.js';
 import { authoredOntologies, newPackageEdit, splitOneFileOntologyFiles } from './lsp/ontology-actions.js';
 import type { AuthoredOntology } from './lsp/ontology-actions.js';
 import { ONTOLOGY_NAME_HINT, starterOntology, validOntologyName } from './onboarding.js';
+import { StateExploration, type ExploreStatesRequest, type ExploreStatesResult } from './lsp/explore-states.js';
 
 /** LSP completion kinds, named rather than numbered, since a reader is reading. */
 const KINDS: Record<number, string> = {
@@ -101,6 +102,10 @@ export interface ExampleRequest extends Pick<ProveRequest, 'axioms' | 'seconds' 
     /** Construct one state for a positive existence target. */
     construct?: boolean;
 }
+
+type SavedExplorationRequest = Omit<ExploreStatesRequest, 'id' | 'source' | 'unsaved' | 'jar'> & { milliseconds?: number };
+type SavedExplorationAnswer = ExploreStatesResult | { status: 'stale' };
+let nextExploration = 0;
 
 /** With how many conjectures and independence claims the checked axioms state. A check can refute a conjecture, and settles nothing else. */
 export interface SavedValidation extends Unproved {
@@ -409,6 +414,8 @@ export interface Difference {
     left: Reported[];
 }
 
+interface ModelAnalysis { diagnostics: Reported[]; facts?: ModelFacts }
+
 /** What a model declares, read for review rather than for text. */
 export interface Digest {
     /**
@@ -446,6 +453,8 @@ export class TontoSession {
     private ready: Promise<void> | undefined;
     /** An author asks again after each change, and most of what was asked is still the same. */
     private readonly proofs = new ProofMemory();
+    private exploration?: { id: number; file: string; basis: string; explorer: StateExploration };
+    private explorationWorkspace?: TontoSession;
 
     constructor(private readonly options: SessionOptions = {}) {
         // Always the real one. This file reads and writes files itself, so
@@ -746,27 +755,29 @@ export class TontoSession {
         return format ? this.readStandaloneText(source, name, format) : (await this.analyzeText(source, name, false)).diagnostics;
     }
 
-    private async analyzeText(source: string, name: string, compare: boolean): Promise<{
-        diagnostics: Reported[]; facts?: ModelFacts;
-    }> {
+    private async analyzeText(source: string, name: string, compare: boolean): Promise<ModelAnalysis> {
         const { document, leave } = await this.enter(source, name);
         try {
-            const workspace = this.services.shared.workspace;
-            await workspace.DocumentBuilder.build([document], { validation: true });
-            const selected = publicationWorkspace(this.services.shared).selected([document]);
-            const diagnostics = await this.report(selected.documents, name,
-                new Set([...selected.units].flatMap(unit => [...closureOf(unit)].map(unit => unit.id))));
-            if ((document.parseResult.value as Model).ontologies.some(o => o.axioms.length)) {
-                const own = document.uri.toString();
-                diagnostics.push(...(await this.readStandaloneFiles([], selected.units, one => one === own ? name : pathOf(one))).diagnostics);
-            }
-            if (!compare || diagnostics.some(one => one.severity === 'error')) return { diagnostics };
-            const lookup = createReverseLookup(workspace.IndexManager, workspace.LangiumDocuments,
-                this.services.Tonto.workspace.AstNodeLocator);
-            return { diagnostics, facts: modelFacts(selected.units, lookup) };
+            return await this.analyzeModel(document, compare, name);
         } finally {
             await leave();
         }
+    }
+
+    private async analyzeModel(document: LangiumDocument, compare: boolean, name = pathOf(document.uri.toString())): Promise<ModelAnalysis> {
+        const workspace = this.services.shared.workspace;
+        await workspace.DocumentBuilder.build([document], { validation: true });
+        const selected = publicationWorkspace(this.services.shared).selected([document]);
+        const diagnostics = await this.report(selected.documents, name,
+            new Set([...selected.units].flatMap(unit => [...closureOf(unit)].map(unit => unit.id))));
+        if ((document.parseResult.value as Model).ontologies.some(o => o.axioms.length)) {
+            const own = document.uri.toString();
+            diagnostics.push(...(await this.readStandaloneFiles([], selected.units, one => one === own ? name : pathOf(one))).diagnostics);
+        }
+        if (!compare || diagnostics.some(one => one.severity === 'error')) return { diagnostics };
+        const lookup = createReverseLookup(workspace.IndexManager, workspace.LangiumDocuments,
+            this.services.Tonto.workspace.AstNodeLocator);
+        return { diagnostics, facts: modelFacts(selected.units, lookup) };
     }
 
     /**
@@ -889,6 +900,88 @@ export class TontoSession {
             const source = URI.file(this.spelled(canonicalPath(file))).toString();
             return stateContents(this.services.shared, { source, text: text ?? readSource(source) }, request);
         });
+    }
+
+    async exploreStates(file: string, request: SavedExplorationRequest | { search: number; close?: boolean },
+        signal: AbortSignal): Promise<{ search?: number; result: SavedExplorationAnswer }> {
+        return this.oneAtATime(async () => {
+            if ('search' in request) {
+                if (this.explorationWorkspace) return this.explorationWorkspace.exploreStates(file, request, signal);
+                const active = this.exploration;
+                if (active?.id !== request.search || active.file !== file) return { result: { status: 'closed' } };
+                if (request.close || signal.aborted) {
+                    this.closeExploration();
+                    return { result: { status: 'closed' } };
+                }
+                return this.advanceExploration(active, () => active.explorer.next(active.id, signal));
+            }
+            if (signal.aborted) return { result: { status: 'closed' } };
+            this.closeExploration();
+            if (!this.folders().length) {
+                // A file tool can be called without a configured workspace. Its axioms still need a root.
+                this.explorationWorkspace = new TontoSession({ ...this.options, workspace: dirname(file) });
+                return this.explorationWorkspace.exploreStates(file, request, signal);
+            }
+            await this.open();
+            const { shared } = this.services;
+            const path = this.spelled(canonicalPath(file)), wanted = new Set(path.endsWith('.tonto') ? [path] : []);
+            await this.syncWorkspace(wanted);
+            // The publication builder also refreshes location mappings and cached imports.
+            await shared.workspace.DocumentBuilder.build(this.documents(wanted), { validation: true });
+            if (signal.aborted) return { result: { status: 'closed' } };
+            const { milliseconds, ...goal } = request;
+            const explorer = new StateExploration(shared, milliseconds), id = ++nextExploration;
+            const active = this.exploration = { id, file, basis: this.explorationBasis(file), explorer };
+            return this.advanceExploration(active, () => explorer.start({ ...goal, id, source: URI.file(path).toString(), unsaved: [] }, signal));
+        });
+    }
+
+    closeExploration(): void {
+        this.exploration?.explorer.close();
+        this.exploration = undefined;
+        this.explorationWorkspace?.closeExploration();
+        this.explorationWorkspace = undefined;
+    }
+
+    private async advanceExploration(active: NonNullable<TontoSession['exploration']>, next: () => Promise<ExploreStatesResult>):
+        Promise<{ search?: number; result: SavedExplorationAnswer }> {
+        const isCurrent = () => active.basis === this.explorationBasis(active.file);
+        try {
+            if (isCurrent()) {
+                const result = await next();
+                if (this.exploration !== active) return { result: { status: 'closed' } };
+                if (isCurrent()) {
+                    if (result.status === 'state' || result.status === 'paused') return { search: active.id, result };
+                    this.closeExploration();
+                    return { result };
+                }
+            }
+            this.closeExploration();
+            return { result: { status: 'stale' } };
+        } catch (error) {
+            this.closeExploration();
+            throw error;
+        }
+    }
+
+    private explorationBasis(file: string): string {
+        const { shared } = this.services, workspace = publicationWorkspace(shared);
+        const files = new Set([...collectExplorationFiles(this.folders()), ...workspace.cacheFiles, this.spelled(canonicalPath(file))]);
+        for (const { uri } of shared.workspace.LangiumDocuments.all) {
+            if (uri.scheme === 'file' && existsSync(uri.fsPath)) files.add(uri.fsPath);
+        }
+        for (const unit of workspace.units) {
+            if (!unit.root) continue;
+            // Location mappings can bring in axiom documents outside the workspace tree.
+            for (const name of unit.declaration?.axioms ?? []) {
+                try {
+                    const { source } = workspace.axiomDocument(unit.root, name, new Map());
+                    if (source.startsWith('file:')) files.add(pathOf(source));
+                } catch { /* The explorer reports unreadable axioms for its ontology. */ }
+            }
+        }
+        const inputs = [...files].sort().map(path => [path, existsSync(path) ? fingerprint(readFileSync(path, 'utf8')) : null]);
+        return fingerprint(JSON.stringify({ inputs, held: [...this.held] }));
     }
 
     /**
@@ -1703,47 +1796,25 @@ export class TontoSession {
      * not by position, since an edit moves everything below it.
      */
     async compareText(before: string, after: string, name = 'draft'): Promise<Difference> {
-        return this.oneAtATime(async () => {
-            const { diagnostics: was, facts: previous } = await this.analyzeText(before, name, true);
-            const { diagnostics: is, facts: current } = await this.analyzeText(after, name, true);
-            // Counted, not matched by membership. A model with the same
-            // complaint about two attributes has it twice, and repairing one
-            // resolves one: sets said the code was still there and nothing had
-            // happened. Matched by code and message rather than by position,
-            // since an edit moves everything below it.
-            const key = (one: Reported): string => `${one.code}\u0000${one.message}`;
-            const tally = (reported: Reported[]): Map<string, number> => {
-                const counts = new Map<string, number>();
-                for (const one of reported) {
-                    counts.set(key(one), (counts.get(key(one)) ?? 0) + 1);
-                }
-                return counts;
-            };
-            const had = tally(was);
-            const has = tally(is);
-            // Each occurrence beyond what the other side has is the new or the
-            // gone one; the rest were there before and are there still.
-            const takeExtra = (reported: Reported[], other: Map<string, number>): Reported[] => {
-                const spare = new Map(other);
-                const extra: Reported[] = [];
-                for (const one of reported) {
-                    const left = spare.get(key(one)) ?? 0;
-                    if (left > 0) {
-                        spare.set(key(one), left - 1);
-                    } else {
-                        extra.push(one);
-                    }
-                }
-                return extra;
-            };
-            const introduced = takeExtra(is, had);
-            return {
-                changes: previous && current ? changedFacts(previous, current) : null,
-                introduced,
-                resolved: takeExtra(was, has),
-                left: is.filter(one => !introduced.includes(one))
-            };
-        });
+        return this.oneAtATime(async () => compareAnalyses(
+            await this.analyzeText(before, name, true), await this.analyzeText(after, name, true)));
+    }
+
+    /** Link each saved version at its own location, alongside its own packages and imports. */
+    static async compareFiles(before: string, after: string, workspace?: string): Promise<Difference> {
+        const read = async (file: string, other: string): Promise<ModelAnalysis> => {
+            const session = new TontoSession({ workspace: workspace ?? workspaceRootOf(file) });
+            await session.open();
+            const path = session.spelled(canonicalRealPath(file)), alternate = session.spelled(canonicalRealPath(other));
+            const wanted = new Set([path]);
+            await session.syncWorkspace(wanted);
+            const { DocumentBuilder, LangiumDocuments } = session.services.shared.workspace;
+            const uri = URI.file(alternate);
+            // Two snapshots beside one another must each be checked as the sole version.
+            if (alternate !== path && LangiumDocuments.hasDocument(uri)) await DocumentBuilder.update([], [uri]);
+            return session.analyzeModel(session.documents(wanted)[0], true);
+        };
+        return compareAnalyses(await read(before, after), await read(after, before));
     }
 
     /** The model laid out canonically, so two agents writing it agree. */
@@ -2078,6 +2149,46 @@ export class TontoSession {
         }
         return sorted(reported);
     }
+}
+
+function compareAnalyses({ diagnostics: was, facts: previous }: ModelAnalysis, { diagnostics: is, facts: current }: ModelAnalysis): Difference {
+    // Counted, not matched by membership. A model with the same
+    // complaint about two attributes has it twice, and repairing one
+    // resolves one: sets said the code was still there and nothing had
+    // happened. Matched by code and message rather than by position,
+    // since an edit moves everything below it.
+    const key = (one: Reported): string => `${one.code}\u0000${one.message}`;
+    const tally = (reported: Reported[]): Map<string, number> => {
+        const counts = new Map<string, number>();
+        for (const one of reported) {
+            counts.set(key(one), (counts.get(key(one)) ?? 0) + 1);
+        }
+        return counts;
+    };
+    const had = tally(was);
+    const has = tally(is);
+    // Each occurrence beyond what the other side has is the new or the
+    // gone one; the rest were there before and are there still.
+    const takeExtra = (reported: Reported[], other: Map<string, number>): Reported[] => {
+        const spare = new Map(other);
+        const extra: Reported[] = [];
+        for (const one of reported) {
+            const left = spare.get(key(one)) ?? 0;
+            if (left > 0) {
+                spare.set(key(one), left - 1);
+            } else {
+                extra.push(one);
+            }
+        }
+        return extra;
+    };
+    const introduced = takeExtra(is, had);
+    return {
+        changes: previous && current ? changedFacts(previous, current) : null,
+        introduced,
+        resolved: takeExtra(was, has),
+        left: is.filter(one => !introduced.includes(one))
+    };
 }
 
 /** What an export is of, with the name of its file. */

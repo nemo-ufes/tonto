@@ -274,6 +274,9 @@ export class PublicationWorkspace {
 
     get workspaceRoots(): readonly string[] { return this.roots; }
 
+    /** Files replaced by an explicit fetch, including the redirects for cached documents. */
+    get cacheFiles(): readonly string[] { return this.roots.map(root => this.cachePath(root)); }
+
     /** The workspace root a document belongs to: the nearest one holding it, or the one that loaded it. */
     rootOf(document: LangiumDocument): string | undefined {
         const origin = this.origins.get(document.uri.toString());

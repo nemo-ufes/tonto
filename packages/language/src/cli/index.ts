@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { workspaceRootOf, TontoSession } from '../api.js';
 import { collectFiles, collectStandaloneFiles } from '../utils/collect.js';
 import type { ProofReport } from '../proofs.js';
@@ -19,6 +20,8 @@ import { standaloneFormat, unprovedIn, unprovedText } from '../standalone-check.
 import { isTranslation, TRANSLATIONS, type TranslationName } from '../translations.js';
 import { article } from '../validation/wording.js';
 import { fetchSummary, parseLocations } from '../publication/workspace.js';
+import { renderDifference } from '../model-diff.js';
+import { reasoningCapabilities, renderReasoningCapabilities } from '../reasoning.js';
 import packageJson from '../../package.json' with { type: 'json' };
 
 const SEVERITY = ['error', 'warning', 'information', 'hint'] as const;
@@ -304,6 +307,26 @@ export async function ast(paths: string[]): Promise<number> {
     }
     process.stdout.write(JSON.stringify(await new TontoSession().astOf(source), undefined, 2) + '\n');
     return 0;
+}
+
+async function diffCommand(args: string[]): Promise<number> {
+    const usage = () => {
+        process.stderr.write('Usage: tonto diff <before.tonto> <after.tonto> [--workspace=<dir>] [--json]\n');
+        return 2;
+    };
+    let parsed;
+    try {
+        parsed = parseArgs({ args, allowPositionals: true, options: { workspace: { type: 'string' }, json: { type: 'boolean' } } });
+    } catch { return usage(); }
+    const { positionals, values } = parsed;
+    if (positionals.length !== 2 || positionals.some(path => !path.endsWith('.tonto') || !statSync(path, { throwIfNoEntry: false })?.isFile())
+        || values.workspace !== undefined && (!values.workspace || !statSync(values.workspace, { throwIfNoEntry: false })?.isDirectory())) return usage();
+    const [before, after] = positionals;
+    const difference = await TontoSession.compareFiles(before, after, values.workspace);
+    const text = values.json ? JSON.stringify(difference, undefined, 2) : renderDifference(difference, reports => reports.map(d =>
+        `${isAbsolute(d.file) ? relative(process.cwd(), d.file) : d.file}:${d.line}:${d.column} ${d.severity} [${d.code}] ${d.message}`).join('\n'));
+    process.stdout.write(text + '\n');
+    return difference.changes === null ? 1 : 0;
 }
 
 /**
@@ -738,6 +761,10 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
   tonto format [path]        lay a .tonto, .axioms or .state file out
                              canonically (stdin if no path)
   tonto ast [path]           the parsed model as JSON
+  tonto diff <before.tonto> <after.tonto>
+                             compare resolved declarations and diagnostics
+    --workspace=<dir>        use a common workspace instead of each file's own
+    --json                   report changes and diagnostic differences as JSON
   tonto gufo [paths...]      export the ontologies of these files as
                              gUFO-aligned Turtle, to stdout unless written
     --write                  write each ontology as <name>.ttl beside its
@@ -808,6 +835,8 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              (repeatable)
     --workspace=<dir>        load this directory as the workspace
     --json                   the verdicts, with the axioms of each proof
+  tonto prove --capabilities [--json]
+                             report available and missing provers without a model
   tonto examples [paths...]  show what the axioms say: for each invariant, a state
                              that they allow and the smallest change to it that
                              this one forbids, and for each definition, a state
@@ -826,6 +855,16 @@ const USAGE = `tonto -- static analysis for the tonto modeling language
                              (repeatable)
     --workspace=<dir>        load this directory as the workspace
     --json                   the states, and why there is none
+  tonto explore <ontology.tonto | file.axioms>
+                             enumerate verified states, one search per run
+    --engine=<engine>        z3 (default), alloy, or tonto (declaration tour)
+    --where=<formula>        only states that satisfy this Tonto formula
+    --scope=<bounds>         finite scope, e.g. 10 or, in Z3, 10, Person<=3, Loan=1
+    --vary=<member>          distinguish states by this type or member (repeatable)
+    --limit=<count>          stop after this many verified states (default 5)
+    --time=<seconds>         time budget for the search (default 15)
+    --workspace=<dir>        load this directory as the workspace
+    --json                   states, scope, and why the search stopped
   tonto explain <a> <b>      may a stereotype specialize another? what does an
                              association relate? -- answered from the tables
   tonto patterns [name]      the patterns for models, each a model that validates,
@@ -1010,7 +1049,17 @@ async function translateCommand(format: TranslationName, args: string[]): Promis
     return isFailed ? 1 : 0;
 }
 
-/** `tonto prove`, whose exit status says whether everything follows. */
+async function proveCapabilities(args: string[]): Promise<number> {
+    if (args.some(flag => flag !== '--capabilities' && flag !== '--json')) {
+        process.stderr.write('Usage: tonto prove --capabilities [--json]\n');
+        return 2;
+    }
+    const capabilities = await reasoningCapabilities();
+    process.stdout.write((args.includes('--json') ? JSON.stringify(capabilities, undefined, 2)
+        : renderReasoningCapabilities(capabilities)) + '\n');
+    return 0;
+}
+
 /** What the commands that ask a theorem prover have in common. The usage is shown for anything else. */
 async function askProver(args: string[], { usage, lists, switches }: { usage: string; lists: readonly string[]; switches: readonly string[] },
     ask: (session: TontoSession, paths: string[], given: (list: string) => string[] | undefined, isOn: (flag: string) => boolean, seconds: number) => Promise<ProofReport>,
@@ -1103,8 +1152,9 @@ async function dispatch(argv: string[]): Promise<number> {
         return 0;
     }
     if (command === 'evaluate') return evaluateCommand(rest);
-    if (command === 'prove') return proveCommand(rest);
+    if (command === 'prove') return rest.includes('--capabilities') ? proveCapabilities(rest) : proveCommand(rest);
     if (command === 'examples') return examplesCommand(rest);
+    if (command === 'explore') return (await import('./explore.js')).exploreCommand(rest);
     if (command !== undefined && isTranslation(command)) return translateCommand(command, rest);
     if (command === 'fetch') {
         const flags = rest.filter(argument => argument.startsWith('--'));
@@ -1137,6 +1187,7 @@ async function dispatch(argv: string[]): Promise<number> {
     if (command === 'ast') {
         return ast(rest);
     }
+    if (command === 'diff') return diffCommand(rest);
     if (command === 'gufo' || command === 'owl') {
         const flags = new Set(rest.filter(argument => argument.startsWith('--')));
         const namespaceFlag = [...flags].find(flag => flag.startsWith('--namespace-iri='));

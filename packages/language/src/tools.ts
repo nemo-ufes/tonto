@@ -8,6 +8,7 @@ import { missingPattern } from './cli/patterns.js';
 import { catalog as ruleCatalog } from './cli/rules.js';
 import { tablesJson } from './cli/tables.js';
 import { isAbsolute, resolve } from 'node:path';
+import { statSync } from 'node:fs';
 import { standaloneFormat, unprovedIn, unprovedText } from './standalone-check.js';
 import { writeBeside, writeInto } from './exports.js';
 import type { ExportedFile, WrittenFile } from './exports.js';
@@ -17,6 +18,9 @@ import { renderProofs } from './proof-report.js';
 import { ProveError } from './prove.js';
 import { isTranslation, TRANSLATIONS } from './translations.js';
 import { StateSelectionError } from './state/states.js';
+import { parseExplorationScope } from './state/exploration.js';
+import { renderDifference } from './model-diff.js';
+import { reasoningCapabilities, renderReasoningCapabilities } from './reasoning.js';
 
 /**
  * The tools agents call, defined once.
@@ -103,7 +107,7 @@ export interface ToolDefinition {
     input: ToolInputSchema;
     /** What a host shows while the tool runs. */
     progress: string;
-    run(input: Record<string, unknown>, host: ToolHost): Promise<ToolResult>;
+    run(input: Record<string, unknown>, host: ToolHost, signal: AbortSignal): Promise<ToolResult>;
 }
 
 const SOURCE: ToolParameter = { type: 'string', description: 'The model as text.' };
@@ -374,21 +378,7 @@ export const TOOLS: readonly ToolDefinition[] = [
         },
         run: async (input, host) => {
             const difference = await host.session().compareText(required(input, 'before'), required(input, 'after'));
-            const part = (title: string, reported: readonly Reported[]): string =>
-                reported.length === 0 ? '' : `\n\n${title}:\n${renderDiagnostics(reported)}`;
-            const verdict = difference.introduced.length > 0 ? 'This edit introduced something.'
-                : difference.resolved.length > 0 ? 'This edit resolved something and introduced nothing.'
-                    : 'This edit changed no diagnostic.';
-            const changes = difference.changes;
-            const summary = !changes ? 'Model changes unavailable because one or both versions have errors.'
-                : changes.length === 0 ? 'No changes to the compared declarations.'
-                    : 'Model changes:\n' + some(changes, change =>
-                        `  ${change.element}  ${change.property}  ${change.before ?? 'absent'} → ${change.after ?? 'absent'}`
-                        + (change.meaning ? `  ${change.meaning}` : '')).join('\n');
-            return {
-                text: summary + '\n\n' + verdict + part('Introduced', difference.introduced) + part('Resolved', difference.resolved) + part('Left', difference.left),
-                data: { ...difference }
-            };
+            return { text: renderDifference(difference, renderDiagnostics, 20), data: { ...difference } };
         }
     },
     {
@@ -703,6 +693,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     exportTool('gufo'),
     exportTool('plain-owl'),
     examplesTool(),
+    explorationTool(),
     proveTool(),
     translateTool(),
     {
@@ -742,11 +733,11 @@ export const TOOLS: readonly ToolDefinition[] = [
 ];
 
 /** Runs a tool, turning a problem with the call into an answer that says so. */
-export async function runTool(name: string, input: Record<string, unknown>, host: ToolHost): Promise<ToolResult> {
+export async function runTool(name: string, input: Record<string, unknown>, host: ToolHost, signal: AbortSignal = new AbortController().signal): Promise<ToolResult> {
     const tool = TOOLS.find(one => one.name === name);
     if (!tool) return { isError: true, text: `No tonto tool "${name}".` };
     try {
-        return await tool.run(input ?? {}, host);
+        return await tool.run(input ?? {}, host, signal);
     } catch (error) {
         if (error instanceof ToolError) return { isError: true, text: error.message };
         throw error;
@@ -775,13 +766,10 @@ function proveTool(): ToolDefinition {
     return {
         name: 'tonto_prove',
         title: 'Prove conjectures',
-        progress: 'Asking the theorem prover…',
-        description: host => 'Use to test conjectures or queries in every admissible standalone state. '
-            + 'Each is proved with its premises, refuted by a state, or undecided. '
-            + 'An independence claim gets a state for either side, or the axioms that settle it. '
-            + 'Also reports axioms that contradict each other or make something impossible. '
-            + 'Valid saved states count as evidence. '
-            + 'Uses available provers and cached proofs. tonto_evaluate tells what holds in one state.'
+        progress: 'Checking reasoning…',
+        description: host => 'Use to prove conjectures or queries about standalone states, check independence, and find contradictions or impossible declarations. '
+            + 'Returns proofs with premises, verified witnesses, or reasons for undecided results. '
+            + 'Uses available provers, saved states and cached proofs. Set capabilities to inspect provers without a model.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {
             type: 'object',
@@ -791,11 +779,21 @@ function proveTool(): ToolDefinition {
                 conjectures: { type: 'array', items: { type: 'string' }, description: 'Only the conjectures or independence claims with these names.' },
                 queries: { type: 'array', items: { type: 'string' }, description: 'Formulas to prove instead, e.g. all p: Purchase | Customer(p.buyer).' },
                 invariants: { type: 'boolean', description: 'Also list each invariant that follows from the others.' },
+                capabilities: { type: 'boolean', description: 'Report available provers, versions, and probe failures. Use on its own.' },
                 seconds: { type: 'integer', minimum: 1, description: `How long to try each, up to ${LONGEST}. 10 unless given.` }
             }
         },
-        run: (input, host) => askProver(input, host, 'Nothing was proved.',
-            (session, files, seconds) => session.prove(files, { scope: string(input, 'scope'), conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), invariants: flag(input, 'invariants'), seconds }), renderProofs)
+        async run(input, host) {
+            if (flag(input, 'capabilities')) {
+                if (Object.entries(input).some(([name, value]) => name !== 'capabilities' && value !== undefined)) {
+                    throw new ToolError('Use capabilities on its own to inspect the host’s provers.');
+                }
+                const capabilities = await reasoningCapabilities();
+                return { text: renderReasoningCapabilities(capabilities), data: { ...capabilities } };
+            }
+            return askProver(input, host, 'Nothing was proved.',
+                (session, files, seconds) => session.prove(files, { scope: string(input, 'scope'), conjectures: strings(input, 'conjectures'), queries: strings(input, 'queries'), invariants: flag(input, 'invariants'), seconds }), renderProofs);
+        }
     };
 }
 
@@ -809,7 +807,7 @@ function examplesTool(): ToolDefinition {
         progress: 'Looking for states that show what the axioms say…',
         description: host => 'Use to illustrate axioms with standalone states. For each invariant, finds an allowed state and the smallest change it forbids, '
             + 'and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. '
-            + 'With where, finds a state in which a formula is true. Uses available provers.'
+            + 'With where, finds a state in which a formula is true. Uses available provers. Set construct to build one witness without a prover.'
             + (host.filesByDefault ? ` Without paths, ${host.filesByDefault}.` : ''),
         input: {
             type: 'object',
@@ -818,12 +816,18 @@ function examplesTool(): ToolDefinition {
                 scope: SCOPE,
                 names: { type: 'array', items: { type: 'string' }, description: 'Only these invariants, or what definitions are of.' },
                 where: { type: 'array', items: { type: 'string' }, description: 'Formulas instead, e.g. some p: Purchase | p.total = 0.' },
+                construct: { type: 'boolean', description: 'Construct one witness. Give one positive where formula and omit names.' },
                 seconds: { type: 'integer', minimum: 1, description: `How long to look for each, up to ${LONGEST}.` }
             }
         },
         run: (input, host) => {
-            const names = strings(input, 'names');
-            return askProver(input, host, 'Nothing was looked for.', (session, files, seconds) => session.examples(files, { scope: string(input, 'scope'), names: names?.length ? names : undefined, where: strings(input, 'where'), seconds }),
+            const names = strings(input, 'names'), where = strings(input, 'where'), construct = flag(input, 'construct');
+            if (construct && (where?.length !== 1 || !where[0].trim() || names?.length)) {
+                throw new ToolError('To construct a witness, give one positive formula in where and omit names.');
+            }
+            return askProver(input, host, 'Nothing was looked for.', (session, files, seconds) => session.examples(files, {
+                scope: string(input, 'scope'), names: names?.length ? names : undefined, where, seconds, construct
+            }),
                 ({ ontologies }, display, seconds) => {
                     const left = names?.length ? [] : ontologies.flatMap(({ examples = [] }) => examples.slice(SHOWN)).map(e => e.name);
                     const text = renderExamples({ ontologies: left.length ? ontologies.map(o => ({ ...o, examples: o.examples?.slice(0, SHOWN) })) : ontologies }, display, seconds);
@@ -831,6 +835,73 @@ function examplesTool(): ToolDefinition {
                 });
         }
     };
+}
+
+function explorationTool(): ToolDefinition {
+    return {
+        name: 'tonto_explore',
+        title: 'Explore states',
+        progress: 'Finding a verified state…',
+        description: () => 'Use to browse verified .state examples. Bundled Z3 (default) and Alloy find distinct states within a finite scope. '
+            + 'Tonto tours classes and associations, constructing one example for each when possible. '
+            + 'Returns one state or search progress. Continue with the same path and returned search number. A new search replaces the previous one in the workspace.',
+        input: {
+            type: 'object',
+            required: ['path'],
+            properties: {
+                path: { type: 'string', description: 'Workspace-relative .tonto or .axioms file.' },
+                engine: { type: 'string', description: 'z3 (default), alloy (requires the configured Alloy JAR), or tonto.' },
+                where: { type: 'string', description: 'A Tonto formula the state must satisfy. Solver engines only.' },
+                scope: { type: 'string', description: 'Total bound, e.g. 10. Z3 also takes type bounds, e.g. 10, Person<=3, Loan=1.' },
+                vary: { type: 'array', items: { type: 'string' }, description: 'Types or members to distinguish states by, e.g. Loan.bike. Default: all.' },
+                search: { type: 'integer', minimum: 1, description: 'Continue this search with its original options.' },
+                close: { type: 'boolean', description: 'Close the given search and release its solver.' }
+            }
+        },
+        async run(input, host, signal) {
+            const [file] = host.files([required(input, 'path')]);
+            if (!/\.(?:tonto|axioms)$/.test(file) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+                throw new ToolError('Give the path of one .tonto or .axioms file.');
+            }
+            const search = integer(input, 'search'), close = flag(input, 'close');
+            const engine = string(input, 'engine'), where = string(input, 'where')?.trim(), scope = string(input, 'scope'), vary = strings(input, 'vary');
+            if (search !== undefined && [engine, where, scope, vary].some(value => value !== undefined)) {
+                throw new ToolError('To continue a search, give its path and search number. Start a new search to change its options.');
+            }
+            if (close !== undefined && search === undefined) throw new ToolError('Give a search number with close.');
+            if (engine !== undefined && engine !== 'z3' && engine !== 'alloy' && engine !== 'tonto') {
+                throw new ToolError('Choose z3, alloy, or tonto as the exploration engine.');
+            }
+            if (engine === 'tonto' && (where || scope?.trim() || vary?.length)) {
+                throw new ToolError('Tonto tours the declarations. Choose z3 or alloy to give a formula, scope, or projection.');
+            }
+            const session = host.session([file]);
+            const answer = await session.exploreStates(file, search === undefined
+                ? { engine: engine ?? 'z3', where: where ?? '', vary: vary ?? [], ...readExplorationScope(scope, engine !== 'alloy') }
+                : { search, close }, signal);
+            const { result } = answer, data = { ...result, search: answer.search };
+            if (result.status === 'error') return { text: result.message, isError: true, data };
+            if (result.status === 'closed') return { text: 'The search is closed.', data };
+            if (result.status === 'stale') return { text: 'The ontology, axioms, or workspace settings changed. Start a new search.', data };
+            if (result.status === 'timeout') return { text: 'The search timed out. Start a new search to try a different scope or formula.', data };
+            const coverage = result.coverage && `Tried ${result.coverage.attempted} of ${result.coverage.total} declarations. Skipped ${result.coverage.skipped}.`;
+            const next = answer.search === undefined ? '' : `Call tonto_explore with the same path and search ${answer.search} to continue.`;
+            const lines = result.status === 'state' ? [
+                `Verified state ${result.number}${result.target ? ` for ${result.target.name}` : ''}${result.maximum === undefined ? '' : ` within scope ${result.maximum}`}.`,
+                fenced(result.state.trimEnd(), 'state'),
+                result.saveBeside === undefined && 'This state uses an unlisted draft axiom file.'
+            ] : result.status === 'end' ? [
+                coverage ? 'The Tonto tour is complete.' : `The search is exhausted within scope ${result.maximum}.`,
+                !coverage && result.skipped > 0 && `Tonto could not represent or validate ${result.skipped} candidates.`
+            ] : ['The Tonto tour paused.'];
+            return { text: [...lines, coverage, ...some(result.notes, note => note), next].filter(Boolean).join('\n\n'), data };
+        }
+    };
+}
+
+function readExplorationScope(scope: string | undefined, perType: boolean) {
+    try { return parseExplorationScope(scope ?? '', perType); }
+    catch (error) { throw new ToolError(error instanceof Error ? error.message : String(error)); }
 }
 
 /** What the tools that need a theorem prover have in common. */

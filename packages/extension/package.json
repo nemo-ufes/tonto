@@ -901,7 +901,7 @@
                 "toolReferenceName": "tontoExamples",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Show axioms by examples",
-                "modelDescription": "Use to illustrate axioms with standalone states. For each invariant, finds an allowed state and the smallest change it forbids, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Uses available provers. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to illustrate axioms with standalone states. For each invariant, finds an allowed state and the smallest change it forbids, and for each definition a state with an instance or a value of it, as .state text to save as a test. Says why if there is none. With where, finds a state in which a formula is true. Uses available provers. Set construct to build one witness without a prover. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -930,10 +930,62 @@
                             },
                             "description": "Formulas instead, e.g. some p: Purchase | p.total = 0."
                         },
+                        "construct": {
+                            "type": "boolean",
+                            "description": "Construct one witness. Give one positive where formula and omit names."
+                        },
                         "seconds": {
                             "type": "integer",
                             "minimum": 1,
                             "description": "How long to look for each, up to 60."
+                        }
+                    }
+                }
+            },
+            {
+                "name": "tonto_explore",
+                "displayName": "Explore states",
+                "toolReferenceName": "tontoExplore",
+                "canBeReferencedInPrompt": true,
+                "userDescription": "Explore states",
+                "modelDescription": "Use to browse verified .state examples. Bundled Z3 (default) and Alloy find distinct states within a finite scope. Tonto tours classes and associations, constructing one example for each when possible. Returns one state or search progress. Continue with the same path and returned search number. A new search replaces the previous one in the workspace.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": [
+                        "path"
+                    ],
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Workspace-relative .tonto or .axioms file."
+                        },
+                        "engine": {
+                            "type": "string",
+                            "description": "z3 (default), alloy (requires the configured Alloy JAR), or tonto."
+                        },
+                        "where": {
+                            "type": "string",
+                            "description": "A Tonto formula the state must satisfy. Solver engines only."
+                        },
+                        "scope": {
+                            "type": "string",
+                            "description": "Total bound, e.g. 10. Z3 also takes type bounds, e.g. 10, Person<=3, Loan=1."
+                        },
+                        "vary": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "Types or members to distinguish states by, e.g. Loan.bike. Default: all."
+                        },
+                        "search": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Continue this search with its original options."
+                        },
+                        "close": {
+                            "type": "boolean",
+                            "description": "Close the given search and release its solver."
                         }
                     }
                 }
@@ -944,7 +996,7 @@
                 "toolReferenceName": "tontoProve",
                 "canBeReferencedInPrompt": true,
                 "userDescription": "Prove conjectures",
-                "modelDescription": "Use to test conjectures or queries in every admissible standalone state. Each is proved with its premises, refuted by a state, or undecided. An independence claim gets a state for either side, or the axioms that settle it. Also reports axioms that contradict each other or make something impossible. Valid saved states count as evidence. Uses available provers and cached proofs. tonto_evaluate tells what holds in one state. Without paths, it is about the active tonto file, or else the open workspace.",
+                "modelDescription": "Use to prove conjectures or queries about standalone states, check independence, and find contradictions or impossible declarations. Returns proofs with premises, verified witnesses, or reasons for undecided results. Uses available provers, saved states and cached proofs. Set capabilities to inspect provers without a model. Without paths, it is about the active tonto file, or else the open workspace.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -976,6 +1028,10 @@
                         "invariants": {
                             "type": "boolean",
                             "description": "Also list each invariant that follows from the others."
+                        },
+                        "capabilities": {
+                            "type": "boolean",
+                            "description": "Report available provers, versions, and probe failures. Use on its own."
                         },
                         "seconds": {
                             "type": "integer",

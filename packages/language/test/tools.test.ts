@@ -46,8 +46,9 @@ describe('the tools agents call, defined once for every host', () => {
         // from 14,300 for tonto_translate, which is one tool for every language,
         // from 16,000 for tonto_prove, which says what holds in every state,
         // from 17,000 for tonto_examples, which shows what the axioms allow, and
-        // from 18,000 for the name of a state, of which a file can have several.
-        expect(declared.length).toBeLessThan(18_200);
+        // from 18,000 for the name of a state, of which a file can have several,
+        // and from 18,200 for tonto_explore, which browses distinct states.
+        expect(declared.length).toBeLessThan(19_600);
     });
 
     test('are the ones that the documents count and list', () => {

@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { PROOF_SCOPE, axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, mistakeIn, renderExamples, renderProofs, savedIn, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
+import { PROOF_SCOPE, axiomsIn, claimsIn, contradictory, explainedConflict, explainedInvariant, had, impossibleIn, mistakeIn, renderExamples, renderProofs, renderReasoningCapabilities, savedIn, sidesOf, someOf, tally, verdictOf } from 'tonto-language';
 import type { ReasoningCapabilities, AxiomConflict, ExampleView, OpenClaim, ProofStep, ProofWaits, ProvedClaim, ProvedOntology, RedundantInvariant, Repair, SpareInvariantsRequest, StandaloneProof, StandaloneProofRequest, Stated } from 'tonto-language';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -528,15 +528,7 @@ export function registerProving(context: vscode.ExtensionContext, client: Langua
     async function checkReasoning(): Promise<void> {
         const capabilities = await client.sendRequest<ReasoningCapabilities>('tonto/reasoningCapabilities');
         output.clear();
-        output.appendLine('Reasoning capabilities\n');
-        for (const engine of capabilities.engines) {
-            output.appendLine(`${engine.name} — ${engine.problem ?? engine.version ?? 'Available'}`);
-            if (engine.path) output.appendLine(`Executable ${engine.path}`);
-            output.appendLine(engine.tasks);
-            output.appendLine(`${engine.bundled ? "Distribution" : "Installation"} ${engine.installation}\n`);
-        }
-        output.appendLine('Always available\n' + capabilities.builtIn.join('\n'));
-        output.appendLine('\nSet VAMPIRE, Z3 or CVC5 to an executable path, then restart the extension host.');
+        output.appendLine(renderReasoningCapabilities(capabilities));
         output.show(true);
     }
     context.subscriptions.push(vscode.commands.registerCommand('tonto.checkReasoningCapabilities', checkReasoning), output, problems, changed, watcher, { dispose: () => { clearTimeout(refreshAnswers); stop(); } },

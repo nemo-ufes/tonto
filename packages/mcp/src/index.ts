@@ -98,8 +98,8 @@ for (const tool of TOOLS) {
         title: tool.title,
         description: tool.description(host),
         inputSchema: zodShape(tool.input)
-    }, async input => {
-        const result = await runTool(tool.name, input as Record<string, unknown>, host);
+    }, async (input, { signal }) => {
+        const result = await runTool(tool.name, input as Record<string, unknown>, host, signal);
         return {
             ...(result.isError ? { isError: true } : {}),
             content: [{ type: 'text' as const, text: result.text }],
@@ -262,4 +262,6 @@ server.registerPrompt(
     })
 );
 
+server.server.onclose = () => session.closeExploration();
+process.stdin.once('end', () => { void server.close(); });
 await server.connect(new StdioServerTransport());

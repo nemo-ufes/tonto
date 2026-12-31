@@ -1285,6 +1285,9 @@ the language server, any missing or invalid overrides, their reasoning tasks
 and installation links. Set `VAMPIRE`, `Z3` or `CVC5` to an executable path
 and restart the extension host after changing its environment. A proof action
 with missing provers offers this command from its warning notification.
+Use `tonto prove --capabilities [--json]` in the terminal or call
+`tonto_prove` with `{ "capabilities": true }` to inspect the environment
+of either host without opening an ontology.
 
 The extension persists its proof memory in `proofs.json` under VS Code's
 workspace storage directory, supplied through `context.storageUri`. CLI and

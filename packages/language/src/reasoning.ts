@@ -13,7 +13,7 @@ export interface ReasoningEngine {
 }
 export interface ReasoningCapabilities { engines: ReasoningEngine[]; builtIn: string[] }
 
-/** Inspect the programs visible to the language server, including overrides. */
+/** Inspect the programs visible to the current Tonto host, including overrides. */
 export async function reasoningCapabilities(environment: NodeJS.ProcessEnv = process.env): Promise<ReasoningCapabilities> {
     const specifications = [
         { name: 'Vampire', find: optionalVampire, tasks: 'First-order proofs and finite model search', installation: 'https://vprover.github.io' },
@@ -29,8 +29,23 @@ export async function reasoningCapabilities(environment: NodeJS.ProcessEnv = pro
         }).stdin?.end());
     }));
     const wasm = bundledZ3(environment);
-    engines.push({ name: 'Bundled Z3 WASM', bundled: true, tasks: 'Lazy fallback for arithmetic and first-order problems. Loaded only for a proof request.',
+    engines.push({ name: 'Bundled Z3 WASM', bundled: true, tasks: 'On-demand solver for bounded state exploration and fallback for arithmetic and first-order proofs',
         installation: 'Included with Tonto', ...wasm ? { path: wasm.worker, version: wasm.version } : {
             problem: environment.TONTO_Z3_WASM === '0' ? 'Disabled by TONTO_Z3_WASM=0.' : 'Bundled assets are unavailable.' } });
     return { engines, builtIn: ['Structural validation and local emptiness and redundancy checks', 'Evaluation of saved states, including consistency witnesses and counterexamples', 'Reuse of applicable cached proofs and rechecked counterexamples'] };
+}
+
+export function renderReasoningCapabilities({ engines, builtIn }: ReasoningCapabilities): string {
+    const descriptions = engines.map(engine => [
+        `${engine.name} — ${engine.problem ?? engine.version ?? 'Available'}`,
+        engine.path && `${engine.bundled ? 'Worker' : 'Executable'} ${engine.path}`,
+        engine.tasks,
+        `${engine.bundled ? 'Distribution' : 'Installation'} ${engine.installation}`
+    ].filter(Boolean).join('\n'));
+    return [
+        'Reasoning capabilities',
+        ...descriptions,
+        ['Always available', ...builtIn].join('\n'),
+        'Set VAMPIRE, Z3 or CVC5 to an executable path in the environment before starting the Tonto host.'
+    ].join('\n\n');
 }

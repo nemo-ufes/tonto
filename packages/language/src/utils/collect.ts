@@ -7,6 +7,9 @@ export const collectFiles = (paths: string[]): string[] => collect(paths, /\.ton
 /** Every document of axioms and every state under the given paths. */
 export const collectStandaloneFiles = (paths: string[]): string[] => collect(paths, /\.(axioms|state)$/);
 
+/** Saved inputs that can change the meaning of an exploration between requests. */
+export const collectExplorationFiles = (paths: string[]): string[] => collect(paths, /(?:\.(?:tonto|axioms)|[\\/]tonto\.json)$/);
+
 function collect(paths: string[], wanted: RegExp): string[] {
     const found: string[] = [];
     const walk = (path: string, named: boolean): void => {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { basename, join } from 'node:path';
@@ -8,6 +8,7 @@ import { explainText, run } from '../src/cli/index.js';
 import { SAMPLE, SAMPLE_AXIOMS, SAMPLE_STATE, SAMPLE_VARIANTS } from '../src/cli/guide.js';
 import { inOntologyInPlace } from './in-ontology.js';
 import { canonicalPath } from '../src/utils/paths.js';
+import { bundledZ3, stopWasm } from '../src/z3-wasm.js';
 
 /** Captures whatever the command writes, and its exit code. */
 async function tonto(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
@@ -39,6 +40,104 @@ function project(source: string): string {
 }
 
 describe('the command-line interface', () => {
+    test('prove reports solver capabilities without an ontology', async () => {
+        for (const name of ['VAMPIRE', 'Z3', 'CVC5']) vi.stubEnv(name, '/missing/' + name);
+        vi.stubEnv('TONTO_Z3_WASM', '0');
+        try {
+            const { code, out, err } = await tonto('prove', '--capabilities', '--json');
+            expect({ code, err }).toEqual({ code: 0, err: '' });
+            const report = JSON.parse(out);
+            expect(report.engines).toMatchObject([
+                { name: 'Vampire', problem: expect.stringContaining('VAMPIRE override') },
+                { name: 'Z3', problem: expect.stringContaining('Z3 override') },
+                { name: 'cvc5', problem: expect.stringContaining('CVC5 override') },
+                { name: 'Bundled Z3 WASM', bundled: true, problem: 'Disabled by TONTO_Z3_WASM=0.' }
+            ]);
+            expect(report.builtIn.join(' ')).toContain('cached proofs');
+            const plain = await tonto('prove', '--capabilities');
+            expect(plain.code).toBe(0);
+            expect(plain.out).toContain('Always available');
+            expect((await tonto('prove', '--capabilities', '--query=true')).code).toBe(2);
+        } finally { vi.unstubAllEnvs(); }
+    });
+
+    test('explore distinguishes the result limit, exhaustion, and timeout', async () => {
+        const dir = project('ontology people axioms rules\nkind Person\nkind Animal');
+        const axioms = join(dir, 'rules.axioms');
+        writeFileSync(axioms, 'axioms rules of people\ninvariant: some Person.instances\n');
+        const args = ['explore', axioms, '--engine=tonto'];
+        const limited = await tonto(...args, '--limit=1', '--json');
+        expect(limited.code).toBe(0);
+        expect(limited.err).toBe('');
+        expect(JSON.parse(limited.out)).toMatchObject({ status: 'limit-reached', states: [{ target: { name: 'Animal' },
+            state: expect.stringContaining(': Person'), contents: { status: 'satisfies' } }] });
+        const exhausted = await tonto(...args, '--limit=3', '--json');
+        expect(exhausted.code).toBe(0);
+        expect(JSON.parse(exhausted.out)).toMatchObject({ status: 'exhausted', coverage: { total: 2, attempted: 2, skipped: 0 },
+            states: [{ target: { name: 'Animal' }, contents: { name: 'Instance1' } }, { target: { name: 'Person' }, contents: { name: 'Instance2' } }] });
+        const plain = await tonto(...args, '--limit=2');
+        expect(plain.out.match(/^state \S+/gm)).toEqual(['state Instance1', 'state Instance2']);
+        expect(plain.err).toContain('Reached the limit');
+        expect((await tonto(...args, '--where=some Person.instances')).code).toBe(2);
+        expect((await tonto(...args, '--limit=0')).code).toBe(2);
+
+        const timer = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new DOMException('Time is up.', 'TimeoutError')));
+        try {
+            const timedOut = await tonto(...args, '--json');
+            expect(timedOut.code).toBe(1);
+            expect(JSON.parse(timedOut.out)).toMatchObject({ status: 'timeout', states: [] });
+        } finally { timer.mockRestore(); }
+    });
+
+    test.skipIf(!bundledZ3({ TONTO_Z3_WASM: '1' }))('explore enumerates and verifies distinct projections with bundled Z3', async () => {
+        vi.stubEnv('TONTO_Z3_WASM', '1');
+        try {
+            const dir = project('ontology people\nkind Person { active: boolean }');
+            const result = await tonto('explore', join(dir, 'model.tonto'), '--where=#Person.instances = 1',
+                '--scope=1, Person=1', '--vary=Person.active', '--json');
+            expect(result.code, result.err).toBe(0);
+            const { status, maximum, states } = JSON.parse(result.out);
+            expect({ status, maximum }).toEqual({ status: 'exhausted', maximum: 1 });
+            expect(states.map(({ state }: { state: string }) => /active = (true|false)/.exec(state)?.[1]).sort()).toEqual(['false', 'true']);
+            expect(states.every(({ contents }: { contents: { status: string } }) => contents.status === 'satisfies')).toBe(true);
+        } finally {
+            stopWasm();
+            vi.unstubAllEnvs();
+        }
+    });
+
+    test('diff compares two snapshots in one workspace and reports invalid versions without spurious deletions', async () => {
+        const original = 'ontology fleet\nimport parts from <parts.tonto>\nkind Bicycle\n@componenthood relation Bicycle [1] <>-- [2] parts.Wheel\n';
+        const dir = project(original), before = join(dir, 'model.tonto'), after = join(dir, 'after.tonto');
+        writeFileSync(join(dir, 'parts.tonto'), 'ontology parts\nkind Wheel\n');
+        writeFileSync(after, original.replace('[2]', '[3]'));
+        const args = ['diff', before, after];
+        const valid = await tonto(...args, '--json');
+        expect(valid.code, valid.err).toBe(0);
+        expect(JSON.parse(valid.out)).toMatchObject({ introduced: [], resolved: [], left: [], changes: [
+            { element: 'relation Bicycle → parts.Wheel', property: 'target multiplicity', before: '[2]', after: '[3]' }
+        ] });
+        expect((await tonto(...args)).out).toContain('target multiplicity  [2] → [3]');
+        writeFileSync(after, original.replace('parts.Wheel', 'parts.Missing'));
+        const invalid = await tonto(...args, '--json');
+        expect(invalid.code).toBe(1);
+        expect(JSON.parse(invalid.out)).toMatchObject({ changes: null, introduced: [
+            expect.objectContaining({ file: after, severity: 'error' })
+        ] });
+    });
+
+    test('diff links packages in each version\'s own workspace', async () => {
+        const version = (bound: number) => {
+            const dir = project('ontology fleet bundles\n    inventory from <inventory.tonto>\n');
+            writeFileSync(join(dir, 'inventory.tonto'), `package inventory in fleet\nkind Bicycle { serial: string [${bound}] }\n`);
+            return join(dir, 'model.tonto');
+        };
+        const result = await tonto('diff', version(1), version(2), '--json');
+        expect(result.code, result.err).toBe(0);
+        expect(JSON.parse(result.out)).toMatchObject({ introduced: [], resolved: [], left: [],
+            changes: [{ property: 'multiplicity', before: '[1]', after: '[2]' }] });
+    });
+
     test('evaluate reads separate inputs and distinguishes false, invalid data and usage errors', async () => {
         const dir = project('ontology people\nkind Person');
         const ontology = join(dir, 'model.tonto'), state = join(dir, 'S.state'), axioms = join(dir, 'rules.axioms');

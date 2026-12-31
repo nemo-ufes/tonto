@@ -300,6 +300,11 @@ allowed means that an axiom is missing, and a forbidden change that is acceptabl
 invariant is too strong. `--write` saves the states beside the axioms as tests, and `--where=<formula>` asks for a state in
 which a formula is true (docs/logic-exports.md, section 6).
 
+    npx tonto explore sales.tonto --where='some Purchase.instances' --limit=5 --json
+
+`tonto explore` returns distinct verified states within a scope. Its JSON
+status distinguishes the result limit, exhaustion, and timeout.
+
 A type that the axioms leave without any possible instance is reported as
 `type-always-empty`, with the axioms and declarations that exclude them. The
 check looks at one individual at a time, so its silence proves nothing. `tonto
@@ -327,6 +332,7 @@ is the answer: 0 yes, 1 no.
 
     npx tonto format model.tonto                 # canonical layout
     npx tonto ast model.tonto                    # the parsed model as JSON
+    npx tonto diff before.tonto after.tonto       # resolved declarations and diagnostics
     npx tonto ontologies                         # the workspace's ontologies
     npx tonto gufo model.tonto                   # its ontology's Turtle, to stdout
     npx tonto gufo model.tonto --write           # <name>.ttl beside its ontology file
@@ -374,7 +380,7 @@ place.
 
 `packages/mcp` exposes the same things as tools. They are defined once, in
 `packages/language/src/tools.ts`, and VS Code's language-model tools are the
-same twenty-five. Start it with a workspace
+same twenty-six. Start it with a workspace
 directory if the model has `import`s:
 
     npx tonto-mcp /path/to/models
@@ -406,7 +412,8 @@ protocol at all.
 | `tonto_ast` | the parsed model as JSON, `///` documentation included |
 | `tonto_gufo` | preview the checked model as gUFO Turtle, or regenerate each ontology's `.ttl` beside its ontology file with `write` (or into `outDir`) |
 | `tonto_owl` | the same as plain OWL, with no reference to gUFO: each ontology's `.owl.ttl` |
-| `tonto_examples` | for each invariant, a state that the axioms allow and the smallest change that it forbids, or a state in which a formula is true; uses available provers |
+| `tonto_examples` | show what axioms allow and forbid, or find a state in which a formula is true; with `construct: true` and one positive `where` formula, build a witness without a prover |
+| `tonto_explore` | browse distinct verified states within a solver scope, or tour an ontology's classes and associations with the Tonto engine |
 | `tonto_prove` | whether each conjecture of an ontology, or a formula, holds in every state that the axioms admit, and whether they leave each `independence` claim open; uses available provers |
 | `tonto_translate` | an ontology with its axioms, or a state, for an engine of another language: Datalog, Alloy, TPTP |
 | `tonto_ontologies` | the ontologies the workspace authors: name, ontology file, namespace, errors |

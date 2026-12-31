@@ -1,6 +1,6 @@
 ---
 title: "Agents"
-description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty-five tools over MCP."
+description: "Modeling with Codex, Claude Code and other agents: instructions, the validation hook, and twenty-six tools over MCP."
 icon: "bot"
 ---
 
@@ -53,7 +53,7 @@ turn.
 
 ## The tools
 
-The same twenty-five tools are registered over MCP and as VS Code language-model
+The same twenty-six tools are registered over MCP and as VS Code language-model
 tools, from one definition:
 
 | Tool | What it answers |
@@ -75,7 +75,8 @@ tools, from one definition:
 | `tonto_ast` | The parsed model as JSON, documentation included. |
 | `tonto_gufo` | The gUFO Turtle, previewed or written beside each ontology file. |
 | `tonto_owl` | The plain OWL Turtle, previewed or written beside each ontology file. |
-| `tonto_examples` | For each invariant, a state that the axioms allow and the smallest change to it that the invariant forbids, and for each definition a state with an instance or a value of it. Also a state in which a formula is true. Uses available provers. |
+| `tonto_examples` | For each invariant, a state that the axioms allow and the smallest change to it that the invariant forbids, and for each definition a state with an instance or a value of it. Also finds a state satisfying a formula or constructs one witness without a prover. |
+| `tonto_explore` | Distinct verified states matching a formula within a finite scope, or one verified example per class and association that Tonto can witness. Returns one state at a time. |
 | `tonto_prove` | Whether the conjectures of an ontology, or a formula, hold in every state, with a state that refutes each one that does not, whether the axioms leave each independence claim open, and which types, relations and attributes are impossible. Uses available provers, saved states and cached proofs. |
 | `tonto_translate` | An ontology with its axioms, or a state, as a program for another engine. |
 | `tonto_ontologies` | The workspace's ontologies. |
@@ -84,10 +85,33 @@ tools, from one definition:
 | `tonto_fetch` | Imported ontologies retrieved into the workspace cache. |
 | `tonto_tables` | The tables the checks read. |
 
+Call `tonto_prove` with `{ "capabilities": true }` to inspect the tool
+host's provers. This reports detected paths, versions, missing or invalid
+overrides, and bundled Z3 availability without loading an ontology.
+With MCP's `--structured` option the report includes `engines` and `builtIn`.
+
 The modeling tools return proposed text or edits; they do not rewrite
 `.tonto` files on their own. `tonto_new` and `tonto_split` write new files
 when called. Both `tonto_gufo` and `tonto_owl` write Turtle only when asked.
 Pass `snapshot: true` for the snapshot module and SHACL shapes.
+
+## Exploring states
+
+For one verified witness without a prover, call `tonto_examples` with
+`{ "paths": ["fleet.tonto"], "construct": true, "where": ["some Loan.instances"] }`.
+Give one positive existence formula. If construction cannot find a
+verified witness, the result says what stopped it.
+
+Call `tonto_explore` with a saved `.tonto` or `.axioms` path. For example,
+`{ "path": "fleet.tonto", "where": "some Loan.instances", "scope": "10, Loan<=2" }`
+uses bundled Z3 to find a state with a loan. Set `vary` to types or members such as
+`Loan.bike` to distinguish states by those facts. With `engine: "alloy"`, use a
+total bound and provide the Alloy JAR through `ALLOY_JAR` in the server's environment.
+Use `engine: "tonto"` alone to tour the ontology's classes and associations.
+
+Continue with the same path and the returned `search` number. Add `close: true`
+to end the search early. States are returned as `.state` text. An exhausted
+solver search applies within its reported scope.
 
 ## Reviewing changes
 
@@ -96,6 +120,7 @@ resolves both versions in the workspace. For example, changing a bicycle's
 wheel multiplicity from `[2]` to `[3]` changes the number of wheels required
 even if both versions validate. A move between internal and package-level
 relation syntax, equivalent bounds and formatting leave the comparison unchanged.
+For two saved files, run `tonto diff before.tonto after.tonto --json`.
 
 The structured `changes` list gives each element, property and previous and
 new values. Renames appear as removals and additions. The text shows up to
