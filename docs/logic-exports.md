@@ -944,6 +944,8 @@ new individuals per draft and uses `--time` for construction and verification.
 It returns a state only when standalone evaluation confirms every active axiom
 and the target. If construction stalls or reaches its budget, the command exits
 with status 1 and the question remains open.
+See [Guided State Construction](guided-state-construction.md) for the shared
+implementation, exploration options, and the worked football example.
 
 An axiom that has been checked may still say something other than what was meant. `tonto
 examples`, and `tonto_examples` for agents, show what it says. For each invariant, they give a state that the axioms allow, and the smallest
